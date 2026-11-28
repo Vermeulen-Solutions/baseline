@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter view-transition infrastructure: the held header group stays above morphing groups (z-index from the layering token), and card parts marked to travel (view-transition-class vt-part) keep their proportions while they morph and stand still with reduced motion. Applies only while a view transition runs and only to elements the head script or a site names.",
-    "sha256": "6737a091fb443659e302ae5892cab8462d62e37e7de2efd0fd2a7e3dd8c18157"
+    "reason": "Starter plugin integration: the root maps Baseline's action colour, focus colour and radii onto the documented style hooks of the Eventual event plugins (--eventual-*, --eventual-list-*, --et-*), scheme-aware through light-dark(); custom properties only, inert without the plugins, and a site's unlayered :root values still win.",
+    "sha256": "9899996a208373b67f1bd438769912a5de6e7c959290fb10ed5362d73349c25f"
   },
   {
     "path": "src/styles/registry-aliases.css",

@@ -244,6 +244,20 @@ test('the search field keeps the shared focus ring that its component removes', 
   assert.match(component, /class:list=\{\["emdash-live-search-input", inputClass\]\}/, 'LiveSearch no longer names its field emdash-live-search-input; update the focus rule in global.css');
 });
 
+test('Eventual plugin hooks take the site tokens on the root, scheme-aware', () => {
+  const css = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  const block = css.match(/:where\(:root\) \{ (--eventual-primary:[^}]*)\}/);
+  assert.ok(block, 'global.css must map the Eventual hooks in one :where(:root) block');
+  // Declared on the root only: a declaration on [data-surface] would beat a site's own :root value inside every surface.
+  assert.match(block[1], /--eventual-primary: light-dark\(var\(--color-action\), var\(--surface-dark-link, var\(--color-focus-on-dark\)\)\);/);
+  assert.match(block[1], /--eventual-on-primary: light-dark\(var\(--color-on-action\),/);
+  for (const hook of ['--eventual-focus', '--eventual-radius', '--eventual-control-radius', '--eventual-button-radius', '--et-primary', '--et-on-primary', '--et-focus', '--et-radius', '--et-control-radius', '--et-button-radius']) {
+    assert.ok(block[1].includes(`${hook}:`), `Missing Eventual hook ${hook}`);
+  }
+  // Tickets follows the Core/Registrations hooks, so a site override of one family carries to the other.
+  assert.match(block[1], /--et-primary: var\(--eventual-primary\);/);
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);
