@@ -137,6 +137,12 @@
 	--breakpoint-md: 48rem;
 }
 
+/* A column-grid item's placement belongs to that item only: without inherits: false, the items of a
+   nested column grid would take their parent item's placement. */
+@property --column { syntax: '*'; inherits: false; }
+@property --column-sm { syntax: '*'; inherits: false; }
+@property --column-md { syntax: '*'; inherits: false; }
+
 @layer base {
 	/* The hidden attribute always hides: a piece's own display (grid, flex) must not bring a hidden row back. */
 	[hidden]:not([hidden="until-found"]) {
@@ -236,7 +242,7 @@
 	}
 
 	/* Keep gap-based layouts from also receiving container margins. */
-	:where(:root:not([data-spacing-policy="automatic-v2"])) :where(main > section, .section):where(.grid, .grid-auto, .cluster, .sidebar) {
+	:where(:root:not([data-spacing-policy="automatic-v2"])) :where(main > section, .section):where(.grid, .grid-auto, .column-grid, .cluster, .sidebar) {
 		--container-gap: 0px;
 	}
 
@@ -942,6 +948,49 @@
 
 	.grid-auto--wide {
 		--grid-min: 21rem;
+	}
+
+	/* Column grid: a fixed page grid of 4, 8 and 12 columns (from --breakpoint-sm and
+	   --breakpoint-md) that unequal pieces are placed on by line numbers, so a label can sit in the
+	   first columns and its text start further in. Grid and .grid-auto size equal items from their
+	   content instead. An item spans the full width until it is placed:
+	   style="--column-sm: 1 / 5; --column-md: 5 / 13"; each wider step falls back to the narrower
+	   one. A .column-subgrid child carries the parent's lines to its own children. */
+	:where(.column-grid) {
+		--columns: 4;
+		display: grid;
+		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+		gap: var(--grid-gap, var(--spacing-grid));
+	}
+
+	:where(.column-grid, .column-subgrid) > :where(*) {
+		grid-column: var(--column, 1 / -1);
+		min-inline-size: 0;
+	}
+
+	:where(.column-grid, .column-subgrid) > :where(.column-subgrid) {
+		display: grid;
+		grid-template-columns: subgrid;
+	}
+
+	@media (min-width: 40rem) { /* --breakpoint-sm */
+		:where(.column-grid) {
+			--columns: 8;
+		}
+
+		:where(.column-grid, .column-subgrid) > :where(*) {
+			grid-column: var(--column-sm, var(--column, 1 / -1));
+		}
+	}
+
+	@media (min-width: 48rem) { /* --breakpoint-md */
+		:where(.column-grid) {
+			--columns: 12;
+		}
+
+		:where(.column-grid, .column-subgrid) > :where(*) {
+			grid-column: var(--column-md, var(--column-sm, var(--column, 1 / -1)));
+		}
 	}
 
 	:where(:has(> .is-bg)) {
@@ -1654,7 +1703,7 @@
 	}
 	:where([data-spacing-policy="automatic-v2"]) :where(.section[data-layout="stack"]) { gap: var(--container-gap); }
 	:where([data-spacing-policy="automatic-v2"]) :where(.container-shell[data-layout="stack"]) { gap: var(--content-gap); }
-	:where([data-spacing-policy="automatic-v2"]) :where(.grid, .grid-auto) {
+	:where([data-spacing-policy="automatic-v2"]) :where(.grid, .grid-auto, .column-grid) {
 		--grid-gap: var(--layout-grid-gap);
 		gap: var(--grid-gap);
 	}

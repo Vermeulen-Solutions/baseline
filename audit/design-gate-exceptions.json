@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter plugin integration: the root maps Baseline's action colour, focus colour and radii onto the documented style hooks of the Eventual event plugins (--eventual-*, --eventual-list-*, --et-*), scheme-aware through light-dark(); custom properties only, inert without the plugins, and a site's unlayered :root values still win.",
-    "sha256": "9899996a208373b67f1bd438769912a5de6e7c959290fb10ed5362d73349c25f"
+    "reason": "Starter layout primitive and plugin integration: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by line numbers held in non-inheriting registered properties (--column, --column-sm, --column-md), with .column-subgrid carrying the lines inward, and both spacing policies treat it as a gap layout; the root maps Baseline's action colour, focus colour and radii onto the Eventual plugins' documented style hooks (--eventual-*, --eventual-list-*, --et-*), scheme-aware through light-dark(). New classes and custom properties only; existing pages are unchanged.",
+    "sha256": "dbead9df6ce3317986afd2e4d2b6a8c86c7dd32edefac48fff24d7f2a82b7311"
   },
   {
     "path": "src/styles/registry-aliases.css",
@@ -536,8 +536,8 @@
   },
   {
     "path": "src/components/dev/CompositionSpecimens.astro",
-    "reason": "Synthetic shared calibration infrastructure for production Disclosure/Cluster/Sidebar: long labels, surfaces, grouping, native fragments, narrow/RTL/editorial wrapper/missing-support states; protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "953b39b99f3b7b03287e26ba38bc77c63034649fc4d4b28e0ceec2186bfa63dc"
+    "reason": "Synthetic shared calibration infrastructure for production Disclosure/Cluster/Sidebar and the column grid: long labels, surfaces, grouping, native fragments, narrow/RTL/editorial wrapper/missing-support states, offset placement, a nested grid and a figure subgrid; protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "14451276452bfeccded0a4c115c762ddd8c0e32fc9bb6e614fb4a052265420f4"
   },
   {
     "path": "src/dev/disclosure-prose.md",
