@@ -13,6 +13,19 @@ export const MEDIA_EDGE_MAX_AGE = 3600;
 
 const ORIGIN_CACHE_CONTROL = 'X-Origin-Cache-Control';
 
+/**
+ * The edge-cache key of a media copy: the request URL with a `__edge` marker. Before standards 0.9.0 a
+ * site's middleware and cache provider stored media under the bare URL with a one-year lifetime; read
+ * now, such a copy carries no origin header and would keep a replaced image for the rest of that year.
+ * Keying copies under the marker means those old entries are never read again; they expire on their own.
+ */
+export const MEDIA_EDGE_KEY = ['__edge', 'media-1'];
+export function mediaEdgeKey(url) {
+  const keyed = new URL(url);
+  keyed.searchParams.set(MEDIA_EDGE_KEY[0], MEDIA_EDGE_KEY[1]);
+  return new Request(keyed.toString(), { method: 'GET' });
+}
+
 export function isMediaPath(pathname) {
   return pathname === '/_image' || pathname.startsWith('/_emdash/api/media/file/') || pathname.endsWith('/publicEventImage');
 }
@@ -24,7 +37,7 @@ export function isMediaPath(pathname) {
  */
 export async function serveMedia(request, next, { edgeCache, waitUntil } = {}) {
   if (!edgeCache || !['GET', 'HEAD'].includes(request.method)) return next();
-  const key = new Request(request.url, { method: 'GET' });
+  const key = mediaEdgeKey(request.url);
   try {
     const cached = await edgeCache.match(key);
     if (cached) {

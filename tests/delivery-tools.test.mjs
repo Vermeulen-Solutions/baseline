@@ -13,6 +13,27 @@ import { checkLive, coldUrl, measureTiming, median, parseSitemap, reroot, sitema
 const scratch = prefix => mkdtempSync(path.join(os.tmpdir(), prefix));
 const put = (root, file, text) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
 
+test('Workers rules: code that reads the removed locals.runtime getters is found, comments are not', async () => {
+  const { removedRuntimeLocals } = await import('../scripts/workers-rules.mjs');
+  const dir = scratch('runtime-locals-');
+  try {
+    assert.equal(removedRuntimeLocals(dir), null, 'no src folder');
+    put(dir, 'src/middleware.ts', [
+      '// locals.runtime.ctx throws on Workers with Astro 6+, so read locals.cfContext.',
+      'const ctx = (context.locals as any)?.cfContext;',
+    ].join('\n'));
+    assert.deepEqual(removedRuntimeLocals(dir), [], 'the fixed middleware passes; its comment is not read');
+    put(dir, 'src/middleware.ts', 'const ctx = (context.locals as any)?.runtime?.ctx;');
+    put(dir, 'src/pages/api/contact.ts', 'export const POST = async ({ locals }) => { const env = locals.runtime.env; };');
+    put(dir, 'src/lib/edge.mjs', 'export const keep = (event) => event.runtime.ctx; // no locals here');
+    assert.deepEqual(removedRuntimeLocals(dir).sort(), ['src/middleware.ts', 'src/pages/api/contact.ts']);
+    // Baseline's own source never reads them.
+    assert.deepEqual(removedRuntimeLocals(process.cwd()), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Workers rules: adapter minimum on EmDash 1.5, per-build HTML cache keys, declared @emdash-cms imports', () => {
   assert.equal(workersAdapterStatus('1.5.0', '14.3.3'), 'fail');
   assert.equal(workersAdapterStatus('1.5.0', '14.4.8'), 'pass');
