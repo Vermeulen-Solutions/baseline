@@ -202,6 +202,7 @@ export const AESTHETIC_LANES = {
   'technical-systems': {
     name: 'Technical Systems',
     description: 'Precision slate canvas, crisp 1px borders, high-contrast cobalt action, and compact structural density.',
+    typeScale: 'minor-third',
     record: {
       lane: 'Technical Systems — precision engineering grid and high-density operational clarity',
       metaphor: 'Calibrated laboratory instrumentation and anodized aluminum blueprints',
@@ -244,6 +245,7 @@ export const AESTHETIC_LANES = {
   'product-led-minimalism': {
     name: 'Product-Led Minimalism',
     description: 'Airy warm-alabaster canvas, charcoal ink, confident brand action, concentric card radii, and generous section rhythm.',
+    typeScale: 'major-third',
     record: {
       lane: 'Product-Led Minimalism — daylight-first clarity, generous whitespace, and tactile card geometry',
       metaphor: 'Architectural gallery daylight on matte alabaster surfaces',
@@ -286,6 +288,7 @@ export const AESTHETIC_LANES = {
   'editorial-paper': {
     name: 'Editorial Paper',
     description: 'Tactile warm paper canvas, deep espresso ink, editorial terracotta accent, crisp rules, and high typographic contrast.',
+    typeScale: 'perfect-fourth',
     record: {
       lane: 'Editorial Paper — warm archival print craft with high serif/sans typographic contrast',
       metaphor: 'Archival cotton bond paper, deep espresso letterpress ink, and engraved column rules',
@@ -328,6 +331,7 @@ export const AESTHETIC_LANES = {
   'luminous-futurism': {
     name: 'Luminous Futurism',
     description: 'Atmospheric cool canvas paired with deep obsidian dark surfaces, electric indigo/cyan accents, and smooth motion.',
+    typeScale: 'perfect-fifth',
     record: {
       lane: 'Luminous Futurism — atmospheric precision with deep obsidian dark surfaces and disciplined luminous accents',
       metaphor: 'Optical glass prisms and precision telemetry over deep obsidian slate',
@@ -594,6 +598,46 @@ export function colorLuminance(rawValue) {
 //   /* @contrast-pair --color-on-supporter on #6a9762 min 4.5 */
 //   /* @contrast-pair --color-on-turf on --color-turf-stripe */
 // The background may be a token or a literal colour (a stop of the ground); min defaults to 4.5.
+/** The site's named grounds: each `[data-ground="name"]` rule in global.css and its --ground-* values. */
+export function groundScopes(css) {
+  const grounds = {};
+  postcss.parse(css).walkRules(node => {
+    const name = node.selector.trim().match(/^\[data-ground=(["'])([\w-]+)\1\]$/)?.[2];
+    if (!name) return;
+    grounds[name] ??= {};
+    for (const decl of node.nodes || []) if (decl.type === 'decl' && decl.prop.startsWith('--ground-')) grounds[name][decl.prop] = decl.value;
+  });
+  return grounds;
+}
+
+/**
+ * Contrast pairs for each named ground, read the way global.css's [data-ground] rule remaps the colour tokens:
+ * text, muted (the text colour while --ground-muted is unset), link and focus (the text colour while unset) and
+ * the action colour, each on the ground's own background.
+ */
+export function groundContrastPairs(css, defaults) {
+  const pairs = [];
+  for (const [name, values] of Object.entries(groundScopes(css))) {
+    const text = values['--ground-text'];
+    const scope = {
+      ...defaults,
+      '--color-surface': values['--ground-bg'] ?? '',
+      '--color-text': text ?? '',
+      '--color-muted': values['--ground-muted'] ?? text ?? '',
+      '--color-link': values['--ground-link'] ?? text ?? '',
+      '--color-focus': values['--ground-focus'] ?? text ?? '',
+    };
+    pairs.push(
+      { id: `ground ${name}:text-on-ground`, fg: '--color-text', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:muted-on-ground`, fg: '--color-muted', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:link-on-ground`, fg: '--color-link', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:focus-on-ground`, fg: '--color-focus', bg: '--color-surface', scope, min: 3.0 },
+      { id: `ground ${name}:action-on-ground`, fg: '--color-action', bg: '--color-surface', scope, min: 3.0 },
+    );
+  }
+  return pairs;
+}
+
 export function declaredContrastPairs(css, scope) {
   const pairs = [];
   for (const match of String(css).matchAll(/@contrast-pair\s+(--[\w-]+)\s+on\s+(--[\w-]+|#[0-9a-fA-F]{3,8}\b|oklch\([^)]*\)|rgb\([^)]*\))(?:\s+min\s+(\d+(?:\.\d+)?))?/g)) {
@@ -830,6 +874,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     const darkTheme = page && page.L < 50;
     if (scope === 'light') return ` A section with data-surface="light" takes its ground from --surface-light-bg (the starter's white while unset), its text from --surface-light-text, -muted and -border, and its link from --surface-light-link (--color-action while unset). Set them in :root in global.css, or with --set "--root:--surface-light-link=<colour>".${darkTheme ? ' This site\'s theme is dark: give them the site\'s pale ground and its ink, or the theme\'s own values when no section is pale.' : ''}`;
     if (scope === 'dark') return ' A section with data-surface="dark" takes its ground from --surface-dark-bg, its text from --surface-dark-text, -muted and -border, and its link from --surface-dark-link (--color-focus-on-dark while unset). Set them in :root in global.css, or with --set "--root:--surface-dark-link=<colour>".';
+    if (scope.startsWith('ground ')) return ` A section with data-ground="${scope.slice(7)}" takes its colours from the --ground-* values in its [data-ground="${scope.slice(7)}"] rule in global.css: --ground-bg and --ground-text, and --ground-muted, --ground-link and --ground-focus (the text colour while unset). Change them there; the action colour is --color-action.`;
     if (pair.fg === '--color-link') return ' A link takes --color-action unless --color-link is set: it is declared in :root in the base layer of global.css, below the @theme block.';
     return '';
   };
@@ -854,6 +899,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     { id: 'dark:muted-on-surface', fg: '--color-muted', bg: '--color-surface', scope: allDark, min: 4.5 },
     { id: 'dark:focus-on-surface', fg: '--color-focus', bg: '--color-surface', scope: allDark, min: 3.0 },
     ...declaredContrastPairs(css, allDefaults),
+    ...groundContrastPairs(css, allDefaults),
   ];
 
   const contrast = [];
@@ -1188,7 +1234,7 @@ export function upsertCalibrationRecord(targetPath, css, cssPath = 'src/styles/g
     '- **Surfaces & Controls:** Check 3-tier surfaces (`--color-page`, `--color-surface`, `--color-elevated` / `.surface-elevated`), tactile `.btn` / `.btn--secondary` / `.btn--ghost` hierarchy, disabled/invalid, and `:focus-visible` states on `/_styleguide#palette` and `/_styleguide#controls`.',
     '- **Layout, Bento & Cards:** Check `Section`, `Container` (`reading`, `content`, `wide`, `breakout`), `Grid`, `.bento-grid`, and `Card` (`stacked`, `horizontal`, optional `transitionName`) on `/_styleguide#layout`.',
     '- **Media & Editorial Flow:** Check native `ResponsiveImage` (`loading="eager" fetchpriority="high"` on above-the-fold Hero media), `PartnersPanel`, `LogoTicker`, and `.flow` Markdown on the common specimens. For EmDash, also check `EditorialImage`, `PhotoGallery` and Portable Text in the platform extension.',
-    '- **Page Assembly & Self-Critique:** Read `.agents/skills/astro-site-design/references/astro-primitives.md` and `references/landing-page-archetypes.md` when assembling routes, then apply the 5-Point Visual Self-Critique Rubric (geometry alternation, purposeful surface depth, earned typography roles with no kicker labels or decorative indices, action weight separation, and 375px/768px/1440px reflow) and its generic-fingerprint check.',
+    '- **Page Assembly & Self-Critique:** Read `.agents/skills/astro-site-design/references/astro-primitives.md` when assembling routes, then the pacing source for this kind of site: `.agents/skills/site-art-direction/references/distinctive-direction.md` for an organisation, a place or a maker (a club, an association, a school, a workshop, a local business), `references/landing-page-archetypes.md` only for software, product or campaign pages. Then apply the 5-Point Visual Self-Critique Rubric (geometry alternation, purposeful surface depth, earned typography roles with no kicker labels or decorative indices, action weight separation, and 375px/768px/1440px reflow) and its generic-fingerprint check.',
     '- **Evidence:** Record captures and observed results before marking component specimens verified. Token calculations alone do not verify rendered components.',
     '',
   ].join('\n');
@@ -1480,7 +1526,7 @@ export function applyTokenOverrides(css, presetOrOverrides) {
   }
   const { ast, scopes } = tokenScopes(css);
   for (const scope of Object.keys(preset)) {
-    if (!['theme','root','dark','light','name','description','record'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
+    if (!['theme','root','dark','light','name','description','record','typeScale'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
   }
   for (const scope of ['theme','root','dark','light']) {
     for (const [name,value] of Object.entries(preset[scope] || {})) {
@@ -1727,6 +1773,9 @@ function main() {
     }
     selectedLaneId = options.lane;
     combinedOverrides = mergeOverrides(combinedOverrides, AESTHETIC_LANES[options.lane]);
+    // Every lane used to keep the starter's type scale, so sites that differed in fonts and colours still
+    // shared one ratio between heading levels. A lane names its ratio; --type-scale still overrides it.
+    if (AESTHETIC_LANES[options.lane].typeScale && !options.typeScale) options.typeScale = AESTHETIC_LANES[options.lane].typeScale;
     hasMutationRequest = true;
   }
 
@@ -1900,7 +1949,9 @@ function main() {
       const otherErrors = [...fontAudit.warnings, ...proxyAudit.issues];
       if (otherErrors.length) console.error('\nErrors:\n' + otherErrors.map(e => `- ${e}`).join('\n'));
     } else {
-      console.log('👉 Next Step (Stage 4.5 -> 5): Calibrate on /_styleguide, then read .agents/skills/astro-site-design/references/astro-primitives.md and references/landing-page-archetypes.md before assembling routes.');
+      // Every site used to be sent to the software landing-page recipe here, and organisations built its
+      // logo strip, benefit cards and closing dark band, which audit:composition reports as the template look.
+      console.log('👉 Next Step (Stage 4.5 -> 5): Calibrate on /_styleguide, then read .agents/skills/astro-site-design/references/astro-primitives.md and, before assembling routes, the pacing source for this site: .agents/skills/site-art-direction/references/distinctive-direction.md for an organisation, a place or a maker; .agents/skills/astro-site-design/references/landing-page-archetypes.md only for software, product or campaign pages.');
     }
   }
 

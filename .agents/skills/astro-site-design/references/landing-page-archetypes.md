@@ -66,7 +66,7 @@ When generating or refactoring a landing page, use this concrete sequence as a d
 3. **Problem-to-Solution Transition:** Contrast the incumbent friction with the deterministic new model.
 4. **Feature & Capability Variance:** Alternating structural geometries (e.g., asymmetric `.bento-grid`, sticky `<Sidebar>` narrative, or `.grid-hairline` matrix).
 5. **Objection Elimination & FAQ:** Native `<details class="disclosure">` accordion answering top objections, backed by Schema.org `FAQPage` JSON-LD for answer engine optimization (AEO).
-6. **Closing Conversion Banner:** Inverted high-contrast focal band (`<Section data-surface="dark" class="surface-spotlight">`) with the repeated primary CTA.
+6. **Closing next step:** The page's one next step, specific to what the visitor just read (a booking with the next free date, a quote form with the job type chosen, the plan they compared), set in the page's own layout, not as a separate band. A centred heading and button on a dark ground of their own is the most common template ending, and `audit:composition` reports it as `closing-band`; use a band only when the brand already ends that way in its own material, and record why.
 7. **Footer & Compliance:** Semantic landmarks, privacy/terms links, and skip link targets.
 
 ## Section composition with Baseline primitives
@@ -76,7 +76,7 @@ When generating or refactoring a landing page, use this concrete sequence as a d
 - **Feature & Benefit Grids:** Vary section geometry across the page—combine a `<Grid>` of `<Card>` items in one section with an exposed `1px` `.grid-hairline` matrix or `<Sidebar>` sticky narrative + spec list in the next. Never stack two identical 3-column card grids back-to-back.
 - **Long-Form Editorial & Breakouts:** Use `<Container breakout class="flow">` (`.content-grid`) when long-form text needs reading measure (`68ch`) while figures or galleries expand to `.content--feature`, `.content--wide`, or `.content--full`.
 - **Objections & FAQs:** Render native `<details class="disclosure">` (or `Disclosure.astro`) with native keyboard focus and toggle states. Never introduce a heavy client accordion script.
-- **Closing CTA:** Wrap closing conversion sections in a dedicated `<Section data-surface="dark" class="surface-spotlight">` to establish high visual contrast and an inverted focal surface that commands attention.
+- **Closing CTA:** Repeat the primary action where the argument ends, inside the last content section or as a specific next step beside its facts. Do not add a dedicated dark spotlight band for it by default (see step 6 of the build order: `closing-band`).
 
 ## High-craft architectural patterns (`src/styles/global.css`)
 

@@ -275,6 +275,86 @@ test('the column grid places items on 4, 8 and 12 columns without leaking placem
   assert.ok(css.includes(':where([data-spacing-policy="automatic-v2"]) :where(.grid, .grid-auto, .column-grid)'));
 });
 
+test('only software, product and campaign pages are sent to the landing-page recipe, which no longer ends on a dark band', () => {
+  const tokens = readFileSync('scripts/design-system.mjs', 'utf8');
+  // Both places that route page assembly name the organisation path first and scope the recipe.
+  const routes = tokens.split('\n').filter(line => line.includes('landing-page-archetypes.md'));
+  assert.equal(routes.length, 2);
+  for (const line of routes) {
+    assert.match(line, /distinctive-direction\.md`? for an organisation, a place or a maker/);
+    assert.match(line, /landing-page-archetypes\.md`? only for software, product or campaign pages/);
+  }
+  const recipe = readFileSync('.agents/skills/astro-site-design/references/landing-page-archetypes.md', 'utf8');
+  // audit:composition reports a closing dark band as closing-band; the recipe must not prescribe it.
+  assert.doesNotMatch(recipe, /Closing Conversion Banner/);
+  assert.doesNotMatch(recipe, /<Section data-surface="dark" class="surface-spotlight">/);
+  assert.match(recipe, /closing-band/);
+});
+
+test('named grounds remap every colour token, do not leak into nested grounds, and have their contrast checked', async () => {
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  const flat = css.replace(/\s+/g, ' ');
+  for (const name of ['--ground-bg', '--ground-text', '--ground-muted', '--ground-border', '--ground-link', '--ground-focus', '--ground-scheme']) {
+    assert.ok(flat.includes(`@property ${name} { syntax: '*'; inherits: false; }`), `${name} must not inherit`);
+  }
+  assert.match(flat, /\[data-ground\] \{ color-scheme: var\(--ground-scheme, light\); --color-surface: var\(--ground-bg\); --color-text: var\(--ground-text\);/);
+  assert.ok(flat.includes(':where(html, [data-surface="dark"], [data-surface="light"], [data-ground])'), 'derived tokens recompute on a ground');
+  const { groundScopes } = await import('../scripts/design-system.mjs');
+  const kraft = '@layer base { [data-ground="kraft"] { --ground-bg: oklch(84% 0.05 75); --ground-text: oklch(22% 0.03 60); --ground-scheme: light; } }';
+  assert.deepEqual(groundScopes(css + kraft), { kraft: { '--ground-bg': 'oklch(84% 0.05 75)', '--ground-text': 'oklch(22% 0.03 60)', '--ground-scheme': 'light' } });
+  const good = auditDesignTokens(css + kraft);
+  assert.ok(good.contrast.some(pair => pair.id === 'ground kraft:text-on-ground' && pair.status === 'pass'));
+  assert.equal(good.contrast.filter(pair => pair.id.startsWith('ground kraft:')).length, 5);
+  const faint = auditDesignTokens(css + '@layer base { [data-ground="fog"] { --ground-bg: oklch(90% 0 0); --ground-text: oklch(70% 0 0); } }');
+  assert.ok(faint.errors.some(error => /Contrast failure \(ground fog:text-on-ground\)/.test(error) && /data-ground="fog"/.test(error)));
+  // A ground used in markup without a declaration is reported by check:css; the styleguide's own specimen is declared.
+  const { inspectGroundReferences } = await import('../scripts/css-contracts.mjs');
+  const sources = [
+    { file: 'src/styles/global.css', source: kraft },
+    { file: 'src/pages/index.astro', source: '<section data-ground="kraft">a</section>\n<section data-ground="slate">b</section>' },
+  ];
+  assert.deepEqual(inspectGroundReferences(sources).map(f => [f.line, f.rule, f.message.slice(0, 22)]), [[2, 'undeclared-ground', 'data-ground="slate" ha']]);
+  const { inspectGuardrailTree } = await import('../scripts/css-contracts.mjs');
+  assert.deepEqual(inspectGuardrailTree().findings.filter(f => f.rule === 'undeclared-ground'), []);
+});
+
+test('a section can pause before it or join tight to the one above, with the same gap under both policies', () => {
+  const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  // A pause is one and a half steps on each side (three in all); a tight join is half a step at the end of the section above.
+  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-join="tight"]) { padding-block-start: 0; }'));
+  // They come after the same-ground join rule, so a shared join does not cancel them.
+  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]'));
+});
+
+test('each lane preset names its own type ratio, and the scale it writes passes the token audit', async () => {
+  const { generateTypeScale, TYPE_SCALE_RATIOS } = await import('../scripts/design-system.mjs');
+  assert.equal(AESTHETIC_LANES.neutral.typeScale, undefined, 'the neutral starter keeps its own scale');
+  const ratios = Object.entries(AESTHETIC_LANES).filter(([id]) => id !== 'neutral').map(([id, lane]) => [id, lane.typeScale]);
+  assert.deepEqual(ratios, [['technical-systems', 'minor-third'], ['product-led-minimalism', 'major-third'], ['editorial-paper', 'perfect-fourth'], ['luminous-futurism', 'perfect-fifth']]);
+  assert.equal(new Set(ratios.map(([, ratio]) => ratio)).size, ratios.length, 'no two lanes share a ratio');
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  for (const [id, ratio] of ratios) {
+    assert.ok(TYPE_SCALE_RATIOS[ratio], `${id}: ${ratio} is a named ratio`);
+    const written = applyTokenOverrides(applyTokenOverrides(css, id), { theme: generateTypeScale({ ratio }) });
+    assert.equal(auditDesignTokens(written).valid, true, `${id} writes a valid scale`);
+  }
+  // The CLI applies the lane's ratio unless --type-scale names another.
+  assert.match(readFileSync('scripts/design-system.mjs', 'utf8'), /if \(AESTHETIC_LANES\[options\.lane\]\.typeScale && !options\.typeScale\) options\.typeScale = AESTHETIC_LANES\[options\.lane\]\.typeScale;/);
+});
+
+test('the shared entrance and the interface easing take the world\'s motion, not one fade-up for every site', () => {
+  const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  assert.ok(flat.includes(':where([data-reveal]) { animation-name: var(--reveal-name, baseline-reveal);'), 'a world names its own entrance once');
+  assert.ok(flat.includes('--ease-world: var(--ease-smooth);'), 'a smooth curve until the world sets its character');
+  assert.ok(flat.includes('opacity var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms)'));
+  assert.ok(!flat.includes('var(--ease-smooth) var(--reveal-delay'), 'the entrance fallback uses the world easing');
+  // In its own :where(:root) rule, not the :root token block whose size sites are checked against.
+  assert.ok(flat.includes(':where(:root) { --ease-world: var(--ease-smooth); }'));
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);
@@ -374,7 +454,8 @@ test('reveal is CSS scroll-driven by default with the observer as fallback; regi
   const css = readFileSync('src/styles/global.css', 'utf8');
   const shell = readFileSync('src/layouts/SiteShell.astro', 'utf8');
   // Longhands: the minifier folds a shorthand and a timeline into a value browsers reject.
-  assert.match(css, /@supports \(animation-timeline: view\(\)\) \{\s*:where\(\[data-reveal\]\) \{\s*animation-name: baseline-reveal;\s*animation-timing-function: linear;\s*animation-fill-mode: both;\s*animation-timeline: view\(\);/);
+  // The world can name its own entrance (--reveal-name); baseline-reveal stays the fallback.
+  assert.match(css, /@supports \(animation-timeline: view\(\)\) \{\s*:where\(\[data-reveal\]\) \{\s*animation-name: var\(--reveal-name, baseline-reveal\);\s*animation-timing-function: linear;\s*animation-fill-mode: both;\s*animation-timeline: view\(\);/);
   assert.match(css, /@supports not \(animation-timeline: view\(\)\) \{\s*:where\(html\[data-reveal-ready\]\)/, 'the hiding rule applies only on the observer path');
   assert.ok(shell.includes("CSS.supports?.('animation-timeline: view()')"), 'SiteShell skips the observer where CSS reveals');
   const aliases = readFileSync('src/styles/registry-aliases.css', 'utf8');

@@ -143,6 +143,16 @@
 @property --column-sm { syntax: '*'; inherits: false; }
 @property --column-md { syntax: '*'; inherits: false; }
 
+/* A named ground's values belong to that ground: without inherits: false, a ground nested in another would
+   take the outer ground's muted, link or focus colour whenever it leaves one unset. */
+@property --ground-bg { syntax: '*'; inherits: false; }
+@property --ground-text { syntax: '*'; inherits: false; }
+@property --ground-muted { syntax: '*'; inherits: false; }
+@property --ground-border { syntax: '*'; inherits: false; }
+@property --ground-link { syntax: '*'; inherits: false; }
+@property --ground-focus { syntax: '*'; inherits: false; }
+@property --ground-scheme { syntax: '*'; inherits: false; }
+
 @layer base {
 	/* The hidden attribute always hides: a piece's own display (grid, flex) must not bring a hidden row back. */
 	[hidden]:not([hidden="until-found"]) {
@@ -409,8 +419,25 @@
 		color: var(--color-text);
 	}
 
+	/* Named grounds: the world's own materials as section grounds (kraft paper, slate, a kit colour), so a
+	   page changes ground between kinds of content instead of dropping in one dark band. The site declares
+	   each in global.css: [data-ground="kraft"] { --ground-bg: …; --ground-text: …; --ground-scheme: light; }
+	   with optional --ground-muted, --ground-link, --ground-focus and --ground-border; this rule remaps every
+	   colour token from them. design:tokens checks each declared ground's contrast. */
+	[data-ground] {
+		color-scheme: var(--ground-scheme, light);
+		--color-surface: var(--ground-bg);
+		--color-text: var(--ground-text);
+		--color-muted: var(--ground-muted, var(--ground-text));
+		--color-border: var(--ground-border, color-mix(in oklch, var(--ground-text) 22%, var(--ground-bg)));
+		--color-link: var(--ground-link, var(--ground-text));
+		--color-focus: var(--ground-focus, var(--ground-text));
+		background-color: var(--color-surface);
+		color: var(--color-text);
+	}
+
 	/* Derived surface and border tokens recompute per surface context. */
-	:where(html, [data-surface="dark"], [data-surface="light"]) {
+	:where(html, [data-surface="dark"], [data-surface="light"], [data-ground]) {
 		--color-elevated: color-mix(in oklch, var(--color-surface) 93%, var(--color-text) 7%);
 		--color-border-strong: color-mix(in oklch, var(--color-border) 68%, var(--color-text) 32%);
 		--color-action-subtle: color-mix(in oklch, var(--color-action) 12%, var(--color-surface));
@@ -1198,10 +1225,18 @@
 
 		/* Scroll reveal. Where scroll-driven animations are supported, CSS reveals [data-reveal]
 		   as it enters the viewport and no script runs; --reveal-range sets how far into its entry
-		   it is fully shown. Elsewhere SiteShell's IntersectionObserver path below takes over. */
+		   it is fully shown. Elsewhere SiteShell's IntersectionObserver path below takes over.
+		   --reveal-name sets the world's own quiet entrance once on :root (a @keyframes name), and
+		   --ease-world its motion character (steps(6) for a pixel or print world, a spring for things
+		   that bounce), so plain text and lists arrive the way this world's things do instead of the
+		   same fade-up on the same curve on every site. The card zoom uses --ease-world too. */
+		:where(:root) {
+			--ease-world: var(--ease-smooth);
+		}
+
 		@supports (animation-timeline: view()) {
 			:where([data-reveal]) {
-				animation-name: baseline-reveal;
+				animation-name: var(--reveal-name, baseline-reveal);
 				animation-timing-function: linear;
 				animation-fill-mode: both;
 				animation-timeline: view();
@@ -1217,8 +1252,8 @@
 
 			:where(html[data-reveal-ready]) :where([data-reveal]) {
 				transition:
-					opacity var(--duration-normal, var(--duration-slower)) var(--ease-smooth) var(--reveal-delay, 0ms),
-					transform var(--duration-normal, var(--duration-slower)) var(--ease-smooth) var(--reveal-delay, 0ms);
+					opacity var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms),
+					transform var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms);
 			}
 
 			:where(html[data-reveal-ready]) :where([data-reveal].is-revealed) {
@@ -1727,6 +1762,28 @@
 		+ :where(main > section, .section):where([data-surface="dark"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
 	:where([data-section-joins="shared"]) :where(main > section, .section):where([data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
 		+ :where(main > section, .section):where([data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) {
+		padding-block-start: 0;
+	}
+
+	/* Section rhythm. One step between every section is an even beat, and designed pages are not even:
+	   they pause before what matters and run on where one section continues another. data-pause opens a
+	   three-step gap before a section (one and a half steps on each side), for the page's signature moment;
+	   data-join="tight" closes the gap to half a step, for a section that continues the one above (a
+	   heading's list, a story's second half). Both give the same gap under either spacing policy and with
+	   or without same-ground joins, and each side keeps its own ground's colour. */
+	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) {
+		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+	}
+
+	:where(main > section, .section):where([data-pause]) {
+		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+	}
+
+	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) {
+		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5);
+	}
+
+	:where(main > section, .section):where([data-join="tight"]) {
 		padding-block-start: 0;
 	}
 

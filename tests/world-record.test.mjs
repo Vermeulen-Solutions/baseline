@@ -107,6 +107,25 @@ test('the layout grid is a recorded decision that says where pieces start', asyn
   assert.equal(layoutGrid(record().replace('## Next section', '## Next section\n- **Layout Grid:** columns — outside the record 1–3')), null);
 });
 
+test('the header is a recorded decision: an archetype with its reason, or the world thing it is built like', async () => {
+  const { headerKind, validateHeader, HEADER_KINDS } = await import('../scripts/check-art-direction.mjs');
+  assert.deepEqual([...HEADER_KINDS], ['capsule', 'hairline', 'bar', 'world']);
+  const withHeader = (line) => record().replace('- **World:**', `${line}\n- **World:**`);
+  const world = withHeader('- **Header:** world — the market price board, chalk on slate, with the stall\'s opening days');
+  assert.equal(headerKind(world), 'world');
+  assert.deepEqual(validateHeader(world, { required: true }), []);
+  assert.deepEqual(validateHeader(withHeader('- **Header:** hairline — the label is printed matter, so the masthead is a ruled line'), { required: true }), []);
+  // A new direction must record it; an older record without the line stays valid.
+  assert.equal(headerKind(record()), null);
+  assert.match(validateHeader(record(), { required: true }).join('\n'), /Header: add the line/);
+  assert.deepEqual(validateHeader(record()), []);
+  // Another word, or no detail, fails whenever the line is there.
+  assert.equal(headerKind(withHeader('- **Header:** glass')), 'invalid');
+  assert.match(validateHeader(withHeader('- **Header:** glass')).join('\n'), /first word must be capsule, hairline, bar or world/);
+  assert.match(validateHeader(withHeader('- **Header:** world')).join('\n'), /name the thing from the inventory/);
+  assert.match(validateHeader(withHeader('- **Header:** bar — <why>')).join('\n'), /say why this archetype fits/);
+});
+
 test('a new direction names the photographs and saved pictures its world is taken from', async () => {
   const { validateSources, worldSources, SOURCE_BAR } = await import('../scripts/check-art-direction.mjs');
   assert.deepEqual({ ...SOURCE_BAR }, { total: 4, client: 2, world: 2 });

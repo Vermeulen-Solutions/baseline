@@ -293,6 +293,26 @@ export function inspectTokenReferences(source, defined, { file = 'stylesheet.css
 }
 
 /** Advisory guardrail findings for the same source inputs check:css reads. */
+/**
+ * A data-ground="name" in markup needs a [data-ground="name"] rule with its --ground-* values somewhere in the
+ * project's CSS: the shared [data-ground] rule remaps every colour token from them, so an undeclared name leaves
+ * the section without a ground of its own (and design:tokens cannot check its contrast).
+ */
+export function inspectGroundReferences(sources) {
+  const declared = new Set();
+  for (const { source } of sources) for (const match of source.matchAll(/\[data-ground=(["'])([\w-]+)\1\]/g)) declared.add(match[2]);
+  const findings = [];
+  for (const { file, source } of sources) {
+    if (!file.endsWith('.astro')) continue;
+    source.split('\n').forEach((line, index) => {
+      for (const match of line.matchAll(/(?<!\[)\bdata-ground=(["'])([\w-]+)\1/g)) {
+        if (!declared.has(match[2])) findings.push({ file, line: index + 1, rule: 'undeclared-ground', message: `data-ground="${match[2]}" has no [data-ground="${match[2]}"] rule with its --ground-bg, --ground-text and --ground-scheme; declare it in global.css (docs/design-framework.md, Named grounds)` });
+      }
+    });
+  }
+  return findings;
+}
+
 export function inspectGuardrailTree(rootDir = process.cwd(), roots = ['src', 'profiles/static/project/src']) {
   const findings = [], seen = new Set();
   const sources = [];
@@ -321,5 +341,6 @@ export function inspectGuardrailTree(rootDir = process.cwd(), roots = ['src', 'p
   for (const dir of roots) collectScripts(path.resolve(rootDir, dir));
   const defined = definedCustomProperties([...sources.map(item => item.source), ...scripts]);
   for (const { file, source } of sources) findings.push(...inspectTokenReferences(source, defined, { file }));
+  findings.push(...inspectGroundReferences(sources));
   return { files: seen.size, findings };
 }

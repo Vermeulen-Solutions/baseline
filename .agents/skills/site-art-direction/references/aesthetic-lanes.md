@@ -22,6 +22,8 @@ High-density instrument panels, telemetry readouts, terminal precision, and indu
 - **Surfaces & Borders:** Sharp corners (`0px` or `2px` radius), micro-dot or hairline grid overlays, crosshair markers, corner bracket ticks, zero-blur drop shadows.
 - **Density:** Compact / High (`--spacing-content: 0.875rem`, `--spacing-grid: 1.25rem`).
 - **Layout Grid:** `columns`: tags, units and labels in 1–3, readouts and text from line 4, hairline rules on the column lines.
+- **Header:** `bar`: an exposed multi-cell bar with hairline cells, and a telemetry strip only when there is real status to show.
+- **Type scale:** `minor-third` (the preset writes it): compact steps for dense readouts.
 - **Anti-Patterns:** Pastel gradients, soft pill buttons with 9999px radius, playful bouncy motion, vague stock photos of people in glass offices.
 
 ---
@@ -41,6 +43,8 @@ Quiet, confident clarity with high functional readability, purposeful negative s
 - **Surfaces & Borders:** Balanced rounded corners (`6px` to `10px` radius), multi-layered soft drop shadows to create a lifted feel, zero gratuitous noise.
 - **Density:** Standard (`--spacing-content: 1.25rem`, `--spacing-grid: 1.75rem`).
 - **Layout Grid:** `columns`: heading and lead in 1–7, the product shot from line 7 to the edge; a set of equal features stays on `Grid` inside one placed block.
+- **Header:** `capsule`: the floating capsule on a solid lifted surface with a 1px border, no backdrop blur.
+- **Type scale:** `major-third` (the preset writes it).
 - **Anti-Patterns:** Cluttered tables without visual hierarchy, busy decorative badges, heavy neon glows, dither patterns.
 
 ---
@@ -61,6 +65,8 @@ Swiss editorial craftsmanship meets technical journalism. Rich typography, physi
 - **Surfaces & Borders:** Hairline solid ink divider rules, sharp square corners (`0px` radius), optional subtle paper grain texture.
 - **Density:** Spacious / Reading-led (`--spacing-content: 1.5rem`, `--measure-reading: 65ch`).
 - **Layout Grid:** `columns`: folio and section label in 1–3, text from line 4 at the reading measure, pictures from line 4 to the edge or at full width.
+- **Header:** `hairline`: the editorial masthead on an ink rule, numbered only when the order carries information.
+- **Type scale:** `perfect-fourth` (the preset writes it): a clear editorial contrast between headline and text.
 - **Anti-Patterns:** Floating glassmorphism cards, bright neon buttons, rounded cartoon pills, dark mode with neon gradients; the preset's cream ground, display serif and terracotta accent kept together, which is the look generated pages give every editorial, craft and food brief.
 
 ---
@@ -80,6 +86,8 @@ Deep cosmos, refractive glass, glowing edge highlights, dynamic gradients, and h
 - **Surfaces & Borders:** Frosted glassmorphism (`backdrop-filter: blur(16px)`), luminous edge borders (`box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.2)`), ambient radial backdrops.
 - **Density:** Varied / Cinematic (`--spacing-section: clamp(4rem, 12vi, 10rem)`).
 - **Layout Grid:** `columns`: the monumental line across 1–10, micro labels from line 10, media set off-centre on the column lines.
+- **Header:** `capsule`: the frosted capsule the lane's surfaces already are.
+- **Type scale:** `perfect-fifth` (the preset writes it): monumental headings over small text.
 - **Anti-Patterns:** Flat washed-out light mode, warm parchment paper, retro serif fonts, low-contrast muddy grays.
 
 ---
@@ -102,6 +110,8 @@ The maker's bench and the finished piece. For artists, sculptors, craftspeople, 
 - **Composition:** Object-led. Each section is one of the workshop's own things, from the inventory; the work at full width (`MediaStage`) when the photograph is strong, otherwise framed; works as plates or an index with previews (`IndexList preview`); one working feature from the craft (a request composed the way the maker prices).
 - **Density:** Spacious; few, large pictures.
 - **Layout Grid:** `columns`: the work in 1–8, its plate caption (material, size, year) from line 9.
+- **Header:** `world`: built like the maker's own label or sign (a stamped tag, an engraved plate), with the mark they put on finished work.
+- **Type scale:** `npm run design:tokens -- --type-scale major-third --write`; the work's titles and captions carry the page, not the headings.
 - **Token preset to seed:** `neutral`, then the photographs' colours.
 - **Anti-Patterns:** Tools in the hero instead of the finished work; thumbnail grids on the home page; stock photographs of hands; a page of headings, paragraphs and bare photographs with no object, surface or motion from the craft.
 
@@ -123,6 +133,8 @@ The noticeboard, the newsletter and the programme. For associations, municipalit
 - **Composition:** The next date first. Programmes and registers as `IndexList` with dated leads; one photograph of the people or the place at full width; ways to take part as a short, specific list rather than three cards.
 - **Density:** Standard; scannable lists, generous type.
 - **Layout Grid:** `intrinsic` when most pages are the agenda, registers and notices, which scan best in one column or as equal items; `columns` when the story and project pages carry the site, with dates in 1–3 and text from line 4.
+- **Header:** `world`: built like the organisation's notice board or the sign on its building, with the next date on it when there is one.
+- **Type scale:** `npm run design:tokens -- --type-scale minor-third --write`: dates, names and notices read at close sizes.
 - **Token preset to seed:** `neutral`.
 - **Anti-Patterns:** A corporate hero with a slogan and two buttons; three equal "Our mission / Our values / Our team" cards; dates hidden inside cards.
 
@@ -144,12 +156,14 @@ The scoreboard, the team sheet and the season. For sports clubs, leagues, venues
 - **Composition:** The next fixture and the last result first; teams as line-ups or ruled lists; one team photograph at full width; sponsors as a register, not a logo wall of equal tiles.
 - **Density:** Standard to compact for fixtures and results; spacious for the club's story.
 - **Layout Grid:** `columns`: dates and scores in 1–3, the fixture or the story from line 4; line-ups and results stay ruled lists inside it.
+- **Header:** `world`: built like the club's fixture board or scoreboard, carrying the next fixture.
+- **Type scale:** `npm run design:tokens -- --type-scale perfect-fourth --write`: scores and the next fixture large, the rest close to text size.
 - **Token preset to seed:** `neutral`.
 - **Anti-Patterns:** Fixtures as cards with a date badge; a stock stadium photograph; numbered section indices that are not shirt numbers or ranks.
 
 ## Custom / existing brand
 
-Use this lane when the profiles force the wrong identity: organic hospitality, playful illustration, photography-led fashion/travel/retail, or civic and multilingual services. Explain why the defaults do not fit and specify typography, palette roles, surfaces, density, the layout grid, and site-specific anti-patterns in the same record. Choose the layout grid with the Composition row of the expressive range in the skill: `columns` unless most pages are repeated records or a single reading column. A preserve/refine migration may use the existing brand as its visual anchor without inventing a new decorative motif.
+Use this lane when the profiles force the wrong identity: organic hospitality, playful illustration, photography-led fashion/travel/retail, or civic and multilingual services. Explain why the defaults do not fit and specify typography, palette roles, surfaces, density, the layout grid, the header (an archetype, or `world`: built like a thing from the inventory), and site-specific anti-patterns in the same record. Choose the layout grid with the Composition row of the expressive range in the skill: `columns` unless most pages are repeated records or a single reading column. A preserve/refine migration may use the existing brand as its visual anchor without inventing a new decorative motif.
 
 ## Composing Lanes with 4-Voice Typography & Surface Physics
 

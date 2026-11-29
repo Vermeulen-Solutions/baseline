@@ -78,7 +78,7 @@ The home page's moment is in its first two screens. One moment per page: two com
 
 ## 5. Plan the page's pacing by weight
 
-Write each primary page as a sequence of weights before building it: **heavy** (a full-width stage, a fitted line), **medium** (a split, a figure with text), **light** (a ruled list, a short paragraph). Vary the width (bleed, wide, reading), the ground and the density between neighbours. A page of five medium sections is the template look, however different the cards.
+Write each primary page as a sequence of weights before building it: **heavy** (a full-width stage, a fitted line), **medium** (a split, a figure with text), **light** (a ruled list, a short paragraph). Vary the width (bleed, wide, reading), the ground and the density between neighbours, and the space between them: a pause before the heavy section that carries the page (`data-pause`, three section steps) and a tight join where a light section continues the one above (`data-join="tight"`, half a step). A page of five medium sections is the template look, however different the cards, and so is one even gap between every section (`even-rhythm`).
 
 - Example for a club's home page: heavy (team photograph stage with the next fixture) → light (fixtures list) → medium (one story with its photograph) → light (sponsors as a ruled register) → heavy (closing line, fitted).
 - Do not open every section the same way. A section heading with a kicker above it and a lead beside it is one option; a heading alone, a heading inside the picture, or no heading at all (a list that explains itself) are others.
