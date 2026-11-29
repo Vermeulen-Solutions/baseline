@@ -318,6 +318,17 @@ test('named grounds remap every colour token, do not leak into nested grounds, a
   assert.deepEqual(inspectGuardrailTree().findings.filter(f => f.rule === 'undeclared-ground'), []);
 });
 
+test('a section can pause before it or join tight to the one above, with the same gap under both policies', () => {
+  const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  // A pause is one and a half steps on each side (three in all); a tight join is half a step at the end of the section above.
+  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-join="tight"]) { padding-block-start: 0; }'));
+  // They come after the same-ground join rule, so a shared join does not cancel them.
+  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]'));
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

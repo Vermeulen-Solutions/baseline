@@ -21,6 +21,9 @@
 //   when that repeat is structural (cards, media, or a kicker or split opening);
 // - no-full-width-media: photographs cover at least a tenth of the page but none spans the viewport;
 // - closing-band: the page ends on a centred heading and button on a ground of its own;
+// - even-rhythm: five or more sections, every gap between one's content and the next's within 16px (or a tenth):
+//   one even beat, which Baseline's single section step produced on every page until data-pause and
+//   data-join="tight" gave it a pause and a run-on;
 // - arrow-links: four or more links and buttons in main end on an arrow (a → or › glyph, or an .icon-nudge);
 //   world-building names "an arrow on every link" as chrome of a generated page, and Baseline's own utilities
 //   used to pair every button with one. ↗ on a link that leaves the site is not counted;
@@ -112,6 +115,16 @@ export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', '
 /** Floor findings for a direction made with sources (its record has a World › Sources line); advisories on older sites. */
 export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word', 'text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
 export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
+/**
+ * Five or more sections whose gaps all lie within the larger of 16px and a tenth of the middle gap: an even beat.
+ * A page with a pause (data-pause gives three steps) or a tight join (half a step) breaks it.
+ */
+export function evenRhythm(gaps = []) {
+  if (gaps.length < 4 || gaps.some((gap) => gap < 0)) return false;
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return sorted.at(-1) - sorted[0] <= Math.max(16, sorted[Math.floor(sorted.length / 2)] * 0.1);
+}
+
 /** Links and buttons in main that end on an arrow (a glyph or an .icon-nudge) before arrow-links is reported. */
 export const ARROW_LIMIT = 4;
 /** Arrow glyphs that end a link or button label; ↗ marks a link that leaves the site and is not counted. */
@@ -218,6 +231,7 @@ export function assessComposition(model) {
   const photographic = sections.some((s) => s.mediaCount > 0) && model.imageCover >= 0.1;
   if (photographic && !sections.some((s) => s.fullBleedMedia)) add('no-full-width-media', 'The page has photographs but none spans the viewport. One photograph at full width (MediaStage) usually says more than many small ones.');
   const last = sections.at(-1);
+  if (evenRhythm(model.sectionGaps)) add('even-rhythm', `The ${model.sectionGaps.length + 1} sections are spaced evenly (${Math.min(...model.sectionGaps)} to ${Math.max(...model.sectionGaps)}px apart): one even beat from top to bottom. Pause before the page's signature moment (data-pause) and run on where a section continues the one above (data-join="tight").`, { gaps: model.sectionGaps });
   if ((model.arrowActions ?? 0) >= ARROW_LIMIT) add('arrow-links', `${model.arrowActions} links and buttons end on an arrow. An arrow on every action reads as a generated page: keep one on the page's single next step and ↗ on links that leave the site.`, { count: model.arrowActions });
   if (last && last.centered && last.action && last.ground && sections.length >= 4) add('closing-band', 'The page ends on a centred heading and button on a band of its own: the most common template ending. End on something that belongs to the subject, or a quieter, specific next step.');
   if (model.splitHero) add('split-hero', 'The page opens with its heading beside a photograph: the opening of the template, however good the photograph. Put the words on the picture (MediaStage), let one line carry the first screen, or open with the content itself.');
@@ -1136,6 +1150,16 @@ export function measurePage() {
       return { elements: all.length, voices, surfaces, drawn, rotated, masked, typeSizes: typeSizes.size, colours: colours.size, motion: 0 };
     })(),
     sections: records,
+    // The space between one section's last content and the next one's first, in page order (read by even-rhythm).
+    sectionGaps: (() => {
+      const edges = sections.map((section) => {
+        const boxes = [...section.querySelectorAll('*')].filter(visible).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+        return boxes.length ? { top: Math.min(...boxes.map((r) => r.top)), bottom: Math.max(...boxes.map((r) => r.bottom)) } : null;
+      });
+      const gaps = [];
+      for (let i = 1; i < edges.length; i++) if (edges[i] && edges[i - 1]) gaps.push(Math.round(edges[i].top - edges[i - 1].bottom));
+      return gaps;
+    })(),
   };
 }
 

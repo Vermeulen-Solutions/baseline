@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout, ground and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values so a world's material grounds replace a single dark band; the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. New classes, attributes and custom properties only; existing pages are unchanged.",
-    "sha256": "878ff218c6876a8237404acdb339cb2ded381b46afd7c508746286511dda6384"
+    "reason": "Starter layout, ground, rhythm and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. New classes, attributes and custom properties only; existing pages are unchanged.",
+    "sha256": "4a79cce9b5ff7067950ed0dc9191ee9cf257bfe2e3ab0e5d8d70e39d18a2aef5"
   },
   {
     "path": "src/styles/registry-aliases.css",

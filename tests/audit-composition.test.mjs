@@ -55,6 +55,18 @@ test('a statement heading counts as a signature moment only when it stands out f
   assert.ok(!codes(page([section()], { h1Size: 200, h2Max: 60, h2Median: 60 })).includes('no-signature'), 'a giant opening line is a statement');
 });
 
+test('an even beat between five or more sections is reported; a pause or a tight join breaks it', async () => {
+  const { evenRhythm } = await import('../scripts/audit-composition.mjs');
+  assert.equal(evenRhythm([236, 237, 237, 236]), true, 'one step between every section');
+  assert.equal(evenRhythm([118, 355, 118, 59]), false, 'a pause and a tight join');
+  assert.equal(evenRhythm([236, 237, 237]), false, 'four sections are too few to call a rhythm');
+  assert.equal(evenRhythm([236, -40, 237, 236]), false, 'an overlapping section is not a gap');
+  const found = assessComposition(page([section()], { signature: true, sectionGaps: [120, 118, 121, 119, 120] }));
+  assert.deepEqual(found.map(f => f.code), ['even-rhythm']);
+  assert.match(found[0].message, /^The 6 sections are spaced evenly \(118 to 121px apart\)/);
+  assert.deepEqual(codes(page([section()], { signature: true, sectionGaps: [120, 360, 118, 60, 120] })), []);
+});
+
 test('an arrow on every link is reported, and the page measure counts the same glyphs', async () => {
   const { ARROW_LIMIT, TRAILING_ARROW, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
   assert.equal(ARROW_LIMIT, 4);

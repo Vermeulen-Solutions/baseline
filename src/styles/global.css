@@ -1757,6 +1757,28 @@
 		padding-block-start: 0;
 	}
 
+	/* Section rhythm. One step between every section is an even beat, and designed pages are not even:
+	   they pause before what matters and run on where one section continues another. data-pause opens a
+	   three-step gap before a section (one and a half steps on each side), for the page's signature moment;
+	   data-join="tight" closes the gap to half a step, for a section that continues the one above (a
+	   heading's list, a story's second half). Both give the same gap under either spacing policy and with
+	   or without same-ground joins, and each side keeps its own ground's colour. */
+	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) {
+		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+	}
+
+	:where(main > section, .section):where([data-pause]) {
+		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+	}
+
+	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) {
+		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5);
+	}
+
+	:where(main > section, .section):where([data-join="tight"]) {
+		padding-block-start: 0;
+	}
+
 	/* High-contrast forced-colors mode contracts: use system colors for interactive boundaries */
 	@media (forced-colors: active) {
 		:where(:focus-visible) {
