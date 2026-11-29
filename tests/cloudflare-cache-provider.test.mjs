@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import cloudflareCacheProvider from '../src/lib/cloudflare-cache-provider.mjs';
-import { MEDIA_EDGE_MAX_AGE, isMediaPath, serveMedia } from '../src/lib/media-edge-cache.mjs';
+import { MEDIA_EDGE_MAX_AGE, isMediaPath, mediaEdgeKey, serveMedia } from '../src/lib/media-edge-cache.mjs';
 
 function createFakeEdgeCache() {
   const store = new Map();
@@ -68,7 +68,7 @@ test('media keeps EmDash\'s browser header, gets a bounded edge copy and skips t
   assert.equal(await first.text(), 'webp-1');
   assert.equal(first.headers.get('Cache-Control'), 'public, max-age=0, must-revalidate', 'the browser revalidates: a replaced image keeps its URL');
 
-  const stored = edgeCache.store.get('https://example.workers.dev' + path);
+  const stored = edgeCache.store.get(mediaEdgeKey('https://example.workers.dev' + path).url);
   assert.equal(stored.headers.get('Cache-Control'), `public, max-age=${MEDIA_EDGE_MAX_AGE}`, 'the edge copy lives an hour, not a year');
   assert.equal(stored.headers.get('CDN-Cache-Control'), null);
 
@@ -86,6 +86,30 @@ test('media keeps EmDash\'s browser header, gets a bounded edge copy and skips t
   const again = await noEdge.onRequest(context('/_emdash/api/media/file/hero.jpg'), original);
   assert.equal(await again.text(), 'jpeg-2');
   assert.notEqual(again.headers.get('X-Astro-Cache'), 'HIT');
+});
+
+test('a year-long copy stored by the code before 0.9.0 is never served', async () => {
+  // The old middleware and provider stored media under the bare URL with `public, max-age=31536000,
+  // immutable`. Copies are now keyed under a marker, so such an entry is not read: the origin answers.
+  const edgeCache = createFakeEdgeCache();
+  const url = 'https://example.workers.dev/_emdash/api/media/file/01ABC.jpg';
+  edgeCache.store.set(url, new Response('old-year', { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' } }));
+  const next = async () => new Response('replaced', { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=0, must-revalidate' } });
+  const response = await serveMedia(new Request(url), next, { edgeCache });
+  assert.equal(await response.text(), 'replaced');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=0, must-revalidate');
+  assert.notEqual(response.headers.get('X-Astro-Cache'), 'HIT');
+  assert.ok(edgeCache.store.has(mediaEdgeKey(url).url), 'the new copy is stored under the marked key');
+  assert.match(mediaEdgeKey(url).url, /[?&]__edge=media-1$/);
+});
+
+test('the middleware reads the Workers execution context from locals.cfContext, never locals.runtime.ctx', async () => {
+  const { readFileSync } = await import('node:fs');
+  const middleware = readFileSync('src/middleware.ts', 'utf8');
+  // @astrojs/cloudflare on Astro 6+ turns locals.runtime.ctx into a getter that throws: every image answered 500.
+  const code = middleware.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
+  assert.doesNotMatch(code, /runtime\??\.ctx/);
+  assert.match(middleware, /const ctx = \(context\.locals as any\)\?\.cfContext;/);
 });
 
 test('a replaced image is served once the bounded edge copy has expired', async () => {

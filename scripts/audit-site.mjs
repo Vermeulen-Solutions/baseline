@@ -37,7 +37,7 @@ const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[a-zA-Z
 
 import { splitSQL } from './d1-snapshot.mjs';
 import { ruleActionability } from './audit-actionability.mjs';
-import { WORKERS_RULES, htmlCacheKeyedPerBuild, isWorkersSite, undeclaredEmDashImports, workersAdapterStatus } from './workers-rules.mjs';
+import { WORKERS_RULES, htmlCacheKeyedPerBuild, isWorkersSite, removedRuntimeLocals, undeclaredEmDashImports, workersAdapterStatus } from './workers-rules.mjs';
 
 export function ingestSQLSchema(db, text) {
   db.exec('PRAGMA foreign_keys = OFF;');
@@ -168,8 +168,13 @@ function deliveryRules(target, lock, pkgData, add) {
   if (!isWorkersSite(target)) {
     add('workers:astro-adapter', 'not-applicable', 'Cloudflare Workers sites only', 'No Wrangler configuration', { required: false, remediation: 'docs/site-standards-audit.md#workers-delivery' });
     add('workers:html-cache-per-build', 'not-applicable', 'Cloudflare Workers sites only', 'No Wrangler configuration', { required: false, remediation: 'docs/site-standards-audit.md#workers-delivery' });
+    add('workers:runtime-locals', 'not-applicable', 'Cloudflare Workers sites only', 'No Wrangler configuration', { required: false, remediation: 'docs/site-standards-audit.md#workers-delivery' });
     return;
   }
+  const runtimeLocals = removedRuntimeLocals(target);
+  add('workers:runtime-locals', runtimeLocals === null ? 'unverified' : runtimeLocals.length ? 'fail' : 'pass', 'No site code reads locals.runtime.ctx, .env, .cf or .caches, which throw under @astrojs/cloudflare on Astro 6+ (use locals.cfContext, the cloudflare:workers env, request.cf, the global caches)',
+    runtimeLocals === null ? 'No src folder' : runtimeLocals.length ? `Reads removed runtime locals: ${runtimeLocals.join(', ')}` : 'None found',
+    { evidence: ['src'], remediation: 'docs/site-standards-audit.md#workers-delivery' });
   const emdash = lock.entries?.get('emdash')?.version;
   const adapter = lock.entries?.get('@astrojs/cloudflare')?.version;
   add('workers:astro-adapter', workersAdapterStatus(emdash, adapter), `@astrojs/cloudflare ${WORKERS_RULES.adapterMinimum} or newer with EmDash ${WORKERS_RULES.emdashFrom} or newer`,

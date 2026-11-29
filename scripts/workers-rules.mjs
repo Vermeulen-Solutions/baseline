@@ -4,7 +4,9 @@
 // - @astrojs/cloudflare below 14.4 leaves a CommonJS require("path") (PostCSS, through EmDash 1.5's
 //   sanitize-html) in the Workers bundle, and every page fails;
 // - an HTML edge cache keyed by URL alone keeps serving the previous build's pages after a deploy,
-//   pointing at stylesheets the new deploy no longer has, so pages render unstyled.
+//   pointing at stylesheets the new deploy no longer has, so pages render unstyled;
+// - code that reads `locals.runtime.ctx` (or `.env`, `.cf`, `.caches`) throws under @astrojs/cloudflare on
+//   Astro 6 and later (learned taking standards 0.11.0 to a Workers site: every image answered 500).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -40,6 +42,28 @@ export function htmlCacheKeyedPerBuild(dir) {
   if (!providers.length) return null;
   if (providers.some(name => /__SITE_BUILD_ID__|\bbuildId\b|\bBUILD_ID\b/.test(fs.readFileSync(path.join(lib, name), 'utf8')))) return true;
   return retainsPreviousAssets(dir);
+}
+
+// Site source files that read `locals.runtime.ctx`, `.env`, `.cf` or `.caches`. @astrojs/cloudflare on Astro 6
+// and later turns each into a getter that throws: Baseline's own media middleware read `runtime.ctx` in
+// standards 0.9.0-0.11.0 and every image on a Workers site answered 500. Comment lines are not read.
+// Returns the relative paths, or null when the site has no src folder.
+export function removedRuntimeLocals(dir) {
+  const src = path.join(dir, 'src');
+  if (!fs.existsSync(src)) return null;
+  const found = [];
+  const walk = (current, depth) => {
+    if (depth > 8) return;
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) { if (!['node_modules', 'dist'].includes(entry.name)) walk(full, depth + 1); continue; }
+      if (!/\.(?:astro|ts|mts|js|mjs|tsx|jsx)$/.test(entry.name)) continue;
+      const code = fs.readFileSync(full, 'utf8').split('\n').filter(line => !/^\s*(?:\/\/|\*|\/\*)/.test(line)).join('\n');
+      if (/\blocals\b[^;\n]*\bruntime\??\.(?:ctx|env|cf|caches)\b/.test(code)) found.push(path.relative(dir, full).replaceAll('\\', '/'));
+    }
+  };
+  walk(src, 0);
+  return found;
 }
 
 // A build or deploy script that runs the seven-day asset retention before upload.

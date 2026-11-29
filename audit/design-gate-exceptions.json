@@ -597,8 +597,8 @@
   },
   {
     "path": "src/middleware.ts",
-    "reason": "Functional starter request policy: opt-in page redirects, bounded robots caching and explicit browser revalidation for public HTML without an existing policy/session cookie; no client visual implementation. Exact LF-normalized source hash. Non-visual production hardening: wraps the existing media/robots/HTML cache middleware so every response receives missing baseline security headers. Exact LF-normalized source hash. Applies the optional computed Content-Security-Policy (CSP_MODE) before the baseline security headers. Media caching moved to src/lib/media-edge-cache.mjs: EmDash's browser header kept, one-hour edge copy; no visual change.",
-    "sha256": "cdf0e3e8e29e1a4c1ad549baf814801366ab8281c71fed729f83f658ac4b32c3"
+    "reason": "Functional starter request policy: opt-in page redirects, bounded robots caching and explicit browser revalidation for public HTML without an existing policy/session cookie; no client visual implementation. Exact LF-normalized source hash. Non-visual production hardening: wraps the existing media/robots/HTML cache middleware so every response receives missing baseline security headers. Exact LF-normalized source hash. Applies the optional computed Content-Security-Policy (CSP_MODE) before the baseline security headers. Media caching moved to src/lib/media-edge-cache.mjs: EmDash's browser header kept, one-hour edge copy; no visual change. On Workers it takes waitUntil from locals.cfContext (locals.runtime.ctx throws under @astrojs/cloudflare on Astro 6+).",
+    "sha256": "474c1f4afb04d3d12986cd5f6faa7bdbbff6d48174dd2b4514a3b15857490ea7"
   },
   {
     "path": "src/plugins/baseline-metadata/index.ts",
@@ -622,8 +622,8 @@
   },
   {
     "path": "src/lib/media-edge-cache.mjs",
-    "reason": "Non-visual delivery helper: bounded edge copy of media responses that keeps EmDash's browser Cache-Control (images can be replaced under the same URL). Exact LF-normalized source hash.",
-    "sha256": "0e7f455ba390054e9999f0dfc251272a8a4a97df380fff98f6b0e90c56c47c65"
+    "reason": "Non-visual delivery helper: bounded edge copy of media responses that keeps EmDash's browser Cache-Control (images can be replaced under the same URL), stored under a marked key so year-long copies from older code are never read. Exact LF-normalized source hash.",
+    "sha256": "6b688811668ef1cad0449f80d0c96723084f5560e3c18aa546485bf1fc18d8f5"
   },
   {
     "path": "src/components/PostListItem.astro",

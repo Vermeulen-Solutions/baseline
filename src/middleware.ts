@@ -15,7 +15,9 @@ const handle = async (context: APIContext, next: MiddlewareNext): Promise<Respon
   // copy saves the transform for up to an hour (src/lib/media-edge-cache.mjs).
   if (isMediaPath(context.url.pathname) && ['GET', 'HEAD'].includes(context.request.method)) {
     const edgeCache = typeof caches !== 'undefined' && (caches as any).default ? (caches as any).default : null;
-    const ctx = (context.locals as any)?.runtime?.ctx;
+    // @astrojs/cloudflare (Astro 6+) puts the execution context on locals.cfContext. locals.runtime.ctx is a
+    // getter that throws there, and reading it answered every image on a Workers site with a 500.
+    const ctx = (context.locals as any)?.cfContext;
     const waitUntil = typeof ctx?.waitUntil === 'function' ? ctx.waitUntil.bind(ctx) : undefined;
     return serveMedia(context.request, next, { edgeCache, waitUntil });
   }
