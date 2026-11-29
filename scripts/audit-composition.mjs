@@ -83,13 +83,17 @@
 // - world-motion (once per run): an animation the Art Direction Record names in World › Motion
 //   (its @keyframes name) never ran on the audited routes while scrolling. Read from AGENTS.md in the
 //   working directory, or --record <file>.
+// - layout-grid (once per run): the record says Layout Grid: columns, and no audited route places a piece
+//   on a page grid (eight or more column tracks, at least half the screen wide, a child starting after the
+//   first track, children of unequal widths). The column grid was in the starter and sites still came out
+//   stacked, because nothing held the decision; the record now does, and this checks it was built.
 // - with --references <references.md>: each selected reference's live page is measured the same way
 //   (at the wide width, consent declined) and every route is printed beside the references' median on
 //   drawn objects, running animations, rotated or masked objects, surfaces, colours, type sizes and
 //   elements, and the studio level (STUDIO_LEVEL), with an arrow where the page has under half of the
 //   higher. Advisory: the Stage 5 comparison reads it.
 // It also prints the measurements behind them: largest h1 and h2, body size, image cover and
-// full-width media count. bare-page, soft-photo and world-motion are the floor: each says the
+// full-width media count. bare-page, soft-photo, world-motion and layout-grid are the floor: each says the
 // recorded world is missing from the built page, so the command exits 1 on them. The other
 // findings are advisory prompts for the site-art-direction skill's distinctive-direction steps,
 // not a design verdict, and fail only with --strict.
@@ -98,10 +102,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DECLINE, isBotWall, msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
-import { motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
+import { layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
 
 /** Findings that fail the run: the recorded world is missing from the built page. */
-export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', 'impression-motion']);
+export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid']);
 /** Floor findings for a direction made with sources (its record has a World › Sources line); advisories on older sites. */
 export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word', 'text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
 export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
@@ -783,6 +787,14 @@ export function assessWorldMotion(named, ran) {
   return { code: 'world-motion', missing, message: `The Art Direction Record names ${missing.map((n) => `\`${n}\``).join(', ')} in World › Motion, and ${missing.length === 1 ? 'it never ran' : 'none of them ran'} on these routes while scrolling. Build each on the object it belongs to as a CSS animation of that name (with prefers-reduced-motion: no-preference), or correct the record.` };
 }
 
+/** The record says Layout Grid: columns, and no audited route places a piece on a page grid (null otherwise). */
+export function assessLayoutGrid(grid, placements) {
+  if (grid !== 'columns') return null;
+  const total = placements.reduce((sum, n) => sum + (n || 0), 0);
+  if (total > 0) return null;
+  return { code: 'layout-grid', message: 'The Art Direction Record says Layout Grid: columns, and no audited route places a piece on a page grid: every section is stacked at full width or laid out as equal items. Place the pieces the record names on .column-grid (docs/native-composition.md, Column grid), or correct the record to intrinsic with the reason.' };
+}
+
 /** What a made page has in quantity, measured the same way on the page and on its references. */
 export const GAP_MEASURES = Object.freeze([
   ['drawn', 'drawn objects (SVG or canvas, 32px or more)'],
@@ -1057,6 +1069,22 @@ export function measurePage() {
     imageCover: +(imageArea / (vw * document.documentElement.scrollHeight)).toFixed(2),
     fullWidthMedia: fullWidth,
     // A signature is also a drawn object at stage size: an SVG or canvas spanning most of the width or a screen tall.
+    // Page grids that place unequal pieces: a grid of eight or more column tracks, at least half the
+    // screen wide, with a child starting after its first track and children of unequal widths (a row of
+    // equal cards on a twelve-column grid is not a placement). Read by the layout-grid finding.
+    gridPlacements: [...document.body.querySelectorAll('*')].filter((grid) => {
+      const s = getComputedStyle(grid);
+      if (!/grid/.test(s.display) || !visible(grid)) return false;
+      const tracks = s.gridTemplateColumns.split(/\s+/).filter((t) => /^[\d.]+px$/.test(t)).map(parseFloat);
+      const box = grid.getBoundingClientRect();
+      if (tracks.length < 8 || box.width < vw * 0.5) return false;
+      const rtl = s.direction === 'rtl';
+      const start = rtl ? box.right - parseFloat(s.paddingRight) : box.left + parseFloat(s.paddingLeft);
+      const children = [...grid.children].filter(visible).map((child) => child.getBoundingClientRect()).filter((r) => r.width > 0);
+      const offset = children.some((r) => (rtl ? start - r.right : r.left - start) >= tracks[0] * 0.9);
+      const unequal = children.some((r) => Math.abs(r.width - children[0].width) > 2);
+      return offset && unequal;
+    }).length,
     signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview]'))
       || [...main.querySelectorAll('svg, canvas')].some((d) => { const r = d.getBoundingClientRect(); return r.width >= vw * 0.6 || r.height >= Math.min(innerHeight, 900) * 0.45; }),
     craft: (() => {
@@ -1287,6 +1315,7 @@ async function main() {
   if (options.references && !existsSync(options.references)) throw Error(`--references file not found: ${options.references}`);
   const named = recordFile ? worldMotionNames(readFileSync(recordFile, 'utf8')) : [];
   const tier = recordFile ? motionTier(readFileSync(recordFile, 'utf8')) : null;
+  const grid = recordFile ? layoutGrid(readFileSync(recordFile, 'utf8')) : null;
   const sourced = recordFile ? worldSources(readFileSync(recordFile, 'utf8')) !== null : false;
   const sources = options.references ? selectedSources(readFileSync(options.references, 'utf8')) : [];
   const ran = new Set();
@@ -1347,11 +1376,12 @@ async function main() {
   }
   const worldMotion = assessWorldMotion(named, ran);
   const impression = assessImpression(tier, results.map((r) => r.model.impression).filter(Boolean));
-  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : []);
+  const layout = assessLayoutGrid(grid, results.map((r) => r.model.gridPlacements));
+  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], layout ? [layout] : []);
   const floorList = floorCodes(sourced);
   const floor = all.filter((f) => floorList.includes(f.code)).length;
   const advisory = all.length - floor;
-  const report = { routes: results, site: [worldMotion, impression].filter(Boolean), named, tier, references };
+  const report = { routes: results, site: [worldMotion, impression, layout].filter(Boolean), named, tier, grid, references };
   if (options.json) console.log(JSON.stringify(report, null, 2));
   if (options.out) writeFileSync(options.out, JSON.stringify(report, null, 2));
   if (!options.json) {
@@ -1359,6 +1389,8 @@ async function main() {
     if (impression) console.log(`[impression-motion] ${impression.message}`);
     else if (tier === 'impression') console.log('Motion Tier impression: smoothed scroll, moving page changes and a pinned scene are present.');
     else if (named.length) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
+    if (layout) console.log(`[layout-grid] ${layout.message}`);
+    else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);
     console.log(`Composition audit: ${floor} floor finding${floor === 1 ? '' : 's'} (${floorList.join(', ')}: fix them), ${advisory} advisory, on ${results.length} route${results.length === 1 ? '' : 's'}. See site-art-direction/references/world-building.md and distinctive-direction.md.`);
     if (references.length) console.log('The measures against the references are what the page still has to build to reach their level; they go to the Stage 5 comparison (new-site-workflow/references/impeccable-passes.md).');
   }

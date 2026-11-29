@@ -21,6 +21,7 @@ High-density instrument panels, telemetry readouts, terminal precision, and indu
   - *Accents / Status:* High-visibility functional colors — phosphor amber (`oklch(75% 0.18 65)`), telemetry green (`oklch(78% 0.20 145)`), or radar cyan (`oklch(80% 0.14 210)`).
 - **Surfaces & Borders:** Sharp corners (`0px` or `2px` radius), micro-dot or hairline grid overlays, crosshair markers, corner bracket ticks, zero-blur drop shadows.
 - **Density:** Compact / High (`--spacing-content: 0.875rem`, `--spacing-grid: 1.25rem`).
+- **Layout Grid:** `columns`: tags, units and labels in 1–3, readouts and text from line 4, hairline rules on the column lines.
 - **Anti-Patterns:** Pastel gradients, soft pill buttons with 9999px radius, playful bouncy motion, vague stock photos of people in glass offices.
 
 ---
@@ -39,6 +40,7 @@ Quiet, confident clarity with high functional readability, purposeful negative s
   - *Accents:* Purposeful, restrained single accent (e.g. cobalt blue, neutral graphite, or deep indigo).
 - **Surfaces & Borders:** Balanced rounded corners (`6px` to `10px` radius), multi-layered soft drop shadows to create a lifted feel, zero gratuitous noise.
 - **Density:** Standard (`--spacing-content: 1.25rem`, `--spacing-grid: 1.75rem`).
+- **Layout Grid:** `columns`: heading and lead in 1–7, the product shot from line 7 to the edge; a set of equal features stays on `Grid` inside one placed block.
 - **Anti-Patterns:** Cluttered tables without visual hierarchy, busy decorative badges, heavy neon glows, dither patterns.
 
 ---
@@ -58,6 +60,7 @@ Swiss editorial craftsmanship meets technical journalism. Rich typography, physi
   - *Accents:* One spot colour taken from the client's own printed matter or place (a cover, a spine, a door, the logo). The preset seeds a terracotta; vermilion red (`oklch(58% 0.22 25)`) and forest ink are other spot colours of the kind.
 - **Surfaces & Borders:** Hairline solid ink divider rules, sharp square corners (`0px` radius), optional subtle paper grain texture.
 - **Density:** Spacious / Reading-led (`--spacing-content: 1.5rem`, `--measure-reading: 65ch`).
+- **Layout Grid:** `columns`: folio and section label in 1–3, text from line 4 at the reading measure, pictures from line 4 to the edge or at full width.
 - **Anti-Patterns:** Floating glassmorphism cards, bright neon buttons, rounded cartoon pills, dark mode with neon gradients; the preset's cream ground, display serif and terracotta accent kept together, which is the look generated pages give every editorial, craft and food brief.
 
 ---
@@ -76,6 +79,7 @@ Deep cosmos, refractive glass, glowing edge highlights, dynamic gradients, and h
   - *Gradients:* Controlled luminescent accents (electric violet, laser cyan, cyber magenta).
 - **Surfaces & Borders:** Frosted glassmorphism (`backdrop-filter: blur(16px)`), luminous edge borders (`box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.2)`), ambient radial backdrops.
 - **Density:** Varied / Cinematic (`--spacing-section: clamp(4rem, 12vi, 10rem)`).
+- **Layout Grid:** `columns`: the monumental line across 1–10, micro labels from line 10, media set off-centre on the column lines.
 - **Anti-Patterns:** Flat washed-out light mode, warm parchment paper, retro serif fonts, low-contrast muddy grays.
 
 ---
@@ -97,6 +101,7 @@ The maker's bench and the finished piece. For artists, sculptors, craftspeople, 
 - **Surfaces & Borders:** Grounds from the workshop's own materials as the photographs show them, with edges that material has; photographs framed as this workshop presents its work, with the shadow the object would cast; hairline rules for lists.
 - **Composition:** Object-led. Each section is one of the workshop's own things, from the inventory; the work at full width (`MediaStage`) when the photograph is strong, otherwise framed; works as plates or an index with previews (`IndexList preview`); one working feature from the craft (a request composed the way the maker prices).
 - **Density:** Spacious; few, large pictures.
+- **Layout Grid:** `columns`: the work in 1–8, its plate caption (material, size, year) from line 9.
 - **Token preset to seed:** `neutral`, then the photographs' colours.
 - **Anti-Patterns:** Tools in the hero instead of the finished work; thumbnail grids on the home page; stock photographs of hands; a page of headings, paragraphs and bare photographs with no object, surface or motion from the craft.
 
@@ -117,6 +122,7 @@ The noticeboard, the newsletter and the programme. For associations, municipalit
 - **Surfaces & Borders:** The organisation's own things from the inventory, a frame shape taken from its place, and grounds from the materials of that place as the photographs show them.
 - **Composition:** The next date first. Programmes and registers as `IndexList` with dated leads; one photograph of the people or the place at full width; ways to take part as a short, specific list rather than three cards.
 - **Density:** Standard; scannable lists, generous type.
+- **Layout Grid:** `intrinsic` when most pages are the agenda, registers and notices, which scan best in one column or as equal items; `columns` when the story and project pages carry the site, with dates in 1–3 and text from line 4.
 - **Token preset to seed:** `neutral`.
 - **Anti-Patterns:** A corporate hero with a slogan and two buttons; three equal "Our mission / Our values / Our team" cards; dates hidden inside cards.
 
@@ -137,12 +143,13 @@ The scoreboard, the team sheet and the season. For sports clubs, leagues, venues
 - **Surfaces & Borders:** The club's or venue's own things from the inventory, with the marks of its ground or its room; hairline rules for tables.
 - **Composition:** The next fixture and the last result first; teams as line-ups or ruled lists; one team photograph at full width; sponsors as a register, not a logo wall of equal tiles.
 - **Density:** Standard to compact for fixtures and results; spacious for the club's story.
+- **Layout Grid:** `columns`: dates and scores in 1–3, the fixture or the story from line 4; line-ups and results stay ruled lists inside it.
 - **Token preset to seed:** `neutral`.
 - **Anti-Patterns:** Fixtures as cards with a date badge; a stock stadium photograph; numbered section indices that are not shirt numbers or ranks.
 
 ## Custom / existing brand
 
-Use this lane when the profiles force the wrong identity: organic hospitality, playful illustration, photography-led fashion/travel/retail, or civic and multilingual services. Explain why the defaults do not fit and specify typography, palette roles, surfaces, density, and site-specific anti-patterns in the same record. A preserve/refine migration may use the existing brand as its visual anchor without inventing a new decorative motif.
+Use this lane when the profiles force the wrong identity: organic hospitality, playful illustration, photography-led fashion/travel/retail, or civic and multilingual services. Explain why the defaults do not fit and specify typography, palette roles, surfaces, density, the layout grid, and site-specific anti-patterns in the same record. Choose the layout grid with the Composition row of the expressive range in the skill: `columns` unless most pages are repeated records or a single reading column. A preserve/refine migration may use the existing brand as its visual anchor without inventing a new decorative motif.
 
 ## Composing Lanes with 4-Voice Typography & Surface Physics
 

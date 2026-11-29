@@ -131,6 +131,34 @@ export function validateMotionTier(markdown, { required = false } = {}) {
   return [];
 }
 
+// How the pages are laid out. Sections built with Grid, Container and stacked blocks read as a
+// template even when every piece is good: a heading, a paragraph and a photograph one under the
+// other. The column grid places a few unequal pieces on shared lines instead; it was in the starter
+// and went unused, because nothing asked for the decision. The record now takes it.
+export const LAYOUT_GRIDS = Object.freeze(['columns', 'intrinsic']);
+
+/** The record's Layout Grid: 'columns' or 'intrinsic'; null when the record has no such line; 'invalid' for another word. */
+export function layoutGrid(markdown) {
+  const line = recordSection(markdown).find(entry => /^\s*- \*\*Layout Grid:\*\*/.test(entry));
+  if (!line) return null;
+  const word = (line.replace(/^\s*- \*\*Layout Grid:\*\*/, '').trim().match(/^[A-Za-z]+/) ?? [''])[0].toLowerCase();
+  return LAYOUT_GRIDS.includes(word) ? word : 'invalid';
+}
+
+/** With required: a new direction records its layout grid. A Layout Grid line that is present is always checked. */
+export function validateLayoutGrid(markdown, { required = false } = {}) {
+  const line = recordSection(markdown).find(entry => /^\s*- \*\*Layout Grid:\*\*/.test(entry));
+  const form = '- **Layout Grid:** columns — <where pieces start, by column: labels in 1–3, text from line 4, pictures from line 7> | intrinsic — <why the pages are equal items or one reading column>';
+  if (!line) return required ? [`Layout Grid: add the line ${form} to the record (site-art-direction, "Record the layout grid").`] : [];
+  const grid = layoutGrid(markdown);
+  if (grid === 'invalid') return [`Layout Grid: the first word must be columns or intrinsic (${form}).`];
+  const detail = line.replace(/^\s*- \*\*Layout Grid:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
+  if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Layout Grid: after "${grid}", say ${grid === 'columns' ? 'where the pieces start, by column' : 'why the pages need no column grid'} (${form}).`];
+  // A columns decision names lines, or every section ends up wherever the first page put it.
+  if (grid === 'columns' && !/\d/.test(detail)) return [`Layout Grid: say where the pieces start by column number, such as "labels in 1–3, text from line 4" (${form}).`];
+  return [];
+}
+
 // Where the world comes from. Trial sites for unrelated trades shared one look because each took its
 // devices from the same written list; a world taken from this client's photographs and from saved
 // pictures of the trade's real things (design:world) differs from site to site. The record names
@@ -474,6 +502,7 @@ export function formatRecordDiagnostics(markdown, errors) {
     '  - Spatial Density: <concrete spacing approach>',
     '- **Site Anti-Patterns:** <first ban>; <second ban>; <optional third ban>',
     '- **Motion Tier:** <task | editorial | impression> — "<the client\'s words that decide it>"',
+    '- **Layout Grid:** <columns — where pieces start, by column | intrinsic — why the pages need no column grid>',
   ];
   let fence = null, inRecord = false;
   const received = [];
@@ -567,6 +596,8 @@ function main() {
   }
   // A new direction (the flag is passed at Stage 4) records its motion tier; a tier that is written is always checked.
   errors.push(...validateMotionTier(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
+  // And its layout grid; a Layout Grid line that is written is always checked.
+  errors.push(...validateLayoutGrid(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
   // The same new direction names the photographs and saved pictures its world is taken from.
   errors.push(...validateSources(agentsMd, { required: args.includes('--require-references'), exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   // And it chose its display face from a specimen sheet; a site that has sheets keeps its face on one.
