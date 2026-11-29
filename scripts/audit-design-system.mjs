@@ -86,6 +86,9 @@ export function designSystemRules(target, add) {
     const threeTierSurfaces = /--color-elevated\s*:/.test(css) && /--surface-glass\s*:/.test(css);
     const bentoAndSpecimenPrimitives = /\.bento-grid\b/.test(css) && /\.ui-specimen\b/.test(css);
     const tactileActionVariants = /\.btn--secondary\b/.test(css) && /\.btn--ghost\b/.test(css);
+    // The primitives a world is built with: a page grid to place pieces on, and named grounds for its materials.
+    const columnGrid = /\.column-grid\b/.test(css);
+    const namedGrounds = /\[data-ground\]/.test(css);
     const withoutRootAndTheme = css.replace(/@theme(?:\s+static)?\s*\{[^}]*\}|:root\s*\{[^}]*\}/g, '');
     const adHocClampCount = (withoutRootAndTheme.match(/\bclamp\s*\(/g) ?? []).length;
 
@@ -98,16 +101,18 @@ export function designSystemRules(target, add) {
       contentGridSubgrid &&
       surfaceTokens &&
       focusAndClickableParent &&
-      fourVoiceTypography &&
-      threeTierSurfaces &&
-      bentoAndSpecimenPrimitives &&
       tactileActionVariants &&
+      columnGrid &&
+      namedGrounds &&
       adHocClampCount === 0;
+    // Optional recipes (a mono and an accent voice, glass, bento, the UI specimen) encode one technical-SaaS look,
+    // used where a site's Art Direction Record selects it. They are reported, never part of the pass: this rule
+    // used to require them, and every audited site was told to add them.
 
     add(
       'design-system:tokens-and-rhythm',
       pass ? 'pass' : 'warning',
-      'Curated token matrix, 4-voice typography (--font-mono/--font-accent), 3-tier surfaces, .bento-grid/.ui-specimen, tactile .btn variants, .flow duplicate-margin guard, and .content-grid subgrid in src/styles/global.css',
+      'Core contracts in src/styles/global.css: curated token matrix, .flow duplicate-margin guard, .content-grid subgrid, surface tokens, clickable/focus parents, tactile .btn variants, the .column-grid page grid and [data-ground] named grounds. Optional recipes (mono and accent voices, glass, .bento-grid/.ui-specimen) are reported under optionalRecipes and do not count: use one only where the Art Direction Record selects it',
       {
         interpolateSize,
         flowVerified,
@@ -117,11 +122,11 @@ export function designSystemRules(target, add) {
         contentGridSubgrid,
         surfaceTokens,
         focusAndClickableParent,
-        fourVoiceTypography,
-        threeTierSurfaces,
-        bentoAndSpecimenPrimitives,
         tactileActionVariants,
+        columnGrid,
+        namedGrounds,
         adHocClampCount,
+        optionalRecipes: { fourVoiceTypography, threeTierSurfaces, bentoAndSpecimenPrimitives },
       },
       { required: false, evidence: ['src/styles/global.css'], confidence: 'bounded-static', remediation: 'docs/reusable-public-patterns.md' }
     );
@@ -138,7 +143,8 @@ export function designSystemRules(target, add) {
   let siteShellChoreography = false;
   let breakoutPageCount = 0;
   let surfaceUsageCount = 0;
-  let expressivePrimitiveUsageCount = 0;
+  let worldPrimitiveUsageCount = 0;
+  let recipeUsageCount = 0;
 
   function scanAstroDir(relDir, depth = 0) {
     if (depth > 3) return [];
@@ -213,9 +219,14 @@ export function designSystemRules(target, add) {
         if (!pageBytes) continue;
         const pageText = pageBytes.toString('utf8');
         if (/<Container\b[^>]*\bbreakout\b|\bcontent-grid\b/.test(pageText)) breakoutPageCount++;
-        if (/\bdata-surface=/.test(pageText)) surfaceUsageCount++;
-        if (/\b(?:bento-grid|ui-specimen|grid-hairline|surface-elevated|surface-glass|surface-spotlight|eyebrow-telemetry|font-accent|tabular-nums|data-reveal)\b/.test(pageText)) {
-          expressivePrimitiveUsageCount++;
+        if (/\bdata-(?:surface|ground)=/.test(pageText)) surfaceUsageCount++;
+        // Pages built with the primitives a world uses: placed pieces, its grounds, a pause, a fitted line, a stage,
+        // an index with previews, a staged arrival. The optional SaaS recipes are counted apart and never asked for.
+        if (/\b(?:column-grid|data-ground|data-pause|display-fit|media-stage|index-list|data-arrive)\b|data-join="tight"/.test(pageText)) {
+          worldPrimitiveUsageCount++;
+        }
+        if (/\b(?:bento-grid|ui-specimen|grid-hairline|surface-elevated|surface-glass|surface-spotlight|eyebrow-telemetry)\b/.test(pageText)) {
+          recipeUsageCount++;
         }
       }
     }
@@ -256,7 +267,8 @@ export function designSystemRules(target, add) {
         siteShellChoreography,
         breakoutPageCount,
         surfaceUsageCount,
-        expressivePrimitiveUsageCount,
+        worldPrimitiveUsageCount,
+        recipeUsageCount,
       },
       { required: false, evidence: ['src/components'], confidence: 'bounded-static', remediation: 'docs/reusable-public-patterns.md' }
     );
@@ -286,7 +298,8 @@ export function designSystemRules(target, add) {
       installed,
       totals,
       routesUsing,
-      installedButUnused: USAGE_KEYS.filter(key => installed[key] && routesUsing[key] === 0),
+      // The surface classes are an optional recipe: installed and unused is the expected state, not a lead.
+      installedButUnused: USAGE_KEYS.filter(key => key !== 'surfaceClasses' && installed[key] && routesUsing[key] === 0),
       stylesheetViewTransitionNameCount: (cssText.replace(/\.vt-morph\s*\{[^}]*\}|:where\(\[data-sticky-header\]\[data-vt-header\]\)\s*\{[^}]*\}/g, '').match(/(?<![\w-])view-transition-name\s*:/g) ?? []).length,
       routes: usage.routes,
     }, usageOptions);

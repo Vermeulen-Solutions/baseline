@@ -252,10 +252,12 @@ test('design-system drift rules detect brownfield CSS/Card gaps and pass on base
   assert.equal(tokensRule.observed.interpolateSize, false);
   assert.equal(tokensRule.observed.flowRuleCount, 2);
   assert.equal(tokensRule.observed.adHocClampCount, 1);
-  assert.equal(tokensRule.observed.fourVoiceTypography, false);
-  assert.equal(tokensRule.observed.threeTierSurfaces, false);
-  assert.equal(tokensRule.observed.bentoAndSpecimenPrimitives, false);
   assert.equal(tokensRule.observed.tactileActionVariants, false);
+  assert.equal(tokensRule.observed.columnGrid, false);
+  assert.equal(tokensRule.observed.namedGrounds, false);
+  // The optional SaaS recipes are reported apart and never asked for.
+  assert.deepEqual(tokensRule.observed.optionalRecipes, { fourVoiceTypography: false, threeTierSurfaces: false, bentoAndSpecimenPrimitives: false });
+  assert.match(tokensRule.expected, /Optional recipes \(.*\) are reported under optionalRecipes and do not count/);
 
   const cardRule = rule(brownfield, 'design-system:card-and-breakout');
   assert.equal(cardRule.status, 'warning');
@@ -263,7 +265,8 @@ test('design-system drift rules detect brownfield CSS/Card gaps and pass on base
   assert.equal(cardRule.observed.wholeCardAnchorCount, 1);
   assert.equal(cardRule.observed.cardTransitionMorphing, false);
   assert.equal(cardRule.observed.siteShellChoreography, false);
-  assert.equal(cardRule.observed.expressivePrimitiveUsageCount, 0);
+  assert.equal(cardRule.observed.worldPrimitiveUsageCount, 0);
+  assert.equal(cardRule.observed.recipeUsageCount, 0);
 
   const hudRule = rule(brownfield, 'design-system:quarantine-hud');
   assert.equal(hudRule.status, 'warning');
@@ -273,19 +276,21 @@ test('design-system drift rules detect brownfield CSS/Card gaps and pass on base
   const md = markdownReport(brownfield);
   assert.match(md, /## Recommended follow-up plan/);
   assert.match(md, /Review design-system primitives & component quarantine/);
-  assert.match(md, /5-Point Visual Self-Critique Rubric/);
-  assert.match(md, /zero breakout\/surface\/expressive usage is not a design defect/);
-  assert.match(md, /Preserve a suitable restrained layout/);
+  assert.match(md, /Visual Self-Critique Rubric/);
+  assert.match(md, /zero breakout, ground or world-primitive usage is not a design defect/);
+  assert.match(md, /Do not add the optional SaaS recipes \(glass, telemetry labels, bento, the UI specimen\) unless the record selects them/);
+  // The follow-up plan no longer names the recipes as candidates.
+  assert.doesNotMatch(md, /Concrete candidates include --font-mono/);
+  assert.doesNotMatch(md, /consider <Container breakout>, \.surface-elevated\/\.surface-glass/);
   assert.doesNotMatch(md, /\*\*Adopt breakout\/surface primitives/);
 
   // Verify baseline itself passes all three design-system rules
   const starterRoot = fileURLToPath(new URL('../', import.meta.url));
   const baselineReport = auditSite({ root: starterRoot });
   assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').status, 'pass');
-  assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.fourVoiceTypography, true);
-  assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.threeTierSurfaces, true);
-  assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.bentoAndSpecimenPrimitives, true);
   assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.tactileActionVariants, true);
+  assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.columnGrid, true);
+  assert.equal(rule(baselineReport, 'design-system:tokens-and-rhythm').observed.namedGrounds, true);
   assert.equal(rule(baselineReport, 'design-system:card-and-breakout').status, 'pass');
   assert.equal(rule(baselineReport, 'design-system:card-and-breakout').observed.cardTransitionMorphing, true);
   assert.equal(rule(baselineReport, 'design-system:card-and-breakout').observed.siteShellChoreography, true);
@@ -345,11 +350,13 @@ test('primitive usage is counted per route beside the capability flags, without 
   assert.equal(flags.cardTransitionMorphing, true);
   const idle = rule(unused, 'design-system:primitive-usage');
   assert.equal(idle.status, 'pass', 'Unused primitives are a design question, not a failed rule');
-  assert.deepEqual(idle.observed.installedButUnused, ['dataReveal', 'stickyHeader', 'viewTransitionName', 'surfaceClasses']);
+  // The surface classes are an optional recipe: installed and unused is expected, so they are not listed.
+  assert.deepEqual(idle.observed.installedButUnused, ['dataReveal', 'stickyHeader', 'viewTransitionName']);
   assert.deepEqual(idle.observed.totals, { dataReveal: 0, stickyHeader: 0, viewTransitionName: 0, surfaceClasses: 0 });
   const md = markdownReport(unused);
   assert.match(md, /Read capability flags together with route usage/);
-  assert.match(md, /used on none of the 2 scanned routes: data-reveal; data-sticky-header; view-transition names[^;]*; \.surface-\* classes/);
+  assert.match(md, /used on none of the 2 scanned routes: data-reveal; data-sticky-header; view-transition names \(Card transitionName, mediaTransition\(\), \.vt-morph\)\. /);
+  assert.doesNotMatch(md, /\.surface-\* classes/);
   assert.match(md, /Unused is not a defect/);
   assert.equal(strictFailure(unused), strictFailure(report), 'Usage counts never change strict outcomes');
 
