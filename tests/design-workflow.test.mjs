@@ -329,6 +329,32 @@ test('a section can pause before it or join tight to the one above, with the sam
   assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]'));
 });
 
+test('each lane preset names its own type ratio, and the scale it writes passes the token audit', async () => {
+  const { generateTypeScale, TYPE_SCALE_RATIOS } = await import('../scripts/design-system.mjs');
+  assert.equal(AESTHETIC_LANES.neutral.typeScale, undefined, 'the neutral starter keeps its own scale');
+  const ratios = Object.entries(AESTHETIC_LANES).filter(([id]) => id !== 'neutral').map(([id, lane]) => [id, lane.typeScale]);
+  assert.deepEqual(ratios, [['technical-systems', 'minor-third'], ['product-led-minimalism', 'major-third'], ['editorial-paper', 'perfect-fourth'], ['luminous-futurism', 'perfect-fifth']]);
+  assert.equal(new Set(ratios.map(([, ratio]) => ratio)).size, ratios.length, 'no two lanes share a ratio');
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  for (const [id, ratio] of ratios) {
+    assert.ok(TYPE_SCALE_RATIOS[ratio], `${id}: ${ratio} is a named ratio`);
+    const written = applyTokenOverrides(applyTokenOverrides(css, id), { theme: generateTypeScale({ ratio }) });
+    assert.equal(auditDesignTokens(written).valid, true, `${id} writes a valid scale`);
+  }
+  // The CLI applies the lane's ratio unless --type-scale names another.
+  assert.match(readFileSync('scripts/design-system.mjs', 'utf8'), /if \(AESTHETIC_LANES\[options\.lane\]\.typeScale && !options\.typeScale\) options\.typeScale = AESTHETIC_LANES\[options\.lane\]\.typeScale;/);
+});
+
+test('the shared entrance and the interface easing take the world\'s motion, not one fade-up for every site', () => {
+  const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  assert.ok(flat.includes(':where([data-reveal]) { animation-name: var(--reveal-name, baseline-reveal);'), 'a world names its own entrance once');
+  assert.ok(flat.includes('--ease-world: var(--ease-smooth);'), 'a smooth curve until the world sets its character');
+  assert.ok(flat.includes('opacity var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms)'));
+  assert.ok(!flat.includes('var(--ease-smooth) var(--reveal-delay'), 'the entrance fallback uses the world easing');
+  // In its own :where(:root) rule, not the :root token block whose size sites are checked against.
+  assert.ok(flat.includes(':where(:root) { --ease-world: var(--ease-smooth); }'));
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);
@@ -428,7 +454,8 @@ test('reveal is CSS scroll-driven by default with the observer as fallback; regi
   const css = readFileSync('src/styles/global.css', 'utf8');
   const shell = readFileSync('src/layouts/SiteShell.astro', 'utf8');
   // Longhands: the minifier folds a shorthand and a timeline into a value browsers reject.
-  assert.match(css, /@supports \(animation-timeline: view\(\)\) \{\s*:where\(\[data-reveal\]\) \{\s*animation-name: baseline-reveal;\s*animation-timing-function: linear;\s*animation-fill-mode: both;\s*animation-timeline: view\(\);/);
+  // The world can name its own entrance (--reveal-name); baseline-reveal stays the fallback.
+  assert.match(css, /@supports \(animation-timeline: view\(\)\) \{\s*:where\(\[data-reveal\]\) \{\s*animation-name: var\(--reveal-name, baseline-reveal\);\s*animation-timing-function: linear;\s*animation-fill-mode: both;\s*animation-timeline: view\(\);/);
   assert.match(css, /@supports not \(animation-timeline: view\(\)\) \{\s*:where\(html\[data-reveal-ready\]\)/, 'the hiding rule applies only on the observer path');
   assert.ok(shell.includes("CSS.supports?.('animation-timeline: view()')"), 'SiteShell skips the observer where CSS reveals');
   const aliases = readFileSync('src/styles/registry-aliases.css', 'utf8');

@@ -23,7 +23,8 @@ test('generator preserves previously emitted scales and authored lane values', (
   }), '02039ea9fa08e4e27414df4260aeb81418fa9569dac215da9f6c690a20e07501');
   // Bridges that already met the rule keep their earlier values.
   assert.equal(generateTypeScale({ ratio: 'major-third' })['--text-step-3-to-1'], buildFluidClamp(1.1625, 1.375 * 1.25 ** 3));
-  assert.equal(digest(AESTHETIC_LANES), 'd754fbdb6cfcf1c7f82352c69364a11ab53540a17cca5e2a30384e254f1ce535');
+  // Changed deliberately when each non-neutral lane gained its own typeScale ratio; the token values are unchanged.
+  assert.equal(digest(AESTHETIC_LANES), '4de4bdc6eaed4e8d6e5d040913c4a892b194c663a30a318ddbe93cdc2749fe26');
 });
 
 test('independent five-point interpolation, clamping and changed root font sizes', () => {

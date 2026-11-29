@@ -202,6 +202,7 @@ export const AESTHETIC_LANES = {
   'technical-systems': {
     name: 'Technical Systems',
     description: 'Precision slate canvas, crisp 1px borders, high-contrast cobalt action, and compact structural density.',
+    typeScale: 'minor-third',
     record: {
       lane: 'Technical Systems — precision engineering grid and high-density operational clarity',
       metaphor: 'Calibrated laboratory instrumentation and anodized aluminum blueprints',
@@ -244,6 +245,7 @@ export const AESTHETIC_LANES = {
   'product-led-minimalism': {
     name: 'Product-Led Minimalism',
     description: 'Airy warm-alabaster canvas, charcoal ink, confident brand action, concentric card radii, and generous section rhythm.',
+    typeScale: 'major-third',
     record: {
       lane: 'Product-Led Minimalism — daylight-first clarity, generous whitespace, and tactile card geometry',
       metaphor: 'Architectural gallery daylight on matte alabaster surfaces',
@@ -286,6 +288,7 @@ export const AESTHETIC_LANES = {
   'editorial-paper': {
     name: 'Editorial Paper',
     description: 'Tactile warm paper canvas, deep espresso ink, editorial terracotta accent, crisp rules, and high typographic contrast.',
+    typeScale: 'perfect-fourth',
     record: {
       lane: 'Editorial Paper — warm archival print craft with high serif/sans typographic contrast',
       metaphor: 'Archival cotton bond paper, deep espresso letterpress ink, and engraved column rules',
@@ -328,6 +331,7 @@ export const AESTHETIC_LANES = {
   'luminous-futurism': {
     name: 'Luminous Futurism',
     description: 'Atmospheric cool canvas paired with deep obsidian dark surfaces, electric indigo/cyan accents, and smooth motion.',
+    typeScale: 'perfect-fifth',
     record: {
       lane: 'Luminous Futurism — atmospheric precision with deep obsidian dark surfaces and disciplined luminous accents',
       metaphor: 'Optical glass prisms and precision telemetry over deep obsidian slate',
@@ -1522,7 +1526,7 @@ export function applyTokenOverrides(css, presetOrOverrides) {
   }
   const { ast, scopes } = tokenScopes(css);
   for (const scope of Object.keys(preset)) {
-    if (!['theme','root','dark','light','name','description','record'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
+    if (!['theme','root','dark','light','name','description','record','typeScale'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
   }
   for (const scope of ['theme','root','dark','light']) {
     for (const [name,value] of Object.entries(preset[scope] || {})) {
@@ -1769,6 +1773,9 @@ function main() {
     }
     selectedLaneId = options.lane;
     combinedOverrides = mergeOverrides(combinedOverrides, AESTHETIC_LANES[options.lane]);
+    // Every lane used to keep the starter's type scale, so sites that differed in fonts and colours still
+    // shared one ratio between heading levels. A lane names its ratio; --type-scale still overrides it.
+    if (AESTHETIC_LANES[options.lane].typeScale && !options.typeScale) options.typeScale = AESTHETIC_LANES[options.lane].typeScale;
     hasMutationRequest = true;
   }
 

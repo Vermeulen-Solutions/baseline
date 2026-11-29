@@ -1225,10 +1225,18 @@
 
 		/* Scroll reveal. Where scroll-driven animations are supported, CSS reveals [data-reveal]
 		   as it enters the viewport and no script runs; --reveal-range sets how far into its entry
-		   it is fully shown. Elsewhere SiteShell's IntersectionObserver path below takes over. */
+		   it is fully shown. Elsewhere SiteShell's IntersectionObserver path below takes over.
+		   --reveal-name sets the world's own quiet entrance once on :root (a @keyframes name), and
+		   --ease-world its motion character (steps(6) for a pixel or print world, a spring for things
+		   that bounce), so plain text and lists arrive the way this world's things do instead of the
+		   same fade-up on the same curve on every site. The card zoom uses --ease-world too. */
+		:where(:root) {
+			--ease-world: var(--ease-smooth);
+		}
+
 		@supports (animation-timeline: view()) {
 			:where([data-reveal]) {
-				animation-name: baseline-reveal;
+				animation-name: var(--reveal-name, baseline-reveal);
 				animation-timing-function: linear;
 				animation-fill-mode: both;
 				animation-timeline: view();
@@ -1244,8 +1252,8 @@
 
 			:where(html[data-reveal-ready]) :where([data-reveal]) {
 				transition:
-					opacity var(--duration-normal, var(--duration-slower)) var(--ease-smooth) var(--reveal-delay, 0ms),
-					transform var(--duration-normal, var(--duration-slower)) var(--ease-smooth) var(--reveal-delay, 0ms);
+					opacity var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms),
+					transform var(--duration-normal, var(--duration-slower)) var(--ease-world) var(--reveal-delay, 0ms);
 			}
 
 			:where(html[data-reveal-ready]) :where([data-reveal].is-revealed) {
