@@ -8,11 +8,11 @@
     "fr": "Système de design Baseline Astro",
     "de": "Baseline Astro Designsystem"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publishedAt": "2026-10-27T01:00:00Z",
-  "description": "Baseline's token physics and structural HTML/CSS vocabulary for Astro and EmDash sites: 3-tier OKLCH surfaces, 4-voice fluid typography, Smart Spacing (.flow), asymmetric bento grids, and zero-JS accessible primitives.",
+  "description": "Baseline's token contract and structural HTML/CSS vocabulary for Astro and EmDash sites: named grounds from the site's world, the column grid, fluid typography, Smart Spacing (.flow), and zero-JS accessible primitives; a concept takes its look from the Art Direction Record.",
   "description_i18n": {
-    "en": "Baseline's token physics and structural HTML/CSS vocabulary for Astro and EmDash sites: 3-tier OKLCH surfaces, 4-voice fluid typography, Smart Spacing (.flow), asymmetric bento grids, and zero-JS accessible primitives."
+    "en": "Baseline's token contract and structural HTML/CSS vocabulary for Astro and EmDash sites: named grounds from the site's world, the column grid, fluid typography, Smart Spacing (.flow), and zero-JS accessible primitives; a concept takes its look from the Art Direction Record."
   },
   "license": "MIT",
   "author": {

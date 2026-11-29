@@ -374,6 +374,25 @@ test('the self-critique rubric checks the record, has one canonical copy, and no
   }
 });
 
+test('migrations and OpenDesign concepts start from the record, not from the SaaS recipes', () => {
+  const design = readFileSync('.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system/DESIGN.md', 'utf8');
+  assert.match(design, /### The 7 Aesthetic Lanes/);
+  for (const lane of ['Atelier & Craft', 'Civic & Community', 'Club & Fixture']) assert.ok(design.includes(`**${lane}:**`), `${lane} is in the concept system`);
+  assert.doesNotMatch(design, /mandatory `letter-spacing`|4-Voice|3-Tier/, 'no voice or surface quota');
+  assert.match(design, /\[data-ground="<material>"\]/);
+  assert.match(design, /Never add glass, telemetry labels, a bento grid or a UI specimen window unless the record selects that recipe/);
+  const recipe = readFileSync('.agents/skills/opendesign-site-design/references/baseline-html-recipe.md', 'utf8');
+  assert.doesNotMatch(recipe, /Instrument Serif|bento-grid|badge-pill/, 'the example is not the generic cream, serif and bento look');
+  assert.match(recipe, /class="column-grid"/);
+  const matrix = readFileSync('.agents/skills/astro-site-design/references/migration-visual-audit.md', 'utf8');
+  const rows = matrix.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| ---') && !line.startsWith('| Observed'));
+  assert.ok(rows.length >= 10);
+  // Every row that names an optional recipe makes it conditional on the record.
+  for (const row of rows.filter(line => /bento-grid|ui-specimen|surface-glass|eyebrow-telemetry/.test(line))) {
+    assert.match(row, /only (?:where|for)[^|]*record/, `unconditional recipe in: ${row.slice(0, 80)}`);
+  }
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);
