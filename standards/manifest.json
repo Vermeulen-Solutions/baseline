@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.10.0",
+  "standardsVersion": "0.11.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-11-27",
-  "stableReleaseRef": "refs/tags/standards-v0.10.0",
+  "reviewedAt": "2026-11-29",
+  "stableReleaseRef": "refs/tags/standards-v0.11.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
       "nodeMinimum": "22.23.4",
       "nodeObserved": "24.22.3",
       "dependencies": {
-        "astro": "7.4.12",
+        "astro": "7.4.13",
         "emdash": "1.6.0",
-        "@astrojs/node": "11.1.13",
+        "@astrojs/node": "11.1.14",
         "@astrojs/react": "7.1.9",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -173,21 +173,21 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "da877ac1c0e5a79aa73e62987c326553b42892cb",
-    "sourceTree": "ab8fc29cddd5bf87b9a74d3a62c3f3fc928e06d4",
-    "receipt": "audit/certification-2026-11-18/verification-0.10.0.json",
-    "releaseNotes": "standards/releases/0.10.0.md",
+    "sourceCommit": "e6c2c12a2dbaf360d2e9a8222904b8bf5cbdd4dc",
+    "sourceTree": "b24034ba2dd8e358f6b628730c5e6c51a7cd82ed",
+    "receipt": "audit/certification-2026-11-18/verification-0.11.0.json",
+    "releaseNotes": "standards/releases/0.11.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
-    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.8.0.json (0.8.0: EmDash 1.6.0 editor, cache, forms, metadata, importer, infrastructure and existing-database upgrade rehearsals; runtime unchanged in 0.9.0 and 0.10.0); audit/certification-2026-11-16/README.md (0.2.0; Astro and adapters unchanged since)",
+    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.8.0.json (0.8.0: EmDash 1.6.0 editor, cache, forms, metadata, importer, infrastructure and existing-database upgrade rehearsals; EmDash unchanged since); audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: Astro 7.4.13 and @astrojs/node 11.1.14 on clean clones, builds, the HTML audit and the visual suite); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.10.0.json (0.10.0: clean clones on Node 22.23.4 and 24.22.3 and the visual suite)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: clean clones on Node 22.23.4 and 24.22.3 and the visual suite)"
   },
   "distribution": {
     "skills": {
       "astro-site-design": {
         "files": 20,
-        "sha256": "985b9850cc6aed7296634e36a13865e8e83bbf2439fa2f1156e344058d1bbc15"
+        "sha256": "ed8f369a52e2388e17a5d67084f4d6ec72a492b08357194442c4e6e01d888b30"
       },
       "brilliant-site-design": {
         "files": 4,
@@ -215,7 +215,7 @@
       },
       "emdash-site-setup": {
         "files": 2,
-        "sha256": "0ad3793e7230a03004b3976f82dbdb63deabc854ef8d73803845936b6022496d"
+        "sha256": "58894954fea8412700b2eb99f99b8154d6e33243e8f8c930cc3a2bc2187b7065"
       },
       "impeccable": {
         "files": 71,
@@ -223,23 +223,23 @@
       },
       "new-site-workflow": {
         "files": 20,
-        "sha256": "a0150fc2bbe5b9327b912c083545e1bf406ef67893c7d2ceec410c940b415ecd"
+        "sha256": "de7024bc4785291f00ad4010df0279b0c6c100b551b0795dbaba247aef68e690"
       },
       "opendesign-site-design": {
         "files": 8,
-        "sha256": "97bec5fa29628009cd0ca6ed91a67e07c12cb5459b1535257b2c8eb8beff507c"
+        "sha256": "d637a6941ad091b47fca1ce96b45b898dd3f8194d3894444fcf14201a0d2038b"
       },
       "openpencil-site-design": {
         "files": 11,
-        "sha256": "de6046381b7ac1ef211e828a0d4748dcf987a9dcd58c7de3f3ae4ebaad505584"
+        "sha256": "6a0f1c9bd41f85789ceeee3480c6bc2ea453d43f6baa3d688441ca0118d4ad58"
       },
       "penpot-site-design": {
         "files": 7,
-        "sha256": "4f99060e692b828e724b9711aafc713a92bcf25020374a55d07138ec1980622f"
+        "sha256": "df61347acd584f1caa3afa26bb61be4a7094a21bf38be9e98267bacb1bf915fb"
       },
       "site-art-direction": {
         "files": 15,
-        "sha256": "9c83b8b133429bd6606e38ae703e9de845db63e57fbc7cebcd758752111ecc7c"
+        "sha256": "ff5cd3098a96f3a424640a14d52d4df0fbc6d4d657e209a609e11040e75a3d1f"
       },
       "upgrading-emdash": {
         "files": 1,
@@ -285,140 +285,179 @@
   },
   "changes": [
     {
-      "slug": "css-habits-and-stranded-marks",
-      "title": "`check:css` reports three CSS habits; `audit:composition` reports a mark stranded from its word",
+      "slug": "column-grid",
+      "title": "A column grid for placing unequal pieces on shared lines",
       "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
+        "styles",
+        "components",
         "skills",
-        "tooling",
         "docs"
       ],
-      "adoption": "copy",
+      "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/css-contracts.mjs",
-        "scripts/audit-composition.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "design-world-layers",
-      "title": "`design:world -- layers` reads how a reference page paints one region",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling",
-        "docs"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/design-world.mjs",
-        "tests/design-world.test.mjs"
-      ]
-    },
-    {
-      "slug": "dev-tools-optional-expressive",
-      "title": "`astro dev` starts on a site without the expressive layer",
+      "slug": "deps-astro-monorepo",
+      "title": "Dependency update: astro monorepo (2 packages)",
       "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "tooling"
+        "dependencies"
       ],
-      "adoption": "copy",
+      "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/dev-tools-integration.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "opening-format-and-hero-budget",
-      "title": "Pages that open on their content, a budget for the hero, and lane presets that are seeds",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/audit-composition.mjs"
-      ]
-    },
-    {
-      "slug": "rule-homes-new-findings",
-      "title": "The rule-home table lists French spacing and the `transition-all` finding",
+      "slug": "docs-runtime-release-flow",
+      "title": "Release guide explains runtime versions between releases",
       "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs"
-      ],
+      "platforms": [],
+      "areas": [],
       "adoption": "none",
       "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "rule-homes",
-      "title": "Each design rule has one home, listed in a table that `check:skills` keeps true",
-      "bump": "patch",
+      "slug": "eventual-style-hooks",
+      "title": "Eventual plugin blocks take the site's action colour, focus colour and radii",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "docs",
-        "tooling",
-        "skills"
+        "styles",
+        "skills",
+        "docs"
       ],
-      "adoption": "copy",
-      "visible": false,
+      "adoption": "manual",
+      "visible": true,
       "database": false,
-      "files": [
-        "docs/skill-writing.md",
-        "scripts/check-skill-wording.mjs",
-        "tests/skill-wording.test.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "zoom-by-layout",
-      "title": "Enlarge a picture by its layout, not a transform; `soft-photo` sees zoomed pictures",
-      "bump": "patch",
+      "slug": "header-world",
+      "title": "The composition audit checks that a world header is built",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "layout-grid-decision",
+      "title": "The Art Direction Record decides the layout grid, and the composition audit checks it was built",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "renovate-pilot",
+      "title": "Renovate pilot for Baseline's pinned packages and GitHub Actions",
+      "bump": "none",
+      "platforms": [],
+      "areas": [],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "review-paths",
+      "title": "Audits, the rubric, migrations and concepts stop asking for the optional SaaS recipes",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "runtime-pins-run-ahead",
+      "title": "Baseline's runtime pins may run ahead of its last release",
+      "bump": "none",
+      "platforms": [],
+      "areas": [],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "template-defaults-guidance",
+      "title": "Guidance and checks stop steering every site to the same look",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
         "skills",
-        "tooling"
+        "tooling",
+        "docs"
       ],
-      "adoption": "copy",
+      "adoption": "sync",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/audit-composition.mjs"
-      ]
+      "files": []
+    },
+    {
+      "slug": "template-defaults-styles",
+      "title": "Styles for grounds, rhythm and the world's motion; card zoom off by default",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "styles",
+        "components"
+      ],
+      "adoption": "manual",
+      "visible": true,
+      "database": false,
+      "files": []
     }
   ]
 }
