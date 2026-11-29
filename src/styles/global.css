@@ -143,6 +143,16 @@
 @property --column-sm { syntax: '*'; inherits: false; }
 @property --column-md { syntax: '*'; inherits: false; }
 
+/* A named ground's values belong to that ground: without inherits: false, a ground nested in another would
+   take the outer ground's muted, link or focus colour whenever it leaves one unset. */
+@property --ground-bg { syntax: '*'; inherits: false; }
+@property --ground-text { syntax: '*'; inherits: false; }
+@property --ground-muted { syntax: '*'; inherits: false; }
+@property --ground-border { syntax: '*'; inherits: false; }
+@property --ground-link { syntax: '*'; inherits: false; }
+@property --ground-focus { syntax: '*'; inherits: false; }
+@property --ground-scheme { syntax: '*'; inherits: false; }
+
 @layer base {
 	/* The hidden attribute always hides: a piece's own display (grid, flex) must not bring a hidden row back. */
 	[hidden]:not([hidden="until-found"]) {
@@ -409,8 +419,25 @@
 		color: var(--color-text);
 	}
 
+	/* Named grounds: the world's own materials as section grounds (kraft paper, slate, a kit colour), so a
+	   page changes ground between kinds of content instead of dropping in one dark band. The site declares
+	   each in global.css: [data-ground="kraft"] { --ground-bg: …; --ground-text: …; --ground-scheme: light; }
+	   with optional --ground-muted, --ground-link, --ground-focus and --ground-border; this rule remaps every
+	   colour token from them. design:tokens checks each declared ground's contrast. */
+	[data-ground] {
+		color-scheme: var(--ground-scheme, light);
+		--color-surface: var(--ground-bg);
+		--color-text: var(--ground-text);
+		--color-muted: var(--ground-muted, var(--ground-text));
+		--color-border: var(--ground-border, color-mix(in oklch, var(--ground-text) 22%, var(--ground-bg)));
+		--color-link: var(--ground-link, var(--ground-text));
+		--color-focus: var(--ground-focus, var(--ground-text));
+		background-color: var(--color-surface);
+		color: var(--color-text);
+	}
+
 	/* Derived surface and border tokens recompute per surface context. */
-	:where(html, [data-surface="dark"], [data-surface="light"]) {
+	:where(html, [data-surface="dark"], [data-surface="light"], [data-ground]) {
 		--color-elevated: color-mix(in oklch, var(--color-surface) 93%, var(--color-text) 7%);
 		--color-border-strong: color-mix(in oklch, var(--color-border) 68%, var(--color-text) 32%);
 		--color-action-subtle: color-mix(in oklch, var(--color-action) 12%, var(--color-surface));

@@ -594,6 +594,46 @@ export function colorLuminance(rawValue) {
 //   /* @contrast-pair --color-on-supporter on #6a9762 min 4.5 */
 //   /* @contrast-pair --color-on-turf on --color-turf-stripe */
 // The background may be a token or a literal colour (a stop of the ground); min defaults to 4.5.
+/** The site's named grounds: each `[data-ground="name"]` rule in global.css and its --ground-* values. */
+export function groundScopes(css) {
+  const grounds = {};
+  postcss.parse(css).walkRules(node => {
+    const name = node.selector.trim().match(/^\[data-ground=(["'])([\w-]+)\1\]$/)?.[2];
+    if (!name) return;
+    grounds[name] ??= {};
+    for (const decl of node.nodes || []) if (decl.type === 'decl' && decl.prop.startsWith('--ground-')) grounds[name][decl.prop] = decl.value;
+  });
+  return grounds;
+}
+
+/**
+ * Contrast pairs for each named ground, read the way global.css's [data-ground] rule remaps the colour tokens:
+ * text, muted (the text colour while --ground-muted is unset), link and focus (the text colour while unset) and
+ * the action colour, each on the ground's own background.
+ */
+export function groundContrastPairs(css, defaults) {
+  const pairs = [];
+  for (const [name, values] of Object.entries(groundScopes(css))) {
+    const text = values['--ground-text'];
+    const scope = {
+      ...defaults,
+      '--color-surface': values['--ground-bg'] ?? '',
+      '--color-text': text ?? '',
+      '--color-muted': values['--ground-muted'] ?? text ?? '',
+      '--color-link': values['--ground-link'] ?? text ?? '',
+      '--color-focus': values['--ground-focus'] ?? text ?? '',
+    };
+    pairs.push(
+      { id: `ground ${name}:text-on-ground`, fg: '--color-text', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:muted-on-ground`, fg: '--color-muted', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:link-on-ground`, fg: '--color-link', bg: '--color-surface', scope, min: 4.5 },
+      { id: `ground ${name}:focus-on-ground`, fg: '--color-focus', bg: '--color-surface', scope, min: 3.0 },
+      { id: `ground ${name}:action-on-ground`, fg: '--color-action', bg: '--color-surface', scope, min: 3.0 },
+    );
+  }
+  return pairs;
+}
+
 export function declaredContrastPairs(css, scope) {
   const pairs = [];
   for (const match of String(css).matchAll(/@contrast-pair\s+(--[\w-]+)\s+on\s+(--[\w-]+|#[0-9a-fA-F]{3,8}\b|oklch\([^)]*\)|rgb\([^)]*\))(?:\s+min\s+(\d+(?:\.\d+)?))?/g)) {
@@ -830,6 +870,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     const darkTheme = page && page.L < 50;
     if (scope === 'light') return ` A section with data-surface="light" takes its ground from --surface-light-bg (the starter's white while unset), its text from --surface-light-text, -muted and -border, and its link from --surface-light-link (--color-action while unset). Set them in :root in global.css, or with --set "--root:--surface-light-link=<colour>".${darkTheme ? ' This site\'s theme is dark: give them the site\'s pale ground and its ink, or the theme\'s own values when no section is pale.' : ''}`;
     if (scope === 'dark') return ' A section with data-surface="dark" takes its ground from --surface-dark-bg, its text from --surface-dark-text, -muted and -border, and its link from --surface-dark-link (--color-focus-on-dark while unset). Set them in :root in global.css, or with --set "--root:--surface-dark-link=<colour>".';
+    if (scope.startsWith('ground ')) return ` A section with data-ground="${scope.slice(7)}" takes its colours from the --ground-* values in its [data-ground="${scope.slice(7)}"] rule in global.css: --ground-bg and --ground-text, and --ground-muted, --ground-link and --ground-focus (the text colour while unset). Change them there; the action colour is --color-action.`;
     if (pair.fg === '--color-link') return ' A link takes --color-action unless --color-link is set: it is declared in :root in the base layer of global.css, below the @theme block.';
     return '';
   };
@@ -854,6 +895,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     { id: 'dark:muted-on-surface', fg: '--color-muted', bg: '--color-surface', scope: allDark, min: 4.5 },
     { id: 'dark:focus-on-surface', fg: '--color-focus', bg: '--color-surface', scope: allDark, min: 3.0 },
     ...declaredContrastPairs(css, allDefaults),
+    ...groundContrastPairs(css, allDefaults),
   ];
 
   const contrast = [];

@@ -291,6 +291,33 @@ test('only software, product and campaign pages are sent to the landing-page rec
   assert.match(recipe, /closing-band/);
 });
 
+test('named grounds remap every colour token, do not leak into nested grounds, and have their contrast checked', async () => {
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  const flat = css.replace(/\s+/g, ' ');
+  for (const name of ['--ground-bg', '--ground-text', '--ground-muted', '--ground-border', '--ground-link', '--ground-focus', '--ground-scheme']) {
+    assert.ok(flat.includes(`@property ${name} { syntax: '*'; inherits: false; }`), `${name} must not inherit`);
+  }
+  assert.match(flat, /\[data-ground\] \{ color-scheme: var\(--ground-scheme, light\); --color-surface: var\(--ground-bg\); --color-text: var\(--ground-text\);/);
+  assert.ok(flat.includes(':where(html, [data-surface="dark"], [data-surface="light"], [data-ground])'), 'derived tokens recompute on a ground');
+  const { groundScopes } = await import('../scripts/design-system.mjs');
+  const kraft = '@layer base { [data-ground="kraft"] { --ground-bg: oklch(84% 0.05 75); --ground-text: oklch(22% 0.03 60); --ground-scheme: light; } }';
+  assert.deepEqual(groundScopes(css + kraft), { kraft: { '--ground-bg': 'oklch(84% 0.05 75)', '--ground-text': 'oklch(22% 0.03 60)', '--ground-scheme': 'light' } });
+  const good = auditDesignTokens(css + kraft);
+  assert.ok(good.contrast.some(pair => pair.id === 'ground kraft:text-on-ground' && pair.status === 'pass'));
+  assert.equal(good.contrast.filter(pair => pair.id.startsWith('ground kraft:')).length, 5);
+  const faint = auditDesignTokens(css + '@layer base { [data-ground="fog"] { --ground-bg: oklch(90% 0 0); --ground-text: oklch(70% 0 0); } }');
+  assert.ok(faint.errors.some(error => /Contrast failure \(ground fog:text-on-ground\)/.test(error) && /data-ground="fog"/.test(error)));
+  // A ground used in markup without a declaration is reported by check:css; the styleguide's own specimen is declared.
+  const { inspectGroundReferences } = await import('../scripts/css-contracts.mjs');
+  const sources = [
+    { file: 'src/styles/global.css', source: kraft },
+    { file: 'src/pages/index.astro', source: '<section data-ground="kraft">a</section>\n<section data-ground="slate">b</section>' },
+  ];
+  assert.deepEqual(inspectGroundReferences(sources).map(f => [f.line, f.rule, f.message.slice(0, 22)]), [[2, 'undeclared-ground', 'data-ground="slate" ha']]);
+  const { inspectGuardrailTree } = await import('../scripts/css-contracts.mjs');
+  assert.deepEqual(inspectGuardrailTree().findings.filter(f => f.rule === 'undeclared-ground'), []);
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

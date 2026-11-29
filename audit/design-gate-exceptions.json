@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout primitive and plugin integration: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by line numbers held in non-inheriting registered properties (--column, --column-sm, --column-md), with .column-subgrid carrying the lines inward, and both spacing policies treat it as a gap layout; the root maps Baseline's action colour, focus colour and radii onto the Eventual plugins' documented style hooks (--eventual-*, --eventual-list-*, --et-*), scheme-aware through light-dark(). New classes and custom properties only; existing pages are unchanged.",
-    "sha256": "dbead9df6ce3317986afd2e4d2b6a8c86c7dd32edefac48fff24d7f2a82b7311"
+    "reason": "Starter layout, ground and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values so a world's material grounds replace a single dark band; the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. New classes, attributes and custom properties only; existing pages are unchanged.",
+    "sha256": "878ff218c6876a8237404acdb339cb2ded381b46afd7c508746286511dda6384"
   },
   {
     "path": "src/styles/registry-aliases.css",
@@ -306,8 +306,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client page. Any edit invalidates this exact LF-normalized exception. Shows type steps -1 to 5, the heading map and the space scale; opts into section joins.",
-    "sha256": "a273f37af7dbebeee1ec12077cf9081f527b5d5e3dc698be82288bc7c42ba608"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "17f4f4658b40426582772963e7fd163997b4dbb9e74312fda986e106bb97ddda"
   },
   {
     "path": "src/utils/grid-guide.ts",
