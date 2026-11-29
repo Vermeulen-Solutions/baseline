@@ -51,6 +51,20 @@ import { smallImage } from '../../dev/styleguide-fixtures';
     </Sidebar>
   </div>
   <Sidebar id="specimen-sidebar-single"><div class="flow"><p>A missing optional supporting region leaves the main region at full width.</p></div></Sidebar>
+  <h3>Pieces placed on the column grid</h3>
+  <p>The column grid has 4, 8 and 12 columns. A label keeps the first columns, the text starts further in, and a figure's subgrid puts its caption on the same lines; on a phone each piece spans the full width.</p>
+  <div class="column-grid" id="specimen-column-grid">
+    <p id="specimen-column-label" style="--column-sm: 1 / 3; --column-md: 1 / 4">Label</p>
+    <div class="flow" id="specimen-column-text" style="--column-sm: 3 / -1; --column-md: 4 / 11">
+      <h4>Text starts on the fourth line</h4>
+      <p>Grid remains the layout for equal items; the column grid places a few unequal ones on shared lines.</p>
+      <div class="column-grid" id="specimen-column-nested"><p>A nested grid's items start full width instead of taking the placement of the item around them.</p></div>
+    </div>
+    <figure class="column-subgrid" id="specimen-column-figure" style="--column-md: 4 / 13">
+      <div style="--column-md: 1 / 6"><ResponsiveImage {...smallImage} alt={smallImage.alt} optimize={false} /></div>
+      <figcaption style="--column-md: 6 / -1">The caption sits on the page's own column lines.</figcaption>
+    </figure>
+  </div>
 </div></Section>
 <style>
 @layer components {

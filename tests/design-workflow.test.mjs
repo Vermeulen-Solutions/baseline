@@ -258,6 +258,23 @@ test('Eventual plugin hooks take the site tokens on the root, scheme-aware', () 
   assert.match(block[1], /--et-primary: var\(--eventual-primary\);/);
 });
 
+test('the column grid places items on 4, 8 and 12 columns without leaking placements', () => {
+  const css = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
+  // Registered as non-inheriting: a nested grid's items must not take their parent item's placement.
+  for (const name of ['--column', '--column-sm', '--column-md']) {
+    assert.ok(css.includes(`@property ${name} { syntax: '*'; inherits: false; }`), `${name} must be registered with inherits: false`);
+  }
+  assert.ok(css.includes(':where(.column-grid) { --columns: 4; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr));'));
+  assert.ok(css.includes('@media (min-width: 40rem) { /* --breakpoint-sm */ :where(.column-grid) { --columns: 8; }'));
+  assert.ok(css.includes('@media (min-width: 48rem) { /* --breakpoint-md */ :where(.column-grid) { --columns: 12; }'));
+  // Each wider step falls back to the narrower one, and an unplaced item spans the full width.
+  assert.ok(css.includes('grid-column: var(--column-md, var(--column-sm, var(--column, 1 / -1)));'));
+  assert.ok(css.includes(':where(.column-grid, .column-subgrid) > :where(.column-subgrid) { display: grid; grid-template-columns: subgrid; }'));
+  // Both spacing policies treat it as a gap-based layout.
+  assert.ok(css.includes(':where(main > section, .section):where(.grid, .grid-auto, .column-grid, .cluster, .sidebar)'));
+  assert.ok(css.includes(':where([data-spacing-policy="automatic-v2"]) :where(.grid, .grid-auto, .column-grid)'));
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

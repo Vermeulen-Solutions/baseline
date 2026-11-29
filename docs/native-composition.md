@@ -38,6 +38,32 @@ RichText establishes `.flow` and `data-editorial-content`; generic flow only spa
 
 `Section` renders a native section with `aria-labelledby`, `data-spacing` and a merged class list; its global contextual rules own the spacing. `Grid` accepts `minimum` and `gap`. `RichText` accepts `flow` and forwards other attributes to its wrapper. These APIs preserve zero-specificity contextual defaults while leaving every utility escape hatch open.
 
+## Column grid
+
+`Grid` and `.grid-auto` lay out equal items (cards, a directory) and let their content decide how many fit. A page composed on a fixed grid does the opposite: a few unequal pieces sit on shared column lines, so a small label keeps the first columns, its heading and text start further in, and the next section's text starts on the same line. That offset placement is much of what makes a page read as composed rather than stacked.
+
+`.column-grid` is that grid: 4 columns on phones, 8 from `--breakpoint-sm` (40rem) and 12 from `--breakpoint-md` (48rem), with the grid gap between columns and rows. Each direct child spans the full width until it is placed. Place it with line numbers in `--column`, `--column-sm` and `--column-md`; a wider step falls back to the narrower one, so most items need only `--column-md`:
+
+```astro
+<Section labelledBy="programme-title">
+  <div class="column-grid">
+    <p class="eyebrow" style="--column-sm: 1 / 3; --column-md: 1 / 4">Programme</p>
+    <div class="flow" style="--column-sm: 3 / -1; --column-md: 4 / 11">
+      <h2 id="programme-title">Three days, two rooms</h2>
+      <p>…</p>
+    </div>
+  </div>
+</Section>
+```
+
+- **Line numbers count the columns at that width:** `4 / 11` at `--column-md` is seven of twelve columns starting on the fourth line. A placement written only for 12 columns leaves the item full width below 48rem, which is usually what a phone needs.
+- **Placements do not inherit.** The three properties are registered with `inherits: false`, so the items of a nested `.column-grid` start full width instead of taking the placement of the item around them.
+- **`.column-subgrid` carries the lines inward.** A direct child with this class becomes a subgrid of the columns it spans, and its own children are placed on the page's lines, numbered from the subgrid's first column. Use it when a figure and its caption, or a card's parts, must line up with text elsewhere on the page.
+- **Gap and count.** Set the gap as on Grid, with `--grid-gap` on the element (automatic-v2 sites take `--layout-grid-gap`). Set `--columns` on the element, inside the site's own media queries, when the art direction calls for another count at some width.
+- **Gutters come from outside.** The grid has no inline padding: put it inside a Section or Container, which pay the page gutters once. On the Section element itself it needs `layout="custom"`, because a standard Section is a flex stack.
+
+The styleguide's composition specimen shows a label, offset text, a nested grid and a figure subgrid at all three widths.
+
 ## Disclosure
 
 ```astro
