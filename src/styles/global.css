@@ -423,6 +423,31 @@
 		background-color: var(--color-page);
 	}
 
+	/* Eventual plugins (Core, Registrations, Tickets) take the site's action colour, focus colour
+	   and corner radii through their documented hooks; without this they show their own blue and
+	   radii. Declared once on the root, so a site's own unlayered :root values win. light-dark()
+	   resolves where each block sits, so a block in a data-surface="dark" section takes the dark
+	   link colour, as Baseline's own links do. Neutrals stay with the plugins: Core's follow the
+	   text colour around the block and the forms' follow color-scheme. Inert without the plugins. */
+	:where(:root) {
+		--eventual-primary: light-dark(var(--color-action), var(--surface-dark-link, var(--color-focus-on-dark)));
+		--eventual-on-primary: light-dark(var(--color-on-action), var(--surface-dark-bg, oklch(18% 0.02 260)));
+		--eventual-primary-hover: color-mix(in oklch, var(--eventual-primary) 82%, light-dark(black, white));
+		--eventual-focus: light-dark(var(--color-focus), var(--color-focus-on-dark));
+		--eventual-radius: var(--radius-card);
+		--eventual-control-radius: var(--radius-control);
+		--eventual-button-radius: var(--radius-control);
+		--eventual-list-accent: var(--eventual-primary);
+		--eventual-list-radius: var(--radius-pill);
+		--et-primary: var(--eventual-primary);
+		--et-primary-hover: var(--eventual-primary-hover);
+		--et-on-primary: var(--eventual-on-primary);
+		--et-focus: var(--eventual-focus);
+		--et-radius: var(--radius-card);
+		--et-control-radius: var(--radius-control);
+		--et-button-radius: var(--radius-control);
+	}
+
 	:where(html[data-surface-switching]),
 	:where(html[data-surface-switching]) *,
 	:where(html[data-surface-switching]) *::before,

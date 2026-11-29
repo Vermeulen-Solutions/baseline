@@ -48,6 +48,7 @@ When an official registry plugin matches the site requirements:
 1. Enable the sandbox runner according to the hosting matrix above.
 2. Install the plugin via `npx emdash plugins add <plugin-name>`.
 3. Query its exposed data endpoints directly in Astro templates rather than reinventing redundant collection schemas.
+4. For Eventual, style through its custom properties, not its classes: `global.css` already gives its blocks the site's `--color-action`, `--color-focus` and `--radius-*` (in a `data-surface="dark"` section, the dark link colour), so set the site tokens first. Only when the plugin must look different from the rest of the site, set `--eventual-primary` (and the other `--eventual-*` hooks) on `:root` in unlayered CSS; Tickets' `--et-*` hooks follow them. Check one events block and one form on a light and a dark section, because the plugin's layer outranks every Baseline layer.
 
 ## Check current documentation
 
