@@ -189,8 +189,24 @@ test('motions named in the record must run; the floor findings are the built wor
   assert.equal(missing.code, 'world-motion');
   assert.deepEqual(missing.missing, ['route-draws', 'lid-twists']);
   assert.match(missing.message, /`route-draws`, `lid-twists` in World › Motion, and none of them ran/);
-  assert.deepEqual([...FLOOR], ['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid']);
+  assert.deepEqual([...FLOOR], ['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid', 'header-world']);
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--record', 'site/AGENTS.md']).record, 'site/AGENTS.md');
+});
+
+test('a world header must carry something of its own on some audited route', async () => {
+  const { assessHeader } = await import('../scripts/audit-composition.mjs');
+  const starter = { surface: false, drawn: 0, depth: false, fact: false };
+  // Only a world header is judged: the archetypes, an invalid word and no line pass.
+  for (const kind of ['capsule', 'hairline', 'bar', 'invalid', null]) assert.equal(assessHeader(kind, [starter]), null);
+  // Any one thing of its own is enough: a material surface, a drawn part, a turned or masked piece, or the fact it carries.
+  for (const own of [{ surface: true }, { drawn: 1 }, { depth: true }, { fact: true }]) assert.equal(assessHeader('world', [starter, { ...starter, ...own }]), null);
+  const bar = assessHeader('world', [starter, starter]);
+  assert.equal(bar.code, 'header-world');
+  assert.match(bar.message, /is still the starter's bar: no surface, drawn object, depth or fact of its own/);
+  assert.match(assessHeader('world', [null]).message, /was not found on these routes/);
+  // The logo link's own image or mark does not count as a drawn object.
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync('scripts/audit-composition.mjs', 'utf8'), /big\(el, 32, 32\) && !\(brand && brand\.contains\(el\)\)/);
 });
 
 test('a record that chose the column grid must place pieces on it on some audited route', async () => {

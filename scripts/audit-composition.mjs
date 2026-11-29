@@ -89,6 +89,9 @@
 // - world-motion (once per run): an animation the Art Direction Record names in World › Motion
 //   (its @keyframes name) never ran on the audited routes while scrolling. Read from AGENTS.md in the
 //   working directory, or --record <file>.
+// - header-world (once per run): the record says Header: world, and on no audited route does the header carry a
+//   surface, a drawn object of 32px or more outside the logo link, depth (turned or masked) or a fact (a time, an
+//   hour, a date range): it is still the starter's bar. The organisation lanes default to a world header.
 // - layout-grid (once per run): the record says Layout Grid: columns, and no audited route places a piece
 //   on a page grid (eight or more column tracks, at least half the screen wide, a child starting after the
 //   first track, children of unequal widths). The column grid was in the starter and sites still came out
@@ -99,7 +102,7 @@
 //   elements, and the studio level (STUDIO_LEVEL), with an arrow where the page has under half of the
 //   higher. Advisory: the Stage 5 comparison reads it.
 // It also prints the measurements behind them: largest h1 and h2, body size, image cover and
-// full-width media count. bare-page, soft-photo, world-motion and layout-grid are the floor: each says the
+// full-width media count. bare-page, soft-photo, world-motion, layout-grid and header-world are the floor: each says the
 // recorded world is missing from the built page, so the command exits 1 on them. The other
 // findings are advisory prompts for the site-art-direction skill's distinctive-direction steps,
 // not a design verdict, and fail only with --strict.
@@ -108,10 +111,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DECLINE, isBotWall, msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
-import { layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
+import { headerKind, layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
 
 /** Findings that fail the run: the recorded world is missing from the built page. */
-export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid']);
+export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid', 'header-world']);
 /** Floor findings for a direction made with sources (its record has a World › Sources line); advisories on older sites. */
 export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word', 'text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
 export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
@@ -809,6 +812,17 @@ export function assessWorldMotion(named, ran) {
   return { code: 'world-motion', missing, message: `The Art Direction Record names ${missing.map((n) => `\`${n}\``).join(', ')} in World › Motion, and ${missing.length === 1 ? 'it never ran' : 'none of them ran'} on these routes while scrolling. Build each on the object it belongs to as a CSS animation of that name (with prefers-reduced-motion: no-preference), or correct the record.` };
 }
 
+/**
+ * The record says Header: world, and on no audited route does the header carry anything of its own: no surface,
+ * no drawn object outside the logo, no depth and no fact. It is still the starter's bar (null otherwise).
+ */
+export function assessHeader(kind, headers) {
+  if (kind !== 'world') return null;
+  const read = headers.filter(Boolean);
+  if (read.some((h) => h.surface || h.drawn > 0 || h.depth || h.fact)) return null;
+  return { code: 'header-world', message: `The Art Direction Record says Header: world, and the header ${read.length ? 'on these routes is still the starter\'s bar: no surface, drawn object, depth or fact of its own' : 'was not found on these routes'}. Build it like the thing the record names (its material as a surface, its drawn parts, the fact it carries, such as the next fixture or today's hours), or correct the Header line.` };
+}
+
 /** The record says Layout Grid: columns, and no audited route places a piece on a page grid (null otherwise). */
 export function assessLayoutGrid(grid, placements) {
   if (grid !== 'columns') return null;
@@ -1110,6 +1124,28 @@ export function measurePage() {
     // Links and buttons whose label ends on an arrow glyph or that carry an .icon-nudge (same pattern as TRAILING_ARROW).
     arrowActions: [...main.querySelectorAll('a, button')].filter((el) => visible(el)
       && (el.querySelector('.icon-nudge') || /[→⟶➔➜➝➞⇢»›]\s*$/u.test(el.textContent.trim()))).length,
+    // The site header, read for the record's Header line: what makes it more than the starter's bar (logo left,
+    // links right). A surface (a texture or pattern), a drawn object of 32px or more outside the logo link, depth
+    // (turned or masked) or a fact the visitor needs (a time element, an hour, a date range). Read by header-world.
+    header: (() => {
+      const bar = document.querySelector('.site-header') ?? [...document.querySelectorAll('header')].find((h) => !h.closest('main, article, section'));
+      if (!bar || !visible(bar)) return null;
+      const brand = bar.querySelector('.site-brand, a[href="/"]');
+      const big = (el, w, h) => { const r = el.getBoundingClientRect(); return r.width >= w && r.height >= h; };
+      let surface = false, drawn = 0, depth = false;
+      for (const el of [bar, ...bar.querySelectorAll('*')].filter(visible)) {
+        const s = getComputedStyle(el);
+        const pseudo = ['::before', '::after'].some((p) => getComputedStyle(el, p).backgroundImage !== 'none');
+        if ((s.backgroundImage !== 'none' || pseudo) && big(el, 120, 24)) surface = true;
+        if (['svg', 'canvas', 'img'].includes(el.tagName.toLowerCase()) && big(el, 32, 32) && !(brand && brand.contains(el))) drawn++;
+        const matrix = s.transform.match(/^matrix\(([^,]+),\s*([^,]+)/);
+        const angle = parseFloat(String(s.rotate ?? 'none').match(/-?[\d.]+(?=deg|rad|turn|grad)/)?.[0] ?? '0');
+        const mask = (s.maskImage && s.maskImage !== 'none') || (s.webkitMaskImage && s.webkitMaskImage !== 'none') || s.clipPath !== 'none';
+        if ((((matrix && Math.abs(parseFloat(matrix[2])) > 0.005) || Math.abs(angle) > 0.05) || mask) && big(el, 16, 16)) depth = true;
+      }
+      const fact = Boolean(bar.querySelector('time')) || /\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*[–-]\s*\d{1,2}\b/.test(bar.textContent ?? '');
+      return { surface, drawn, depth, fact };
+    })(),
     signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview]'))
       || [...main.querySelectorAll('svg, canvas')].some((d) => { const r = d.getBoundingClientRect(); return r.width >= vw * 0.6 || r.height >= Math.min(innerHeight, 900) * 0.45; }),
     craft: (() => {
@@ -1351,6 +1387,7 @@ async function main() {
   const named = recordFile ? worldMotionNames(readFileSync(recordFile, 'utf8')) : [];
   const tier = recordFile ? motionTier(readFileSync(recordFile, 'utf8')) : null;
   const grid = recordFile ? layoutGrid(readFileSync(recordFile, 'utf8')) : null;
+  const headerChoice = recordFile ? headerKind(readFileSync(recordFile, 'utf8')) : null;
   const sourced = recordFile ? worldSources(readFileSync(recordFile, 'utf8')) !== null : false;
   const sources = options.references ? selectedSources(readFileSync(options.references, 'utf8')) : [];
   const ran = new Set();
@@ -1412,11 +1449,12 @@ async function main() {
   const worldMotion = assessWorldMotion(named, ran);
   const impression = assessImpression(tier, results.map((r) => r.model.impression).filter(Boolean));
   const layout = assessLayoutGrid(grid, results.map((r) => r.model.gridPlacements));
-  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], layout ? [layout] : []);
+  const headerFinding = assessHeader(headerChoice, results.map((r) => r.model.header));
+  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], layout ? [layout] : [], headerFinding ? [headerFinding] : []);
   const floorList = floorCodes(sourced);
   const floor = all.filter((f) => floorList.includes(f.code)).length;
   const advisory = all.length - floor;
-  const report = { routes: results, site: [worldMotion, impression, layout].filter(Boolean), named, tier, grid, references };
+  const report = { routes: results, site: [worldMotion, impression, layout, headerFinding].filter(Boolean), named, tier, grid, header: headerChoice, references };
   if (options.json) console.log(JSON.stringify(report, null, 2));
   if (options.out) writeFileSync(options.out, JSON.stringify(report, null, 2));
   if (!options.json) {
@@ -1424,6 +1462,7 @@ async function main() {
     if (impression) console.log(`[impression-motion] ${impression.message}`);
     else if (tier === 'impression') console.log('Motion Tier impression: smoothed scroll, moving page changes and a pinned scene are present.');
     else if (named.length) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
+    if (headerFinding) console.log(`[header-world] ${headerFinding.message}`);
     if (layout) console.log(`[layout-grid] ${layout.message}`);
     else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);
     console.log(`Composition audit: ${floor} floor finding${floor === 1 ? '' : 's'} (${floorList.join(', ')}: fix them), ${advisory} advisory, on ${results.length} route${results.length === 1 ? '' : 's'}. See site-art-direction/references/world-building.md and distinctive-direction.md.`);
