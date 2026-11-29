@@ -355,6 +355,46 @@ test('the shared entrance and the interface easing take the world\'s motion, not
   assert.ok(flat.includes(':where(:root) { --ease-world: var(--ease-smooth); }'));
 });
 
+test('the self-critique rubric checks the record, has one canonical copy, and no longer asks for the SaaS recipes', () => {
+  const skill = readFileSync('.agents/skills/astro-site-design/SKILL.md', 'utf8');
+  for (const point of ['Grounds and surfaces', 'Placement and rhythm', 'Type', 'Header and actions', 'Signature & Content as Object', 'Motion & Polish']) {
+    assert.ok(skill.includes(`   - **${point}:**`), `rubric point ${point}`);
+  }
+  assert.match(skill, /This is the one canonical copy/);
+  for (const finding of ['closing-band', 'layout-grid', 'even-rhythm', 'arrow-links', 'world-motion']) assert.ok(skill.includes(`(\`${finding}\`)`), `the rubric names ${finding}`);
+  // The questions kept from the first rubric: real display/body contrast, and no clipped text or one-word last lines at three widths.
+  assert.match(skill, /with real contrast between them \(size, weight or face\)\. At 375, 768 and 1440px no text is clipped and no heading ends on a one-word line/);
+  // The old five points rewarded glass surfaces, bento rhythm and telemetry voices on every site.
+  const copies = ['.agents/skills/astro-site-design/SKILL.md', '.agents/skills/astro-site-design/references/migration-visual-audit.md',
+    '.agents/skills/new-site-workflow/references/decisions-and-release.md', '.agents/skills/new-site-workflow/references/site-maintenance.md',
+    '.agents/skills/opendesign-site-design/SKILL.md', '.agents/skills/openpencil-site-design/references/baseline-jsx-recipe.md',
+    '.agents/skills/penpot-site-design/SKILL.md', '.agents/skills/penpot-site-design/references/baseline-recipes.md',
+    '.agents/skills/site-art-direction/references/design-iteration.md', 'docs/prompt-library.md', 'scripts/design-system.mjs'];
+  for (const file of copies) {
+    const text = readFileSync(file, 'utf8');
+    assert.doesNotMatch(text, /5-Point|five-point rubric|Five-point recipe|3-Tier Surface Depth/, `${file} still carries the old rubric`);
+  }
+});
+
+test('migrations and OpenDesign concepts start from the record, not from the SaaS recipes', () => {
+  const design = readFileSync('.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system/DESIGN.md', 'utf8');
+  assert.match(design, /### The 7 Aesthetic Lanes/);
+  for (const lane of ['Atelier & Craft', 'Civic & Community', 'Club & Fixture']) assert.ok(design.includes(`**${lane}:**`), `${lane} is in the concept system`);
+  assert.doesNotMatch(design, /mandatory `letter-spacing`|4-Voice|3-Tier/, 'no voice or surface quota');
+  assert.match(design, /\[data-ground="<material>"\]/);
+  assert.match(design, /Never add glass, telemetry labels, a bento grid or a UI specimen window unless the record selects that recipe/);
+  const recipe = readFileSync('.agents/skills/opendesign-site-design/references/baseline-html-recipe.md', 'utf8');
+  assert.doesNotMatch(recipe, /Instrument Serif|bento-grid|badge-pill/, 'the example is not the generic cream, serif and bento look');
+  assert.match(recipe, /class="column-grid"/);
+  const matrix = readFileSync('.agents/skills/astro-site-design/references/migration-visual-audit.md', 'utf8');
+  const rows = matrix.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| ---') && !line.startsWith('| Observed'));
+  assert.ok(rows.length >= 10);
+  // Every row that names an optional recipe makes it conditional on the record.
+  for (const row of rows.filter(line => /bento-grid|ui-specimen|surface-glass|eyebrow-telemetry/.test(line))) {
+    assert.match(row, /only (?:where|for)[^|]*record/, `unconditional recipe in: ${row.slice(0, 80)}`);
+  }
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

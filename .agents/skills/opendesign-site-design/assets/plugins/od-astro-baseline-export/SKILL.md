@@ -15,7 +15,7 @@ Use this downstream handoff plugin when moving an accepted OpenDesign HTML/CSS a
    - Replace prototype wrapper divs with Baseline's native primitives in `src/components/`:
      - `<Section labelledBy="..." surface="default|dark">` for vertical section rhythm.
      - `<Container width="content|wide|reading">` (or `<Container breakout>` for long-form editorial layouts).
-     - `<Grid>` or `.bento-grid` / `.grid-hairline` for multi-column layouts.
+     - `.column-grid` with the record's Layout Grid lines for unequal pieces, `<Grid>` for equal items; `.bento-grid` / `.grid-hairline` only where the record selects that recipe.
      - `<Card>` for surface panels, forwarding `--card-*` custom properties and `.clickable-parent` / `.focus-parent` where appropriate.
      - `.flow` (or `<RichText>`) for vertical sibling rhythm.
    - Keep component CSS in `@layer components` and strip any unnecessary client-side JavaScript in favor of native HTML (`<details>/<summary>`, CSS transitions, `@media (prefers-reduced-motion: no-preference)`).
