@@ -21,6 +21,9 @@
 //   when that repeat is structural (cards, media, or a kicker or split opening);
 // - no-full-width-media: photographs cover at least a tenth of the page but none spans the viewport;
 // - closing-band: the page ends on a centred heading and button on a ground of its own;
+// - arrow-links: four or more links and buttons in main end on an arrow (a → or › glyph, or an .icon-nudge);
+//   world-building names "an arrow on every link" as chrome of a generated page, and Baseline's own utilities
+//   used to pair every button with one. ↗ on a link that leaves the site is not counted;
 // - split-hero: the page opens with its heading beside a photograph narrower than 60% of the screen;
 // - hero-copy, hero-actions, hero-strip: the opening (the first section when it holds the page heading, is
 //   at most 1.6 screens tall and is followed by others) holds more than its budget: over 25 words of copy
@@ -109,6 +112,10 @@ export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', '
 /** Floor findings for a direction made with sources (its record has a World › Sources line); advisories on older sites. */
 export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word', 'text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
 export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
+/** Links and buttons in main that end on an arrow (a glyph or an .icon-nudge) before arrow-links is reported. */
+export const ARROW_LIMIT = 4;
+/** Arrow glyphs that end a link or button label; ↗ marks a link that leaves the site and is not counted. */
+export const TRAILING_ARROW = /[→⟶➔➜➝➞⇢»›]\s*$/u;
 /** What an opening holds before it is reported: words of copy over this, filled buttons or buttons in all from these. */
 export const HERO_BUDGET = Object.freeze({ words: 25, filled: 2, actions: 3 });
 
@@ -211,6 +218,7 @@ export function assessComposition(model) {
   const photographic = sections.some((s) => s.mediaCount > 0) && model.imageCover >= 0.1;
   if (photographic && !sections.some((s) => s.fullBleedMedia)) add('no-full-width-media', 'The page has photographs but none spans the viewport. One photograph at full width (MediaStage) usually says more than many small ones.');
   const last = sections.at(-1);
+  if ((model.arrowActions ?? 0) >= ARROW_LIMIT) add('arrow-links', `${model.arrowActions} links and buttons end on an arrow. An arrow on every action reads as a generated page: keep one on the page's single next step and ↗ on links that leave the site.`, { count: model.arrowActions });
   if (last && last.centered && last.action && last.ground && sections.length >= 4) add('closing-band', 'The page ends on a centred heading and button on a band of its own: the most common template ending. End on something that belongs to the subject, or a quieter, specific next step.');
   if (model.splitHero) add('split-hero', 'The page opens with its heading beside a photograph: the opening of the template, however good the photograph. Put the words on the picture (MediaStage), let one line carry the first screen, or open with the content itself.');
   // The opening's budget: the page heading, a line or two under it, one thing to do. More of any of the three
@@ -1085,6 +1093,9 @@ export function measurePage() {
       const unequal = children.some((r) => Math.abs(r.width - children[0].width) > 2);
       return offset && unequal;
     }).length,
+    // Links and buttons whose label ends on an arrow glyph or that carry an .icon-nudge (same pattern as TRAILING_ARROW).
+    arrowActions: [...main.querySelectorAll('a, button')].filter((el) => visible(el)
+      && (el.querySelector('.icon-nudge') || /[→⟶➔➜➝➞⇢»›]\s*$/u.test(el.textContent.trim()))).length,
     signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview]'))
       || [...main.querySelectorAll('svg, canvas')].some((d) => { const r = d.getBoundingClientRect(); return r.width >= vw * 0.6 || r.height >= Math.min(innerHeight, 900) * 0.45; }),
     craft: (() => {

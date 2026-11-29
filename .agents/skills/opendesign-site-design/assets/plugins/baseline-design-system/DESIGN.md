@@ -65,7 +65,7 @@ Support three semantic action roles with visible `:hover` and `:focus-visible` s
 
 - **Primary (`.btn`):** Background `var(--color-action)`, ink `var(--color-on-action)`, radius `var(--radius-control)`, padding `0.75rem 1.25rem`, font-weight `600`.
 - **Secondary (`.btn.btn--secondary`):** Background `var(--color-surface)`, ink `var(--color-text)`, border `1px solid var(--color-border-strong)`.
-- **Ghost (`.btn.btn--ghost`):** Transparent background, ink `var(--color-text)`, inline trailing arrow `.icon-nudge` that translates `2px` on hover.
+- **Ghost (`.btn.btn--ghost`):** Transparent background, ink `var(--color-text)`, and, only on the page's single next step or a link that leaves the site, a trailing arrow `.icon-nudge` that translates `2px` on hover; an arrow on every action reads as a generated page.
 
 ## 6. Anti-Patterns (`od lint` & Baseline Gate)
 

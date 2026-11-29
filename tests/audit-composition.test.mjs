@@ -55,6 +55,22 @@ test('a statement heading counts as a signature moment only when it stands out f
   assert.ok(!codes(page([section()], { h1Size: 200, h2Max: 60, h2Median: 60 })).includes('no-signature'), 'a giant opening line is a statement');
 });
 
+test('an arrow on every link is reported, and the page measure counts the same glyphs', async () => {
+  const { ARROW_LIMIT, TRAILING_ARROW, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
+  assert.equal(ARROW_LIMIT, 4);
+  assert.deepEqual(codes(page([section()], { signature: true, arrowActions: ARROW_LIMIT - 1 })), [], 'one next step and a few links keep their arrows');
+  const found = assessComposition(page([section()], { signature: true, arrowActions: 7 }));
+  assert.deepEqual(found.map(f => f.code), ['arrow-links']);
+  assert.match(found[0].message, /^7 links and buttons end on an arrow/);
+  // Advisory: a prompt for the direction, not a broken world.
+  assert.ok(!floor.includes('arrow-links') && !SOURCED_FLOOR.includes('arrow-links'));
+  for (const label of ['Book a table →', 'Read more ›', 'Next »']) assert.match(label, TRAILING_ARROW);
+  for (const label of ['Our partner ↗', 'Opening hours', '→ Contents']) assert.doesNotMatch(label, TRAILING_ARROW);
+  // measurePage runs in the browser and cannot import the constant: its copy of the pattern must stay the same.
+  const { readFileSync } = await import('node:fs');
+  assert.ok(readFileSync('scripts/audit-composition.mjs', 'utf8').includes(`${TRAILING_ARROW.source}/u.test(el.textContent.trim())`));
+});
+
 test('the split hero and a uniform gallery are reported', () => {
   assert.deepEqual(codes(page([section({ fullBleedMedia: false })], { splitHero: true, signature: true })), ['split-hero']);
   const gallery = assessComposition(page([section()], { uniformGallery: 15, signature: true }));
