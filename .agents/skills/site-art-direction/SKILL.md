@@ -79,6 +79,21 @@ When a client asks for impact and the main visitor also has a task (a club whose
 
 `check:art-direction -- --require-references` fails until the record has this line with the client's words, and on the `impression` tier `audit:composition` reports `impression-motion` until the three pieces are on the built pages.
 
+### Record the layout grid
+
+How the pages are laid out is a recorded decision too, because sections built only from `Grid`, `Container` and blocks stacked one under the other read as a template however good each piece is: a heading, a paragraph and a photograph, then the same again. A page grid places a few unequal pieces on shared column lines instead: a label keeps the first columns, the text starts further in, and the next section's text starts on the same line. Baseline's `.column-grid` (4, 8 and 12 columns) is that grid; `docs/native-composition.md` (Column grid) has the contract. Decide it with the Composition row above and write where the pieces start:
+
+`- **Layout Grid:** columns — section labels and dates in 1–3, text from line 4, photographs from line 4 to the edge`
+
+| Grid | Choose it when | What the pages then carry |
+| --- | --- | --- |
+| `columns` | The Composition row is not at its lower end: the site has a story, a place, a body of work or a few routes that sell it. Every lane's default is in [aesthetic lanes](references/aesthetic-lanes.md) (Layout Grid) | Each section that holds unequal pieces (a label and its text, a picture and its caption, a heading and its facts) places them on `.column-grid` by the lines the record names. Equal items (cards, a register, a gallery) stay on `Grid` or a list, inside a placed block. Long reading pages keep one reading column |
+| `intrinsic` | Most pages are repeated records or one reading column (an agenda, a catalogue, documentation, a blog), and the Composition row is at its lower end | `Grid`, `Container` and lists only; write the reason after the word |
+
+Write the lines in 12-column numbers: they are the desktop placement, and every piece is full width on a phone unless the site's CSS says otherwise. Keep the same start lines on every page, so a visitor sees one grid across the site, not one per section.
+
+`check:art-direction -- --require-references` fails until the record has this line (and, for `columns`, a column number), and on `columns` `audit:composition` reports `layout-grid` until at least one audited route places a piece on a page grid.
+
 When a request needs motion or another specialist capability, follow [capability routing](references/capability-routing.md): keep the chosen surface, combine craft guidance with the correct runtime adapter, and demonstrate actual behavior. Installed Impeccable motion guidance applies across surfaces; Brilliant's timeline is one execution path. Discover external skills only when the installed guidance leaves a concrete gap.
 
 For logo/icon variants or refinement, read [website brand assets](references/brand-assets.md). For a related illustration set or explanatory artwork, read [editorial illustration](references/editorial-illustration.md), which preserves the requested native/vector medium and resolves upstream picture-format defaults for that scope. These are conditional asset tasks, not a new identity workshop on every site.
@@ -180,6 +195,7 @@ Use an adopted `PRODUCT.md` as brief evidence when present, and identify the sel
   - Spatial Density: [Compact / Standard / Spacious]
 - **Site Anti-Patterns:** [First concrete ban; second concrete ban; optional third ban]
 - **Motion Tier:** [task | editorial | impression] — "[the client's words that decide it]" [Required for a new direction; on impression, read astro-site-design/references/impression-motion.md]
+- **Layout Grid:** [columns — where pieces start, in 12-column lines | intrinsic — why the pages are equal items or one reading column] [Required for a new direction; see "Record the layout grid"]
 - **Governing Idea:** [Optional for the gate, expected for a new direction: what the site is as an object, and the structural choices it decides]
 - **Signature Moments:** [Optional for the gate, expected for a new direction: per page archetype, the one moment and the capability that delivers it]
 - **References:** audit/references/references.md [Required for a new direction; once named, every check:art-direction run validates the file]

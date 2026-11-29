@@ -161,8 +161,27 @@ test('motions named in the record must run; the floor findings are the built wor
   assert.equal(missing.code, 'world-motion');
   assert.deepEqual(missing.missing, ['route-draws', 'lid-twists']);
   assert.match(missing.message, /`route-draws`, `lid-twists` in World › Motion, and none of them ran/);
-  assert.deepEqual([...FLOOR], ['bare-page', 'soft-photo', 'world-motion', 'impression-motion']);
+  assert.deepEqual([...FLOOR], ['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid']);
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--record', 'site/AGENTS.md']).record, 'site/AGENTS.md');
+});
+
+test('a record that chose the column grid must place pieces on it on some audited route', async () => {
+  const { assessLayoutGrid } = await import('../scripts/audit-composition.mjs');
+  // Only a columns decision is judged: intrinsic, an invalid word and no line pass whatever the pages do.
+  for (const grid of ['intrinsic', 'invalid', null]) assert.equal(assessLayoutGrid(grid, [0, 0]), null);
+  // One placed grid on any route is enough: a post page in one reading column beside a placed home page is fine.
+  assert.equal(assessLayoutGrid('columns', [0, 2]), null);
+  // No placement anywhere, or no route measured, fails.
+  for (const placements of [[0, 0], [], [undefined]]) {
+    const finding = assessLayoutGrid('columns', placements);
+    assert.equal(finding.code, 'layout-grid');
+    assert.match(finding.message, /Layout Grid: columns, and no audited route places a piece/);
+  }
+  // The page measure counts a grid of eight or more tracks with an offset child of unequal width, so a row of equal cards is not a placement.
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync('scripts/audit-composition.mjs', 'utf8');
+  assert.match(source, /tracks\.length < 8 \|\| box\.width < vw \* 0\.5/);
+  assert.match(source, /return offset && unequal;/);
 });
 
 test('the page is measured against its selected references: under half of their median is marked', () => {

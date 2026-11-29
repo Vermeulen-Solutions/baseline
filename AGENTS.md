@@ -82,7 +82,8 @@ Save one complete Art Direction Record section in this file before site-specific
 visual work (replace it by its heading line, or with `design:tokens --write-record`), including Aesthetic Lane, Narrative Metaphor, Typography Pairing,
 Token Physics (Canvas, Action/Accent, Borders, Spatial Density), and two or three
 semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task,
-editorial or impression, with the client's words that decide it). Saving does not require a Git commit.
+editorial or impression, with the client's words that decide it) and the Layout Grid (columns with
+the lines where pieces start, or intrinsic with the reason). Saving does not require a Git commit.
 Run `npm run check:art-direction -- --require-record` before implementation.
 
 The gate applies to visual work regardless of extension or directory. Route

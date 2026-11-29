@@ -310,7 +310,7 @@ page's section-by-section pacing blueprint as it asks, from the page brief, the
 real copy and the World recorded in AGENTS.md.
 
 Requirements:
-1. Build each section as the object the World records for it, with our layout primitives (<Section>, <Container>, <Grid>, and <Card>). Read `.agents/skills/astro-site-design/references/astro-primitives.md` and `baseline-utilities.md` first. A decorative utility (`.bento-grid`, `.surface-glass`, `.eyebrow-telemetry` and the like) is used only where the Art Direction Record calls for it, never because it exists.
+1. Build each section as the object the World records for it, with our layout primitives (<Section>, <Container>, <Grid>, <Card>, and .column-grid placed at the lines the record's Layout Grid names). Read `.agents/skills/astro-site-design/references/astro-primitives.md` and `baseline-utilities.md` first. A decorative utility (`.bento-grid`, `.surface-glass`, `.eyebrow-telemetry` and the like) is used only where the Art Direction Record calls for it, never because it exists.
 2. Query the EmDash collection server-side.
 3. Pass page identity to Base.astro, spread visual editing proxies ({...entry.edit.field}) onto editable elements, and pass `transitionName` on `<Card>` where list-to-detail morphing applies.
 4. If this is an editorial article with wide pull-quotes or galleries, use `<Container breakout>` and `.content-grid`.

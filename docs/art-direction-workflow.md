@@ -48,7 +48,7 @@ See [AI-Native Visual Design & DESIGN.md Interchange](design-interchange.md) and
 
 Before writing site-specific CSS or template markup, save an `## Art Direction Record` in `AGENTS.md`.
 
-The record names the lane, the metaphor, the type, the token physics and the anti-patterns, as below. For a new direction it also carries a **World** block (the inventory, the sources by file, the objects, surfaces and named motions), a **Decisions** block (the easy version and ours for the look, the feature and the content), the references it is held to, and a **Motion Tier** line (`task`, `editorial` or `impression`, with the client's words that decide it). `npm run design:tokens -- --init-client --lane <lane>` writes the skeleton; [world building](../.agents/skills/site-art-direction/references/world-building.md) has the full form. The five core elements:
+The record names the lane, the metaphor, the type, the token physics and the anti-patterns, as below. For a new direction it also carries a **World** block (the inventory, the sources by file, the objects, surfaces and named motions), a **Decisions** block (the easy version and ours for the look, the feature and the content), the references it is held to, a **Motion Tier** line (`task`, `editorial` or `impression`, with the client's words that decide it), and a **Layout Grid** line (`columns` with the 12-column lines where pieces start, or `intrinsic` with the reason; each lane has a default). `npm run design:tokens -- --init-client --lane <lane>` writes the skeleton; [world building](../.agents/skills/site-art-direction/references/world-building.md) has the full form. The five core elements:
 
 ```markdown
 ## Art Direction Record

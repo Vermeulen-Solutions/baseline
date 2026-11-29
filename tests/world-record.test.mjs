@@ -83,6 +83,30 @@ test('the motion tier is a recorded decision with the client\'s words', async ()
   assert.equal(motionTier(record().replace('## Next section', '## Next section\n- **Motion Tier:** impression — outside the record')), null);
 });
 
+test('the layout grid is a recorded decision that says where pieces start', async () => {
+  const { layoutGrid, validateLayoutGrid, LAYOUT_GRIDS } = await import('../scripts/check-art-direction.mjs');
+  assert.deepEqual([...LAYOUT_GRIDS], ['columns', 'intrinsic']);
+  const withGrid = (line) => record().replace('- **World:**', `${line}\n- **World:**`);
+  const columns = withGrid('- **Layout Grid:** columns — batch labels in 1–3, text from line 4, jars from line 8');
+  assert.equal(layoutGrid(columns), 'columns');
+  assert.deepEqual(validateLayoutGrid(columns, { required: true }), []);
+  const intrinsic = withGrid('- **Layout Grid:** intrinsic — every page is the price list or one reading column');
+  assert.equal(layoutGrid(intrinsic), 'intrinsic');
+  assert.deepEqual(validateLayoutGrid(intrinsic, { required: true }), []);
+  // A new direction must record it; an older record without the line stays valid.
+  assert.equal(layoutGrid(record()), null);
+  assert.match(validateLayoutGrid(record(), { required: true }).join('\n'), /Layout Grid: add the line/);
+  assert.deepEqual(validateLayoutGrid(record()), []);
+  // Another word, no detail, a placeholder, or columns without a column number fails whenever the line is there.
+  assert.equal(layoutGrid(withGrid('- **Layout Grid:** bento')), 'invalid');
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** bento')).join('\n'), /first word must be columns or intrinsic/);
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns')).join('\n'), /where the pieces start, by column/);
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** intrinsic — <why>')).join('\n'), /why the pages need no column grid/);
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns — labels on the left, text beside them')).join('\n'), /by column number/);
+  // The line is read only inside the record section.
+  assert.equal(layoutGrid(record().replace('## Next section', '## Next section\n- **Layout Grid:** columns — outside the record 1–3')), null);
+});
+
 test('a new direction names the photographs and saved pictures its world is taken from', async () => {
   const { validateSources, worldSources, SOURCE_BAR } = await import('../scripts/check-art-direction.mjs');
   assert.deepEqual({ ...SOURCE_BAR }, { total: 4, client: 2, world: 2 });
