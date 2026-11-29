@@ -362,6 +362,8 @@ test('the self-critique rubric checks the record, has one canonical copy, and no
   }
   assert.match(skill, /This is the one canonical copy/);
   for (const finding of ['closing-band', 'layout-grid', 'even-rhythm', 'arrow-links', 'world-motion']) assert.ok(skill.includes(`(\`${finding}\`)`), `the rubric names ${finding}`);
+  // The questions kept from the first rubric: real display/body contrast, and no clipped text or one-word last lines at three widths.
+  assert.match(skill, /with real contrast between them \(size, weight or face\)\. At 375, 768 and 1440px no text is clipped and no heading ends on a one-word line/);
   // The old five points rewarded glass surfaces, bento rhythm and telemetry voices on every site.
   const copies = ['.agents/skills/astro-site-design/SKILL.md', '.agents/skills/astro-site-design/references/migration-visual-audit.md',
     '.agents/skills/new-site-workflow/references/decisions-and-release.md', '.agents/skills/new-site-workflow/references/site-maintenance.md',
