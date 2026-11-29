@@ -953,7 +953,7 @@ Use penpot-site-design and Baseline's shared design-iteration loop. Keep this ta
 ### Optional design-agent handoff
 
 ```markdown
-Prepare a portable design brief for another agent to iterate in [OpenDesign / OpenPencil / Penpot] using Baseline's design framework. Include the actual direction, source token expressions/components, fixed/changeable commitments, representative real content/assets, 1440×900 and 390×844 intent, important states, concrete five-point recipes and accepted exceptions. Include or attach the relevant skill/reference files so the other agent has the instructions. Keep source copy/CMS, CSS and visual proposals distinct. No credentials. Do not message or launch another agent; I will transfer the brief. That agent should save selected/draft board IDs, dated evidence, approval status, native mapping and open questions in a portable handoff.
+Prepare a portable design brief for another agent to iterate in [OpenDesign / OpenPencil / Penpot] using Baseline's design framework. Include the actual direction, source token expressions/components, fixed/changeable commitments, representative real content/assets, 1440×900 and 390×844 intent, important states, the Art Direction Record and the Visual Self-Critique Rubric (`astro-site-design/SKILL.md`) with accepted exceptions. Include or attach the relevant skill/reference files so the other agent has the instructions. Keep source copy/CMS, CSS and visual proposals distinct. No credentials. Do not message or launch another agent; I will transfer the brief. That agent should save selected/draft board IDs, dated evidence, approval status, native mapping and open questions in a portable handoff.
 ```
 
 ### Implement a reviewed canvas design

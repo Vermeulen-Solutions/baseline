@@ -355,6 +355,25 @@ test('the shared entrance and the interface easing take the world\'s motion, not
   assert.ok(flat.includes(':where(:root) { --ease-world: var(--ease-smooth); }'));
 });
 
+test('the self-critique rubric checks the record, has one canonical copy, and no longer asks for the SaaS recipes', () => {
+  const skill = readFileSync('.agents/skills/astro-site-design/SKILL.md', 'utf8');
+  for (const point of ['Grounds and surfaces', 'Placement and rhythm', 'Type', 'Header and actions', 'Signature & Content as Object', 'Motion & Polish']) {
+    assert.ok(skill.includes(`   - **${point}:**`), `rubric point ${point}`);
+  }
+  assert.match(skill, /This is the one canonical copy/);
+  for (const finding of ['closing-band', 'layout-grid', 'even-rhythm', 'arrow-links', 'world-motion']) assert.ok(skill.includes(`(\`${finding}\`)`), `the rubric names ${finding}`);
+  // The old five points rewarded glass surfaces, bento rhythm and telemetry voices on every site.
+  const copies = ['.agents/skills/astro-site-design/SKILL.md', '.agents/skills/astro-site-design/references/migration-visual-audit.md',
+    '.agents/skills/new-site-workflow/references/decisions-and-release.md', '.agents/skills/new-site-workflow/references/site-maintenance.md',
+    '.agents/skills/opendesign-site-design/SKILL.md', '.agents/skills/openpencil-site-design/references/baseline-jsx-recipe.md',
+    '.agents/skills/penpot-site-design/SKILL.md', '.agents/skills/penpot-site-design/references/baseline-recipes.md',
+    '.agents/skills/site-art-direction/references/design-iteration.md', 'docs/prompt-library.md', 'scripts/design-system.mjs'];
+  for (const file of copies) {
+    const text = readFileSync(file, 'utf8');
+    assert.doesNotMatch(text, /5-Point|five-point rubric|Five-point recipe|3-Tier Surface Depth/, `${file} still carries the old rubric`);
+  }
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

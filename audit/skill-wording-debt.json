@@ -86,13 +86,6 @@
       "key": "763ac1046120"
     },
     {
-      "file": ".agents/skills/penpot-site-design/references/baseline-recipes.md",
-      "line": 39,
-      "rule": "judgment-branch",
-      "match": "where relevant",
-      "key": "cefa0de0155a"
-    },
-    {
       "file": ".agents/skills/penpot-site-design/references/handoff-and-astro.md",
       "line": 9,
       "rule": "judgment-branch",
