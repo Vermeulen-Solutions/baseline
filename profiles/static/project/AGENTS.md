@@ -61,7 +61,7 @@ When the record says `Motion Tier: impression`, the smoothed scroll, the Interlu
 and `check:art-direction` are canonical. Before client-specific visual work,
 save a complete Art Direction Record section (replaced by its heading line) with Aesthetic Lane, Narrative Metaphor,
 Typography Pairing (Display and Body), Token Physics (Canvas, Action/Accent,
-Borders, Spatial Density), two or three semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task, editorial or impression, with the client's words that decide it; `site-art-direction`, "Record the motion tier") and the Layout Grid (columns with the lines where pieces start, or intrinsic with the reason; "Record the layout grid").
+Borders, Spatial Density), two or three semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task, editorial or impression, with the client's words that decide it; `site-art-direction`, "Record the motion tier") the Layout Grid (columns with the lines where pieces start, or intrinsic with the reason; "Record the layout grid") and the Header (capsule, hairline, bar, or world with the thing it is built like).
 Run `npm run check:art-direction -- --require-record` before implementing that work.
 
 This reusable foundation has no invented client art direction. Starter infrastructure

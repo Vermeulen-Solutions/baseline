@@ -159,6 +159,31 @@ export function validateLayoutGrid(markdown, { required = false } = {}) {
   return [];
 }
 
+// The header every page shares. Three archetypes were paired with the four software lanes, and the
+// organisation lanes had none, so a club or a workshop got a software header or the starter's bar
+// (logo left, links right, a Menu button on phones). The record now names it.
+export const HEADER_KINDS = Object.freeze(['capsule', 'hairline', 'bar', 'world']);
+
+/** The record's Header: 'capsule', 'hairline', 'bar' or 'world'; null when the record has no such line; 'invalid' for another word. */
+export function headerKind(markdown) {
+  const line = recordSection(markdown).find(entry => /^\s*- \*\*Header:\*\*/.test(entry));
+  if (!line) return null;
+  const word = (line.replace(/^\s*- \*\*Header:\*\*/, '').trim().match(/^[A-Za-z]+/) ?? [''])[0].toLowerCase();
+  return HEADER_KINDS.includes(word) ? word : 'invalid';
+}
+
+/** With required: a new direction records its header. A Header line that is present is always checked. */
+export function validateHeader(markdown, { required = false } = {}) {
+  const line = recordSection(markdown).find(entry => /^\s*- \*\*Header:\*\*/.test(entry));
+  const form = '- **Header:** capsule | hairline | bar | world — <for world, the thing from the inventory the header is built like (a fixture board, the shop sign); otherwise why this archetype>';
+  if (!line) return required ? [`Header: add the line ${form} to the record (site-art-direction, "Signature header & navigation archetype").`] : [];
+  const kind = headerKind(markdown);
+  if (kind === 'invalid') return [`Header: the first word must be capsule, hairline, bar or world (${form}).`];
+  const detail = line.replace(/^\s*- \*\*Header:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
+  if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Header: after "${kind}", ${kind === 'world' ? 'name the thing from the inventory the header is built like' : 'say why this archetype fits'} (${form}).`];
+  return [];
+}
+
 // Where the world comes from. Trial sites for unrelated trades shared one look because each took its
 // devices from the same written list; a world taken from this client's photographs and from saved
 // pictures of the trade's real things (design:world) differs from site to site. The record names
@@ -503,6 +528,7 @@ export function formatRecordDiagnostics(markdown, errors) {
     '- **Site Anti-Patterns:** <first ban>; <second ban>; <optional third ban>',
     '- **Motion Tier:** <task | editorial | impression> — "<the client\'s words that decide it>"',
     '- **Layout Grid:** <columns — where pieces start, by column | intrinsic — why the pages need no column grid>',
+    '- **Header:** <capsule | hairline | bar | world — the thing it is built like, or why this archetype>',
   ];
   let fence = null, inRecord = false;
   const received = [];
@@ -598,6 +624,8 @@ function main() {
   errors.push(...validateMotionTier(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
   // And its layout grid; a Layout Grid line that is written is always checked.
   errors.push(...validateLayoutGrid(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
+  // And its header; a Header line that is written is always checked.
+  errors.push(...validateHeader(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
   // The same new direction names the photographs and saved pictures its world is taken from.
   errors.push(...validateSources(agentsMd, { required: args.includes('--require-references'), exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   // And it chose its display face from a specimen sheet; a site that has sheets keeps its face on one.
