@@ -275,6 +275,22 @@ test('the column grid places items on 4, 8 and 12 columns without leaking placem
   assert.ok(css.includes(':where([data-spacing-policy="automatic-v2"]) :where(.grid, .grid-auto, .column-grid)'));
 });
 
+test('only software, product and campaign pages are sent to the landing-page recipe, which no longer ends on a dark band', () => {
+  const tokens = readFileSync('scripts/design-system.mjs', 'utf8');
+  // Both places that route page assembly name the organisation path first and scope the recipe.
+  const routes = tokens.split('\n').filter(line => line.includes('landing-page-archetypes.md'));
+  assert.equal(routes.length, 2);
+  for (const line of routes) {
+    assert.match(line, /distinctive-direction\.md`? for an organisation, a place or a maker/);
+    assert.match(line, /landing-page-archetypes\.md`? only for software, product or campaign pages/);
+  }
+  const recipe = readFileSync('.agents/skills/astro-site-design/references/landing-page-archetypes.md', 'utf8');
+  // audit:composition reports a closing dark band as closing-band; the recipe must not prescribe it.
+  assert.doesNotMatch(recipe, /Closing Conversion Banner/);
+  assert.doesNotMatch(recipe, /<Section data-surface="dark" class="surface-spotlight">/);
+  assert.match(recipe, /closing-band/);
+});
+
 test('cascade layers and automatic spacing contracts stay enforceable', () => {
   const css = readFileSync('src/styles/global.css', 'utf8');
   assert.match(css, /@layer theme, base, vendor, astro, components, utilities;/);

@@ -10,7 +10,7 @@ Start here when the task is writing, rewriting or editing site copy: a homepage,
 | Voice, the fact sheet, the device budget and the tells of model copy | [copy-voice.md](copy-voice.md) | One register per client from the owner's facts; what gives model-written copy away, in English and French, and the `copy-tell` check |
 | Planning a page's copy | [discovery-and-content.md](discovery-and-content.md) → Plan important pages before composition | Page brief: visitor, purpose, lead message, question coverage, section argument, draft copy at real length |
 | Claims and proof | [discovery-and-content.md](discovery-and-content.md) → Claims, evidence and missing proof | The claim → source → permitted use ledger; no invented testimonials, metrics or promises |
-| Headlines, section order, conversion copy | `astro-site-design/references/landing-page-archetypes.md` → Conversion copywriting engine | Outcome-led headline patterns and section pacing for marketing pages |
+| Headlines, section order, conversion copy | `astro-site-design/references/landing-page-archetypes.md` → Conversion copywriting engine | Outcome-led headline patterns and section pacing for software, product and campaign pages. For an organisation, a place or a maker, the section order comes from the page brief's section argument and `site-art-direction/references/distinctive-direction.md` (pacing by weight) |
 | Buttons, labels, form wording, errors, empty states | `impeccable/reference/clarify.md` | Interface microcopy: clear, specific, consistent |
 | Several languages | `docs/internationalization.md` and the site's locale rules | One record per locale; translate meaning and register, not words |
 
