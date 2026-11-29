@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.11.1",
+  "recordedAt": "2026-11-29T22:03:59.747Z",
+  "sourceCommit": "c9e9a34523ed7128ef8741523d20506b0acddca3",
+  "scope": "Patch release after 0.11.0 with the runtime unchanged (Astro 7.4.13, @astrojs/node 11.1.14, EmDash 1.6.0): the media middleware reads the Workers execution context from locals.cfContext (locals.runtime.ctx throws under @astrojs/cloudflare on Astro 6+, so every image on a Workers site answered 500 since 0.9.0), media edge copies are stored under a marked key so year-long copies from the pre-0.9.0 code are never served, and a Workers rule (audit:site workers:runtime-locals, fleet:status) finds site code that reads the removed runtime locals (PR #212).",
+  "cleanCheckout": {
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "c9e9a34",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 152
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 303
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 16
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 65
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 113,
+          "note": "every check passed; 112.736 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 13
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "c9e9a34",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 138
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 281
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 13
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 51
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 97,
+          "note": "every check passed; 96.286 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub of the certified commit with the machine's global core.autocrlf=true, one Node version at a time on an otherwise idle machine. Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "commit": "c9e9a34",
+    "result": "130 passed, 0 failed, 50 skipped by design, 7.8 minutes, one run. No picture comparison failed and no reference image asked to be renewed."
+  },
+  "workersEvidence": "The fix was proved on a Workers site's local runtime (wrangler dev of a built EmDash 1.6 / Astro 7.4.13 site with @astrojs/cloudflare): before, /_image answered 500 with 'Astro.locals.runtime.ctx has been removed in Astro v6'; after, with the site's old edge cache still in place, the first image request went to the origin with public, max-age=0, must-revalidate, the second was an edge HIT with the same header, and every home-page image answered 200.",
+  "versionDecision": "No dependency changed since 0.11.0 (certified the same day); the version decision recorded for 0.11.0 stands.",
+  "findings": [
+    "check:ci-fast passed every check on both Node versions but exceeded its 60 s local budget (112.736 s and 96.286 s), as since 0.5.0.",
+    "No candidate failure: the certified commit is the first candidate."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile; the fix was proved on one Workers site locally, not in production.",
+    "The editor rehearsal, check:emdash-current and the existing-database restore drill were not rerun: EmDash, the database schema and editor code are unchanged since 0.8.0."
+  ]
+}
