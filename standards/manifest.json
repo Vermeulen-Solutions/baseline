@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.11.0",
+  "standardsVersion": "0.11.1",
   "status": "certified-scoped",
   "reviewedAt": "2026-11-29",
-  "stableReleaseRef": "refs/tags/standards-v0.11.0",
+  "stableReleaseRef": "refs/tags/standards-v0.11.1",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
@@ -173,15 +173,15 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "e6c2c12a2dbaf360d2e9a8222904b8bf5cbdd4dc",
-    "sourceTree": "b24034ba2dd8e358f6b628730c5e6c51a7cd82ed",
-    "receipt": "audit/certification-2026-11-18/verification-0.11.0.json",
-    "releaseNotes": "standards/releases/0.11.0.md",
+    "sourceCommit": "c9e9a34523ed7128ef8741523d20506b0acddca3",
+    "sourceTree": "5604cd30dd806f91d5f98d39fb9dea4b9ae2377d",
+    "receipt": "audit/certification-2026-11-18/verification-0.11.1.json",
+    "releaseNotes": "standards/releases/0.11.1.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.8.0.json (0.8.0: EmDash 1.6.0 editor, cache, forms, metadata, importer, infrastructure and existing-database upgrade rehearsals; EmDash unchanged since); audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: Astro 7.4.13 and @astrojs/node 11.1.14 on clean clones, builds, the HTML audit and the visual suite); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: clean clones on Node 22.23.4 and 24.22.3 and the visual suite)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.11.1.json (0.11.1: clean clones on Node 22.23.4 and 24.22.3, the visual suite, and the Workers media fix proved on a site's local runtime)"
   },
   "distribution": {
     "skills": {
@@ -285,179 +285,27 @@
   },
   "changes": [
     {
-      "slug": "column-grid",
-      "title": "A column grid for placing unequal pieces on shared lines",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "styles",
-        "components",
-        "skills",
-        "docs"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-astro-monorepo",
-      "title": "Dependency update: astro monorepo (2 packages)",
+      "slug": "workers-media-context",
+      "title": "Images answer again on Workers, and old year-long edge copies are never served",
       "bump": "patch",
       "platforms": [
-        "emdash",
-        "static"
+        "emdash"
       ],
       "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "docs-runtime-release-flow",
-      "title": "Release guide explains runtime versions between releases",
-      "bump": "none",
-      "platforms": [],
-      "areas": [],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "eventual-style-hooks",
-      "title": "Eventual plugin blocks take the site's action colour, focus colour and radii",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "styles",
-        "skills",
-        "docs"
-      ],
-      "adoption": "manual",
-      "visible": true,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "header-world",
-      "title": "The composition audit checks that a world header is built",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "layout-grid-decision",
-      "title": "The Art Direction Record decides the layout grid, and the composition audit checks it was built",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "renovate-pilot",
-      "title": "Renovate pilot for Baseline's pinned packages and GitHub Actions",
-      "bump": "none",
-      "platforms": [],
-      "areas": [],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "review-paths",
-      "title": "Audits, the rubric, migrations and concepts stop asking for the optional SaaS recipes",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "runtime-pins-run-ahead",
-      "title": "Baseline's runtime pins may run ahead of its last release",
-      "bump": "none",
-      "platforms": [],
-      "areas": [],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "template-defaults-guidance",
-      "title": "Guidance and checks stop steering every site to the same look",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
+        "delivery",
         "tooling",
         "docs"
       ],
-      "adoption": "sync",
+      "adoption": "copy",
       "visible": false,
       "database": false,
-      "files": []
-    },
-    {
-      "slug": "template-defaults-styles",
-      "title": "Styles for grounds, rhythm and the world's motion; card zoom off by default",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "styles",
-        "components"
-      ],
-      "adoption": "manual",
-      "visible": true,
-      "database": false,
-      "files": []
+      "files": [
+        "src/lib/media-edge-cache.mjs",
+        "src/middleware.ts",
+        "scripts/workers-rules.mjs",
+        "scripts/audit-site.mjs",
+        "scripts/fleet-status.mjs"
+      ]
     }
   ]
 }
