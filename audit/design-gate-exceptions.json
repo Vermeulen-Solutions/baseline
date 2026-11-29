@@ -307,7 +307,7 @@
   {
     "path": "src/components/dev/Styleguide.astro",
     "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "17f4f4658b40426582772963e7fd163997b4dbb9e74312fda986e106bb97ddda"
+    "sha256": "bd7154a5e56b9dcc9441283950282b461926850112d0568daafa05dc53b83196"
   },
   {
     "path": "src/utils/grid-guide.ts",
