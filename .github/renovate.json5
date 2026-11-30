@@ -14,6 +14,9 @@
   schedule: ['* * * * 1'],
   labels: ['dependencies'],
   prConcurrentLimit: 5,
+  // No hourly cap: config:recommended allows two new pull requests an hour, which with a few runs
+  // on a Monday left groups waiting a week. The concurrent limit above still caps the queue.
+  prHourlyLimit: 0,
   // Wait three days after each release (npm can still unpublish it, and compromised releases are
   // usually caught by then); with the strict filter the branch is not created until then.
   minimumReleaseAge: '3 days',
