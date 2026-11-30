@@ -1,6 +1,6 @@
 # Trust pages and measurement: privacy notice, accessibility statement, analytics, AI crawlers
 
-Read this before launch, and whenever a client asks for analytics, session recordings, a cookie banner or an AI-crawler decision. It gives structures and the decisions to put to the owner. It is not legal advice: the client's own adviser decides what their notice must say, and Swiss, EU and other rules differ.
+Read this before launch, and whenever a client asks for analytics, session recordings, a cookie banner, an accessibility widget or an AI-crawler decision. It gives structures and the decisions to put to the owner. It is not legal advice: the client's own adviser decides what their notice must say, and Swiss, EU and other rules differ.
 
 ## Analytics: choose the tier, then build what it needs
 
@@ -46,7 +46,19 @@ Organise it by what happens to data, in plain words, one section per flow. Swiss
 4. **Where it stops short**: known gaps, honestly, with what is planned and when.
 5. **Report a problem**: an email or form, and how soon the owner replies.
 
-The European Accessibility Act (in force since June 2025) covers some services sold to EU consumers, such as online shops and bookings; check whether a client falls under it.
+State the conformance honestly. Write "partially conforms" with the known gaps in point 4 unless a full manual review (keyboard, screen reader, every page type, not automated checks alone) found no failures; only then write "fully conforms". Automated checks such as axe find part of the WCAG failures, so a clean run is not an audit. A statement that overclaims is worse than none: it tells a visitor who hits a barrier that the barrier does not exist.
+
+The European Accessibility Act (in force since June 2025) covers some services sold to EU consumers, such as online shops and bookings; microenterprises providing services are exempt. Check whether a client falls under it. In practice its requirements are met through the harmonised standard EN 301 549, which builds on WCAG 2.1 AA; a site that meets WCAG 2.2 AA meets that part.
+
+## Accessibility overlays: do not install one
+
+An overlay is a widget or toolbar that a script adds to the page (text size, contrast, "accessibility profiles"), often sold as making a site compliant. Do not install one, from the Registry or a vendor snippet, and say why if the client asks:
+
+- It does not change the page's own markup, so the site's headings, labels, contrast and keyboard access stay as they were. Fix those in the site.
+- The claim does not hold: in April 2025 the US FTC finalised an order requiring accessiBe to pay $1 million for claiming its widget could make any website WCAG-compliant, and the European Disability Forum and the IAAP said in 2023 that overlays do not make a site compliant with European accessibility law.
+- It adds a script, and often a third-party request, to every page. Visitors who need larger text or more contrast already set it in their browser or system, which the site honours.
+
+Never let an overlay's statement generator write the accessibility statement.
 
 ## AI crawlers: a decision per client
 

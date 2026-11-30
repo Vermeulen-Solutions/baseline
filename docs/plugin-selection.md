@@ -23,6 +23,20 @@ Red flags, each a reason to look harder or decline:
 - Verified only on Node, or only on an older EmDash than the site runs.
 - All-in-one suites asking for around ten permissions to cover features the site does not need.
 
+## Check who stands behind it
+
+Permissions say what a plugin can do; these checks say whether someone will still look after it while the client depends on it. They matter most for a native plugin installed from npm, such as a page builder or a shop: it runs with the site's own rights, and the Registry's checks for sandboxed plugins (signed releases, permissions approved at install) do not apply to it.
+
+- **Security contact.** A security policy or `security.txt` that says where to report a problem and how soon someone replies.
+- **Security fixes where the site installs from.** The fixed version is published to npm or the Registry, with an advisory or deprecation notice naming the affected versions. A fix that exists only as a GitHub tag never reaches an `npm install`.
+- **Maintainers.** Who maintains it, by name, and whether more than one person can publish a release. One maintainer is not a reason to decline, but record it next to the exit plan below.
+- **Tested with the site's EmDash version.** The release notes or package say it works on the pinned version, not only a minimum.
+- **Release notes for existing pages.** They say what changed in output (markup, defaults, page weight), and warn before a release changes it.
+- **Support.** Where users ask questions, and whether they get answers.
+- **Exit.** If the plugin stopped tomorrow, could the site keep its pages? Content stored in the plugin's own format, such as page-builder layouts, is lock-in: note how it would move to collections and Portable Text.
+
+Record the answers with the plugin, version and permissions in the site's decisions.
+
 Try the plugin on a local copy of the site first (Node with the `workerd` sandbox runner, see the hosting matrix in the `emdash-site-setup` skill). A Registry install on the deployed site is a production change: it runs third-party code against live content, so it needs the owner's approval like any other production change. Record the plugin, version, permissions and reason in the site's decisions.
 
 ## Cloudflare constraints
@@ -54,4 +68,5 @@ Watch: moorage Restore offers point-in-time D1 restore. It needs an API token th
 
 - **All-in-one SEO suites** asking for around ten permissions. At least one states it does not support Cloudflare. They duplicate what the layout, the SEO panel and `check:live` already cover.
 - **Social auto-posting plugins** that need paid accounts with outside services. They add credentials and cost for little gain on small sites.
+- **Accessibility overlays or toolbars** (text size, contrast and "profiles" added by a script). They do not change the site's own markup and do not make it compliant; see [accessibility overlays](../.agents/skills/new-site-workflow/references/trust-and-measurement.md#accessibility-overlays-do-not-install-one).
 - **Cookie-consent plugins** when the site uses only cookieless analytics and has no third-party embeds. With nothing to consent to, a banner only adds friction. Revisit if the site adds tracking or embeds.

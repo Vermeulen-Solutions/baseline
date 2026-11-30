@@ -30,6 +30,16 @@ export interface PortableTextBlock {
 const VALID_HEADING_STYLES = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 /**
+ * The level an editor's heading renders at. Every page template already writes the page title
+ * as the one <h1>, so a Heading 1 chosen in a rich-text field renders as <h2>: a second <h1>
+ * leaves screen-reader users with two page titles. Other levels render as chosen.
+ */
+export function editorialHeadingLevel(style: unknown): HeadingDepth {
+  const level = typeof style === 'string' && VALID_HEADING_STYLES.has(style) ? Number(style.slice(1)) : 2;
+  return Math.max(2, level) as HeadingDepth;
+}
+
+/**
  * Injective, deterministic sanitization of a block _key into a URL-safe ID segment.
  *
  * Preserves [a-zA-Z0-9-]. All other characters (including underscore '_') are hex-escaped
@@ -163,7 +173,7 @@ export function headingsFromPortableBlocks(
       continue;
     }
 
-    const depth = parseInt(block.style.slice(1), 10) as HeadingDepth;
+    const depth = editorialHeadingLevel(block.style);
     const text = extractBlockText(block);
     if (!text) continue;
 

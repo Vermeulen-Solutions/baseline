@@ -347,4 +347,5 @@ architecture, compatibility, verification, and skill ownership.
 
 Baseline is [MIT licensed](LICENSE). Bundled materials retain their
 [third-party notices](THIRD_PARTY_NOTICES.md); participation follows the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+[Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in
+[SECURITY.md](SECURITY.md).
