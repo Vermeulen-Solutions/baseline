@@ -54,6 +54,15 @@
       dependencyDashboardApproval: true,
     },
     {
+      // Deferred 2026-11-30: the tools that check TypeScript do not accept 7 yet. @astrojs/check
+      // 0.9.12 (astro check) peers on typescript ^5 || ^6 and typescript-eslint 8.74.0 on
+      // >=4.8.4 <6.1.0, so npm cannot resolve the lockfile. Revisit when both accept 7: lift this
+      // rule and tick TypeScript 7 on the Dependency Dashboard.
+      description: 'TypeScript stays on 6 until astro check and typescript-eslint accept 7.',
+      matchPackageNames: ['typescript'],
+      allowedVersions: '<7.0.0',
+    },
+    {
       description: 'EmDash moves together, only on request, with a written upgrade guide and a database rehearsal.',
       matchPackageNames: ['emdash', '@emdash-cms/**'],
       groupName: 'EmDash',
