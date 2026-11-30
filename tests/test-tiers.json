@@ -466,5 +466,9 @@
   "emdash-overlap.test.mjs": {
     "tier": "unit",
     "reason": "Source files that overlap EmDash behaviour are registered for upgrade reviews; reads files only"
+  },
+  "check-docs-mcp.test.mjs": {
+    "tier": "unit",
+    "reason": "Docs MCP check output contract with a fake MCP server: stdout by default, explicit --out only, existing audit receipts refused without --overwrite; no network"
   }
 }
