@@ -37,9 +37,9 @@ Editors log in at: `https://yourdomain.com/_emdash/admin`
 
 ### Working with Portable Text
 EmDash uses **Portable Text** instead of messy visual page builders (like Elementor or Divi):
-- **Headings & Hierarchy:** Use the block selector to choose Heading 2 and Heading 3. Heading 1 is reserved for the document title.
+- **Headings & Hierarchy:** Use the block selector to choose Heading 2 and Heading 3, in order: a Heading 3 sits under a Heading 2, never straight after the title. Heading 1 is reserved for the document title; the site renders a Heading 1 chosen in the editor as a Heading 2. Screen-reader users move through a page by its headings, so a skipped level reads as missing content.
 - **Lists and Links:** Standard bullet and numbered lists are supported. When adding external links, the system automatically handles safe attributes.
-- **Images:** For agent-assisted additions, follow [media preparation](media-preparation.md): prepare stored copies first, inspect them and upload those copies with accurate alt/caption information. EmDash generates responsive delivery sizes from the stored image. Direct browser uploads do not invoke the local preparation command; provide appropriately prepared files when uploading manually.
+- **Images:** For agent-assisted additions, follow [media preparation](media-preparation.md): prepare stored copies first, inspect them and upload those copies with accurate alt/caption information. EmDash generates responsive delivery sizes from the stored image. Direct browser uploads do not invoke the local preparation command; provide appropriately prepared files when uploading manually. Give every image alt text that says what it shows for someone who cannot see it; an image left without alt text is skipped by screen readers.
 - **Clean Content:** Copying and pasting from Google Docs or Word automatically strips unwanted inline styles and classes, ensuring brand design fidelity.
 
 ### Publishing & Scheduling
@@ -90,4 +90,15 @@ Clear ownership prevents post-launch finger-pointing. Agree on these responsibil
 | **Daily Content Publishing** | Client Content Team | Self-managed via EmDash Editor login. |
 | **Form Inbox Monitoring** | Client Sales / Support Team | Daily review of form submissions / notification emails. |
 | **Security & Dependency Updates** | Agency / Developer | Quarterly review via Baseline dependency workflow. |
+| **Content Accessibility Check** | Agency / Developer | Monthly, and after a large content change: the live check below. |
 | **Technical Support Escalation** | Agency Support Desk | Escalation SLA defined in client service agreement. |
+
+### Keep editors' content accessible after launch
+
+Baseline's checks run while the site is built. After handoff, editors add pages, headings and images that no check has seen, and the admin does not warn them about a skipped heading level or a missing alt text. Run the content checks against the live site monthly and after a large content change:
+
+```sh
+npm run check:quality -- --base https://<site> --sitemap --only axe,multiple-h1,content-heading-skip,content-image-no-alt
+```
+
+It is read-only. `content-heading-skip` names a heading more than one level below the one before it, `content-image-no-alt` an image in the content without alt text, and `axe` the serious and critical WCAG findings. Fix them in the admin with the editor, or tell the editor which entries to change. Do not answer findings with an accessibility overlay widget: see [trust pages](../.agents/skills/new-site-workflow/references/trust-and-measurement.md#accessibility-statement-structure).
