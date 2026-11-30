@@ -5,9 +5,12 @@ name: Renovate
 # the App is configured.
 on:
   schedule:
-    # Daily, so open pull requests are rebased and Dependency Dashboard ticks are acted on; new
-    # proposals only open in the Monday window that renovate.json5 sets.
-    - cron: '0 6 * * *'
+    # Twice daily, so open pull requests are rebased and Dependency Dashboard ticks are acted on;
+    # new proposals only open on Mondays (renovate.json5). GitHub can start scheduled runs hours
+    # late, most of all on the hour (06:00 ran near 15:00 in November 2026), so the minutes are
+    # off-peak and Monday has two chances.
+    - cron: '23 3 * * *'
+    - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
