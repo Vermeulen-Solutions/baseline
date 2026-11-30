@@ -222,6 +222,17 @@ test('dependency inventory accounts for every root dependency and versions have 
   }
 });
 
+test('Kumo is pinned to the exact version the installed EmDash admin and blocks require', () => {
+  // The editorial-order plugin renders inside EmDash's admin. Another version installs a second copy and
+  // breaks plugins that peer on EmDash's exact version (the forms plugin), so Kumo moves only with EmDash.
+  const pinned = json('package.json').dependencies['@cloudflare/kumo'];
+  assert.match(pinned, /^\d+\.\d+\.\d+$/, 'an exact version');
+  for (const name of ['@emdash-cms/admin', '@emdash-cms/blocks']) {
+    const required = json(`node_modules/${name}/package.json`).dependencies?.['@cloudflare/kumo'];
+    assert.equal(pinned, required, `${name} requires @cloudflare/kumo ${required}`);
+  }
+});
+
 test('transitive overrides are inventoried and reach each profile from the canonical package only', () => {
   const overrides = json('profiles/dependency-inventory.json').overrides;
   assert.deepEqual(Object.keys(overrides).sort(), Object.keys(pkg.overrides ?? {}).sort());
