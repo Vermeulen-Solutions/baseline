@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Acorn } from '@phosphor-icons/react/dist/csr/Acorn';
 import { startVisualSite } from './site.mjs';
 
-if(process.platform!=='win32' || process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local Windows CMS editor rehearsal only');
+if(process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local CMS editor rehearsal only');
 const report=path.resolve('.emdash/visual/editor-rehearsal');
 const block=(text,key,rest={})=>({_type:'block',_key:key,style:'normal',markDefs:[],children:[{_type:'span',_key:key+'-text',text,marks:[]}],...rest});
 let browser,context,page,origin;

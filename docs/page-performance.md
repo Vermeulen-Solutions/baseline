@@ -2,7 +2,15 @@
 
 Use the optional page audit after a production build or against an owned local preview when loading, resource cost, layout shifts or actual font rendering needs evidence. It uses the installed browser runner, adds no website scripts or tracking, and is excluded from normal verification, CI and production builds. It does not calculate a universal score or impose a site-independent performance budget.
 
-Start the site's normal local production preview and use the exact HTTP loopback URL it prints. Choose a public route; administrative/API target pages, credentials, queries, fragments and remote URLs are refused. The browser uses a fresh anonymous context and never imports an existing browser login. In Windows PowerShell:
+Start the site's normal local production preview and use the exact HTTP loopback URL it prints. Choose a public route; administrative/API target pages, credentials, queries, fragments and remote URLs are refused. The browser uses a fresh anonymous context and never imports an existing browser login. On macOS/Linux:
+
+```sh
+mkdir -p .emdash/checks
+node scripts/audit-page.mjs --url http://127.0.0.1:4321/services/ --out .emdash/checks/services-phone-001 --label reviewed-build --width 390 --height 844 --runs 3
+node scripts/audit-page.mjs --url http://127.0.0.1:4321/services/ --out .emdash/checks/services-wide-001 --label reviewed-build --width 1440 --height 900 --runs 3
+```
+
+In Windows PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force .emdash/checks | Out-Null
@@ -47,11 +55,17 @@ Keep browser/CPU/network conditions consistent when comparing a change, retain b
 
 Pure parser, bounds, path-preservation and session-window tests run with:
 
-```powershell
+```sh
 node --test tests/page-audit.test.mjs
 ```
 
 Explicit local browser fixtures verify a self-hosted custom font's actual glyph use, fallback after a missing font, received bytes, cold repeated loads, blocked remote/mutating requests and query redaction:
+
+```sh
+BASELINE_PAGE_BROWSER_TESTS=1 node --test tests/page-audit.test.mjs
+```
+
+In Windows PowerShell:
 
 ```powershell
 $env:BASELINE_PAGE_BROWSER_TESTS = '1'

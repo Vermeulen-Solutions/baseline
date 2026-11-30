@@ -5,7 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { assertPublicPage, copyConfigImports, forbidsStorage } from '../scripts/dev-tools-checks.mjs';
+import { pathToFileURL } from 'node:url';
+import { assertPublicPage, copyConfigImports, forbidsStorage, keepStageLinks, linkStageDependencies, stageNodeFlags } from '../scripts/dev-tools-checks.mjs';
 
 async function workspace(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dev-tools-checks-'));
@@ -56,6 +57,26 @@ test('a missing config-imported module fails instead of producing a partial copy
   const { root, stage } = await workspace(t);
   await write(root, 'astro.config.mjs', "import gone from './scripts/gone.mjs';\n");
   await assert.rejects(copyConfigImports(root, stage, 'astro.config.mjs'), { code: 'ENOENT' });
+});
+
+test('a stage with linked dependencies keeps link paths on macOS and Linux and is left as is on Windows', async t => {
+  const { root, stage } = await workspace(t);
+  await write(root, 'node_modules/pkg/index.js', 'module.exports = 1;\n');
+  const site = 'export default { site: "https://example.invalid", vite: { plugins: ["kept"], resolve: { alias: { "~": "/src" } } } };\n';
+  await write(stage, 'astro.config.mjs', site);
+  await linkStageDependencies(root, stage);
+  assert.equal(await fs.realpath(path.join(stage, 'node_modules/pkg/index.js')), await fs.realpath(path.join(root, 'node_modules/pkg/index.js')));
+
+  // Windows paths start with a drive letter, which Astro never mistakes for a root-relative path.
+  await keepStageLinks(stage, 'win32');
+  assert.equal(await fs.readFile(path.join(stage, 'astro.config.mjs'), 'utf8'), site, 'Windows keeps the config byte-identical');
+  assert.deepEqual(stageNodeFlags('win32'), []);
+
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(stageNodeFlags(platform), ['--preserve-symlinks', '--preserve-symlinks-main'], platform);
+  await keepStageLinks(stage, 'linux');
+  assert.equal(await fs.readFile(path.join(stage, 'astro.config.site.mjs'), 'utf8'), site, 'The site config moves aside unchanged');
+  const { default: wrapped } = await import(pathToFileURL(path.join(stage, 'astro.config.mjs')).href);
+  assert.deepEqual(wrapped, { site: 'https://example.invalid', vite: { plugins: ['kept'], resolve: { alias: { '~': '/src' }, preserveSymlinks: true } } });
 });
 
 test('the public page check accepts a seeded home or a schema-only 404 and rejects setup, login and crash responses', async t => {

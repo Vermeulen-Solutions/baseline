@@ -9,7 +9,7 @@ import { chromium, expect } from '@playwright/test';
 import { startVisualSite } from './site.mjs';
 import { applyTokenOverrides, parseDesignTokens } from '../../scripts/design-system.mjs';
 
-if (process.platform !== 'win32' || process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local Windows token handoff rehearsal only');
+if (process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local token handoff rehearsal only');
 if (process.argv.length > 2) throw Error('No arguments are supported; this rehearsal always owns a disposable instance');
 const root = process.cwd(), report = path.resolve('.emdash/visual/token-handoff-' + Date.now());
 await fs.mkdir(report, { recursive: true });

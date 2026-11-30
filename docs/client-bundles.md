@@ -18,6 +18,6 @@ When upgrading the CMS, icon package or bundler:
 
 1. Run `npm run build:analyze` and compare the editor/admin closures with the previous receipt. Unsupported icon export layouts keep original imports, so lost optimization is visible as increased size rather than changed icons.
 2. Run the named-import/graph regression tests and normal verification.
-3. On local Windows, run `node tests/visual/editor-rehearsal.mjs` to check actual built editor selection, typing, blur-save, reload, publish and anonymous output. Also exercise admin navigation and configured custom icons; attribute checks cannot prove hydration or dependency initialization.
+3. Locally (Windows, macOS or Linux), run `node tests/visual/editor-rehearsal.mjs` to check actual built editor selection, typing, blur-save, reload, publish and anonymous output. Also exercise admin navigation and configured custom icons; attribute checks cannot prove hydration or dependency initialization.
 
 The upstream prebuilt admin remains large and its build advisory remains visible. Reducing that package's internal feature boundaries is an upstream change, not something a baseline vendor split can safely accomplish. Static profiles have no EmDash/React/icon dependency or CMS bundle configuration.

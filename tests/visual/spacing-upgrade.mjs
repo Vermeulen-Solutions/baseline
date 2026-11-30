@@ -13,7 +13,7 @@ import { initProfile, planProfile } from '../../scripts/init-profile.mjs';
 import { stageBaseline, applyBaseline } from '../../scripts/sync-baseline.mjs';
 import { spawnNpmSync } from '../../scripts/process-runner.mjs';
 
-if(process.platform!=='win32' || process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local Windows upgrade rehearsal only');
+if(process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local upgrade rehearsal only');
 const source=process.cwd(), report=path.resolve('.emdash/visual/spacing-upgrade');
 const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'baseline-spacing-upgrade-'));
 const historical=path.join(temporary,'historical'),root=path.join(temporary,'site'),donor=path.join(temporary,'donor');

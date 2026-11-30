@@ -56,7 +56,7 @@ Read [penpot-site-design/references/baseline-recipes.md](../penpot-site-design/r
 
 ## Review by comments
 
-This is the review loop Baseline recommends OpenDesign for: the owner points at what should change, and the agent does the work. Tested on OpenDesign 0.27.2 (Windows).
+This is the review loop Baseline recommends OpenDesign for: the owner points at what should change, and the agent does the work. Tested on OpenDesign 0.27.2 (Windows); the macOS/Linux commands in the connection reference follow the same daemon API but have not yet been run against the desktop app.
 
 1. **Prepare the artifact.** For a page that already exists, start the first round on a copy of it: save the live page as one file (stylesheets inlined, fonts embedded as data URLs because the preview refuses them across origins, image and link URLs made absolute, scripts removed, lazy loading turned off) and let the owner mark what is wrong before any new direction is drawn. CSS animations still run in such a copy, so motion can be reviewed too. Give every element the owner might point at a `data-od-id` (`hero`, `call-button`, `facts`, `photo`): a comment is stored against the element clicked, and a stable id makes the target certain after edits. The preview assigns runtime ids (`od-div-3`) to elements without one; those can change when the file changes.
 2. **Hand it over, every round.** Upload the files, then give the owner these steps in chat, numbered, with the real names filled in. Repeat all of them each round: an owner who has done it once still misses a new file without the refresh, and the files are not where a first-time user looks.
