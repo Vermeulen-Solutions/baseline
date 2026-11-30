@@ -85,7 +85,7 @@ export function auditSite({ root, runtime = 'node-sqlite', standardsFile, dbSnap
   const compact = value => value.replaceAll(/\s/g, '');
   const certifiedRange = manifest.runtimeProfiles['node-sqlite'].nodeEngineRange;
   const exactPolicy = safeEngine && typeof certifiedRange === 'string' && compact(certifiedRange) === compact(engine);
-  add('node-policy', !safeEngine ? 'unverified' : exactPolicy ? 'pass' : 'warning', `Minimum ${manifest.runtimeProfiles['node-sqlite'].nodeMinimum}; recommend current Node 24 LTS patch`, safeEngine ? `Declared ${engine}; executing audit on ${process.version}` : 'No safe declaration observed', { required: false, evidence: ['package.json'], applicability: 'Exact comparison with the certified declared policy only; not deployment runtime or general semver evaluation' });
+  add('node-policy', !safeEngine ? 'unverified' : exactPolicy ? 'pass' : 'warning', `Minimum ${manifest.runtimeProfiles['node-sqlite'].nodeMinimum}; recommend the current Node LTS patch`, safeEngine ? `Declared ${engine}; executing audit on ${process.version}` : 'No safe declaration observed', { required: false, evidence: ['package.json'], applicability: 'Exact comparison with the certified declared policy only; not deployment runtime or general semver evaluation' });
   const hashes = {};
   for (const relative of ['astro.config.mjs', 'src/live.config.ts', 'src/styles/global.css', 'package-lock.json']) {
     const result = readTarget(target, relative);
