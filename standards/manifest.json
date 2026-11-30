@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.11.1",
+  "standardsVersion": "0.12.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-11-29",
-  "stableReleaseRef": "refs/tags/standards-v0.11.1",
+  "reviewedAt": "2026-11-30",
+  "stableReleaseRef": "refs/tags/standards-v0.12.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
       "nodeMinimum": "22.23.4",
-      "nodeObserved": "24.22.3",
+      "nodeObserved": "26.13.1",
       "dependencies": {
         "astro": "7.4.13",
         "emdash": "1.6.0",
@@ -22,9 +22,11 @@
       "serverBundling": "Vite ssr.noExternal zod: resolve dependency-local versions before emitting server chunks",
       "nodeTested": [
         "22.23.4",
-        "24.22.3"
+        "24.22.3",
+        "26.13.1"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.12.0.json",
         "audit/certification-2026-11-18/verification-0.7.0.json",
         "audit/certification-2026-11-18/verification-0.5.0.json",
         "audit/certification-2026-11-18/verification-0.4.0.json",
@@ -173,15 +175,15 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "c9e9a34523ed7128ef8741523d20506b0acddca3",
-    "sourceTree": "5604cd30dd806f91d5f98d39fb9dea4b9ae2377d",
-    "receipt": "audit/certification-2026-11-18/verification-0.11.1.json",
-    "releaseNotes": "standards/releases/0.11.1.md",
+    "sourceCommit": "630cf14864d1ff5270e3fcd27a67813d4dfc20f4",
+    "sourceTree": "14d2dffab3eb19c229216a6b101e1f1891bab7ce",
+    "receipt": "audit/certification-2026-11-18/verification-0.12.0.json",
+    "releaseNotes": "standards/releases/0.12.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.8.0.json (0.8.0: EmDash 1.6.0 editor, cache, forms, metadata, importer, infrastructure and existing-database upgrade rehearsals; EmDash unchanged since); audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: Astro 7.4.13 and @astrojs/node 11.1.14 on clean clones, builds, the HTML audit and the visual suite); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.11.1.json (0.11.1: clean clones on Node 22.23.4 and 24.22.3, the visual suite, and the Workers media fix proved on a site's local runtime)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.12.0.json (0.12.0: clean clones on Node 22.23.4, 24.22.3 and 26.13.1, and the visual suite)"
   },
   "distribution": {
     "skills": {
@@ -195,7 +197,7 @@
       },
       "building-emdash-site": {
         "files": 5,
-        "sha256": "8729454d6f515bc24fea48247753e800e4cefebec84e84ebc32567411702cd6b"
+        "sha256": "c5bfcee0ea9a82c8384f02f9ed52174968f39f173a2804ad7983af31b90ebbb4"
       },
       "creating-plugins": {
         "files": 13,
@@ -219,7 +221,7 @@
       },
       "impeccable": {
         "files": 71,
-        "sha256": "9bff0e85312e79aad1295310cbeefa744647422c705fefac8e5f972c84e6cb51"
+        "sha256": "132b67d0ddc8b9286999e15bd6130cb531a855db8bd84716f962a7f99087193a"
       },
       "new-site-workflow": {
         "files": 20,
@@ -278,34 +280,146 @@
       "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
     },
     "impeccable": {
-      "skillVersion": "4.10.0",
-      "launcherVersion": "0.1.27",
-      "upstreamCommit": "b49177d32788f2dc585c42831d845dacf1ebed2c"
+      "skillVersion": "4.12.0",
+      "launcherVersion": "0.1.32",
+      "upstreamCommit": "89dd7ea1627fa5a68fc528212293fa9e46ee8972"
     }
   },
   "changes": [
     {
-      "slug": "workers-media-context",
-      "title": "Images answer again on Workers, and old year-long edge copies are never served",
+      "slug": "ci-one-run-per-change",
+      "title": "CI runs once per change instead of twice",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-axe-core-playwright-4-x",
+      "title": "Dependency update: @axe-core/playwright 4.14.0 to 4.14.1",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-cloudflare-kumo-2-x",
+      "title": "Dependency update: @cloudflare/kumo 2.19.0 to 2.19.1",
       "bump": "patch",
       "platforms": [
         "emdash"
       ],
       "areas": [
-        "delivery",
-        "tooling",
-        "docs"
+        "dependencies"
       ],
-      "adoption": "copy",
+      "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "src/lib/media-edge-cache.mjs",
-        "src/middleware.ts",
-        "scripts/workers-rules.mjs",
-        "scripts/audit-site.mjs",
-        "scripts/fleet-status.mjs"
-      ]
+      "files": []
+    },
+    {
+      "slug": "deps-lint-and-type-tooling",
+      "title": "Dependency update: lint and type tooling (4 packages)",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-node-26-x",
+      "title": "Dependency update: node, @types/node (2 packages)",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies",
+        "tooling"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-parse5-8-x",
+      "title": "Dependency update: parse5 7.3.0 to 8.1.1",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "node-26-lts-and-typescript-hold",
+      "title": "CI on Node 26, the current LTS line; TypeScript held at 6",
+      "bump": "none",
+      "platforms": [],
+      "areas": [],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "renovate-schedule-window",
+      "title": "Renovate's Monday window covers the whole day",
+      "bump": "none",
+      "platforms": [],
+      "areas": [],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "upstream-update",
+      "title": "Weekly upstream refresh (building-emdash-site, impeccable, Sveltia CMS 5.1.0)",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies",
+        "skills"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
     }
   ]
 }
