@@ -53,6 +53,10 @@
 //   copy, or an empty slot marked data-placeholder), `default-identity` (the starter's title, site
 //   name or tagline, or an example.com / .test / .invalid address), `multiple-h1`, `inline-handler`
 //   (onclick= and friends, which a CSP blocks), `javascript-url` and `form-no-destination`.
+// - editor content, inside [data-editorial-content]: `content-heading-skip` (a heading more than one
+//   level below the one before it, such as h2 then h4) and `content-image-no-alt` (an image whose alt
+//   text is empty). Editors create both after launch and axe passes them. Run the check against the
+//   live site after editors take over: --base https://<site> --sitemap --only axe,multiple-h1,content-heading-skip,content-image-no-alt.
 // Sideways overflow, invisible focus rings, broken images and console errors belong to audit:ui.
 // --only <kind,kind> reports those kinds and nothing else, for a check that must hold while the rest is
 // not ready: `--only first-viewport-hidden,first-viewport-scroll-motion` on a design that is still moving
@@ -489,6 +493,30 @@ function launchFindings(starter) {
   return found;
 }
 
+// Editor-made content, read inside [data-editorial-content] (RichText and Disclosure bodies). These are
+// the problems an editor creates after launch with nothing in the admin to warn them, and that axe
+// does not report: a skipped heading level is a moderate finding below its cut, and an empty alt
+// is valid markup for a decorative image. A content image is rarely decorative, so it is reported.
+function editorialFindings() {
+  const found = [];
+  const skip = '[hidden], template, [aria-hidden="true"], [data-quality-ignore]';
+  const words = el => (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+  let previous = 0;
+  for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (heading.closest(skip) || (heading.checkVisibility && !heading.checkVisibility({ visibilityProperty: true }))) continue;
+    const level = Number(heading.tagName.slice(1));
+    if (previous && level > previous + 1 && heading.closest('[data-editorial-content]')) found.push({ kind: 'content-heading-skip', value: `h${previous} → h${level} "${words(heading)}"`, detail: `content goes from level ${previous} to ${level}; screen-reader users navigate by heading level, so pick Heading ${previous + 1} in the editor` });
+    previous = level;
+  }
+  for (const image of document.querySelectorAll('[data-editorial-content] img')) {
+    if (image.closest(skip) || (image.getAttribute('alt') ?? '').trim()) continue;
+    const name = (image.currentSrc || image.getAttribute('src') || '').split(/[?#]/)[0].split('/').pop() || 'img';
+    const caption = image.closest('figure')?.querySelector('figcaption');
+    found.push({ kind: 'content-image-no-alt', value: name.slice(0, 60), detail: `an image in the content has no alt text${caption ? `, captioned "${words(caption)}"` : ''}; add a description in the editor or the media library` });
+  }
+  return found;
+}
+
 function targetBoxes() {
   const sig = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '') + (el.textContent?.trim() ? ` "${el.textContent.trim().slice(0, 24)}"` : el.getAttribute('aria-label') ? ` [${el.getAttribute('aria-label').slice(0, 24)}]` : '');
   const inSentence = el => {
@@ -664,6 +692,7 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       measurement.copyText = await page.evaluate(visibleCopy);
       Object.assign(measurement, await page.evaluate(copyFrame));
       for (const f of await page.evaluate(launchFindings, [...STARTER_IDENTITY])) issues.push({ kind: f.kind, route, value: f.value, ...(f.detail ? { detail: f.detail } : {}) });
+      for (const f of await page.evaluate(editorialFindings)) issues.push({ kind: f.kind, route, value: f.value, detail: f.detail });
       // Report-only violations fire the same event, so a site can clear them before enforcing.
       for (const v of await page.evaluate(() => window.__qualityCsp ?? [])) issues.push({ kind: 'csp-violation', route, value: `${v.directive} ${v.blocked}`, detail: `${v.disposition === 'report' ? 'report-only' : 'blocked'}${v.source ? ` at ${v.source}` : ''}` });
       for (const target of crowdedTargets(await page.evaluate(targetBoxes))) issues.push({ kind: 'target-size', route, width: viewport.width, value: `${target.sig} ${target.width}x${target.height}`, detail: `24px circle reaches ${target.neighbour}` });

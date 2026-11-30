@@ -106,8 +106,8 @@ Form handling, server-side recovery validation, and Cloudflare Turnstile spam pr
 
 *Code-first token calibration, component quarantine, and local visual verification.*
 
-- **[Design Framework, Token Presets & Optional EmVB](design-framework.md)**  
-How `npm run design:tokens` seeds lane presets, checks 14 semantic WCAG relative-luminance contrast pairs across default/dark/restored-light surfaces, validates bounded fluid math, and bridges optional `@perkyzz/emvb` visual landing pages.
+- **[Design Framework, Token Presets & Page Builders](design-framework.md)**  
+How `npm run design:tokens` seeds lane presets, checks 14 semantic WCAG relative-luminance contrast pairs across default/dark/restored-light surfaces, validates bounded fluid math, and why editor-built landing pages use predefined sections rather than a page builder plugin.
 - **[Font Source Preflight](font-preflight.md)** Exact-case local font references, format/header and descriptor checks, typography roles, unresolved-source advice and the browser acceptance boundary.
 - **[Component Quarantine & Styleguide Fixtures](styleguide-fixtures.md)**  
 How `/_styleguide` renders components and responsive stress cases in isolation before page assembly, and how the route is automatically excluded (404) from production builds.

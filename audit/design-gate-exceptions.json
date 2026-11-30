@@ -61,8 +61,8 @@
   },
   {
     "path": "src/lib/emdash-headings.ts",
-    "reason": "CMS heading adapter: pure extraction of HeadingRecord from Portable Text blocks using stable namespaced _key; zero CMS dependencies. Exact LF-normalized source hash.",
-    "sha256": "9bce896090e89020aa6c8d5a2d7b83478882c32f1370d5d53691a51380f8fbce"
+    "reason": "CMS heading adapter: pure extraction of HeadingRecord from Portable Text blocks using stable namespaced _key; zero CMS dependencies. Exact LF-normalized source hash. Renders an editor's Heading 1 as h2 (editorialHeadingLevel) so the template's page title stays the only h1; no visual change.",
+    "sha256": "55c7091d444c65e691f10ea80df0de0ccc767be2ba99b3fcc9106361be9b220d"
   },
   {
     "path": "src/components/Heading.astro",
@@ -86,8 +86,8 @@
   },
   {
     "path": "src/components/PortableTextHeading.astro",
-    "reason": "CMS heading renderer: semantic heading block component for RichText with shared deterministic ID policy and heading-target class. Exact LF-normalized source hash.",
-    "sha256": "5442649b5f4433ae178d6181ad35998e68db7461a73ff4c256fd442d6253851c"
+    "reason": "CMS heading renderer: semantic heading block component for RichText with shared deterministic ID policy and heading-target class. Exact LF-normalized source hash. Renders an editor's Heading 1 as h2 (editorialHeadingLevel) so the template's page title stays the only h1; no visual change.",
+    "sha256": "9af4e9a0ab8e3f247ec39436c26a25fc9518fb33e2cb0877b6413fc1028fcaa9"
   },
   {
     "path": "src/dev/PrimitivesFixture.astro",
