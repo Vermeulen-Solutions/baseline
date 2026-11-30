@@ -163,9 +163,14 @@ export async function GET({request, url, locals, session}) {
   await activePage.goto(origin + '/posts/revision-review', {waitUntil:'domcontentloaded',timeout:60000});
   await activePage.locator('.emdash-tb-toggle').click();
   await expect(activePage.locator('.tiptap')).toBeVisible({ timeout: 60000 });
+  // The editor can still be settling when it first becomes visible, and a selection made then is lost;
+  // select again until the browser reports selected text.
   const selectText = async () => {
-    await activePage.locator('.tiptap p').first().click();
-    await activePage.keyboard.press('Home'); await activePage.keyboard.press('Shift+End');
+    await expect(async () => {
+      await activePage.locator('.tiptap p').first().click();
+      await activePage.keyboard.press('Home'); await activePage.keyboard.press('Shift+End');
+      baseExpect(await activePage.evaluate(() => String(getSelection()))).not.toBe('');
+    }).toPass({ timeout: 20000 });
   };
   await selectText();
   const toolbar = activePage.getByRole('toolbar', { name: 'Format selection' });

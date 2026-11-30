@@ -9,10 +9,12 @@ const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"]+)['"
 /**
  * Node flags for every process started in a stage with linked dependencies; see keepStageLinks.
  * Integrations such as EmDash inject routes by the path Node loaded them from, so Node must keep the
- * link path too, not only Vite.
+ * link path too, not only Vite. Not --preserve-symlinks-main: npm's node_modules/.bin entries are
+ * relative symlinks, and keeping their path breaks every script started through them (npm run build).
+ * The flags also work as NODE_OPTIONS for processes started through npm.
  */
 export function stageNodeFlags(platform = process.platform) {
-  return platform === 'win32' ? [] : ['--preserve-symlinks', '--preserve-symlinks-main'];
+  return platform === 'win32' ? [] : ['--preserve-symlinks'];
 }
 
 /** Stage-only config that keeps linked dependency paths inside the stage root; see keepStageLinks. */
@@ -20,6 +22,19 @@ export const STAGE_CONFIG_WRAPPER = `// Written by keepStageLinks for this dispo
 import config from './astro.config.site.mjs';
 export default { ...config, vite: { ...config.vite, resolve: { ...config.vite?.resolve, preserveSymlinks: true } } };
 `;
+
+/**
+ * Undo keepStageLinks while no process runs in the stage, so tools that read astro.config.mjs as
+ * source (audit:site) see the site's own config. Returns whether a wrapper was removed; call
+ * keepStageLinks again before the next launch.
+ */
+export async function releaseStageLinks(stage) {
+  let current;
+  try { current = await readFile(path.join(stage, 'astro.config.mjs'), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  if (current !== STAGE_CONFIG_WRAPPER) return false;
+  await rename(path.join(stage, 'astro.config.site.mjs'), path.join(stage, 'astro.config.mjs'));
+  return true;
+}
 
 /** Link `dependencyRoot/node_modules` into a disposable stage: a junction on Windows, a directory symlink elsewhere. */
 export async function linkStageDependencies(dependencyRoot, stage, platform = process.platform) {
@@ -37,6 +52,8 @@ export async function linkStageDependencies(dependencyRoot, stage, platform = pr
  */
 export async function keepStageLinks(stage, platform = process.platform) {
   if (platform === 'win32') return;
+  // A stage copied from another stage already carries the wrapper and the site config it imports.
+  if (await readFile(path.join(stage, 'astro.config.mjs'), 'utf8') === STAGE_CONFIG_WRAPPER) return;
   await rename(path.join(stage, 'astro.config.mjs'), path.join(stage, 'astro.config.site.mjs'));
   await writeFile(path.join(stage, 'astro.config.mjs'), STAGE_CONFIG_WRAPPER);
 }

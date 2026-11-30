@@ -13,7 +13,7 @@ import { sources, inventory } from './skill-sync.mjs';
 import { evidenceBinding } from './audit-runtime-evidence.mjs';
 import { sha256, gitRead } from './audit-evidence.mjs';
 import { visualContract } from '../tests/visual/contract.mjs';
-import { keepStageLinks, linkStageDependencies, stageNodeFlags } from './dev-tools-checks.mjs';
+import { keepStageLinks, linkStageDependencies, releaseStageLinks, stageNodeFlags } from './dev-tools-checks.mjs';
 
 if (process.env.CI || process.env.GITHUB_ACTIONS) throw Error('Synthetic browser pilot is local only');
 assert.equal(process.versions.node, visualContract.node);
@@ -114,7 +114,7 @@ async function observations(label, editorContext, publicContext) {
   fs.writeFileSync(path.join(directory, 'bundle.json'), JSON.stringify(bundle, null, 2) + '\n');
   await page.close(); await anonymous.close(); return path.join(directory, 'bundle.json');
 }
-function diagnose(label, evidence, snapshot) {
+async function diagnose(label, evidence, snapshot) {
   const before = evidenceBinding(target), dbHash = sha256(fs.readFileSync(snapshot));
   const databaseFiles = () => ['', '-wal', '-shm', '-journal'].map(suffix => { const file = path.join(target, 'data.db') + suffix; return fs.existsSync(file) ? sha256(fs.readFileSync(file)) : null; });
   const originalDatabase = databaseFiles();
@@ -150,21 +150,18 @@ try {
   git(root, 'clone', '--no-local', '--no-hardlinks', '--single-branch', source, target); git(target, 'switch', '-c', 'codex/phase4-pilot');
   git(target, 'config', 'user.name', 'Baseline synthetic pilot'); git(target, 'config', 'user.email', 'fixture@example.invalid');
   await linkStageDependencies(root, target);
-  if (stageNodeFlags().length) {
-    // macOS/Linux: keep linked dependency paths inside the clone (see keepStageLinks). The stage-only
-    // config wrapper stays out of the clone's Git state, which this pilot checks for cleanliness.
-    await keepStageLinks(target);
-    git(target, 'update-index', '--skip-worktree', 'astro.config.mjs');
-    fs.appendFileSync(path.join(target, '.git/info/exclude'), '\n/astro.config.site.mjs\n');
-    env.NODE_OPTIONS = stageNodeFlags().join(' ');
-  }
+  // macOS/Linux: keep linked dependency paths inside the clone (see keepStageLinks). The stage-only config
+  // wrapper is present only while Astro reads the config (dev server, builds); evidence, Git state and the
+  // diagnosis always see the site's own astro.config.mjs. The production server never reads it.
+  if (stageNodeFlags().length) env.NODE_OPTIONS = stageNodeFlags().join(' ');
   const original = fs.readFileSync(path.join(target, 'package.json'));
   browser = await chromium.launch({ headless: true, channel: 'chromium' }); receipts.browser = browser.version();
   const editor = await browser.newContext({ viewport: visualContract.viewports[2], reducedMotion: 'reduce' }), anonymous = await browser.newContext({ reducedMotion: 'reduce' });
+  await keepStageLinks(target);
   await launch(true);
   assert.equal((await editor.request.get(origin + '/_emdash/api/setup/dev-bypass?redirect=/_emdash/admin')).status(), 200);
   await stop();
-  command('npm run build (before)', ['build'], target, env);
+  try { command('npm run build (before)', ['build'], target, env); } finally { await releaseStageLinks(target); }
   // Fresh EmDash setup regenerates types. Establish that fixture fact before binding capture/recipe evidence.
   const generated = gitRead(target, 'status', '--porcelain');
   let committedTypes = false;
@@ -181,7 +178,7 @@ try {
   await expect(editorPage.locator('h1[data-emdash-ref]')).toHaveCount(1); await editorPage.close();
   const beforeEvidence = await observations('before', editor, anonymous); await stop();
   const snapshot = await snapshotAt('before');
-  const beforeReport = diagnose('before', beforeEvidence, snapshot);
+  const beforeReport = await diagnose('before', beforeEvidence, snapshot);
   assert.equal(beforeReport.rules.find(rule => rule.id === 'schema-prebuild').status, 'warning');
   assert.equal(gitRead(target, 'status', '--porcelain'), '', 'Pilot branch must be clean before planning');
   const baselineBinding = evidenceBinding(target), planDirectory = path.join(scratch, 'plan');
@@ -192,9 +189,11 @@ try {
   command('audit:modernize --apply', ['audit:modernize', '--', '--root', target, '--apply', planFile]);
   command('audit:modernize --apply (repeat)', ['audit:modernize', '--', '--root', target, '--apply', planFile]);
   const preflight = command('check:schema-budget (real seeded DB)', ['check:schema-budget'], target, env).toString(); assert.ok(preflight.includes('columns')); assert.ok(!preflight.includes('not measured'));
-  const built = command('npm run build (after)', ['build'], target, env).toString(); assert.ok(built.includes('Synthetic existing prebuild hook preserved'));
+  await keepStageLinks(target);
+  let built; try { built = command('npm run build (after)', ['build'], target, env).toString(); } finally { await releaseStageLinks(target); }
+  assert.ok(built.includes('Synthetic existing prebuild hook preserved'));
   await launch(false); const afterEvidence = await observations('after', editor, anonymous); await stop();
-  diagnose('after', afterEvidence, await snapshotAt('after'));
+  await diagnose('after', afterEvidence, await snapshotAt('after'));
   const beforeBundle = JSON.parse(fs.readFileSync(beforeEvidence)), afterBundle = JSON.parse(fs.readFileSync(afterEvidence));
   assert.deepEqual(beforeBundle.captures.map(fact => fact.screenshot.sha256), afterBundle.captures.map(fact => fact.screenshot.sha256), 'Package hook must not change route pixels');
   receipts.identicalBeforeAfterCaptures = beforeBundle.captures.length;

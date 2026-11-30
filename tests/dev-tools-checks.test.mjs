@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
-import { assertPublicPage, copyConfigImports, forbidsStorage, keepStageLinks, linkStageDependencies, stageNodeFlags } from '../scripts/dev-tools-checks.mjs';
+import { assertPublicPage, copyConfigImports, forbidsStorage, keepStageLinks, linkStageDependencies, releaseStageLinks, stageNodeFlags } from '../scripts/dev-tools-checks.mjs';
 
 async function workspace(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dev-tools-checks-'));
@@ -72,11 +72,22 @@ test('a stage with linked dependencies keeps link paths on macOS and Linux and i
   assert.equal(await fs.readFile(path.join(stage, 'astro.config.mjs'), 'utf8'), site, 'Windows keeps the config byte-identical');
   assert.deepEqual(stageNodeFlags('win32'), []);
 
-  for (const platform of ['linux', 'darwin']) assert.deepEqual(stageNodeFlags(platform), ['--preserve-symlinks', '--preserve-symlinks-main'], platform);
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(stageNodeFlags(platform), ['--preserve-symlinks'], platform);
   await keepStageLinks(stage, 'linux');
   assert.equal(await fs.readFile(path.join(stage, 'astro.config.site.mjs'), 'utf8'), site, 'The site config moves aside unchanged');
   const { default: wrapped } = await import(pathToFileURL(path.join(stage, 'astro.config.mjs')).href);
   assert.deepEqual(wrapped, { site: 'https://example.invalid', vite: { plugins: ['kept'], resolve: { alias: { '~': '/src' }, preserveSymlinks: true } } });
+
+  // A stage built from this stage copies both files; wrapping again must not replace the site config with the wrapper.
+  await keepStageLinks(stage, 'linux');
+  assert.equal(await fs.readFile(path.join(stage, 'astro.config.site.mjs'), 'utf8'), site, 'A second wrap keeps the site config');
+
+  // Source readers such as audit:site get the site's own config back between launches.
+  assert.equal(await releaseStageLinks(stage), true);
+  assert.equal(await fs.readFile(path.join(stage, 'astro.config.mjs'), 'utf8'), site);
+  assert.equal(await exists(path.join(stage, 'astro.config.site.mjs')), false);
+  assert.equal(await releaseStageLinks(stage), false, 'Releasing an unwrapped stage changes nothing');
+  assert.equal(await fs.readFile(path.join(stage, 'astro.config.mjs'), 'utf8'), site);
 });
 
 test('the public page check accepts a seeded home or a schema-only 404 and rejects setup, login and crash responses', async t => {
