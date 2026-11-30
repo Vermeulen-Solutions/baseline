@@ -8,9 +8,10 @@
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   // Commit titles follow the repository's convention: chore(deps): update ...
   extends: ['config:recommended', ':semanticCommits', ':semanticCommitTypeAll(chore)'],
-  // New proposals open on Monday mornings (UTC), the same rhythm as the weekly upstream review. Renovate
-  // still rebases open pull requests and acts on Dependency Dashboard ticks on its daily runs.
-  schedule: ['* 0-9 * * 1'],
+  // New proposals open on Mondays (all day, UTC), the same rhythm as the weekly upstream review. The
+  // whole day because GitHub starts scheduled runs hours late; a morning-only window was missed.
+  // Renovate still rebases open pull requests and acts on Dependency Dashboard ticks on every run.
+  schedule: ['* * * * 1'],
   labels: ['dependencies'],
   prConcurrentLimit: 5,
   // Wait three days after each release (npm can still unpublish it, and compromised releases are
