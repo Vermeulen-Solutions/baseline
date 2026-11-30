@@ -10,6 +10,7 @@ import {
   sanitizeBlockKey,
   decoratePortableHeadingBlocks,
   getPortableHeadingId,
+  editorialHeadingLevel,
 } from '../src/lib/emdash-headings.ts';
 import {
   getTargetIdsFromHref,
@@ -304,4 +305,15 @@ test('Component Contracts: Callout, Steps, Heading, TableOfContents, PortableTex
       assert.ok(!rtSrc.includes('attributes.id'), 'RichText must never use attributes.id as heading namespace override');
     }
   }
+});
+
+test('editorialHeadingLevel: an editor Heading 1 renders as h2, other levels as chosen', () => {
+  assert.equal(editorialHeadingLevel('h1'), 2);
+  assert.equal(editorialHeadingLevel('h2'), 2);
+  assert.equal(editorialHeadingLevel('h4'), 4);
+  assert.equal(editorialHeadingLevel('h6'), 6);
+  assert.equal(editorialHeadingLevel('normal'), 2);
+  assert.equal(editorialHeadingLevel(undefined), 2);
+  const blocks = [{ _type: 'block', _key: 'top', style: 'h1', children: [{ _type: 'span', text: 'Editor Title' }] }];
+  assert.equal(headingsFromPortableBlocks(blocks, 'doc')[0].depth, 2, 'the table of contents matches the rendered level');
 });

@@ -281,36 +281,18 @@ This directly parses `src/styles/global.css`, verifies 14 WCAG contrast pairs ac
 
 ---
 
-## 7. Optional Visual Page Builder Integration (`@perkyzz/emvb`)
+## 7. Visual page builders: not by default
 
-Core routes, collections, and long-form articles should use Baseline's zero-JS Astro primitives (`<Section>`, `<Container>`, `<Grid>`, `<Card>`, `.flow`). When a client also needs a drag-and-drop visual editor for bespoke marketing landing pages or popups, integrate **[EmVB](https://emvb.dev/)** (`@perkyzz/emvb`) as an optional Stage 2 native plugin:
+Core routes, collections, and long-form articles use Baseline's zero-JS Astro primitives (`<Section>`, `<Container>`, `<Grid>`, `<Card>`, `.flow`). When editors need to assemble landing pages themselves, give them a `blocks` field of predefined sections, each rendered by those primitives: see "Versioned Blocks Composition" in `emdash-content-modeling` and its [versioned-blocks reference](../.agents/skills/emdash-content-modeling/references/versioned-blocks.md). The sections take every value from `src/styles/global.css`, so the contrast pairs, spacing and guardrails that `design:tokens` and `check:css` enforce hold on editor-built pages too.
 
-1. **Install EmVB (and optional MCP server):**
-   ```sh
-   npm install @perkyzz/emvb
-   ```
-2. **Register in `astro.config.mjs` and pass `canvasStyles`:** Pass your global stylesheet so the EmVB editor iframe and rendered blocks inherit Baseline's typography and CSS custom properties:
-   ```js
-   import { emvb } from "@perkyzz/emvb";
+Do not install a drag-and-drop page builder plugin such as EmVB (`@perkyzz/emvb`) by default:
 
-   // Inside emdash({ plugins: [...] }):
-   emvb({
-     canvasStyles: ["/src/styles/global.css"],
-   })
-   ```
-3. **Resolve EmVB pages in `src/pages/[slug].astro`:**
-   ```astro
-   ---
-   import { resolveEmVBPage } from "@perkyzz/emvb/runtime";
-   import EmVBPage from "@perkyzz/emvb/astro/EmVBPage.astro";
+- **A second styling system.** A builder renders its own blocks with its own palette, type scale and spacing. Passing `global.css` to its canvas, or copying values across with its MCP tools, keeps two sources of truth in step by hand; Baseline's token checks and the Art Direction Record do not see the builder's values.
+- **Lock-in.** Its pages are stored in the builder's own format. If it stops being maintained, those pages have to be rebuilt.
+- **Trust.** Builders are native plugins installed from npm, so the Registry's checks do not apply. When reviewed in November 2026 the EmDash builders had one or two maintainers each, and one had tagged security fixes on GitHub before they reached npm.
 
-   const emvb = await resolveEmVBPage(Astro);
-   ---
-   {emvb ? <EmVBPage page={emvb} /> : (
-     <!-- Standard Astro template fallback -->
-   )}
-   ```
-4. **Synchronize tokens via MCP (`@perkyzz/emvb-mcp`):** Agents can use `emvb_get_styles` and `emvb_update_styles` to align EmVB's site-styles palette and fluid typography scale with the OKLCH and `clamp()` tokens defined in `src/styles/global.css`.
+If a client still needs a builder, record it as a site decision with the reason: run [Check who stands behind it](plugin-selection.md#check-who-stands-behind-it), keep core collections and primary routes in Astro templates, and check builder pages with `audit:ui --contrast` and `check:quality` like any other route.
+
 ## 8. Contextual spacing maintenance
 
 CSS remains the configuration source. Four regular `:root` aliases select the existing spacing scales: `--layout-section-padding`, `--layout-container-gap`, `--layout-content-gap`, and `--layout-grid-gap`. They are not additional Tailwind scales. Regional selectors can override these aliases intentionally; primitive modes and gap props apply locally.

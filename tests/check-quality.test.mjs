@@ -181,7 +181,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <style>body { margin: 0; font: 16px/1.5 sans-serif } a { display: inline-block; padding: 12px }</style>
       <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Fixture"}</script>
       </head><body><main><h1>Clean</h1><p>Text with an <a href="/a">inline link</a> in it.</p><a href="/b">Big enough</a>
-      <blockquote>We loved working with them.</blockquote><p data-copy-ignore>Our family, as we say.</p><code>we()</code></main></body></html>`;
+      <blockquote>We loved working with them.</blockquote><p data-copy-ignore>Our family, as we say.</p><code>we()</code>
+      <div data-editorial-content><h2>Section</h2><h3>Detail</h3><img src="/og.png" alt="A described picture" width="1" height="1"><h2>Next</h2></div></main></body></html>`;
     const broken = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Broken</title>
       <style>/* ${big} */
         body { margin: 0; font: 16px/1.5 sans-serif }
@@ -199,7 +200,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <p>[[placeholder: opening hours]]</p><h1>A second heading</h1><button onclick="go()">Go</button>
       <a href="javascript:void(0)">Nowhere</a><form action="#"><button>Send</button></form><a href="mailto:hello@example.com">Mail</a>
       <div class="icons"><a href="/1" aria-label="One"></a><a href="/2" aria-label="Two"></a></div>
-      <astro-island></astro-island><div id="slot"></div><p>Below</p><p style="height:2000px">Tall</p></main>
+      <astro-island></astro-island><div id="slot"></div><p>Below</p><p style="height:2000px">Tall</p>
+      <div data-editorial-content><h4>Skipped two levels</h4><figure><img src="/photo.png" alt=""><figcaption>Our team</figcaption></figure></div></main>
       <script>setTimeout(() => { const d = document.createElement('div'); d.className = 'late'; document.getElementById('slot').append(d); }, 300);</script>
       </body></html>`;
     // A 1×1 PNG share image for the clean page.
@@ -222,7 +224,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const { issues, measurements } = await checkQuality(options);
       const on = route => [...new Set(issues.filter(i => i.route === route).map(i => i.kind))].sort();
       assert.deepEqual(on('/'), [], 'the clean page passes');
-      assert.deepEqual(on('/broken'), ['axe', 'copy-rule', 'copy-tell', 'csp-violation', 'default-identity', 'description', 'first-viewport-hidden', 'first-viewport-scroll-motion', 'focus-obscured', 'form-no-destination', 'inline-css-weight', 'inline-handler', 'island', 'javascript-url', 'json-ld', 'layout-shift', 'multiple-h1', 'placeholder', 'share-image', 'target-size']);
+      assert.deepEqual(on('/broken'), ['axe', 'content-heading-skip', 'content-image-no-alt', 'copy-rule', 'copy-tell', 'csp-violation', 'default-identity', 'description', 'first-viewport-hidden', 'first-viewport-scroll-motion', 'focus-obscured', 'form-no-destination', 'inline-css-weight', 'inline-handler', 'island', 'javascript-url', 'json-ld', 'layout-shift', 'multiple-h1', 'placeholder', 'share-image', 'target-size']);
       assert.ok(measurements.find(m => m.route === '/').jsonLdTypes.includes('Organization'));
       assert.ok(issues.some(i => i.kind === 'csp-violation' && /script-src-elem inline/.test(i.value) && /report-only/.test(i.detail)), 'report-only violations are reported');
       assert.ok(issues.some(i => i.kind === 'focus-obscured' && /Under the header/.test(i.value) && /header/.test(i.detail)));
