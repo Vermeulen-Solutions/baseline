@@ -2,9 +2,9 @@
 
 The canvas kit generator (`scripts/canvas-kit.mjs`, run via `npm run design:canvas-kit`) extracts tokens and semantic preview components from an existing Baseline site into a disposable external folder. This allows design tools like OpenDesign and OpenPencil to bootstrap directly from verified project CSS without modifying site code.
 
-```powershell
-# Basic extraction from default src/styles/global.css:
-npm.cmd run design:canvas-kit -- --out ../canvas-kit-001
+```sh
+# Basic extraction from default src/styles/global.css (npm.cmd in Windows PowerShell):
+npm run design:canvas-kit -- --out ../canvas-kit-001
 
 # Advanced extraction with explicit CSS load order and role mapping:
 node scripts/canvas-kit.mjs --root ../my-site --css src/styles/global.css --css src/styles/theme.css --context-class site-design --map ../site-role-map.json --out ../canvas-kit-002
@@ -43,12 +43,20 @@ The mapping explicitly binds project-specific custom properties to canonical can
 
 ## Running Browser Sampler Tests
 
-To run the full Chromium regression tests for the token sampler on Windows:
+To run the full Chromium regression tests for the token sampler:
+
+Windows PowerShell:
 
 ```powershell
 $env:BASELINE_CANVAS_BROWSER_TESTS = '1'
 node --test tests/canvas-kit.test.mjs
 Remove-Item Env:BASELINE_CANVAS_BROWSER_TESTS
+```
+
+macOS / Linux:
+
+```sh
+BASELINE_CANVAS_BROWSER_TESTS=1 node --test tests/canvas-kit.test.mjs
 ```
 
 These optional tests compare the sampler's emitted values against a live browser's computed styles for registered custom properties, fluid clamps, and contextual overrides.
@@ -57,11 +65,13 @@ These optional tests compare the sampler's emitted values against a live browser
 
 To inspect `.fig` design files without opening the desktop GUI, use the standalone `@open-pencil/cli`:
 
-```powershell
-npm.cmd exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil info C:/designs/review.fig --json
-npm.cmd exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil tokens C:/designs/review.fig --format css --json
-npm.cmd exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil lint C:/designs/review.fig --preset accessibility --json
-npm.cmd exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil diff files C:/designs/before.fig C:/designs/after.fig --json
+```sh
+npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil info ~/designs/review.fig --json
+npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil tokens ~/designs/review.fig --format css --json
+npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil lint ~/designs/review.fig --preset accessibility --json
+npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil diff files ~/designs/before.fig ~/designs/after.fig --json
 ```
+
+In Windows PowerShell, use `npm.cmd` and a Windows path such as `C:/designs/review.fig`.
 
 Always run headless inspection on a closed copy of the `.fig` file rather than one actively open in the desktop editor. Note that `diff files` exits with code 1 when visual differences are detected.

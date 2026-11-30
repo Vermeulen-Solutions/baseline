@@ -63,8 +63,10 @@
       allowedVersions: '<7.0.0',
     },
     {
+      // @cloudflare/kumo is pinned to the exact version EmDash's admin and blocks require (the editorial-order
+      // plugin renders inside that admin); moving it alone installs a second copy and breaks the forms plugin's peer.
       description: 'EmDash moves together, only on request, with a written upgrade guide and a database rehearsal.',
-      matchPackageNames: ['emdash', '@emdash-cms/**'],
+      matchPackageNames: ['emdash', '@emdash-cms/**', '@cloudflare/kumo'],
       groupName: 'EmDash',
       dependencyDashboardApproval: true,
       prBodyNotes: [

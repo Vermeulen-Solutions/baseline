@@ -89,7 +89,7 @@ After authorization, verify that the assistant can list collections and read a r
 
 The EmDash CLI is a harness-independent alternative for precise or repeatable operations. From the site project, authenticate to the deployed instance and check the identity:
 
-```powershell
+```sh
 npx emdash login --url https://<site-domain>
 npx emdash whoami --url https://<site-domain>
 npx emdash schema list --url https://<site-domain>

@@ -6,7 +6,7 @@ The desktop app runs a local MCP server while it is open with the server switche
 
 | Route | Use it for | Notes |
 | --- | --- | --- |
-| **stdio bridge** `openpencil-mcp` (package `@open-pencil/mcp`) | An agent such as Claude Code | Register once (see the skill's setup). The bridge finds the running app itself; on Windows it always uses local TCP (port 7600). One registered session serves every call. |
+| **stdio bridge** `openpencil-mcp` (package `@open-pencil/mcp`) | An agent such as Claude Code | Register once (see the skill's setup). The bridge finds the running app itself: on Windows it always uses local TCP (port 7600); on macOS and Linux it connects through a Unix socket (macOS `~/Library/Application Support/OpenPencil/`, Linux `$XDG_RUNTIME_DIR/openpencil/` or `~/.openpencil/`) and falls back to TCP. One registered session serves every call. |
 | HTTP `openpencil-mcp-http` | Scripts and CI | Binds 127.0.0.1:7600. Give HTTP clients the discovery file's `clientToken` (MCP only), never the server's `authToken`. |
 | In-app coding agents (ACP) | The owner chatting with an agent inside OpenPencil (Ctrl+J), mentioning layers with `@` | Claude Code needs `@agentclientprotocol/claude-agent-acp` and a sign-in. Not Baseline's route: an agent started there does not run Baseline's workflow unless pointed at it, and the comment loop works without it. |
 
@@ -33,7 +33,7 @@ Keep the app and the bridge on the same version: a 0.16 bridge against a 0.17 ap
 
 ## Files and the root
 
-- The server opens and saves files only inside its root. On Windows the default root is the home folder (`C:\Users\<name>`); outside it, `create_document` answers "Path is outside the allowed root". Keep the `.fig` and its photos under `<home>/Documents/OpenPencil/<site>/`.
+- The server opens and saves files only inside its root. The default root is the home folder on every system (`C:\Users\<name>`, `/Users/<name>`, `/home/<name>`); outside it, `create_document` answers "Path is outside the allowed root". Keep the `.fig` and its photos under `<home>/Documents/OpenPencil/<site>/`.
 - `OPENPENCIL_MCP_ROOT` sets a narrower root for the server process (the upstream skill recommends setting it explicitly). With Claude Code: `claude mcp add --scope user -e OPENPENCIL_MCP_ROOT=<folder> open-pencil -- openpencil-mcp`. Not tested in Baseline's trial; if a save is then refused, fall back to the home-folder path and record it.
 - `export_image` with `path` writes inside the root too; without `path` the image returns to the agent. A PNG over about 880 KB is refused: export as JPG or lower `maxEdge`.
 - Since 0.17, layer IDs come from the file and survive save and reopen. Still match boards and layers by their names in notes and handoffs: names are what the owner sees.

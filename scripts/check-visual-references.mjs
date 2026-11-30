@@ -1,5 +1,6 @@
-// Visual reference images (tests/visual/baselines/<platform>/) are rendered and compared only on
-// a local Windows machine (`npm run test:visual`), so CI cannot tell whether they are current. It
+// Visual reference images (tests/visual/baselines/<platform>/, one folder per operating system:
+// win32, darwin, linux) are rendered and compared only on a local machine of that system
+// (`npm run test:visual`), so CI cannot tell whether they are current. It
 // can tell whether they are recorded: every PNG must be listed in the folder's manifest.json with
 // its SHA-256, and every listed file must exist. `npm run test:visual:update` writes both together.
 //
@@ -42,12 +43,13 @@ export function referenceFolders(base = path.join(root, REFERENCES)) {
 }
 
 // Returns the notice text, or null when the change needs none.
-export function referenceNotice(changedFiles) {
+export function referenceNotice(changedFiles, platforms = referenceFolders().map(folder => path.basename(folder))) {
   const files = changedFiles.map(file => file.replaceAll('\\', '/'));
   const rendered = files.filter(file => RENDERED_SOURCE.some(pattern => pattern.test(file)));
   if (!rendered.length || files.some(file => file.startsWith(`${REFERENCES}/`))) return null;
   const shown = rendered.slice(0, 5).join(', ') + (rendered.length > 5 ? ` and ${rendered.length - 5} more` : '');
-  return `This change touches rendered starter source (${shown}) but no visual reference image. CI cannot render the Windows references. Before merging, run npm run test:visual on Windows; if a difference is intended, review it, run npm run test:visual:update and commit the renewed images with manifest.json.`;
+  const systems = platforms.length ? platforms.join(', ') : 'each operating system with references';
+  return `This change touches rendered starter source (${shown}) but no visual reference image. CI cannot render the local references (${systems}). Before merging, run npm run test:visual on each of those systems; if a difference is intended, review it, run npm run test:visual:update there and commit the renewed images with manifest.json.`;
 }
 
 function changedSince(base) {

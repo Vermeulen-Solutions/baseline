@@ -2,10 +2,10 @@
 
 `npm run workflow:replay` is a small operator entry point for the bounded tasks in [issue #7](https://github.com/Vermeulen-Solutions/baseline/issues/7). It prepares fresh fixtures and records operations; it does not dispatch models or provide a general benchmark. The scripts archived under `audit/autonomous-evaluation-2026-10-21/harness/` are historical evidence and are not the supported replay entry point.
 
-Run on a local development machine with the repository's Node/npm toolchain, Git, registry access and sufficient space for seven independent dependency installs. Use `npm.cmd` on Windows. Fixtures must be new sibling directories with the `baseline-workflow-replay-` prefix. Do not use a client checkout or production data.
+Run on a local development machine with the repository's Node/npm toolchain, Git, registry access and sufficient space for seven independent dependency installs. The examples below use `npm` (macOS, Linux, Git Bash); in Windows PowerShell use `npm.cmd`, and an absolute path such as `C:/dev/baseline-workflow-replay-example` works too. Fixtures must be new sibling directories with the `baseline-workflow-replay-` prefix. Do not use a client checkout or production data.
 
-```powershell
-npm.cmd run workflow:replay -- prepare --out C:/dev/baseline-workflow-replay-example
+```sh
+npm run workflow:replay -- prepare --out ../baseline-workflow-replay-example
 ```
 
 Keep the source checkout unchanged during preparation. Optional `--scenario` selects `static`, `sveltia`, `cms` or `older-profile`; the default is all four. Each implementation scenario has one source-discovery arm and one inspection-enabled arm. The older-profile case has one cold-resume arm. With `--without-skills`, each implementation scenario also gets a control arm (`<scenario>-bare`): the same fixture and lock with the agent guidance removed (`.agents/`, `.claude/`, `.cursor/`, `.github/copilot-instructions.md`, `CLAUDE.md`, and `AGENTS.md` reduced to its Art Direction Record, which the design gate reads). Its prompt starts from `README.md`, and `baseline:inspect` is withheld as in the source arm. A `control-<scenario>.json` receipt proves that only those files differ from the source arm and that the lock, installed versions, Node and harness match; dispatch and closure refuse the arm without it. Comparing the source arm with the control arm measures what the skills and agent instructions add; one run per arm is still only exploratory.
@@ -16,16 +16,16 @@ Preparation runs `doctor`, `verify`, `build`, `audit:html` on CMS fixtures and `
 
 Obtain a frozen prompt only after the preflight succeeds:
 
-```powershell
-npm.cmd run workflow:replay -- prompt --out C:/dev/baseline-workflow-replay-example --trial static-source
+```sh
+npm run workflow:replay -- prompt --out ../baseline-workflow-replay-example --trial static-source
 ```
 
 Dispatch that text in a new **history-free** evaluator session with no model override. Do not supply prior solutions, graders or corrective implementation hints. Keep operator/grader context out of the evaluator session. The evaluator uses the prompt's runner for source discovery and commands, edits files directly, and writes its result outside the project. This is an instructed telemetry convention, not enforced process or filesystem confinement; record any bypasses. Do not interpret runner-request counts as model tool-call counts.
 
 For each CMS arm, start its independently installed app before dispatch (keep this command running in an owned terminal session):
 
-```powershell
-npm.cmd run workflow:replay -- serve --out C:/dev/baseline-workflow-replay-example --trial cms-source
+```sh
+npm run workflow:replay -- serve --out ../baseline-workflow-replay-example --trial cms-source
 ```
 
 It provisions a synthetic Contributor through the installed auth adapter and a temporary scoped PAT with the local SQLite fallback. A separate synthetic Editor observer receives only `content:read` and `settings:read`; its credential is never given to the evaluator. Before dispatch, it fingerprints every seeded content item and the menu and settings responses through the supported MCP API. Grading allows only the requested owned draft and requires previous content, menus and settings to remain unchanged. Cleanup revokes and disables both synthetic identities. Each arm has its own DB and app. The runner injects the Contributor credentials without showing them to the evaluator. `private.json` and server logs stay local and must never be committed or copied to public receipts. The runner reports the installed bounded command policy through `capabilities`. Missing scripts return `unsupported-command`, installed scripts outside policy return `outside-bounded-policy`, and `baseline:inspect` is explicitly `withheld-command` in source arms. Discovery uses one path policy and finite file, total-byte and result limits; a partial search says so. MCP accepts loopback endpoints only and supports focused `mcp tools <name>` schema lookup. Static workers can run `preview start`, `preview status` and `preview stop` after a successful current build, then read only bounded HTML/CSS/JSON with `artifact <path>`. Browser inspection and official web documentation remain declared outside-runner observations.
@@ -65,14 +65,14 @@ The root `dispatch.json` must map all seven trial IDs to actual fresh session ID
 
 When finished, revoke temporary grants, verify live HTTP 401 when the app remains running, disable synthetic identities and stop only owned servers. Cleanup writes each step as it happens, continues across trials after failures and can be retried:
 
-```powershell
-npm.cmd run workflow:replay -- cleanup --out C:/dev/baseline-workflow-replay-example
+```sh
+npm run workflow:replay -- cleanup --out ../baseline-workflow-replay-example
 ```
 
 Cleanup uses the owned server's private loopback stop capability, never a guessed PID. Review cumulative `cleanup.json`, then export with the supported archive command:
 
-```powershell
-npm.cmd run workflow:replay -- archive --out C:/dev/baseline-workflow-replay-example --dest C:/dev/emdash-baseline/audit/workflow-replay-closeout-example
+```sh
+npm run workflow:replay -- archive --out ../baseline-workflow-replay-example --dest ./audit/workflow-replay-closeout-example
 ```
 
 The archive exports allowlisted, redacted public evidence and writes `closure.json` with `readyToClose` and explicit blockers. Re-export is limited to the same owned destination, differing frozen evidence is refused, and private state and CMS server logs stay local. Record actual repository gates, independent reviews and fixture-removal receipts before a final bundle can be ready. The retained 2026-10-23 fixture has its own required `old-residual-resolution.json`; do not bypass the previous deletion policy block with another tool or language. Partial preparation logs should also be retained; never describe failed or undispatched trials as passes.

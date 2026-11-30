@@ -35,7 +35,9 @@ test('the reference check reports unrecorded, missing and changed images', () =>
 test('changing rendered source without the references asks for a visual run, as a notice only', () => {
   assert.match(referenceNotice(['src/styles/global.css']), /npm run test:visual/);
   assert.match(referenceNotice(['src/components/Card.astro', 'src/layouts/Base.astro']), /Card\.astro, src\/layouts\/Base\.astro/);
+  assert.match(referenceNotice(['src/styles/global.css'], ['darwin', 'linux', 'win32']), /local references \(darwin, linux, win32\)/, 'every recorded system is named');
   assert.equal(referenceNotice(['src/styles/global.css', 'tests/visual/baselines/win32/manifest.json']), null);
+  assert.equal(referenceNotice(['src/styles/global.css', 'tests/visual/baselines/linux/manifest.json']), null);
   assert.equal(referenceNotice(['src/pages/index.astro', 'docs/standards-releases.md']), null);
   assert.equal(referenceNotice([]), null);
 });

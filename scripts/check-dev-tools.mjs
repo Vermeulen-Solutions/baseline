@@ -1,5 +1,5 @@
 // Real HTTP checks on disposable source/database/media. Never starts the working DB.
-import { cp, copyFile, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { availableLoopbackPort } from './loopback-port.mjs';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { assertReleaseArtifact } from './assert-release-artifact.mjs';
-import { assertPublicPage, copyConfigImports, forbidsStorage } from './dev-tools-checks.mjs';
+import { assertPublicPage, copyConfigImports, forbidsStorage, keepStageLinks, linkStageDependencies, stageNodeFlags } from './dev-tools-checks.mjs';
 
 const root = process.cwd();
 const stage = await mkdtemp(path.join(tmpdir(), 'emdash-dev-tools-'));
@@ -29,7 +29,7 @@ async function stop() {
   child = undefined;
 }
 function launch(args, extra = {}) {
-  child = spawn(process.execPath, args, { cwd: stage, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, [...stageNodeFlags(), ...args], { cwd: stage, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', data => logs.push(String(data)));
   child.stderr.on('data', data => logs.push(String(data)));
   return child;
@@ -55,7 +55,8 @@ try {
   await copyFile(path.join(root, 'scripts', 'dev-tools-middleware.mjs'), path.join(stage, 'scripts', 'dev-tools-middleware.mjs'));
   // Sites add their own config-imported integrations; copy every local module the config reaches.
   await copyConfigImports(root, stage, 'astro.config.mjs');
-  await symlink(path.join(root, 'node_modules'), path.join(stage, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  await linkStageDependencies(root, stage);
+  await keepStageLinks(stage);
   launch(['node_modules/astro/bin/astro.mjs', 'dev', '--host', '127.0.0.1', '--port', String(port)]);
   await ready();
   const response = await fetch(origin + '/_styleguide');

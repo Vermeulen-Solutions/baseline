@@ -16,6 +16,9 @@ const SYSTEM_FACES={'--font-body':'ui-sans-serif, system-ui, sans-serif','--font
 const declares=(sheet,name)=>sheet.split('\n').some(line=>line.trim().startsWith(name+':'));
 const withSystemFaces=sheet=>applyTokenOverrides(sheet,{theme:Object.fromEntries(Object.entries(SYSTEM_FACES).filter(([name])=>declares(sheet,name)))});
 const plain=withSystemFaces(css);
+// A card radius the site's stylesheet does not already use, so a preview always has a change to report
+// (a site that calibrated --radius-card to 1rem would otherwise see a no-op).
+const otherRadius=/--radius-card:\s*1rem\s*;/.test(css)?'1.25rem':'1rem';
 test('T01/T06 exact token scope, ambiguity, no-op and narrow context targeting',()=>{
   for(const update of [{root:{'--layout-contaner-gap':'0'}},{theme:{'--layout-container-gap':'0'}},{wrong:{x:'0'}}])assert.throws(()=>applyTokenOverrides(css,update),/Unknown/);
   assert.throws(()=>applyTokenOverrides(css.replace('--layout-grid-gap:','--layout-grid-gap: 0; --layout-grid-gap:'),{root:{'--layout-grid-gap':'0'}}),/Duplicate/);
@@ -44,7 +47,7 @@ test('font source refusal precedes CSS and companion-file writes, and a correcte
     const snapshot=()=>files.map(file=>fs.readFileSync(path.join(dir,file),'utf8'));
     const before=snapshot();
     const run=(...args)=>spawnSync(process.execPath,[script,'--css','global.css',...args],{cwd:dir,encoding:'utf8'});
-    const refused=run('--set','--radius-card=1rem','--write','--write-record','--write-calibration','--json');
+    const refused=run('--set',`--radius-card=${otherRadius}`,'--write','--write-record','--write-calibration','--json');
     assert.equal(refused.status,1,refused.stderr+refused.stdout);
     assert.equal(JSON.parse(refused.stdout).fontLoading.preflight.valid,false);
     assert.ok(JSON.parse(refused.stdout).fontLoading.preflight.errors.length>0);
@@ -52,7 +55,7 @@ test('font source refusal precedes CSS and companion-file writes, and a correcte
     assert.equal(fs.existsSync(path.join(dir,'audit/component-calibration.md')),false);
     fs.writeFileSync(path.join(dir,'public/fonts/faces.css'),face.replace('fixture.woff2','Fixture.woff2'));
     const corrected=snapshot();
-    const preview=run('--set','--radius-card=1rem','--json');
+    const preview=run('--set',`--radius-card=${otherRadius}`,'--json');
     assert.equal(preview.status,0,preview.stderr+preview.stdout);
     const result=JSON.parse(preview.stdout);
     assert.equal(result.mode,'preview'); assert.equal(result.fontLoading.preflight.valid,true);

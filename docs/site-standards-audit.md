@@ -156,7 +156,7 @@ Editor receipt JSON has exactly `route`, `locale`, `field`, `surface`, `beforeSH
 
 ## Repeat the disposable fixture pilot
 
-On the pinned local Windows renderer, run:
+On the pinned local renderer (Windows, macOS or Linux), run:
 
 ```sh
 npm run audit:pilot -- --out audit/phase-4-2026-10-16/pilot-new-run

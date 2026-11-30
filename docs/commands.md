@@ -53,7 +53,7 @@ check:dev-tools confirms that development styleguide/fixture markers are absent 
 
 Review public routes, narrow reflow, keyboard focus, images and relevant editing journeys in a browser. EmDash editing changes need actual typing/save/reload checks. Sveltia handoff needs real authentication, upload, save, rebuild and sign-out. Neither a green check nor a generated calibration record proves those observations.
 
-For the root maintainer's disposable workflow pilot, `npm run rehearse:workflow` exercises fictional owner tasks, collection loops and shared components using the existing local Windows visual helper. It is not installed in generated static projects, CI or production builds. `-- --hold` leaves the owned temporary server available for read-only inspection/page evidence until its report-directory stop file is created. Keep raw receipts under ignored local report paths; no root CMS content is changed.
+For the root maintainer's disposable workflow pilot, `npm run rehearse:workflow` exercises fictional owner tasks, collection loops and shared components using the existing local visual helper (Windows, macOS or Linux). It is not installed in generated static projects, CI or production builds. `-- --hold` leaves the owned temporary server available for read-only inspection/page evidence until its report-directory stop file is created. Keep raw receipts under ignored local report paths; no root CMS content is changed.
 
 ## Discovery and diagnostics
 
@@ -108,9 +108,9 @@ The backup/authentication checks are EmDash-only opt-in commands; they do not ce
 
 ## Visual regression and maintenance
 
-Root `npm run rehearse:tokens` is an explicit local Windows rehearsal of a synthetic HTML/CSS canvas mapping through existing token preview/apply, native styleguide calibration and production-before/after route comparisons. It owns disposable CMS source copies with fresh seed data and a dependency junction, writes ignored `.emdash/visual/` evidence and cleans up its instances. It is maintainer-only, refuses CI and does not join ordinary verification/build or generated-site commands. It does not claim external-canvas integration, independent installation or human design approval.
+Root `npm run rehearse:tokens` is an explicit local rehearsal (Windows, macOS or Linux) of a synthetic HTML/CSS canvas mapping through existing token preview/apply, native styleguide calibration and production-before/after route comparisons. It owns disposable CMS source copies with fresh seed data and a dependency link, writes ignored `.emdash/visual/` evidence and cleans up its instances. It is maintainer-only, refuses CI and does not join ordinary verification/build or generated-site commands. It does not claim external-canvas integration, independent installation or human design approval.
 
-`npm run test:visual` uses the pinned local Windows renderer and reviewed image references. Follow [visual regression](visual-regression.md); screenshot comparisons do not run in automated CI or production builds. `npm run check:cache` is the explicit local production cache/build rehearsal for the Node foundation; it refuses CI/GitHub Actions and does not certify Workers cache. When a shell exports `CI=true`, unset it for that local run rather than weakening the guard.
+`npm run test:visual` uses the pinned local renderer and the reviewed image references for the system it runs on (Windows, macOS or Linux). Follow [visual regression](visual-regression.md); screenshot comparisons do not run in automated CI or production builds. `npm run check:cache` is the explicit local production cache/build rehearsal for the Node foundation; it refuses CI/GitHub Actions and does not certify Workers cache. When a shell exports `CI=true`, unset it for that local run rather than weakening the guard.
 
 Root `npm run check:ci-fast` measures the fast checks plus a normal build/release gate, enforces the 60-second budget and writes .emdash/checks/ci-fast.{json,log}. It includes the documentation format check, and when a step fails it prints the end of that step's output and names the steps that did not run. `npm run test:profiles` independently installs/verifies/builds/HTTP-checks both generated static profiles. These are maintainer tools rather than generated-site delivery prerequisites.
 
@@ -144,7 +144,7 @@ Commands that the workflow and skills name but the sections above do not. Scope 
 | `npm run cms:admin-metadata -- --base <origin> --plan <file>` | Root EmDash | Print, then with `--apply` write and read back, reviewed admin metadata: field widgets, labels, added select options, list columns, quick create ([editor experience](editor-experience.md)) |
 | `npm run audit:cms-roundtrip` | Root tooling, disposable EmDash copy only | Check edit targets, save, publish and public reload without touching real content |
 | `npm run fixtures:build` / `fixtures:serve` | All profiles | Build and serve isolated styleguide fixtures ([styleguide fixtures](styleguide-fixtures.md)); never deploy the output |
-| `npm run test:visual:update` / `test:visual:sensitivity` / `test:visual:functional` | Root EmDash, local Windows | Update reviewed screenshots explicitly, prove the comparison detects a change, and run functional browser checks ([visual regression](visual-regression.md)) |
+| `npm run test:visual:update` / `test:visual:sensitivity` / `test:visual:functional` | Root EmDash, local (Windows, macOS, Linux) | Update reviewed screenshots explicitly, prove the comparison detects a change, and run functional browser checks ([visual regression](visual-regression.md)) |
 | `npm run check:visual-cleanup` | Root EmDash | Confirm the visual harness left no owned processes or temporary state behind |
 
 ### Checks and build helpers

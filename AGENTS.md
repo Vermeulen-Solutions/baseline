@@ -155,8 +155,11 @@ commands as new-site-workflow's impeccable-passes.md sets out.
 
 For this EmDash foundation, run `npm run doctor` before installing dependencies,
 use `npm run verify:fast` during edits, then run `npm run verify`, `npm run build`,
-`npm run audit:html` and `npm run check:dev-tools` against that fresh build before handoff. Use npm.cmd
-and npx.cmd in Windows PowerShell. In Git Bash, never pass text that contains
+`npm run audit:html` and `npm run check:dev-tools` against that fresh build before handoff. These
+checks run on Windows, macOS and Linux; use `npm`/`npx` in Unix shells and Git Bash, and npm.cmd
+and npx.cmd in Windows PowerShell. A fresh clone has no local CMS content, so `audit:html` needs
+starter content first (the admin setup, or `npx emdash seed seed/seed.json` on a disposable
+database). In Git Bash, never pass text that contains
 backticks through an inline `node -e` or an unquoted heredoc: the shell runs
 them as commands and drops them. Write the text or script to a file first. On Windows,
 a caret in a Git revision (`git show <sha>^:path`) is eaten by cmd.exe, which Node's
@@ -167,7 +170,7 @@ linked public SSR routes; see [HTML integrity](docs/html-integrity.md).
 Build success is not runtime acceptance: emitted HTML strings do not prove that browser scripts parse or execute. When modifying client-side scripts, router hooks (`astro:before-preparation`, `astro:before-swap`, `astro:after-swap`, `astro:page-load`), View Transitions, or interactive state machines, launch headless Chromium (via the installed Playwright runner) against the build or rendered route. Listen to `pageerror` and `console.error` to ensure zero syntax or runtime exceptions, and adversarially probe asynchronous state transitions (rapid overlapping clicks, aborted navigation, BFCache restoration).
 
 Set up the local supplemental hook once with `npm run setup:hooks`. Run visual
-regression only locally on Windows as described in [visual regression](docs/visual-regression.md),
+regression locally on Windows, macOS or Linux as described in [visual regression](docs/visual-regression.md),
 never in automated CI or production builds. Inspect actual rendered behavior for
 affected pages. Report checks actually run and remaining acceptance limits.
 Use the local URL printed by Astro for /_emdash/admin; ports can vary.
