@@ -113,13 +113,22 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
   if (await bytes(root, stagedFile)) throw new Error('This revision is already staged; review or remove its update directory first');
   const fetchSource = readSource ?? (async source => {
     const response = await fetch(`https://raw.githubusercontent.com/Vermeulen-Solutions/baseline/${commit}/${source}`, { signal: AbortSignal.timeout(30000) });
+    if (response.status === 404) return null;
     if (!response.ok) throw new Error(`Upstream ${source}: HTTP ${response.status}`);
     return Buffer.from(await response.arrayBuffer());
   });
-  const entries = [], payloads = new Map();
+  // A managed source that no longer exists at the incoming revision was retired (or moved) upstream.
+  // Bounded sync never deletes site files, so it is reported for the owner instead of failing the
+  // whole update; `npm run update:plan` and `npm run doctor` name how to remove a retired file.
+  const readIncoming = async source => {
+    try { const incoming = await fetchSource(source); return incoming == null ? null : Buffer.from(incoming); }
+    catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  };
+  const entries = [], retired = [], payloads = new Map();
   for (const [target, record] of Object.entries(managed.files)) {
     if (!selected(target, record, config.skills)) continue;
-    const incoming = Buffer.from(await fetchSource(record.source));
+    const incoming = await readIncoming(record.source);
+    if (incoming === null) { retired.push({ target, source: record.source, baseHash: record.sha256, present: await bytes(root, target) !== null }); continue; }
     const incomingHash = hash(incoming);
     if (incomingHash === record.sha256) continue;
     const current = await bytes(root, target);
@@ -128,7 +137,7 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
     entries.push({ target, source: record.source, baseHash: record.sha256, currentHash, incomingHash, migrationReasons: migration, conflict: migration.length > 0 || currentHash !== record.sha256 && currentHash !== incomingHash });
     payloads.set(`.baseline/updates/${commit}/files/${target}`, incoming);
   }
-  const stage = { schemaVersion: 1, commit, platformProfile: config.platformProfile, managedHash: hash(await bytes(root, '.baseline/managed-files.json')), configHash: hash(await bytes(root, 'baseline.config.json')), exceptionsHash: hash(await bytes(root, 'audit/design-gate-exceptions.json')), entries };
+  const stage = { schemaVersion: 1, commit, platformProfile: config.platformProfile, managedHash: hash(await bytes(root, '.baseline/managed-files.json')), configHash: hash(await bytes(root, 'baseline.config.json')), exceptionsHash: hash(await bytes(root, 'audit/design-gate-exceptions.json')), entries, retired };
   // All reads and validation finish before any staging writes.
   for (const [relative, incoming] of payloads) {
     const target = await file(root, relative); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, incoming, { flag: 'wx' });
@@ -142,12 +151,12 @@ export async function applyBaseline({ root = process.cwd(), commit } = {}) {
   if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw new Error('--apply requires an immutable commit SHA');
   const { config, managed } = await context(root);
   const stage = await readJSON(root, `.baseline/updates/${commit}/stage.json`);
-  if (stage.schemaVersion !== 1 || stage.commit !== commit || stage.platformProfile !== config.platformProfile || !Array.isArray(stage.entries)) throw new Error('Invalid update stage');
+  if (stage.schemaVersion !== 1 || stage.commit !== commit || stage.platformProfile !== config.platformProfile || !Array.isArray(stage.entries) || (stage.retired !== undefined && !Array.isArray(stage.retired))) throw new Error('Invalid update stage');
   for (const [relative, expected] of [['.baseline/managed-files.json', stage.managedHash], ['baseline.config.json', stage.configHash], ['audit/design-gate-exceptions.json', stage.exceptionsHash]]) {
     if (!digest(expected) || hash(await bytes(root, relative)) !== expected) throw new Error('Project metadata changed after staging; restage the update');
   }
   const exceptions = await readJSON(root, 'audit/design-gate-exceptions.json');
-  const writes = [], conflicts = [], migrations = {}, seen = new Set();
+  const writes = [], conflicts = [], migrations = {}, seen = new Set(), retired = [];
   for (const entry of stage.entries) {
     safe(entry.target);
     const record = managed.files[entry.target];
@@ -169,9 +178,20 @@ export async function applyBaseline({ root = process.cwd(), commit } = {}) {
       gate.reason = `Shared infrastructure update from Baseline ${commit}; locally calibrated or modified files are excluded.`;
     }
   }
+  // Upstream no longer has these sources. The site's file is never deleted here; once the owner has
+  // removed it, its record goes too, so later updates stop reporting it.
+  for (const item of stage.retired ?? []) {
+    safe(item.target);
+    const record = managed.files[item.target];
+    if (seen.has(item.target) || !record || !selected(item.target, record, config.skills) || item.source !== record.source || item.baseHash !== record.sha256) throw new Error('Stage exceeds installed profile membership');
+    seen.add(item.target);
+    const present = await bytes(root, item.target) !== null;
+    if (!present) delete managed.files[item.target];
+    retired.push({ target: item.target, source: item.source, present, record: present ? 'kept' : 'removed' });
+  }
   // Preflight every path/hash before applying any update; no force overwrite option.
   for (const [relative, incoming] of writes) await fs.writeFile(await file(root, relative), incoming);
-  managed.lastSync = { commit, applied: writes.map(([f]) => f), conflicts, migrations };
+  managed.lastSync = { commit, applied: writes.map(([f]) => f), conflicts, migrations, ...(retired.length ? { retired } : {}) };
   const exceptionBytes = json(exceptions);
   if (managed.files['audit/design-gate-exceptions.json']) managed.files['audit/design-gate-exceptions.json'].sha256 = hash(exceptionBytes);
   await fs.writeFile(await file(root, 'audit/design-gate-exceptions.json'), exceptionBytes);

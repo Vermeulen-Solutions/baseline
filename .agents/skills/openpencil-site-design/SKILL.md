@@ -13,13 +13,13 @@ This skill is written and tested for **OpenPencil 0.17.0** (app and `@open-penci
 
 Walk the owner through these steps in chat, one at a time, and check each before the next. Skip what is already done.
 
-1. **App.** Install OpenPencil Desktop from the [official releases](https://github.com/open-pencil/open-pencil/releases) and open it. Note its version (on Windows, the file version of `%LOCALAPPDATA%\OpenPencil\OpenPencil.exe`).
+1. **App.** Install OpenPencil Desktop from the [official releases](https://github.com/open-pencil/open-pencil/releases) and open it. Note its version (on Windows, the file version of `%LOCALAPPDATA%\OpenPencil\OpenPencil.exe`; on macOS and Linux, the version of the release you installed).
 2. **Bridge, same version as the app.** `npm install -g @open-pencil/mcp@<app version>` (for example `@0.17.0`), outside the site repository. Never add `@open-pencil/*` to a site's `package.json`.
 3. **Register it with the agent** as a stdio server. Claude Code: `claude mcp add --scope user open-pencil -- openpencil-mcp`, then allow its tools without opening every permission (`"permissions": { "allow": ["mcp__open-pencil__*"] }` in the user's Claude Code settings). Other harnesses: a stdio server whose command is `openpencil-mcp`. Restart the agent session so the tools load. Never set `bypassPermissions`, an empty `OPENPENCIL_MCP_AUTH_TOKEN` or a wildcard CORS origin.
 4. **Turn the app's server on.** In OpenPencil: Settings › MCP › Local server **on**, and **"Share only the selection" off** (with it on, the agent sees neither comments nor editing tools). If Settings › Tool access lists tools as disabled after an update, the owner re-enables them there.
 5. **Check.** Call `list_documents`. A JSON list (empty is fine) means the connection works. "OpenPencil app is not connected" means the app is closed or its server is off: ask the owner to open it; do not start or restart it yourself.
 
-**Where files can live.** The MCP server writes and opens files only inside its root, which on Windows defaults to the user's home folder: a path such as `C:\dev\<site>\…` is refused. Keep the design file at `<home>/Documents/OpenPencil/<site>/<name>.fig` and record that path in the site's notes. Photos used on the canvas go in the same folder, prepared first (`npm run media:prepare`, at most 2400 px) so the `.fig` stays small. `OPENPENCIL_MCP_ROOT` narrows the root (see [connection and API](references/connection-and-api.md)).
+**Where files can live.** The MCP server writes and opens files only inside its root, which defaults to the user's home folder on every system: a path outside it, such as `C:\dev\<site>\…` or `/opt/sites/<site>/…`, is refused. Keep the design file at `<home>/Documents/OpenPencil/<site>/<name>.fig` and record that path in the site's notes. Photos used on the canvas go in the same folder, prepared first (`npm run media:prepare`, at most 2400 px) so the `.fig` stays small. `OPENPENCIL_MCP_ROOT` narrows the root (see [connection and API](references/connection-and-api.md)).
 
 ## 2. Build the boards fast
 

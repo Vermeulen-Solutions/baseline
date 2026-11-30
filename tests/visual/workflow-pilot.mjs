@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { startVisualSite } from './site.mjs';
 import { prepareImages } from '../../scripts/prepare-images.mjs';
 
-if (process.platform !== 'win32' || process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local Windows workflow rehearsal only');
+if (process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local workflow rehearsal only');
 const hold = process.argv.includes('--hold');
 if (process.argv.slice(2).some(value => value !== '--hold')) throw Error('Only --hold is supported');
 const root = process.cwd();
@@ -89,7 +89,8 @@ async function screenshot(name) { await page.screenshot({ path: path.join(report
 async function saveAdmin() {
   const creating = new URL(page.url()).pathname.endsWith('/new');
   const response = page.waitForResponse(r => r.url().includes('/_emdash/api/content/workshop_services') && ['POST', 'PUT'].includes(r.request().method()));
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // EmDash 1.6 labels the button "Save draft" for a new or draft entry.
+  await page.getByRole('button', { name: /^Save( draft)?$/ }).click();
   const saved = await response; expect(saved.ok()).toBeTruthy();
   await write('last-admin-save.json', { status: saved.status(), payload: saved.request().postDataJSON(), response: await saved.json() });
   if (creating) await page.waitForURL(url => !url.pathname.endsWith('/new'));

@@ -66,7 +66,13 @@ To preview or judge work locally against what the live site holds (an owner revi
 ```sh
 npm run db:export-d1
 npm run db:local-copy -- --from .emdash/backups/<export.sql> --to .emdash/backups/local-<date> --origin https://<live-site>
-# then run the command it prints, for example in PowerShell:
+# then run the command it prints, for example on macOS/Linux:
+EMDASH_SQLITE_URL='file:./.emdash/backups/local-<date>/data.db' EMDASH_LOCAL_MEDIA_DIR='./.emdash/backups/local-<date>/uploads' npm run dev
+```
+
+In Windows PowerShell the same command is:
+
+```powershell
 $env:EMDASH_SQLITE_URL = 'file:./.emdash/backups/local-<date>/data.db'; $env:EMDASH_LOCAL_MEDIA_DIR = './.emdash/backups/local-<date>/uploads'; npm.cmd run dev
 ```
 

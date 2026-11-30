@@ -8,9 +8,11 @@ Use the four existing typography roles (`--font-display`, `--font-body`, `--font
 
 Declare local web faces with accurate family, weight/range, style and format, then run:
 
-```powershell
-npm.cmd run design:tokens -- --json
+```sh
+npm run design:tokens -- --json
 ```
+
+(In Windows PowerShell, use `npm.cmd`.)
 
 Inspect errors and advisories before token application or broad page assembly. The existing CLI validates the candidate before saving CSS or companion art-direction/calibration files. Fix the actual missing reference, case mismatch, malformed descriptor or incorrect font container rather than adding the family name to a package/configuration comment. Remote, package, system-installed and dynamic sources need their supported integration and browser verification; a source-only audit cannot fetch or certify them.
 

@@ -82,8 +82,9 @@ and npx.cmd. These launchers avoid execution-policy friction.
    generated-profile checks described in [profile verification](docs/verification/platform-profiles.md)
    and the installed `test:profiles` command. Do not treat a root build as proof
    that both static profiles work.
-5. For visual/component changes, use the relevant styleguide and local Windows
-   harness in [visual regression](docs/visual-regression.md), plus applicable
+5. For visual/component changes, use the relevant styleguide and the local
+   harness in [visual regression](docs/visual-regression.md) on each operating
+   system that has reference images (Windows, macOS, Linux), plus applicable
    editor/HTTP checks. Updating reference images requires explicit --update,
    reviewed PNG/manifest differences and an explanation. Never update goldens to
    hide an unexplained failure.

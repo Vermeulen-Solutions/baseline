@@ -4,7 +4,7 @@ OpenDesign (`nexu-io/open-design`) is a local HTML/CSS design app with a preview
 
 ## Setup
 
-Install OpenDesign Desktop from the [official repository](https://github.com/nexu-io/open-design). The desktop installation includes the prebundled daemon CLI (`resources/app/prebundled/daemon/daemon-cli.mjs`, on Windows typically under `%LOCALAPPDATA%\Programs\Open Design\resources\app\prebundled\daemon\daemon-cli.mjs`) and the local catalog under `resources/open-design/` (154 `DESIGN.md` design systems, 188 HTML/CSS layout examples, 116 templates and 13 workflow atoms). Never add OpenDesign packages to a site's `package.json` or lockfile.
+Install OpenDesign Desktop from the [official repository](https://github.com/nexu-io/open-design). The desktop installation includes the prebundled daemon CLI (`resources/app/prebundled/daemon/daemon-cli.mjs`, on Windows typically under `%LOCALAPPDATA%\Programs\Open Design\resources\app\prebundled\daemon\daemon-cli.mjs`; on macOS and Linux inside the installed app, located as the skill's [connection reference](../.agents/skills/opendesign-site-design/references/connection-and-cli.md) shows) and the local catalog under `resources/open-design/` (154 `DESIGN.md` design systems, 188 HTML/CSS layout examples, 116 templates and 13 workflow atoms). Never add OpenDesign packages to a site's `package.json` or lockfile.
 
 When OpenDesign Desktop is running, it spawns two local loopback servers:
 
@@ -29,7 +29,7 @@ Baseline ships two OpenDesign plugins inside the skill directory that validate c
 - **[Baseline Astro Design System](../.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system/DESIGN.md) (`design-system-baseline-astro`):** Defines Baseline's 3-tier OKLCH surfaces (`--color-page`, `--color-surface`, `--color-elevated`), 4-voice fluid typography (`--font-display`, `.font-accent`, `--font-body`, `--font-mono`), fluid `clamp()` scales (`--text-step-*`, `--spacing-*`) and structural HTML classes (`.section`, `.container`, `.bento-grid`, `.card`, `.flow`, `.btn`).
 - **[Export to Baseline Astro](../.agents/skills/opendesign-site-design/assets/plugins/od-astro-baseline-export/SKILL.md) (`od-astro-baseline-export`):** Wraps OpenDesign's `handoff` atom with Baseline's 5-step transmutation protocol (`AGENTS.md` Art Direction Gate → `src/styles/global.css` token sync → `/_styleguide` zero-JS Astro primitive decomposition → EmDash/static data bindings → route verification).
 
-For an existing Baseline site redesign or component refinement, run `npm.cmd run design:canvas-kit -- --out ../canvas-kit-001` ([canvas-kit.md](canvas-kit.md)) to emit a site-derived `open-design/DESIGN.md`, `open-design/open-design.json` and `open-design/specimen.html` bound to the site's active `src/styles/global.css`.
+For an existing Baseline site redesign or component refinement, run `npm run design:canvas-kit -- --out ../canvas-kit-001` (`npm.cmd` in Windows PowerShell) ([canvas-kit.md](canvas-kit.md)) to emit a site-derived `open-design/DESIGN.md`, `open-design/open-design.json` and `open-design/specimen.html` bound to the site's active `src/styles/global.css`.
 
 ## Practical Acceptance & The Agent Switch
 

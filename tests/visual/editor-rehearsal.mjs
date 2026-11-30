@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Acorn } from '@phosphor-icons/react/dist/csr/Acorn';
 import { startVisualSite } from './site.mjs';
 
-if(process.platform!=='win32' || process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local Windows CMS editor rehearsal only');
+if(process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local CMS editor rehearsal only');
 const report=path.resolve('.emdash/visual/editor-rehearsal');
 const block=(text,key,rest={})=>({_type:'block',_key:key,style:'normal',markDefs:[],children:[{_type:'span',_key:key+'-text',text,marks:[]}],...rest});
 let browser,context,page,origin;
@@ -29,7 +29,11 @@ const site=await startVisualSite(process.cwd(),report,{fixedClock:false,prepareS
 },onDevReady:async()=>{
   browser=await chromium.launch({channel:'chromium'});context=await browser.newContext({viewport:{width:1280,height:960}});page=await context.newPage();
   page.setDefaultTimeout(15000);page.setDefaultNavigationTimeout(30000);
-  page.on('pageerror',error=>errors.push(error.message));
+  // Base.astro turns cross-document transitions off in edit mode, so the transition a public page starts
+  // when the edit toggle reloads it is aborted by Chromium, which reports that as a page error no script
+  // can handle. Only that exact browser message is expected; every other page error still fails.
+  const editModeTransitionAbort='Transition was aborted because of invalid state. ViewTransition opt-in disabled';
+  page.on('pageerror',error=>{if(error.message!==editModeTransitionAbort)errors.push(error.message);});
   page.on('console',message=>{if(message.type()==='error' && !message.text().startsWith('Failed to load resource:'))errors.push(message.text());});
   page.on('response',response=>{if(response.status()>=400 && ['script','stylesheet','fetch','xhr'].includes(response.request().resourceType()))errors.push('HTTP '+response.status()+': '+response.url());});
   page.on('requestfailed',request=>{if(request.resourceType()==='script')errors.push('Script failed: '+request.url()+' '+request.failure()?.errorText);});
