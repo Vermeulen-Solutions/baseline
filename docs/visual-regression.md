@@ -21,7 +21,7 @@ The default command never creates/replaces goldens. Missing baselines fail; on a
 
 ### First run on a new operating system
 
-The first time you run the suite on macOS or Linux (or on any system whose folder under `tests/visual/baselines/` is absent), record that system's references once, with the pinned Node and Chromium above:
+Windows and Linux references are committed; macOS has none yet. The first time you run the suite on a system whose folder under `tests/visual/baselines/` is absent, record that system's references once, with the pinned Node and Chromium above:
 
 ```sh
 npm ci
@@ -32,7 +32,11 @@ npm run test:visual -- --repeat=3
 
 Review every image in the new `tests/visual/baselines/<platform>/` folder as you would a changed golden (full pages, lower sections, imagery, focus states), then commit the folder with its `manifest.json`. The three repeat runs confirm the strict zero-pixel comparison is stable on that machine. From then on that system runs `npm run test:visual` like any other.
 
-### Updating references `npm run test:visual -- --update` is the only supported update path, local only. It writes new goldens and rewrites only those that no longer match (Playwright's `changed` mode), so an update for a new specimen leaves every passing golden byte-for-byte unchanged and the diff shows only real changes. CI and raw Playwright update flags are rejected. It writes per-platform PNG candidates and a manifest after the complete update suite succeeds. A failed update can leave partial PNG changes; review the diff and complete a successful verification before accepting them. There is no automatic update based on PR input or screenshot failure.
+Windows and macOS ship the same system fonts on every machine, but Linux machines differ. The fixture pins Noto Sans; monospace text uses the system's face from `--font-mono`. The committed Linux references were rendered with Liberation Mono (Debian/Ubuntu `fonts-liberation`, Fedora `liberation-mono-fonts`) and fontconfig's default rendering settings. When a Linux machine fails only on monospace text or on glyph edges with layout unchanged, check `fc-match "Liberation Mono"` and the machine's fontconfig hinting before suspecting the source; if the team works on such a machine, re-record the Linux set there and review it like any golden change.
+
+### Updating references
+
+`npm run test:visual -- --update` is the only supported update path, local only. It writes new goldens and rewrites only those that no longer match (Playwright's `changed` mode), so an update for a new specimen leaves every passing golden byte-for-byte unchanged and the diff shows only real changes. CI and raw Playwright update flags are rejected. It writes per-platform PNG candidates and a manifest after the complete update suite succeeds. A failed update can leave partial PNG changes; review the diff and complete a successful verification before accepting them. There is no automatic update based on PR input or screenshot failure.
 
 Review full-page captures, focused state images, changed dimensions and the environment manifest together. Check source identity, lower sections, imagery, focus and reflow rather than accepting a green comparison of an existing defect. Each system's folder under `baselines/` is authoritative for runs on that system. A change to rendered source makes every recorded system's references stale: renew and review them on each system that has a folder before merging, and keep source changes and approved baseline changes together in review. `--functional` selects browser-state tests and their comparisons; it is not a baseline bypass.
 
