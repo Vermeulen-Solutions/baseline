@@ -482,7 +482,7 @@
   {
     "path": "profiles/static-sveltia/project/public/admin/index.html",
     "reason": "Static Sveltia admin infrastructure: pinned editor entry and paired collection form, no client art direction.",
-    "sha256": "1b93e28cac4282aac5cc66ba24e33c811246ff68b980ca489830e9e47c55c95b"
+    "sha256": "1cc6c5730fe7e590e11a2b5ae77d0f9c6e9a85351ca5ea3a976e74141c0fdbd7"
   },
   {
     "path": "profiles/static-sveltia/project/public/admin/config.yml",

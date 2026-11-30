@@ -1,8 +1,8 @@
 {
   "formatVersion": 2,
-  "source": "https://github.com/emdash-cms/emdash/tree/23a23add888bb3138f18f5b466ae00993e5ed726/skills/",
-  "ref": "23a23add888bb3138f18f5b466ae00993e5ed726",
-  "commitSha": "23a23add888bb3138f18f5b466ae00993e5ed726",
+  "source": "https://github.com/emdash-cms/emdash/tree/4b6bcbe0f6e91acd3b32d5826b57835aaa886826/skills/",
+  "ref": "4b6bcbe0f6e91acd3b32d5826b57835aaa886826",
+  "commitSha": "4b6bcbe0f6e91acd3b32d5826b57835aaa886826",
   "skills": [
     "building-emdash-site",
     "creating-plugins",
@@ -10,9 +10,9 @@
     "upgrading-emdash"
   ],
   "files": {
-    "building-emdash-site/SKILL.md": "87393083e92b33db4ec77b7037b35bf76f5c77bdf875e3dc233dcde442c12238",
-    "building-emdash-site/references/configuration.md": "19c08f821ba1f2f9b4b5a8f2a8de21e97dd72efb52810594d4ee7550973dc1b3",
-    "building-emdash-site/references/querying-and-rendering.md": "7dacbfd39d1f4dbbbb0694030280f029706ab786af0750f5da1454b2ae19acac",
+    "building-emdash-site/SKILL.md": "76e18e6d9336cae91814f9830c4e2011ce4ac6bd5d46b2029eb969244e7d656a",
+    "building-emdash-site/references/configuration.md": "467be2a345c1c9a0b2ee5594795986af71a7fd83a4481992203598fba4bde9a6",
+    "building-emdash-site/references/querying-and-rendering.md": "8d8ed8d3c43de6191ca4c33e91e25ddee1b5f8731a6b8705b4ca89471741e2cc",
     "building-emdash-site/references/schema-and-seed.md": "af19fe456292b16bf6bd1e1ebc20327d2c4dcd64694c7dbebaa7136b879ec8ef",
     "building-emdash-site/references/site-features.md": "069d7a524148cc4943c68d4cdfb338c40d81fed0e27f8f16e06e89467b940e9e",
     "creating-plugins/SKILL.md": "34a81edbe2691646bf729ecc3c44bbd82fd237af7db05a24ce3905717ffefe9a",
@@ -32,5 +32,5 @@
     "emdash-cli/SKILL.md": "ed9782a75ac8708af3e16a43e7540f2a0e4401297dcdedb79b75e55963c9f26f",
     "upgrading-emdash/SKILL.md": "a942be1d972ebccf9e75c869c00a0497c111e6a7747d3f174750258f114fffad"
   },
-  "syncedAt": "2026-11-23T19:57:04.901Z"
+  "syncedAt": "2026-11-30T08:40:49.131Z"
 }
