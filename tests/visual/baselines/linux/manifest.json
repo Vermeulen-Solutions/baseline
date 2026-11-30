@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "fixtureVersion": 3,
+  "playwright": "1.65.1",
+  "chromiumRevision": "1255",
+  "node": "24.22.3",
+  "platforms": [
+    "win32",
+    "darwin",
+    "linux"
+  ],
+  "executionPolicy": "Local developer verification only; no push/PR/build/deployment dependency",
+  "font": "@fontsource/noto-sans@5.3.0 (latin 400/700)",
+  "capturePaintPolicy": "Screenshot-only gallery content-visibility:visible; no masks or production layout overrides",
+  "date": "2026-01-15T12:00:00.000Z",
+  "locale": "en-US",
+  "timezoneId": "UTC",
+  "colorScheme": "light",
+  "deviceScaleFactor": 1,
+  "comparison": {
+    "threshold": 0.1,
+    "maxDiffPixels": 0,
+    "animations": "disabled",
+    "caret": "hide",
+    "scale": "css"
+  },
+  "viewports": [
+    {
+      "width": 390,
+      "height": 844
+    },
+    {
+      "width": 768,
+      "height": 1024
+    },
+    {
+      "width": 1440,
+      "height": 900
+    }
+  ],
+  "routes": [
+    {
+      "name": "home",
+      "path": "/",
+      "status": 200,
+      "heading": "Recent Posts",
+      "text": "Welcome"
+    },
+    {
+      "name": "page",
+      "path": "/about",
+      "status": 200,
+      "heading": "About",
+      "text": "This is the about page."
+    },
+    {
+      "name": "posts",
+      "path": "/posts",
+      "status": 200,
+      "heading": "Posts",
+      "text": "Welcome"
+    },
+    {
+      "name": "post",
+      "path": "/posts/welcome",
+      "status": 200,
+      "heading": "Welcome",
+      "text": "What to do next"
+    },
+    {
+      "name": "category",
+      "path": "/category/general",
+      "status": 200,
+      "heading": "General",
+      "text": "Welcome"
+    },
+    {
+      "name": "tag",
+      "path": "/tag/starter",
+      "status": 200,
+      "heading": "Tag: Starter",
+      "text": "Welcome"
+    },
+    {
+      "name": "not-found",
+      "path": "/does-not-exist-visual-fixture",
+      "status": 404,
+      "heading": "Page not found",
+      "text": "Go home"
+    },
+    {
+      "name": "styleguide",
+      "path": "/_styleguide",
+      "status": 200,
+      "heading": "Starter component styleguide",
+      "text": "Coverage and limits"
+    }
+  ],
+  "platform": "linux",
+  "files": {
+    "chromium-1440/category.png": "9efed6e2016b0cd699dc269cb3e9715336de12d2562daa285b4a7ee3f586d60e",
+    "chromium-1440/composition-open.png": "913801d2b8f385cb0a8ecefcad023b380c35d50cfb89205b62d91bdb9267a8d7",
+    "chromium-1440/composition.png": "628861a3cecc4ef182a14d7d18062840ae9fdf8af1348aeae0a45ae23c153aa5",
+    "chromium-1440/controls-focus.png": "8fc93cf282e91cdb106b84af608a2ad80c5a81138c6461b4e3d39f9adc47b064",
+    "chromium-1440/controls.png": "f0e4a2059b0af5e4bc2768d92c9a6879047e866a84098aaec972fa42f74f40cf",
+    "chromium-1440/expressive-index.png": "0585ae5f17c21eca603cd909428d38538c3ceaf35324be78d8f9eaacdb6f9ae7",
+    "chromium-1440/expressive-sets.png": "209977ffad4514660bc1e008e9a6e8bb8c5b3fe304107dcc40f9873e4ba1969c",
+    "chromium-1440/expressive-shapes.png": "36713c2ad2b1ebe20daddf7ef5badf31a9c7c827ae6b2a8ab184c2a6d7e7b8ca",
+    "chromium-1440/expressive-stage.png": "465de2471c70a48a4c970c9b3263dd4c69da795f693acf066568bef0bdc661ea",
+    "chromium-1440/expressive-statement.png": "c763e67eb2aa682af06708a7d8b7b646c71365e0dcee4b2344b7279d3dced0e0",
+    "chromium-1440/expressive-tones.png": "c459a2c947c36b0cb630d23779dfd9ff6ec55711ac71e924434fbeda2ec307c7",
+    "chromium-1440/gallery-open.png": "edc3cf577f95d77acf6aca73d8227d91343487cfb18916b1c12ef7c369942fe1",
+    "chromium-1440/home.png": "2dcb58a14322f720e541b926a17db1191174bf9ccd322f19141c6c479fe9587e",
+    "chromium-1440/not-found.png": "6192a8b2bc4f8d18f9585396a16086029c51e174954a782d3818ce9245116359",
+    "chromium-1440/page.png": "4d053fde7847e9e1abd8f6396b35c04f0f5146f94c94f516d67225adf0d4683b",
+    "chromium-1440/post.png": "c4c604cb824ac8bba1249a3cc0a3a7c223c861a82286e0fb43a5bbaf4f4206af",
+    "chromium-1440/posts.png": "8248e322dfa77a67e58236f7b84a67a4cb7d17e2151b3cbda53e7c151ab8ea93",
+    "chromium-1440/sensitivity-control.png": "f0e4a2059b0af5e4bc2768d92c9a6879047e866a84098aaec972fa42f74f40cf",
+    "chromium-1440/styleguide-no-js.png": "070d3b11d7da4ce5c3b427cccf1123078e3cdb2e20f3f838bc894fce826bd954",
+    "chromium-1440/styleguide.png": "1a2067fad97b8e5ceed0f94f3fe2a46b27a4394e00ea2f159a7a04f3e83de11a",
+    "chromium-1440/tag.png": "18ced85042d352b41598996b30d00f07060af157ff1ed4946d10f876e7f80470",
+    "chromium-1440/ticker-active.png": "83fff5d3a39d9db9985067a67d6ca59d558a33bccb59c50e6dd3ffb266132c94",
+    "chromium-1440/ticker-reduced.png": "afc28048192a65916fd847ee1cc2660b0630bc56ec6784923765987d22c8393e",
+    "chromium-1440/ticker-rtl.png": "300112a65d60ed79b24664077a09ce7f4f67912787874610fe95a7f672f0bae4",
+    "chromium-1440/zoom-200.png": "0439404ffdcd4716a4dda3d9f1ffbb95a36a983e53e419048fb753be6a62d022",
+    "chromium-1440/zoom-400.png": "dbab4daafdbf1af3227a752e61c358378e338dc1afca2f342dc601b90da2d0a7",
+    "chromium-390/category.png": "1e196e682b3de0d05e0f3df09d4aceeabc81a705238256cfb2c95d592cbcacb2",
+    "chromium-390/composition-open.png": "23fc441bb608de7b4a096acfad968988ac4a1c13d46ec0305d78fa3fdda4b4d1",
+    "chromium-390/composition.png": "ff6240ba37d594c1ea9bea562c5cce07c947eb48e825732bade276619802630a",
+    "chromium-390/controls-focus.png": "9c2e0b548d22b0dde7b4d364da1600640770c2dbd87c4aaf88b0880ca4142371",
+    "chromium-390/controls.png": "4c8a99debe53ee78df7fe7c29099b1a14486704f2219103583cbb0fdd4cdde8b",
+    "chromium-390/expressive-index.png": "37f2473d89c7cc76e994398da3d387f4f44781c012c899e032d91f290040db40",
+    "chromium-390/expressive-sets.png": "48e0559eb89a9b89877988bfbfe9bf79ecdf355e56397f44654375b1191efa79",
+    "chromium-390/expressive-shapes.png": "2ffda664d23917400abc35fd841f2d2a2ccbce82082500803f204c37c20b4d3b",
+    "chromium-390/expressive-stage.png": "3003fc0c0ebe37a824dc92b7c3a595314515924cfd5126c7efe06b81ff0a8100",
+    "chromium-390/expressive-statement.png": "6b4c5127454fb212f8985bf25acbe19e7efc45dd4db106e6cdc6e645abfede5d",
+    "chromium-390/expressive-tones.png": "f6b202dce8846f2def6d33c37322d1ec80f4e8e4b76de064fe523b000373b880",
+    "chromium-390/gallery-open.png": "2d4fd494bf35294c745b5f812c42beb48f03e7e8458ac6946f65ed81d94c0879",
+    "chromium-390/home.png": "225985a02f7d2585398138e84df550a575ea31d2de1e3357ad2c61a537db51d2",
+    "chromium-390/not-found.png": "8ae2d1ca7670ecfc45836811802c5bbf43a23af85d7606a68f06ef2d39a34242",
+    "chromium-390/page.png": "cb53848afb897cf506df7a3c5134b9c677767e9cfd7b4463b8b3aa29c2d1d2c1",
+    "chromium-390/post.png": "855814111ad6e4f03439a72c7e2b05a6e5188c16ae8e0ae423abbe90fa8370af",
+    "chromium-390/posts.png": "3faebfa4e2efa9ccaf7725d2ae117b25c92685485b3320bf0b1ef13bfbcab87b",
+    "chromium-390/sensitivity-control.png": "4c8a99debe53ee78df7fe7c29099b1a14486704f2219103583cbb0fdd4cdde8b",
+    "chromium-390/styleguide-no-js.png": "052f972afa33bb93b24b8d0ce2b8534c95dc80d654a43d7b720ddc1866cc04e1",
+    "chromium-390/styleguide.png": "c255c2852d75d07b39457a95055a05e6fba85fc9fe3898095fb1ee4b796dd175",
+    "chromium-390/tag.png": "893dacffc9a22628133e055610e13e8783452dcd00aadf846e5e39f53d631c93",
+    "chromium-390/text-spacing-320.png": "22e979c92a5595e65245cfbb3f1fd41cccb7404ab8d27da4b766074e92a1f297",
+    "chromium-390/ticker-active.png": "1b6f6b976e2fa13e518acbfe8560fcc35846058279d5a29eb1741b56f86d247f",
+    "chromium-390/ticker-reduced.png": "e32b6b8e600c764edd196c6db2a5798aec20e2149f13e4aaf5d962ee1ae89083",
+    "chromium-390/ticker-rtl.png": "bcafe0b67146a6075aa04a2bc9ec4cd634f33319ea6eba007237a8ab586b8fd8",
+    "chromium-768/category.png": "c0ea6b1104e65b6b96f90de63c76f5d2932ddec4aa0199fa406805e36ef2c980",
+    "chromium-768/composition-open.png": "0beb84619ece19661236be6a0ba4f45769e2c7840d61eab484724be10a252921",
+    "chromium-768/composition.png": "52ac435ef8517dd598e9109074a1da1a57c37d364eb00b3c2db880cd46ec127e",
+    "chromium-768/controls-focus.png": "a1c10424f2e59a0ce2e6cdf97b858282bb024e6a8773d7cf62ae716186658d24",
+    "chromium-768/controls.png": "ed386fcd887cf06deb63f4e11e8b1688803e1ecda1be05b1f965ad97f8dce2b7",
+    "chromium-768/expressive-index.png": "d4b33924804f43183bd3ccdb45a4b12d456dcb8764ad4d4b1a422a6352784c43",
+    "chromium-768/expressive-sets.png": "73e20013305ee77ab367aa62b21fb15660bce7598ba690fc55bbe491bc452642",
+    "chromium-768/expressive-shapes.png": "1a0b8bd32c16f0181f3b420bf854c62cc3caf1c754196ab1371055db495f55f3",
+    "chromium-768/expressive-stage.png": "be276d7644b1d7bf543d01003477083c17ccd26b45defc18a6d39f43b2f02647",
+    "chromium-768/expressive-statement.png": "7f5e290c169ee96559df8cb905fc18b1577d8232b2081e5c66869df2b1f6e9c7",
+    "chromium-768/expressive-tones.png": "301d82944f99b73855064cbe3bed840933eb2e59944cd345194399fde01fa156",
+    "chromium-768/gallery-open.png": "3f9c7a0f42c9d90b5aecd51f473e66044eb131023a826e06a8a3e7a24f6c5f3c",
+    "chromium-768/home.png": "db4179668ca7c0fbb47fe0827edbc0e1536756211ad8e0ff6a4440bdc5d7ecd8",
+    "chromium-768/not-found.png": "db898e1f3be5623ced135013a2a0913e876b2b2365021240a5c899ba9a648751",
+    "chromium-768/page.png": "8dcd5710eddd207eb87e30f8f724e26270da5b6d82648e2f5c58e6ff09bfe458",
+    "chromium-768/post.png": "9f08371312cdb3dbb05b49bbc2de1a6c4af5c3859fe97097e3445da46bb7f8e0",
+    "chromium-768/posts.png": "3e00a436375a5c2f5c2f59f4b3f741124d0783043524e41ae782a9764f494da9",
+    "chromium-768/sensitivity-control.png": "ed386fcd887cf06deb63f4e11e8b1688803e1ecda1be05b1f965ad97f8dce2b7",
+    "chromium-768/styleguide-no-js.png": "4e1c937b0512bf358eb8daa9069c2f091b4909db566dc97b06b38a5dc27631bb",
+    "chromium-768/styleguide.png": "38944bc602d149f53edbaee83c6888762e045ec19a53c58263a9e21112b40f1e",
+    "chromium-768/tag.png": "3df172bc3847eb7ef01f4494c1ce36b4f75eaa3f350ffd6956ab067e8db01ce4",
+    "chromium-768/ticker-active.png": "2fd8fd82a6a3d266802b9715f7a9add34a642af1693bf44bfb331fd142c332b6",
+    "chromium-768/ticker-reduced.png": "4e1b404f36c47a9feba6d0f980d51a23f34201e17ab30719993ddafda034586f",
+    "chromium-768/ticker-rtl.png": "92f7973327c5e7c0a78413b278b543ee1af5eb50daf20d5274dfeb6df5c295e5"
+  }
+}
