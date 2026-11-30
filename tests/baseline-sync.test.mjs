@@ -165,6 +165,62 @@ test('a managed file Git checked out with the other line endings is not a local 
   assert.deepEqual([result.applied, result.conflicts], [[file], []]);
   assert.match(await fs.readFile(path.join(root, file), 'utf8'), /upstream revision/);
 }));
+test('a managed file Baseline has since retired is reported, never deleted, and forgotten once the site removes it', () => fixture(async root => {
+  const managedPath = path.join(root, '.baseline/managed-files.json');
+  const managed = JSON.parse(await fs.readFile(managedPath, 'utf8'));
+  const retiredTarget = Object.keys(managed.files).find(target => target.startsWith('scripts/') && managed.files[target].ownership === 'shared' && managed.files[target].source === target && !/emdash|sqlite|schema-budget/i.test(target));
+  assert.ok(retiredTarget, 'a shared managed script');
+  const updated = 'src/layouts/SiteShell.astro';
+  const gone = async () => { throw Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }); };
+  const read = readSource((file, bytes) => file === updated ? Buffer.concat([bytes, Buffer.from('\n<!-- update -->\n')]) : bytes);
+  const upstream = async relative => relative === retiredTarget ? gone() : read(relative);
+  const kept = await fs.readFile(path.join(root, retiredTarget));
+
+  const first = 'a1'.repeat(20);
+  const stage = await stageBaseline({ root, commit: first, readSource: upstream });
+  assert.deepEqual(stage.retired, [{ target: retiredTarget, source: retiredTarget, baseHash: managed.files[retiredTarget].sha256, present: true }]);
+  assert.deepEqual(stage.entries.map(entry => entry.target), [updated], 'the rest of the update still stages');
+  const result = await applyBaseline({ root, commit: first });
+  assert.deepEqual(result.applied, [updated]);
+  assert.deepEqual(result.retired, [{ target: retiredTarget, source: retiredTarget, present: true, record: 'kept' }]);
+  assert.deepEqual(await fs.readFile(path.join(root, retiredTarget)), kept, 'bounded sync never deletes a site file');
+  assert.ok(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[retiredTarget], 'the record stays while the file does');
+
+  // The owner removes the file as update:plan describes; the next update forgets the record.
+  await fs.rm(path.join(root, retiredTarget));
+  const second = 'b2'.repeat(20);
+  assert.deepEqual((await stageBaseline({ root, commit: second, readSource: upstream })).retired.map(item => item.present), [false]);
+  assert.deepEqual((await applyBaseline({ root, commit: second })).retired, [{ target: retiredTarget, source: retiredTarget, present: false, record: 'removed' }]);
+  assert.equal(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[retiredTarget], undefined);
+  const third = 'c3'.repeat(20);
+  assert.deepEqual((await stageBaseline({ root, commit: third, readSource: upstream })).retired, []);
+  assert.equal((await applyBaseline({ root, commit: third })).retired, undefined);
+
+  // A forged retired item cannot reach past installed membership.
+  const fourth = 'd4'.repeat(20);
+  await stageBaseline({ root, commit: fourth, readSource: upstream });
+  const stagePath = path.join(root, `.baseline/updates/${fourth}/stage.json`);
+  const forged = JSON.parse(await fs.readFile(stagePath, 'utf8'));
+  forged.retired = [{ target: 'src/pages/index.astro', source: 'src/pages/index.astro', baseHash: 'f'.repeat(64) }];
+  await fs.writeFile(stagePath, JSON.stringify(forged));
+  await assert.rejects(applyBaseline({ root, commit: fourth }), /membership/);
+}));
+test('GitHub 404 marks a retired source; other upstream failures still stop staging', () => fixture(async root => {
+  const managed = JSON.parse(await fs.readFile(path.join(root, '.baseline/managed-files.json'), 'utf8'));
+  const retiredTarget = Object.keys(managed.files).find(target => target.startsWith('scripts/') && managed.files[target].ownership === 'shared' && managed.files[target].source === target && !/emdash|sqlite|schema-budget/i.test(target));
+  const fetch = globalThis.fetch;
+  const respond = status => async url => {
+    const file = url.slice(url.indexOf('/', 'https://raw.githubusercontent.com/Vermeulen-Solutions/baseline/'.length) + 1);
+    if (file === retiredTarget) return new Response('', { status });
+    return new Response(await fs.readFile(new URL(file, source)));
+  };
+  try {
+    globalThis.fetch = respond(404);
+    assert.deepEqual((await stageBaseline({ root, commit: 'e5'.repeat(20) })).retired.map(item => item.target), [retiredTarget]);
+    globalThis.fetch = respond(500);
+    await assert.rejects(stageBaseline({ root, commit: 'f6'.repeat(20) }), /HTTP 500/);
+  } finally { globalThis.fetch = fetch; }
+}));
 test('sync refuses changed local files and altered staged payloads before any writes', () => fixture(async root => {
   const commit = 'b'.repeat(40), target = 'src/layouts/SiteShell.astro';
   await stageBaseline({ root, commit, readSource: readSource((file, bytes) => file === target ? Buffer.concat([bytes, Buffer.from('\n<!-- update -->')]) : bytes) });

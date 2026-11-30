@@ -65,12 +65,19 @@ try{
   receipt.migrationSource={commit:plan.config.source.commit,workingTreeBytes:true,files:Object.fromEntries(Object.entries(donorManaged.files).map(([target,record])=>[target,record.sha256]))};
   const oldTree=postcss.parse(css),nextTree=postcss.parse(await fs.readFile(path.join(donor,'src/styles/global.css'),'utf8'));
   const scope=node=>node.parent.type==='atrule'&&node.parent.name==='theme'?'theme':node.parent.type==='rule'?node.parent.selector:null;
-  const values=new Map();oldTree.walkDecls(decl=>{const key=scope(decl);if(['theme',':root','[data-surface="dark"]','[data-surface="light"]'].includes(key))values.set(key+'|'+decl.prop,decl.value);});
+  // The two text bridges are not calibrated here (the fixture changes only radius and grid spacing). Merging the
+  // current stylesheet takes their retuned starter values, as docs/baseline-updates.md sets out for the resize-text rule.
+  const retuned=new Set(['--text-step-2-to-0','--text-step-3-to-1']);
+  const values=new Map();oldTree.walkDecls(decl=>{const key=scope(decl);if(['theme',':root','[data-surface="dark"]','[data-surface="light"]'].includes(key)&&!retuned.has(decl.prop))values.set(key+'|'+decl.prop,decl.value);});
   nextTree.walkDecls(decl=>{const value=values.get(scope(decl)+'|'+decl.prop);if(value!==undefined)decl.value=value;});
   for(const [target]of Object.entries(donorManaged.files)){
     if(target==='src/styles/global.css'||target==='baseline.config.json'||target==='audit/design-gate-exceptions.json'||target==='AGENTS.md'||target==='package.json'||/^(src\/content|src\/config|public\/admin)/.test(target))continue;
     const file=path.join(root,target);await fs.mkdir(path.dirname(file),{recursive:true});await fs.copyFile(path.join(donor,target),file);
   }
+  // Release 0.4.0's step for static sites: posts gain an optional updatedAt, which the current routes read.
+  // The fixture never edited its schema, so the reviewed migration takes the donor's; rollback restores it.
+  const schema='src/content.config.ts';assert.ok(backup.has(schema),schema);
+  await fs.copyFile(path.join(donor,schema),path.join(root,schema));
   const merged=nextTree.toString();await fs.writeFile(cssPath,merged);
   const installedConfig=JSON.parse(backup.get('baseline.config.json'));
   installedConfig.checks=plan.config.checks;
