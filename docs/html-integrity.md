@@ -8,9 +8,11 @@ Capture starts at `/`, follows internal anchors' destinations (including queries
 
 For a query-driven page, seed representative public URLs explicitly instead of relying on discovery. `--query-link-mode status-only` checks discovered query destinations' HTTP statuses without crawling each query response's links; explicitly seeded routes are still rendered and audited. The default `crawl` mode retains recursive query-link capture.
 
-```powershell
-npm.cmd run audit:html -- --route / --route "/agenda/?view=cards" --route "/agenda/?view=timeline" --query-link-mode status-only --timeout-ms 10000
+```sh
+npm run audit:html -- --route / --route "/agenda/?view=cards" --route "/agenda/?view=timeline" --query-link-mode status-only --timeout-ms 10000
 ```
+
+(In Windows PowerShell, use `npm.cmd`. In Git Bash, prefix the command with `MSYS_NO_PATHCONV=1` so `/` stays a route.)
 
 The default deadline is 3.5 seconds, capped at 10 seconds with `--timeout-ms`; forced shutdown follows after 250ms. Capture defaults to 64 response URLs and 2 MB per HTML response. For a reviewed media-rich crawl use `npm run audit:html -- --max-resources 160 --timeout-ms 10000`: only integers from 2 through 512 are accepted. The same flag works on `snapshot-ssr.mjs`. Raising it does not extend deadlines or waive missing-route/linked-page, redirect, byte or origin checks. Failures exit nonzero and keep partial diagnostics. This is a representative public crawl, not authentication, browser or whole-site coverage.
 

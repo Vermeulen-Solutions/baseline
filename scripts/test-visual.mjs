@@ -13,6 +13,7 @@ const functional = args.includes('--functional');
 if (args.some(arg => !['--update', '--sensitivity', '--functional'].includes(arg) && !/^--repeat=[1-5]$/.test(arg))) throw new Error('Allowed flags: --update, --repeat=1..5, --sensitivity, --functional');
 if (process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw new Error('Visual tests are local-only; never run them in GitHub Actions');
 if (update && (process.env.CI || sensitivity || functional)) throw new Error('Baseline --update is local-only and cannot combine with sensitivity/functional-only mode');
+if (!visualContract.platforms.includes(process.platform)) throw new Error(`Visual tests support ${visualContract.platforms.join(', ')}; observed ${process.platform}`);
 const pkg = JSON.parse(await readFile('node_modules/@playwright/test/package.json', 'utf8'));
 if (pkg.version !== visualContract.playwright) throw new Error(`Unexpected Playwright version ${pkg.version}; the visual contract pins ${visualContract.playwright}. Run npm ci`);
 // The configured global timeout covers one pass; each repeat gets the same budget, so --repeat=3
@@ -29,5 +30,5 @@ if (code === 0 && update) {
   const directory = path.resolve('tests/visual/baselines', process.platform);
   const hashes = {};
   for (const name of (await readdir(directory, { recursive: true })).sort()) if (name.endsWith('.png')) hashes[name.replaceAll('\\', '/')] = createHash('sha256').update(await readFile(path.join(directory, name))).digest('hex');
-  await writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ ...visualContract, platform: process.platform, authoritative: process.platform === 'win32', files: hashes }, null, 2) + '\n');
+  await writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ ...visualContract, platform: process.platform, files: hashes }, null, 2) + '\n');
 }

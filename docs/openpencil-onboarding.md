@@ -7,14 +7,14 @@ OpenPencil (`open-pencil/open-pencil`) is a local desktop design canvas with an 
 1. **Install the app** from the [official releases](https://github.com/open-pencil/open-pencil/releases) and open it. Note its version.
 2. **Install the MCP bridge at the same version**, outside any site repository:
 
-   ```powershell
+   ```sh
    npm install -g @open-pencil/mcp@0.17.0
    ```
 
 Never add `@open-pencil/*` packages to a site's `package.json`.
 3. **Register the bridge with the agent.** Claude Code:
 
-   ```powershell
+   ```sh
    claude mcp add --scope user open-pencil -- openpencil-mcp
    ```
 
@@ -24,7 +24,7 @@ Allow its tools in the user's Claude Code settings (`"permissions": { "allow": [
 
 ## Where the files go
 
-The MCP server reads and writes only inside its root, which on Windows is the home folder by default: a path under `C:\dev\…` is refused. Keep each site's design file and its prepared photos in `<home>/Documents/OpenPencil/<site>/`, and record the path in the site's notes. `OPENPENCIL_MCP_ROOT` can narrow the root (see the skill's connection reference).
+The MCP server reads and writes only inside its root, which is the home folder by default on every system: a path outside it, such as `C:\dev\…` or `/opt/sites/…`, is refused. Keep each site's design file and its prepared photos in `<home>/Documents/OpenPencil/<site>/`, and record the path in the site's notes. `OPENPENCIL_MCP_ROOT` can narrow the root (see the skill's connection reference).
 
 ## How a review round goes
 

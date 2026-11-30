@@ -12,10 +12,10 @@ For typography, map display/body/accent/mono roles to the intended family, weigh
 
 ## Preview with the installed CLI
 
-Use the site's current CSS and existing `design:tokens` operation. For example, from the site root in Windows PowerShell:
+Use the site's current CSS and existing `design:tokens` operation. For example, from the site root (use `npm.cmd` in Windows PowerShell):
 
-```powershell
-npm.cmd run design:tokens -- --css src/styles/global.css --set '--radius-card=1rem' --json
+```sh
+npm run design:tokens -- --css src/styles/global.css --set '--radius-card=1rem' --json
 ```
 
 This illustrative value is not a default design decision. Repeat `--set` for each reviewed existing token; `--root:<token>=<value>` and `--dark:<token>=<value>` target those CLI-supported scopes. Keep each complete expression quoted. An omitted `--write` previews and validates the candidate without saving CSS; `--json` reports proposed changes and diagnostics, not a unified CSS patch. For a literal before/after CSS diff, apply the same operation to an owned disposable copy and compare it with the recorded source. Do not use `--init-client`, `--write-record` or `--write-calibration` to preview a scoped update to an existing site.

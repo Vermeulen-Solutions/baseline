@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { startVisualSite } from './site.mjs';
 
-if(process.platform!=='win32' || process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local Windows browser rehearsal only');
+if(process.env.CI || process.env.GITHUB_ACTIONS==='true')throw new Error('Local browser rehearsal only');
 const report=path.resolve('.emdash/visual/empty-listings');
 const site=await startVisualSite(process.cwd(),report,{devOnly:true,expectWelcome:false,prepareStage:async({stage})=>{
   const target=path.join(stage,'seed/seed.json');const seed=JSON.parse(await fs.readFile(target,'utf8'));seed.content.posts=[];await fs.writeFile(target,JSON.stringify(seed));

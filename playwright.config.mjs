@@ -1,11 +1,14 @@
 import { defineConfig } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { visualContract as contract } from './tests/visual/contract.mjs';
 
 const updating = process.env.VISUAL_UPDATE === '1';
 if (process.argv.some(arg => arg.startsWith('--update-snapshots')) && !updating) throw new Error('Use npm run test:visual -- --update; raw snapshot update flags are forbidden');
 if (process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw new Error('Visual tests are local-only; never run them in GitHub Actions');
-if (process.platform !== 'win32') throw new Error('The local reference renderer is Windows; Linux/Docker baselines are not required');
+// Fonts rasterize differently per operating system, so each one compares against its own reviewed references.
+const references = path.resolve('tests/visual/baselines', process.platform);
+if (!updating && !existsSync(path.join(references, 'manifest.json'))) throw new Error(`No visual references for ${process.platform} yet (tests/visual/baselines/${process.platform}/). Record them once on this machine with npm run test:visual:update, review the images, then commit the folder with its manifest.json`);
 if (updating && process.env.CI) throw new Error('CI cannot update visual baselines');
 if (process.versions.node !== contract.node) throw new Error(`Visual renderer requires Node ${contract.node}; observed ${process.versions.node}`);
 

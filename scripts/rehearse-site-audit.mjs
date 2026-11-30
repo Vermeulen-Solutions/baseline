@@ -13,8 +13,9 @@ import { sources, inventory } from './skill-sync.mjs';
 import { evidenceBinding } from './audit-runtime-evidence.mjs';
 import { sha256, gitRead } from './audit-evidence.mjs';
 import { visualContract } from '../tests/visual/contract.mjs';
+import { keepStageLinks, linkStageDependencies, stageNodeFlags } from './dev-tools-checks.mjs';
 
-if (process.env.CI || process.env.GITHUB_ACTIONS || process.platform !== 'win32') throw Error('Synthetic browser pilot is Windows/local only');
+if (process.env.CI || process.env.GITHUB_ACTIONS) throw Error('Synthetic browser pilot is local only');
 assert.equal(process.versions.node, visualContract.node);
 const root = fileURLToPath(new URL('../', import.meta.url));
 assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'node_modules/@playwright/test/package.json'))).version, visualContract.playwright);
@@ -148,7 +149,15 @@ try {
   git(source, 'add', 'package.json', 'scripts/pilot-prepare.mjs', '.emdash/upstream-skills.json', '.emdash/site-skills.json'); git(source, 'commit', '-m', 'fixture: older workflow without schema prebuild guard');
   git(root, 'clone', '--no-local', '--no-hardlinks', '--single-branch', source, target); git(target, 'switch', '-c', 'codex/phase4-pilot');
   git(target, 'config', 'user.name', 'Baseline synthetic pilot'); git(target, 'config', 'user.email', 'fixture@example.invalid');
-  fs.symlinkSync(path.join(root, 'node_modules'), path.join(target, 'node_modules'), 'junction');
+  await linkStageDependencies(root, target);
+  if (stageNodeFlags().length) {
+    // macOS/Linux: keep linked dependency paths inside the clone (see keepStageLinks). The stage-only
+    // config wrapper stays out of the clone's Git state, which this pilot checks for cleanliness.
+    await keepStageLinks(target);
+    git(target, 'update-index', '--skip-worktree', 'astro.config.mjs');
+    fs.appendFileSync(path.join(target, '.git/info/exclude'), '\n/astro.config.site.mjs\n');
+    env.NODE_OPTIONS = stageNodeFlags().join(' ');
+  }
   const original = fs.readFileSync(path.join(target, 'package.json'));
   browser = await chromium.launch({ headless: true, channel: 'chromium' }); receipts.browser = browser.version();
   const editor = await browser.newContext({ viewport: visualContract.viewports[2], reducedMotion: 'reduce' }), anonymous = await browser.newContext({ reducedMotion: 'reduce' });

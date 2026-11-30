@@ -1,4 +1,4 @@
-import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { assertReleaseArtifact } from '../../scripts/assert-release-artifact.mjs';
-import { copyConfigImports } from '../../scripts/dev-tools-checks.mjs';
+import { copyConfigImports, keepStageLinks, linkStageDependencies, stageNodeFlags } from '../../scripts/dev-tools-checks.mjs';
 import { visualContract } from './contract.mjs';
 
 export async function startVisualSite(root, reportDir, { signal, onDevReady, prepareStage, afterReleaseBuild, devOnly = false, releaseOnly = false, expectWelcome = true, fixedClock = true, dependencyRoot = root } = {}) {
@@ -36,7 +36,7 @@ export async function startVisualSite(root, reportDir, { signal, onDevReady, pre
   function launch(args, extra = {}) {
     if (cancelled) throw new Error('Visual bootstrap cancelled');
     assert.ok(!child, 'Stop the owned child before starting another');
-    child = spawn(process.execPath, args, { cwd: stage, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, [...stageNodeFlags(), ...args], { cwd: stage, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs.push(String(data)); if (logs.length > 300) logs.shift(); });
     return child;
   }
@@ -93,9 +93,10 @@ export async function startVisualSite(root, reportDir, { signal, onDevReady, pre
     for (const name of ['client-bundles.mjs', 'process-runner.mjs', 'baseline-features-integration.mjs']) await copyFile(path.join(root, 'scripts', name), path.join(stage, 'scripts', name));
     // Copy every local module the config reaches (for example the static CSP writer the features integration imports).
     await copyConfigImports(root, stage, 'astro.config.mjs');
-    await symlink(path.join(dependencyRoot, 'node_modules'), path.join(stage, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+    await linkStageDependencies(dependencyRoot, stage);
     // Trusted local rehearsals can add synthetic source/seed fixtures only to this owned copy.
     await prepareStage?.({ stage, origin });
+    await keepStageLinks(stage);
     // Seed is the checked-in public starter fixture; supported dev setup applies its sample content.
     launch([...serverClock, 'node_modules/astro/bin/astro.mjs', 'dev', '--host', '127.0.0.1', '--port', String(port)]);
     await ready('data-styleguide-ready');

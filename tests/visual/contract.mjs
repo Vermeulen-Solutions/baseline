@@ -4,7 +4,8 @@ export const visualContract = {
   playwright: '1.65.1',
   chromiumRevision: '1255',
   node: '24.22.3',
-  platform: 'win32',
+  // References are per operating system: tests/visual/baselines/<process.platform>/ (win32, darwin, linux).
+  platforms: ['win32', 'darwin', 'linux'],
   executionPolicy: 'Local developer verification only; no push/PR/build/deployment dependency',
   font: '@fontsource/noto-sans@5.3.0 (latin 400/700)',
   capturePaintPolicy: 'Screenshot-only gallery content-visibility:visible; no masks or production layout overrides',

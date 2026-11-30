@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test';
 import { startVisualSite } from './site.mjs';
 import { prepareImages } from '../../scripts/prepare-images.mjs';
 
-if (process.platform !== 'win32' || process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local Windows workflow rehearsal only');
+if (process.env.CI || process.env.GITHUB_ACTIONS === 'true') throw Error('Local workflow rehearsal only');
 const hold = process.argv.includes('--hold');
 if (process.argv.slice(2).some(value => value !== '--hold')) throw Error('Only --hold is supported');
 const root = process.cwd();

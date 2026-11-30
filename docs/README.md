@@ -112,7 +112,7 @@ How `npm run design:tokens` seeds lane presets, checks 14 semantic WCAG relative
 - **[Component Quarantine & Styleguide Fixtures](styleguide-fixtures.md)**  
 How `/_styleguide` renders components and responsive stress cases in isolation before page assembly, and how the route is automatically excluded (404) from production builds.
 - **[Local Visual Regression Testing](visual-regression.md)**  
-Local-first Windows Chromium screenshot regression testing harness (`npm run test:visual`). Catch unintended layout reflows without Docker or consuming GitHub Actions runner quotas.
+Local-first Chromium screenshot regression testing harness for Windows, macOS and Linux, with per-system references (`npm run test:visual`). Catch unintended layout reflows without Docker or consuming GitHub Actions runner quotas.
 - **[AI-Native Visual Design, Component Sourcing & DESIGN.md Interchange](design-interchange.md)**  
 Optional, surface-independent UX and design references, `DESIGN.md` exchange, visual concepts and component sourcing, followed by native CSS token validation and rendered calibration. No external design package, account or MCP connection is required.
 
