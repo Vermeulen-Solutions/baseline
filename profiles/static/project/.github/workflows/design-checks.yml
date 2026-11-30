@@ -1,7 +1,15 @@
 name: Static profile verification
+# One run per change: pull requests, and pushes to main. Private repositories pay for Actions minutes,
+# and pushes to every branch ran each pull request twice.
 on:
   pull_request:
   push:
+    branches:
+      - main
+concurrency:
+  # A newer push to a pull request replaces the run in progress; runs on main all finish.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
