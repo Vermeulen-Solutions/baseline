@@ -161,7 +161,7 @@ Commands that the workflow and skills name but the sections above do not. Scope 
 | `npm run db:local-copy -- --from <export.sql> --to <dir> --origin <url>` | EmDash, Workers | Production content on the local dev server: load a `db:export-d1` copy into a separate SQLite file with every media file and the active plugin bundles, and print the `npm run dev` command that serves it; `./data.db` is not touched ([Cloudflare recovery](cloudflare-backup-restore.md#production-content-on-the-local-dev-server)) |
 | `npm run db:rehearse` | EmDash, Workers | Load a `db:export-d1` copy into a fresh local D1 with the active plugin bundles, print the exact `wrangler dev` command, then `--compare` row counts after the first request; see [Cloudflare recovery](cloudflare-backup-restore.md#portable-copy-and-a-local-upgrade-rehearsal) |
 | `npm run check:emdash-current` | Root EmDash, opt-in local | Built integration rehearsal of the installed EmDash version on a disposable project |
-| `npm run check:docs-mcp` | Root EmDash | Read-only transport check of the configured documentation MCP servers |
+| `npm run check:docs-mcp [-- --out <path> [--overwrite]]` | Root EmDash | Read-only transport check of the configured documentation MCP servers; prints the results as JSON and writes no file. `--out` saves them to a new file (use a new dated `audit/` folder for a receipt); an existing file under `audit/` is refused unless `--overwrite` is also given, so a run never rewrites an earlier receipt |
 | `npm run assets:retain` | Root EmDash, Workers | Merge previous build assets into the new adapter output so cached pages keep loading their files |
 | `npm run test:site-audit` | Root EmDash | Run the site-standards audit tests |
 

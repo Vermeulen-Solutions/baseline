@@ -112,7 +112,7 @@ On the root EmDash foundation, this additional command probes the public documen
 npm run check:docs-mcp
 ```
 
-It does not load or validate your agent's configuration and cannot establish that your client has registered either server. Generated static projects do not include this command. On Windows PowerShell use `npm.cmd` / `npx.cmd` for npm examples in this guide.
+It prints the results as JSON and writes no file; `npm run check:docs-mcp -- --out audit/<new-dated-folder>/docs-mcp-check.json` saves them as a receipt, and an existing file under `audit/` is refused unless `--overwrite` is also given. It does not load or validate your agent's configuration and cannot establish that your client has registered either server. Generated static projects do not include this command. On Windows PowerShell use `npm.cmd` / `npx.cmd` for npm examples in this guide.
 
 ---
 
