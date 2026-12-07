@@ -170,7 +170,7 @@
     "postcss": "8.5.34",
     "postcss-selector-parser": "7.2.1",
     "saxes": "6.0.0",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "smol-toml": "1.9.1",
     "typescript": "6.0.3",
     "ulidx": "2.4.1",
