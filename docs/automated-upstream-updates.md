@@ -1,6 +1,6 @@
 # Reviewed upstream maintenance
 
-Baseline maintenance workflows produce verified proposals for review. The root upstream review runs weekly; when dependency, third-party skill or Sveltia CMS pin updates pass verification, it opens or updates a Pull Request on `automation/upstream-update` (or an Issue if Pull Request creation is restricted by repository policy) pointing to review documentation, package changes, skill diffs and the pin change. A [Renovate pilot](#renovate-pilot-pinned-packages-and-github-actions) proposes the exact-pinned packages, GitHub Actions and workflow Node versions that the weekly review leaves alone. Generated static profile maintenance workflows remain manual and read-only.
+Baseline maintenance workflows produce verified proposals for review. The root upstream review runs weekly; when dependency, third-party skill or Sveltia CMS pin updates pass verification, it opens or updates a Pull Request on `automation/upstream-update` (or an Issue if Pull Request creation is restricted by repository policy) pointing to review documentation, package changes, skill diffs and the pin change. A [Renovate pilot](#renovate-pilot-pinned-packages-and-github-actions) proposes the exact-pinned packages, GitHub Actions and workflow Node versions that the weekly review leaves alone, and the same workflow proposes [tooling and security updates in site repositories](#renovate-for-site-repositories). Generated static profile maintenance workflows remain manual and read-only.
 
 ## Root Baseline dependency and skill proposals
 
@@ -39,11 +39,42 @@ Inspect the Pull Request (or download the artifact from the Actions run), review
 The workflow runs only in `Vermeulen-Solutions/baseline`, and only once a repository variable names the App, so merging it before the App exists does nothing. Sites created from the template copy the workflow and config, but neither runs there: the config is written for Baseline's maintainers, not for a site.
 
 1. Create a GitHub App owned by the organization (Settings > Developer settings > GitHub Apps > New GitHub App). Turn off its webhook. Repository permissions: **Contents**, **Pull requests**, **Issues**, **Workflows** and **Commit statuses** read and write; **Checks** and **Dependabot alerts** read; **Metadata** read (always on). Workflows write lets it update action versions; Issues write lets it keep the Dependency Dashboard.
-2. Install the App on the `baseline` repository only.
+2. Install the App on the `baseline` repository. Add site repositories only when turning on the [site job](#turning-on-the-site-job).
 3. Generate a private key. Add its full contents as the repository secret `RENOVATE_APP_PRIVATE_KEY`, and the App's client ID as the repository variable `RENOVATE_APP_CLIENT_ID` (Settings > Secrets and variables > Actions).
 4. Run the workflow once as a dry run (`gh workflow run renovate.yml -f dry_run=true`) and read the log for the updates it found. Then run it without `dry_run`, or wait for the next Monday. The first real run opens the Dependency Dashboard issue.
 
-To pause the pilot, disable the workflow (`gh workflow disable renovate.yml`); open pull requests stay until closed.
+To pause the pilot, disable the workflow (`gh workflow disable renovate.yml`); open pull requests stay until closed. This also stops the site job below.
+
+## Renovate for site repositories
+
+The same workflow has a second job, `sites`, that proposes updates in the site repositories. It runs in Baseline's public repository, so the runs themselves cost no Actions minutes; only the checks a private site repository runs on the pull request do, so each site gets at most one tooling pull request a week.
+
+- **Which repositories:** every repository where the organization's Renovate App is installed, except Baseline. The job's global config, [fleet.json5](../.github/renovate/fleet.json5), turns on Renovate's autodiscover, which reads the App installation's repository list, so no site is named in this public repository. Installing the App on a site repository adds the site; removing it takes the site out. Every repository the App can reach gets the site preset, so install it on site repositories only.
+- **Policy:** the shared preset [site.json5](../.github/renovate/site.json5). Sites carry no Renovate config of their own and get no onboarding pull request.
+- **Held back until a standards release:** the certified runtime versions. That is Astro with its adapters and integrations (`@astrojs/*` except `@astrojs/check`), EmDash with `@emdash-cms/*`, its plugins and `@cloudflare/kumo`, React and React DOM, and Node (`node-version` in workflows, `.nvmrc`). Major versions, the `engines` range and `overrides` wait too: they land in Baseline first and reach sites with a release. Tailwind is certified as a range (`tailwindcss` in `standards/manifest.json`), so updates inside that range are proposed. `tests/renovate-site-preset.test.mjs` fails when the manifest certifies an exact version the preset does not hold.
+- **What it proposes:** minor and patch updates to everything else, such as lint and type tooling, Playwright, Wrangler, sharp and the GitHub Actions in the site's workflows. A range stays as written and only the lockfile moves, as `npm update` does; an exact pin moves to the new exact version.
+- **When:** all of it in one pull request per site, `chore(deps): update site tooling`, opened on Mondays (UTC) for releases at least three days old. Outside Monday an open pull request is left alone, and it is rebased only when it conflicts, so the site's checks run about once a week for it.
+- **Security fixes:** Renovate reads the OSV vulnerability database, so a site needs no Dependabot setting. Each fix opens its own pull request at once, at the lowest fixed version, labelled `security`, and it also reaches held packages: a security fix does not wait for a release. For a certified runtime package the pull request says so; check the fix against Baseline, and for EmDash rehearse the migrations first (`npm run db:export-d1`, then `npm run db:rehearse`).
+- **No change notes:** a site has no `standards/changes/` and its CI asks for none. Change notes tell sites what Baseline changed; a site's own update needs only its pull request, which links each release's notes.
+- **An exception for one site:** add `.github/renovate-site.json5` to that site's repository; Renovate merges it over the preset, and the exception stays private with the site. It is the only config file the job reads in a site, so a copy of Baseline's own `.github/renovate.json5` there is ignored.
+- **Review:** nothing merges automatically. Where a site runs no checks on pull requests, run `npm ci`, `npm run verify` and `npm run build` in the site before merging, and record the update in the site's maintenance log as usual.
+
+### Turning on the site job
+
+The job is skipped until the repository variable `RENOVATE_SITES` is set, so merging it changes nothing.
+
+1. Install the organization's Renovate App on the site repositories (organization Settings > GitHub Apps > the App > Configure > Repository access > Only select repositories), keeping `baseline` selected. The App's permissions need no change.
+2. Set the repository variable `RENOVATE_SITES` to `dry-run` and run the job (`gh workflow run renovate.yml -f target=sites`). Its log lists the repositories it found and, for each, the updates it would propose.
+3. Set `RENOVATE_SITES` to `on`. The next Monday's runs open the first pull requests. Check the site repositories' Actions minutes after the first week.
+
+To pause the sites alone, set `RENOVATE_SITES` to `off`; any value other than `dry-run` or `on` skips the job.
+
+### Site repositories under another account
+
+While the App is private, GitHub lets only the organization that owns it install it, so a site repository under a personal account is out of reach. Either:
+
+- transfer the repository to the organization (simplest: one installation, and nothing changes in the job); or
+- make the App public (App settings > Advanced; anyone could then install it, but it acts only where installed), install it on that account, and set the repository variable `RENOVATE_SITE_OWNERS` to a JSON list of the accounts, such as `["Vermeulen-Solutions", "other-account"]`. The job then runs once per account, each with that account's installation token.
 
 ## Sveltia CMS pin
 

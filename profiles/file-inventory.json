@@ -2080,6 +2080,10 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Keeps the EmDash overlap register in docs/emdash-overlap.md complete for upgrade reviews"
+    },
+    "tests/renovate-site-preset.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
     }
   }
 }

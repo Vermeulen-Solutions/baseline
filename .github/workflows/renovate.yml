@@ -1,8 +1,12 @@
 name: Renovate
-# Self-hosted Renovate pilot. Repository config: .github/renovate.json5. Setup and review procedure:
-# docs/automated-upstream-updates.md. It runs as a GitHub App, so its pushes start the normal checks
-# (pushes made with GITHUB_TOKEN would not). It runs only in Baseline's own repository, and only once
-# the App is configured.
+# Self-hosted Renovate pilot. Setup and review procedure: docs/automated-upstream-updates.md. It runs as
+# a GitHub App, so its pushes start the normal checks (pushes made with GITHUB_TOKEN would not). It runs
+# only in Baseline's own (public) repository, so the runs cost no Actions minutes, and only once the App
+# is configured. Two jobs:
+# - baseline: this repository, with its own config (.github/renovate.json5).
+# - sites: every site repository where the App is installed, with the shared site preset
+#   (.github/renovate/site.json5, global config .github/renovate/fleet.json5). Off until the repository
+#   variable RENOVATE_SITES is 'dry-run' or 'on'.
 on:
   schedule:
     # Twice daily, so open pull requests are rebased and Dependency Dashboard ticks are acted on;
@@ -17,6 +21,11 @@ on:
         description: 'Look up and log updates without pushing branches or opening pull requests'
         type: boolean
         default: false
+      target:
+        description: 'Which job runs: Baseline, the site repositories, or both'
+        type: choice
+        options: [all, baseline, sites]
+        default: all
       log_level:
         description: 'Renovate log level'
         type: choice
@@ -31,7 +40,7 @@ jobs:
   renovate:
     # Baseline's repository only: sites created from the template copy this file, and its config is
     # written for Baseline's maintainers. It also waits until the App is configured.
-    if: github.repository == 'Vermeulen-Solutions/baseline' && vars.RENOVATE_APP_CLIENT_ID != ''
+    if: github.repository == 'Vermeulen-Solutions/baseline' && vars.RENOVATE_APP_CLIENT_ID != '' && inputs.target != 'sites'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,4 +64,45 @@ jobs:
           # The only post-upgrade command Renovate may run: the standards change note.
           RENOVATE_ALLOWED_COMMANDS: '["^node scripts/dependency-note\\.mjs$"]'
           RENOVATE_DRY_RUN: ${{ inputs.dry_run && 'full' || '' }}
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+  sites:
+    # The fleet: the site repositories where the App is installed. No repository is named here;
+    # installing the App on a site repository adds it (.github/renovate/fleet.json5). RENOVATE_SITES
+    # switches the job on: 'dry-run' looks up and logs updates, 'on' opens pull requests in the sites,
+    # and anything else (or unset) skips it.
+    if: >-
+      github.repository == 'Vermeulen-Solutions/baseline' && vars.RENOVATE_APP_CLIENT_ID != '' &&
+      inputs.target != 'baseline' && (vars.RENOVATE_SITES == 'on' || vars.RENOVATE_SITES == 'dry-run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # One installation token per account. Sites under another account need the App installed
+        # there too (which needs a public App), and that account added to the repository variable
+        # RENOVATE_SITE_OWNERS, a JSON list such as ["Vermeulen-Solutions", "other-account"].
+        owner: ${{ fromJSON(vars.RENOVATE_SITE_OWNERS || format('["{0}"]', github.repository_owner)) }}
+    steps:
+      - name: Check out the fleet config
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/renovate
+      - name: Get an installation token for the account's site repositories
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          # An owner without a repository list gives a token for every repository the App is installed
+          # on in that account, which is the list autodiscover reads.
+          owner: ${{ matrix.owner }}
+      - name: Run Renovate on the site repositories
+        uses: renovatebot/github-action@v48.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          configurationFile: .github/renovate/fleet.json5
+        env:
+          RENOVATE_DRY_RUN: ${{ (inputs.dry_run || vars.RENOVATE_SITES == 'dry-run') && 'full' || '' }}
           LOG_LEVEL: ${{ inputs.log_level || 'info' }}

@@ -1,0 +1,24 @@
+// Global config for the fleet job ("sites" in .github/workflows/renovate.yml).
+//
+// The job never names a site repository: it visits every repository where the organization's Renovate
+// App is installed (autodiscover lists the installation's repositories), except Baseline, which has
+// its own job and config (.github/renovate.json5). Installing the App on a site repository adds it to
+// the fleet; removing it takes it out. Procedure: docs/automated-upstream-updates.md.
+//
+// Written as JSON with comments (no unquoted keys) so tests can parse it with jsonc-parser.
+{
+  "autodiscover": true,
+  "autodiscoverFilter": ["!Vermeulen-Solutions/baseline"],
+  // Sites carry no Renovate config of their own and get no onboarding pull request: the policy is
+  // the shared preset below. A site that needs an exception adds .github/renovate-site.json5, which
+  // is merged over the preset, so the exception lives in the (private) site repository, not here.
+  // Only that name is read, so a copy of Baseline's own .github/renovate.json5 in a site is ignored.
+  "onboarding": false,
+  "requireConfig": "optional",
+  "configFileNames": [".github/renovate-site.json5"],
+  // Commits go through the GitHub API, so they are made and signed by the App.
+  "platformCommit": "enabled",
+  // Sites run no post-upgrade commands: they have no standards change notes.
+  "allowedCommands": [],
+  "extends": ["github>Vermeulen-Solutions/baseline//.github/renovate/site.json5"]
+}
