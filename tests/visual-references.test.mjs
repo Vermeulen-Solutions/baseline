@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { checkReferenceFolder, referenceFolders, referenceNotice } from '../scripts/check-visual-references.mjs';
+import { visualContract } from './visual/contract.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -12,6 +13,13 @@ test('every committed visual reference image is recorded in its manifest with a 
   const folders = referenceFolders();
   assert.ok(folders.length, 'expected at least one reference folder');
   for (const folder of folders) assert.deepEqual(checkReferenceFolder(folder), { unrecorded: [], missing: [], changed: [] }, folder);
+});
+
+test('every reference manifest records the renderer the visual contract pins', () => {
+  for (const folder of referenceFolders()) {
+    const manifest = JSON.parse(readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
+    for (const field of ['playwright', 'chromiumRevision', 'node']) assert.equal(manifest[field], visualContract[field], `${path.basename(folder)}/manifest.json ${field}`);
+  }
 });
 
 test('the reference check reports unrecorded, missing and changed images', () => {

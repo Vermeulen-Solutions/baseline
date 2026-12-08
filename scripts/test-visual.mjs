@@ -16,9 +16,9 @@ if (update && (process.env.CI || sensitivity || functional)) throw new Error('Ba
 if (!visualContract.platforms.includes(process.platform)) throw new Error(`Visual tests support ${visualContract.platforms.join(', ')}; observed ${process.platform}`);
 const pkg = JSON.parse(await readFile('node_modules/@playwright/test/package.json', 'utf8'));
 if (pkg.version !== visualContract.playwright) throw new Error(`Unexpected Playwright version ${pkg.version}; the visual contract pins ${visualContract.playwright}. Run npm ci`);
-// The configured global timeout covers one pass; each repeat gets the same budget, so --repeat=3
-// can finish instead of being cut off at ten minutes.
-const runnerArgs = ['--import', './tests/visual/cancel-receiver.mjs', 'node_modules/@playwright/test/cli.js', 'test', '--config=playwright.config.mjs', `--repeat-each=${repeat}`, `--global-timeout=${600000 * Number(repeat)}`];
+// The configured global timeout (playwright.config.mjs) covers one pass; each repeat gets the same
+// budget, so --repeat=3 can finish instead of being cut off after the first pass.
+const runnerArgs = ['--import', './tests/visual/cancel-receiver.mjs', 'node_modules/@playwright/test/cli.js', 'test', '--config=playwright.config.mjs', `--repeat-each=${repeat}`, `--global-timeout=${1800000 * Number(repeat)}`];
 if (sensitivity) runnerArgs.push('--grep', 'sensitivity');
 if (functional) runnerArgs.push('--grep', 'behavior|reflow|zoom');
 const env = { ...process.env, VISUAL_UPDATE: update ? '1' : '0' };

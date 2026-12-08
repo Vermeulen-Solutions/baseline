@@ -3,11 +3,15 @@ import { spawnNpmSync } from '../../scripts/process-runner.mjs';
 
 test('behavior: a built gallery survives root typecheck without stale development imports',async({page},info)=>{
   test.skip(info.project.name!=='chromium-1440','One owned artifact/verification handoff');
-  test.setTimeout(120000);
+  // `astro check` takes about 20 s when it runs again soon after another check, like the 15-18 s of earlier
+  // records, but the first check after a pause took 53-236 s on a Windows machine shared with other builds
+  // (measured 2026-12-08 on EmDash 1.7.1, the same inside and outside a Playwright worker). In this suite it
+  // is always that first check. The cap only has to catch a hang, not police that variance.
+  test.setTimeout(540000);
   const response=await page.goto(process.env.VISUAL_ORIGIN+'/gallery-fit-fixture'); expect(response.status()).toBe(200);
   const first=page.locator('#contained a[data-lightbox]').first();
   await first.press('Enter'); await expect(page.locator('.pswp--open')).toBeVisible(); await page.keyboard.press('Escape');
-  const checked=spawnNpmSync(['run','typecheck'],{cwd:process.cwd(),encoding:'utf8',timeout:90000,env:{...process.env,ASTRO_TEST_FIXTURES:'0'}});
+  const checked=spawnNpmSync(['run','typecheck'],{cwd:process.cwd(),encoding:'utf8',timeout:480000,env:{...process.env,ASTRO_TEST_FIXTURES:'0'}});
   expect(checked.status,checked.stdout+checked.stderr).toBe(0);
   await first.press('Enter'); await expect(page.locator('.pswp--open')).toBeVisible();
   await page.keyboard.press('ArrowRight'); await expect(page.locator('.pswp__counter')).toHaveText(/^2\s*\/\s*5$/);
