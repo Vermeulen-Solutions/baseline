@@ -1,0 +1,84 @@
+// Shared Renovate preset for Baseline sites (phase 2 of the Renovate pilot).
+//
+// The fleet job in .github/workflows/renovate.yml (job "sites", global config .github/renovate/fleet.json5)
+// applies this preset to every site repository where the organization's Renovate App is installed.
+// The procedure, the App installation and the reasons are in docs/automated-upstream-updates.md
+// ("Renovate for site repositories").
+//
+// Sites take certified runtime versions (Astro and its adapters and integrations, EmDash and its
+// plugins, React, Node) only with a standards release, so this preset never proposes them. It
+// proposes tooling between releases, all in one weekly pull request per site because site CI costs
+// paid minutes, and security fixes as soon as they are published.
+//
+// Written as JSON with comments (no unquoted keys) so tests can parse it with jsonc-parser.
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": ["Baseline sites: weekly tooling updates and security fixes; certified runtime versions only through a standards release."],
+  // Commit titles: chore(deps): update site tooling. No Dependency Dashboard issue in site
+  // repositories: majors and certified runtime versions are decided in Baseline, and
+  // `npm run fleet:status` shows where each site stands.
+  "extends": ["config:recommended", ":semanticCommits", ":semanticCommitTypeAll(chore)", ":disableDependencyDashboard"],
+  // Mondays (all day, UTC), as in Baseline: GitHub starts scheduled runs hours late.
+  "schedule": ["* * * * 1"],
+  // Outside the schedule an open branch is left alone (no rebase, no new versions), so the site's CI
+  // runs once a week for this pull request, not after every change to the default branch.
+  "updateNotScheduled": false,
+  "rebaseWhen": "conflicted",
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 0,
+  // Wait three days after each release, as Baseline does; the strict filter creates no branch before then.
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  // A range stays as written in package.json and the lockfile moves inside it, as `npm update` does.
+  // An exact pin is replaced by the new exact version.
+  "rangeStrategy": "update-lockfile",
+  // Security fixes come from the OSV database, so they need no Dependabot setting in the site. They
+  // open at once, outside the weekly group and schedule, at the lowest fixed version. "enabled" makes
+  // the fix reach packages held back below (certified runtime versions, majors, overrides): a security
+  // fix does not wait for a standards release, and the pull request says so.
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "description": "One weekly pull request per site: site CI costs paid minutes. Security fixes stay separate.",
+      "matchPackageNames": ["*"],
+      "groupName": "site tooling",
+      "groupSlug": "site-tooling",
+      "prBodyNotes": [
+        "Proposed by Baseline's fleet Renovate job: tooling weekly, security fixes at once. Certified runtime versions (Astro and its adapters and integrations, EmDash and its plugins, React, Node) are held back: they reach this site with a standards release. Before merging, run `npm ci`, `npm run verify` and `npm run build` locally if this repository runs no checks on pull requests."
+      ]
+    },
+    {
+      "description": "Certified runtime versions reach sites only with a standards release (standards/manifest.json, runtimeProfiles). EmDash moves with its packages, its plugins and the @cloudflare/kumo version its admin requires; the owner's own EmDash plugins move with site work.",
+      "matchPackageNames": ["astro", "@astrojs/**", "!@astrojs/check", "emdash", "@emdash-cms/**", "@cloudflare/kumo", "@vermeulen.solutions/**", "react", "react-dom"],
+      "enabled": false,
+      "prBodyNotes": [
+        "This package is a certified runtime version, which sites normally take only with a standards release. This pull request exists because of a security advisory. Check the fix against Baseline (`docs/standards-releases.md`), and for EmDash rehearse its database migrations first (`npm run db:export-d1`, then `npm run db:rehearse`)."
+      ]
+    },
+    {
+      "description": "Node is a certified runtime version (nodeTested in standards/manifest.json): node-version in workflows (actions/node-versions), .nvmrc and the like move with a standards release.",
+      "matchDepNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": "Major versions land in Baseline first and reach sites with a standards release.",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The engines range is a support policy, not a version to chase.",
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "description": "Overrides are reviewed security pins, removed once upstream ships a fix.",
+      "matchDepTypes": ["overrides"],
+      "enabled": false
+    }
+  ]
+}
