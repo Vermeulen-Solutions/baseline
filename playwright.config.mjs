@@ -16,7 +16,10 @@ export default defineConfig({
   testDir: './tests/visual', testMatch: '**/*.spec.mjs',
   globalSetup: './tests/visual/setup.mjs',
   fullyParallel: false, workers: 1, retries: 0,
-  timeout: 45000, globalTimeout: 600000, maxFailures: 3,
+  // One pass took 12.6 minutes on a shared Windows machine in December 2026 (about three of setup, three
+  // for the gallery typecheck), past the old ten-minute limit. Each test keeps its own limit, so the global
+  // one only stops a run that is slow overall; scripts/test-visual.mjs passes the same budget per repeat.
+  timeout: 45000, globalTimeout: 1800000, maxFailures: 3,
   forbidOnly: !!process.env.CI,
   // 'changed' writes missing goldens and rewrites only mismatching ones, so passing goldens keep their bytes.
   updateSnapshots: updating ? 'changed' : 'none',
