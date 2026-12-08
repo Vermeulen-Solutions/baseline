@@ -21,6 +21,17 @@
   // usually caught by then); with the strict filter the branch is not created until then.
   minimumReleaseAge: '3 days',
   internalChecksFilter: 'strict',
+  // Security fixes, decided 2026-12-08. Renovate also reads the OSV database: GitHub's Dependabot
+  // alerts, which the App can read, showed nothing for three minimatch 11.0.5 advisories that OSV
+  // listed. A fix opens its own pull request at once, outside the Monday window and the release age,
+  // at the lowest fixed version. "enabled" makes it reach packages the rules below turn off, the
+  // reviewed overrides above all: without it a vulnerable override had no proposal. The preset for site
+  // repositories takes the same two settings.
+  osvVulnerabilityAlerts: true,
+  vulnerabilityAlerts: {
+    enabled: true,
+    labels: ['dependencies', 'security'],
+  },
   // CI requires a standards change note for anything sites receive; scripts/dependency-note.mjs
   // writes one per branch from this data file. The command must also match RENOVATE_ALLOWED_COMMANDS
   // in the workflow.
@@ -37,7 +48,7 @@
       enabled: false,
     },
     {
-      description: 'Overrides are reviewed security pins, removed once upstream ships a fix (docs/dependency-review-2026-10-25.md).',
+      description: 'Overrides are reviewed security pins, removed once upstream ships a fix (docs/dependency-review-2026-10-25.md). Security fixes to them still open (vulnerabilityAlerts).',
       matchDepTypes: ['overrides'],
       enabled: false,
     },
