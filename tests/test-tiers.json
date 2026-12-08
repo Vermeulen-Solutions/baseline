@@ -470,5 +470,9 @@
   "check-docs-mcp.test.mjs": {
     "tier": "unit",
     "reason": "Docs MCP check output contract with a fake MCP server: stdout by default, explicit --out only, existing audit receipts refused without --overwrite; no network"
+  },
+  "renovate-site-preset.test.mjs": {
+    "tier": "unit",
+    "reason": "Fleet Renovate job and shared site preset: certified runtime held, one weekly group, security fixes, no site named; reads checked-in files only"
   }
 }
