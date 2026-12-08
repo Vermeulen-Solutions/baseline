@@ -314,15 +314,5 @@
       "reason": "Admin UI components imported by the editorial-order plugin; the exact version EmDash's admin and blocks require"
     }
   },
-  "overrides": {
-    "minimatch": {
-      "profiles": [
-        "static",
-        "static-sveltia",
-        "emdash"
-      ],
-      "versionSource": "package.json#/overrides/minimatch",
-      "reason": "GHSA-g3hv-75wg-m249 is patched only in minimatch 11; eslint, @eslint/config-array, @typescript-eslint and eslint-plugin-jsx-a11y-x still declare ^10 but use only the Minimatch constructor, match() and minimatch(), which 11 retains"
-    }
-  }
+  "overrides": {}
 }
