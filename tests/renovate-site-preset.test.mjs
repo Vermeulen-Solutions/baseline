@@ -61,6 +61,13 @@ test('the site preset keeps site CI to one weekly pull request and lets security
   assert.equal(preset.postUpgradeTasks, undefined, 'sites have no change notes to write');
 });
 
+test('the site preset reads only the site\'s own manifests', () => {
+  // Records under audit/ and .emdash/ hold copies of package files (trials, staged checks, backups).
+  for (const path of ['audit/**', '.emdash/**']) assert.ok(preset.ignorePaths?.includes(path), `${path} is ignored`);
+  // Setting ignorePaths replaces config:recommended's list, so it must still skip dependencies and tests.
+  for (const path of ['**/node_modules/**', '**/tests/**', '**/__fixtures__/**']) assert.ok(preset.ignorePaths.includes(path), `${path} stays ignored`);
+});
+
 test('the fleet job names no site repository', () => {
   assert.equal(fleet.autodiscover, true);
   assert.equal(fleet.repositories, undefined, 'the list comes from the App installation');
