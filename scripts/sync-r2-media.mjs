@@ -19,7 +19,12 @@ export function r2Transport(target, { accessKeyId = process.env.R2_ACCESS_KEY_ID
     }
   };
 }
-export async function syncR2({ source, target, apply = false, journal, transport, manifest, cacheControl = 'public, max-age=31536000, immutable' }) {
+// Cache-Control stored with each object: the value EmDash itself writes when an editor replaces an original.
+// Media URLs are stable but not immutable (Replace original keeps the storage key), and EmDash's media route
+// sends its own header whatever the object carries, so this only reaches visitors if a bucket is served
+// directly (r2.dev URL or a custom domain). Then browsers revalidate instead of keeping a replaced image a year.
+export const R2_MEDIA_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+export async function syncR2({ source, target, apply = false, journal, transport, manifest, cacheControl = R2_MEDIA_CACHE_CONTROL }) {
   requireFact(target?.kind === 'r2' && /^[a-f0-9]{32}$/.test(target.account) && target.bucket && target.environment, 'Explicit R2 target required');
   requireFact(typeof cacheControl === 'string' && cacheControl.length < 200 && !/[\r\n]/.test(cacheControl), 'Invalid cache profile');
   const files = inventoryFiles(source).map(file => ({ ...file, mimeType: mimeForKey(file.key) }));
