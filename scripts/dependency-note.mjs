@@ -32,7 +32,7 @@ export function noteSlug(branch, upgrades = []) {
 // npm packages take their platforms from the profile inventory; anything not listed there belongs to
 // the root EmDash starter. Workflow files under profiles/static* belong to the static profiles.
 function platformsOf(upgrade, inventory) {
-  if (upgrade.manager === 'npm') return (inventory.packages?.[upgrade.depName]?.profiles ?? ['emdash']).map(profile => profile === 'emdash' ? 'emdash' : 'static');
+  if (upgrade.manager === 'npm') return ((upgrade.depType === 'overrides' ? inventory.overrides : inventory.packages)?.[upgrade.depName]?.profiles ?? ['emdash']).map(profile => profile === 'emdash' ? 'emdash' : 'static');
   return /^profiles\/static/.test(upgrade.packageFile) ? ['static'] : ['emdash'];
 }
 
@@ -59,7 +59,10 @@ export function dependencyNote(data, inventory = {}, certified = []) {
     ...install(list.filter(upgrade => upgrade.depType !== 'devDependencies'), '--save-exact'),
     ...install(list.filter(upgrade => upgrade.depType === 'devDependencies'), '--save-dev --save-exact'),
   ].join(' and ');
-  const rootPackages = npm.filter(upgrade => upgrade.packageFile === 'package.json');
+  // An override (package.json#/overrides) is a reviewed security pin on a transitive package: a site
+  // changes the same entry instead of installing the package, and it is not a release pin.
+  const overridden = npm.filter(upgrade => upgrade.packageFile === 'package.json' && upgrade.depType === 'overrides');
+  const rootPackages = npm.filter(upgrade => upgrade.packageFile === 'package.json' && upgrade.depType !== 'overrides');
   // Exact pins, machine-readable: the self-audit lets Baseline run ahead of its release only to these.
   const pins = rootPackages.filter(upgrade => /^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/.test(upgrade.newValue)).map(upgrade => `${upgrade.depName}@${upgrade.newValue}`);
   const runtime = rootPackages.filter(upgrade => certified.includes(upgrade.depName)).map(upgrade => `\`${upgrade.depName}\``);
@@ -71,6 +74,7 @@ export function dependencyNote(data, inventory = {}, certified = []) {
   const forSites = [
     ...(runtime.length ? [`${runtime.join(' and ')} ${runtime.length === 1 ? 'is a runtime version' : 'are runtime versions'} that standards releases certify. Baseline runs ahead of its last release until the next one certifies ${runtime.length === 1 ? 'it' : 'them'}, so sites take ${runtime.length === 1 ? 'it' : 'them'} with that release, when the site audit expects ${runtime.length === 1 ? 'it' : 'them'}.`] : []),
     ...(byPlatform.length ? [`${runtime.length ? 'When the site takes that release' : 'Each site keeps its own lockfile and decides when to follow. To match Baseline'}, ${follow}, then \`npm run verify\` and \`npm run build\`.`] : []),
+    ...(overridden.length ? [`${overridden.map(upgrade => `\`overrides.${upgrade.depName}\``).join(' and ')} ${overridden.length === 1 ? 'is a security override' : 'are security overrides'} in Baseline's \`package.json\`. In a site whose \`package.json\` has the same ${overridden.length === 1 ? 'entry, set it' : 'entries, set them'} to ${overridden.map(upgrade => `\`${upgrade.newValue}\``).join(' and ')} there and run \`npm install\`, then \`npm run verify\` and \`npm run build\`; a site without it needs nothing.`] : []),
     ...(database ? ['This moves EmDash, which runs database migrations on the first request after an upgrade. Read Baseline\'s upgrade guide for this version, rehearse on a local copy (`npm run db:export-d1`, then `npm run db:rehearse`), never on a preview version bound to the production database, and run `npm run check:live` after the deploy. See the framework upgrade checks in `docs/baseline-updates.md`.'] : []),
     ...(workflows.length ? [`Generated sites own their copy of the workflow. If the site's copy still matches the profile, copy the changed lines from ${[...new Set(workflows.map(upgrade => `\`${upgrade.packageFile}\``))].join(', ')}; otherwise nothing.`] : []),
   ];

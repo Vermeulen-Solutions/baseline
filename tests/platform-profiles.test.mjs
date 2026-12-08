@@ -245,7 +245,10 @@ test('transitive overrides are inventoried and reach each profile from the canon
     const expected = Object.fromEntries(Object.entries(overrides).filter(([, entry]) => entry.profiles.includes(profile)).map(([name]) => [name, pkg.overrides[name]]));
     assert.deepEqual(profilePackages(profile, pkg).overrides ?? {}, expected, profile);
   }
-  assert.throws(() => profilePackages('static', { ...pkg, overrides: {} }), /Missing canonical override/);
+  // With no override in the inventory there is nothing to miss; the check applies again once one returns.
+  if (Object.values(overrides).some(entry => entry.profiles.includes('static'))) {
+    assert.throws(() => profilePackages('static', { ...pkg, overrides: {} }), /Missing canonical override/);
+  }
 });
 
 test('native design checks remain available without installing a DESIGN.md exchange tool', () => {

@@ -200,6 +200,15 @@ test('Renovate branches get a valid change note that says how a site follows', (
   assert.doesNotMatch(workflow.body, /design-checks\.yml/, 'the CI-only workflow is left out');
   assert.match(workflow.body, /profiles\/static\/project\/\.github\/workflows\/upstream-update\.yml/);
 
+  // A security fix to an override: the site edits the same entry, and no release pin is named.
+  const override = parseNote(dependencyNote({ branch: 'renovate/npm-minimatch-vulnerability', upgrades: [
+    upgrade('minimatch', '11.0.5', '11.0.10', { depType: 'overrides' }),
+  ] }, { overrides: { minimatch: { profiles: ['static', 'static-sveltia', 'emdash'] } } }));
+  assert.deepEqual(validateNote(override), []);
+  assert.deepEqual([override.meta.platforms, override.meta.packages], [['emdash', 'static'], undefined]);
+  assert.doesNotMatch(override.body, /npm install --save/, 'an overridden package is never installed directly');
+  assert.match(override.body, /`overrides\.minimatch` is a security override[\s\S]*set it to `11\.0\.10` there and run `npm install`/);
+
   assert.equal(noteSlug('renovate/astro-monorepo'), 'deps-astro-monorepo');
   assert.equal(noteSlug('renovate/@types/node-26.x'), 'deps-types-node-26-x');
   assert.equal(noteSlug('', [{ depName: '@emdash-cms/auth' }]), 'deps-emdash-cms-auth');
