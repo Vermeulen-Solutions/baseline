@@ -18,6 +18,22 @@
   // repositories: majors and certified runtime versions are decided in Baseline, and
   // `npm run fleet:status` shows where each site stands.
   "extends": ["config:recommended", ":semanticCommits", ":semanticCommitTypeAll(chore)", ":disableDependencyDashboard"],
+  // Only the site's own manifests. audit/ and .emdash/ keep records: copies of package files from
+  // trials, staged checks and backups, which no build installs. Without this, a security advisory
+  // opens a pull request that changes only a record. ignorePaths replaces the list from
+  // config:recommended (:ignoreModulesAndTests), so that list is repeated here.
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "audit/**",
+    ".emdash/**"
+  ],
   // Mondays (all day, UTC), as in Baseline: GitHub starts scheduled runs hours late.
   "schedule": ["* * * * 1"],
   // Outside the schedule an open branch is left alone (no rebase, no new versions), so the site's CI

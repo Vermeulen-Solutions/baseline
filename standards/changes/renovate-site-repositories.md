@@ -9,7 +9,7 @@ database: no
 
 # Renovate for site repositories
 
-Baseline's Renovate workflow gains a `sites` job that proposes updates in every site repository where the organization's Renovate App is installed, with the shared preset `.github/renovate/site.json5`: one weekly tooling pull request per site, security fixes at once, and certified runtime versions (Astro, EmDash, React, Node) held back until a standards release. `docs/automated-upstream-updates.md` ("Renovate for site repositories") describes it. The job stays off until the maintainer installs the App on the site repositories and sets `RENOVATE_SITES`.
+Baseline's Renovate workflow gains a `sites` job that proposes updates in every site repository where the organization's Renovate App is installed, with the shared preset `.github/renovate/site.json5`: one weekly tooling pull request per site, security fixes at once, and certified runtime versions (Astro, EmDash, React, Node) held back until a standards release. It reads only the site's own manifests: copies of package files kept as records under `audit/` and `.emdash/` are skipped. `docs/automated-upstream-updates.md` ("Renovate for site repositories") describes it. The job stays off until the maintainer installs the App on the site repositories and sets `RENOVATE_SITES`.
 
 ## For sites
 
