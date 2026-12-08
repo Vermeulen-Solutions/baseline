@@ -32,7 +32,7 @@ export function localEmdashAdapter({ url, token, devBypass = false, request = fe
     if (!devBypass || token) return;
     if (!authentication) authentication = (async () => {
       const response = await request(base.origin + '/_emdash/api/setup/dev-bypass?redirect=/_emdash/admin', { redirect: 'manual', signal: AbortSignal.timeout(10000) });
-      requireFact([200, 302, 303].includes(response.status), 'Local dev authentication unavailable');
+      requireFact([200, 302, 303].includes(response.status), 'Local dev authentication unavailable: the bypass answers only under astro dev (EmDash 1.7); for a built server set EMDASH_TOKEN');
       cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
       requireFact(cookie, 'Local authentication did not return a session cookie'); await response.body?.cancel();
     })();

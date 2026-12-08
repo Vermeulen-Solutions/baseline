@@ -81,7 +81,7 @@
       groupName: 'EmDash',
       dependencyDashboardApproval: true,
       prBodyNotes: [
-        'EmDash runs database migrations on the first request after an upgrade. Before merging, write the upgrade guide for this version (like `docs/emdash-1.6-upgrade.md`), update the pin named in `docs/README.md`, and follow the framework upgrade checks in `docs/baseline-updates.md`.',
+        'EmDash runs database migrations on the first request after an upgrade. Before merging, write the upgrade guide for this version (like `docs/emdash-1.7-upgrade.md`), update the pin named in `docs/README.md`, and follow the framework upgrade checks in `docs/baseline-updates.md`.',
       ],
     },
     {

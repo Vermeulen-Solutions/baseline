@@ -82,11 +82,15 @@ export async function GET({request, url, locals, session}) {
   const own = await create(a.context, 'contributor-own', 'Own original');
   const other = await create(b.context, 'contributor-other', 'Other original');
   const oldState = await get(other.id);
-  await request(admin, '/_emdash/api/content/posts/' + other.id, {method:'PUT',data:{_rev:oldState._rev,data:{featured_image:''}}});
-  assert.equal((await get(other.id)).data.featured_image, null);
+  // The excerpt makes this a real change: since EmDash 1.7.1 an update that changes nothing stores no
+  // revision and keeps _rev, which would leave oldState current for the stale write below.
+  await request(admin, '/_emdash/api/content/posts/' + other.id, {method:'PUT',data:{_rev:oldState._rev,data:{featured_image:'',excerpt:'Changed excerpt'}}});
+  // An empty image clears the field: 1.6 read it back as null, 1.7 leaves it out. Never the empty string.
+  const emptyImage = (await get(other.id)).data.featured_image;
+  assert.ok(emptyImage === null || emptyImage === undefined, 'An empty image must clear the field');
   const stale = await request(admin, '/_emdash/api/content/posts/' + other.id, {method:'PUT',data:{_rev:oldState._rev,data:{title:'Stale write'}}},409);
   assert.notEqual((await get(other.id)).data.title, 'Stale write');
-  check('canonical-empty-image-and-stale-revision-refusal', {emptyImage:null,staleStatus:stale.status});
+  check('canonical-empty-image-and-stale-revision-refusal', {emptyImage:emptyImage ?? 'absent',staleStatus:stale.status});
   assert.equal((await get(own.id)).authorId, a.user.id);
   await update(a.context, own.id, 'Own changed');
   assert.ok(JSON.stringify((await get(own.id)).data).includes('Own changed'));
