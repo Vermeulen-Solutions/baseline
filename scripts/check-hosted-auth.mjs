@@ -3,7 +3,10 @@ import { stripVTControlCharacters } from 'node:util';
 import { REVIEWED_EMDASH } from './emdash-reviewed.mjs';
 
 // Releases whose native setup/admin/verify route was read and found to keep the same guard order.
-export const HOSTED_AUTH_VERSIONS = ['1.3.0', '1.4.0', '1.5.0', REVIEWED_EMDASH];
+export const HOSTED_AUTH_VERSIONS = ['1.3.0', '1.4.0', '1.5.0', '1.6.0', REVIEWED_EMDASH];
+// From 1.7 the route refuses with NOT_SUPPORTED before the session check when the site signs in
+// through an external provider (Cloudflare Access): passkey setup cannot be reached there at all.
+export const EXTERNAL_AUTH_GUARD_VERSIONS = [REVIEWED_EMDASH];
 
 export function checkAuthBuildLog(log) {
   requireFact(typeof log === 'string' && log.trim().length > 0, 'A complete successful build log is required');
@@ -42,8 +45,10 @@ export async function checkHostedAuth({ origin, version, buildLog, fetcher = fet
   });
   const result = await jsonResponse(probe);
   const expected = body.data.needsSetup ? ['INVALID_STATE'] : ['SETUP_COMPLETE'];
+  if (EXTERNAL_AUTH_GUARD_VERSIONS.includes(version)) expected.push('NOT_SUPPORTED');
   requireFact(probe.status === 400 && result.success === false && expected.includes(result.error?.code), 'Session/authentication preflight failed or is unverified; do not hand off owner setup or reset accounts');
-  return { status: 'passed', origin: url.origin, contract: 'emdash-' + version, setupLocked: !body.data.needsSetup, sessionGuardReached: true, scope: 'session presence and native validation only; owner passkey/login and session-store writes remain separate acceptance' };
+  const externalAuth = result.error.code === 'NOT_SUPPORTED';
+  return { status: 'passed', origin: url.origin, contract: 'emdash-' + version, setupLocked: !body.data.needsSetup, externalAuth, sessionGuardReached: !externalAuth, scope: 'session presence and native validation only; owner passkey/login and session-store writes remain separate acceptance' };
 }
 
 if (isMain(import.meta.url)) {

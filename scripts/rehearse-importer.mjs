@@ -101,7 +101,8 @@ export async function rehearseImporter({ out, signal } = {}) {
       assert.equal(final.result.errors.length, 0, JSON.stringify(final)); return { imported, skipped, idMap, menus: final.result.menus };
     };
     result.pluginResume = await pluginImport(); assert.equal(result.pluginResume.skipped, 3);
-    assert.deepEqual(result.pluginResume.menus, { created: 1, items: 1 });
+    // EmDash 1.7 also reports menus skipped because a menu of that name exists.
+    assert.deepEqual(result.pluginResume.menus, { created: 1, items: 1, skipped: 0 });
     assert.equal(result.wxrResume.sections.created, 1);
     const list = async lane => (await Promise.all(['post', 'page'].map(async type => {
       const collection = configs[lane].postTypeMappings[type].collection;

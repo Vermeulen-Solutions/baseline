@@ -1,6 +1,6 @@
 # Production Deployment & Cloudflare Cutover
 
-Current EmDash target: core/auth 1.6.0, with the exactly matching Cloudflare adapter 1.6.0 on Workers only. Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.6 upgrade guide](emdash-1.6-upgrade.md) before upgrading an existing site.
+Current EmDash target: core/auth 1.7.1, with the exactly matching Cloudflare adapter 1.7.1 on Workers only, whose `src/worker.ts` re-exports `EmDashWorker` as the default (see [the 1.7 guide](emdash-1.7-upgrade.md#workers-entry-point)). Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.7 upgrade guide](emdash-1.7-upgrade.md) before upgrading an existing site.
 
 Baseline sites can be deployed in two primary configurations:
 1. **Node.js (Default Baseline):** Standalone Node server with SQLite and local media storage. Ideal for VPS hosting, Docker containers, Railway, Fly.io, or traditional infrastructure.
