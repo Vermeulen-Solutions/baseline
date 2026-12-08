@@ -1,17 +1,17 @@
 {
   "formatVersion": 1,
-  "declaredSkillVersion": "4.12.1",
-  "launcherVersion": "0.1.33",
-  "distribution": "Codex curated Impeccable 4.12.1",
-  "skillSha256": "fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d",
+  "declaredSkillVersion": "4.13.2",
+  "launcherVersion": "0.1.35",
+  "distribution": "Codex curated Impeccable 4.13.2",
+  "skillSha256": "7c06f7835f0aecb31f5a76e80d33db2703679c44e4a93fdf3af6d180f2b7465a",
   "matchesInstalledCuratedSkill": true,
   "upstreamRepository": "https://github.com/pbakaus/impeccable",
-  "upstreamCommitSha": "e133001fee028d577d3640aecc107f4d6805cf34",
+  "upstreamCommitSha": "9196bd73e0dd7c6b949ace432922ed1fbc1236e8",
   "license": {
     "spdx": "Apache-2.0",
     "source": "https://github.com/pbakaus/impeccable/blob/main/LICENSE",
     "blob": "bb3f6d23b1f8025514a62a12b51b47d73e3c9aa9",
     "saved": "docs/licenses/impeccable-Apache-2.0.txt"
   },
-  "syncedAt": "2026-11-30T20:55:54.928Z"
+  "syncedAt": "2026-12-08T15:20:55.299Z"
 }
