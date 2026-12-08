@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { mediaPlan, prepareMedia } from '../scripts/media-migrate-wp.mjs';
 import { probeMedia, isolatedProbe } from '../scripts/media-probe.mjs';
 import { ingestPrepared, stageR2Objects, localEmdashAdapter, mapPreparedReferences, placeholderThumbnail } from '../scripts/media-ingest.mjs';
-import { syncR2, r2Transport } from '../scripts/sync-r2-media.mjs';
+import { syncR2, r2Transport, R2_MEDIA_CACHE_CONTROL } from '../scripts/sync-r2-media.mjs';
 import { atomicJSON, sha256 } from '../scripts/infrastructure-io.mjs';
 import { adapterId } from '../scripts/emdash-reviewed.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -131,6 +131,16 @@ test('R2 nested keys, changed bytes, bucket switch and deleted remote objects ca
   remote.objects.clear(); assert.equal((await syncR2(options)).exitCode, 0); assert.equal(remote.calls.filter(call => call.method === 'PUT').length, 2);
   const second = fakeR2(); assert.equal((await syncR2({ ...options, target: target('fixture-other'), transport: second.transport })).exitCode, 0); assert.equal(second.calls.filter(call => call.method === 'PUT').length, 1);
   put('nested/été & shell;name.png', Buffer.from(png).fill(1, png.length - 4)); const failed = await syncR2(options); assert.equal(failed.exitCode, 1); assert.equal(remote.calls.filter(call => call.method === 'PUT').length, 2);
+}));
+test('R2 objects carry the revalidating media header EmDash writes on Replace original, never a year-long immutable one', () => sandbox(async ({ source, stageRoot, put, png }) => {
+  put('a.png', png); const remote = fakeR2(), options = { source, target: target('fixture-media'), apply: true, journal: path.join(stageRoot, 'r2.json'), transport: remote.transport };
+  assert.equal(R2_MEDIA_CACHE_CONTROL, 'public, max-age=0, must-revalidate');
+  const planned = await syncR2({ source, target: options.target }); assert.equal(planned.profile.cacheControl, R2_MEDIA_CACHE_CONTROL);
+  assert.equal((await syncR2(options)).exitCode, 0);
+  const upload = remote.calls.find(call => call.method === 'PUT'); assert.equal(upload.headers['Cache-Control'], R2_MEDIA_CACHE_CONTROL); assert.doesNotMatch(upload.headers['Cache-Control'], /immutable|31536000/);
+  // An object written under the old default keeps its bytes but differs in metadata: create-only refuses it.
+  const legacy = fakeR2(); legacy.objects.set('a.png', { bytes: png, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' } });
+  const refused = await syncR2({ ...options, target: target('fixture-legacy'), transport: legacy.transport }); assert.equal(refused.exitCode, 1); assert.equal(legacy.calls.filter(call => call.method === 'PUT').length, 0);
 }));
 test('R2 partial failure records verified work and returns nonzero; signed transport encodes keys without shell interpolation or credential redirects', () => sandbox(async ({ source, stageRoot, put, png }) => {
   put('a.png', png); put('b.png', png); const remote = fakeR2(); remote.setFailure('b.png');

@@ -19,6 +19,8 @@ npm run test:visual:functional
 
 The default command never creates/replaces goldens. Missing baselines fail; on a system with no reference folder yet the run stops before starting and asks for the first recording.
 
+One pass takes about thirteen minutes on Windows: setup (development bootstrap and release build) about three, the tests the rest. Each test has its own limit; the whole pass has thirty minutes, and each `--repeat` adds another thirty. The gallery typecheck test runs the root `astro check`. A check soon after another takes about 20 seconds, but this one is the first after a pause and took up to four minutes on a machine shared with other builds, so its cap is eight minutes.
+
 ### First run on a new operating system
 
 Windows and Linux references are committed; macOS has none yet. The first time you run the suite on a system whose folder under `tests/visual/baselines/` is absent, record that system's references once, with the pinned Node and Chromium above:
