@@ -6,6 +6,16 @@ Issue [#12](https://github.com/Vermeulen-Solutions/baseline/issues/12) follows t
 
 This review records the earlier compatible dependency remediation and its audit results. The subsequent focused maintenance change removes `@google/design.md` and its bridge from the default installation instead of waiting for an upstream release. See [existing-site adoption](baseline-updates.md#retiring-the-default-designmd-package). The original receipts remain historical evidence; EmDash's separate Zod path is not resolved by removing the design tool.
 
+## Minimatch override removed — 8 December 2026
+
+The `minimatch` 11.0.5 override below is gone, and `profiles/dependency-inventory.json` lists no override. OSV now lists advisories against 11.0.5 itself: [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw) (high, fixed in 11.0.7), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) and [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75) (medium, fixed in 11.0.8). Raising the pin to 11.0.8 would not have been enough: [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low) affects 11.0.6 up to 11.0.10.
+
+The override was still needed for one package only. eslint 10.15.0 and `@eslint/config-array` 0.23.7 now declare `minimatch ^11.0.5` and `@typescript-eslint/typescript-estree` 8.74.0 `^11.0.1`, but `eslint-plugin-jsx-a11y-x` 0.2.0 still declared `^10.2.5`, and minimatch 10.2.6, the newest 10.x, carries GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. Version 0.2.1 (2 December) replaces minimatch with `picomatch ^4.0.7`. Baseline pins it, drops the override, and the lockfile resolves minimatch 11.0.10, the newest release older than Renovate's three-day age, with no OSV advisory. `picomatch` 4.0.7 has none either. Each further minimatch 11 patch arrives through the weekly `npm update`.
+
+Nothing proposed the fix: Baseline's Renovate config turned off `overrides` and did not let security fixes past that rule, and the repository's Dependabot alerts showed no alert for the three advisories. The config now sets `osvVulnerabilityAlerts` and `vulnerabilityAlerts.enabled` (see [automated upstream updates](automated-upstream-updates.md#renovate-pilot-pinned-packages-and-github-actions)), and the Renovate change note tells a site to raise an override entry rather than install the package. Sites follow with the standards change note `minimatch-override-removed`.
+
+Verification on Windows (Node 26.13.1, npm 11.20.0): clean `npm ci`, `npm ls minimatch` (one copy, 11.0.10), `npm audit` (0 vulnerabilities), full `verify` (782 unit and 172 rehearsal tests, zero Astro errors) and `build`. `tests/platform-profiles.test.mjs` keeps its override checks; the missing-override case runs again once an override returns.
+
 ## Follow-up resolution — 6 November 2026
 
 The remaining paths and a newly published minimatch advisory are now resolved by reviewed npm overrides in the canonical `package.json`. Root and both independently installed static profiles report **0 vulnerabilities**.
