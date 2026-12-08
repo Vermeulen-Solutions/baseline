@@ -34,6 +34,14 @@ test('bootstrap and locked probes send no credential or nonce and require exact 
   }
 });
 
+test('from 1.7 an external-auth site refuses passkey setup before the session check, and is reported as such', async () => {
+  let count = 0;
+  const result = await checkHostedAuth({ ...input, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_SUPPORTED'), 400) });
+  assert.equal(result.externalAuth, true); assert.equal(result.sessionGuardReached, false); assert.equal(result.setupLocked, true);
+  count = 0;
+  await assert.rejects(checkHostedAuth({ ...input, version: '1.6.0', fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_SUPPORTED'), 400) }));
+});
+
 test('session failures, blocked/redirected/SPAs, oversized responses and unsupported versions remain unverified', async () => {
   for (const response of [json(error('SESSION_UNAVAILABLE'), 500), json(error('INVALID_STATE'), 200), json(error('BAD_REQUEST'), 400), new Response('<html>setup</html>'), new Response(null, { status: 302 }), json({ text: 'x'.repeat(33000) }, 400)]) {
     let count = 0;
@@ -48,7 +56,9 @@ test('the installed reviewed native verification route guards session and nonce 
   const pkg = JSON.parse(fs.readFileSync(new URL('../node_modules/emdash/package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.version, REVIEWED_EMDASH);
   const route = fs.readFileSync(new URL('../node_modules/emdash/dist/astro/routes/api/setup/admin-verify.mjs', import.meta.url), 'utf8');
+  // 1.7 adds the external-auth refusal first; for a passkey site the session guard still comes before any write.
+  const external = route.indexOf('"NOT_SUPPORTED"');
   const session = route.indexOf('if (!session)'), nonce = route.indexOf('if (!setupState.nonce'), parse = route.indexOf('await parseBody'), create = route.indexOf('await createFirstAdmin');
-  assert.ok(session > 0 && nonce > session && parse > nonce && create > parse);
+  assert.ok(external > 0 && session > external && nonce > session && parse > nonce && create > parse);
   assert.match(route.slice(session, nonce), /"INVALID_STATE"/);
 });

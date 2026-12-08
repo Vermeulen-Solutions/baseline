@@ -1,5 +1,7 @@
 # EmDash 1.6 upgrade
 
+Historical record. The current pin and guide are in [EmDash 1.7 upgrade](emdash-1.7-upgrade.md).
+
 The EmDash foundation now pins `emdash` and its directly used `@emdash-cms/auth` to **1.6.0**. Core brings matching admin, blocks and Gutenberg conversion packages, and `@cloudflare/kumo` 2.19.0. Astro stays on the 7.4 line. Static/Sveltia projects do not acquire CMS or forms dependencies. The [1.5 guide](emdash-1.5-upgrade.md) is retained as history; its rules still apply unless this page says otherwise.
 
 ## Existing sites
@@ -60,6 +62,6 @@ The evaluated target is `@emdash-cms/plugin-forms@0.2.14`, which requires Kumo 2
 
 ## Evidence for this upgrade
 
-EVIDENCE
+Recorded with the standards 0.8.0 certification in `audit/certification-2026-11-18/verification-0.8.0.json`, including the existing-database upgrade from the 1.5.0 state.
 
 Sources: [EmDash 1.6 announcement](https://emdashcms.com/blog/emdash-1-6), [core 1.6.0 release](https://github.com/emdash-cms/emdash/releases/tag/emdash%401.6.0), [update guide](https://docs.emdashcms.com/deployment/updating/). Package pins and API behavior must be rechecked for later upgrades.
