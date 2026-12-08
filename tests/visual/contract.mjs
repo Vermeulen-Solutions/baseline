@@ -1,7 +1,7 @@
 export const visualContract = {
   version: 1,
   fixtureVersion: 3,
-  playwright: '1.65.1',
+  playwright: '1.65.2',
   chromiumRevision: '1255',
   node: '24.22.3',
   // References are per operating system: tests/visual/baselines/<process.platform>/ (win32, darwin, linux).
