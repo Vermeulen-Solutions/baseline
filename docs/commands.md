@@ -124,7 +124,7 @@ Commands that the workflow and skills name but the sections above do not. Scope 
 
 | Command | Scope | Purpose |
 | --- | --- | --- |
-| `npm run check:art-direction` | All profiles | Art-direction gate: validates the record in `AGENTS.md` for changed visual source; `-- --require-record` before site-specific visual work, `--require-references` at Stage 4 (judged references with a studio case study, the concept bar, the world), `--require-comparison` at Stage 5 (each representative page compared with its references on a sheet and five additions built) ([art direction](art-direction-workflow.md)) |
+| `npm run check:art-direction` | All profiles | Art-direction gate: validates the record in `AGENTS.md` for changed visual source; `-- --require-record` before site-specific visual work, `--require-references` at Stage 4 (judged references with a studio case study, the concept bar, the world), `--require-comparison` at Stage 5 (each representative page compared with its references on a sheet and five additions built, and its texts listed with what each does when it is longer) ([art direction](art-direction-workflow.md)) |
 | `npm run design:prompt-check -- <file>` | All profiles | Preflight an external design prompt before it informs a concept |
 | `npm run design:watch -- --dir <folder>` | All profiles | Open changed top-level concept HTML files; a file opener, not a live-reload server |
 | `npm run design:comments -- --project <id>` | All profiles | List the owner's open OpenDesign comments with the element each one is pinned to; `--resolve <id>` marks one handled |

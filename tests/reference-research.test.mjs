@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateComparison, validateReferences, COMPARISON_BAR, REFERENCE_BAR } from '../scripts/check-art-direction.mjs';
+import { comparisonPages, validateComparison, validateReferences, validateTextOutcomes, COMPARISON_BAR, REFERENCE_BAR } from '../scripts/check-art-direction.mjs';
 
 // Portable: synthetic references files only. The scorecard order is first screen, specificity,
 // type, photographs, composition, craft, phone, fit.
@@ -111,6 +111,35 @@ test('each compared page builds the five biggest differences in its first round'
   assert.match(validateComparison(comparison([addition('/', 1, 1).replace('home-1440', 'missing')]), exists).join('\n'), /the sheet audit\/compare\/missing\.jpg does not exist/);
   assert.match(validateComparison(comparison(['| / | 1 | audit/compare/home-1440.jpg | TBD | more |']), exists).join('\n'), /"the references do" needs a concrete description/);
   assert.match(validateComparison('## Nothing here', exists).join('\n'), /Missing the ### Built against the references table/);
+});
+
+const texts = (rows) => `### Texts that can be longer\n| Page | Text | Comes from | When longer |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n`;
+
+test('each representative page lists its texts and what each does when it is longer', () => {
+  const home = '| / | fixture title | `fixtures` collection, `title` | wraps |';
+  const full = texts([
+    home,
+    '| / | news summary in the list | `news` collection, `summary` | `cut to 3 lines`; full text on /news/… |',
+    '| /about/ | membership conditions | `src/data/membership.json`, `conditions` | disclosure, summary line "Conditions" |',
+  ]);
+  assert.deepEqual(validateTextOutcomes(full, { pages: ['/', '/about/'] }), []);
+
+  // The pages come from the comparison table: a representative page without rows is named.
+  const compared = comparison([addition('/', 1, 1), addition('/about/', 1, 1), addition('/', 2, 2)]);
+  assert.deepEqual(comparisonPages(compared), ['/', '/about/']);
+  assert.deepEqual(comparisonPages('## Nothing here'), []);
+  assert.match(validateTextOutcomes(texts([home]), { pages: comparisonPages(compared) }).join('\n'), /\/about\/ has no rows/);
+
+  // An outcome is one of the three; a cut text names the page that shows it in full.
+  assert.match(validateTextOutcomes(texts(['| / | fixture title | `fixtures` collection, `title` | truncated |'])).join('\n'), /"when longer" begins with one of: wraps, cut to <a number> lines, disclosure/);
+  assert.match(validateTextOutcomes(texts(['| / | news summary | `news` collection, `summary` | cut to 3 lines |'])).join('\n'), /names the route of the page that shows it in full/);
+  assert.match(validateTextOutcomes(texts(['| / | news summary | `news` collection, `summary` | cut to a few lines; full text on /news/ |'])).join('\n'), /"when longer" begins with one of/);
+
+  // The schema's placeholder row, an empty table and a missing table are not a list.
+  assert.match(validateTextOutcomes(texts(['| / | <the text, as a visitor would name it> | <collection and field> | wraps |'])).join('\n'), /"text" needs a concrete value/);
+  assert.match(validateTextOutcomes(texts(['| home | fixture title | `fixtures` collection | wraps |'])).join('\n'), /page must be a route such as \//);
+  assert.match(validateTextOutcomes(texts([])).join('\n'), /list the texts of at least the home page/);
+  assert.match(validateTextOutcomes('## Nothing here').join('\n'), /Missing the ### Texts that can be longer table/);
 });
 
 test('after three scored rounds, a concept within two points of the bar may stand with a recorded gap', () => {
