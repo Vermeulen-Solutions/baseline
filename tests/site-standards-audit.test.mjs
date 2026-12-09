@@ -200,6 +200,35 @@ test('AST analyzer supports dual-runtime ternaries for adapter and database/stor
   assert.equal(rule(cfReport, 'capability:storage').status, 'pass');
 }));
 
+test('the Cloudflare runtime is audited against a separate Workers configuration when the site has one', () => fixture((root) => {
+  current(root);
+  const config = (imports, adapter, database, storage) => [
+    'import { defineConfig } from "astro/config";',
+    ...imports,
+    'import react from "@astrojs/react";',
+    'import emdash, { local } from "emdash/astro";',
+    'import { sqlite } from "emdash/db";',
+    'import { d1, r2 } from "@emdash-cms/cloudflare";',
+    'export default defineConfig({',
+    '  output: "server",',
+    `  adapter: ${adapter},`,
+    `  integrations: [react(), emdash({ database: ${database}, storage: ${storage} })]`,
+    '});'
+  ].join('\n');
+  fs.writeFileSync(path.join(root, 'astro.config.mjs'), config(['import node from "@astrojs/node";'], 'node({ mode: "standalone" })', 'sqlite({ url: "file:./data.db" })', 'local({ directory: "./uploads" })'));
+  fs.writeFileSync(path.join(root, 'astro.cloudflare.config.mjs'), config(['import cloudflare from "@astrojs/cloudflare";'], 'cloudflare()', 'd1({ binding: "DB" })', 'r2({ binding: "MEDIA" })'));
+
+  const cfReport = auditSite({ root, runtime: 'cloudflare-d1-r2' });
+  assert.equal(rule(cfReport, 'capability:adapter').status, 'pass');
+  assert.equal(rule(cfReport, 'capability:adapter').observed, 'cloudflare');
+  assert.deepEqual(rule(cfReport, 'capability:adapter').evidence, ['astro.cloudflare.config.mjs']);
+  assert.equal(rule(cfReport, 'capability:storage').status, 'pass');
+
+  const nodeReport = auditSite({ root, runtime: 'node-sqlite' });
+  assert.equal(rule(nodeReport, 'capability:adapter').status, 'pass');
+  assert.deepEqual(rule(nodeReport, 'capability:adapter').evidence, ['astro.config.mjs']);
+}));
+
 test('declared skill overrides are documented rather than reporting unexpected drift', () => fixture((root) => {
   current(root);
   fs.mkdirSync(path.join(root, '.agents/skills/new-site-workflow'), { recursive: true });
