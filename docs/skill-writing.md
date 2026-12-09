@@ -55,6 +55,15 @@ Each rule below has one home: the place that states it in full, with its reason 
 - Remove a restatement when its file is next edited for another reason. Rewriting the skills in one pass to remove them all is an untested change to what agents read (section 5).
 - A new rule gets a row here in the pull request that adds it.
 
+A change to what agents are told reaches them by more than one path, and a path that is forgotten keeps the old text. Before the change lands, go through these and say in the pull request which ones it reaches:
+
+- root `AGENTS.md` (the Baseline checkout and EmDash sites) and `profiles/static/project/AGENTS.md` (static sites). They are two files edited by hand, and a site gets only one of them. The root file gained the sentence on settling one section with the owner and the static file did not, so static sites started without it; `check:skills` now reports a paragraph that both files hold and that no longer matches (`copy-drift`). A paragraph one file states in its own words is not found.
+- the stage references of the Standard track and `new-site-workflow/references/express-track.md`, which takes a small site through the same stages in fewer words;
+- `new-site-workflow/references/start-and-build-out.md`: the session that builds from `audit/blueprint.md` opens the Stage 5 reference only after its pages are built, so a rule for the moment of writing goes into what the blueprint must say;
+- the four design-surface skills (`opendesign-site-design`, `openpencil-site-design`, `penpot-site-design`, `brilliant-site-design`) and the design-system files they write;
+- `docs/prompt-library.md`, whose prompts owners paste into a session, and `docs/agent-documentation.md`;
+- the schema a skill shows for a record and the script that reads the record (the Art Direction Record schema listed four lanes where `check:art-direction` accepted seven), and the message a check prints when it fails.
+
 | Rule | Home | Checked by |
 | --- | --- | --- |
 | The Art Direction Record comes before visual work | `AGENTS.md` › "Before client-specific visual implementation" | `check:art-direction` |
@@ -72,8 +81,10 @@ Each rule below has one home: the place that states it in full, with its reason 
 | A framed photograph takes the photograph's shape | `.agents/skills/astro-site-design/SKILL.md` › "Framed photographs take the shape of the photograph" | `audit:ui` `image-cover-cropped` |
 | Code draws geometry; figures come from a drawn set or a photograph | `.agents/skills/site-art-direction/references/world-building.md` › "Drawings: code draws geometry; figures come from a drawn set or a photograph" | review only |
 | Every word can be read at both widths | `.agents/skills/site-art-direction/references/world-building.md` › "Every word can be read at 390px and at 1440px" | `audit:composition` `text-cut` `text-squeezed` `text-tiny` `text-unreadable` |
+| What each text does when it is longer, decided before its markup | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Decide what each text does when it is longer, before writing its markup" | `audit:composition` `text-cut` `text-squeezed` `text-covered` |
 | Nothing stands in for a fact the client has not given | `.agents/skills/site-art-direction/references/world-building.md` › "Nothing on the page stands in for a fact the client has not given" | `audit:composition` `placeholder-text` |
 | The patterns that read as a generated page | `.agents/skills/astro-site-design/SKILL.md` › "generic-fingerprint check" | `audit:composition` |
+| Which design surface is offered, and that it is offered once | `.agents/skills/site-art-direction/references/design-iteration.md` › "Recommend a surface once" | review only |
 | Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | review only |
 | Interaction CSS: hover, focus, reduced motion, tokens | `AGENTS.md` › "Interaction CSS stays zero-JS and token-bound" | `check:css` |
 | Motion properties, easing and durations | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Properties, easing and duration" | `check:css` `transition-all` |
@@ -81,7 +92,7 @@ Each rule below has one home: the place that states it in full, with its reason 
 | Copy devices and their budget | `.agents/skills/new-site-workflow/references/copy-voice.md` › "The device budget, per page" | `check:quality` `copy-tell` |
 | Non-breaking spaces in French copy | `.agents/skills/new-site-workflow/references/copy-voice.md` › "French spacing" | `audit:composition` `text-stranded` |
 
-`check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements; that stays with review.
+`check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 
 ## The check
 
@@ -94,6 +105,9 @@ Each rule below has one home: the place that states it in full, with its reason 
 | `skill-length` | a `SKILL.md` over 500 lines | move detail into references |
 | `description` | a `SKILL.md` description that is missing, over 1024 characters, or in the first or second person | describe in the third person what the skill does and when to use it |
 | `rule-home` | a row of the table in section 6 whose home file, quoted words, script or finding name no longer exists | point the row at where the rule now lives, or at the new name |
+| `copy-drift` | a paragraph or list item that stands in two instruction files and no longer reads the same in both | make the two the same text, or mark the one that is meant to differ |
+
+`copy-drift` treats two paragraphs as copies when more than half of the sentences of 60 characters or more in either also stand in the other, so one shared sentence among others is left alone. A copy that is meant to differ (the static profile has no CMS, or states a rule the root file keeps elsewhere) ends with `<!-- differs-by-profile: <reason> -->`. The finding is not recorded as debt.
 
 A line that has to keep a phrase (a quotation, a rule about the phrase itself) carries `<!-- wording-ok: <reason> -->`. Findings older than the check are listed in `audit/skill-wording-debt.json`. An entry matches its line's exact text, so editing that line brings the finding back and the rewrite is due then; a fixed line leaves a stale entry, which the check reports until it is deleted. Never add entries to the list: it only shrinks.
 
