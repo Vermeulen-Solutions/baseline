@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { parse as parseJSONC } from 'jsonc-parser';
 import { execNpmSync } from './process-runner.mjs';
-import { argumentsOf, bytesOf, isMain } from './infrastructure-io.mjs';
+import { argumentsOf, bytesOf, cloudflareConfigOf, isMain, refuseCfProject } from './infrastructure-io.mjs';
 import { splitSQL } from './d1-snapshot.mjs';
 
 const PAGE = 500;      // FTS rows per query
@@ -58,6 +58,7 @@ export function oversizedStatements(statements, limit = D1_STATEMENT_LIMIT) {
 }
 
 function detectDatabase() {
+  refuseCfProject('.', 'db:export-d1', 'infers the database name from the Wrangler configuration (pass --database <name>)');
   for (const file of ['wrangler.jsonc', 'wrangler.json']) {
     if (fs.existsSync(file)) {
       try {
@@ -115,6 +116,7 @@ export function verifyExport(sql, expected) {
 export function exportD1Database({ database, out, remote = true } = {}, runNpm = execNpmSync) {
   const dbName = database || detectDatabase();
   if (!dbName) throw new Error('Database name required: specify --database <name> or configure in wrangler.jsonc');
+  if (cloudflareConfigOf('.').cf) console.warn('[d1-export] This project has cloudflare.config.ts. The export runs Wrangler, which takes the account from the Wrangler file or CLOUDFLARE_ACCOUNT_ID, not from cloudflare.config.ts: check that it names the same account and database.');
 
   const dateStr = new Date().toISOString().slice(0, 10);
   const finalExportFile = out ? path.resolve(out) : path.resolve(DEFAULT_BACKUP_DIR, `d1-export-${dbName}-${dateStr}.sql`);

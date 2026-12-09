@@ -56,6 +56,19 @@ test('offline pinned baseline works without private history; diagnosis cannot ex
   assert.equal(JSON.stringify(report).includes('do-not-report-this'), false);
   assert.deepEqual(tree(root), before);
 }));
+test('Workers rules apply to a Wrangler or a Cloudflare CLI (cf) project, and both configurations together warn', () => fixture(root => {
+  current(root);
+  const status = id => rule(auditSite({ root }), id).status;
+  assert.equal(status('workers:config-source'), 'not-applicable');
+  assert.equal(status('workers:runtime-locals'), 'not-applicable');
+  fs.writeFileSync(path.join(root, 'wrangler.jsonc'), '{}');
+  assert.equal(status('workers:config-source'), 'pass');
+  fs.writeFileSync(path.join(root, 'cloudflare.config.ts'), 'throw Error("target config must never execute")');
+  assert.equal(status('workers:config-source'), 'warning');
+  fs.rmSync(path.join(root, 'wrangler.jsonc'));
+  assert.equal(status('workers:config-source'), 'pass');
+  assert.notEqual(status('workers:runtime-locals'), 'not-applicable', 'a cf-only project is still a Workers site');
+}));
 test('degraded, malformed and absent evidence stay warnings/unverified; altered baseline is refused', () => fixture((root, parent) => {
   current(root); const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'))); lock.packages['node_modules/astro'].version = '5.0.0'; fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify(lock));
   assert.equal(rule(auditSite({ root }), 'dependency:astro').status, 'warning');

@@ -148,7 +148,9 @@ installed release notes and verify:
 - An older site may not have `db:rehearse`, `check:live` or `audit:site`. Run
   them from a current Baseline checkout inside the site folder, for example
   `node <baseline>/scripts/d1-rehearse.mjs ...`; they read the site's own
-  configuration, and `db:rehearse` also uses the site's own Wrangler.
+  configuration, and `db:rehearse` also uses the site's own Wrangler. On a
+  project with `cloudflare.config.ts` (the Cloudflare CLI) they stop rather
+  than read a Wrangler file `cf` ignores ([Cloudflare CLI and Wrangler](https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/cloudflare-cli.md) (`docs/cloudflare-cli.md` in a Baseline checkout)).
 - On Node sites with local media storage, when the upgrade touches Astro, EmDash,
   Sharp or image configuration, the installed `npm run check:native-images`
   passes. It builds and serves disposable fixtures, checks responsive WebP
