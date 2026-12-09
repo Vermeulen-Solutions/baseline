@@ -27,6 +27,11 @@ import { argumentsOf, bytesOf, isMain, refuseCfProject } from './infrastructure-
 import { DEFAULT_BACKUP_DIR, gitIgnoreStatus, quoteIdentifier } from './d1-export.mjs';
 
 export const BEFORE_FILE = 'rehearsal-before.json';
+// On Windows, stopping a background `wrangler dev` (closing its terminal or killing workerd)
+// can leave Wrangler's own Node process running, which starts workerd again on the same port.
+const STOP_TREE_HINT = process.platform === 'win32'
+  ? '\n     On Windows, stop the whole process tree: `taskkill /T /F /PID <pid>` with the PID of the Node process running wrangler; killing workerd alone lets Wrangler start it again.'
+  : '';
 
 // The rehearsal copy holds the site's users, sessions and content, like the export it is loaded from.
 // Refuse a folder Git would track: on a live site a scratch folder under .emdash/ was staged for commit.
@@ -182,13 +187,13 @@ export async function prepareRehearsal({ from, persistTo, database, bucket, port
   fs.writeFileSync(path.join(target, BEFORE_FILE), JSON.stringify(before, null, 2) + '\n', 'utf8');
 
   const free = await portFree(port);
-  if (!free) console.warn(`[db:rehearse] Port ${port} is in use. A previous \`wrangler dev\` (or its workerd child) may still be serving; stop it, or pass --port.`);
+  if (!free) console.warn(`[db:rehearse] Port ${port} is in use. A previous \`wrangler dev\` (or its workerd child) may still be serving; stop it, or pass --port.${STOP_TREE_HINT}`);
   console.log(`[db:rehearse] Next:
   1. Build the site for Workers, then serve the copy:
        npx wrangler dev --persist-to "${target}" --port ${port} --ip 127.0.0.1
      The first request applies pending migrations. Check that your requests appear in that
      server's own log: an old server left on the port would answer instead.
-  2. Stop it, make sure port ${port} is free, then compare:
+  2. Stop it, make sure port ${port} is free, then compare.${STOP_TREE_HINT}
        npm run db:rehearse -- --compare --persist-to "${target}" --port ${port}`);
   return { file, before, free };
 }
@@ -197,7 +202,7 @@ export async function compareRehearsal({ persistTo, port = 8790 }) {
   const target = path.resolve(persistTo ?? '');
   const beforeFile = path.join(target, BEFORE_FILE);
   if (!fs.existsSync(beforeFile)) throw new Error(`No ${BEFORE_FILE} in ${target}; prepare the rehearsal first.`);
-  if (!await portFree(port)) throw new Error(`Port ${port} is still in use. Stop the rehearsal server (and any workerd child) before comparing, so the copy is complete on disk.`);
+  if (!await portFree(port)) throw new Error(`Port ${port} is still in use. Stop the rehearsal server (and any workerd child) before comparing, so the copy is complete on disk.${STOP_TREE_HINT}`);
   const before = JSON.parse(fs.readFileSync(beforeFile, 'utf8'));
   const file = findD1File(target);
   const db = new DatabaseSync(file);
