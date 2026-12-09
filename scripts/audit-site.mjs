@@ -24,7 +24,7 @@ export function satisfiesCertified(observed, expectedRange) {
   return true;
 }
 
-export const STANDARD = Object.freeze({ version: '0.12.0', commit: '630cf14864d1ff5270e3fcd27a67813d4dfc20f4', sha256: '59ba22abe0a4e65b8201eaa556f76f71388feb4dd4cc915f95b26c83a2970b58' });
+export const STANDARD = Object.freeze({ version: '0.13.0', commit: '9c1b5c64230b31b4fabf6e6c49679263f1b8f3af', sha256: '88fc8d243cc37b4187cd704c52eeed909791755a931e292930597376b6a7f3ce' });
 const starterRoot = fileURLToPath(new URL('../', import.meta.url));
 function loadStandard(file) {
   const bytes = fs.readFileSync(file ?? path.join(starterRoot, `standards/baselines/${STANDARD.version}.json`));
