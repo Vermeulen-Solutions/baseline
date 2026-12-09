@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { argumentsOf, isMain } from './infrastructure-io.mjs';
+import { argumentsOf, cloudflareConfigOf, isMain } from './infrastructure-io.mjs';
 import { STANDARD, satisfiesCertified } from './audit-site.mjs';
 import { WORKERS_RULES, htmlCacheKeyedPerBuild, removedRuntimeLocals, versionAtLeast } from './workers-rules.mjs';
 import { compareDistribution, distributionLags } from './standards-distribution.mjs';
@@ -92,7 +92,7 @@ function gitState(dir) {
 
 export function hostingOf(dir) {
   const has = name => fs.existsSync(path.join(dir, name));
-  if (['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'].some(has)) return 'cloudflare';
+  if (cloudflareConfigOf(dir).kind) return 'cloudflare';
   if (has('netlify.toml')) return 'netlify';
   if (has('vercel.json')) return 'vercel';
   if (has('firebase.json')) return 'firebase';
@@ -131,6 +131,7 @@ export function compareWithStandard(site, manifest) {
   if (adapter && adapter !== profile.dependencies.emdash) behind.push(`@emdash-cms/cloudflare ${adapter} (needs ${profile.dependencies.emdash})`);
   const astroAdapter = site.versions['@astrojs/cloudflare'];
   if (astroAdapter && site.versions.emdash && versionAtLeast(site.versions.emdash, WORKERS_RULES.emdashFrom) && !versionAtLeast(astroAdapter, WORKERS_RULES.adapterMinimum)) behind.push(`@astrojs/cloudflare ${astroAdapter} (EmDash ${WORKERS_RULES.emdashFrom}+ on Workers needs ${WORKERS_RULES.adapterMinimum} or newer)`);
+  if (site.cloudflareConfig === 'both') behind.push("both a Wrangler file and cloudflare.config.ts: cf ignores the Wrangler file, while Wrangler and Baseline's D1/R2 tools still read it (keep one; docs/cloudflare-cli.md)");
   if (site.htmlCacheKeyedPerBuild === false) behind.push('HTML edge cache keyed by URL only (key it per build, or retain previous build assets on deploy, before the next deploy)');
   if (site.removedRuntimeLocals?.length) behind.push(`reads locals.runtime.ctx/env/cf/caches, which throw on Workers with Astro 6+: ${site.removedRuntimeLocals.join(', ')} (use locals.cfContext)`);
   const compact = value => String(value).replaceAll(/\s/g, '');
@@ -144,7 +145,7 @@ export function siteStatus({ id, path: dir, page = null, record = siteRecord({ i
   const names = ['astro', 'emdash', '@emdash-cms/cloudflare', '@astrojs/cloudflare', '@astrojs/node', '@astrojs/netlify', 'wrangler', ...Object.keys(manifest.runtimeProfiles['node-sqlite'].dependencies)];
   const { versions, engines } = versionsOf(dir, [...new Set(names)]);
   const hosting = hostingOf(dir);
-  const status = { id, path: dir, page, record, ...kind, hosting, versions, engines, git: gitState(dir), htmlCacheKeyedPerBuild: hosting === 'cloudflare' ? htmlCacheKeyedPerBuild(dir) : null, removedRuntimeLocals: hosting === 'cloudflare' ? removedRuntimeLocals(dir) : null };
+  const status = { id, path: dir, page, record, ...kind, hosting, versions, engines, git: gitState(dir), cloudflareConfig: hosting === 'cloudflare' ? cloudflareConfigOf(dir).kind : null, htmlCacheKeyedPerBuild: hosting === 'cloudflare' ? htmlCacheKeyedPerBuild(dir) : null, removedRuntimeLocals: hosting === 'cloudflare' ? removedRuntimeLocals(dir) : null };
   status.standards = kind.kind === 'other' ? null : compareWithStandard(status, manifest);
   if (status.standards && manifest.distribution) {
     status.distribution = compareDistribution(dir, manifest.distribution, kind.profile === 'emdash' ? 'emdash' : 'static');

@@ -23,7 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { parse as parseJSONC } from 'jsonc-parser';
 import { execNpmSync } from './process-runner.mjs';
-import { argumentsOf, bytesOf, isMain } from './infrastructure-io.mjs';
+import { argumentsOf, bytesOf, isMain, refuseCfProject } from './infrastructure-io.mjs';
 import { DEFAULT_BACKUP_DIR, gitIgnoreStatus, quoteIdentifier } from './d1-export.mjs';
 
 export const BEFORE_FILE = 'rehearsal-before.json';
@@ -38,6 +38,7 @@ export function assertRehearsalTarget(persistTo, run) {
 const wrangler = ['exec', '--', 'wrangler'];
 
 export function wranglerBindings(directory = '.') {
+  refuseCfProject(directory, 'This tool', 'infers the database and bucket names from the Wrangler configuration (pass --database and --bucket)');
   for (const file of ['wrangler.jsonc', 'wrangler.json']) {
     const full = path.join(directory, file);
     if (!fs.existsSync(full)) continue;
@@ -146,6 +147,7 @@ function copyR2Object(bucket, key, persistTo, runNpm, { optional = false } = {})
 
 export async function prepareRehearsal({ from, persistTo, database, bucket, port = 8790, mediaSample = 0, pluginBundles = true }, runNpm = execNpmSync) {
   if (!from || !persistTo) throw new Error('Specify --from <export.sql> and --persist-to <empty directory>.');
+  refuseCfProject('.', 'db:rehearse', 'creates the local copy with Wrangler and serves it with `wrangler dev`, which read the Wrangler configuration');
   const bindings = wranglerBindings();
   const dbName = database || bindings.database;
   const bucketName = bucket || bindings.bucket;

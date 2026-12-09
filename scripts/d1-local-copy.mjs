@@ -108,12 +108,14 @@ export async function prepareLocalCopy({ from, to, origin, bucket, media = true,
   if (loaded.integrity !== 'ok' || loaded.foreignKeyViolations) throw new Error(`The loaded copy is not sound: integrity ${loaded.integrity}, ${loaded.foreignKeyViolations} foreign-key violations.`);
   console.log(`[db:local-copy] Loaded ${Object.keys(loaded.counts).length} tables (${Object.values(loaded.counts).reduce((a, n) => a + n, 0)} rows) into ${file}.`);
 
-  const bucketName = bucket || wranglerBindings().bucket;
+  // The bucket comes from the Wrangler file only when R2 is actually read (media without --origin, or plugin code).
+  let bucketName = bucket || null;
+  const bucketFromConfig = () => bucketName || wranglerBindings().bucket;
   let mediaResult = { copied: 0, failed: [], from: 'skipped' };
   if (media) {
     const keys = mediaKeys(file);
     if (origin) mediaResult = { ...(await fetchMedia(origin, keys, uploads, fetcher)), from: new URL(origin).origin };
-    else if (bucketName) {
+    else if ((bucketName = bucketFromConfig())) {
       const failed = [];
       let copied = 0;
       for (const key of keys) (getR2Object(bucketName, key, keyPath(uploads, key), runNpm, { optional: true }) ? copied++ : failed.push(key));
@@ -123,6 +125,7 @@ export async function prepareLocalCopy({ from, to, origin, bucket, media = true,
   }
 
   const bundles = pluginBundles ? pluginBundlePrefixes(pluginStates(file)) : [];
+  if (bundles.length) bucketName = bucketFromConfig();
   if (bundles.length && !bucketName) throw new Error('Active registry or marketplace plugins need their code from R2: specify --bucket <name>, or --no-plugin-bundles.');
   const copiedBundles = [];
   for (const bundle of bundles) {

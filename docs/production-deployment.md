@@ -55,6 +55,8 @@ After enabling it, open one entry in two browsers and confirm both avatars appea
 
 When deploying to Cloudflare Workers, Astro compiles templates for serverless edge isolates, EmDash connects to Cloudflare D1, and media is stored in Cloudflare R2.
 
+The commands here are Wrangler commands, which Baseline sites use. The Cloudflare CLI (`cf`, 1.0 since December 2026) is not yet for site projects; its equivalents and pitfalls are in [Cloudflare CLI and Wrangler](cloudflare-cli.md).
+
 ### Recovery and release gates
 
 Follow the site's normal verified build/deploy commands and EmDash's [update guide](https://docs.emdashcms.com/deployment/updating/) for upgrades. Preserve supported runtime `auto` migrations where configured. A separate `emdash migrate` pipeline and API token are needed only when the site's workflow or an actual migration requires them. Retain the previous compatible Worker artifact and smoke-check the deployed behavior.

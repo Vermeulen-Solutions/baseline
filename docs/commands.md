@@ -188,6 +188,8 @@ Commands that the workflow and skills name but the sections above do not. Scope 
 
 ### Data, media and rehearsals
 
+These commands read the site's Wrangler configuration and run Wrangler. On a project with `cloudflare.config.ts` (the Cloudflare CLI, `cf`) they stop rather than read a Wrangler file `cf` ignores; see [Cloudflare CLI and Wrangler](cloudflare-cli.md).
+
 | Command | Scope | Purpose |
 | --- | --- | --- |
 | `npm run db:export-seed` | Root EmDash | Export the local content model and content as a seed for new installs; not a migration ([database workflow](database-workflow.md)) |
