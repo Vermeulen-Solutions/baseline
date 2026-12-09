@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.12.0",
+  "standardsVersion": "0.13.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-11-30",
-  "stableReleaseRef": "refs/tags/standards-v0.12.0",
+  "reviewedAt": "2026-12-09",
+  "stableReleaseRef": "refs/tags/standards-v0.13.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
       "nodeMinimum": "22.23.4",
       "nodeObserved": "26.13.1",
       "dependencies": {
-        "astro": "7.4.13",
-        "emdash": "1.6.0",
-        "@astrojs/node": "11.1.14",
+        "astro": "7.4.14",
+        "emdash": "1.7.1",
+        "@astrojs/node": "11.1.15",
         "@astrojs/react": "7.1.9",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -26,6 +26,7 @@
         "26.13.1"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.13.0.json",
         "audit/certification-2026-11-18/verification-0.12.0.json",
         "audit/certification-2026-11-18/verification-0.7.0.json",
         "audit/certification-2026-11-18/verification-0.5.0.json",
@@ -175,15 +176,15 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "630cf14864d1ff5270e3fcd27a67813d4dfc20f4",
-    "sourceTree": "14d2dffab3eb19c229216a6b101e1f1891bab7ce",
-    "receipt": "audit/certification-2026-11-18/verification-0.12.0.json",
-    "releaseNotes": "standards/releases/0.12.0.md",
+    "sourceCommit": "9c1b5c64230b31b4fabf6e6c49679263f1b8f3af",
+    "sourceTree": "55ab8e41210fa2692d813e504f15bda17ee994a7",
+    "receipt": "audit/certification-2026-11-18/verification-0.13.0.json",
+    "releaseNotes": "standards/releases/0.13.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
-    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.8.0.json (0.8.0: EmDash 1.6.0 editor, cache, forms, metadata, importer, infrastructure and existing-database upgrade rehearsals; EmDash unchanged since); audit/certification-2026-11-18/verification-0.11.0.json (0.11.0: Astro 7.4.13 and @astrojs/node 11.1.14 on clean clones, builds, the HTML audit and the visual suite); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
+    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: EmDash 1.7.1, Astro 7.4.14 and @astrojs/node 11.1.15 on clean clones, builds, the HTML audit, the visual suite, check:emdash-current, the importer and cache rehearsals, and the 1.6.0-to-1.7.1 existing-database migration rehearsed on the starter (PR #241) and on a Workers site's production copy); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.12.0.json (0.12.0: clean clones on Node 22.23.4, 24.22.3 and 26.13.1, and the visual suite)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: clean clones on Node 22.23.4, 24.22.3 and 26.13.1, the visual suite and the EmDash rehearsals)"
   },
   "distribution": {
     "skills": {
@@ -201,7 +202,7 @@
       },
       "creating-plugins": {
         "files": 13,
-        "sha256": "b1bad0f7e492dc4b9086aeb53782e2cc32ee7e1dd98356adf9e8cb8a3a8a46e7"
+        "sha256": "1a42759aa22778c9ee6bbdb6dbc97d6102dc91d325b62389ea6a64e3902d8834"
       },
       "emdash-cli": {
         "files": 2,
@@ -213,27 +214,27 @@
       },
       "emdash-production-cutover": {
         "files": 2,
-        "sha256": "8ee314d31d369e4b071e893a680c55bf7b96bc8c0767d6fa94ecef0c482d791d"
+        "sha256": "4dc1e4b40c7ff19330ddac1dd66d07d1d739d0926091d651bdae34f991845c7b"
       },
       "emdash-site-setup": {
         "files": 2,
-        "sha256": "58894954fea8412700b2eb99f99b8154d6e33243e8f8c930cc3a2bc2187b7065"
+        "sha256": "1be546cf099c3d5490882350811e9a0031ddf19250e7ef17fe153f96ac8b9865"
       },
       "impeccable": {
         "files": 71,
-        "sha256": "132b67d0ddc8b9286999e15bd6130cb531a855db8bd84716f962a7f99087193a"
+        "sha256": "60feff47dad15772eb273a20d5212233f51916ad6f6d4781833af56de992a588"
       },
       "new-site-workflow": {
         "files": 20,
-        "sha256": "de7024bc4785291f00ad4010df0279b0c6c100b551b0795dbaba247aef68e690"
+        "sha256": "bca602222fe0a119e5a44860977c9e57112ca01277bfaacdf81e00745eb896cf"
       },
       "opendesign-site-design": {
         "files": 8,
-        "sha256": "d637a6941ad091b47fca1ce96b45b898dd3f8194d3894444fcf14201a0d2038b"
+        "sha256": "a467f7e3c9e487606bb65a7244c205f8213baa1b0292945a1192ed058b186963"
       },
       "openpencil-site-design": {
         "files": 11,
-        "sha256": "6a0f1c9bd41f85789ceeee3480c6bc2ea453d43f6baa3d688441ca0118d4ad58"
+        "sha256": "7093a12e59e0e253cb96d3b6181d5c8b1a4279579eec14349bf78f0fcefcccc7"
       },
       "penpot-site-design": {
         "files": 7,
@@ -241,7 +242,7 @@
       },
       "site-art-direction": {
         "files": 15,
-        "sha256": "ff5cd3098a96f3a424640a14d52d4df0fbc6d4d657e209a609e11040e75a3d1f"
+        "sha256": "58775564c3cbd974ae41edcd0df75001cc6161fd2f3fbffb71e3d724c3b40e02"
       },
       "upgrading-emdash": {
         "files": 1,
@@ -273,38 +274,78 @@
       "scripts/sync-site-skills.mjs": "5e2e817f4e707ef60212c5cf52abaa78268e761511c3ab5196a9372085fb518e",
       "scripts/sync-emdash-skills.mjs": "f8b8682a9a715440f4c05c418a86c716c9aae155c341b28b2cc63835f60f3f45",
       "scripts/sync-impeccable-skill.mjs": "30c26f51c0afeebdd66798bb2af75950872dde7cd25e6ae2a74b9ba386694cf7",
-      "scripts/sync-baseline.mjs": "1928b61a2dfda67f360a396f6ecc6c777f0ca2e6a2fe5a24043bb3087d436e9b",
+      "scripts/sync-baseline.mjs": "12b0cbc3b89f058fea5efd693f6e22ce34c000e14118418ce8d42d86eea46e22",
       "scripts/audit-ui.mjs": "ffd90c5383aaebdb93c527b9de33d3d7fbdfd632ef256b3c219f82b8cdf23d73",
-      "scripts/check-quality.mjs": "4ac55960b53edc208f1811cecb6f311ecf028cd41338a5b799e6ab3d0c2f0bc2",
+      "scripts/check-quality.mjs": "06a7583d039a692961fd020b21caff582a5c00b2e805817416002bd2f143ac73",
       "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
       "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
     },
     "impeccable": {
-      "skillVersion": "4.12.0",
-      "launcherVersion": "0.1.32",
-      "upstreamCommit": "89dd7ea1627fa5a68fc528212293fa9e46ee8972"
+      "skillVersion": "4.13.2",
+      "launcherVersion": "0.1.35",
+      "upstreamCommit": "9196bd73e0dd7c6b949ace432922ed1fbc1236e8"
     }
   },
   "changes": [
     {
-      "slug": "ci-one-run-per-change",
-      "title": "CI runs once per change instead of twice",
-      "bump": "patch",
+      "slug": "cloudflare-cli-awareness",
+      "title": "Recognise Cloudflare CLI (cf) projects; sites stay on Wrangler",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "tooling"
+        "tooling",
+        "skills",
+        "docs"
       ],
-      "adoption": "manual",
+      "adoption": "copy",
       "visible": false,
       "database": false,
-      "files": []
+      "files": [
+        "scripts/infrastructure-io.mjs",
+        "scripts/workers-rules.mjs",
+        "scripts/d1-export.mjs",
+        "scripts/d1-rehearse.mjs",
+        "scripts/d1-local-copy.mjs"
+      ]
     },
     {
-      "slug": "deps-axe-core-playwright-4-x",
-      "title": "Dependency update: @axe-core/playwright 4.14.0 to 4.14.1",
+      "slug": "cross-platform-development",
+      "title": "Develop on Windows, macOS and Linux alike",
+      "bump": "minor",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/dev-tools-checks.mjs",
+        "scripts/check-dev-tools.mjs",
+        "scripts/rehearse-site-audit.mjs",
+        "scripts/test-visual.mjs",
+        "playwright.config.mjs",
+        "tests/visual/contract.mjs",
+        "tests/visual/site.mjs",
+        "tests/visual/editor-rehearsal.mjs",
+        "tests/visual/empty-listings.mjs",
+        "tests/visual/spacing-upgrade.mjs",
+        "tests/visual/token-handoff-pilot.mjs",
+        "tests/visual/workflow-pilot.mjs",
+        "scripts/check-emdash-current.mjs",
+        "tests/dev-tools-checks.test.mjs"
+      ]
+    },
+    {
+      "slug": "deps-astro-monorepo",
+      "title": "Dependency update: astro monorepo (2 packages)",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -319,8 +360,168 @@
       "files": []
     },
     {
-      "slug": "deps-cloudflare-kumo-2-x",
-      "title": "Dependency update: @cloudflare/kumo 2.19.0 to 2.19.1",
+      "slug": "deps-github-actions",
+      "title": "Dependency update: GitHub Actions (1 packages)",
+      "bump": "patch",
+      "platforms": [
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-lint-and-type-tooling",
+      "title": "Dependency update: lint and type tooling (3 packages)",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-playwright-monorepo",
+      "title": "Dependency update: @playwright/test 1.65.1 to 1.65.2",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-postcss-8-x",
+      "title": "Dependency update: postcss 8.5.33 to 8.5.34",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-sharp-0-x",
+      "title": "Dependency update: sharp 0.35.5 to 0.35.6",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "dependencies"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "docs-mcp-check-output",
+      "title": "The docs MCP check prints its results instead of rewriting a dated receipt",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "tooling",
+        "docs"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/check-docs-mcp.mjs"
+      ]
+    },
+    {
+      "slug": "docs-media-cache-headers",
+      "title": "Media caching guidance matches the one-hour edge copy",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "docs",
+        "skills"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "editor-content-accessibility",
+      "title": "Editor content stays accessible after launch",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "components",
+        "docs"
+      ],
+      "adoption": "copy",
+      "visible": true,
+      "database": false,
+      "files": [
+        "scripts/check-quality.mjs",
+        "tests/check-quality.test.mjs",
+        "src/lib/emdash-headings.ts",
+        "src/components/PortableTextHeading.astro",
+        "tests/content-navigation.test.mjs"
+      ]
+    },
+    {
+      "slug": "emdash-1-7",
+      "title": "EmDash 1.7.1",
+      "bump": "minor",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "dependencies",
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": true,
+      "files": [
+        "scripts/emdash-reviewed.mjs",
+        "scripts/check-hosted-auth.mjs",
+        "scripts/media-ingest.mjs",
+        "standards/emdash-1.7.1-database-tables.json"
+      ]
+    },
+    {
+      "slug": "kumo-follows-emdash",
+      "title": "Kumo returns to the version EmDash pins",
       "bump": "patch",
       "platforms": [
         "emdash"
@@ -334,8 +535,23 @@
       "files": []
     },
     {
-      "slug": "deps-lint-and-type-tooling",
-      "title": "Dependency update: lint and type tooling (4 packages)",
+      "slug": "media-usage-json-fields",
+      "title": "The EmDash 1.6 guide explains media usage repairs that fail",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "minimatch-override-removed",
+      "title": "Lint tooling no longer needs the minimatch override",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -350,55 +566,88 @@
       "files": []
     },
     {
-      "slug": "deps-node-26-x",
-      "title": "Dependency update: node, @types/node (2 packages)",
-      "bump": "minor",
+      "slug": "page-builders-overlays-plugin-trust",
+      "title": "Page builders, accessibility overlays and plugin maintainers",
+      "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "dependencies",
-        "tooling"
+        "skills",
+        "docs"
       ],
-      "adoption": "manual",
+      "adoption": "sync",
       "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "deps-parse5-8-x",
-      "title": "Dependency update: parse5 7.3.0 to 8.1.1",
-      "bump": "minor",
+      "slug": "r2-media-cache-metadata",
+      "title": "R2 media sync stores a revalidating Cache-Control",
+      "bump": "patch",
       "platforms": [
-        "emdash",
-        "static"
+        "emdash"
       ],
       "areas": [
-        "dependencies"
+        "tooling",
+        "docs"
       ],
-      "adoption": "manual",
+      "adoption": "copy",
       "visible": false,
       "database": false,
-      "files": []
+      "files": [
+        "scripts/sync-r2-media.mjs"
+      ]
     },
     {
-      "slug": "node-26-lts-and-typescript-hold",
-      "title": "CI on Node 26, the current LTS line; TypeScript held at 6",
+      "slug": "renovate-site-repositories",
+      "title": "Renovate for site repositories",
       "bump": "none",
-      "platforms": [],
-      "areas": [],
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "docs"
+      ],
       "adoption": "none",
       "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "renovate-schedule-window",
-      "title": "Renovate's Monday window covers the whole day",
+      "slug": "sync-retired-sources",
+      "title": "sync:baseline reports retired files instead of failing",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/sync-baseline.mjs",
+        "tests/spacing-tokens.test.mjs",
+        "tests/visual/spacing-upgrade.mjs"
+      ]
+    },
+    {
+      "slug": "upstream-pr-approval-doc",
+      "title": "Explain held checks on the bot's update pull requests",
       "bump": "none",
-      "platforms": [],
-      "areas": [],
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
       "adoption": "none",
       "visible": false,
       "database": false,
@@ -406,7 +655,7 @@
     },
     {
       "slug": "upstream-update",
-      "title": "Weekly upstream refresh (building-emdash-site, impeccable, Sveltia CMS 5.1.0)",
+      "title": "Weekly upstream refresh (creating-plugins, impeccable, Sveltia CMS 5.6.7)",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -420,6 +669,24 @@
       "visible": false,
       "database": false,
       "files": []
+    },
+    {
+      "slug": "visual-suite-time-budget",
+      "title": "The visual suite gets thirty minutes per pass",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "playwright.config.mjs",
+        "scripts/test-visual.mjs"
+      ]
     }
   ]
 }
