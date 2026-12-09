@@ -500,6 +500,41 @@ export function validateComparison(markdown, io = {}) {
   return errors;
 }
 
+/** The routes the comparison table names: the site's representative pages. */
+export function comparisonPages(markdown) {
+  const rows = tableRows(String(markdown ?? ''), 'Built against the references') ?? [];
+  return [...new Set(rows.map(([page]) => page).filter(page => page?.startsWith('/')))];
+}
+
+// Stage 5, before a page's markup (new-site-workflow/references/build-verify-launch.md): what each text
+// that comes from a content field, a data file or a translation does when it is longer than the sample.
+// A trial agent read the rule, wrote nothing down and passed every gate, so the choice is a table.
+export const TEXT_OUTCOMES = Object.freeze(['wraps', 'cut to <a number> lines', 'disclosure']);
+
+/**
+ * @param {string} markdown the references file
+ * @param {{ pages?: string[] }} [io] the representative pages; each needs at least one row
+ */
+export function validateTextOutcomes(markdown, io = {}) {
+  const rows = tableRows(String(markdown ?? ''), 'Texts that can be longer');
+  if (!rows) return ['Missing the ### Texts that can be longer table: for each representative page, list the texts that come from a content field, a data file or a translation, each with what it does when it is longer (new-site-workflow/references/build-verify-launch.md, Stage 5).'];
+  const errors = [];
+  const listed = new Set();
+  for (const [page, text, source, outcome] of rows) {
+    const label = `Text ${page || '?'} "${text || '?'}"`;
+    if (!page || !page.startsWith('/')) { errors.push(`${label}: page must be a route such as /.`); continue; }
+    listed.add(page);
+    for (const [name, value] of [['text', text], ['comes from', source]]) if (!value || UNDECIDED.test(value)) errors.push(`${label}: "${name}" needs a concrete value.`);
+    const choice = (outcome ?? '').replace(/`/g, '').trim();
+    if (/^cut to \d+ lines?\b/i.test(choice)) {
+      if (!/\s\/\S*/.test(choice)) errors.push(`${label}: a text that is cut names the route of the page that shows it in full; when the item has no page of its own, it wraps.`);
+    } else if (!/^(?:wraps|disclosure)\b/i.test(choice)) errors.push(`${label}: "when longer" begins with one of: ${TEXT_OUTCOMES.join(', ')}.`);
+  }
+  if (!listed.size) errors.push('Texts that can be longer: list the texts of at least the home page.');
+  for (const page of io.pages ?? []) if (!listed.has(page)) errors.push(`Texts that can be longer: ${page} has no rows; list its texts that come from a content field, a data file or a translation.`);
+  return errors;
+}
+
 export function isVisualPath(file) {
   return /^(src|public)\//.test(file.replaceAll('\\', '/'));
 }
@@ -634,6 +669,11 @@ function main() {
   const referencesText = existsSync(REFERENCES_FILE) ? readFileSync(REFERENCES_FILE, 'utf8') : '';
   if (args.includes('--require-comparison') || /^###\s+Built against the references\s*$/m.test(referencesText)) {
     errors.push(...validateComparison(referencesText, { exists: existsSync }).map(error => `${REFERENCES_FILE}: ${error}`));
+  }
+  // Stage 5 too: what each text does when it is longer. Asked for at the gate; a file that has the table
+  // keeps it valid. A site that passed Stage 5 before this table existed is not asked for it again.
+  if (args.includes('--require-comparison') || /^###\s+Texts that can be longer\s*$/mi.test(referencesText)) {
+    errors.push(...validateTextOutcomes(referencesText, { pages: comparisonPages(referencesText) }).map(error => `${REFERENCES_FILE}: ${error}`));
   }
   if (recordErrors.length) { console.error(formatRecordDiagnostics(agentsMd, errors)); process.exitCode = 1; }
   else if (errors.length) {
