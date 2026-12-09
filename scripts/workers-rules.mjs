@@ -9,6 +9,7 @@
 //   Astro 6 and later (learned taking standards 0.11.0 to a Workers site: every image answered 500).
 import fs from 'node:fs';
 import path from 'node:path';
+import { cloudflareConfigOf } from './infrastructure-io.mjs';
 
 export const WORKERS_RULES = { emdashFrom: '1.5.0', adapterMinimum: '14.4.0' };
 
@@ -19,8 +20,17 @@ export function versionAtLeast(version, minimum) {
   return true;
 }
 
+// A Workers site has a Wrangler configuration file, or cloudflare.config.ts for the Cloudflare CLI (cf).
 export function isWorkersSite(dir) {
-  return ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'].some(name => fs.existsSync(path.join(dir, name)));
+  return cloudflareConfigOf(dir).kind !== null;
+}
+
+// 'pass' with one kind of Cloudflare configuration, 'warning' with both: cf ignores the Wrangler file
+// while Wrangler, and Baseline's D1 and R2 tools, still read it, so the two can disagree.
+export function cloudflareConfigSource(dir) {
+  const config = cloudflareConfigOf(dir);
+  if (config.kind === 'both') return { status: 'warning', observed: `${config.wrangler.join(', ')} beside cloudflare.config.ts: cf ignores the Wrangler file, and Wrangler and Baseline's D1/R2 tools still read it` };
+  return { status: 'pass', observed: config.kind === 'cf' ? 'cloudflare.config.ts (Cloudflare CLI)' : config.wrangler.join(', ') };
 }
 
 // 'fail' when EmDash 1.5+ runs with an adapter that cannot bundle it for Workers, 'pass' when the

@@ -63,6 +63,9 @@ One fluid section step (`--spacing-section`) is set once and used by every secti
 
 ### Workers delivery
 
+A Workers site is one with a Wrangler configuration file (`wrangler.jsonc`, `wrangler.json`, `wrangler.toml`) or a `cloudflare.config.ts` for the Cloudflare CLI; without either, these rules are not applicable.
+
+- `workers:config-source` warns when a site has both a Wrangler file and `cloudflare.config.ts`. `cf` ignores the Wrangler file while Wrangler and Baseline's D1 and R2 tools still read it, so the two drift. Keep one; Baseline sites keep Wrangler for now ([Cloudflare CLI and Wrangler](cloudflare-cli.md)).
 - `workers:astro-adapter` fails when EmDash 1.5 or newer runs with `@astrojs/cloudflare` below 14.4. EmDash 1.5 brings `sanitize-html` and PostCSS into page rendering, and older adapters leave PostCSS's `require("path")` in the Workers bundle, so every page answers 500. A local Node build does not show it; a Workers rehearsal does.
 - `workers:html-cache-per-build` warns when a site's own cache provider in `src/lib` keys HTML by URL only. After a deploy, the edge cache then keeps serving the previous build's pages, which point at stylesheets the new deploy no longer has, and pages render unstyled until the entries expire. Add a per-build id to the HTML key (the Baseline provider uses `__SITE_BUILD_ID__`, defined in `astro.config.mjs`); media keys stay as they are.
 - `workers:runtime-locals` fails when site code under `src` reads `locals.runtime.ctx`, `.env`, `.cf` or `.caches`. `@astrojs/cloudflare` on Astro 6 and later turns each into a getter that throws, so the request answers 500: Baseline's own media middleware read `runtime.ctx` in standards 0.9.0 to 0.11.0 and every image on a Workers site failed. Read `locals.cfContext` for `waitUntil`, `import { env } from "cloudflare:workers"` for bindings, `request.cf` and the global `caches`. `fleet:status` lists the same files.

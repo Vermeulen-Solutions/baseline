@@ -69,8 +69,32 @@ export function atomicJSON(file, value) {
     if (descriptor !== undefined) retry(() => { try { fs.unlinkSync(temp); } catch (error) { if (error.code !== 'ENOENT') throw error; } });
   }
 }
+// Cloudflare project configuration. Wrangler reads wrangler.jsonc, wrangler.json or wrangler.toml. The
+// Cloudflare CLI (`cf`, 1.0 since 2026-12-08) reads cloudflare.config.ts instead and ignores the Wrangler
+// file, and Wrangler ignores cloudflare.config.ts. Baseline's D1 and R2 tools read the Wrangler file and
+// run Wrangler, so on a project with cloudflare.config.ts a Wrangler file left beside it may be out of
+// date. Sites stay on Wrangler until Baseline certifies Astro's Cloudflare adapter 15 (docs/cloudflare-cli.md).
+export const WRANGLER_CONFIG_FILES = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'];
+export const CF_CONFIG_FILE = 'cloudflare.config.ts';
+export const CF_CLI_GUIDE = 'https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/cloudflare-cli.md';
+
+/** Which Cloudflare configuration a project has: kind is 'wrangler', 'cf', 'both' or null. */
+export function cloudflareConfigOf(directory = '.') {
+  const wrangler = WRANGLER_CONFIG_FILES.filter(name => fs.existsSync(path.join(directory, name)));
+  const cf = fs.existsSync(path.join(directory, CF_CONFIG_FILE));
+  return { wrangler, cf, kind: cf ? (wrangler.length ? 'both' : 'cf') : (wrangler.length ? 'wrangler' : null) };
+}
+
+/** Refuses, with the reason and the guide, when a project is configured for cf; `what` names what would be read. */
+export function refuseCfProject(directory, tool, what = 'reads the Wrangler configuration') {
+  if (!cloudflareConfigOf(directory).cf) return;
+  throw new ToolError(`${tool} ${what}, but this project has ${CF_CONFIG_FILE}: it is configured for the Cloudflare CLI (cf), which ignores the Wrangler file, so that file may be out of date. Baseline sites stay on Wrangler until Baseline certifies Astro's Cloudflare adapter 15; see ${CF_CLI_GUIDE}`);
+}
+
 export function resolveCloudflare({ config, env, account, database, bucket }, kind) {
   requireFact(config && env && account && (kind === 'd1' ? database : bucket), 'Explicit config, environment, account and database/bucket required');
+  requireFact(!/\.[cm]?[jt]s$/i.test(String(config)), `${path.basename(String(config))} is a script, not a Wrangler configuration file; these tools read wrangler.jsonc, wrangler.json or wrangler.toml and never run project code. See ${CF_CLI_GUIDE}`);
+  refuseCfProject(path.dirname(path.resolve(String(config))), 'This tool', `checks the account and bindings in ${path.basename(String(config))}`);
   requireFact(/^[a-f0-9]{32}$/.test(account), 'Invalid explicit account');
   const bytes = bytesOf(config, 1024 * 1024), extension = path.extname(config).toLowerCase(); let parsed;
   if (extension === '.toml') parsed = toml(bytes.toString('utf8'));

@@ -4,9 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { htmlCacheKeyedPerBuild, undeclaredEmDashImports, versionAtLeast, workersAdapterStatus } from '../scripts/workers-rules.mjs';
-import { assertSafeDestination, gitIgnoreStatus, oversizedStatements } from '../scripts/d1-export.mjs';
-import { assertRehearsalTarget, compareCounts, databaseHealth, findD1File, loadExport, pluginBundlePrefixes, tableCounts } from '../scripts/d1-rehearse.mjs';
+import { cloudflareConfigSource, htmlCacheKeyedPerBuild, isWorkersSite, undeclaredEmDashImports, versionAtLeast, workersAdapterStatus } from '../scripts/workers-rules.mjs';
+import { cloudflareConfigOf, resolveCloudflare } from '../scripts/infrastructure-io.mjs';
+import { hostingOf } from '../scripts/fleet-status.mjs';
+import { assertSafeDestination, exportD1Database, gitIgnoreStatus, oversizedStatements } from '../scripts/d1-export.mjs';
+import { assertRehearsalTarget, compareCounts, databaseHealth, findD1File, loadExport, pluginBundlePrefixes, prepareRehearsal, tableCounts, wranglerBindings } from '../scripts/d1-rehearse.mjs';
 import { checkLive, coldUrl, measureTiming, median, parseSitemap, reroot, sitemapAlternates, stylesheetHrefs } from '../scripts/check-live.mjs';
 
 // Portable: throwaway folders, a stubbed `git` and a stubbed fetch; no network, Wrangler or CMS.
@@ -62,6 +64,38 @@ test('Workers rules: adapter minimum on EmDash 1.5, per-build HTML cache keys, d
     assert.deepEqual(undeclaredEmDashImports(dir, new Set(['emdash', '@emdash-cms/blocks', '@emdash-cms/admin'])), [{ name: '@cloudflare/kumo', file: 'src/plugins/order/admin.tsx' }]);
     assert.deepEqual(undeclaredEmDashImports(dir, new Set(['emdash', '@emdash-cms/blocks', '@emdash-cms/admin', '@cloudflare/kumo'])), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Cloudflare CLI projects: detected as Workers sites, and the Wrangler-reading tools refuse instead of reading a stale file', async () => {
+  const dir = scratch('delivery-cf-');
+  const cwd = process.cwd();
+  const noWrangler = () => { throw new Error('Wrangler must not run'); };
+  try {
+    assert.deepEqual(cloudflareConfigOf(dir), { wrangler: [], cf: false, kind: null });
+    assert.equal(isWorkersSite(dir), false);
+    assert.equal(hostingOf(dir), null);
+    put(dir, 'wrangler.jsonc', '{ "d1_databases": [{ "binding": "DB", "database_name": "fixture-db" }], "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "fixture-media" }] }');
+    assert.equal(cloudflareConfigOf(dir).kind, 'wrangler');
+    assert.equal(cloudflareConfigSource(dir).status, 'pass');
+    assert.deepEqual(wranglerBindings(dir), { database: 'fixture-db', bucket: 'fixture-media' });
+    put(dir, 'cloudflare.config.ts', 'export default {};');
+    assert.deepEqual(cloudflareConfigOf(dir), { wrangler: ['wrangler.jsonc'], cf: true, kind: 'both' });
+    assert.equal(cloudflareConfigSource(dir).status, 'warning', 'cf ignores the Wrangler file, so the two can drift');
+    assert.throws(() => wranglerBindings(dir), /cloudflare\.config\.ts.*docs\/cloudflare-cli\.md/s);
+    // resolveCloudflare (db:pull-remote, db:diff, media:sync-r2) checks the explicit config before the account.
+    const target = { env: 'top-level', account: 'a'.repeat(32), database: '00000000-0000-4000-8000-000000000000' };
+    assert.throws(() => resolveCloudflare({ ...target, config: path.join(dir, 'wrangler.jsonc') }, 'd1'), /cloudflare\.config\.ts/);
+    assert.throws(() => resolveCloudflare({ ...target, config: path.join(dir, 'cloudflare.config.ts') }, 'd1'), /is a script, not a Wrangler configuration file/);
+    process.chdir(dir);
+    assert.throws(() => exportD1Database({}, noWrangler), /db:export-d1 infers the database name.*cloudflare\.config\.ts/s);
+    await assert.rejects(prepareRehearsal({ from: 'export.sql', persistTo: '.emdash/backups/rehearse' }, noWrangler), /db:rehearse .*cloudflare\.config\.ts/s);
+    process.chdir(cwd);
+    rmSync(path.join(dir, 'wrangler.jsonc'));
+    assert.equal(cloudflareConfigOf(dir).kind, 'cf');
+    assert.equal(isWorkersSite(dir), true, 'a project with only cloudflare.config.ts is still a Workers site');
+    assert.equal(hostingOf(dir), 'cloudflare');
+    assert.equal(cloudflareConfigSource(dir).status, 'pass');
+  } finally { process.chdir(cwd); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('D1 export refuses destinations Git would track and reports statements D1 cannot load', () => {

@@ -12,6 +12,8 @@ Retain existing media backups and key-list recovery copies as site operations. R
 
 `emdash site export` is a portable content transfer, **not disaster recovery**. It omits users, passkeys, sessions, credentials, plugin settings/state and secrets. Its target must have an administrator and an empty content area. The admin's logical backup also omits operational state. Neither substitutes for these three pillars.
 
+The commands on this page are Wrangler commands, which Baseline sites use. The Cloudflare CLI (`cf`, 1.0 since December 2026) is not yet for site projects; its equivalents and pitfalls are in [Cloudflare CLI and Wrangler](cloudflare-cli.md). In particular, `cf d1 migrations apply` acts on the remote database unless given `--local`.
+
 ## 1. Database recovery
 
 [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) is automatic on supported production databases. Its retention is **7 days on Free, 30 days on Paid**; verify the actual plan and storage generation. A bookmark names a recovery point. An off-platform SQL export is useful for longer retention, account loss or an isolated restore rehearsal; choose its cadence from the site's recovery goals rather than requiring it for every deployment. Exports can affect D1 query availability, so plan an appropriate window for large databases. `wrangler d1 export` cannot dump a database containing FTS5 virtual tables, which EmDash creates. Do not drop FTS tables or treat the export error as a missing recovery point; use Time Travel for the short-term point and an FTS-aware copy path only when longer retention requires one.
