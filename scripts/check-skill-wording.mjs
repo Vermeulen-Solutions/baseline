@@ -17,6 +17,10 @@
 //                    nothing: its file is gone, the quoted words are no longer in it, or a script or
 //                    finding it names does not exist. Each rule has one home, and the table is how a
 //                    reader finds it; a pointer that has rotted sends them to the wrong place.
+//   copy-drift       a paragraph that stands in two instruction files (the root AGENTS.md and the static
+//                    profile's) and no longer reads the same in both. The files are edited by hand, one
+//                    at a time, so a sentence added to one never reaches the sites that get the other.
+//                    A paragraph that is meant to differ ends with `<!-- differs-by-profile: <reason> -->`.
 //
 // Text in code spans and fenced blocks is not read, so a phrase quoted as an example belongs in
 // backticks. A line that must keep a phrase carries `<!-- wording-ok: <reason> -->`. Findings that
@@ -199,7 +203,82 @@ export function checkRuleHomes(root) {
   });
 }
 
+const DIFFERS = /<!--\s*differs-by-profile:\s*\S[^>]*-->/u;
+// A sentence this long standing in two files was copied, not written twice.
+const COPIED_SENTENCE = 60;
+
+/**
+ * The paragraphs, list items and table rows of a Markdown file outside fenced blocks, each as one line of
+ * text with the line it starts on. `marked` says the block carries the differs-by-profile comment.
+ */
+export function proseBlocks(markdown) {
+  const blocks = [];
+  let current = null;
+  let fence = null;
+  const close = () => {
+    if (current) {
+      const text = current.raw.replace(/<!--.*?-->/gu, ' ').replace(/^(?:[-*+]|\d+[.)])\s+/u, '').replace(/\s+/gu, ' ').trim();
+      if (text) blocks.push({ line: current.line, text, marked: DIFFERS.test(current.raw) });
+    }
+    current = null;
+  };
+  markdown.replaceAll('\r\n', '\n').split('\n').forEach((line, index) => {
+    const opening = line.match(/^\s*(`{3,}|~{3,})/u);
+    if (fence) { if (opening && opening[1][0] === fence[0] && opening[1].length >= fence.length) fence = null; return; }
+    if (opening) { close(); fence = opening[1]; return; }
+    if (!line.trim()) { close(); return; }
+    const alone = /^(?:#|\|)/u.test(line);
+    if (alone || /^\s*(?:[-*+]|\d+[.)])\s/u.test(line)) close();
+    if (current) current.raw += ` ${line.trim()}`; else current = { line: index + 1, raw: line.trim() };
+    if (alone) close();
+  });
+  close();
+  return blocks;
+}
+
+const sentencesOf = (text) => text.split(/(?<=[.!?])\s+/u).map((sentence) => sentence.trim()).filter(Boolean);
+const clip = (text, length = 70) => (text.length > length ? `${text.slice(0, length).trimEnd()}…` : text);
+
+/**
+ * Findings for paragraphs that stand in two instruction files as copies and no longer match. Two blocks
+ * are copies when more than half of the long sentences of either also stand in the other; one shared
+ * sentence in two otherwise different paragraphs is a shared clause, not a copy. `files` is
+ * [{ file, markdown }]; a finding is reported on the later file and names the earlier one.
+ */
+export function copyDriftFindings(files) {
+  const read = files.map(({ file, markdown }) => ({ file, blocks: proseBlocks(markdown).map((block) => ({ ...block, sentences: sentencesOf(block.text) })) }));
+  const long = (sentence) => sentence.length >= COPIED_SENTENCE;
+  const findings = [];
+  for (let first = 0; first < read.length; first++) {
+    for (let second = first + 1; second < read.length; second++) {
+      for (const x of read[first].blocks) {
+        for (const y of read[second].blocks) {
+          if (x.text === y.text || x.marked || y.marked) continue;
+          const inX = new Set(x.sentences);
+          const inY = new Set(y.sentences);
+          const longX = x.sentences.filter(long);
+          const longY = y.sentences.filter(long);
+          const shared = longX.filter((sentence) => inY.has(sentence)).length;
+          if (!shared || (shared * 2 <= longX.length && shared * 2 <= longY.length)) continue;
+          const lacks = x.sentences.find((sentence) => !inY.has(sentence));
+          const adds = y.sentences.find((sentence) => !inX.has(sentence));
+          const where = `${read[first].file}:${x.line}`;
+          const match = lacks ? `a copy of ${where} without its sentence '${clip(lacks)}'` : `a copy of ${where} with a sentence it lacks, '${clip(adds)}'`;
+          findings.push({ file: read[second].file, line: y.line, rule: 'copy-drift', match, key: 'copy-drift' });
+        }
+      }
+    }
+  }
+  return findings;
+}
+
+/** The copy-drift findings of a checkout: every pair of the instruction files that exist in it. */
+export function checkInstructionCopies(root) {
+  return copyDriftFindings(INSTRUCTION_FILES.filter((file) => existsSync(join(root, file))).map((file) => ({ file, markdown: readFileSync(join(root, file), 'utf8') })));
+}
+
 const ADVICE = {
+  'copy-drift': 'make the two paragraphs the same text, or end the one that is meant to differ with <!-- differs-by-profile: <reason> -->',
   'rule-home': 'point the row at where the rule now lives, or at the new name (docs/skill-writing.md, section 6)',
   'judgment-branch': 'name the fact that decides it, make the step required, or drop it',
   shouting: 'say it plainly and give the reason',
@@ -213,10 +292,11 @@ function main() {
   const debtFile = join(root, DEBT_FILE);
   const debt = existsSync(debtFile) ? JSON.parse(readFileSync(debtFile, 'utf8')).entries ?? [] : [];
   const result = checkTree(root, debt);
-  // Rows of the rule-home table that point at nothing are new findings; they are never recorded as debt.
-  const homes = checkRuleHomes(root);
-  result.findings.push(...homes);
-  result.fresh.push(...homes);
+  // Rows of the rule-home table that point at nothing, and copies that have drifted, are new findings;
+  // they are never recorded as debt.
+  const unrecorded = [...checkRuleHomes(root), ...checkInstructionCopies(root)];
+  result.findings.push(...unrecorded);
+  result.fresh.push(...unrecorded);
   if (args.includes('--json')) { console.log(JSON.stringify(result, null, 2)); process.exitCode = result.fresh.length || result.stale.length ? 1 : 0; return; }
   const show = (finding) => `  ${finding.file}:${finding.line}  ${finding.rule}  "${finding.match}": ${ADVICE[finding.rule]}`;
   if (args.includes('--list') && result.known.length) console.log(`Known debt (${DEBT_FILE}):\n${result.known.map(show).join('\n')}`);

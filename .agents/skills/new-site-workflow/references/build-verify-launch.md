@@ -10,6 +10,32 @@ Use the page brief's section argument and actual draft copy to inform the pacing
 
 Before writing a representative page's markup, outline its **section-by-section pacing blueprint** so no two adjacent sections repeat the same 3-column card grid (for example: Asymmetric Hero with live-coded `.ui-specimen` or framed focal media → `.grid-hairline` proof/metrics ledger or `<LogoTicker>` → `<Sidebar>` sticky narrative + bento/capability matrix → `<Section data-surface="dark" class="surface-spotlight">` showcase band → native `<Disclosure>` FAQ). Use Baseline's 4-voice typography helpers (`.eyebrow-telemetry` and `.tabular-nums` on real metadata, `.font-accent` only where the brand has that voice; no kicker labels or decorative section indices), 3-tier surface utilities (`.surface-elevated`, `.surface-glass`, `.surface-spotlight`), and architectural grids (`.grid-hairline`, `.bg-grid-blueprint`, `.frame-crosshair`). For a preserved composition or a comparison layout that needs uniform rows, record the concrete exception rather than treating the pacing checklist as optional. The example sequence is one option, not a template for every page: vary it by content, and run the generic-fingerprint check in `astro-site-design`. Use real content; do not invent factual metadata or controls to populate a specimen.
 
+**Decide what each text does when it is longer, before writing its markup.** The sample copy is the shortest the page will hold: an editor types a title three times as long, a translation runs longer, a visitor enlarges the text on their phone. The audits find the result only after the build: `audit:composition` as `text-cut`, `text-squeezed` and `text-covered`, and `audit:ui` at Stage 6 as `large-text-offscreen` and `large-text-squeezed` for enlarged text. A choice made here leaves nothing to find. Before the first markup of a representative page, give the page its rows in this table in `audit/references/references.md`: one row for each text that comes from a content field, a data file or a translation.
+
+```markdown
+### Texts that can be longer
+| Page | Text | Comes from | When longer |
+| --- | --- | --- | --- |
+| / | <the text, as a visitor would name it> | <collection and field, data file and key, or translation> | <one of the three outcomes below> |
+```
+
+The last cell begins with one of three outcomes, and the markup builds it:
+
+- **`wraps`** (the default): the frame grows with the text. Give the frame `min-height`, not a fixed `height`, and stack pieces that stand side by side at 1440px one under another at 390px.
+- **`cut to <a number> lines`**, followed by the route of the page that shows the text in full (`cut to 3 lines; full text on /news/…`). Use `line-clamp`, in a list or a card whose item links to that page. When the item has no page of its own, it wraps.
+- **`disclosure`**: detail that only some visitors need (conditions, a long description, the small print of a price) goes in `<Disclosure>`, with its summary line visible.
+
+The table is what shows the choice was made: a trial agent read this rule, wrote nothing down and passed every gate. `npm run check:art-direction -- --require-comparison` reads it at the Stage 5 gate.
+
+Four things hold whichever outcome is chosen:
+
+- A price, a date or time, a count, a status, a telephone number, an action's label and an error message are shown whole, because they are what the visitor acts on. A number stays on one line with its unit (`white-space: nowrap` on the pair).
+- Copy written for the design (a heading, a button or navigation label, a tag) is written to fit its place at 390px. When it does not fit, shorten the words or change the frame; cutting it leaves a sentence nobody wrote.
+- Two texts in one frame are two block elements (a figure and its caption, a label and its value, a date and a place inside one link), so each wraps on its own.
+- Text and controls stay in normal flow (block, grid, flex). Words that stand on a picture share its grid cell (`grid-area: 1 / 1` on both), so the frame grows with them. `position: absolute` is for decorative layers: a positioned text keeps its place and its width when it grows, and ends up under its neighbour or in a strip a few letters wide. The words of a pinned scene follow this too (`astro-site-design/references/impression-motion.md`, "Rules for a scene").
+
+What the audit still reports after the build has its usual cause and fix in [world building](../../site-art-direction/references/world-building.md), under "Every word can be read at 390px and at 1440px".
+
 Before adding incoming images, use the installed `media:prepare` workflow in
 `docs/media-preparation.md`; inspect eligible stored copies before static asset
 integration or EmDash upload/readback. Keep full-size originals outside the
@@ -44,7 +70,7 @@ Fix shared tokens or components before multiplying the pattern across the route 
 
 The comparison pass runs at most two rounds per page and the critique one, plus a second only when the first leaves a P0 or P1 issue open. Do not set a target score or a minimum time: findings that design cannot change (the owner's photographs, a missing e-mail address, facts only the owner has) go into the handoff as owner tasks, not into another round. Weak photographs are handled once, as content: choose the strongest, frame them in the world and give them one treatment ([world building](../../site-art-direction/references/world-building.md)), and list the photographs the owner should take.
 
-**Gate:** representative pages work with real content at mobile, intermediate, and wide viewports, and establish reusable patterns for the remaining routes. `npm run check:art-direction -- --require-comparison` passes: each representative page has its comparison sheet and at least five additions built in its first round. Each representative page has a persisted Impeccable critique snapshot under `.impeccable/critique/`, its P0 and P1 issues are closed by `polish` or recorded with a reason, and its specificity verdict is specific or the remaining gap is recorded.
+**Gate:** representative pages work with real content at mobile, intermediate, and wide viewports, and establish reusable patterns for the remaining routes. `npm run check:art-direction -- --require-comparison` passes: each representative page has its comparison sheet and at least five additions built in its first round, and its rows in `### Texts that can be longer`. Each representative page has a persisted Impeccable critique snapshot under `.impeccable/critique/`, its P0 and P1 issues are closed by `polish` or recorded with a reason, and its specificity verdict is specific or the remaining gap is recorded.
 
 **Stage 5 handoff:**
 Report which representative routes render, what each comparison round built, each page's critique score and trend, how the critique ran (two isolated assessments, or degraded and why), the findings addressed, and any remaining content or interaction gaps. Offer the preview for inspection while continuing the remaining authorized routes and Stage 6 checks. Pause for a user review only when requested or when a consequential unresolved decision prevents further work.
