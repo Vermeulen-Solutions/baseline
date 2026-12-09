@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { collectionColumnCounts, COLLECTION_COLUMN_BUDGET } from './schema-column-budget.mjs';
-import { capabilityRules } from './audit-capabilities.mjs';
+import { capabilityRules, runtimeConfigFile } from './audit-capabilities.mjs';
 import { designSystemRules } from './audit-design-system.mjs';
 import { skillFinding } from './audit-skills.mjs';
 import { assertReport } from './audit-report.mjs';
@@ -92,7 +92,8 @@ export function auditSite({ root, runtime = 'node-sqlite', standardsFile, dbSnap
     hashes[relative] = result.bytes ? digest(result.bytes) : null;
   }
   if (lock.lockfile === 'pnpm-lock.yaml' || lock.alternateLockfile) hashes['pnpm-lock.yaml'] = lock.lockfile === 'pnpm-lock.yaml' ? lock.sha256 ?? null : lock.alternateLockfileSHA256 ?? null;
-  capabilityRules(readTarget(target, 'astro.config.mjs').bytes?.toString('utf8'), runtime, add);
+  const configFile = runtimeConfigFile(runtime, relative => readTarget(target, relative).status === 'observed');
+  capabilityRules(readTarget(target, configFile).bytes?.toString('utf8'), runtime, add, configFile);
   deliveryRules(target, lock, pkg.data, add);
   designSystemRules(target, add);
   const scripts = pkg.data?.scripts;

@@ -13,4 +13,4 @@ On EmDash 1.7.1 the on-page rich-text editor failed to mount under `astro dev` (
 
 ## For sites
 
-Add the same `vite.optimizeDeps.include` list to the site's `astro.config.mjs`, next to any entries the site already pre-bundles, then delete `node_modules/.vite` and restart `astro dev`. Check: open a page with `?_edit=1`, turn on edit mode, and the rich-text field shows an editor without that error in the browser console. Nothing to deploy.
+Add the same `vite.optimizeDeps.include` list to the site's `astro.config.mjs`, next to any entries the site already pre-bundles, then delete `node_modules/.vite` and restart `astro dev`. On pnpm the `prosemirror-*` packages are not hoisted, so write each entry with its path, such as `"emdash > @tiptap/pm > prosemirror-model"`. Check: open a page with `?_edit=1`, turn on edit mode, and the rich-text field shows an editor without that error in the browser console. Nothing to deploy.
