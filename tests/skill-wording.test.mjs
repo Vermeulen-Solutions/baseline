@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkMarkdown, checkRuleHomes, checkTree, DEBT_FILE, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
+import { checkInstructionCopies, checkMarkdown, checkRuleHomes, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
 
 const rules = (findings) => findings.map((f) => `${f.rule}:${f.match.toLowerCase()}`);
 
@@ -140,4 +140,37 @@ test('every row of the rule-home table in this repository points at a rule that 
   assert.ok(rows.length >= 20, 'the table is found and read');
   assert.ok(rows.every((row) => row.file && row.words), 'every row names a file and the words to find in it');
   assert.deepEqual(checkRuleHomes(process.cwd()), []);
+});
+
+test('a paragraph copied into two instruction files is reported when the copies stop matching', () => {
+  const offer = 'Offer the design surface once at the concept checkpoint, and reuse the owner\'s settled choice afterwards.';
+  const compare = 'Compare two or three structurally distinct directions side by side before broad implementation starts.';
+  const settle = 'Roll out by settling one section with the owner first, then carry its treatments to every page type.';
+  const keep = 'Keep the chosen surface and runtime, and test the actual output before expanding the work any further.';
+  const root = ['# Root', '', `${offer} ${compare}`, `${settle} Keep it short.`, '', '- A list item.', `- ${keep}`, '', '```', `${offer} ${compare}`, '```'].join('\n');
+
+  // Hard wrapping and a list marker are not differences.
+  assert.deepEqual(proseBlocks(root).map((block) => [block.line, block.text.slice(0, 22)]), [[1, '# Root'], [3, 'Offer the design surfa'], [6, 'A list item.'], [7, 'Keep the chosen surfac']]);
+  const same = ['# Static', '', offer, compare, settle, 'Keep it short.', '', keep].join('\n');
+  assert.deepEqual(copyDriftFindings([{ file: 'AGENTS.md', markdown: root }, { file: 'static/AGENTS.md', markdown: same }]), []);
+
+  // One file gained a sentence the other never got: reported on the later file, naming the earlier one.
+  const behind = ['# Static', '', `${offer} ${compare} Keep it short.`].join('\n');
+  const findings = copyDriftFindings([{ file: 'AGENTS.md', markdown: root }, { file: 'static/AGENTS.md', markdown: behind }]);
+  assert.deepEqual(findings.map((f) => [f.file, f.line, f.rule]), [['static/AGENTS.md', 3, 'copy-drift']]);
+  assert.match(findings[0].match, /^a copy of AGENTS\.md:3 without its sentence 'Roll out by settling one section/u);
+
+  // The later file says more than the earlier one.
+  const ahead = ['# Static', '', `${offer} ${compare} ${settle} Keep it short. ${keep}`].join('\n');
+  assert.match(copyDriftFindings([{ file: 'AGENTS.md', markdown: root.replace(`- ${keep}`, '- Another item.') }, { file: 'static/AGENTS.md', markdown: ahead }])[0].match, /with a sentence it lacks, 'Keep the chosen surface/u);
+
+  // A paragraph that is meant to differ says so; one shared sentence among others is a shared clause.
+  const marked = behind.replace('Keep it short.', 'Keep it short. <!-- differs-by-profile: this profile has no owner review -->');
+  assert.deepEqual(copyDriftFindings([{ file: 'AGENTS.md', markdown: root }, { file: 'static/AGENTS.md', markdown: marked }]), []);
+  const clause = ['# Static', '', `This profile has its own way of choosing a surface, described in the profile guide. Its concepts are files in the repository, reviewed in the browser by the owner. ${compare}`].join('\n');
+  assert.deepEqual(copyDriftFindings([{ file: 'AGENTS.md', markdown: `${offer} ${compare} ${settle} ${keep}` }, { file: 'static/AGENTS.md', markdown: clause }]), []);
+});
+
+test('the paragraphs this repository\'s instruction files share read the same in each', () => {
+  assert.deepEqual(checkInstructionCopies(process.cwd()), []);
 });

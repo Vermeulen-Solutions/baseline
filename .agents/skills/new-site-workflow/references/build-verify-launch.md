@@ -10,6 +10,21 @@ Use the page brief's section argument and actual draft copy to inform the pacing
 
 Before writing a representative page's markup, outline its **section-by-section pacing blueprint** so no two adjacent sections repeat the same 3-column card grid (for example: Asymmetric Hero with live-coded `.ui-specimen` or framed focal media → `.grid-hairline` proof/metrics ledger or `<LogoTicker>` → `<Sidebar>` sticky narrative + bento/capability matrix → `<Section data-surface="dark" class="surface-spotlight">` showcase band → native `<Disclosure>` FAQ). Use Baseline's 4-voice typography helpers (`.eyebrow-telemetry` and `.tabular-nums` on real metadata, `.font-accent` only where the brand has that voice; no kicker labels or decorative section indices), 3-tier surface utilities (`.surface-elevated`, `.surface-glass`, `.surface-spotlight`), and architectural grids (`.grid-hairline`, `.bg-grid-blueprint`, `.frame-crosshair`). For a preserved composition or a comparison layout that needs uniform rows, record the concrete exception rather than treating the pacing checklist as optional. The example sequence is one option, not a template for every page: vary it by content, and run the generic-fingerprint check in `astro-site-design`. Use real content; do not invent factual metadata or controls to populate a specimen.
 
+**Decide what each text does when it is longer, before writing its markup.** The sample copy is the shortest the page will hold: an editor types a title three times as long, a translation runs longer, a visitor enlarges the text on their phone. `audit:composition` finds the result after the build as `text-cut`, `text-squeezed` and `text-covered`; a choice made here leaves nothing to find. Beside each section of the blueprint, list its texts that come from a content field, a data file or a translation, each with one of three outcomes, and build that outcome:
+
+- **It wraps** (the default): the frame grows with it. Give the frame `min-height`, not a fixed `height`, and stack pieces that stand side by side at 1440px one under another at 390px.
+- **It is cut to a set number of lines** (`line-clamp`), in a list or a card whose item links to a page that shows the text in full. When the item has no page of its own, it wraps.
+- **It moves behind a disclosure:** detail that only some visitors need (conditions, a long description, the small print of a price) goes in `<Disclosure>`, with its summary line visible.
+
+Four things hold whichever outcome is chosen:
+
+- A price, a date or time, a count, a status, a telephone number, an action's label and an error message are shown whole, because they are what the visitor acts on. A number stays on one line with its unit (`white-space: nowrap` on the pair).
+- Copy written for the design (a heading, a button or navigation label, a tag) is written to fit its place at 390px. When it does not fit, shorten the words or change the frame; cutting it leaves a sentence nobody wrote.
+- Two texts in one frame are two block elements (a figure and its caption, a label and its value, a date and a place inside one link), so each wraps on its own.
+- Text and controls stay in normal flow (block, grid, flex). Words that stand on a picture share its grid cell (`grid-area: 1 / 1` on both), so the frame grows with them. `position: absolute` is for decorative layers: a positioned text keeps its place when it grows and ends up under its neighbour.
+
+What the audit still reports after the build has its usual cause and fix in [world building](../../site-art-direction/references/world-building.md), under "Every word can be read at 390px and at 1440px".
+
 Before adding incoming images, use the installed `media:prepare` workflow in
 `docs/media-preparation.md`; inspect eligible stored copies before static asset
 integration or EmDash upload/readback. Keep full-size originals outside the
