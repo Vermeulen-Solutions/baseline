@@ -85,9 +85,17 @@ export function configCapabilities(source, runtime = 'node-sqlite') {
   return { status: 'observed-static', output: ['server', 'static'].includes(output) ? output : 'unknown', adapter: adapterKind, nodeMode: mode === 'standalone' ? mode : 'unknown', integrationsDynamic: dynamic, emdash: cms.length === 1, react, sqlite, d1, r2, localStorage: local, cache: cache.state === 'absent' ? 'absent' : 'configured-or-dynamic', i18n: localePolicy };
 }
 
-export function capabilityRules(source, runtime, add) {
+// The Workers build reads its own configuration when the site has one (docs/runtime-targets.md):
+// `astro build --config astro.cloudflare.config.mjs`. Auditing the Cloudflare runtime against the
+// default Node configuration would report the Node adapter as a mismatch.
+export const CLOUDFLARE_CONFIG = 'astro.cloudflare.config.mjs';
+export function runtimeConfigFile(runtime, exists) {
+  return runtime === 'cloudflare-d1-r2' && exists(CLOUDFLARE_CONFIG) ? CLOUDFLARE_CONFIG : 'astro.config.mjs';
+}
+
+export function capabilityRules(source, runtime, add, configFile = 'astro.config.mjs') {
   const facts = configCapabilities(source, runtime);
-  const evidence = ['astro.config.mjs'];
+  const evidence = [configFile];
   const unknown = facts.status !== 'observed-static';
   add('capability:server', unknown || facts.output === 'unknown' ? 'unverified' : facts.output === 'server' ? 'pass' : 'fail', 'EmDash server output', unknown ? 'Unsupported/dynamic config; not evaluated' : facts.output, { evidence });
   const adapterUnknown = unknown || facts.adapter === 'unknown' || (facts.adapter === 'node' && facts.nodeMode === 'unknown');
