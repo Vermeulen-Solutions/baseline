@@ -53,6 +53,8 @@ This command **never replaces `seed/seed.json`** and rejects existing/unsafe sta
 
 No live target is configured or certified in this phase. Remote adapters are tested with synthetic HTTP fixtures. Missing config/environment/account/database/token fails closed with exit 2 and does not search other projects or stored login contexts.
 
+`--config` names a Wrangler file (JSONC, JSON or TOML). The tools never run project code, so they refuse `cloudflare.config.ts` and a Wrangler file beside it ([Cloudflare CLI and Wrangler](cloudflare-cli.md)).
+
 ```sh
 npm run db:pull-remote -- --config ./wrangler.jsonc --env preview --account <explicit-account-id> --database <explicit-database-uuid> --out .emdash/backups/d1-inspection-001
 

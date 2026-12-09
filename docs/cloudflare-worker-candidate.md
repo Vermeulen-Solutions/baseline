@@ -8,6 +8,8 @@ Cloudflare Worker Version URLs and version overrides use the version's configure
 
 If the candidate adds core EmDash migrations, has an observed pending migration, or performs another data-changing action, take the recovery point required by [production deployment](production-deployment.md) before any candidate request. A version override can execute the new code against production D1 and may run supported automatic migrations. Check database compatibility with the currently serving version before testing. Do not use this flow to rehearse a migration that needs isolated data.
 
+The commands use Wrangler, as Baseline sites do. With the Cloudflare CLI, `cf deploy` asks before replacing the zero-traffic split this check leaves in place; see [Cloudflare CLI and Wrangler](cloudflare-cli.md).
+
 ## Upload and route a candidate at zero traffic
 
 Build using the site's normal production command and explicit Wrangler config/environment. Upload the built Worker as a version without deploying it. The commands are shown for macOS/Linux shells; in Windows PowerShell use `npm.cmd`, `pnpm.cmd` and `curl.exe` (PowerShell's `curl` is an alias for a different command):
