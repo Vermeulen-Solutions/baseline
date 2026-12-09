@@ -100,6 +100,17 @@ export default defineConfig({
         },
       },
     },
+    // Development only. Vite pre-bundles @emdash-cms/admin with its own ProseMirror copy, while
+    // EmDash's on-page editor loads ProseMirror from node_modules: with two copies the editor
+    // fails to mount ("Adding different instances of a keyed plugin"). Pre-bundling ProseMirror
+    // makes both use one copy. Builds bundle a single copy either way.
+    optimizeDeps: {
+      include: [
+        'prosemirror-changeset', 'prosemirror-commands', 'prosemirror-dropcursor', 'prosemirror-gapcursor',
+        'prosemirror-history', 'prosemirror-inputrules', 'prosemirror-keymap', 'prosemirror-model',
+        'prosemirror-schema-list', 'prosemirror-state', 'prosemirror-tables', 'prosemirror-transform', 'prosemirror-view',
+      ],
+    },
     define: { 'import.meta.env.STARTER_TEST_FIXTURES': JSON.stringify(testFixtures) },
     // Resolve each dependency's Zod version before bundling EmDash server chunks.
     // Optional tooling uses Zod 3; bare external imports in dist would select it.
