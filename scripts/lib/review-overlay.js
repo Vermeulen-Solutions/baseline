@@ -27,7 +27,7 @@
     [hidden] { display: none !important; }
     button, select, textarea { font: inherit; color: inherit; }
 
-    .hover-box, .flash-box {
+    .hover-box, .flash-box, .select-box {
       position: fixed;
       pointer-events: none;
       border-radius: 4px;
@@ -35,6 +35,10 @@
     .hover-box {
       border: 2px solid var(--br-accent);
       background: rgba(245, 158, 11, 0.08);
+    }
+    .select-box {
+      border: 2px dashed var(--br-accent);
+      background: rgba(245, 158, 11, 0.12);
     }
     .hover-tip {
       position: fixed;
@@ -60,17 +64,34 @@
 
     .toolbar {
       position: fixed;
-      right: 16px;
-      bottom: 16px;
+      right: 12px;
+      bottom: 12px;
+      max-width: calc(100vw - 24px);
       pointer-events: auto;
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 4px;
       padding: 5px;
       background: var(--br-bg);
       border: 1px solid var(--br-border);
+      border-radius: 20px;
+      box-shadow: var(--br-shadow);
+    }
+    .select-bar {
+      position: fixed;
+      right: 12px;
+      bottom: 58px;
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      background: var(--br-bg);
+      border: 1px solid var(--br-accent);
       border-radius: 999px;
       box-shadow: var(--br-shadow);
+      font-size: 12px;
     }
     .btn {
       display: inline-flex;
@@ -423,7 +444,8 @@
     return comments.map((c, idx) => {
       const box = c.box ? ` (${c.box.width}×${c.box.height})` : '';
       const vp = c.viewport ? ` @ ${c.viewport.width}×${c.viewport.height}` : '';
-      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${box}\n   ${c.text}`;
+      const grp = Array.isArray(c.group) && c.group.length > 1 ? ` (+${c.group.length - 1} more)` : '';
+      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}\n   ${c.text}`;
     }).join('\n\n');
   }
 
@@ -431,6 +453,10 @@
     connectedCallback() {
       if (this._mounted) return;
       this._mounted = true;
+
+      const isFramed = (() => {
+        try { return window.self !== window.top; } catch { return true; }
+      })();
 
       this.state = {
         pickMode: false,
@@ -443,6 +469,7 @@
         activeId: null,
         draft: null,
         hoverEl: null,
+        selected: [],
       };
 
       const shadow = this.attachShadow({ mode: 'open' });
@@ -459,6 +486,7 @@
       }
 
       shadow.innerHTML = `${adopted ? '' : `<style>${CSS}</style>`}
+        <div class="select-boxes"></div>
         <div class="hover-box" hidden></div>
         <div class="hover-tip" hidden></div>
         <div class="flash-box" hidden></div>
@@ -492,9 +520,19 @@
           </div>
           <div class="drawer__list"></div>
         </aside>
+        <div class="select-bar" hidden>
+          <span data-sel-count>0 selected</span>
+          <button type="button" class="btn btn--primary" data-act="comment-group">Comment</button>
+          <button type="button" class="btn btn--ghost" data-act="clear-select">Clear</button>
+        </div>
         <nav class="toolbar" aria-label="Review controls">
           <span class="status" role="status" hidden></span>
-          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Toggle comment picker (c)">Comment</button>
+          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element or Shift+click multiple (c)">Comment</button>
+          <div class="nav-group" data-vp ${isFramed ? 'hidden' : ''} role="group" aria-label="Preview width">
+            <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
+            <button type="button" class="btn" data-act="vp" data-w="768">768</button>
+            <button type="button" class="btn" data-act="vp" data-w="390">390</button>
+          </div>
           <div class="nav-group" data-nav hidden>
             <button type="button" class="btn btn--icon" data-act="prev" aria-label="Previous page">‹</button>
             <select class="nav-select" aria-label="Select page or version"></select>
@@ -509,6 +547,9 @@
       `;
 
       this.els = {
+        selectBoxes: shadow.querySelector('.select-boxes'),
+        selectBar: shadow.querySelector('.select-bar'),
+        selectCount: shadow.querySelector('[data-sel-count]'),
         hoverBox: shadow.querySelector('.hover-box'),
         hoverTip: shadow.querySelector('.hover-tip'),
         flashBox: shadow.querySelector('.flash-box'),
@@ -559,6 +600,7 @@
       this._raf = window.requestAnimationFrame(() => {
         this._raf = 0;
         this._layoutPins();
+        this._layoutSelections();
         if (this.state.pickMode && this.state.hoverEl) this._updateHover();
       });
     }
@@ -569,6 +611,9 @@
         if (!target) return;
         const act = target.dataset.act;
         if (act === 'pick') return this._setPickMode(!this.state.pickMode);
+        if (act === 'vp') return window.location.assign(`/__review/shell?path=${encodeURIComponent(currentRoute())}&w=${encodeURIComponent(target.dataset.w)}`);
+        if (act === 'comment-group') return this._openGroupComposer();
+        if (act === 'clear-select') return this._clearSelection();
         if (act === 'drawer') return this._setDrawer(!this.state.drawerOpen);
         if (act === 'close-drawer') return this._setDrawer(false);
         if (act === 'cancel-compose') return this._closeComposer();
@@ -647,6 +692,15 @@
         event.stopImmediatePropagation();
         const el = document.elementFromPoint(event.clientX, event.clientY) || (event.target instanceof Element ? event.target : null);
         if (!el || el === this || this.contains(el)) return;
+        if (event.shiftKey) {
+          this._toggleSelection(el);
+          return;
+        }
+        if (this.state.selected.length > 0) {
+          if (!this.state.selected.includes(el)) this._toggleSelection(el);
+          this._openGroupComposer(event.clientX, event.clientY);
+          return;
+        }
         this._openComposer(el, event.clientX, event.clientY);
       };
 
@@ -668,11 +722,19 @@
             event.preventDefault();
             return this._setDrawer(false);
           }
+          if (this.state.selected.length) {
+            event.preventDefault();
+            return this._clearSelection();
+          }
           if (this.state.pickMode) {
             event.preventDefault();
             return this._setPickMode(false);
           }
           return;
+        }
+        if (!typing && event.key === 'Enter' && this.state.pickMode && this.state.selected.length && this.els.composer.hidden) {
+          event.preventDefault();
+          return this._openGroupComposer();
         }
         if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'c') {
           event.preventDefault();
@@ -720,7 +782,84 @@
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
         this.els.hoverTip.hidden = true;
+        this._clearSelection();
       }
+    }
+
+    _toggleSelection(el) {
+      const idx = this.state.selected.indexOf(el);
+      if (idx !== -1) this.state.selected.splice(idx, 1);
+      else if (this.state.selected.length < 20) this.state.selected.push(el);
+      this._renderSelection();
+    }
+
+    _clearSelection() {
+      this.state.selected = [];
+      this._renderSelection();
+    }
+
+    _renderSelection() {
+      this.state.selected = this.state.selected.filter((el) => el && el.isConnected);
+      const count = this.state.selected.length;
+      this.els.selectBar.hidden = count === 0;
+      this.els.selectCount.textContent = `${count} selected`;
+      this._layoutSelections();
+    }
+
+    _layoutSelections() {
+      this.els.selectBoxes.innerHTML = '';
+      for (const el of this.state.selected) {
+        if (!el || !el.isConnected) continue;
+        const r = el.getBoundingClientRect();
+        const box = document.createElement('div');
+        box.className = 'select-box';
+        box.style.left = `${r.left}px`;
+        box.style.top = `${r.top}px`;
+        box.style.width = `${r.width}px`;
+        box.style.height = `${r.height}px`;
+        this.els.selectBoxes.appendChild(box);
+      }
+    }
+
+    _openGroupComposer(clientX, clientY) {
+      const els = this.state.selected.filter((el) => el && el.isConnected);
+      if (!els.length) return;
+      if (els.length === 1) {
+        const r = els[0].getBoundingClientRect();
+        return this._openComposer(els[0], clientX ?? r.left, clientY ?? r.bottom);
+      }
+      const group = els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          selector: selectorFor(el),
+          label: labelFor(el),
+          elementText: textFor(el),
+          box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        };
+      });
+      const minX = Math.min(...group.map((g) => g.box.x));
+      const minY = Math.min(...group.map((g) => g.box.y));
+      const maxR = Math.max(...group.map((g) => g.box.x + g.box.width));
+      const maxB = Math.max(...group.map((g) => g.box.y + g.box.height));
+      const unionBox = { x: minX, y: minY, width: maxR - minX, height: maxB - minY };
+      this.state.draft = {
+        page: currentRoute(),
+        selector: group[0].selector,
+        tag: 'group',
+        label: `${group.length} elements`,
+        elementText: group.map((g) => g.label).join(', ').slice(0, 140),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        box: unionBox,
+        group,
+      };
+      this.els.composerTarget.textContent = `${group[0].selector} (+${group.length - 1} more)`;
+      this.els.textarea.value = '';
+      const pos = clampBox((clientX ?? minX) + 8, (clientY ?? maxB) + 8, 320, 170);
+      this.els.composer.style.left = `${pos.left}px`;
+      this.els.composer.style.top = `${pos.top}px`;
+      this.els.composer.hidden = false;
+      this._setPickMode(false);
+      window.setTimeout(() => this.els.textarea.focus(), 0);
     }
 
     _setDrawer(open) {
@@ -956,7 +1095,8 @@
       head.className = 'popover__head';
       const sel = document.createElement('span');
       sel.className = 'popover__sel';
-      sel.textContent = `${comment.id} · ${comment.selector}`;
+      const groupNote = Array.isArray(comment.group) && comment.group.length > 1 ? ` (+${comment.group.length - 1} more)` : '';
+      sel.textContent = `${comment.id} · ${comment.selector}${groupNote}`;
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'btn btn--icon';
@@ -1064,7 +1204,8 @@
         note.textContent = comment.text;
         const sel = document.createElement('span');
         sel.className = 'item__sel';
-        sel.textContent = `${comment.selector}${comment.elementText ? ` — ${comment.elementText}` : ''}`;
+        const grp = Array.isArray(comment.group) && comment.group.length > 1 ? ` (+${comment.group.length - 1} elements)` : '';
+        sel.textContent = `${comment.selector}${grp}${comment.elementText ? ` — ${comment.elementText}` : ''}`;
         goto.append(note, sel);
 
         card.append(meta, goto);

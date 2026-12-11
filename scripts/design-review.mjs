@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Local browser-native element-pinned review server and CLI for Baseline HTML concepts and local Astro routes.
 //
-//   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>]
-//   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json]
+//   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>] [--open]
+//   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json] [--open]
 //   npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]
 //   npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]
 //   npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]
 //   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import path from 'node:path';
@@ -54,7 +55,7 @@ export function parseArgs(argv) {
   if (!['serve', 'list', 'resolve', 'reopen', 'reply', 'wait'].includes(command)) {
     throw Error(`Unknown subcommand "${command}". Use serve, list, resolve, reopen, reply or wait.`);
   }
-  const out = { command, port: 4410, all: false, json: false, positional: [] };
+  const out = { command, port: 4410, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => {
@@ -68,11 +69,13 @@ export function parseArgs(argv) {
     else if (flag === '--store') out.store = value();
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
+    else if (flag === '--open') out.open = true;
     else if (flag === '--all') out.all = true;
     else if (flag === '--json') out.json = true;
     else if (!flag.startsWith('--')) out.positional.push(flag);
     else throw Error(`Unknown option: ${flag}`);
   }
+  if (out.open && command !== 'serve') throw Error('--open is only supported with serve.');
   if (out.dir && out.store === undefined && command !== 'serve') out.store = path.join(out.dir, 'review-comments.json');
   if (command === 'serve') {
     if (Boolean(out.dir) === Boolean(out.proxy)) throw Error('serve requires exactly one of --dir <folder> or --proxy <loopback-url>.');
@@ -178,16 +181,160 @@ export function listHtmlPages(dir) {
   return pages;
 }
 
+export function openBrowserCommand(url, platform = process.platform) {
+  if (platform === 'win32') return { command: 'cmd.exe', args: ['/c', 'start', '', url] };
+  if (platform === 'darwin') return { command: 'open', args: [url] };
+  return { command: 'xdg-open', args: [url] };
+}
+
+export function safeShellPath(value) {
+  const raw = String(value ?? '/').trim();
+  if (!raw || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '/';
+  const noHash = raw.split('#')[0];
+  const normalized = noHash.startsWith('/') ? noHash : `/${noHash}`;
+  return /^\/(?:index\.html?)?$/i.test(normalized) ? '/' : normalized;
+}
+
+const SHELL_WIDTHS = new Set([1440, 768, 390]);
+const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
+  const targetPath = safeShellPath(rawPath);
+  const w = SHELL_WIDTHS.has(Number(width)) ? Number(width) : 390;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baseline Review · ${escHtml(targetPath)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #111113;
+      color: #f4f4f5;
+      font: 400 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    .bar {
+      height: 48px;
+      padding: 0 16px;
+      background: #18181b;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .route {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #a1a1aa;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .widths { display: flex; align-items: center; gap: 6px; }
+    .wbtn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #27272a;
+      color: #f4f4f5;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .wbtn[aria-pressed="true"] {
+      background: #f59e0b;
+      color: #18181b;
+      border-color: #f59e0b;
+      font-weight: 600;
+    }
+    .stage {
+      flex: 1;
+      overflow: auto;
+      padding: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    iframe {
+      box-sizing: content-box;
+      width: ${w}px;
+      max-width: none;
+      height: calc(100vh - 72px);
+      border: 0;
+      outline: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      background: #ffffff;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <span class="route" id="route-label">${escHtml(targetPath)}</span>
+    <div class="widths" role="group" aria-label="Viewport width">
+      <button type="button" class="wbtn" data-full="1">Full</button>
+      <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
+      <button type="button" class="wbtn" data-w="768" aria-pressed="${w === 768}">768</button>
+      <button type="button" class="wbtn" data-w="390" aria-pressed="${w === 390}">390</button>
+    </div>
+  </header>
+  <main class="stage">
+    <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+  </main>
+  <script>
+    (() => {
+      const frame = document.getElementById('review-frame');
+      const label = document.getElementById('route-label');
+      const btns = Array.from(document.querySelectorAll('[data-w]'));
+      let curWidth = ${w};
+      const currentPath = () => {
+        try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
+        catch { return ${JSON.stringify(targetPath)}; }
+      };
+      const syncUrl = () => {
+        const p = currentPath();
+        label.textContent = p;
+        history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth);
+      };
+      frame.addEventListener('load', syncUrl);
+      document.querySelector('[data-full]').addEventListener('click', () => {
+        window.location.assign(currentPath());
+      });
+      for (const btn of btns) {
+        btn.addEventListener('click', () => {
+          curWidth = Number(btn.dataset.w);
+          frame.style.width = curWidth + 'px';
+          for (const b of btns) b.setAttribute('aria-pressed', String(b === btn));
+          syncUrl();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export function formatText(comments, label = 'review store') {
   if (!comments.length) return `No comments to act on in ${label}.`;
   return comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
+    const groupList = Array.isArray(comment.group) && comment.group.length > 1
+      ? comment.group.map((item) => item.selector).filter(Boolean).join(', ')
+      : '';
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
       box ? `  box:     ${box}` : null,
+      groupList ? `  group:   ${groupList}` : null,
       `  note:    ${comment.text}`,
     ];
     for (const reply of comment.replies ?? []) {
@@ -244,6 +391,11 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
+function sanitizeBox(raw) {
+  if (!raw || !['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(raw[k])))) return undefined;
+  return { x: Math.round(Number(raw.x)), y: Math.round(Number(raw.y)), width: Math.round(Number(raw.width)), height: Math.round(Number(raw.height)) };
+}
+
 function sanitizeCommentInput(body) {
   const text = String(body.text ?? '').trim();
   if (!text) return { error: 'Comment text is required.' };
@@ -254,10 +406,16 @@ function sanitizeCommentInput(body) {
   const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
     ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
     : undefined;
-  const box = body.box && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(body.box[k])))
-    ? { x: Math.round(Number(body.box.x)), y: Math.round(Number(body.box.y)), width: Math.round(Number(body.box.width)), height: Math.round(Number(body.box.height)) }
+  const box = sanitizeBox(body.box);
+  const group = Array.isArray(body.group) && body.group.length > 1
+    ? body.group.slice(0, 20).map((item) => ({
+      selector: String(item?.selector ?? '').slice(0, 400),
+      label: item?.label ? String(item.label).slice(0, 120) : '',
+      elementText: item?.elementText ? String(item.elementText).slice(0, 200) : '',
+      box: sanitizeBox(item?.box),
+    })).filter((item) => item.selector)
     : undefined;
-  return { page, selector, label, elementText, viewport, box, text };
+  return { page, selector, label, elementText, viewport, box, ...(group?.length > 1 ? { group } : {}), text };
 }
 
 function proxyRequest(req, res, targetOrigin) {
@@ -307,8 +465,15 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
   const resolvedStore = path.resolve(storePath);
 
   let server;
-  const handleApi = async (req, res, pathname, boundPort) => {
+  const handleApi = async (req, res, url, boundPort) => {
+    const pathname = url.pathname;
     if (!isLoopbackHost(req.headers.host, boundPort)) return sendJson(res, 403, { error: 'Forbidden host' });
+    if (req.method === 'GET' && pathname === '/__review/shell') {
+      const html = renderReviewShell({ path: url.searchParams.get('path') ?? '/', width: url.searchParams.get('w') ?? 390 });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(html);
+      return;
+    }
     if (req.method === 'GET' && pathname === OVERLAY_URL) {
       const script = readFileSync(OVERLAY_PATH, 'utf8');
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
@@ -405,7 +570,7 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     const boundPort = server.address()?.port ?? port;
 
     if (url.pathname.startsWith('/__review/')) {
-      try { await handleApi(req, res, url.pathname, boundPort); } catch (error) {
+      try { await handleApi(req, res, url, boundPort); } catch (error) {
         if (!res.headersSent) sendJson(res, 500, { error: error.message });
       }
       return;
@@ -469,8 +634,8 @@ async function main() {
   if (options.help) {
     console.log([
       'Usage:',
-      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>]',
-      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>]',
+      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>] [--open]',
+      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>] [--open]',
       '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
       '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
@@ -493,7 +658,12 @@ async function main() {
     process.on('SIGTERM', shutdown);
     server.on('listening', () => {
       const target = options.dir ? path.resolve(options.dir) : options.proxy;
-      console.log(`Serving review for ${target} on http://127.0.0.1:${options.port}/ (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      const reviewUrl = `http://127.0.0.1:${options.port}/`;
+      console.log(`Serving review for ${target} on ${reviewUrl} (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      if (options.open) {
+        const { command, args } = openBrowserCommand(reviewUrl);
+        spawn(command, args, { stdio: 'ignore', detached: true }).unref();
+      }
     });
     server.on('error', (error) => {
       console.error(error.code === 'EADDRINUSE' ? `Port ${options.port} is in use: pick another with --port.` : error.message);
