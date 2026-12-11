@@ -19,6 +19,16 @@ reference grid, copy and navigation stay unchanged. “Add an optional field”
 keeps older entries valid and defines the public behavior when it is absent.
 Resolve only consequential missing choices; continue useful independent work.
 
+### Prove brownfield UI findings before proposing changes
+
+Every styling or UI finding on an existing site requires three verified proofs before entering an audit report or follow-up plan:
+
+- **Contract:** cite an explicit decision in the Art Direction Record, `src/styles/global.css`, or a direct visual/copy contradiction within the same visitor task. Repetition, a personal stylistic preference, or an omitted optional pattern does not establish a contract.
+- **Runtime:** trace the actual import graph, cascade layer, and rendered route to confirm the cited token, rule, or component reaches the surface in production.
+- **Correction:** state one concrete change that reuses an existing token, primitive, or pattern (or name why the existing system cannot express it).
+
+Re-open each cited file to falsify candidates before presenting them, and cap unrequested polish proposals to the three highest-leverage verified findings. When a proposed change touches a shared token or shared component, list three consumer sets explicitly in the plan: **Inherit** (consumers that receive the change intentionally), **Verify** (sibling routes or states that need rendered re-checking), and **Exclude** (accepted local exceptions kept untouched).
+
 ### Turn an audit into a delivery plan
 
 For an audit request, use `new-site-workflow`'s **Audit requests and release completion** policy. Lead with a recommended follow-up sequence, why it matters, the changes and boundaries, meaningful decisions and how success will be verified. Keep diagnostic detail behind those actions; producing a report is not a substitute for proposing what to do next. An audit-only request ends with that actionable plan for user selection, not unrequested code or CMS changes. Reuse any implementation scope already approved.

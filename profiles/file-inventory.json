@@ -1396,6 +1396,18 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/design-review.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/review-overlay.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/design-review.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/check-design-prompt.mjs": {
       "disposition": "shared",
       "static": "copy"
