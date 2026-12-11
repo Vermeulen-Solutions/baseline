@@ -1,0 +1,268 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createServer, request as httpRequest } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  parseArgs,
+  resolveRequest,
+  isLoopbackProxyUrl,
+  isLoopbackHost,
+  isLoopbackOrigin,
+  injectOverlay,
+  relaxLoopbackCsp,
+  readStore,
+  formatText,
+  listHtmlPages,
+  createReviewServer,
+} from '../scripts/design-review.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../scripts/design-review.mjs', import.meta.url));
+
+test('parseArgs validates serve modes, loopback proxy, ports and CLI subcommands', () => {
+  const dirArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']);
+  assert.equal(dirArgs.command, 'serve');
+  assert.equal(dirArgs.port, 4410);
+  assert.equal(dirArgs.store, path.join('audit/visual-concepts/r1', 'review-comments.json'));
+
+  const proxyArgs = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--port', '4420']);
+  assert.equal(proxyArgs.proxy, 'http://127.0.0.1:4321');
+  assert.equal(proxyArgs.port, 4420);
+  assert.equal(proxyArgs.store, path.join('audit', 'review-comments.json'));
+
+  assert.throws(() => parseArgs(['serve']), /exactly one of --dir/);
+  assert.throws(() => parseArgs(['serve', '--dir', 'a', '--proxy', 'http://127.0.0.1:4321']), /exactly one of --dir/);
+  assert.throws(() => parseArgs(['serve', '--proxy', 'https://example.com']), /loopback/);
+  assert.throws(() => parseArgs(['serve', '--proxy', 'http://192.168.1.10:4321']), /loopback/);
+  assert.throws(() => parseArgs(['serve', '--dir', 'a', '--port', '80']), /--port must be/);
+  assert.throws(() => parseArgs(['resolve']), /requires one or more/);
+  assert.throws(() => parseArgs(['reply', 'c-1']), /requires <id> and <text>/);
+  assert.throws(() => parseArgs(['unknown']), /Unknown subcommand/);
+
+  assert.equal(isLoopbackProxyUrl('http://localhost:4321'), true);
+  assert.equal(isLoopbackProxyUrl('http://[::1]:4321'), true);
+  assert.equal(isLoopbackHost('127.0.0.1:4410', 4410), true);
+  assert.equal(isLoopbackHost('evil.example:4410', 4410), false);
+  assert.equal(isLoopbackOrigin('http://localhost:4410', 4410), true);
+  assert.equal(isLoopbackOrigin('http://localhost:9999', 4410), false);
+});
+
+test('resolveRequest keeps static requests inside root and listHtmlPages puts index.html first', () => {
+  const root = path.resolve('fixture-root');
+  assert.equal(resolveRequest(root, '/direction-a.html'), path.join(root, 'direction-a.html'));
+  assert.equal(resolveRequest(root, '/../secret.txt'), path.join(root, 'secret.txt'));
+  assert.equal(resolveRequest(root, '/%00bad'), null);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-pages-'));
+  try {
+    writeFileSync(path.join(dir, 'z-last.html'), '<h1>z</h1>');
+    writeFileSync(path.join(dir, 'index.html'), '<h1>index</h1>');
+    writeFileSync(path.join(dir, 'a-first.html'), '<h1>a</h1>');
+    writeFileSync(path.join(dir, 'notes.txt'), 'not html');
+    assert.deepEqual(listHtmlPages(dir), ['index.html', 'a-first.html', 'z-last.html']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('injectOverlay appends overlay script once and relaxLoopbackCsp keeps self allowed', () => {
+  const withBody = injectOverlay('<html><body><h1>Hi</h1></body></html>');
+  assert.match(withBody, /<script src="\/__review\/overlay\.js" defer><\/script><\/body>/);
+  assert.equal(injectOverlay(withBody), withBody);
+
+  const csp = relaxLoopbackCsp("default-src 'none'; script-src 'sha256-abc'; style-src 'self'");
+  assert.match(csp, /script-src 'self' 'sha256-abc'/);
+  assert.match(csp, /connect-src 'self'/);
+});
+
+test('static review server injects overlay, blocks Host/Origin forgery, and supports full comment CRUD + CLI', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-static-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Concept A</h1></body></html>');
+  writeFileSync(path.join(dir, 'direction-b.html'), '<!doctype html><html><body><h1>Concept B</h1></body></html>');
+  writeFileSync(path.join(dir, 'styles.css'), 'body { color: black; }');
+
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(await htmlRes.text(), /\/__review\/overlay\.js/);
+
+    const cssRes = await fetch(`${base}/styles.css`);
+    assert.equal(await cssRes.text(), 'body { color: black; }');
+
+    const overlayRes = await fetch(`${base}/__review/overlay.js`);
+    assert.equal(overlayRes.status, 200);
+    assert.match(overlayRes.headers.get('content-type'), /text\/javascript/);
+    assert.match(await overlayRes.text(), /baseline-review-overlay/);
+
+    const pagesRes = await fetch(`${base}/__review/pages`);
+    assert.deepEqual(await pagesRes.json(), { pages: ['index.html', 'direction-b.html'] });
+
+    // Security gates: wrong Host, missing Origin, wrong Content-Type, oversized body
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/comments`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
+
+    const badOrigin = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: 'http://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'forged' }),
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const badType = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ text: 'bad type' }),
+    });
+    assert.equal(badType.status, 403);
+
+    const tooBig = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'x'.repeat(270 * 1024) }),
+    });
+    assert.equal(tooBig.status, 413);
+
+    // Create comment (verifying /index.html normalizes to /)
+    const createRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page: '/index.html',
+        selector: 'h1',
+        label: 'h1',
+        elementText: 'Concept A',
+        viewport: { width: 1440, height: 900 },
+        box: { x: 24, y: 20, width: 320, height: 48 },
+        text: 'Make the display headline larger',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    assert.equal(created.comment.id, 'c-1');
+    assert.equal(created.comment.page, '/');
+    assert.equal(created.comment.status, 'open');
+
+    // Send trigger stamps lastSentAt
+    const sendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/' }),
+    });
+    assert.equal(sendRes.status, 200);
+    assert.ok((await sendRes.json()).store.lastSentAt);
+
+    // CLI list, reply, resolve, reopen
+    const listed = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(listed, /c-1 \[open\] \/ @ 1440×900/);
+    assert.match(listed, /Make the display headline larger/);
+
+    execFileSync(process.execPath, [SCRIPT, 'reply', 'c-1', 'Increased to step-5', '--store', storePath], { encoding: 'utf8' });
+    execFileSync(process.execPath, [SCRIPT, 'resolve', 'c-1', '--note', 'Verified at 390 and 1440', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(readStore(storePath).comments[0].status, 'resolved');
+    assert.equal(readStore(storePath).comments[0].replies.length, 2);
+
+    const openList = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(openList, /No comments to act on/);
+
+    execFileSync(process.execPath, [SCRIPT, 'reopen', 'c-1', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(readStore(storePath).comments[0].status, 'open');
+
+    const badResolve = spawnSync(process.execPath, [SCRIPT, 'resolve', 'c-999', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(badResolve.status, 1);
+
+    // Delete via HTTP
+    const delRes = await fetch(`${base}/__review/comments/c-1`, {
+      method: 'DELETE',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(readStore(storePath).comments.length, 0);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy review server injects overlay into upstream HTML, relaxes CSP, and passes assets through', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-proxy-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((req, res) => {
+    if (req.url === '/app.css') {
+      res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+      res.end('main { display: grid; }');
+      return;
+    }
+    const html = '<!doctype html><html><body><main><h1>Live Astro Route</h1></main></body></html>';
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': String(Buffer.byteLength(html)),
+      'content-security-policy': "default-src 'self'; script-src 'sha256-test'; connect-src 'none'",
+    });
+    res.end(html);
+  });
+
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
+  const proxyServer = createReviewServer({ proxy: upstreamOrigin, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const proxyOrigin = `http://127.0.0.1:${proxyServer.address().port}`;
+
+    const pageRes = await fetch(`${proxyOrigin}/`);
+    assert.equal(pageRes.status, 200);
+    const body = await pageRes.text();
+    assert.match(body, /Live Astro Route/);
+    assert.match(body, /\/__review\/overlay\.js/);
+    assert.match(pageRes.headers.get('content-security-policy'), /script-src 'self' 'sha256-test'/);
+    assert.match(pageRes.headers.get('content-security-policy'), /connect-src 'self'/);
+
+    const cssRes = await fetch(`${proxyOrigin}/app.css`);
+    assert.equal(await cssRes.text(), 'main { display: grid; }');
+
+    const pagesRes = await fetch(`${proxyOrigin}/__review/pages`);
+    assert.deepEqual(await pagesRes.json(), { pages: [] });
+  } finally {
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('formatText prints readable agent blocks with element metadata and replies', () => {
+  const out = formatText([{
+    id: 'c-4',
+    status: 'open',
+    page: '/about',
+    selector: 'section.hero > h1',
+    label: 'h1',
+    elementText: 'Workshop since 1984',
+    viewport: { width: 390, height: 844 },
+    box: { x: 16, y: 80, width: 358, height: 64 },
+    text: 'Keep on two lines at 390px',
+    replies: [{ author: 'agent', text: 'Tightened step-4 clamp' }],
+  }]);
+  assert.match(out, /#1 c-4 \[open\] \/about @ 390×844/);
+  assert.match(out, /element: section\.hero > h1 \(h1\)/);
+  assert.match(out, /box:\s+358×64 at 16,80/);
+  assert.match(out, /reply:\s+\[agent\] Tightened step-4 clamp/);
+});
