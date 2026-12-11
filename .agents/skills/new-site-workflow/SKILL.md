@@ -77,7 +77,7 @@ An unqualified audit request asks for evidence and an actionable follow-up plan:
 
 ## Conditional references
 
-Read only the one that matches the request:
+Read a conditional reference only when its stated trigger holds; do not preload unrelated references to be thorough. Read only the one that matches the request:
 
 | When | Read |
 | --- | --- |

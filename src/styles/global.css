@@ -1,5 +1,10 @@
 @layer theme, base, vendor, astro, components, utilities;
 @import "tailwindcss";
+@source not "../../docs/**";
+@source not "../../audit/**";
+@source not "../../scripts/**";
+@source not "../../tests/**";
+@source not "../../**/*.md";
 /* Opt-in aliases for registry components in quarantine: @import "./registry-aliases.css"; */
 
 /*
@@ -123,6 +128,8 @@
 	--duration-base: 200ms;
 	--duration-slow: 250ms;
 	--duration-slower: 380ms;
+	--duration-entrance: 550ms;
+	--duration-dramatic: 850ms;
 
 	/* Layering, lowest to highest. */
 	--z-behind: -1;
@@ -191,6 +198,7 @@
 	html {
 		scroll-behavior: smooth;
 		overflow-x: hidden;
+		scrollbar-gutter: stable;
 	}
 
 	html:focus-within {
