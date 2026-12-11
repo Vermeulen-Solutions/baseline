@@ -44,9 +44,14 @@ interface Props {
    * (src/lib/page-transition-script.ts). Omitted changes nothing.
    */
   transitionStyle?: TransitionStyle;
+  /** Optional root-relative WOFF2 font paths to preload in `<head>` for above-the-fold text. */
+  criticalFonts?: string[];
 }
 
-const { title, description, canonical, metadataOwner = 'shell', lang = 'en', dir, skipLinkLabel = 'Skip to content', spacingPolicy = 'legacy', sectionJoins, surface, darkReaderLock = false, pageTransitions = 'none', prefetch = 'off', transitionStyle: rawTransitionStyle } = Astro.props;
+const { title, description, canonical, metadataOwner = 'shell', lang = 'en', dir, skipLinkLabel = 'Skip to content', spacingPolicy = 'legacy', sectionJoins, surface, darkReaderLock = false, pageTransitions = 'none', prefetch = 'off', transitionStyle: rawTransitionStyle, criticalFonts = [] } = Astro.props;
+const preloadFonts = Array.isArray(criticalFonts)
+  ? [...new Set(criticalFonts.map((entry) => typeof entry === 'string' ? entry.trim() : '').filter(Boolean))]
+  : [];
 const resolvedDir = dir ?? getLocaleDirection(lang);
 const prefetchRules = speculationRules(prefetch);
 const transitionStyle = TRANSITION_STYLES.includes(rawTransitionStyle as TransitionStyle) ? rawTransitionStyle : undefined;
@@ -77,6 +82,7 @@ const routerSupport = pageTransitions !== 'cross-document';
     {darkReaderLock === true && <meta name="darkreader-lock" />}
     {metadataOwner === 'shell' && description && <meta name="description" content={description} />}
     {metadataOwner === 'shell' && canonical && <link rel="canonical" href={canonical} />}
+    {preloadFonts.map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}
     {prefetchRules && <script type="speculationrules" is:inline set:html={prefetchRules}></script>}
     <script>
       import { initThemeController } from '../lib/theme';

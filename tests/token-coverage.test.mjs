@@ -61,6 +61,8 @@ const PUBLIC_CONTRACT_TOKENS = new Set([
   '--ease-smooth',
   '--ease-snappy',
   '--ease-spring',
+  '--duration-entrance',
+  '--duration-dramatic',
   '--measure-content-safe',
   // Media queries cannot read custom properties; these name the thresholds for Tailwind sm:/md:.
   '--breakpoint-sm', '--breakpoint-md',

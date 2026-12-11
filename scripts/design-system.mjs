@@ -66,6 +66,8 @@ export const OPTIONAL_THEME_TOKENS = [
   '--duration-base',
   '--duration-slow',
   '--duration-slower',
+  '--duration-entrance',
+  '--duration-dramatic',
   '--ease-exit',
   '--radius-pill',
   '--focus-ring-width',

@@ -1,6 +1,6 @@
 # Interaction motion and polish review
 
-Read when implementing or reviewing motion on controls, menus, disclosures, dialogs, toasts, cards, hover/press feedback or page-level reveals, or when an existing animation feels slow, jumpy or janky. Impeccable's `reference/animate.md` decides whether the site needs motion at all and which focal moment deserves authorship. This reference turns that decision into interface mechanics that pass a strict review. For controls it does not ask for more motion: a correct control sometimes has no animation. The motion of the site's world (one arrival on the first screen, the named world motions that bring its objects in, and the ambient loops) is set by the four layers in [world building](../../site-art-direction/references/world-building.md), and on a Baseline site the recorded `World` answers Impeccable's question of whether the site moves; this file's restraint applies to controls and to text being read.
+Read when implementing or reviewing motion on controls, menus, disclosures, dialogs, toasts, cards, hover/press feedback or page-level reveals, or when an existing animation feels slow, jumpy or janky. Impeccable's `reference/animate.md` decides whether the site needs motion at all and which focal moment deserves authorship. This reference turns that decision into interface mechanics that pass a strict review. Separate repeated UI controls from section and hero choreography: controls (buttons, tabs, menus, disclosures) stay fast and quiet, while hero arrivals, scroll choreography, pointer spotlights and progressive-enhancement effects (`src/lib/behaviours.ts`, [motion effects toolbox](motion-effects-toolbox.md)) are encouraged on every tier as long as content starts visible without JavaScript, causes zero layout shift and honours `prefers-reduced-motion`.
 
 ## Decide whether it moves
 
@@ -39,7 +39,7 @@ A menu, dialog, disclosure or toast is first a component with focus, keyboard an
 - Menus, popovers and tooltips grow from their trigger: set `transform-origin` toward the trigger. Centered dialogs keep a centered origin.
 - Use percentage translates (`translateY(100%)`) for elements of unknown size rather than fixed pixels.
 - Never use `ease-in` on interface motion; it delays the moment the visitor is watching. Use a strong ease-out for entering and exiting, ease-in-out for movement on screen, and `linear` only for constant motion such as progress.
-- Extend the site's existing tokens before introducing curves. The starter ships `--ease-smooth` and `--ease-snappy` (both strong ease-out curves), `--ease-spring`, a `linear()` curve that overshoots, and `--ease-exit`, an accelerating curve for an element leaving; keep the overshoot for small playful details, not dialogs, menus or reading content. Durations are `--duration-fast`, `--duration-base`, `--duration-slow` and `--duration-slower`. Do not hand-roll a near-duplicate curve, and do not reach for Tailwind's default names (`--ease-out`, `--ease-in-out`, `--radius-sm`): they are not Baseline tokens, and `npm run check:css -- --guardrails` reports them as `undefined-token`.
+- Extend the site's existing tokens before introducing curves. The starter ships `--ease-smooth` and `--ease-snappy` (both strong ease-out curves), `--ease-spring`, a `linear()` curve that overshoots, and `--ease-exit`, an accelerating curve for an element leaving; keep the overshoot for small playful details, not dialogs, menus or reading content. Durations are `--duration-fast`, `--duration-base`, `--duration-slow` and `--duration-slower` for controls, plus `--duration-entrance` (`550ms`) and `--duration-dramatic` (`850ms`) for focal hero entrances, masked line rises and section choreography. Do not hand-roll a near-duplicate curve, and do not reach for Tailwind's default names (`--ease-out`, `--ease-in-out`, `--radius-sm`): they are not Baseline tokens, and `npm run check:css -- --guardrails` reports them as `undefined-token`.
 
 | Element | Typical duration |
 | --- | --- |
@@ -49,7 +49,7 @@ A menu, dialog, disclosure or toast is first a component with focus, keyboard an
 | Dialog or drawer | 200–300 ms, up to about 500 ms for a large drawer |
 | Authored focal entrance or explanatory sequence | Longer, per Impeccable's focal-moment guidance |
 
-Interface motion stays under 300 ms unless a recorded reason applies. Exits are as fast as or faster than entrances. Stagger only content that appears as a list, at 30–80 ms per item with a capped total, and never block interaction while it plays.
+Repeated interface controls stay under 300 ms unless a recorded reason applies; focal hero arrivals and section choreography use `--duration-entrance` (`550ms`) or `--duration-dramatic` (`850ms`) paired with `--ease-snappy` or `--ease-smooth` (see [motion effects toolbox](motion-effects-toolbox.md) and `src/lib/behaviours.ts`). Exits are as fast as or faster than entrances. Stagger only content that appears as a list, at 30–80 ms per item with a capped total, and never block interaction while it plays.
 
 ## Page transitions and arrival
 

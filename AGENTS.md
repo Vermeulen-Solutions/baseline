@@ -114,10 +114,16 @@ commands as new-site-workflow's impeccable-passes.md sets out.
   objects, a path drawing with `stroke-dashoffset` or a `clip-path` reveal), new motion inside
   `prefers-reduced-motion: no-preference`, and only defined scale tokens (`--duration-*`,
   `--ease-*`, `--radius-*`, `--focus-ring-*`; `check:css -- --guardrails` flags others).
-  Prefer native `<details>`, `<dialog>`, popover and the shell's cross-document page
-  transitions over scripts; see design-framework.md section 5. One exception, decided in the
-  record: when it says `Motion Tier: impression`, the smoothed scroll, the Interlude page
-  transitions and the pinned scene are required and may use scripts, built exactly as
+  Keep core navigation, `<details>`, `<dialog>`, popover and forms zero-JS, using the shell's
+  cross-document page transitions by default; see design-framework.md section 5.
+  Progressive-enhancement visual behaviours (`src/lib/behaviours.ts`,
+  `astro-site-design/references/motion-effects-toolbox.md`) — such as staggered reveals,
+  sticky-split image swaps, pointer spotlights and scroll choreography — are encouraged on every
+  motion tier when content remains visible and usable without JavaScript, adds zero layout shift,
+  uses defined scale tokens (`--duration-fast` through `--duration-dramatic`) and stands still under
+  `prefers-reduced-motion: reduce`. One exception, decided in the record: when it says
+  `Motion Tier: impression`, the smoothed scroll, the Interlude page transitions and the pinned
+  scene are required and may use scripts, built exactly as
   `astro-site-design/references/impression-motion.md` sets out; everything else stays as above.
 - A missing CMS entry returns `Astro.rewrite("/404")`, never a redirect. Keep the
   middleware's security headers, `/llms.txt` sections and RichText block renderers in

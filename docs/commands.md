@@ -62,6 +62,7 @@ For the root maintainer's disposable workflow pilot, `npm run rehearse:workflow`
 | `npm run doctor` | Root EmDash | Dependency-free Node/SQLite, shell and workspace preflight; warns about files Baseline has retired |
 | `npm run baseline:inspect -- --json` | All profiles | Discover installed commands, entry points and declared core props |
 | `npm run baseline:inspect -- --structure --json` | All profiles, when installed | Inspect bounded source relationships and repeated-render observations; runtime behavior remains unverified |
+| `npm run baseline:index` | All profiles, when installed | Write a machine-generated structural Markdown index (`audit/project-index.md` by default; pass `-- --markdown` for stdout or `-- --write-index <path>` for a custom relative path) |
 | `npm run audit:page -- --url <loopback-public-url> --out <fresh-report-directory>` | All profiles, opt-in local | Record controlled public-page loading/resource and rendered-font evidence ([scope](page-performance.md)) |
 | `npm run check:docs` | Root EmDash | Check documentation Markdown for unwrapped paragraphs, and that relative links and `#anchors` in `docs/`, the root documents and maintained skills resolve; part of `lint` |
 | `npm run check:skills` | Root EmDash | Check the wording of Baseline's own skills and agent instructions: branches left to the agent's judgment ("when possible", "if needed"), capitalised commands, a `SKILL.md` over 500 lines or without a third-person description. Findings older than the check are recorded in `audit/skill-wording-debt.json`; see [skill writing](skill-writing.md); part of `lint` |
@@ -95,6 +96,7 @@ These commands belong to the root EmDash tooling, not generated static sites.
 | `npm run check:i18n-facts [-- --db <file>] [--report]` | EmDash, multilingual | Facts are entered once: fails on each translatable field that holds a fact (by type or name), from the local database; exceptions with reasons in `audit/i18n-facts-exceptions.json` ([internationalization](internationalization.md#field-definitions-facts-are-entered-once-required)). Part of `verify` and `verify:fast` |
 | `npm run check:schema-budget` | Measure physical collection width before build/typecheck |
 | `npm run db:diff` | Compare offline SQLite/D1 schema parity and column budgets |
+| `npm run db:seed:safe -- [--apply] [--no-fill] [--reset <slug>]` | EmDash local/preview seed helper: dry-run by default; creates missing entries, fills only empty fields on live rows, and preserves edits and trashed rows ([database workflow](database-workflow.md)) |
 | `npm run migration:check-library -- --help` | Compare supplied native media/folder/link readbacks with reviewed expectations |
 | `npm run migration:check-editorial -- --help` | Flag suspicious Portable Text/HTML structure and changed wording without rewriting prose |
 | `npm run db:check-backup -- --help` | Check an existing Node snapshot against the configured source and reviewed native inventory; never creates a database |
