@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,9 @@ import {
   readStore,
   formatText,
   listHtmlPages,
+  openBrowserCommand,
+  safeShellPath,
+  renderReviewShell,
   createReviewServer,
 } from '../scripts/design-review.mjs';
 
@@ -28,10 +32,16 @@ test('parseArgs validates serve modes, loopback proxy, ports and CLI subcommands
   assert.equal(dirArgs.port, 4410);
   assert.equal(dirArgs.store, path.join('audit/visual-concepts/r1', 'review-comments.json'));
 
-  const proxyArgs = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--port', '4420']);
+  const proxyArgs = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--port', '4420', '--open']);
   assert.equal(proxyArgs.proxy, 'http://127.0.0.1:4321');
   assert.equal(proxyArgs.port, 4420);
+  assert.equal(proxyArgs.open, true);
   assert.equal(proxyArgs.store, path.join('audit', 'review-comments.json'));
+
+  assert.throws(() => parseArgs(['list', '--open']), /--open is only supported/);
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'win32'), { command: 'cmd.exe', args: ['/c', 'start', '', 'http://127.0.0.1:4410/'] });
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'darwin'), { command: 'open', args: ['http://127.0.0.1:4410/'] });
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'linux'), { command: 'xdg-open', args: ['http://127.0.0.1:4410/'] });
 
   assert.throws(() => parseArgs(['serve']), /exactly one of --dir/);
   assert.throws(() => parseArgs(['serve', '--dir', 'a', '--proxy', 'http://127.0.0.1:4321']), /exactly one of --dir/);
@@ -232,7 +242,7 @@ test('proxy review server injects overlay into upstream HTML, relaxes CSP, and p
     assert.match(body, /Live Astro Route/);
     assert.match(body, /\/__review\/overlay\.js/);
     assert.match(pageRes.headers.get('content-security-policy'), /script-src 'self' 'sha256-test'/);
-    assert.match(pageRes.headers.get('content-security-policy'), /connect-src 'self'/);
+    assert.match(pageRes.headers.get('content-security-policy'), /connect-src 'self' ws:\/\/127\.0\.0\.1:\* ws:\/\/localhost:\*/);
 
     const cssRes = await fetch(`${proxyOrigin}/app.css`);
     assert.equal(await cssRes.text(), 'main { display: grid; }');
@@ -248,7 +258,7 @@ test('proxy review server injects overlay into upstream HTML, relaxes CSP, and p
   }
 });
 
-test('formatText prints readable agent blocks with element metadata and replies', () => {
+test('formatText prints readable agent blocks with element metadata, groups and replies', () => {
   const out = formatText([{
     id: 'c-4',
     status: 'open',
@@ -258,11 +268,154 @@ test('formatText prints readable agent blocks with element metadata and replies'
     elementText: 'Workshop since 1984',
     viewport: { width: 390, height: 844 },
     box: { x: 16, y: 80, width: 358, height: 64 },
+    group: [{ selector: 'section.hero > h1' }, { selector: 'section.hero > p' }],
     text: 'Keep on two lines at 390px',
     replies: [{ author: 'agent', text: 'Tightened step-4 clamp' }],
   }]);
   assert.match(out, /#1 c-4 \[open\] \/about @ 390×844/);
   assert.match(out, /element: section\.hero > h1 \(h1\)/);
   assert.match(out, /box:\s+358×64 at 16,80/);
+  assert.match(out, /group:\s+section\.hero > h1, section\.hero > p/);
   assert.match(out, /reply:\s+\[agent\] Tightened step-4 clamp/);
+});
+
+test('safeShellPath and /__review/shell render responsive viewport wrapper and accept group comments', async () => {
+  assert.equal(safeShellPath('/direction-b.html'), '/direction-b.html');
+  assert.equal(safeShellPath('/index.html'), '/');
+  assert.equal(safeShellPath('//evil.example/x'), '/');
+  assert.equal(safeShellPath('https://evil.example/x'), '/');
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-shell-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Home</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const shellRes = await fetch(`${base}/__review/shell?path=%2Fdirection-b.html&w=390`);
+    assert.equal(shellRes.status, 200);
+    const shellHtml = await shellRes.text();
+    assert.match(shellHtml, /width: 390px;/);
+    assert.match(shellHtml, /box-sizing: content-box;/);
+    assert.match(shellHtml, /flex: 0 0 auto;/);
+    assert.match(shellHtml, /margin-inline: auto;/);
+    assert.doesNotMatch(shellHtml, /justify-content: center;/);
+    assert.match(shellHtml, /src="\/direction-b\.html"/);
+    assert.doesNotMatch(shellHtml, /\/__review\/overlay\.js/);
+
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/shell`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
+
+    const groupRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page: '/',
+        selector: 'h1',
+        group: [
+          { selector: 'h1', label: 'h1', box: { x: 10, y: 10, width: 100, height: 30 } },
+          { selector: '#cta', label: 'button#cta', box: { x: 10, y: 50, width: 120, height: 40 } },
+        ],
+        text: 'Tighten gap between heading and button',
+      }),
+    });
+    assert.equal(groupRes.status, 201);
+    const saved = await groupRes.json();
+    assert.equal(saved.comment.group.length, 2);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy review server tunnels WebSocket upgrades to loopback upstream and rejects forged Host', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-ws-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstreamSockets = new Set();
+  const upstream = createServer((_req, res) => {
+    res.writeHead(404).end();
+  });
+  upstream.on('upgrade', (req, socket) => {
+    upstreamSockets.add(socket);
+    socket.on('close', () => upstreamSockets.delete(socket));
+    socket.on('error', () => upstreamSockets.delete(socket));
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n'
+      + 'Upgrade: websocket\r\n'
+      + 'Connection: Upgrade\r\n'
+      + `X-Forwarded-Url: ${req.url}\r\n`
+      + `X-Upstream-Host: ${req.headers.host}\r\n\r\n`,
+    );
+    socket.on('data', (chunk) => socket.write(`echo:${chunk.toString()}`));
+  });
+
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamPort = upstream.address().port;
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstreamPort}`, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const proxyPort = proxyServer.address().port;
+
+    const okReply = await new Promise((resolve, reject) => {
+      const sock = netConnect(proxyPort, '127.0.0.1', () => {
+        sock.write(
+          `GET /?token=hmr123 HTTP/1.1\r\n`
+          + `Host: 127.0.0.1:${proxyPort}\r\n`
+          + `Connection: Upgrade\r\n`
+          + `Upgrade: websocket\r\n\r\n`,
+        );
+      });
+      let buf = '';
+      sock.on('data', (chunk) => {
+        buf += chunk.toString();
+        if (buf.includes('\r\n\r\n') && !buf.includes('echo:ping')) {
+          sock.write('ping');
+        }
+        if (buf.includes('echo:ping')) {
+          sock.destroy();
+          resolve(buf);
+        }
+      });
+      sock.on('error', reject);
+    });
+    assert.match(okReply, /HTTP\/1\.1 101 Switching Protocols/);
+    assert.match(okReply, /X-Forwarded-Url: \/\?token=hmr123/);
+    assert.match(okReply, new RegExp(`X-Upstream-Host: 127\\.0\\.0\\.1:${upstreamPort}`));
+    assert.match(okReply, /echo:ping/);
+
+    const forgedReply = await new Promise((resolve, reject) => {
+      const sock = netConnect(proxyPort, '127.0.0.1', () => {
+        sock.write(
+          `GET / HTTP/1.1\r\n`
+          + `Host: evil.example:${proxyPort}\r\n`
+          + `Connection: Upgrade\r\n`
+          + `Upgrade: websocket\r\n\r\n`,
+        );
+      });
+      let buf = '';
+      sock.on('data', (chunk) => { buf += chunk.toString(); });
+      sock.on('end', () => resolve(buf));
+      sock.on('close', () => resolve(buf));
+      sock.on('error', reject);
+    });
+    assert.match(forgedReply, /HTTP\/1\.1 403 Forbidden/);
+  } finally {
+    for (const s of upstreamSockets) s.destroy();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

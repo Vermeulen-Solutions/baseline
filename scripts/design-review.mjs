@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Local browser-native element-pinned review server and CLI for Baseline HTML concepts and local Astro routes.
 //
-//   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>]
-//   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json]
+//   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>] [--open]
+//   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json] [--open]
 //   npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]
 //   npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]
 //   npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]
 //   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -54,7 +56,7 @@ export function parseArgs(argv) {
   if (!['serve', 'list', 'resolve', 'reopen', 'reply', 'wait'].includes(command)) {
     throw Error(`Unknown subcommand "${command}". Use serve, list, resolve, reopen, reply or wait.`);
   }
-  const out = { command, port: 4410, all: false, json: false, positional: [] };
+  const out = { command, port: 4410, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => {
@@ -68,11 +70,13 @@ export function parseArgs(argv) {
     else if (flag === '--store') out.store = value();
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
+    else if (flag === '--open') out.open = true;
     else if (flag === '--all') out.all = true;
     else if (flag === '--json') out.json = true;
     else if (!flag.startsWith('--')) out.positional.push(flag);
     else throw Error(`Unknown option: ${flag}`);
   }
+  if (out.open && command !== 'serve') throw Error('--open is only supported with serve.');
   if (out.dir && out.store === undefined && command !== 'serve') out.store = path.join(out.dir, 'review-comments.json');
   if (command === 'serve') {
     if (Boolean(out.dir) === Boolean(out.proxy)) throw Error('serve requires exactly one of --dir <folder> or --proxy <loopback-url>.');
@@ -127,14 +131,17 @@ export function relaxLoopbackCsp(cspHeader) {
     const name = tokens[0].toLowerCase();
     directives.set(name, tokens.slice(1));
   }
-  const ensureSelf = (name) => {
+  const ensureSelf = (name, extra = []) => {
     const base = directives.get(name) ?? (directives.get('default-src') ? [...directives.get('default-src')] : ["'self'"]);
     const next = base.filter((src) => src !== "'none'");
     if (!next.includes("'self'")) next.unshift("'self'");
+    for (const token of extra) {
+      if (!next.includes(token)) next.push(token);
+    }
     directives.set(name, next);
   };
   ensureSelf('script-src');
-  ensureSelf('connect-src');
+  ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*']);
   return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
@@ -178,16 +185,227 @@ export function listHtmlPages(dir) {
   return pages;
 }
 
+export function openBrowserCommand(url, platform = process.platform) {
+  if (platform === 'win32') return { command: 'cmd.exe', args: ['/c', 'start', '', url] };
+  if (platform === 'darwin') return { command: 'open', args: [url] };
+  return { command: 'xdg-open', args: [url] };
+}
+
+export function safeShellPath(value) {
+  const raw = String(value ?? '/').trim();
+  if (!raw || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '/';
+  const noHash = raw.split('#')[0];
+  const normalized = noHash.startsWith('/') ? noHash : `/${noHash}`;
+  return /^\/(?:index\.html?)?$/i.test(normalized) ? '/' : normalized;
+}
+
+const SHELL_WIDTHS = new Set([1440, 768, 390]);
+const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
+  const targetPath = safeShellPath(rawPath);
+  const w = SHELL_WIDTHS.has(Number(width)) ? Number(width) : 390;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baseline Review · ${escHtml(targetPath)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #111113;
+      color: #f4f4f5;
+      font: 400 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    .bar {
+      min-height: 48px;
+      height: auto;
+      padding: 8px 16px;
+      background: rgba(24, 24, 27, 0.96);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+      flex: 0 0 auto;
+    }
+    .brand-title {
+      font-weight: 600;
+      color: #e4e4e7;
+      white-space: nowrap;
+    }
+    .route {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #a1a1aa;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 2px 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: min(46vw, 420px);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .size {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    .widths {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .wbtn {
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: #d4d4d8;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .wbtn:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
+    .wbtn:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+    .wbtn[aria-pressed="true"] {
+      background: #f59e0b;
+      color: #18181b;
+      font-weight: 600;
+    }
+    .stage {
+      flex: 1;
+      overflow: auto;
+      padding: 16px;
+      display: block;
+    }
+    iframe {
+      display: block;
+      flex: 0 0 auto;
+      margin-inline: auto;
+      box-sizing: content-box;
+      width: ${w}px;
+      max-width: none;
+      height: calc(100dvh - 80px);
+      min-height: 460px;
+      border: 0;
+      outline: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      background: #ffffff;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="brand-title">Baseline Review</span>
+      <span class="route" id="route-label">${escHtml(targetPath)}</span>
+    </div>
+    <div class="controls">
+      <span class="size" id="size-label">${w}px</span>
+      <div class="widths" role="group" aria-label="Viewport width">
+        <button type="button" class="wbtn" data-full="1">Full</button>
+        <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
+        <button type="button" class="wbtn" data-w="768" aria-pressed="${w === 768}">768</button>
+        <button type="button" class="wbtn" data-w="390" aria-pressed="${w === 390}">390</button>
+      </div>
+    </div>
+  </header>
+  <main class="stage">
+    <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+  </main>
+  <script>
+    (() => {
+      const frame = document.getElementById('review-frame');
+      const label = document.getElementById('route-label');
+      const sizeLabel = document.getElementById('size-label');
+      const btns = Array.from(document.querySelectorAll('[data-w]'));
+      let curWidth = ${w};
+      const currentPath = () => {
+        try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
+        catch { return ${JSON.stringify(targetPath)}; }
+      };
+      const syncSize = () => {
+        let h = Math.round(frame.getBoundingClientRect().height);
+        try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
+        sizeLabel.textContent = curWidth + ' × ' + h;
+      };
+      const syncUrl = () => {
+        const p = currentPath();
+        label.textContent = p;
+        syncSize();
+        history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth);
+      };
+      frame.addEventListener('load', syncUrl);
+      window.addEventListener('resize', syncSize);
+      document.querySelector('[data-full]').addEventListener('click', () => {
+        window.location.assign(currentPath());
+      });
+      for (const btn of btns) {
+        btn.addEventListener('click', () => {
+          curWidth = Number(btn.dataset.w);
+          frame.style.width = curWidth + 'px';
+          for (const b of btns) b.setAttribute('aria-pressed', String(b === btn));
+          syncUrl();
+        });
+      }
+      syncSize();
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export function formatText(comments, label = 'review store') {
   if (!comments.length) return `No comments to act on in ${label}.`;
   return comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
+    const groupList = Array.isArray(comment.group) && comment.group.length > 1
+      ? comment.group.map((item) => item.selector).filter(Boolean).join(', ')
+      : '';
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
       box ? `  box:     ${box}` : null,
+      groupList ? `  group:   ${groupList}` : null,
       `  note:    ${comment.text}`,
     ];
     for (const reply of comment.replies ?? []) {
@@ -244,6 +462,11 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
+function sanitizeBox(raw) {
+  if (!raw || !['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(raw[k])))) return undefined;
+  return { x: Math.round(Number(raw.x)), y: Math.round(Number(raw.y)), width: Math.round(Number(raw.width)), height: Math.round(Number(raw.height)) };
+}
+
 function sanitizeCommentInput(body) {
   const text = String(body.text ?? '').trim();
   if (!text) return { error: 'Comment text is required.' };
@@ -254,10 +477,16 @@ function sanitizeCommentInput(body) {
   const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
     ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
     : undefined;
-  const box = body.box && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(body.box[k])))
-    ? { x: Math.round(Number(body.box.x)), y: Math.round(Number(body.box.y)), width: Math.round(Number(body.box.width)), height: Math.round(Number(body.box.height)) }
+  const box = sanitizeBox(body.box);
+  const group = Array.isArray(body.group) && body.group.length > 1
+    ? body.group.slice(0, 20).map((item) => ({
+      selector: String(item?.selector ?? '').slice(0, 400),
+      label: item?.label ? String(item.label).slice(0, 120) : '',
+      elementText: item?.elementText ? String(item.elementText).slice(0, 200) : '',
+      box: sanitizeBox(item?.box),
+    })).filter((item) => item.selector)
     : undefined;
-  return { page, selector, label, elementText, viewport, box, text };
+  return { page, selector, label, elementText, viewport, box, ...(group?.length > 1 ? { group } : {}), text };
 }
 
 function proxyRequest(req, res, targetOrigin) {
@@ -307,8 +536,15 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
   const resolvedStore = path.resolve(storePath);
 
   let server;
-  const handleApi = async (req, res, pathname, boundPort) => {
+  const handleApi = async (req, res, url, boundPort) => {
+    const pathname = url.pathname;
     if (!isLoopbackHost(req.headers.host, boundPort)) return sendJson(res, 403, { error: 'Forbidden host' });
+    if (req.method === 'GET' && pathname === '/__review/shell') {
+      const html = renderReviewShell({ path: url.searchParams.get('path') ?? '/', width: url.searchParams.get('w') ?? 390 });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(html);
+      return;
+    }
     if (req.method === 'GET' && pathname === OVERLAY_URL) {
       const script = readFileSync(OVERLAY_PATH, 'utf8');
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
@@ -405,7 +641,7 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     const boundPort = server.address()?.port ?? port;
 
     if (url.pathname.startsWith('/__review/')) {
-      try { await handleApi(req, res, url.pathname, boundPort); } catch (error) {
+      try { await handleApi(req, res, url, boundPort); } catch (error) {
         if (!res.headersSent) sendJson(res, 500, { error: error.message });
       }
       return;
@@ -431,6 +667,48 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
     createReadStream(file).pipe(res);
   });
+
+  if (proxy) {
+    const upstreamTarget = new URL(proxy);
+    const upgradeSockets = new Set();
+    server.on('close', () => {
+      for (const s of upgradeSockets) s.destroy();
+      upgradeSockets.clear();
+    });
+    server.on('upgrade', (req, socket, head) => {
+      const boundPort = server.address()?.port ?? port;
+      if (!isLoopbackHost(req.headers.host, boundPort)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      upgradeSockets.add(socket);
+      const upstreamSocket = netConnect(Number(upstreamTarget.port) || 80, upstreamTarget.hostname, () => {
+        let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
+        for (let i = 0; i < req.rawHeaders.length; i += 2) {
+          const name = req.rawHeaders[i];
+          const val = name.toLowerCase() === 'host' ? upstreamTarget.host : req.rawHeaders[i + 1];
+          raw += `${name}: ${val}\r\n`;
+        }
+        raw += '\r\n';
+        upstreamSocket.write(raw);
+        if (head && head.length) upstreamSocket.write(head);
+        socket.pipe(upstreamSocket);
+        upstreamSocket.pipe(socket);
+      });
+      upgradeSockets.add(upstreamSocket);
+      const cleanup = () => {
+        upgradeSockets.delete(socket);
+        upgradeSockets.delete(upstreamSocket);
+        if (!socket.destroyed) socket.destroy();
+        if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+      };
+      socket.on('error', cleanup);
+      socket.on('close', cleanup);
+      upstreamSocket.on('error', cleanup);
+      upstreamSocket.on('close', cleanup);
+    });
+  }
 
   server.listen(port, '127.0.0.1');
   return server;
@@ -469,8 +747,8 @@ async function main() {
   if (options.help) {
     console.log([
       'Usage:',
-      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>]',
-      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>]',
+      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>] [--open]',
+      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>] [--open]',
       '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
       '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
@@ -493,7 +771,12 @@ async function main() {
     process.on('SIGTERM', shutdown);
     server.on('listening', () => {
       const target = options.dir ? path.resolve(options.dir) : options.proxy;
-      console.log(`Serving review for ${target} on http://127.0.0.1:${options.port}/ (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      const reviewUrl = `http://127.0.0.1:${options.port}/`;
+      console.log(`Serving review for ${target} on ${reviewUrl} (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      if (options.open) {
+        const { command, args } = openBrowserCommand(reviewUrl);
+        spawn(command, args, { stdio: 'ignore', detached: true }).unref();
+      }
     });
     server.on('error', (error) => {
       console.error(error.code === 'EADDRINUSE' ? `Port ${options.port} is in use: pick another with --port.` : error.message);
