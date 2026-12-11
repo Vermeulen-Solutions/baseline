@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -130,14 +131,17 @@ export function relaxLoopbackCsp(cspHeader) {
     const name = tokens[0].toLowerCase();
     directives.set(name, tokens.slice(1));
   }
-  const ensureSelf = (name) => {
+  const ensureSelf = (name, extra = []) => {
     const base = directives.get(name) ?? (directives.get('default-src') ? [...directives.get('default-src')] : ["'self'"]);
     const next = base.filter((src) => src !== "'none'");
     if (!next.includes("'self'")) next.unshift("'self'");
+    for (const token of extra) {
+      if (!next.includes(token)) next.push(token);
+    }
     directives.set(name, next);
   };
   ensureSelf('script-src');
-  ensureSelf('connect-src');
+  ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*']);
   return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
@@ -219,70 +223,128 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       flex-direction: column;
     }
     .bar {
-      height: 48px;
-      padding: 0 16px;
-      background: #18181b;
+      min-height: 48px;
+      height: auto;
+      padding: 8px 16px;
+      background: rgba(24, 24, 27, 0.96);
       border-bottom: 1px solid rgba(255, 255, 255, 0.12);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+      flex: 0 0 auto;
+    }
+    .brand-title {
+      font-weight: 600;
+      color: #e4e4e7;
+      white-space: nowrap;
     }
     .route {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12px;
       color: #a1a1aa;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 2px 8px;
+      border-radius: 999px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      max-width: min(46vw, 420px);
     }
-    .widths { display: flex; align-items: center; gap: 6px; }
-    .wbtn {
-      height: 28px;
-      padding: 0 10px;
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .size {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    .widths {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: #27272a;
-      color: #f4f4f5;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .wbtn {
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: #d4d4d8;
       font: inherit;
       font-size: 12px;
       cursor: pointer;
+      white-space: nowrap;
     }
+    .wbtn:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
+    .wbtn:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
     .wbtn[aria-pressed="true"] {
       background: #f59e0b;
       color: #18181b;
-      border-color: #f59e0b;
       font-weight: 600;
     }
     .stage {
       flex: 1;
       overflow: auto;
-      padding: 12px;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
+      padding: 16px;
+      display: block;
     }
     iframe {
+      display: block;
+      flex: 0 0 auto;
+      margin-inline: auto;
       box-sizing: content-box;
       width: ${w}px;
       max-width: none;
-      height: calc(100vh - 72px);
+      height: calc(100dvh - 80px);
+      min-height: 460px;
       border: 0;
       outline: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 10px;
+      border-radius: 12px;
       background: #ffffff;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
     }
   </style>
 </head>
 <body>
   <header class="bar">
-    <span class="route" id="route-label">${escHtml(targetPath)}</span>
-    <div class="widths" role="group" aria-label="Viewport width">
-      <button type="button" class="wbtn" data-full="1">Full</button>
-      <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
-      <button type="button" class="wbtn" data-w="768" aria-pressed="${w === 768}">768</button>
-      <button type="button" class="wbtn" data-w="390" aria-pressed="${w === 390}">390</button>
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="brand-title">Baseline Review</span>
+      <span class="route" id="route-label">${escHtml(targetPath)}</span>
+    </div>
+    <div class="controls">
+      <span class="size" id="size-label">${w}px</span>
+      <div class="widths" role="group" aria-label="Viewport width">
+        <button type="button" class="wbtn" data-full="1">Full</button>
+        <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
+        <button type="button" class="wbtn" data-w="768" aria-pressed="${w === 768}">768</button>
+        <button type="button" class="wbtn" data-w="390" aria-pressed="${w === 390}">390</button>
+      </div>
     </div>
   </header>
   <main class="stage">
@@ -292,18 +354,26 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
     (() => {
       const frame = document.getElementById('review-frame');
       const label = document.getElementById('route-label');
+      const sizeLabel = document.getElementById('size-label');
       const btns = Array.from(document.querySelectorAll('[data-w]'));
       let curWidth = ${w};
       const currentPath = () => {
         try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
         catch { return ${JSON.stringify(targetPath)}; }
       };
+      const syncSize = () => {
+        let h = Math.round(frame.getBoundingClientRect().height);
+        try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
+        sizeLabel.textContent = curWidth + ' × ' + h;
+      };
       const syncUrl = () => {
         const p = currentPath();
         label.textContent = p;
+        syncSize();
         history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth);
       };
       frame.addEventListener('load', syncUrl);
+      window.addEventListener('resize', syncSize);
       document.querySelector('[data-full]').addEventListener('click', () => {
         window.location.assign(currentPath());
       });
@@ -315,6 +385,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
           syncUrl();
         });
       }
+      syncSize();
     })();
   </script>
 </body>
@@ -596,6 +667,48 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
     createReadStream(file).pipe(res);
   });
+
+  if (proxy) {
+    const upstreamTarget = new URL(proxy);
+    const upgradeSockets = new Set();
+    server.on('close', () => {
+      for (const s of upgradeSockets) s.destroy();
+      upgradeSockets.clear();
+    });
+    server.on('upgrade', (req, socket, head) => {
+      const boundPort = server.address()?.port ?? port;
+      if (!isLoopbackHost(req.headers.host, boundPort)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      upgradeSockets.add(socket);
+      const upstreamSocket = netConnect(Number(upstreamTarget.port) || 80, upstreamTarget.hostname, () => {
+        let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
+        for (let i = 0; i < req.rawHeaders.length; i += 2) {
+          const name = req.rawHeaders[i];
+          const val = name.toLowerCase() === 'host' ? upstreamTarget.host : req.rawHeaders[i + 1];
+          raw += `${name}: ${val}\r\n`;
+        }
+        raw += '\r\n';
+        upstreamSocket.write(raw);
+        if (head && head.length) upstreamSocket.write(head);
+        socket.pipe(upstreamSocket);
+        upstreamSocket.pipe(socket);
+      });
+      upgradeSockets.add(upstreamSocket);
+      const cleanup = () => {
+        upgradeSockets.delete(socket);
+        upgradeSockets.delete(upstreamSocket);
+        if (!socket.destroyed) socket.destroy();
+        if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+      };
+      socket.on('error', cleanup);
+      socket.on('close', cleanup);
+      upstreamSocket.on('error', cleanup);
+      upstreamSocket.on('close', cleanup);
+    });
+  }
 
   server.listen(port, '127.0.0.1');
   return server;
