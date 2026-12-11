@@ -215,6 +215,13 @@ Before a final response, reconcile every requested result against source and evi
 
 When resuming, reconcile historical limitations with later results: retain failed-attempt evidence, mark superseded captures/checks and update current status. Report implementation, local automated checks, rendered behavior, CMS acceptance and deployment separately. Keep brief/design facts in their established home; record what was committed, pushed or deployed only when observed.
 
+## Day-2 hygiene rules
+
+- **Post-build inspection budget:** After initial launch QA, verify routine edits with `npm run verify`, `check:quality` on changed routes and `audit:ui` (at `390` and desktop widths when layout, grids, widths or navigation change). Skip full multi-screen `design:look` screenshot sheets on minor edits unless the owner reports a visual defect or the task is a broad redesign.
+- **Owner copy versus interface chrome:** Wording the site owner rewords (section headings, intros, notes, button labels) belongs in CMS or site-config fields with translated fallbacks; visitor interface chrome (skip link, menu toggle label, form labels, empty states) belongs in code strings.
+- **Unwired forms and sample personas:** Until a form handler is connected, render the designed form with a `disabled` submit button and a one-line notice under it stating messages are not sent yet, and ask about delivery in the closing message rather than stopping the build. For fictional sample people, render initials rather than stock stranger portraits.
+- **Negative endpoint checks:** Before finishing any added or changed form handler or API endpoint, send invalid, unauthenticated, honeypot and rate-limited requests to confirm each is refused, then clear any local rate-limit state created during testing.
+
 ## Upgrading an earlier Baseline site (design & primitive modernization)
 
 When asked to review, audit, or improve the design of a site built on an earlier version of Baseline (whether EmDash or static):

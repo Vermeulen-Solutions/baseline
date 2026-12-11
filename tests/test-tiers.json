@@ -3,6 +3,10 @@
     "tier": "unit",
     "reason": "Source-only artifact rules, inert content, advisory boundaries, recursive inputs and CLI exit contracts; no browser or OpenDesign runtime"
   },
+  "behaviours.test.mjs": {
+    "tier": "unit",
+    "reason": "Progressive-enhancement behaviour mount, deduplication, View Transition swap/BFCache lifecycle and disposal"
+  },
   "component-container.test.mjs": {
     "tier": "unit",
     "reason": "Container API semantic component rendering, heading structure, link ownership, and proxy assertions"
@@ -46,6 +50,10 @@
   "database-tooling.test.mjs": {
     "tier": "rehearsal",
     "reason": "Installed EmDash CLI, schema and database export lifecycle"
+  },
+  "db-seed-safe.test.mjs": {
+    "tier": "rehearsal",
+    "reason": "Installed EmDash seed CLI and SQLite fill-only/reset rehearsal on disposable databases"
   },
   "design-workflow.test.mjs": {
     "tier": "unit",

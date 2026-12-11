@@ -6,7 +6,7 @@
 
 Use the four existing typography roles (`--font-display`, `--font-body`, `--font-accent`, `--font-mono`) for the selected direction. Roles may share a family, and system stacks are valid. Prefer WOFF2 for modern web delivery. Use lowercase names for new owned assets and consistent literal paths; preserve established names and package ownership. Do not rename files or convert source archives simply to satisfy a naming convention.
 
-Declare local web faces with accurate family, weight/range, style and format, then run:
+Declare local web faces with accurate family, weight/range, style and format, naming distinct files uniquely by family, weight and style (for example `inter-400-normal.woff2` instead of identical generic basenames across folders) so bundler outputs and preloads never collide. Pass above-the-fold WOFF2 font paths to `SiteShell` via `criticalFonts={['/fonts/inter-400-normal.woff2']}` (or emit `<link rel="preload" as="font" type="font/woff2" crossorigin>` in `<head>`), and prefer `font-display: fallback` for preloaded above-the-fold faces when eliminating late font-swap layout shifts (`swap` remains valid where immediate text swap is desired). Then run:
 
 ```sh
 npm run design:tokens -- --json

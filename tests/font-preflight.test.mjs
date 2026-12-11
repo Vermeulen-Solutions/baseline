@@ -157,3 +157,31 @@ test('package specifiers in @font-face url() from declared (scoped) packages are
   assert.equal(declared.faces[0].assets[0].status, 'package');
   assert.equal(auditFontPreflight('@import "@fontsource-variable/fixture/wght.css";', { rootDir: root }).valid, true, 'scoped CSS imports resolve against the scoped package name');
 }));
+
+test('duplicate font basenames and layout preload cross-checks report collisions, missing files, unused preloads and unpreloaded local faces', () => fixture(root => {
+  fs.mkdirSync(path.join(root, 'public/fonts/a'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'public/fonts/b'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'public/fonts/a/latin-400-normal.woff2'), realFont);
+  fs.writeFileSync(path.join(root, 'public/fonts/b/latin-400-normal.woff2'), realFont);
+  const dupCss = '@font-face { font-family: "Alpha"; font-display: fallback; src: url("/fonts/a/latin-400-normal.woff2") format("woff2"); } @font-face { font-family: "Beta"; font-display: fallback; src: url("/fonts/b/latin-400-normal.woff2") format("woff2"); }';
+  const dupResult = auditFontPreflight(dupCss, { rootDir: root });
+  assert.equal(dupResult.valid, true);
+  assert.ok(dupResult.advisories.some(item => item.code === 'duplicate-font-basename'), 'duplicate basenames across folders must warn');
+
+  fs.mkdirSync(path.join(root, 'src/layouts'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src/layouts/SiteShell.astro'), '<head><title>Plain</title></head>');
+  const noPreload = auditFontPreflight(roles + face('/fonts/Fixture.woff2', 'font-display: fallback;'), { rootDir: root });
+  assert.equal(noPreload.valid, true);
+  assert.ok(noPreload.advisories.some(item => item.code === 'no-font-preloads'), 'local @font-face with layouts and no preloads must advise');
+
+  fs.writeFileSync(path.join(root, 'src/layouts/Base.astro'), '<SiteShell criticalFonts={["/fonts/Missing.woff2"]} />');
+  const missingPreload = auditFontPreflight(roles + face('/fonts/Fixture.woff2'), { rootDir: root });
+  assert.equal(missingPreload.valid, false);
+  assert.ok(missingPreload.errors.some(item => item.code === 'missing-font-preload'));
+  assert.ok(missingPreload.advisories.some(item => item.code === 'unused-font-preload'));
+
+  fs.writeFileSync(path.join(root, 'src/layouts/Base.astro'), '<SiteShell criticalFonts={["/fonts/Fixture.woff2"]} />');
+  const matched = auditFontPreflight(roles + face('/fonts/Fixture.woff2'), { rootDir: root });
+  assert.equal(matched.valid, true);
+  assert.equal(matched.advisories.filter(item => ['no-font-preloads', 'unused-font-preload', 'duplicate-font-basename'].includes(item.code)).length, 0);
+}));

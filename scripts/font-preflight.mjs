@@ -52,7 +52,7 @@ function validStyle(value) {
   return parts[0] === 'oblique' && numbers.length >= 1 && numbers.length <= 2 && numbers.every(number => Number.isFinite(number) && number >= -90 && number <= 90) && (numbers.length === 1 || numbers[0] <= numbers[1]);
 }
 
-export function auditFontPreflight(css, { rootDir = '.', cssPath = 'src/styles/global.css' } = {}) {
+export function auditFontPreflight(css, { rootDir = '.', cssPath = 'src/styles/global.css', layoutsDir = 'src/layouts' } = {}) {
   const root = path.resolve(rootDir);
   const report = {
     valid: true, status: 'observed', errors: [], advisories: [], faces: [], roles: [], sources: [], bounds: { ...BOUNDS },
@@ -234,6 +234,96 @@ export function auditFontPreflight(css, { rootDir = '.', cssPath = 'src/styles/g
       const mapping = { role, ...location, families, status: !families ? 'unresolved' : families.every(family => SYSTEM.has(family) || faceFamilies.has(family)) ? 'source-declared' : 'unresolved' };
       report.roles.push(mapping);
       if (mapping.status === 'unresolved') advisory('role-source-unverified', location, `${role} family/alias requires package, cascade or browser verification`);
+    }
+
+    const basenamePaths = new Map();
+    const faceBasenames = new Set();
+    let hasOwnedLocalAsset = false;
+    for (const face of report.faces) {
+      for (const asset of face.assets) {
+        if (asset.path) {
+          hasOwnedLocalAsset = true;
+          const base = path.posix.basename(asset.path);
+          faceBasenames.add(base);
+          const group = basenamePaths.get(base) ?? new Map();
+          if (!group.has(asset.path)) group.set(asset.path, { source: asset.source, line: asset.line });
+          basenamePaths.set(base, group);
+        } else if (asset.specifier) {
+          faceBasenames.add(path.posix.basename(asset.specifier.split(/[?#]/)[0]));
+        }
+      }
+    }
+    for (const [base, group] of basenamePaths) {
+      if (group.size > 1) {
+        const locations = [...group.keys()];
+        const first = group.get(locations[0]);
+        advisory('duplicate-font-basename', first, `Multiple font assets share basename "${base}" (${locations.join(', ')}); rename files as <family>-<weight>-<style>.woff2 to avoid bundler/preload collisions`);
+      }
+    }
+
+    const layoutsRoot = path.resolve(root, layoutsDir);
+    if (!outside(layoutsRoot) && fs.existsSync(layoutsRoot)) {
+      if (fs.lstatSync(layoutsRoot).isSymbolicLink() || !fs.statSync(layoutsRoot).isDirectory()) {
+        error('font-preload-layout', { source: relative(layoutsRoot), line: null }, 'Layouts directory must be a regular non-linked directory');
+      } else {
+        const layoutFiles = [];
+        const walkLayouts = (dir) => {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+            if (entry.name.startsWith('.')) continue;
+            const full = path.join(dir, entry.name);
+            if (fs.lstatSync(full).isSymbolicLink()) continue;
+            if (entry.isDirectory()) walkLayouts(full);
+            else if (entry.name.endsWith('.astro')) {
+              if (layoutFiles.length >= BOUNDS.files) throw Error('Layout source count bound exceeded');
+              layoutFiles.push(full);
+            }
+          }
+        };
+        walkLayouts(layoutsRoot);
+        if (layoutFiles.length > 0) {
+          const preloads = [];
+          for (const layoutFile of layoutFiles) {
+            const { target, stat } = safeFile(layoutFile);
+            if (stat.size > BOUNDS.cssBytes) throw Error('Layout source byte bound exceeded');
+            const text = fs.readFileSync(target, 'utf8');
+            const source = relative(target);
+            for (const match of text.matchAll(/<link\b([^>]*?)>/gi)) {
+              const attrs = match[1];
+              if (!/\brel\s*=\s*(?:"preload"|'preload')/i.test(attrs) || !/\bas\s*=\s*(?:"font"|'font')/i.test(attrs)) continue;
+              const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+              if (!hrefMatch) continue;
+              const href = (hrefMatch[1] ?? hrefMatch[2]).trim();
+              const line = text.slice(0, match.index).split('\n').length;
+              if (href) preloads.push({ href, source, line });
+            }
+            for (const match of text.matchAll(/\bcriticalFonts\s*=\s*\{\s*\[([\s\S]*?)\]\s*\}/g)) {
+              const line = text.slice(0, match.index).split('\n').length;
+              for (const item of match[1].matchAll(/(?:"([^"]*)"|'([^']*)')/g)) {
+                const href = (item[1] ?? item[2]).trim();
+                if (href) preloads.push({ href, source, line });
+              }
+            }
+          }
+          for (const preload of preloads) {
+            const loc = { source: preload.source, line: preload.line };
+            let decoded;
+            try { decoded = decodeURIComponent(preload.href.split(/[?#]/)[0]); } catch { error('missing-font-preload', loc, `Preloaded font href "${preload.href}" has invalid URL encoding`); continue; }
+            if (decoded.startsWith('/') && !decoded.startsWith('//')) {
+              if (decoded.split('/').includes('..')) { error('missing-font-preload', loc, `Preloaded font href "${preload.href}" has traversal segments`); continue; }
+              const assetFile = path.resolve(root, 'public', '.' + decoded);
+              try { safeFile(assetFile); }
+              catch (failure) { error('missing-font-preload', loc, `Preloaded font "${preload.href}" is missing under public/: ${failure.message}`); }
+            }
+            const base = path.posix.basename(decoded);
+            if (base && !faceBasenames.has(base)) {
+              advisory('unused-font-preload', loc, `Preloaded font "${preload.href}" does not match any @font-face asset in the inspected CSS`);
+            }
+          }
+          if (hasOwnedLocalAsset && preloads.length === 0) {
+            advisory('no-font-preloads', { source: relative(file), line: null }, 'Local @font-face assets are declared without layout font preloads; pass critical above-the-fold faces to SiteShell criticalFonts and consider font-display: fallback to avoid late swap layout shifts');
+          }
+        }
+      }
     }
   } catch (failure) {
     // Reserve the final diagnostic for the reason a bounded inspection stopped.
