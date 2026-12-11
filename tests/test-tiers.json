@@ -474,5 +474,9 @@
   "renovate-site-preset.test.mjs": {
     "tier": "unit",
     "reason": "Fleet Renovate job and shared site preset: certified runtime held, one weekly group, security fixes, no site named; reads checked-in files only"
+  },
+  "design-review.test.mjs": {
+    "tier": "unit",
+    "reason": "Local browser-native review server and CLI: argument validation, loopback Host/Origin/CSP guards, static and proxy overlay injection, comment store CRUD and formatting"
   }
 }
