@@ -314,5 +314,24 @@
       "reason": "Admin UI components imported by the editorial-order plugin; the exact version EmDash's admin and blocks require"
     }
   },
-  "overrides": {}
+  "overrides": {
+    "@astrojs/vite-plugin-astro": {
+      "profiles": [
+        "static",
+        "static-sveltia",
+        "emdash"
+      ],
+      "versionSource": "package.json#/overrides/@astrojs/vite-plugin-astro",
+      "reason": "Pin Astro 7.4.14 transitive Vite plugin to 0.1.4; 0.1.5 (published with Astro 7.5.0) breaks static SiteShell script resolution under Astro 7.4.14"
+    },
+    "@astrojs/runtime": {
+      "profiles": [
+        "static",
+        "static-sveltia",
+        "emdash"
+      ],
+      "versionSource": "package.json#/overrides/@astrojs/runtime",
+      "reason": "Keep Astro 7.4.14 transitive runtime aligned at 0.1.3 alongside @astrojs/vite-plugin-astro 0.1.4 until upgrading to Astro 7.5.0"
+    }
+  }
 }
