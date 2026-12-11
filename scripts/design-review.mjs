@@ -1,0 +1,554 @@
+#!/usr/bin/env node
+// Local browser-native element-pinned review server and CLI for Baseline HTML concepts and local Astro routes.
+//
+//   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>]
+//   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json]
+//   npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]
+//   npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]
+//   npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]
+//   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
+//   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const OVERLAY_URL = '/__review/overlay.js';
+const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
+const OVERLAY_PATH = fileURLToPath(new URL('./lib/review-overlay.js', import.meta.url));
+const MAX_BODY_BYTES = 256 * 1024;
+const ALLOWED_STATUSES = new Set(['open', 'resolved']);
+
+export const TYPES = Object.freeze({
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.avif': 'image/avif', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml', '.ics': 'text/calendar; charset=utf-8', '.mp4': 'video/mp4', '.webm': 'video/webm',
+});
+
+export function isLoopbackProxyUrl(value) {
+  let url;
+  try { url = new URL(String(value)); } catch { return false; }
+  if (url.protocol !== 'http:') return false;
+  const host = url.hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+export function isLoopbackHost(hostHeader, port) {
+  if (!hostHeader || !Number.isInteger(port)) return false;
+  const normalized = String(hostHeader).trim().toLowerCase();
+  return normalized === `127.0.0.1:${port}` || normalized === `localhost:${port}` || normalized === `[::1]:${port}`;
+}
+
+export function isLoopbackOrigin(originHeader, port) {
+  if (!originHeader || !Number.isInteger(port)) return false;
+  let url;
+  try { url = new URL(String(originHeader)); } catch { return false; }
+  if (url.protocol !== 'http:') return false;
+  return isLoopbackHost(url.host, port);
+}
+
+export function parseArgs(argv) {
+  if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
+  const [command, ...rest] = argv;
+  if (!['serve', 'list', 'resolve', 'reopen', 'reply', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, resolve, reopen, reply or wait.`);
+  }
+  const out = { command, port: 4410, all: false, json: false, positional: [] };
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    const value = () => {
+      const next = rest[++i];
+      if (next === undefined || next.startsWith('--')) throw Error(`Missing value for ${flag}`);
+      return next;
+    };
+    if (flag === '--dir') out.dir = value();
+    else if (flag === '--proxy') out.proxy = value();
+    else if (flag === '--port') out.port = Number(value());
+    else if (flag === '--store') out.store = value();
+    else if (flag === '--note') out.note = value();
+    else if (flag === '--timeout') out.timeout = Number(value());
+    else if (flag === '--all') out.all = true;
+    else if (flag === '--json') out.json = true;
+    else if (!flag.startsWith('--')) out.positional.push(flag);
+    else throw Error(`Unknown option: ${flag}`);
+  }
+  if (out.dir && out.store === undefined && command !== 'serve') out.store = path.join(out.dir, 'review-comments.json');
+  if (command === 'serve') {
+    if (Boolean(out.dir) === Boolean(out.proxy)) throw Error('serve requires exactly one of --dir <folder> or --proxy <loopback-url>.');
+    if (out.proxy && !isLoopbackProxyUrl(out.proxy)) throw Error('--proxy must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
+    if (!Number.isInteger(out.port) || out.port < 1024 || out.port > 65535) throw Error('--port must be an integer between 1024 and 65535.');
+    out.store = out.store ?? (out.dir ? path.join(out.dir, 'review-comments.json') : path.join('audit', 'review-comments.json'));
+  } else {
+    out.store = out.store ?? path.join('audit', 'review-comments.json');
+  }
+  if ((command === 'resolve' || command === 'reopen') && out.positional.length === 0) {
+    throw Error(`${command} requires one or more comment ids.`);
+  }
+  if (command === 'reply') {
+    if (out.positional.length < 2) throw Error('reply requires <id> and <text>.');
+    out.id = out.positional[0];
+    out.text = out.positional.slice(1).join(' ').trim();
+    if (!out.text) throw Error('reply text cannot be empty.');
+  }
+  if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
+    throw Error('--timeout must be a positive number of seconds.');
+  }
+  return out;
+}
+
+export function resolveRequest(root, urlPath) {
+  let decoded;
+  try { decoded = decodeURIComponent(String(urlPath).split('?')[0].split('#')[0]); } catch { return null; }
+  if (decoded.includes('\0')) return null;
+  const base = path.resolve(root);
+  const target = path.resolve(base, '.' + path.posix.normalize('/' + decoded.replace(/\\/g, '/')));
+  if (target !== base && !target.startsWith(base + path.sep)) return null;
+  return target;
+}
+
+export function injectOverlay(html) {
+  const source = String(html);
+  if (source.includes(OVERLAY_URL)) return source;
+  const lower = source.toLowerCase();
+  const bodyIdx = lower.lastIndexOf('</body>');
+  if (bodyIdx !== -1) return source.slice(0, bodyIdx) + OVERLAY_TAG + source.slice(bodyIdx);
+  const headIdx = lower.lastIndexOf('</head>');
+  if (headIdx !== -1) return source.slice(0, headIdx) + OVERLAY_TAG + source.slice(headIdx);
+  return source + OVERLAY_TAG;
+}
+
+export function relaxLoopbackCsp(cspHeader) {
+  if (!cspHeader || typeof cspHeader !== 'string') return cspHeader;
+  const directives = new Map();
+  for (const part of cspHeader.split(';')) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) continue;
+    const name = tokens[0].toLowerCase();
+    directives.set(name, tokens.slice(1));
+  }
+  const ensureSelf = (name) => {
+    const base = directives.get(name) ?? (directives.get('default-src') ? [...directives.get('default-src')] : ["'self'"]);
+    const next = base.filter((src) => src !== "'none'");
+    if (!next.includes("'self'")) next.unshift("'self'");
+    directives.set(name, next);
+  };
+  ensureSelf('script-src');
+  ensureSelf('connect-src');
+  return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
+}
+
+export function emptyStore() {
+  return { version: 1, nextId: 1, revision: 0, lastSentAt: null, comments: [] };
+}
+
+export function readStore(storePath) {
+  if (!existsSync(storePath)) return emptyStore();
+  const raw = readFileSync(storePath, 'utf8');
+  if (!raw.trim()) return emptyStore();
+  const parsed = JSON.parse(raw);
+  return {
+    version: 1,
+    nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+    revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
+    lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
+    comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+  };
+}
+
+export function writeStore(storePath, store) {
+  const dir = path.dirname(path.resolve(storePath));
+  mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.review-comments.${process.pid}.${Date.now()}.tmp`);
+  writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
+  renameSync(tmp, storePath);
+}
+
+export function listHtmlPages(dir) {
+  if (!dir || !existsSync(dir)) return [];
+  const pages = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.html?$/i.test(entry.name))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+  const idx = pages.indexOf('index.html');
+  if (idx > 0) {
+    pages.splice(idx, 1);
+    pages.unshift('index.html');
+  }
+  return pages;
+}
+
+export function formatText(comments, label = 'review store') {
+  if (!comments.length) return `No comments to act on in ${label}.`;
+  return comments.map((comment, index) => {
+    const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
+    const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
+    const lines = [
+      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
+      `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
+      comment.elementText ? `  text:    ${comment.elementText}` : null,
+      box ? `  box:     ${box}` : null,
+      `  note:    ${comment.text}`,
+    ];
+    for (const reply of comment.replies ?? []) {
+      lines.push(`  reply:   [${reply.author || 'agent'}] ${reply.text}`);
+    }
+    return lines.filter(Boolean).join('\n');
+  }).join('\n\n');
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    req.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        settled = true;
+        req.resume();
+        const err = Error('Payload too large');
+        err.status = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (!text.trim()) return resolve({});
+      try { resolve(JSON.parse(text)); } catch {
+        const err = Error('Invalid JSON');
+        err.status = 400;
+        reject(err);
+      }
+    });
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+function normalizeRoute(page) {
+  const raw = String(page ?? '/').trim().slice(0, 300) || '/';
+  return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
+}
+
+function sanitizeCommentInput(body) {
+  const text = String(body.text ?? '').trim();
+  if (!text) return { error: 'Comment text is required.' };
+  const page = normalizeRoute(body.page);
+  const selector = String(body.selector ?? 'body').slice(0, 400) || 'body';
+  const label = body.label ? String(body.label).slice(0, 120) : '';
+  const elementText = body.elementText ? String(body.elementText).slice(0, 200) : '';
+  const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
+    ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
+    : undefined;
+  const box = body.box && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(body.box[k])))
+    ? { x: Math.round(Number(body.box.x)), y: Math.round(Number(body.box.y)), width: Math.round(Number(body.box.width)), height: Math.round(Number(body.box.height)) }
+    : undefined;
+  return { page, selector, label, elementText, viewport, box, text };
+}
+
+function proxyRequest(req, res, targetOrigin) {
+  const target = new URL(req.url || '/', targetOrigin);
+  const headers = { ...req.headers, host: target.host };
+  delete headers['accept-encoding'];
+  delete headers.connection;
+
+  const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
+    const contentType = String(upstreamRes.headers['content-type'] ?? '');
+    const isHtml = /\btext\/html\b/i.test(contentType);
+    const outHeaders = { ...upstreamRes.headers, 'cache-control': 'no-store' };
+    for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
+      if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
+    }
+    if (!isHtml || req.method === 'HEAD') {
+      if (isHtml) delete outHeaders['content-length'];
+      res.writeHead(upstreamRes.statusCode ?? 502, outHeaders);
+      upstreamRes.pipe(res);
+      return;
+    }
+    const chunks = [];
+    upstreamRes.on('data', (chunk) => chunks.push(chunk));
+    upstreamRes.on('end', () => {
+      const injected = injectOverlay(Buffer.concat(chunks).toString('utf8'));
+      delete outHeaders['content-length'];
+      delete outHeaders['content-encoding'];
+      res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
+      res.end(injected);
+    });
+  });
+
+  upstream.on('error', (error) => {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`Upstream proxy error: ${error.message}`);
+    }
+  });
+
+  req.pipe(upstream);
+}
+
+export function createReviewServer({ dir = null, proxy = null, port = 4410, store: storePath }) {
+  if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
+  if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
+  const root = dir ? path.resolve(dir) : null;
+  const resolvedStore = path.resolve(storePath);
+
+  let server;
+  const handleApi = async (req, res, pathname, boundPort) => {
+    if (!isLoopbackHost(req.headers.host, boundPort)) return sendJson(res, 403, { error: 'Forbidden host' });
+    if (req.method === 'GET' && pathname === OVERLAY_URL) {
+      const script = readFileSync(OVERLAY_PATH, 'utf8');
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(script);
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/__review/pages') {
+      return sendJson(res, 200, { pages: root ? listHtmlPages(root) : [] });
+    }
+    if (req.method === 'GET' && pathname === '/__review/comments') {
+      return sendJson(res, 200, readStore(resolvedStore));
+    }
+
+    if (!['POST', 'PATCH', 'DELETE'].includes(req.method ?? '')) return sendJson(res, 405, { error: 'Method not allowed' });
+    if (!isLoopbackOrigin(req.headers.origin, boundPort)) return sendJson(res, 403, { error: 'Forbidden origin' });
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) {
+      return sendJson(res, 403, { error: 'Content-Type must be application/json' });
+    }
+
+    let body = {};
+    try { body = await readJsonBody(req); } catch (error) {
+      return sendJson(res, error.status || 400, { error: error.message });
+    }
+
+    const store = readStore(resolvedStore);
+
+    if (req.method === 'POST' && pathname === '/__review/comments') {
+      const clean = sanitizeCommentInput(body);
+      if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const now = new Date().toISOString();
+      const comment = {
+        id: `c-${store.nextId}`,
+        status: 'open',
+        createdAt: now,
+        updatedAt: now,
+        replies: [],
+        ...clean,
+      };
+      store.nextId += 1;
+      store.revision += 1;
+      store.comments.push(comment);
+      writeStore(resolvedStore, store);
+      return sendJson(res, 201, { comment, store });
+    }
+
+    if (req.method === 'POST' && pathname === '/__review/send') {
+      store.lastSentAt = new Date().toISOString();
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      return sendJson(res, 200, { ok: true, store });
+    }
+
+    const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
+    if (!match) return sendJson(res, 404, { error: 'Unknown review endpoint' });
+    const id = decodeURIComponent(match[1]);
+    const index = store.comments.findIndex((item) => item.id === id);
+    if (index === -1) return sendJson(res, 404, { error: `Unknown comment ${id}` });
+
+    if (req.method === 'PATCH') {
+      const target = store.comments[index];
+      if (body.status !== undefined) {
+        if (!ALLOWED_STATUSES.has(body.status)) return sendJson(res, 400, { error: 'Invalid status' });
+        target.status = body.status;
+      }
+      if (body.text !== undefined) {
+        const text = String(body.text).trim();
+        if (!text) return sendJson(res, 400, { error: 'Comment text cannot be empty' });
+        target.text = text;
+      }
+      if (body.reply !== undefined) {
+        const replyText = String(body.reply).trim();
+        if (!replyText) return sendJson(res, 400, { error: 'Reply text cannot be empty' });
+        target.replies = Array.isArray(target.replies) ? target.replies : [];
+        target.replies.push({ author: 'owner', text: replyText, createdAt: new Date().toISOString() });
+      }
+      target.updatedAt = new Date().toISOString();
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      return sendJson(res, 200, { comment: target, store });
+    }
+
+    if (req.method === 'DELETE') {
+      store.comments.splice(index, 1);
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      return sendJson(res, 200, { deleted: id, store });
+    }
+
+    return sendJson(res, 404, { error: 'Not found' });
+  };
+
+  server = createServer(async (req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const boundPort = server.address()?.port ?? port;
+
+    if (url.pathname.startsWith('/__review/')) {
+      try { await handleApi(req, res, url.pathname, boundPort); } catch (error) {
+        if (!res.headersSent) sendJson(res, 500, { error: error.message });
+      }
+      return;
+    }
+
+    if (proxy) return proxyRequest(req, res, proxy);
+
+    let file = resolveRequest(root, url.pathname);
+    if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
+    if (!file || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
+    const ext = path.extname(file).toLowerCase();
+    const contentType = TYPES[ext] ?? 'application/octet-stream';
+    if (ext === '.html' || ext === '.htm') {
+      const html = injectOverlay(readFileSync(file, 'utf8'));
+      res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
+      res.end(html);
+      return;
+    }
+    res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
+    createReadStream(file).pipe(res);
+  });
+
+  server.listen(port, '127.0.0.1');
+  return server;
+}
+
+function updateComments(storePath, updater) {
+  const store = readStore(storePath);
+  const result = updater(store);
+  store.revision += 1;
+  writeStore(storePath, store);
+  return result;
+}
+
+async function waitCommand(options) {
+  const start = readStore(options.store);
+  const startSent = start.lastSentAt;
+  const startCount = start.comments.length;
+  const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
+
+  while (Date.now() <= deadline) {
+    const current = readStore(options.store);
+    const hasNewSend = current.lastSentAt !== startSent;
+    const hasNewComment = current.comments.length > startCount;
+    if (hasNewSend || hasNewComment) {
+      const open = current.comments.filter((c) => c.status !== 'resolved');
+      console.log(formatText(open, options.store));
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw Error(`Timed out after ${options.timeout}s waiting for review feedback in ${options.store}.`);
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    console.log([
+      'Usage:',
+      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>]',
+      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>]',
+      '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
+      '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
+      '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
+      '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
+      '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
+    ].join('\n'));
+    return;
+  }
+
+  if (options.command === 'serve') {
+    if (options.dir && (!existsSync(options.dir) || !statSync(options.dir).isDirectory())) {
+      throw Error(`--dir ${options.dir} is not a folder.`);
+    }
+    const server = createReviewServer(options);
+    const shutdown = () => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1500).unref();
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    server.on('listening', () => {
+      const target = options.dir ? path.resolve(options.dir) : options.proxy;
+      console.log(`Serving review for ${target} on http://127.0.0.1:${options.port}/ (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+    });
+    server.on('error', (error) => {
+      console.error(error.code === 'EADDRINUSE' ? `Port ${options.port} is in use: pick another with --port.` : error.message);
+      process.exitCode = 1;
+    });
+    return;
+  }
+
+  if (options.command === 'list') {
+    const store = readStore(options.store);
+    const shown = store.comments.filter((c) => options.all || c.status !== 'resolved');
+    console.log(options.json ? JSON.stringify({ store: options.store, ...store, comments: shown }, null, 2) : formatText(shown, options.store));
+    return;
+  }
+
+  if (options.command === 'resolve' || options.command === 'reopen') {
+    const nextStatus = options.command === 'resolve' ? 'resolved' : 'open';
+    const changes = updateComments(options.store, (store) => {
+      const updated = [];
+      for (const id of options.positional) {
+        const comment = store.comments.find((item) => item.id === id);
+        if (!comment) throw Error(`No comment ${id} in ${options.store}`);
+        const prev = comment.status;
+        comment.status = nextStatus;
+        comment.updatedAt = new Date().toISOString();
+        if (options.note) {
+          comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
+          comment.replies.push({ author: 'agent', text: options.note, createdAt: comment.updatedAt });
+        }
+        updated.push(`${id}: ${prev} -> ${nextStatus}`);
+      }
+      return updated;
+    });
+    for (const line of changes) console.log(line);
+    return;
+  }
+
+  if (options.command === 'reply') {
+    updateComments(options.store, (store) => {
+      const comment = store.comments.find((item) => item.id === options.id);
+      if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
+      comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
+      const now = new Date().toISOString();
+      comment.replies.push({ author: 'agent', text: options.text, createdAt: now });
+      comment.updatedAt = now;
+    });
+    console.log(`${options.id}: reply added`);
+    return;
+  }
+
+  if (options.command === 'wait') {
+    await waitCommand(options);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => { console.error(`design:review: ${error.message}`); process.exitCode = 1; });
+}
