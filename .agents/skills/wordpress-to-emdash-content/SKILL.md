@@ -34,6 +34,15 @@ Review analysis and mappings before preparing schema: post types, collection tar
 
 WXR imports posts, pages, custom post types, supported taxonomies, reusable blocks, authors/bylines, and attachments. The Exporter can additionally fetch authenticated content and supported comments, menus, settings, SEO, and matching custom meta/ACF fields. Do not assume arbitrary plugin data, serialized PHP, repeaters, shortcodes, page-builder markup, or every SEO/plugin field converts correctly.
 
+### Pre-import and post-import migration traps
+
+Check these four items around every WordPress import before moving to Astro template work:
+
+- **Starter `pages` schema compatibility:** Keep `pages` using `portableText` during the WordPress import; adding a `blocks` or `sections` field beforehand can cause the importer to mark `pages` incompatible. Add page-section `blocks` fields after importing, and give `pages` a dual template that renders structured sections when populated and falls back to the imported body so every page renders from day one.
+- **Immutable collection slugs:** Imported custom post types keep their WordPress post-type slugs (for example `cpt_faq`). Display labels can be changed later, while underlying collection slugs stay fixed in EmDash; choose clean target collection slugs in the importer mapping before running the batch.
+- **Unmapped SEO plugins and plugin-owned redirects:** The importer recognizes only Yoast and Rank Math (and leaves even those outside the native SEO panel). Other SEO plugins land as raw postmeta, and redirects stored inside WordPress SEO or redirect plugins do not appear in WXR or Exporter payloads. Enable EmDash's native SEO panel (`"seo"` in `supports` / `hasSeo: true`) on every routable collection, copy reviewed SEO values into native SEO through the content API, and export redirect tables from WordPress admin before retiring WordPress.
+- **Post-import settings, menus, and collection URL patterns:** Inspect imported site settings (`title`, `tagline`) for double-encoded HTML entities; align imported WordPress menu names with the menu names queried by Astro templates; and set each collection's `urlPattern` to match preserved WordPress routes (such as `/{slug}/` or `/{section}/{slug}/`) so EmDash's sitemap and admin links match public routes.
+
 ### Identify implicit content types
 
 A WordPress custom post type is only one signal that something deserves its own content model. During the source audit, inspect repeated or independently managed material in page content, ACF repeaters, builder sections and reusable blocks, plugin-owned tables or endpoints, menus, widgets, and rendered archive/detail patterns. Examples include projects, properties, team members, events, products, testimonials, galleries, and offices that may currently be embedded in ordinary pages.
@@ -88,6 +97,15 @@ Treat the rendered WordPress site as the visual/behavior reference and the build
 - **Blocksy:** inspect Customizer/global colors and typography, content/container widths, header and footer builder layouts, sticky or transparent header behavior, archive/single templates, sidebars, and responsive visibility/spacing. Note whether Blocksy Companion or Pro features provide content conditions, hooks, or custom templates.
 - **Stackable:** inspect global color/typography/spacing presets, design system settings, block defaults, reusable designs/patterns, and responsive controls such as stacking order, visibility, and alignment. Record each section's content roles and hierarchy, not its nested Stackable wrapper markup.
 - **Elementor:** inspect Site Settings/global tokens, Theme Builder templates and display conditions, global widgets, reusable templates, dynamic tags/fields, responsive breakpoints and per-device overrides, popups, and widget-specific interactions. Identify Elementor Pro features and third-party widgets whose behavior or data needs a replacement.
+- **GeneratePress / GenerateBlocks:** inspect global palette and typography presets, GeneratePress Elements/hooked layouts, dynamic template placeholders (`{{post_title}}`, `{{post_meta ...}}`) that remain unresolved in imported HTML, Query Loop blocks whose repeated rows vanish on import leaving orphaned headings or dead carousel/accordion controls, and builder scratch draft pages (such as "Styles" or "Table") to classify and remove.
+
+### High-volume builder-HTML detail pages
+
+Choose the conversion strategy by page count and ongoing editorial ownership rather than leaving raw builder HTML unstyled or rewriting dozens of pages by hand:
+
+- **Small page count:** rebuild each entry directly in native collection fields and Portable Text.
+- **Active site with 30+ builder-HTML detail pages that editors will keep updating:** after taking a verified backup, run a one-time revision-safe API conversion script to normalize recurring builder patterns (duplicate hero photos/titles already rendered by the template, bold paragraphs standing in for headings, FAQ blocks, comparison lists, and dead query-loop or carousel chrome) into native Portable Text or custom blocks, then scan 100% of migrated entries for unrecognized `htmlBlock` remnants and inherited source copy-paste errors.
+- **Archived or frozen site whose content will not grow:** a bounded render-time reshaper in the Astro template may normalize the stored builder HTML while leaving entries untouched; verify it by running 100% of stored bodies through the reshaper and failing on unrecognized markup.
 
 For each distinct page archetype, separate global tokens and shared components from one-off editorial layout. Record meaningful interactions, responsive changes, source assets, and settings/templates that could not be inspected. Do not recreate builder wrapper trees or blindly port generated CSS into Astro. Use the route-by-route screenshots and preserve/improve/replace record in the Astro visual-audit workflow to rebuild the visual language with semantic HTML, shared tokens, and reusable components.
 

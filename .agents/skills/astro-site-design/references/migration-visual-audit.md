@@ -50,6 +50,8 @@ Translate that record into a short design direction before building pages:
 
 This is a working design brief, not an approval gate. Make reasonable design decisions and test them in the rendered site. A reference screenshot is evidence for comparison, not a pixel-by-pixel specification unless the user explicitly requests one.
 
+Even when faithful visual reproduction of a source site is explicitly requested, fix legacy accessibility defects (insufficient text contrast below WCAG AA 4.5:1, unlabelled linked card images, skipped heading levels) rather than carrying them over; verify the rebuilt routes with `check:quality` and `audit:ui`.
+
 When the user requests a route-by-route proposal or review, present it before changing those routes. Reuse settled approvals; ask only consequential unresolved choices. Distinguish refinement from significant overhaul within the brand or replacement of the visual world. The latter scopes use the representative-page concept pass in `site-art-direction`, including for an existing Baseline site, before broad implementation.
 
 #### Early-Baseline & Legacy Pattern -> Modern Baseline Upgrade Matrix
