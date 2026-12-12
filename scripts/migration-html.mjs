@@ -18,9 +18,9 @@ function analyze(html, sourceOrigin, productionOrigin, referenceLimit) {
   const document = parse(html, { scriptingEnabled: false, onParseError: () => { parserErrors++; } });
   // parse-srcset 1.0.2 logs malformed descriptors. Silence only this isolated worker.
   console.log = () => { srcsetErrors++; };
-  const result = { titles: [], descriptions: [], canonicals: [], robots: [], base: null, headings: [], ids: [], links: [], assets: [], linksOverflow: false, assetsOverflow: false, idsOverflow: false, invalidImages: 0, embeddedImages: 0, parserErrors, srcsetErrors: 0, signals: { shortcodes: 0, wordpressComments: 0, sourceRemnants: 0, textTruncated: false } };
-  const ids = new Set(), links = new Set(), assets = new Set(), text = [];
-  let nodes = 0, textBytes = 0;
+  const result = { titles: [], descriptions: [], canonicals: [], robots: [], base: null, headings: [], ids: [], links: [], assets: [], linksOverflow: false, assetsOverflow: false, idsOverflow: false, invalidImages: 0, embeddedImages: 0, parserErrors, srcsetErrors: 0, signals: { shortcodes: 0, wordpressComments: 0, sourceRemnants: 0, templateTokens: 0, rawEntities: 0, textTruncated: false } };
+  const ids = new Set(), links = new Set(), assets = new Set(), text = [], proseText = [];
+  let nodes = 0, textBytes = 0, proseTextBytes = 0;
   function reference(value, type) {
     if (!value) return;
     if (type === 'assets' && value.startsWith('data:')) { result.embeddedImages++; return; }
@@ -28,14 +28,15 @@ function analyze(html, sourceOrigin, productionOrigin, referenceLimit) {
     if (value.length > 4096 || set.size >= referenceLimit && !set.has(value)) { result[type + 'Overflow'] = true; return; }
     set.add(value);
   }
-  const queue = [document];
+  const queue = [{ node: document, inCode: false, inHead: false }];
   while (queue.length) {
     if (++nodes > 100000) throw Error('HTML node limit');
-    const node = queue.pop(), tag = node.tagName, attrs = Object.fromEntries((node.attrs ?? []).map(attr => [attr.name, attr.value]));
+    const { node, inCode, inHead } = queue.pop(), tag = node.tagName, attrs = Object.fromEntries((node.attrs ?? []).map(attr => [attr.name, attr.value]));
     if (node.nodeName === '#comment' && /^\s*\/?wp:/i.test(node.data)) result.signals.wordpressComments++;
     if (node.nodeName === '#text') {
       if (textBytes + node.value.length <= 1048576) { text.push(node.value); textBytes += node.value.length; }
       else result.signals.textTruncated = true;
+      if (!inCode && !inHead && proseTextBytes + node.value.length <= 1048576) { proseText.push(node.value); proseTextBytes += node.value.length; }
     }
     if (attrs.id) { if (ids.size < 10000 && attrs.id.length <= 1024) ids.add(attrs.id); else result.idsOverflow = true; }
     if (/^h[1-6]$/.test(tag) && result.headings.length < 200) result.headings.push({ level: Number(tag[1]), text: nodeText(node).slice(0, 1000) });
@@ -55,9 +56,16 @@ function analyze(html, sourceOrigin, productionOrigin, referenceLimit) {
         for (const candidate of candidates) reference(candidate.url, 'assets');
       }
     }
-    if (!['script', 'style', 'template'].includes(tag)) queue.push(...[...(node.childNodes ?? [])].reverse());
+    if (!['script', 'style', 'template'].includes(tag)) {
+      const nextInCode = inCode || ['code', 'pre', 'kbd', 'samp'].includes(tag);
+      const nextInHead = inHead || tag === 'head';
+      queue.push(...[...(node.childNodes ?? [])].reverse().map(child => ({ node: child, inCode: nextInCode, inHead: nextInHead })));
+    }
   }
   result.signals.shortcodes = [...text.join(' ').matchAll(/\[(?:gallery|contact-form-7|vc_[\w-]*|et_pb_[\w-]*|elementor)(?:\s[^\]]{0,1000})?\]/gi)].length;
+  const visibleSurface = [...proseText, ...result.titles, ...result.descriptions].join(' ');
+  result.signals.templateTokens = [...visibleSurface.matchAll(/\{\{\s*[a-zA-Z_][\w.:/-]*(?:\s+[^}\n]{1,120})?\s*\}\}|%%[a-zA-Z_][\w-]{1,40}%%|%(?:title|sitename|sitedesc|sep|page|excerpt|category|tag|currentyear|date|name)%/g)].length;
+  result.signals.rawEntities = [...visibleSurface.matchAll(/&(?:#\d{2,6}|#x[0-9a-f]{2,5}|amp|apos|quot|nbsp|rsquo|lsquo|rdquo|ldquo|mdash|ndash|hellip|lt|gt);/gi)].length;
   const source = html.toLowerCase(), oldURL = new URL(sourceOrigin), productionURL = new URL(productionOrigin);
   const needle = oldURL.hostname !== productionURL.hostname ? oldURL.hostname.toLowerCase() : sourceOrigin === productionOrigin ? '' : sourceOrigin.toLowerCase();
   if (needle) for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + needle.length)) result.signals.sourceRemnants++;

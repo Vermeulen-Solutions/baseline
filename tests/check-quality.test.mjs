@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_LIMITS, parseArgs, parseBudget, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes,
   crowdedTargets, weightIssues, initBudget, budgetIssues, formatIssue, parseCopyRules, copyMatches,
-  jsonLdGraphIssues, metadataIssues, duplicateIssues,
+  jsonLdGraphIssues, metadataIssues, duplicateIssues, artifactTextIssues,
 } from '../scripts/check-quality.mjs';
 
 test('JSON-LD graphs: ids defined once, references resolved, no rating on the site\'s own organization', () => {
@@ -165,6 +165,28 @@ test('--init writes the median route plus 25%, and gives heavy routes their own 
   assert.deepEqual(written.jsonLd, { '/': ['Organization'] }, 'existing jsonLd is kept');
   assert.deepEqual(written.islands, ['/search']);
   assert.doesNotThrow(() => parseBudget(JSON.stringify(written)), 'what --init writes is a valid budget');
+});
+
+test('artifactTextIssues flags unresolved template tokens and double-encoded HTML entities', () => {
+  assert.deepEqual(artifactTextIssues({ route: '/', title: 'Example & Co', description: '50% savings on services & planning.', copyText: 'Plain text with & symbols.' }), []);
+  const issues = artifactTextIssues({
+    route: '/services',
+    title: '%%title%% &#8217; Co',
+    description: 'Overview for %sitename% &amp; partners.',
+    copyText: 'Price {{post_meta key:price}} and repeated {{post_meta key:price}}.',
+  });
+  assert.deepEqual(
+    issues.map(i => [i.kind, i.value, i.detail]),
+    [
+      ['template-token', '"%%title%%"', 'unresolved template token in title'],
+      ['raw-entity', '"&#8217;"', 'double-encoded HTML entity in title'],
+      ['template-token', '"%sitename%"', 'unresolved template token in description'],
+      ['raw-entity', '"&amp;"', 'double-encoded HTML entity in description'],
+      ['template-token', '"{{post_meta key:price}}"', 'unresolved template token in copy'],
+    ],
+  );
+  const viaBudget = budgetIssues({ route: '/services', title: 'Services &amp; More', description: 'A'.repeat(80), copyText: 'Contact {{post_title}}', jsonLdTypes: [] }, { copyTells: false });
+  assert.deepEqual(viaBudget.map(i => i.kind).sort(), ['raw-entity', 'template-token']);
 });
 
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {

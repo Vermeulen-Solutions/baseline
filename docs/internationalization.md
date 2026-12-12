@@ -205,7 +205,7 @@ const englishHref = englishTranslation ? `/en/${englishTranslation.slug}` : "/en
 <a href={englishHref} hreflang="en">English</a>
 ```
 
-When you merge locales yourself (for example a helper that queries every locale and de-duplicates the entries), key them by locale and slug, never by slug alone: a French and an English entry often share a slug, such as a place name (`/le-lieu/parc-central/` and `/en/the-venue/parc-central/`), and de-duplicating by slug silently drops one of them from listings and sitemaps.
+When you merge locales yourself (for example a helper that queries every locale and de-duplicates the entries), key them by locale and slug, never by slug alone: a French and an English entry often share a slug, such as a place name (`/le-lieu/parc-central/` and `/en/the-venue/parc-central/`), and de-duplicating by slug silently drops one of them from listings and sitemaps. Avoid country flag emojis in language switchers or country labels because Windows renders them as plain two-letter regional codes; use text language labels or small accessible SVG/image flags instead.
 
 ### Search-facing URLs when locale paths differ
 
