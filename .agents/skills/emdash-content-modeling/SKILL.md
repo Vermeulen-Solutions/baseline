@@ -31,6 +31,24 @@ Do not bury entities in unstructured JSON repeaters, ad-hoc text fields, or deli
 
 Choose blocks from editorial needs, not merely because a design contains reusable Astro sections. Derive the allowed section types and fields from the site's brief, real content and established design; avoid installing a generic catalogue on every site. Keep independently managed/shared entities in collections and ordinary narrative in Portable Text. When blocks are selected during an authorized site build, implementation includes their schema, version-1 Astro renderers, canonical field map and representative content; a schema-only definition does not complete the feature.
 
+### Placement: code, settings, sections, or collections
+
+Decide where each part of a migrated or new site lives before creating schemas:
+
+- **Template code and CSS:** brand palette, typography, header, footer, and shared page chrome that stay uniform across routes.
+- **Site settings:** global contact details, phone numbers, addresses, and shared action links reused across templates.
+- **Editable page `blocks`:** landing and overview pages whose section order or section copy editors rearrange in the admin.
+- **Collections read by templates and sidebars:** lists of items (such as services, locations, vehicles, packages, events, or FAQs) so adding or editing one entry updates every listing section and shared sidebar automatically. Only genuinely archived, frozen reference lists with no future edits belong in template code; live schedules and directories stay in collections.
+
+### Composable section blocks over block sprawl
+
+When rebuilding a page-builder site with `blocks`, favor two composable block types over 15–20 single-purpose blocks:
+
+1. **A parameterized collection-list block** (a `source` collection selector, a `layout` select option such as grid, list, or table, plus a heading and optional note) so one block powers multiple listing designs across pages.
+2. **A bounded site-section block** with named layout variants for recurring narrative and callout patterns from the site's design.
+
+Adding a new `layout` option to an existing block type is a compatible non-breaking EmDash schema update; follow [versioned-blocks.md](references/versioned-blocks.md) for any breaking field change.
+
 ### Entity Variant & Sub-Category Decomposition (First-Class Records)
 When an organization has multiple distinct variants, sub-teams, or cohorts within a high-level category (e.g. specialized departments within an agency, distinct squad age-cohorts in a sports club, or distinct service packages):
 - **Avoid:** Cramming multiple variants into a single parent record using confusing "subgroup" strings or messy repeater exceptions.
