@@ -150,6 +150,8 @@ This writes `handoff.json` and `native-import.xml`. Prefer the native wizard's e
 
 Baseline's command performs no CMS writes, schema migration, publication or deployment. Use the native wizard for the EmDash destination; `apply` is for generated static targets only. Preserve the existing CMS migration skill's content-modeling, privacy, media and editor acceptance requirements.
 
+Keep `pages` compatible with `portableText` during the EmDash import and add page-section `blocks` fields afterwards so the importer does not mark `pages` incompatible. Choose clean target collection slugs in the importer mapping before running the batch because EmDash does not rename collection slugs after creation, and export plugin-managed redirects from WordPress admin separately because SEO and redirect plugins are absent from WXR and Exporter payloads. After import, inspect site settings for double-encoded HTML entities, align imported menu names with the template's menu queries, and set each collection's `urlPattern` to match preserved WordPress routes.
+
 ## Generate and run migration acceptance
 
 ```sh

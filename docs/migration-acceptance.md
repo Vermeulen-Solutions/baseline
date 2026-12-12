@@ -99,7 +99,7 @@ Versions 2 and 3 additionally support these explicit `expected` assertions on re
 | `links` | `{value: "reachable", required: boolean}`; bounded internal anchor URL status checks |
 | `assets` | Same shape; standard `<img src/srcset>` and `<picture><source srcset>` candidates, declared origins and image MIME checks |
 | `indexability` | `{value: "indexable"|"noindex", required: boolean}`; restrictions from meta robots plus X-Robots-Tag |
-| `reviewSignals` | `{value: "report", required: false}`; advisory shortcode, raw WordPress comment, legacy-domain and parser findings |
+| `reviewSignals` | `{value: "report", required: false}`; advisory shortcode, raw WordPress comment, unresolved builder/SEO template token, double-encoded HTML entity, legacy-domain and parser findings |
 
 V2 also generates `url:<id>:collection`, a required completeness check for each nonexcluded URL. If one declared reference is broken and another times out, `links`/`assets` retains its confirmed failure while `collection` is unverified; exit 2 takes precedence. Unknown optional checks alone do not make this required coverage check fail. This v2 addition preserves the v1 severity contract.
 
@@ -181,7 +181,7 @@ Parsing runs in an isolated worker with a 3-second deadline, 128 MiB JS heap and
 
 References use HEAD, with bounded GET fallback for 405. Image checks require an allowed origin and image MIME. External anchors, non-HTTP anchors and explicit inventory exclusions are counted as skipped. Embedded data images are counted but not decoded. Every parsed responsive candidate is considered, not a guessed viewport selection. No form submissions, browser-selected source verification, image pixel decode, CSS background discovery, script-driven link discovery, recursive website crawl or cross-page anchor-target validation is claimed. Sitemaps/robots files can be inventoried as URLs for status checks; their complete XML/text membership is not inferred from an HTML parse.
 
-Advisory signals count known shortcode forms, raw `wp:` comments and legacy source-domain references. When the production hostname is retained, legitimate same-origin references are not labeled remnants; changed path mappings still need the inventory. These heuristics do not prove text/content equivalence or detect every unsupported WordPress builder.
+Advisory signals count known shortcode forms, raw `wp:` comments, unresolved builder/SEO template tokens (`{{...}}`, `%%...%%`), literal double-encoded HTML entities (`&#8217;`, `&amp;`) outside code blocks, and legacy source-domain references. When the production hostname is retained, legitimate same-origin references are not labeled remnants; changed path mappings still need the inventory. These heuristics do not prove text/content equivalence or detect every unsupported WordPress builder.
 
 Live runs retain `observations.json` and per-entry artifact JSON alongside the reports. Artifacts contain response status/path/type/header-directive facts, body hashes, bounded headings (first 50, up to 200 characters each), reference coverage and review counts; response bodies, cookies and authorization headers are not persisted. Artifact totals are capped at 32 MiB, individual artifacts at 8 MiB, and replayable observations at 4 MiB. Large displayed observations retain a digest/preview; raw HTML is not copied into a report. Review URLs/query strings and editorial metadata before sharing these private files.
 

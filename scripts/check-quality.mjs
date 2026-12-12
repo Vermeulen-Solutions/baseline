@@ -50,9 +50,11 @@
 //   when installed (--no-axe skips it); share-image: an indexable page without og:image, or one that
 //   does not load or is over 600 KB, which link previews drop;
 // - launch readiness, at the phone width: `placeholder` (a [[placeholder: …]] marker left in the
-//   copy, or an empty slot marked data-placeholder), `default-identity` (the starter's title, site
-//   name or tagline, or an example.com / .test / .invalid address), `multiple-h1`, `inline-handler`
-//   (onclick= and friends, which a CSP blocks), `javascript-url` and `form-no-destination`.
+//   copy, or an empty slot marked data-placeholder), `template-token` (unresolved {{...}} or
+//   %%...%% / %title% builder/SEO tokens), `raw-entity` (double-encoded HTML entities like &#8217;
+//   or &amp; rendered literally), `default-identity` (the starter's title, site name or tagline,
+//   or an example.com / .test / .invalid address), `multiple-h1`, `inline-handler` (onclick= and
+//   friends, which a CSP blocks), `javascript-url` and `form-no-destination`.
 // - editor content, inside [data-editorial-content]: `content-heading-skip` (a heading more than one
 //   level below the one before it, such as h2 then h4) and `content-image-no-alt` (an image whose alt
 //   text is empty). Editors create both after launch and axe passes them. Run the check against the
@@ -708,12 +710,39 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
   return { measurement, issues };
 }
 
+const TEMPLATE_TOKEN_RE = /\{\{\s*[a-zA-Z_][\w.:/-]*(?:\s+[^}\n]{1,120})?\s*\}\}|%%[a-zA-Z_][\w-]{1,40}%%|%(?:title|sitename|sitedesc|sep|page|excerpt|category|tag|currentyear|date|name)%/g;
+const RAW_ENTITY_RE = /&(?:#\d{2,6}|#x[0-9a-f]{2,5}|amp|apos|quot|nbsp|rsquo|lsquo|rdquo|ldquo|mdash|ndash|hellip|lt|gt);/gi;
+
+export function artifactTextIssues({ route, title = '', description = '', copyText = '' }) {
+  const found = [];
+  const counts = { 'template-token': 0, 'raw-entity': 0 };
+  const seen = new Set();
+  for (const [where, value] of [['title', title], ['description', description], ['copy', copyText]]) {
+    if (!value) continue;
+    for (const [kind, re, detail] of [
+      ['template-token', TEMPLATE_TOKEN_RE, `unresolved template token in ${where}`],
+      ['raw-entity', RAW_ENTITY_RE, `double-encoded HTML entity in ${where}`],
+    ]) {
+      for (const match of value.matchAll(re)) {
+        const token = match[0].slice(0, 80);
+        const key = `${kind}\0${token}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (++counts[kind] > 5) continue;
+        found.push({ kind, route, value: `"${token}"`, detail });
+      }
+    }
+  }
+  return found;
+}
+
 // Issues that depend on the budget, added to the browser findings.
 export function budgetIssues(measurement, budget) {
   const copyIssues = (budget?.copy?.length && measurement.copyText ? copyMatches(measurement.copyText, budget.copy) : [])
     .map(found => ({ kind: 'copy-rule', route: measurement.route, value: `"${found.match}"${found.count > 1 ? ` (${found.count}x)` : ''}`, detail: `${found.rule.why || found.rule.pattern}: …${found.context}…` }));
   const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: measurement.copyHeadings, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
   for (const found of tells) copyIssues.push({ kind: 'copy-tell', route: measurement.route, value: `${found.tell} ${found.value}${found.count > 1 && !found.value.endsWith('on the page') ? ` (${found.count}x)` : ''}`, detail: found.detail });
+  for (const found of artifactTextIssues(measurement)) copyIssues.push(found);
   const limits = limitsFor(budget, measurement.route);
   const issues = measurement.htmlKB === undefined ? [] : [...weightIssues(measurement.route, measurement, limits), ...metadataIssues(measurement, limits)];
   for (const [key, width] of [['layoutShiftPhone', PHONE.width], ['layoutShiftDesktop', DESKTOP.width]]) {

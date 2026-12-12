@@ -247,6 +247,36 @@ test('review signals use parsed text/comments, are advisory, and srcset data com
   res.setHeader('content-type','text/html');res.end('<!doctype html><title>Review</title><p>[gallery ids="1"] https://legacy.example.test/</p><!-- wp:unsupported /--><img srcset="data:image/svg+xml,%3Csvg%3E 1x, /image.png 2x">');return true;
 }));
 
+test('review signals flag unresolved template tokens and double-encoded entities outside code blocks', async () => site(async ({ directory, origin }) => {
+  const manifest = manifestFor(origin); manifest.urls[0].expected = { status: 200, reviewSignals: { value: 'report', required: false } };
+  manifest.urls[0].requestPath = '/clean/';
+  const clean = await collect(manifest, directory);
+  assert.equal(check(clean.report, 'reviewSignals').status, 'pass');
+  const cleanArtifact = JSON.parse(fs.readFileSync(path.join(clean.out, 'artifacts/home.json')));
+  assert.equal(cleanArtifact.signals.templateTokens, 0);
+  assert.equal(cleanArtifact.signals.rawEntities, 0);
+
+  manifest.urls[0].requestPath = '/dirty/';
+  const dirty = await collect(manifest, directory);
+  assert.equal(dirty.report.exitCode, 0);
+  assert.equal(check(dirty.report, 'reviewSignals').status, 'advisory');
+  const dirtyArtifact = JSON.parse(fs.readFileSync(path.join(dirty.out, 'artifacts/home.json')));
+  assert.equal(dirtyArtifact.signals.templateTokens, 4);
+  assert.equal(dirtyArtifact.signals.rawEntities, 2);
+}, (req, res) => {
+  if (req.url === '/clean/') {
+    res.setHeader('content-type', 'text/html');
+    res.end('<!doctype html><title>Example &amp; Co</title><meta name="description" content="50% off consulting &amp; support"><body><code>{{post_title}}</code><pre>%%title%% &amp;amp;</pre><p>Plain &amp; clean prose.</p></body>');
+    return true;
+  }
+  if (req.url === '/dirty/') {
+    res.setHeader('content-type', 'text/html');
+    res.end('<!doctype html><title>%%title%% &amp;#8217; Services</title><meta name="description" content="About %sitename%"><body><h1>{{post_title}}</h1><p>Date: {{post_meta key:event_date}} &amp;amp; details.</p></body>');
+    return true;
+  }
+  return false;
+}));
+
 test('CLI collects live observations, replays them offline, and refuses existing output before requests', async () => site(async ({directory,origin,requests})=>{
   const manifest=manifestFor(origin),file=path.join(directory,'manifest.json');fs.writeFileSync(file,JSON.stringify(manifest));
   const out=path.join(directory,'live');

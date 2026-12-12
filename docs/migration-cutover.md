@@ -81,6 +81,7 @@ All required checks must pass (exit `0`) before proceeding to DNS switchover.
      ```sh
      npm run migration:verify -- --manifest audit/url-inventory.json --scope url
      ```
+   - Verify that third-party embeds restricted by domain allowlist (booking, payment, calendar, or map widgets) load on the live production hostname instead of a preview fallback.
 
 ---
 
