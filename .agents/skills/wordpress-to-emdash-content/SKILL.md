@@ -99,6 +99,12 @@ Treat the rendered WordPress site as the visual/behavior reference and the build
 - **Elementor:** inspect Site Settings/global tokens, Theme Builder templates and display conditions, global widgets, reusable templates, dynamic tags/fields, responsive breakpoints and per-device overrides, popups, and widget-specific interactions. Identify Elementor Pro features and third-party widgets whose behavior or data needs a replacement.
 - **GeneratePress / GenerateBlocks:** inspect global palette and typography presets, GeneratePress Elements/hooked layouts, dynamic template placeholders (`{{post_title}}`, `{{post_meta ...}}`) that remain unresolved in imported HTML, Query Loop blocks whose repeated rows vanish on import leaving orphaned headings or dead carousel/accordion controls, and builder scratch draft pages (such as "Styles" or "Table") to classify and remove.
 
+Other builders by storage pattern:
+
+- **Block themes and block suites (WordPress Full Site Editing / FSE, Kadence, Spectra):** inspect `theme.json`, template post types (`wp_template`, `wp_template_part`, `wp_global_styles`, `kadence_element`), block menus (`wp_navigation`) that classic menu imports can miss, empty dynamic `core/query` or post-grid loops, and built-in block forms.
+- **Shortcode-wrapped builders (Divi, WPBakery):** page text is wrapped inside nested shortcodes (`[et_pb_*]`, `[vc_*]`), so extract copy from rendered HTML or a deliberate shortcode-stripping pass rather than trusting raw `post_content`.
+- **Postmeta-stored builders (Bricks, Breakdance, Oxygen):** page bodies can import empty while real copy lives in builder postmeta (such as `_bricks_page_content_2` or `_breakdance_data`); inspect builder metadata and rendered pages before treating a page as blank.
+
 ### High-volume builder-HTML detail pages
 
 Choose the conversion strategy by page count and ongoing editorial ownership rather than leaving raw builder HTML unstyled or rewriting dozens of pages by hand:
