@@ -17,7 +17,9 @@ Write the brief in one line, then run at least three searches and record them wo
 | The owner's own and supplied references | everything the owner names, and their earlier sites | `owner` |
 | Written directions | [open-design.ai/prompts](https://open-design.ai/prompts/), [superdesign.dev](https://superdesign.dev/), [designprompts.dev](https://designprompts.dev/), community `DESIGN.md` sources (`designmd-mcp` / [designmd.ai/explore](https://designmd.ai/explore)) | `prompt` or `system` |
 | Worked templates and systems | OpenDesign [design templates](https://github.com/nexu-io/open-design/tree/main/design-templates) and [design systems](https://github.com/nexu-io/open-design/tree/main/design-systems) (read the files at a recorded commit; never install the app) | `template` or `system` |
-| Production screens for one flow or one kind of section | [Kombai Gallery](https://kombai.com/gallery/web/) (free, no account; `https://kombai.com/gallery/llms.txt` is its index for agents); Nicelydone or Refero when the owner has access | `site` |
+| Production screens for one flow or one kind of section | [Kombai Gallery](https://kombai.com/gallery/web/) (free, no account; `https://kombai.com/gallery/llms.txt` is its index for agents); Inspicado MCP (`https://inspicado.com/api/mcp`, free with OAuth account); Nicelydone or Refero when the owner has access | `site` |
+
+When the Inspicado MCP server is connected, read [inspicado-mcp.md](inspicado-mcp.md) for its website/section tools, filter discovery, auth recovery and how discovered sites pair with `capture:routes`.
 
 At least five candidates are real sites. A prompt, template or system is a candidate when it shows a finished page for a brief like this one; a library with no photographs and no trade scores low by construction and is not worth a capture. Skip what cannot be judged: a parked domain, a site behind a login or a bot wall, a page that does not load. A consent or newsletter panel that `--decline-consent` cannot answer is not a reason to skip a site: capture it again with `--hide "<the panel's selector>"` and judge the page behind it.
 

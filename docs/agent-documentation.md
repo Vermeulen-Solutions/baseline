@@ -126,6 +126,7 @@ During **Stage 4 (Art Direction)**, [shared reference research](../.agents/skill
 | **[OpenPencil Desktop MCP](openpencil-onboarding.md)** (`openpencil-site-design`) | Local desktop canvas (`open-pencil/open-pencil`) and `.fig` file iteration via declarative scene JSX. | Free / Local Desktop |
 | **[Penpot MCP](penpot-onboarding.md)** (`penpot-site-design`) | Shared cloud design canvas for browser review and team collaboration. | Free / Cloud or Self-Hosted |
 | **[designmd.ai MCP](https://designmd.ai/mcp)** (`designmd-mcp`) | Optional shared-research access to community `DESIGN.md` systems ([designmd.ai/explore](https://designmd.ai/explore)); inspect and adapt selected systems rather than copying them. Public references can be read without a key. | Free (Search requires no key; free key for download) |
+| **[Inspicado MCP](https://inspicado.com/mcp)** (`https://inspicado.com/api/mcp`) | Optional shared-research access to real product websites, sections and UX flows (`search_sites` + `capture:routes` for whole-site candidates; `search_sections` / `search_pages` / `get_resource` for UX anatomy via `site-art-direction/references/inspicado-mcp.md`). | Free with an Inspicado OAuth account (no API key; occasional browser check at `https://inspicado.com/verify`) |
 | **21st.dev MCP** (`@21st-dev/magic`) | Optional component-blueprint source after direction selection; a candidate pattern is recorded, licensed, inspected and transmuted through component quarantine on `/_styleguide`. | Free / Open Registry |
 | **Nicelydone MCP / Refero.design** | Optional real-world UX references for shared research: actual screens, flows, filter bars and onboarding patterns. Treat a hit as a shortlist candidate, not a design decision. | Freemium / Web |
 | **Official Figma MCP** *(Optional)* | Inspect layers and layout tokens if a client hands off an existing Figma file. | Free |
@@ -134,11 +135,17 @@ During **Stage 4 (Art Direction)**, [shared reference research](../.agents/skill
 
 All of these are optional access paths to the same shared research step, not separate approval stages. Read public/local reference files directly when possible; an MCP connection is only transport. For each selected prompt, system, template, screen or blueprint, identify its source and provenance, inspect the actual source or render, run `npm run design:prompt-check` on textual instructions, and use the [adaptation pass](../.agents/skills/site-art-direction/references/external-prompt-adaptation.md) to record keep/change/refuse decisions. Component blueprints add the [quarantine](../.agents/skills/astro-site-design/references/component-quarantine.md) steps and cannot choose the direction. A metadata hit alone establishes no source, licence or rendered quality.
 
-### Enabling `designmd-mcp`, `21st-dev`, and `nicelydone` in `.mcp.json`:
+### Enabling `inspicado`, `designmd-mcp`, `21st-dev`, and `nicelydone`
+
+For Streamable HTTP clients such as **Claude Code** (`.mcp.json`) or **Cursor** (`.cursor/mcp.json`), Inspicado requires no API key and authenticates via OAuth on first connection:
 
 ```json
 {
   "mcpServers": {
+    "inspicado": {
+      "type": "http",
+      "url": "https://inspicado.com/api/mcp"
+    },
     "designmd": {
       "command": "npx",
       "args": ["-y", "designmd-mcp"],
@@ -163,6 +170,8 @@ All of these are optional access paths to the same shared research step, not sep
   }
 }
 ```
+
+For **OpenAI Codex** (`.codex/config.toml`), add `[mcp_servers.inspicado]` with `url = "https://inspicado.com/api/mcp"`. For **OpenCode** (`opencode.json` / `opencode.jsonc`), add `"inspicado": { "type": "remote", "url": "https://inspicado.com/api/mcp" }` under `mcp` (v1) or `mcp.servers` (v2). If Inspicado returns `403 verification_required`, open `https://inspicado.com/verify` in a browser with the same signed-in account and retry once after completing the check.
 
 > [!TIP]
 > **Optional design tools:** At the Stage 4 checkpoint, default to HTML/browser concepts when no canvas is requested; when the owner wants to review designs by marking them and no tool is settled, recommend **OpenDesign** (HTML concepts, comments tied to elements). Explicitly offer **OpenDesign**, **OpenPencil** (vector canvas, also reviewed by comments), **Brilliant** (hand editing) and **Penpot** (shared cloud review). Reuse settled choices. The same two-or-three-direction comparison and selection apply to HTML and canvases. Local lane/token tooling (`npm run design:tokens`) and `/_styleguide` remain available without external services. See [Art Direction Workflow](art-direction-workflow.md).
