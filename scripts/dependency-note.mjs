@@ -11,9 +11,10 @@
 // The data file, as the dataFileTemplate in .github/renovate.json5 writes it:
 //   { "branch": "renovate/astro-monorepo", "groupName": "astro monorepo",
 //     "upgrades": [{ "depName", "manager", "depType", "packageFile", "currentValue", "newValue", "updateType" }] }
-// One note per branch, named after the branch, so a rebased branch rewrites its own note and two
-// open branches never touch the same file. Updates to files sites do not receive (CI workflows) get
-// no note, because CI asks for none.
+// One note per branch, named after the branch, so two open branches never touch the same file.
+// If an unreleased note already exists on main from an earlier merged update on the same branch
+// name, pick a -2, -3, ... suffix instead of overwriting it. Updates to files sites do not receive
+// (CI workflows) get no note, because CI asks for none.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,6 +28,16 @@ const isEmDash = name => name === 'emdash' || name.startsWith('@emdash-cms/');
 export function noteSlug(branch, upgrades = []) {
   const base = (branch || upgrades.map(upgrade => upgrade.depName).join('-')).replace(/^renovate\//, '');
   return `deps-${base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 80).replace(/-+$/, '');
+}
+
+export function uniqueSlug(dir, baseSlug) {
+  if (!fs.existsSync(path.join(dir, `${baseSlug}.md`))) return baseSlug;
+  for (let count = 2; ; count++) {
+    const suffix = `-${count}`;
+    const trimmed = baseSlug.slice(0, 80 - suffix.length).replace(/-+$/, '');
+    const candidate = `${trimmed}${suffix}`;
+    if (!fs.existsSync(path.join(dir, `${candidate}.md`))) return candidate;
+  }
 }
 
 // npm packages take their platforms from the profile inventory; anything not listed there belongs to
@@ -107,7 +118,7 @@ export function writeDependencyNote({ dataFile, dir = path.join(root, CHANGES_DI
   const certified = Object.keys(read(manifestFile).runtimeProfiles?.['node-sqlite']?.dependencies ?? {});
   const text = dependencyNote(data, read(inventoryFile), certified);
   if (!text) return null;
-  const slug = noteSlug(data.branch, data.upgrades);
+  const slug = uniqueSlug(dir, noteSlug(data.branch, data.upgrades));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${slug}.md`), text);
   return `${CHANGES_DIR}/${slug}.md`;
