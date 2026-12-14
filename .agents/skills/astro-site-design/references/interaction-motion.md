@@ -17,6 +17,14 @@ Match motion to how often the visitor sees it:
 
 Content the visitor is reading or acting on should not move for style. Decorative pointer-tracking belongs on a deliberately expressive surface, not on prices, forms or data.
 
+## Motion-language spec and hierarchy
+
+Pick one quadrant of the tone and energy matrix for the whole site and keep every component inside it: **Calm + Soft** (editorial, hospitality, craft: unhurried eases, generous holds, zero overshoot), **Calm + Sharp** (technical, civic, financial: crisp deceleration, tight travel, zero overshoot), **Kinetic + Soft** (playful, community: springy accent feedback), or **Kinetic + Sharp** (sports, events: brisk cuts, strong deceleration).
+
+Lock one five-item motion-language specification per site: signature easing (`--ease-world`), atomic base timing unit (using Baseline's `--duration-*` scale as multiples), page transition family (`SiteShell transitionStyle`), stagger interval (`30–80ms`), and travel and overshoot cap (zero overshoot on serious, civic, or financial content).
+
+Apply a three-tier **Motion hierarchy** in every viewport: **Hero** (the one focal move), **Support** (smaller, faster context that clears out of the way), and **Texture** (slow ambient drift >= 8 s, paused on hover and focus). When two elements move with equal visual weight in one frame, demote one to Support or hold it static.
+
 ## Choose the cheapest tool that works
 
 Walk down this list and stop at the first fit. Do not add a dependency for an effect the existing stack expresses cleanly.

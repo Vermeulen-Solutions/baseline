@@ -8,13 +8,15 @@ Register interactive behaviours once from a site script using `registerBehaviour
 
 ## 1. Masked headline or line rise
 
-Visible at rest; when `data-behaviours-ready="true"` is active, each `.line-mask__inner` rises from below its clip box on `--ease-snappy`. Keep the full sentence in `aria-label` on the heading when splitting into multiple lines.
+Visible at rest; when `data-behaviours-ready="true"` is active, each `.line-mask__inner` rises from below its clip box on `--ease-snappy`. Keep the full sentence in `aria-label` on the heading when splitting into multiple lines. The small negative-compensated block-end padding keeps `overflow: hidden` (and `clip-path` wipes on tight `line-height` display headings) from clipping descenders (`g`, `y`, `p`, `j`).
 
 ```css
 @layer components {
   .line-mask {
     display: block;
     overflow: hidden;
+    padding-block-end: 0.14em;
+    margin-block-end: -0.14em;
   }
 
   .line-mask__inner {
@@ -41,7 +43,7 @@ Visible at rest; when `data-behaviours-ready="true"` is active, each `.line-mask
 
 ## 2. Staggered below-the-fold reveal
 
-Use for sections or list items below the first screen. Elements already visible in the initial viewport reveal immediately on mount instead of waiting on intersection; elements above the fold stay static so `check:quality` never flags `first-viewport-hidden` or `first-viewport-scroll-motion`.
+Use for sections or list items below the first screen. Elements already visible in the initial viewport reveal immediately on mount instead of waiting on intersection; elements above the fold stay static so `check:quality` never flags `first-viewport-hidden` or `first-viewport-scroll-motion`. Both `:not(:focus-within)` in CSS and the `focusin` listener below ensure browser scroll-into-view during keyboard `Tab` navigation never leaves a focused control invisible at the viewport edge.
 
 ```css
 @layer components {
@@ -51,12 +53,13 @@ Use for sections or list items below the first screen. Elements already visible 
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    html[data-behaviours-ready="true"] [data-stagger-item]:not([data-shown]) {
+    html[data-behaviours-ready="true"] [data-stagger-item]:not([data-shown]):not(:focus-within) {
       opacity: 0;
       transform: translateY(1.25rem);
     }
 
-    html[data-behaviours-ready="true"] [data-stagger-item][data-shown] {
+    html[data-behaviours-ready="true"] [data-stagger-item][data-shown],
+    html[data-behaviours-ready="true"] [data-stagger-item]:focus-within {
       transition:
         opacity var(--duration-entrance) var(--ease-smooth),
         transform var(--duration-entrance) var(--ease-snappy);
@@ -97,6 +100,17 @@ export const staggerReveal: BehaviourEntry = [
         observer.observe(item);
       }
     }
+    group.addEventListener(
+      'focusin',
+      (event) => {
+        const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-stagger-item]') : null;
+        if (target && !target.dataset.shown) {
+          target.dataset.shown = 'true';
+          observer.unobserve(target);
+        }
+      },
+      { signal },
+    );
     signal.addEventListener('abort', () => observer.disconnect(), { once: true });
     return () => observer.disconnect();
   },
@@ -330,3 +344,13 @@ Compute `pathLength="1"` on the SVG `<path>` so `stroke-dasharray: 1` works with
   }
 }
 ```
+
+## 9. Multi-plane layered hero depth (CSS parallax without WebGL)
+
+Use on hero-led showcase briefs where spatial depth beyond a single flat photograph serves the subject, without adding WebGL or a client framework.
+
+- **Prepare real compositing planes:** create a clean background plate with the extracted subject removed and reconstructed (so differential scroll never reveals a duplicate subject or hole), a genuine alpha-channel subject cutout inspected against contrasting backgrounds to eliminate matte halos, a semantic HTML typography plane, and a subtle rear or foreground atmospheric plane.
+- **Separate layer rates with composited `transform`:** drive differential depth inside `@media (prefers-reduced-motion: no-preference)` and `@supports (animation-timeline: view())` using longhand `animation-name`, `animation-timing-function`, and `animation-fill-mode`. Keep the first screen visibly composed on initial load before scroll begins.
+- **Anchor shared contact points:** give a person standing on terrain or a product resting on a plinth a shared contact-point pivot and matching base translation so scaled layers stay physically grounded instead of floating.
+- **Art-direct mobile separately:** adjust crop, focal pivot, travel distance, and plane order at narrow widths (placing display copy above the subject on phones even when desktop type passes behind the subject).
+- **Hold a complete poster fallback and readable contrast:** render a settled static poster composition until every layer asset has loaded, keep essential headings and calls to action as semantic HTML with a directional corner scrim behind text rather than dimming the whole photograph, and collapse to a static composition with zero extra pinned scroll height under `prefers-reduced-motion: reduce`.
