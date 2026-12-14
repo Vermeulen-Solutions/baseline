@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.13.0",
+  "standardsVersion": "0.14.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-12-09",
-  "stableReleaseRef": "refs/tags/standards-v0.13.0",
+  "reviewedAt": "2026-12-14",
+  "stableReleaseRef": "refs/tags/standards-v0.14.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
       "nodeMinimum": "22.23.4",
-      "nodeObserved": "26.13.1",
+      "nodeObserved": "26.15.0",
       "dependencies": {
-        "astro": "7.4.14",
+        "astro": "7.5.1",
         "emdash": "1.7.1",
-        "@astrojs/node": "11.1.15",
-        "@astrojs/react": "7.1.9",
+        "@astrojs/node": "11.2.0",
+        "@astrojs/react": "7.1.10",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "tailwindcss": "^4.3.3"
@@ -23,9 +23,10 @@
       "nodeTested": [
         "22.23.4",
         "24.22.3",
-        "26.13.1"
+        "26.15.0"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.14.0.json",
         "audit/certification-2026-11-18/verification-0.13.0.json",
         "audit/certification-2026-11-18/verification-0.12.0.json",
         "audit/certification-2026-11-18/verification-0.7.0.json",
@@ -41,8 +42,8 @@
       "nodeEngineRange": "^22.23.4 || ^24.22.1 || >=26.12.1",
       "browser": {
         "platform": "win32-x64",
-        "playwright": "1.65.1",
-        "chromiumRevision": "1255",
+        "playwright": "1.66.0",
+        "chromiumRevision": "1259",
         "node": "24.22.3",
         "scope": "Local-only; not a cross-platform browser matrix"
       },
@@ -132,7 +133,7 @@
       "command": "npm run test:visual",
       "level": "local-review-required-for-visual-changes",
       "availability": "shipped",
-      "execution": "Windows only; Node 24.22.3 / Playwright 1.65.1 / Chromium revision 1255; prohibited in CI/build/deployment",
+      "execution": "Windows only; Node 24.22.3 / Playwright 1.66.0 / Chromium revision 1259 (Linux manifest updated pending verification on Linux); prohibited in CI/build/deployment",
       "evidence": "audit/visual-renderer-2026-11-16/README.md"
     },
     {
@@ -176,21 +177,21 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "9c1b5c64230b31b4fabf6e6c49679263f1b8f3af",
-    "sourceTree": "55ab8e41210fa2692d813e504f15bda17ee994a7",
-    "receipt": "audit/certification-2026-11-18/verification-0.13.0.json",
-    "releaseNotes": "standards/releases/0.13.0.md",
+    "sourceCommit": "82035e20eb6f3cea9fba65f7dfc4fc3042be8225",
+    "sourceTree": "63549de3de67970af93a8de34affd0812ffd1b79",
+    "receipt": "audit/certification-2026-11-18/verification-0.14.0.json",
+    "releaseNotes": "standards/releases/0.14.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
-    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: EmDash 1.7.1, Astro 7.4.14 and @astrojs/node 11.1.15 on clean clones, builds, the HTML audit, the visual suite, check:emdash-current, the importer and cache rehearsals, and the 1.6.0-to-1.7.1 existing-database migration rehearsed on the starter (PR #241) and on a Workers site's production copy); audit/certification-2026-11-16/README.md (0.2.0; @astrojs/react unchanged since)",
+    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10 and EmDash 1.7.1 on clean clones, builds, the HTML audit, the visual suite, check:emdash-current and the importer and cache rehearsals); audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: EmDash 1.7.1 1.6.0-to-1.7.1 existing-database migration rehearsed on the starter (PR #241) and on a Workers site's production copy)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: clean clones on Node 22.23.4, 24.22.3 and 26.13.1, the visual suite and the EmDash rehearsals)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: clean clones on Node 22.23.4, 24.22.3 and 26.15.0, the visual suite and the EmDash rehearsals)"
   },
   "distribution": {
     "skills": {
       "astro-site-design": {
-        "files": 20,
-        "sha256": "ed8f369a52e2388e17a5d67084f4d6ec72a492b08357194442c4e6e01d888b30"
+        "files": 21,
+        "sha256": "5987801e3c92630c98af588f1bfeb7c5ae933f60bb4bd774ac021ba50902f41f"
       },
       "brilliant-site-design": {
         "files": 4,
@@ -198,11 +199,11 @@
       },
       "building-emdash-site": {
         "files": 5,
-        "sha256": "c5bfcee0ea9a82c8384f02f9ed52174968f39f173a2804ad7983af31b90ebbb4"
+        "sha256": "c53c77c493b15ec8fd992b195ce885cfec55a35ab8cebce2e4c8bc771dc91316"
       },
       "creating-plugins": {
         "files": 13,
-        "sha256": "1a42759aa22778c9ee6bbdb6dbc97d6102dc91d325b62389ea6a64e3902d8834"
+        "sha256": "71104ecbcc8def32cb973d4b028a6ca348ae12dc3b8d1310527695c1bbb1b30f"
       },
       "emdash-cli": {
         "files": 2,
@@ -210,11 +211,11 @@
       },
       "emdash-content-modeling": {
         "files": 4,
-        "sha256": "0f2bf7aaf26ddf9e9f2ceae0865c1cd9ca2b6331301b306a9227cf8879557e46"
+        "sha256": "56cce1ffb3e24564cf92054959379b80d3427624d25a18cbbaeaec76a1360c1f"
       },
       "emdash-production-cutover": {
         "files": 2,
-        "sha256": "4dc1e4b40c7ff19330ddac1dd66d07d1d739d0926091d651bdae34f991845c7b"
+        "sha256": "b7f1d074e68622de31d1ee2320688ee01e0020f1d05fa23fea1771de8c309067"
       },
       "emdash-site-setup": {
         "files": 2,
@@ -222,11 +223,11 @@
       },
       "impeccable": {
         "files": 71,
-        "sha256": "60feff47dad15772eb273a20d5212233f51916ad6f6d4781833af56de992a588"
+        "sha256": "0114789464547e9cbb73f8c943918386ca6aac64eb630efe3f9fadcec210c0a5"
       },
       "new-site-workflow": {
         "files": 20,
-        "sha256": "bca602222fe0a119e5a44860977c9e57112ca01277bfaacdf81e00745eb896cf"
+        "sha256": "1507ad92db9eb2b8bf8bc0ace4907a1fc5376c6eac319ac613ce7cf53db3390a"
       },
       "opendesign-site-design": {
         "files": 8,
@@ -241,8 +242,8 @@
         "sha256": "df61347acd584f1caa3afa26bb61be4a7094a21bf38be9e98267bacb1bf915fb"
       },
       "site-art-direction": {
-        "files": 15,
-        "sha256": "58775564c3cbd974ae41edcd0df75001cc6161fd2f3fbffb71e3d724c3b40e02"
+        "files": 16,
+        "sha256": "4b7eaaea83656cab15702e1f4597d129ab575715a7b4620e109659abe16e2b3c"
       },
       "upgrading-emdash": {
         "files": 1,
@@ -250,7 +251,7 @@
       },
       "wordpress-to-emdash-content": {
         "files": 3,
-        "sha256": "ad7f65f0db5fd14aac9531273a467d0b56afdf66bfa33358b76ae095a8706b13"
+        "sha256": "d25bea60eb015990a612cf62b59c37cc2c0285252bcf7b8177a2cdb83670f2ed"
       }
     },
     "optionalSkills": [
@@ -276,76 +277,47 @@
       "scripts/sync-impeccable-skill.mjs": "30c26f51c0afeebdd66798bb2af75950872dde7cd25e6ae2a74b9ba386694cf7",
       "scripts/sync-baseline.mjs": "12b0cbc3b89f058fea5efd693f6e22ce34c000e14118418ce8d42d86eea46e22",
       "scripts/audit-ui.mjs": "ffd90c5383aaebdb93c527b9de33d3d7fbdfd632ef256b3c219f82b8cdf23d73",
-      "scripts/check-quality.mjs": "06a7583d039a692961fd020b21caff582a5c00b2e805817416002bd2f143ac73",
+      "scripts/check-quality.mjs": "a39dc551ec4b739e3a6b18789801515c18ab5cbf3e237853b1b10054d5681990",
       "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
       "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
     },
     "impeccable": {
-      "skillVersion": "4.13.2",
-      "launcherVersion": "0.1.35",
-      "upstreamCommit": "9196bd73e0dd7c6b949ace432922ed1fbc1236e8"
+      "skillVersion": "4.13.14",
+      "launcherVersion": "0.1.42",
+      "upstreamCommit": "22ed02b81146e83fa7db8a940a54cb0f40c6eed5"
     }
   },
   "changes": [
     {
-      "slug": "cloudflare-cli-awareness",
-      "title": "Recognise Cloudflare CLI (cf) projects; sites stay on Wrangler",
-      "bump": "minor",
+      "slug": "dependency-note-no-clobber",
+      "title": "Preserve earlier unreleased dependency notes when Renovate reuses a branch",
+      "bump": "none",
+      "platforms": [],
+      "areas": [],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "deps-astro-monorepo",
+      "title": "Dependency update: astro monorepo (3 packages)",
+      "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "tooling",
-        "skills",
-        "docs"
+        "dependencies"
       ],
-      "adoption": "copy",
+      "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/infrastructure-io.mjs",
-        "scripts/workers-rules.mjs",
-        "scripts/d1-export.mjs",
-        "scripts/d1-rehearse.mjs",
-        "scripts/d1-local-copy.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "cross-platform-development",
-      "title": "Develop on Windows, macOS and Linux alike",
-      "bump": "minor",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/dev-tools-checks.mjs",
-        "scripts/check-dev-tools.mjs",
-        "scripts/rehearse-site-audit.mjs",
-        "scripts/test-visual.mjs",
-        "playwright.config.mjs",
-        "tests/visual/contract.mjs",
-        "tests/visual/site.mjs",
-        "tests/visual/editor-rehearsal.mjs",
-        "tests/visual/empty-listings.mjs",
-        "tests/visual/spacing-upgrade.mjs",
-        "tests/visual/token-handoff-pilot.mjs",
-        "tests/visual/workflow-pilot.mjs",
-        "scripts/check-emdash-current.mjs",
-        "tests/dev-tools-checks.test.mjs"
-      ]
-    },
-    {
-      "slug": "deps-astro-monorepo",
-      "title": "Dependency update: astro monorepo (2 packages)",
+      "slug": "deps-fontsource-monorepo",
+      "title": "Dependency update: @fontsource/noto-sans 5.3.0 to 5.3.1",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -392,7 +364,7 @@
     },
     {
       "slug": "deps-playwright-monorepo",
-      "title": "Dependency update: @playwright/test 1.65.1 to 1.65.2",
+      "title": "Dependency update: @playwright/test 1.65.2 to 1.66.0",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -408,7 +380,7 @@
     },
     {
       "slug": "deps-postcss-8-x",
-      "title": "Dependency update: postcss 8.5.33 to 8.5.34",
+      "title": "Dependency update: postcss 8.5.34 to 8.5.35",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -423,142 +395,51 @@
       "files": []
     },
     {
-      "slug": "deps-sharp-0-x",
-      "title": "Dependency update: sharp 0.35.5 to 0.35.6",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "docs-mcp-check-output",
-      "title": "The docs MCP check prints its results instead of rewriting a dated receipt",
-      "bump": "patch",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "tooling",
-        "docs"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/check-docs-mcp.mjs"
-      ]
-    },
-    {
-      "slug": "docs-media-cache-headers",
-      "title": "Media caching guidance matches the one-hour edge copy",
-      "bump": "patch",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "docs",
-        "skills"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "editor-content-accessibility",
-      "title": "Editor content stays accessible after launch",
+      "slug": "design-craft-and-routing-upgrades",
+      "title": "Add page grammars, multi-plane hero depth, motion-language spec, and 3D/font routing",
       "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "tooling",
-        "components",
-        "docs"
-      ],
-      "adoption": "copy",
-      "visible": true,
-      "database": false,
-      "files": [
-        "scripts/check-quality.mjs",
-        "tests/check-quality.test.mjs",
-        "src/lib/emdash-headings.ts",
-        "src/components/PortableTextHeading.astro",
-        "tests/content-navigation.test.mjs"
-      ]
-    },
-    {
-      "slug": "emdash-1-7",
-      "title": "EmDash 1.7.1",
-      "bump": "minor",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "dependencies",
-        "tooling",
         "skills",
-        "docs"
+        "tooling"
       ],
-      "adoption": "manual",
+      "adoption": "copy",
       "visible": false,
-      "database": true,
+      "database": false,
       "files": [
-        "scripts/emdash-reviewed.mjs",
-        "scripts/check-hosted-auth.mjs",
-        "scripts/media-ingest.mjs",
-        "standards/emdash-1.7.1-database-tables.json"
+        "scripts/design-world.mjs",
+        "tests/design-world.test.mjs"
       ]
     },
     {
-      "slug": "kumo-follows-emdash",
-      "title": "Kumo returns to the version EmDash pins",
-      "bump": "patch",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "media-usage-json-fields",
-      "title": "The EmDash 1.6 guide explains media usage repairs that fail",
-      "bump": "patch",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "minimatch-override-removed",
-      "title": "Lint tooling no longer needs the minimatch override",
+      "slug": "design-review-ergonomics",
+      "title": "Add viewport switcher, --open flag and multi-element selection to design:review",
       "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "dependencies"
+        "tooling",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "emdash-dev-editor-prosemirror",
+      "title": "On-page editor mounts again in astro dev on EmDash 1.7.1",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "tooling"
       ],
       "adoption": "manual",
       "visible": false,
@@ -566,9 +447,9 @@
       "files": []
     },
     {
-      "slug": "page-builders-overlays-plugin-trust",
-      "title": "Page builders, accessibility overlays and plugin maintainers",
-      "bump": "patch",
+      "slug": "inspicado-mcp-reference",
+      "title": "Add optional Inspicado MCP reference research integration",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
@@ -583,26 +464,46 @@
       "files": []
     },
     {
-      "slug": "r2-media-cache-metadata",
-      "title": "R2 media sync stores a revalidating Cache-Control",
-      "bump": "patch",
+      "slug": "local-browser-review-and-routing",
+      "title": "Add local browser review comments, 3D/film capability routes and brownfield audit proof gate",
+      "bump": "minor",
       "platforms": [
-        "emdash"
+        "emdash",
+        "static"
       ],
       "areas": [
         "tooling",
+        "skills",
         "docs"
       ],
-      "adoption": "copy",
+      "adoption": "sync",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/sync-r2-media.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "renovate-site-repositories",
-      "title": "Renovate for site repositories",
+      "slug": "motion-behaviours-and-scaffold-hygiene",
+      "title": "Progressive-enhancement behaviours, choreography tokens, font preload checks, and project index",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "styles",
+        "components",
+        "tooling",
+        "skills",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "off-peak-workflow-schedules",
+      "title": "Move scheduled Baseline maintenance workflows off the hour",
       "bump": "none",
       "platforms": [
         "emdash",
@@ -618,44 +519,60 @@
       "files": []
     },
     {
-      "slug": "sync-retired-sources",
-      "title": "sync:baseline reports retired files instead of failing",
-      "bump": "patch",
+      "slug": "polish-verification-and-prompts",
+      "title": "Add slow-network, keyboard-flow, font-subsetting and surgical prompt guidance",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
+        "skills",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "static-agents-settle-one-section",
+      "title": "Static sites' AGENTS.md gains the sentence on settling one section with the owner",
+      "bump": "patch",
+      "platforms": [
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "text-outcomes-before-markup",
+      "title": "What a text does when it is longer is decided before its markup",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills",
         "tooling"
       ],
       "adoption": "copy",
       "visible": false,
       "database": false,
       "files": [
-        "scripts/sync-baseline.mjs",
-        "tests/spacing-tokens.test.mjs",
-        "tests/visual/spacing-upgrade.mjs"
+        "scripts/check-art-direction.mjs",
+        "tests/reference-research.test.mjs"
       ]
     },
     {
-      "slug": "upstream-pr-approval-doc",
-      "title": "Explain held checks on the bot's update pull requests",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
       "slug": "upstream-update",
-      "title": "Weekly upstream refresh (creating-plugins, impeccable, Sveltia CMS 5.6.7)",
+      "title": "Weekly upstream refresh (building-emdash-site, creating-plugins, impeccable, Sveltia CMS 5.8.0)",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -671,21 +588,42 @@
       "files": []
     },
     {
-      "slug": "visual-suite-time-budget",
-      "title": "The visual suite gets thirty minutes per pass",
+      "slug": "wp-builder-failure-modes",
+      "title": "Document WordPress builder storage failure modes in migration skill",
       "bump": "patch",
       "platforms": [
         "emdash"
       ],
       "areas": [
-        "tooling"
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "wp-migration-signals-and-playbooks",
+      "title": "WordPress migration token/entity checks, pages SEO default, and rebuild playbooks",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills",
+        "tooling",
+        "content-model",
+        "docs"
       ],
       "adoption": "copy",
       "visible": false,
       "database": false,
       "files": [
-        "playwright.config.mjs",
-        "scripts/test-visual.mjs"
+        "scripts/migration-html.mjs",
+        "scripts/check-quality.mjs",
+        "tests/check-quality.test.mjs",
+        "seed/seed.json"
       ]
     }
   ]
