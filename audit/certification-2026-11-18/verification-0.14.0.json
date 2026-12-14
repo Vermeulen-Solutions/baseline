@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.14.0",
+  "recordedAt": "2026-12-14T23:32:00.000Z",
+  "sourceCommit": "82035e20eb6f3cea9fba65f7dfc4fc3042be8225",
+  "scope": "Minor release after 0.13.0 that moves Astro to 7.5.1, @astrojs/node to 11.2.0 and @astrojs/react to 7.1.10 (dropping the temporary Astro 7.4.14 overrides), updates Playwright to 1.66.0 (Chromium 1259) and removes global html scrollbar-gutter: stable. Also: local browser review (design:review), progressive-enhancement behaviours runtime and motion toolbox, WordPress migration playbooks and builder failure modes, text-outcomes table before markup, design craft/routing/verification/font-subsetting/prompt-library upgrades, optional Inspicado MCP reference integration, weekly upstream refresh with Impeccable 4.13.14 and Sveltia CMS 5.8.0, dependency-note non-clobbering fix, off-peak workflow schedules, and dependency patches (PRs #246-#268).",
+  "cleanCheckout": {
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "82035e2",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 141
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 483
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 15
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 57
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 155,
+          "note": "all ten checks exited 0 (804 pass, 1 unit test skipped for missing URLPattern on Node 22); 154.9 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 8
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 18
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "82035e2",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 124
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 311
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 45
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 128,
+          "note": "all ten checks exited 0 (805/805 unit tests pass); 127.89 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 1
+        }
+      }
+    },
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "82035e2",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 138
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 315
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 47
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 122,
+          "note": "all ten checks exited 0; 122.045 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 6
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 1
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub of the certified commit with the machine's global core.autocrlf=true, one Node version at a time: the engine minimum (22.23.4), the visual renderer (24.22.3) and the CI pin (26.15.0). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "commit": "82035e2",
+    "result": "130 passed, 0 failed, 50 skipped by design, 7.1 minutes, on the first run. No picture comparison failed and no reference image asked to be renewed."
+  },
+  "emdashRehearsals": {
+    "node": "24.22.3",
+    "commit": "82035e2",
+    "check:emdash-current": "pass (39.8 s): 12 checks (roles, edit locks, canonical empty-image and stale-revision refusal, revision diff and restore, inline toolbar links save and reload)",
+    "rehearse:importer": "pass (21.1 s): WXR and Exporter protocol partial, resume, repeat and parity checks",
+    "check:cache": "pass (45.4 s, 9 checks)",
+    "existingDatabase": "EmDash stays 1.7.1 (no schema migrations since 0.13.0)."
+  },
+  "versionDecision": "check:upstream on 14 December: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.7.1, Playwright 1.66.0, Sveltia CMS 5.8.0 and Node 26.15.0 (CI pin) are certified here. EmDash 1.8.0 and @emdash-cms/auth 1.8.0 (published 14 December) are deferred to a dedicated upgrade PR after reviewing migrations and plugin compatibility. @astrojs/cloudflare v15 / Cloudflare CLI (cf) stay deferred while @emdash-cms/cloudflare peers on Wrangler. Kumo 2.21.0 is held at 2.19.0, which EmDash 1.7.1 pins exactly. TypeScript 7.0.2 stays held at 6.0.3 (renovate.json5, with its revisit trigger). @cloudflare/workers-types 5.20261211.1, @typescript-eslint/parser 8.76.0 and eslint 10.17.0 are left to Renovate's three-day wait.",
+  "findings": [
+    "check:ci-fast passed all ten checks on all three Node versions but exceeded its 60 s local budget (154.9 s, 127.89 s, 122.045 s), as since 0.5.0.",
+    "No candidate failure: the certified commit is the first candidate."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.0 / Chromium 1259 manifest was updated pending verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
