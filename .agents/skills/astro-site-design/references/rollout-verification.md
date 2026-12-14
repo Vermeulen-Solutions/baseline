@@ -50,7 +50,11 @@ A passing server response and SSR screenshot do not establish that JavaScript wo
 
 For geometry driven by JavaScript, inspect computed layout after final fonts and styles settle. Changes in CSS gaps can require recalculation even when container width stays constant. Unit tests of the geometry algorithm complement, but do not replace, browser checks of its real inputs.
 
-Test real keyboard paths, including moving focus into a disclosure, activation and Escape from its contents. Programmatically focusing a control can trigger focus handlers before the activation event; verify the visible expanded state and focus return rather than assuming a successful click means the task passed.
+Test real keyboard paths, including moving focus into a disclosure, activation and Escape from its contents. Programmatically focusing a control can trigger focus handlers before the activation event; verify the visible expanded state and focus return rather than assuming a successful click means the task passed. Because `check:quality` (`focus-obscured`) and `audit:ui` (`focus-invisible`) tab through resting pages only, complete the interactive keyboard-only walkthrough in [accessibility.md](accessibility.md#validation) before release on pages with menus, overlays, disclosures, tabs, or forms.
+
+### Throttled network, touch emulation and post-interaction layout shift
+
+`check:quality` and `audit:page` run on an unthrottled local connection without touch emulation and measure layout shift on load and scroll only. On representative routes (the home page and one page per archetype with photographs, custom web fonts, or interactive controls), run a browser pass against the local preview build with browser cache disabled, Slow 3G throttling, and touch emulation enabled at `390px` and `1440px`. Inspect load-time font swaps, image decode jumps, `@media (hover: hover)` behavior on touch devices (no stuck hover styles), and slow-network transition states (`data-vt-loading`). Then operate primary interactive flows (navigation menus, disclosures, tabs, filters, search, form validation errors, and View Transitions) and check for post-interaction layout shifts. Fix root causes (explicit image dimensions or aspect-ratio frames, `tabular-nums` for changing figures, preloaded or subsetted fonts) rather than masking symptoms, and keep before/after captures (`capture:routes` or `record:motion`) as visual evidence.
 
 ## Preserve contracts and label evidence honestly
 
