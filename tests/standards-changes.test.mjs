@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { isShipped, largestBump, upstreamNote, nextVersion, noteTemplate, parseNote, pendingPackages, readNotes, requireNote, validateNote } from '../scripts/standards-changes.mjs';
 import { changesSection, compareVersions, groupOf, prepareRelease, releaseNotesText, staleRuntimePins } from '../scripts/standards-release.mjs';
 import { compareDistribution, distributionLags, distributionOf, skillTreeHash } from '../scripts/standards-distribution.mjs';
-import { dependencyNote, noteSlug, writeDependencyNote } from '../scripts/dependency-note.mjs';
+import { dependencyNote, noteSlug, uniqueSlug, writeDependencyNote } from '../scripts/dependency-note.mjs';
 
 // Portable: throwaway folders and one throwaway Git repository; no network.
 const put = (root, file, value) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n'); };
@@ -240,6 +240,19 @@ test('the dependency note writer runs from a data file without node_modules', ()
     writeFileSync(dataFile, JSON.stringify({ branch: 'renovate/astro-monorepo', groupName: '', upgrades: [upgrade('astro', '7.4.12', '7.4.13')] }));
     assert.equal(writeDependencyNote({ dataFile, dir: path.join(dir, 'changes'), inventoryFile: path.join(dir, 'missing.json') }), 'standards/changes/deps-astro-monorepo.md');
     assert.deepEqual(readNotes(path.join(dir, 'changes')).map(item => [item.slug, item.problems]), [['deps-astro-monorepo', []]]);
+    // Reusing a branch name before the next release writes -2, -3, ... without clobbering earlier notes,
+    // and readNotes orders them numerically so pendingPackages keeps earlier packages while newer pins win.
+    const changesDir = path.join(dir, 'changes');
+    writeFileSync(dataFile, JSON.stringify({ branch: 'renovate/astro-monorepo', groupName: 'astro monorepo', upgrades: [upgrade('@astrojs/node', '11.1.15', '11.2.0'), upgrade('astro', '7.4.14', '7.5.0')] }));
+    assert.equal(writeDependencyNote({ dataFile, dir: changesDir, inventoryFile: path.join(dir, 'missing.json') }), 'standards/changes/deps-astro-monorepo-2.md');
+    writeFileSync(dataFile, JSON.stringify({ branch: 'renovate/astro-monorepo', groupName: '', upgrades: [upgrade('astro', '7.5.0', '7.5.1')] }));
+    assert.equal(writeDependencyNote({ dataFile, dir: changesDir, inventoryFile: path.join(dir, 'missing.json') }), 'standards/changes/deps-astro-monorepo-3.md');
+    put(dir, 'changes/deps-astro-monorepo-10.md', note({ ...valid, packages: ['astro@7.4.0'] }));
+    assert.deepEqual(readNotes(changesDir).map(item => item.slug), ['deps-astro-monorepo', 'deps-astro-monorepo-2', 'deps-astro-monorepo-3', 'deps-astro-monorepo-10']);
+    assert.deepEqual(pendingPackages(readNotes(changesDir).slice(0, 3)), new Map([['@astrojs/node', '11.2.0'], ['astro', '7.5.1']]));
+    assert.equal(pendingPackages(readNotes(changesDir)).get('astro'), '7.4.0', 'later note still wins on an intentional downgrade');
+    assert.ok(uniqueSlug(changesDir, `deps-${'x'.repeat(75)}`).length <= 80);
+
     // The command line never writes here: a missing data file stops it before any note is written.
     assert.throws(() => execFileSync(process.execPath, ['scripts/dependency-note.mjs', '--data', path.join(dir, 'absent.json')], { stdio: ['ignore', 'pipe', 'pipe'] }), error => /\[dependency-note\] ENOENT/.test(String(error.stderr)));
     assert.throws(() => execFileSync(process.execPath, ['scripts/dependency-note.mjs'], { env: { ...process.env, RENOVATE_POST_UPGRADE_COMMAND_DATA_FILE: '' }, stdio: ['ignore', 'pipe', 'pipe'] }), error => /No update data/.test(String(error.stderr)));

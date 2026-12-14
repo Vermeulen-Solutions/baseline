@@ -93,10 +93,23 @@ export function pendingPackages(notes) {
   return pins;
 }
 
+function splitCounter(slug) {
+  const match = /^(.*)-([1-9]\d*)$/.exec(slug);
+  return match ? { base: match[1], count: Number(match[2]) } : { base: slug, count: 1 };
+}
+
+function compareSlugs(a, b) {
+  const left = splitCounter(a);
+  const right = splitCounter(b);
+  if (left.base !== right.base) return left.base < right.base ? -1 : 1;
+  if (left.count !== right.count) return left.count - right.count;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function readNotes(dir = path.join(root, CHANGES_DIR)) {
   if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter(file => file.endsWith('.md') && file !== 'README.md').sort().map(file => {
-    const slug = file.slice(0, -3);
+  return fs.readdirSync(dir).filter(file => file.endsWith('.md') && file !== 'README.md').map(file => file.slice(0, -3)).sort(compareSlugs).map(slug => {
+    const file = `${slug}.md`;
     const note = parseNote(fs.readFileSync(path.join(dir, file), 'utf8'), file);
     return { slug, file: `${CHANGES_DIR}/${file}`, ...note, problems: [...(SLUG.test(slug) ? [] : [`${file}: name must be lowercase letters, digits and hyphens`]), ...validateNote(note, file)] };
   });
