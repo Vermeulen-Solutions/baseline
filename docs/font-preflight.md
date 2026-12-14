@@ -16,6 +16,16 @@ npm run design:tokens -- --json
 
 Inspect errors and advisories before token application or broad page assembly. The existing CLI validates the candidate before saving CSS or companion art-direction/calibration files. Fix the actual missing reference, case mismatch, malformed descriptor or incorrect font container rather than adding the family name to a package/configuration comment. Remote, package, system-installed and dynamic sources need their supported integration and browser verification; a source-only audit cannot fetch or certify them.
 
+## Subsetting and unicode-range splitting
+
+Run this pass when `check:quality` flags `font-preload-weight` (over 120 KB per preloaded file) or `audit:page` shows web fonts dominating initial transfer bytes. Keep existing `font-display` values and fallback stacks intact so font timing and metrics remain comparable.
+
+1. Measure first: record each `.woff2` file size on disk and the total font bytes transferred per representative page using `npm run audit:page` (see [public-page evidence](page-performance.md)) or browser network observations.
+2. Audit actual usage: identify the font weights, variable-axis ranges, OpenType features, and character ranges the site actually needs.
+3. Preserve full locale character coverage on CMS and multilingual sites: never subset strictly to the characters visible on today's static sample pages when editors publish new entries or when multiple locales are served. Retain the full target locale character sets (for example Basic Latin plus accented letters, guillemets, currency signs, and punctuation for French, German, and English) in the core or extended subset so future editor entries do not fall back to system faces.
+4. Split heavy faces into two WOFF2 files: a small core subset preloaded via `SiteShell` `criticalFonts`, and an extended subset behind CSS `unicode-range` that downloads only when a page uses those code points.
+5. Verify and report: compare before/after screenshots (`capture:routes` or `test:visual`) and explain any visible rendering difference; run `npm run design:tokens -- --json` and `npm run audit:page` to confirm CSS declarations and rendered platform-font glyph faces; record before/after bytes per font file and per page.
+
 ## Evidence and limits
 
 The preflight follows bounded literal local CSS imports and checks referenced owned files without executing configuration. Local paths must resolve inside the inspected project, have exact directory/file casing and avoid links/junctions. The selected CSS source and import graph determine its scope; this is not a recursive archive or dependency-directory scan. Bare CSS filenames prefer an owned local file; a missing bare path naming a declared package remains advisory, using bounded static package metadata without scanning dependencies. Explicit `./` and public-URL references remain owned paths. Package imports and unsupported source expressions remain explicit advisories. Valid non-WOFF2 delivery formats receive advice rather than automatic conversion or a blanket failure.
