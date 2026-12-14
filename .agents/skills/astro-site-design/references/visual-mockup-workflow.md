@@ -1,6 +1,6 @@
 # Visual references to maintainable Astro
 
-Read when translating a screenshot, generative concept (`designmd.ai`, Stitch, OpenDesign, Claude Design), source site, UX flow teardown (Nicelydone, Refero), or external component/interaction recipe (`21st.dev MCP`). Select and adapt reference sources through [reference research](../../site-art-direction/references/reference-research.md) and the [adaptation pass](../../site-art-direction/references/external-prompt-adaptation.md); component recipes also follow `references/component-quarantine.md` after direction selection. Keep the existing `AGENTS.md` art-direction gate and specialist sequence. This reference is project-owned; do not patch Impeccable or EmDash mirrors to add these rules.
+Read when translating a screenshot, generative concept (`designmd.ai`, Stitch, OpenDesign, Claude Design), source site, UX flow teardown (Inspicado, Nicelydone, Refero), or external component/interaction recipe (`21st.dev MCP`). Select and adapt reference sources through [reference research](../../site-art-direction/references/reference-research.md) and the [adaptation pass](../../site-art-direction/references/external-prompt-adaptation.md); component recipes also follow `references/component-quarantine.md` after direction selection. Keep the existing `AGENTS.md` art-direction gate and specialist sequence. This reference is project-owned; do not patch Impeccable or EmDash mirrors to add these rules.
 
 ## Evidence before implementation
 
