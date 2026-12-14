@@ -25,6 +25,16 @@ The middle column is what every agent writes; it is only a starting category. Th
 
 The idea passes when it (a) names something no competitor could claim, and (b) changes at least three structural choices (what the home page leads with, how a list is set, how a detail page opens). If it changes only colours or an illustration, it is a mood: try again. A preserve-identity redesign can take its idea from the existing brand.
 
+### Choose a page grammar and its forbids
+
+The world changes how a page looks; the page grammar changes what a page is. Picking a grammar without naming what it forbids lets a build drift back to the default template halfway through Stage 5. Choose one grammar per site from the five below and hold its forbids across every primary route:
+
+- **Chaptered editorial** (long-form story, manifesto, monograph): hard ground cuts between chapters and folio or margin progress; **forbids** fixed floating navigation bars, media bleeding behind body prose, centred hero copy, and button-island closings.
+- **Live surface** (tool, booking utility, interactive schedule or calculator): opens directly on the working feature on the first screen; **forbids** a marketing hero above the tool, decorative taglines, and scroll-narrative acts ahead of utility.
+- **Catalogue and index** (portfolios, works, collections, menus): a few works shown large and the rest in a previewing index; **forbids** repeating uniform thumbnail card grids across sections and multi-paragraph introductions that push the index below the fold.
+- **Narrative showcase** (launches, studios, spatial or impression stories): one linear visual arc building to a deliberate peak; **forbids** visible section numbering or index chrome, two competing peaks, and administrative FAQ or specification blocks padded to full-viewport height.
+- **Reference and schedule** (clubs, institutions, timetables, directories): high-clarity scannable rows and signs; **forbids** viewport-filling decorative heroes, ambient loops behind data tables, and card boxes wrapping ruled lists.
+
 ## 2. Set content as the real object it is
 
 For each content type in the route inventory, ask what that thing looks like in the world, and set it that way instead of as a card:
@@ -83,6 +93,8 @@ Write each primary page as a sequence of weights before building it: **heavy** (
 - Example for a club's home page: heavy (team photograph stage with the next fixture) → light (fixtures list) → medium (one story with its photograph) → light (sponsors as a ruled register) → heavy (closing line, fitted).
 - Do not open every section the same way. A section heading with a kicker above it and a lead beside it is one option; a heading alone, a heading inside the picture, or no heading at all (a list that explains itself) are others.
 - Do not end every page the same way. A closing call to action on every page is part of the template; end most pages on their own content and a plain, specific next step.
+- **Budget the peak and put quiet before it:** give the signature moment the largest visual room and asset budget on the page, place a quiet beat right ahead of it (`data-pause`) so the peak has contrast to arrive from, and compress administrative blocks (FAQ, specifications, logistics, legal lines) into tight flow sections instead of spending scroll room on parts visitors forget.
+- **Cold scroll-through check:** after building a primary route, scroll it top-to-bottom once at normal reading pace before re-reading the brief, writing one word per section for what it makes the visitor feel or do. Two adjacent sections producing the same word are filler to cut or merge; confirm the intended peak reads as the largest visual shift on the page and that the closing screen settles with real content on it.
 
 ## 6. Decide the photographs
 
@@ -119,12 +131,18 @@ Before broad implementation, and on every rendered primary route, run `npm run a
 
 Fix the cause in the direction and its world, not with effects that belong to no object. A finding the direction keeps is recorded with its reason in the Art Direction Record; "the photographs are low resolution" is not a reason on its own (see section 6).
 
+### Cross-site fingerprint log (multi-site studios)
+
+When a studio or agency builds more than one client site with Baseline, maintain a private six-column fingerprint table in the studio's private fleet folder (placed outside any public repository and without naming one client inside another client's repository): `Site | Grammar | Nav treatment | Hero device | Section sequence shape | Close pattern | Signature move`.
+
+Before writing markup for a new site, compare its planned row against every prior shipped site; require the new site to differ from each existing row on at least 4 of the 6 dimensions (with Signature move unique by definition, at least 3 of the remaining 5 structural dimensions differ against every earlier site). When a planned site collides on 3 or more dimensions with an earlier site, change the plan rather than rewriting an existing row, and append the new row after launch.
+
 ## Record it
 
 Add two lines to the Art Direction Record, after the required fields:
 
 ```markdown
-- **Governing Idea:** [One sentence: what the site is as an object, the three candidates considered, and the three structural choices it decides]
+- **Governing Idea:** [One sentence: what the site is as an object, the three candidates considered, the chosen page grammar and its forbids, and the three structural choices it decides]
 - **Signature Moments:** [Per page archetype: the one moment, the capability that delivers it, and how it passes the four tests]
 ```
 
