@@ -19,10 +19,24 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 - [5. Public Pages & EmDash Editorial Canvas (Stage 5)](#5-public-pages--emdash-editorial-canvas)
 - [6. Visual Polish & The Impeccable Critique (Stage 5–6)](#6-visual-polish--the-impeccable-critique)
 - [7. Local Visual Regression & Pre-Launch Checks (Stage 6)](#7-local-visual-regression--pre-launch-checks)
+- [Surgical Polish, Performance & Review Prompts](#surgical-polish-performance--review-prompts)
 - [8. Production Cutover & Corporate Email Safety (Stage 7)](#8-production-cutover--corporate-email-safety)
 - [9. Brownfield Site Maintenance & Upgrades](#9-brownfield-site-maintenance--upgrades)
 - [10. Design Iteration: HTML, Brilliant, OpenPencil or Penpot](#10-design-iteration-opendesign-openpencil-penpot-or-astro)
 - [11. Maintaining Baseline: Change Notes & Standards Releases](#11-maintaining-baseline-change-notes--standards-releases)
+
+### Quick Lookup by Symptom
+
+| Symptom | Prompt to run |
+| --- | --- |
+| Layout jumps when fonts, images, or sections load or after clicking controls | [Throttled-Network, Touch & Layout-Shift Pass](#throttled-network-touch--layout-shift-pass) |
+| Mobile layout, touch targets, or slow 3G connections feel broken | [Throttled-Network, Touch & Layout-Shift Pass](#throttled-network-touch--layout-shift-pass) |
+| Cannot operate menus, dialogs, or forms by keyboard, or focus vanishes on close | [Keyboard-Only Full-Flow Walkthrough](#keyboard-only-full-flow-walkthrough) |
+| Web fonts are heavy (over 120 KB) or text pops in late | [Web-Font Subsetting & Splitting Pass](#web-font-subsetting--splitting-pass) |
+| First load feels heavy or LCP is slow | [First-Load Weight & LCP Trim Pass](#first-load-weight--lcp-trim-pass) |
+| Cards or sections have redundant taglines, helper text, or filler labels | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
+| CSS, components, or scripts feel over-engineered after a pass | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
+| Same class of bug keeps recurring across recent fixes | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 
 ---
 
@@ -421,6 +435,79 @@ saves, form delivery, analytics on the production hostname) still needs a person
 
 ---
 
+## Surgical Polish, Performance & Review Prompts
+
+These focused prompts complement the full stage recipes when polishing rendered pages, trimming load weight, or reviewing recent changes.
+
+### Throttled-Network, Touch & Layout-Shift Pass
+
+Use this on representative built pages when checking slow connections, touch behavior, or layout shifts that only appear under load or after user interaction.
+
+```text
+Run a throttled-network, touch-emulation, and layout-shift pass on our built site.
+
+Build the site and serve it locally with npm run preview, never the dev server.
+In Windows PowerShell, use npm.cmd and npx.cmd.
+
+Test representative routes (home page and one page per archetype) at mobile (390x844) and desktop (1440x900) with browser cache disabled, Slow 3G throttling, and touch emulation enabled:
+1. Record every load-time and scroll-time layout shift: content jumping when fonts, images, or sections arrive, buttons shifting before a click, or numbers changing width on update.
+2. Operate primary interactive flows (mobile navigation, disclosures, tabs, filters, search, form validation errors, and View Transitions) and check for post-interaction layout shifts, stuck hover states under touch, and slow-network transition indicators (data-vt-loading).
+3. Fix the root cause of each issue (explicit image dimensions or aspect-ratio frames, tabular-nums for changing numbers, preloaded or subsetted fonts, @media (hover: hover) gating) rather than masking symptoms.
+4. Capture before and after evidence with npm run capture:routes (or npm run record:motion for animations/transitions), rerun npm run check:quality -- --base <origin> --routes <tested routes>, and send a summary of every fix and why.
+```
+
+### Keyboard-Only Full-Flow Walkthrough
+
+Use this when verifying interactive keyboard navigation beyond passive resting-page Tab sweeps.
+
+```text
+Test the built site using keyboard only (no mouse) against the local npm run preview server.
+
+On representative routes at mobile (390x844) and desktop (1440x900):
+1. Tab through every interactive control on the page, open and operate mobile navigation, <dialog> modals, <Disclosure>/<details> panels, tabs, language switchers, and search overlays, and fill out and submit each form.
+2. List every place where focus disappears, gets trapped, skips a control, lands behind a sticky header or bar, fails Escape dismissal, or fails to return to the triggering control on close.
+3. Fix each defect with semantic native HTML (<button>, <a>, <label>, <dialog>, <details>), clear accessible names, and visible :focus-visible indicators rather than tabindex workarounds or click handlers on <div> elements.
+4. Rerun npm run check:quality -- --base <origin> --routes <tested routes> and npm run audit:ui -- --base <origin> --routes <tested routes>, then report what was tested and fixed.
+```
+
+### Web-Font Subsetting & Splitting Pass
+
+Use this when `check:quality` flags heavy font preloads (over 120 KB) or `audit:page` shows web fonts dominating first-load bytes.
+
+```text
+Optimize our web fonts to load faster without changing visual appearance, font-display, or fallback stacks. Follow docs/font-preflight.md ("Subsetting and unicode-range splitting").
+
+1. Measure first: run npm run design:tokens -- --json and npm run audit:page against the local preview build on representative routes to record each .woff2 file size and total font bytes transferred per page.
+2. Audit actual usage: identify required weights, variable-axis ranges, OpenType features, and character sets. On CMS or multilingual sites, retain the full character sets for every target locale (including accented letters, guillemets, currency signs, and punctuation) rather than subsetting only to today's static sample copy.
+3. Split heavy fonts into two WOFF2 files: a small core subset preloaded via SiteShell criticalFonts, and an extended subset behind CSS unicode-range that downloads only when a page uses those code points.
+4. Capture before and after screenshots with npm run capture:routes, explain any visible rendering difference, rerun npm run design:tokens -- --json and npm run audit:page, and report a before/after bytes table per font file and per page.
+```
+
+### First-Load Weight & LCP Trim Pass
+
+Use this when tightening initial JavaScript, asset payload, and Largest Contentful Paint before launch.
+
+```text
+Measure and reduce first-load weight and Largest Contentful Paint on our built site.
+
+1. Run npm run build, npm run build:analyze, and (against npm run preview) npm run audit:page and npm run check:quality -- --base <origin> --sitemap to baseline gzipped initial JS, page weight, and LCP per representative route.
+2. Identify the heaviest client islands, stylesheets, above-the-fold images, or scripts not needed on first paint. Defer or eliminate non-critical client JavaScript while preserving native Astro HTML, loading="eager" fetchpriority="high" on the hero LCP image, and link-hover prefetching.
+3. Verify with npm run verify, npm run build, and a fresh npm run audit:page and npm run check:quality run, then report a before/after table of initial JS, LCP, and total transfer bytes.
+```
+
+### Short Mid-Session Follow-Up Prompts
+
+Paste these short prompts during implementation or review when a narrower correction is needed.
+
+| Goal | Prompt |
+| --- | --- |
+| Trim redundant microcopy without losing facts | `Cut taglines, helper text, and secondary card labels that only restate the heading or layout. If a section needs extra helper copy to make sense, fix the layout instead. Preserve all factual client copy and any earned World labels.` |
+| Simplify over-engineered code or CSS | `Could this be simpler? Review our recent changes for redundant wrapper elements, duplicated CSS rules, unnecessary tokens, or avoidable client JavaScript, and simplify without changing rendered behavior or visual intent.` |
+| Plan verification before editing | `Before editing, how do we make this change fully verifiable (commands, browser checks, states, and edge cases)?` |
+| Turn recurring fixes into lasting rules (maintenance) | `Inspect the last week of bug-fix commits and findings logs. If we were designing this area from scratch, what architectural rule, shared primitive, or automated check would prevent that class of defect permanently?` |
+
+---
+
 ## 8. Production Cutover & Corporate Email Safety
 
 ### Cloudflare Custom Domain Cutover & Corporate Mail DNS Check
@@ -460,7 +547,7 @@ Choose visual intensity separately from preservation and release authority: [pri
 
 ### Audit First, Then Choose the Follow-Up
 
-Use this across design, content/schema, dependencies, configuration or workflow reviews when you want informed choices before changes. The outcome is an actionable plan; detailed audit output supports it.
+Use this across design, content/schema, dependencies, configuration, workflow reviews, or whole-repo hygiene sweeps (broken paths, inconsistencies, unused code) when you want informed choices before changes. The outcome is an actionable plan; detailed audit output supports it.
 
 ```text
 Audit [aspect] of [project/site] before implementing changes.
