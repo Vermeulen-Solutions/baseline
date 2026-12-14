@@ -1,13 +1,13 @@
 export const visualContract = {
   version: 1,
   fixtureVersion: 3,
-  playwright: '1.65.2',
-  chromiumRevision: '1255',
+  playwright: '1.66.0',
+  chromiumRevision: '1259',
   node: '24.22.3',
   // References are per operating system: tests/visual/baselines/<process.platform>/ (win32, darwin, linux).
   platforms: ['win32', 'darwin', 'linux'],
   executionPolicy: 'Local developer verification only; no push/PR/build/deployment dependency',
-  font: '@fontsource/noto-sans@5.3.0 (latin 400/700)',
+  font: '@fontsource/noto-sans@5.3.1 (latin 400/700)',
   capturePaintPolicy: 'Screenshot-only gallery content-visibility:visible; no masks or production layout overrides',
   date: '2026-01-15T12:00:00.000Z',
   locale: 'en-US', timezoneId: 'UTC', colorScheme: 'light', deviceScaleFactor: 1,
