@@ -146,7 +146,7 @@
     "@astrojs/react": "7.1.10",
     "@cloudflare/kumo": "2.19.0",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.5.0",
+    "astro": "7.5.1",
     "emdash": "1.7.1",
     "photoswipe": "^5.4.4",
     "react": "19.3.1",
