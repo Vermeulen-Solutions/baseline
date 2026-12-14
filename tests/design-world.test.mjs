@@ -79,6 +79,8 @@ test('a shortlist of faces is a repeatable sample of one kind of lettering, with
     assert.ok(FACE_POOL[kind].ids.split(' ').length >= 8, `${kind} has at least a sheet of faces`);
     for (const id of FACE_POOL[kind].ids.split(' ')) assert.match(id, /^[a-z0-9-]+$/);
   }
+  assert.ok(FACE_POOL.grotesque.ids.split(' ').includes('mona-sans'));
+  assert.ok(FACE_POOL.typewriter.ids.split(' ').includes('departure-mono'));
   const font = (id, extra = {}) => ({ id, family: id.replace(/-/g, ' '), category: 'display', subsets: ['latin'], styles: ['normal'], weights: [400, 700], license: 'OFL-1.1', variable: false, ...extra });
   const catalogue = [...FACE_POOL.stencil.ids.split(' ').map((id) => font(id)), font('oswald'), font('not-in-the-pool')];
   const first = shortlist(catalogue, { category: 'stencil', count: 6, seed: 'site-a/stencil/1' });
