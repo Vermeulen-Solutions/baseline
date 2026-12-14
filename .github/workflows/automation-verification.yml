@@ -7,7 +7,8 @@ name: Automation branch verification
 
 on:
   schedule:
-    - cron: '0 10 * * *'
+    # Off the hour to avoid GitHub Actions top-of-the-hour cron queue delays.
+    - cron: '37 10 * * *'
   workflow_dispatch:
     inputs:
       force:
