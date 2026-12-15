@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { visualContract as contract } from './tests/visual/contract.mjs';
 
@@ -15,7 +16,7 @@ if (process.versions.node !== contract.node) throw new Error(`Visual renderer re
 export default defineConfig({
   testDir: './tests/visual', testMatch: '**/*.spec.mjs',
   globalSetup: './tests/visual/setup.mjs',
-  fullyParallel: false, workers: 1, retries: 0,
+  fullyParallel: false, workers: updating ? 1 : Math.min(2, Math.max(1, Math.floor(availableParallelism() / 2))), retries: 0,
   // One pass took 12.6 minutes on a shared Windows machine in December 2026 (about three of setup, three
   // for the gallery typecheck), past the old ten-minute limit. Each test keeps its own limit, so the global
   // one only stops a run that is slow overall; scripts/test-visual.mjs passes the same budget per repeat.

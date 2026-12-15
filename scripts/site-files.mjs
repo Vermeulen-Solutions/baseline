@@ -37,7 +37,28 @@ const MANAGED = '.baseline/managed-files.json';
 const CODE = /^(?:src\/(?:components|lib|layouts|dev)\/|scripts\/|tests\/)/;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const lf = bytes => bytes.includes(0) ? bytes : Buffer.from(bytes.toString('utf8').replaceAll('\r\n', '\n'));
-const git = (args, input) => execFileSync('git', ['-C', ROOT, ...args], { encoding: input === undefined ? 'buffer' : 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+const git = (args, input) => execFileSync('git', ['-C', ROOT, ...args], { input, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024 });
+const knownBlobs = new Map();
+
+/** Read multiple `HEAD:<path>` blobs in one `git cat-file --batch` call. */
+function readHeadFiles(sources) {
+  const result = new Map();
+  if (!sources.length) return result;
+  const output = git(['cat-file', '--batch'], sources.map(source => `HEAD:${source}\n`).join(''));
+  let offset = 0;
+  for (const source of sources) {
+    const newline = output.indexOf(0x0a, offset);
+    if (newline === -1) throw Error(`Truncated git cat-file header for ${source}`);
+    const header = output.toString('utf8', offset, newline).replace(/\r$/, '');
+    offset = newline + 1;
+    const match = /^([0-9a-f]{40})\s+(\S+)\s+(\d+)$/.exec(header);
+    if (!match || match[2] !== 'blob') throw Error(`Unexpected git object for ${source}: ${header}`);
+    const size = Number(match[3]);
+    result.set(source, output.subarray(offset, offset + size));
+    offset += size + 1;
+  }
+  return result;
+}
 
 /** The site's platform: an EmDash dependency, else the static profile from baseline.config.json. */
 export function platformOf(site) {
@@ -61,9 +82,18 @@ export function candidates(inventory, platform) {
   return result.sort((a, b) => a.target.localeCompare(b.target));
 }
 
-function blobKnown(bytes) {
-  const blob = git(['hash-object', '--stdin'], bytes.toString('utf8')).trim();
-  try { return Boolean(git(['log', '-1', '--format=%H', `--find-object=${blob}`, 'HEAD']).toString().trim()); } catch { return false; }
+function blobKnown(bytes, commit) {
+  const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  const key = `${commit}:${blob}`;
+  if (knownBlobs.has(key)) return knownBlobs.get(key);
+  let known = false;
+  try {
+    if (git(['cat-file', '-t', blob]).toString('utf8').trim() === 'blob') {
+      known = Boolean(git(['log', '-1', '--format=%H', `--find-object=${blob}`, 'HEAD']).toString('utf8').trim());
+    }
+  } catch {}
+  knownBlobs.set(key, known);
+  return known;
 }
 
 /** Local imports and packages the incoming bytes need that the site lacks. */
@@ -104,14 +134,15 @@ export function plan(site, { files = [] } = {}) {
   const all = candidates(inventory, platform);
   const unknown = files.filter(file => !all.some(entry => entry.target === file));
   if (unknown.length) throw Error('Not a Baseline-owned code file for this platform: ' + unknown.join(', '));
+  const incomingBySource = readHeadFiles(all.map(entry => entry.source));
   const entries = all.map(({ source, target }) => {
-    const incoming = git(['show', `HEAD:${source}`]);
+    const incoming = incomingBySource.get(source);
     const local = path.join(site, target);
     if (!fs.existsSync(local)) return { source, target, status: 'missing', incoming };
     const current = lf(fs.readFileSync(local));
     if (current.equals(incoming)) return { source, target, status: 'current', incoming };
     const recorded = receipt.files?.[target]?.sha256 === hash(current);
-    return { source, target, status: recorded || blobKnown(current) ? 'behind' : 'edited', incoming };
+    return { source, target, status: recorded || blobKnown(current, commit) ? 'behind' : 'edited', incoming };
   });
   // Named files are exactly what this run adopts; without names, every behind file is.
   const named = files.length ? new Set(files) : null;
