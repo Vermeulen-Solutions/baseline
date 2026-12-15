@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.15.0",
+  "recordedAt": "2026-12-15T16:45:00.000Z",
+  "sourceCommit": "52546b1280aa515ae97c814abc6c6898934b038b",
+  "scope": "Minor release after 0.14.0 upgrading EmDash and @emdash-cms/auth from 1.7.1 to 1.8.0 (migrations 101_verify_setup_owner_email and 102_comments_content_order_index; 74 core tables unchanged), updating Base.astro hook imports to emdash/ui/hooks, syncing dark/light root classes in SiteShell.astro and theme.ts, updating check-hosted-auth.mjs for 1.8.0 404 setup-gate contracts, aligning @emdash-cms/plugin-forms rehearsal to 0.2.17, updating database-tooling seed typing, holding rolldown in .github/renovate/site.json5, and routing the importer egress fixture through fetch transport on Node 22/24 (PRs #270-#271).",
+  "cleanCheckout": {
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "52546b1",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 134
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 433
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 16
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 89,
+          "note": "initial run exited 1 at 23 s; standalone rerun on the same clone exited 0"
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 160,
+          "note": "all ten checks exited 0; 159.673 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 14
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 3
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "52546b1",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 152
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 333
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 14
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 52
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 131,
+          "note": "all ten checks exited 0 (unit tests 111.905 s); 130.334 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "52546b1",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 161
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 320
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 41
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 119,
+          "note": "all ten checks exited 0 (unit tests 103.168 s); 119.084 s against the 60 s local budget"
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 8
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 1
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub of the certified commit with the machine's global core.autocrlf=true, one Node version at a time: the engine minimum (22.23.4), the visual renderer (24.22.3) and the CI pin (26.15.0). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "commit": "52546b1",
+    "result": "130 passed, 0 failed, 50 skipped by design, 8.4 minutes, on the first run. No picture comparison failed and no reference image asked to be renewed."
+  },
+  "emdashRehearsals": {
+    "node": "24.22.3",
+    "commit": "52546b1",
+    "check:emdash-current": "pass: 12 checks (roles, edit locks, canonical empty-image and stale-revision refusal, revision diff and restore, inline toolbar links save and reload)",
+    "rehearse:importer": "pass: WXR and Exporter protocol partial, resume, repeat and parity checks (0 external network requests)",
+    "check:cache": "pass (9 checks)",
+    "formsPlugin": "pass (PR #270 on 26.13.1, 8/8 checks against @emdash-cms/plugin-forms@0.2.17 on EmDash 1.8.0)",
+    "existingDatabase": "pass (PR #270 on 26.13.1): disposable starter DB seeded with emdash@1.7.1 (99 applied migrations, 89 tables, 273 indexes) migrated via emdash migrate --expected-target-fingerprint with 101_verify_setup_owner_email and 102_comments_content_order_index applied (101 total), PRAGMA integrity_check ok, 0 foreign-key errors, no row changes outside _emdash_migrations, dev-bypass 404 on release build, and hosted-auth verified both pre-setup (400 INVALID_STATE) and completed (404 NOT_FOUND)."
+  },
+  "versionDecision": "check:upstream on 15 December: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.8.0, Playwright 1.66.0, Sveltia CMS 5.8.0 and Node 26.15.0 (CI pin) are certified here. @emdash-cms/sandbox-workerd 0.9.11 matches EmDash 1.8.0. @astrojs/cloudflare v15 / Cloudflare CLI (cf) stay deferred while @emdash-cms/cloudflare peers on Wrangler. Kumo 2.21.0 stays held at 2.19.0, which EmDash 1.8.0 pins. TypeScript 7.0.2 stays held at 6.0.3 (renovate.json5). Workers types, @typescript-eslint/parser, eslint 10.17.0 and impeccable 4.13.16 are left to Renovate and the weekly upstream sync.",
+  "findings": [
+    "First candidate 67343f0 failed tests/migration-pilot.test.mjs in clean clones on Node 22.23.4 and 24.22.3: EmDash 1.8.0 hostFetch selected createNodeHostTransport() on Node 22/24 and bypassed the fixture's globalThis.fetch loopback wrapper. Fixed in PR #271 (52546b1) by setting emdash.egress.defaultTransport in tests/fixtures/importer-fidelity/site/preload.mjs.",
+    "On Node 22.23.4 clean clone 52546b1, check:dev-tools exited 1 at 23 s on the first pass and passed cleanly at 89 s on a standalone rerun.",
+    "check:ci-fast passed all ten checks on all three Node versions but exceeded its 60 s local budget (159.673 s, 130.334 s, 119.084 s), as since 0.5.0."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile (each Workers site rehearses its own D1 export locally with db:export-d1 and db:rehearse before deploying 1.8.0).",
+    "The Linux Playwright 1.66.0 / Chromium 1259 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}

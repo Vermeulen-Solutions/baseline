@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.14.0",
+  "standardsVersion": "0.15.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-12-14",
-  "stableReleaseRef": "refs/tags/standards-v0.14.0",
+  "reviewedAt": "2026-12-15",
+  "stableReleaseRef": "refs/tags/standards-v0.15.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
@@ -11,7 +11,7 @@
       "nodeObserved": "26.15.0",
       "dependencies": {
         "astro": "7.5.1",
-        "emdash": "1.7.1",
+        "emdash": "1.8.0",
         "@astrojs/node": "11.2.0",
         "@astrojs/react": "7.1.10",
         "react": "19.3.1",
@@ -26,6 +26,7 @@
         "26.15.0"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.15.0.json",
         "audit/certification-2026-11-18/verification-0.14.0.json",
         "audit/certification-2026-11-18/verification-0.13.0.json",
         "audit/certification-2026-11-18/verification-0.12.0.json",
@@ -177,10 +178,10 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "82035e20eb6f3cea9fba65f7dfc4fc3042be8225",
-    "sourceTree": "63549de3de67970af93a8de34affd0812ffd1b79",
+    "sourceCommit": "52546b1280aa515ae97c814abc6c6898934b038b",
+    "sourceTree": "ceb3b44da0b1edd52de350514dbf1d01d82afd69",
     "receipt": "audit/certification-2026-11-18/verification-0.14.0.json",
-    "releaseNotes": "standards/releases/0.14.0.md",
+    "releaseNotes": "standards/releases/0.15.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10 and EmDash 1.7.1 on clean clones, builds, the HTML audit, the visual suite, check:emdash-current and the importer and cache rehearsals); audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: EmDash 1.7.1 1.6.0-to-1.7.1 existing-database migration rehearsed on the starter (PR #241) and on a Workers site's production copy)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
@@ -215,11 +216,11 @@
       },
       "emdash-production-cutover": {
         "files": 2,
-        "sha256": "b7f1d074e68622de31d1ee2320688ee01e0020f1d05fa23fea1771de8c309067"
+        "sha256": "c8850df406b9a714b82ed5c9ee3ed8ea4152ff03185b27f2e65b22aea8278894"
       },
       "emdash-site-setup": {
         "files": 2,
-        "sha256": "1be546cf099c3d5490882350811e9a0031ddf19250e7ef17fe153f96ac8b9865"
+        "sha256": "b0c5921dc0fe75a1ac0201531a8e6b825bac3d0c4311f4be58b068656b6ade41"
       },
       "impeccable": {
         "files": 71,
@@ -227,7 +228,7 @@
       },
       "new-site-workflow": {
         "files": 20,
-        "sha256": "1507ad92db9eb2b8bf8bc0ace4907a1fc5376c6eac319ac613ce7cf53db3390a"
+        "sha256": "7cd7ef6a8908e63a77997bc1a3eedf4ab58587954f038bd8db255d1cfb2d6083"
       },
       "opendesign-site-design": {
         "files": 8,
@@ -289,342 +290,41 @@
   },
   "changes": [
     {
-      "slug": "dependency-note-no-clobber",
-      "title": "Preserve earlier unreleased dependency notes when Renovate reuses a branch",
-      "bump": "none",
-      "platforms": [],
-      "areas": [],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-astro-monorepo",
-      "title": "Dependency update: astro monorepo (3 packages)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-fontsource-monorepo",
-      "title": "Dependency update: @fontsource/noto-sans 5.3.0 to 5.3.1",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-github-actions",
-      "title": "Dependency update: GitHub Actions (1 packages)",
-      "bump": "patch",
-      "platforms": [
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-lint-and-type-tooling",
-      "title": "Dependency update: lint and type tooling (3 packages)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-playwright-monorepo",
-      "title": "Dependency update: @playwright/test 1.65.2 to 1.66.0",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-postcss-8-x",
-      "title": "Dependency update: postcss 8.5.34 to 8.5.35",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "design-craft-and-routing-upgrades",
-      "title": "Add page grammars, multi-plane hero depth, motion-language spec, and 3D/font routing",
+      "slug": "emdash-1-8",
+      "title": "Upgrade EmDash runtime to 1.8.0",
       "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/design-world.mjs",
-        "tests/design-world.test.mjs"
-      ]
-    },
-    {
-      "slug": "design-review-ergonomics",
-      "title": "Add viewport switcher, --open flag and multi-element selection to design:review",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "emdash-dev-editor-prosemirror",
-      "title": "On-page editor mounts again in astro dev on EmDash 1.7.1",
-      "bump": "patch",
       "platforms": [
         "emdash"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "inspicado-mcp-reference",
-      "title": "Add optional Inspicado MCP reference research integration",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "local-browser-review-and-routing",
-      "title": "Add local browser review comments, 3D/film capability routes and brownfield audit proof gate",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "motion-behaviours-and-scaffold-hygiene",
-      "title": "Progressive-enhancement behaviours, choreography tokens, font preload checks, and project index",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "styles",
-        "components",
-        "tooling",
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "off-peak-workflow-schedules",
-      "title": "Move scheduled Baseline maintenance workflows off the hour",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "polish-verification-and-prompts",
-      "title": "Add slow-network, keyboard-flow, font-subsetting and surgical prompt guidance",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "static-agents-settle-one-section",
-      "title": "Static sites' AGENTS.md gains the sentence on settling one section with the owner",
-      "bump": "patch",
-      "platforms": [
-        "static"
-      ],
-      "areas": [
-        "docs"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "text-outcomes-before-markup",
-      "title": "What a text does when it is longer is decided before its markup",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/check-art-direction.mjs",
-        "tests/reference-research.test.mjs"
-      ]
-    },
-    {
-      "slug": "upstream-update",
-      "title": "Weekly upstream refresh (building-emdash-site, creating-plugins, impeccable, Sveltia CMS 5.8.0)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
       ],
       "areas": [
         "dependencies",
-        "skills"
+        "skills",
+        "tooling",
+        "components",
+        "docs"
       ],
       "adoption": "manual",
       "visible": false,
-      "database": false,
+      "database": true,
       "files": []
     },
     {
-      "slug": "wp-builder-failure-modes",
-      "title": "Document WordPress builder storage failure modes in migration skill",
+      "slug": "surface-class-and-renovate-rolldown",
+      "title": "Mirror dark/light root classes and hold rolldown in Renovate",
       "bump": "patch",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "skills"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "wp-migration-signals-and-playbooks",
-      "title": "WordPress migration token/entity checks, pages SEO default, and rebuild playbooks",
-      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "skills",
+        "components",
         "tooling",
-        "content-model",
         "docs"
       ],
-      "adoption": "copy",
+      "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/migration-html.mjs",
-        "scripts/check-quality.mjs",
-        "tests/check-quality.test.mjs",
-        "seed/seed.json"
-      ]
+      "files": []
     }
   ]
 }

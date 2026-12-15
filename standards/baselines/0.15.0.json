@@ -1,0 +1,330 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.15.0",
+  "status": "certified-scoped",
+  "reviewedAt": "2026-12-15",
+  "stableReleaseRef": "refs/tags/standards-v0.15.0",
+  "runtimeProfiles": {
+    "node-sqlite": {
+      "status": "certified-scoped",
+      "nodeMinimum": "22.23.4",
+      "nodeObserved": "26.15.0",
+      "dependencies": {
+        "astro": "7.5.1",
+        "emdash": "1.8.0",
+        "@astrojs/node": "11.2.0",
+        "@astrojs/react": "7.1.10",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "tailwindcss": "^4.3.3"
+      },
+      "evidence": "audit/certification-2026-11-18/README.md",
+      "serverBundling": "Vite ssr.noExternal zod: resolve dependency-local versions before emitting server chunks",
+      "nodeTested": [
+        "22.23.4",
+        "24.22.3",
+        "26.15.0"
+      ],
+      "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.15.0.json",
+        "audit/certification-2026-11-18/verification-0.14.0.json",
+        "audit/certification-2026-11-18/verification-0.13.0.json",
+        "audit/certification-2026-11-18/verification-0.12.0.json",
+        "audit/certification-2026-11-18/verification-0.7.0.json",
+        "audit/certification-2026-11-18/verification-0.5.0.json",
+        "audit/certification-2026-11-18/verification-0.4.0.json",
+        "audit/certification-2026-11-18/verification-0.3.1.json",
+        "audit/certification-2026-11-18/verification.json",
+        "audit/certification-2026-11-16/README.md",
+        "audit/certification-2026-11-16/verification.json",
+        "audit/visual-renderer-2026-11-16/README.md"
+      ],
+      "nodeRecommended": "24 LTS (current security patch)",
+      "nodeEngineRange": "^22.23.4 || ^24.22.1 || >=26.12.1",
+      "browser": {
+        "platform": "win32-x64",
+        "playwright": "1.66.0",
+        "chromiumRevision": "1259",
+        "node": "24.22.3",
+        "scope": "Local-only; not a cross-platform browser matrix"
+      },
+      "applicability": {
+        "i18n": "not enabled; opt-in locale matrix required",
+        "routeCaching": "disabled; opt-in shared cache-hint review required",
+        "forms": "optional; live provider delivery unverified",
+        "galleryOuterKey": "regenerated during observed inline conversion; semantic image data preserved"
+      }
+    },
+    "cloudflare-d1-r2": {
+      "status": "unverified",
+      "reason": "Optional adapter/resources and Worker delivery not certified",
+      "phase": "Phase 5 (#8/#9)"
+    }
+  },
+  "checks": [
+    {
+      "id": "art-direction",
+      "command": "npm run check:art-direction",
+      "level": "required",
+      "availability": "shipped"
+    },
+    {
+      "id": "unit",
+      "command": "npm test",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "unit and rehearsal tiers from tests/test-tiers.json"
+    },
+    {
+      "id": "typecheck",
+      "command": "npm run typecheck",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local; excluded from fast automated CI"
+    },
+    {
+      "id": "build",
+      "command": "npm run build",
+      "level": "required",
+      "availability": "shipped"
+    },
+    {
+      "id": "html-integrity",
+      "command": "npm run audit:html",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local, against a fresh build"
+    },
+    {
+      "id": "html-integrity",
+      "command": "npm run audit:html",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local, against a fresh build"
+    },
+    {
+      "id": "production-dev-tools-exclusion",
+      "command": "npm run check:dev-tools",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local; excluded from fast automated CI"
+    },
+    {
+      "id": "upstream-availability",
+      "command": "npm run check:upstream",
+      "level": "advisory",
+      "availability": "shipped",
+      "offline": "unverified"
+    },
+    {
+      "id": "schema-budget",
+      "command": "npm run check:schema-budget",
+      "level": "required-when-database-present",
+      "availability": "shipped; certified fresh SQLite physical widths 17/19; remote/missing DB remains unmeasured",
+      "offline": "missing database is unmeasured"
+    },
+    {
+      "id": "release-artifact-profile",
+      "command": "npm run check:release-artifact",
+      "level": "required-before-release",
+      "availability": "shipped; marker is packaging metadata, not authentication"
+    },
+    {
+      "id": "visual-regression",
+      "command": "npm run test:visual",
+      "level": "local-review-required-for-visual-changes",
+      "availability": "shipped",
+      "execution": "Windows only; Node 24.22.3 / Playwright 1.66.0 / Chromium revision 1259 (Linux manifest updated pending verification on Linux); prohibited in CI/build/deployment",
+      "evidence": "audit/visual-renderer-2026-11-16/README.md"
+    },
+    {
+      "id": "rendered-ui",
+      "command": "npm run audit:ui",
+      "level": "advisory",
+      "availability": "shipped on every profile",
+      "execution": "Local Chromium against a running origin; excluded from CI/build/deployment"
+    },
+    {
+      "id": "rendered-ui",
+      "command": "npm run audit:ui",
+      "level": "advisory",
+      "availability": "shipped on every profile",
+      "execution": "Local Chromium against a running origin; excluded from CI/build/deployment"
+    }
+  ],
+  "pending": [
+    "Workers/D1/R2 parity and R2/WordPress ingestion (#8/#9)",
+    "Native forms real notification/Turnstile providers",
+    "Opt-in multilingual/cache/full admin/plugin block matrix",
+    "Reviewed upstream skill snapshot refresh (emdash, site and impeccable candidates available); existing drift preserved",
+    "TypeScript 7 (major), evaluated when @astrojs/check and @typescript-eslint/parser support it"
+  ],
+  "releasePolicy": "Scoped standards certification only. Downstream audits must resolve and pin the published immutable standards reference and manifest digest; unsupported scopes remain unverified. Latest supported security patches are recommended; declared engine compatibility is not certification of every admitted Node version.",
+  "automatedCI": {
+    "node": "24.22.3",
+    "matrix": false,
+    "checks": [
+      "art-direction",
+      "script-syntax-lint",
+      "schema-budget",
+      "unit",
+      "normal-build"
+    ],
+    "visual": false,
+    "targetSeconds": 60,
+    "timingScope": "Local command rehearsal excludes checkout, setup, install and network; not a GitHub runtime guarantee",
+    "localRehearsalSeconds": 21.593,
+    "pushBranchesOnly": true
+  },
+  "certification": {
+    "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
+    "sourceCommit": "52546b1280aa515ae97c814abc6c6898934b038b",
+    "sourceTree": "ceb3b44da0b1edd52de350514dbf1d01d82afd69",
+    "receipt": "audit/certification-2026-11-18/verification-0.14.0.json",
+    "releaseNotes": "standards/releases/0.15.0.md",
+    "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
+    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10 and EmDash 1.7.1 on clean clones, builds, the HTML audit, the visual suite, check:emdash-current and the importer and cache rehearsals); audit/certification-2026-11-18/verification-0.13.0.json (0.13.0: EmDash 1.7.1 1.6.0-to-1.7.1 existing-database migration rehearsed on the starter (PR #241) and on a Workers site's production copy)",
+    "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
+    "sourceEvidence": "audit/certification-2026-11-18/README.md",
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: clean clones on Node 22.23.4, 24.22.3 and 26.15.0, the visual suite and the EmDash rehearsals)"
+  },
+  "distribution": {
+    "skills": {
+      "astro-site-design": {
+        "files": 21,
+        "sha256": "5987801e3c92630c98af588f1bfeb7c5ae933f60bb4bd774ac021ba50902f41f"
+      },
+      "brilliant-site-design": {
+        "files": 4,
+        "sha256": "89bb5c41726b0685721e63182d38d9be4f3fcb6d1ed6d9c2118e4d8cfe10bc7d"
+      },
+      "building-emdash-site": {
+        "files": 5,
+        "sha256": "c53c77c493b15ec8fd992b195ce885cfec55a35ab8cebce2e4c8bc771dc91316"
+      },
+      "creating-plugins": {
+        "files": 13,
+        "sha256": "71104ecbcc8def32cb973d4b028a6ca348ae12dc3b8d1310527695c1bbb1b30f"
+      },
+      "emdash-cli": {
+        "files": 2,
+        "sha256": "b1abdc86ed35a5dafd64d7964871c8cf7919837b2617f5eddc6fad58ae9dc017"
+      },
+      "emdash-content-modeling": {
+        "files": 4,
+        "sha256": "56cce1ffb3e24564cf92054959379b80d3427624d25a18cbbaeaec76a1360c1f"
+      },
+      "emdash-production-cutover": {
+        "files": 2,
+        "sha256": "c8850df406b9a714b82ed5c9ee3ed8ea4152ff03185b27f2e65b22aea8278894"
+      },
+      "emdash-site-setup": {
+        "files": 2,
+        "sha256": "b0c5921dc0fe75a1ac0201531a8e6b825bac3d0c4311f4be58b068656b6ade41"
+      },
+      "impeccable": {
+        "files": 71,
+        "sha256": "0114789464547e9cbb73f8c943918386ca6aac64eb630efe3f9fadcec210c0a5"
+      },
+      "new-site-workflow": {
+        "files": 20,
+        "sha256": "7cd7ef6a8908e63a77997bc1a3eedf4ab58587954f038bd8db255d1cfb2d6083"
+      },
+      "opendesign-site-design": {
+        "files": 8,
+        "sha256": "a467f7e3c9e487606bb65a7244c205f8213baa1b0292945a1192ed058b186963"
+      },
+      "openpencil-site-design": {
+        "files": 11,
+        "sha256": "7093a12e59e0e253cb96d3b6181d5c8b1a4279579eec14349bf78f0fcefcccc7"
+      },
+      "penpot-site-design": {
+        "files": 7,
+        "sha256": "df61347acd584f1caa3afa26bb61be4a7094a21bf38be9e98267bacb1bf915fb"
+      },
+      "site-art-direction": {
+        "files": 16,
+        "sha256": "4b7eaaea83656cab15702e1f4597d129ab575715a7b4620e109659abe16e2b3c"
+      },
+      "upgrading-emdash": {
+        "files": 1,
+        "sha256": "92b82f6c07da4c950c133bd07d7516874319fecfdf79e47a3fbb73e92fe14061"
+      },
+      "wordpress-to-emdash-content": {
+        "files": 3,
+        "sha256": "d25bea60eb015990a612cf62b59c37cc2c0285252bcf7b8177a2cdb83670f2ed"
+      }
+    },
+    "optionalSkills": [
+      "penpot-site-design",
+      "openpencil-site-design",
+      "opendesign-site-design",
+      "brilliant-site-design"
+    ],
+    "emdashOnlySkills": [
+      "building-emdash-site",
+      "creating-plugins",
+      "emdash-cli",
+      "upgrading-emdash",
+      "emdash-site-setup",
+      "emdash-content-modeling",
+      "wordpress-to-emdash-content",
+      "emdash-production-cutover"
+    ],
+    "tools": {
+      "scripts/skill-sync.mjs": "7f1b41f6d573b9110fdd0f5ae59324451a564932a795b94b1468bd5199e113d6",
+      "scripts/sync-site-skills.mjs": "5e2e817f4e707ef60212c5cf52abaa78268e761511c3ab5196a9372085fb518e",
+      "scripts/sync-emdash-skills.mjs": "f8b8682a9a715440f4c05c418a86c716c9aae155c341b28b2cc63835f60f3f45",
+      "scripts/sync-impeccable-skill.mjs": "30c26f51c0afeebdd66798bb2af75950872dde7cd25e6ae2a74b9ba386694cf7",
+      "scripts/sync-baseline.mjs": "12b0cbc3b89f058fea5efd693f6e22ce34c000e14118418ce8d42d86eea46e22",
+      "scripts/audit-ui.mjs": "ffd90c5383aaebdb93c527b9de33d3d7fbdfd632ef256b3c219f82b8cdf23d73",
+      "scripts/check-quality.mjs": "a39dc551ec4b739e3a6b18789801515c18ab5cbf3e237853b1b10054d5681990",
+      "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
+      "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
+    },
+    "impeccable": {
+      "skillVersion": "4.13.14",
+      "launcherVersion": "0.1.42",
+      "upstreamCommit": "22ed02b81146e83fa7db8a940a54cb0f40c6eed5"
+    }
+  },
+  "changes": [
+    {
+      "slug": "emdash-1-8",
+      "title": "Upgrade EmDash runtime to 1.8.0",
+      "bump": "minor",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "dependencies",
+        "skills",
+        "tooling",
+        "components",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": true,
+      "files": []
+    },
+    {
+      "slug": "surface-class-and-renovate-rolldown",
+      "title": "Mirror dark/light root classes and hold rolldown in Renovate",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "components",
+        "tooling",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    }
+  ]
+}
