@@ -43,8 +43,9 @@ To validate and register Baseline's bundled OpenDesign plugins ([Baseline Design
 node "<path-to>/daemon-cli.mjs" plugin validate ".agents/skills/opendesign-site-design/assets/plugins/baseline-design-system" --json
 # /api/plugins/install classifies local paths by a leading '/' or './'. On macOS/Linux pass the absolute path
 # ("$PWD/.agents/skills/..."); on Windows omit the drive letter 'C:' as in these lines:
-node "<path-to>/daemon-cli.mjs" plugin install --source "/dev/emdash-baseline/.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system"
-node "<path-to>/daemon-cli.mjs" plugin install --source "/dev/emdash-baseline/.agents/skills/opendesign-site-design/assets/plugins/od-astro-baseline-export"
+node "<path-to>/daemon-cli.mjs" plugin install --source "<repo-root>/.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system"
+node "<path-to>/daemon-cli.mjs" plugin install --source "<repo-root>/.agents/skills/opendesign-site-design/assets/plugins/od-astro-baseline-export"
+# (on Windows, omit the drive letter 'C:' as documented above when the path begins with '/')
 node "<path-to>/daemon-cli.mjs" plugin doctor design-system-baseline-astro --json
 node "<path-to>/daemon-cli.mjs" plugin doctor od-astro-baseline-export --json
 ```
@@ -52,13 +53,13 @@ node "<path-to>/daemon-cli.mjs" plugin doctor od-astro-baseline-export --json
 ## Project creation, artifact linting and headless export
 
 1. **UTF-8 bodies and renames.** Send JSON from a UTF-8 file (`curl --data-binary @body.json`) or Node `fetch`, not an inline `-d` string from Git Bash, which can mangle characters such as an em dash in a project name. Rename a project with `PATCH /api/projects/<id>` and a `{"name": …}` body; `PUT` is not supported.
-1. **Explicit project slug ID:** When creating a project via `POST /api/projects` or MCP `create_project`, always supply an explicit lowercase slug `id` alongside `name` (`{ "id": "client-concept-a", "name": "Client Concept A" }`). Omitting `id` returns `400 BAD_REQUEST: invalid project id`.
-2. **Artifact preflight:** Prefer the standalone `npm run design:artifact-check -- <artifact.html> --opendesign --json` when installed; it needs no daemon. Native `od lint` remains available for app/seed-specific policy or older sites:
+2. **Explicit project slug ID:** When creating a project via `POST /api/projects` or MCP `create_project`, always supply an explicit lowercase slug `id` alongside `name` (`{ "id": "client-concept-a", "name": "Client Concept A" }`). Omitting `id` returns `400 BAD_REQUEST: invalid project id`.
+3. **Artifact preflight:** Prefer the standalone `npm run design:artifact-check -- <artifact.html> --opendesign --json` when installed; it needs no daemon. Native `od lint` remains available for app/seed-specific policy or older sites:
    ```sh
    node "<path-to>/daemon-cli.mjs" lint <path>/concept.html --fail-on p1 --json
    ```
    Resolve confirmed defects and reconcile native aesthetic rules with the accepted direction. Add `data-od-id="<section-slug>"` to sections to satisfy `missing-section-anchor`. Both linters inspect source; neither measures contrast or layout clipping. Verify those in the actual rendered artifact. See [artifact lint](https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/artifact-lint.md) (`docs/artifact-lint.md` in a Baseline checkout) for the portable rule selection and limits.
-3. **Register artifact and export (`od artifacts create` & `od export`):**
+4. **Register artifact and export (`od artifacts create` & `od export`):**
    ```sh
    node "<path-to>/daemon-cli.mjs" artifacts create --project client-concept-a --name concept-preview.html --input <path>/concept.html
    node "<path-to>/daemon-cli.mjs" export concept-preview.html --project client-concept-a --format image --out <path>/default-viewport.png
@@ -113,11 +114,11 @@ curl -s -H "Origin: $OD_DAEMON_URL" -F "file=@concept.html;type=text/html" -F "n
 
 In Windows PowerShell, use `curl.exe` (plain `curl` is an alias for another command) and `$env:OD_DAEMON_URL`.
 
-Discover the daemon port first (see above); the response lists the new version. Review the file itself (next section) rather than the desktop artifact panel.
+Discover the daemon port first (see above); the response lists the new version. Next, open the file on disk (below) during intermediate browser checks, and refresh OpenDesign Desktop UI (`Ctrl + R` / `Cmd + R`) before handing off to the owner for comment review.
 
 ## Reviewing an artifact without the desktop UI
 
-The Electron window is a cache of the daemon; the artifact is a plain file. Everything below works with the window closed, and it is the default review surface for agent-driven iterations.
+The Electron window is a cache of the daemon; the artifact is a plain file. While the desktop app is required for owner comment review and before calling a comparison ready (`SKILL.md` § Stage 4B and § Review by comments), intermediate agent checks or a quick look without comments can open or serve the disk file directly:
 
 - **Where the files are:** `%APPDATA%\Open Design\namespaces\<channel>\data\projects\<project-id>\` on Windows (`release-stable-win` for a stable build), one `.html` plus `<name>.artifact.json` per artifact and a `.file-versions/` history. `GET /api/projects/<id>/files` returns the same list with `localPath`, size and manifest, so an agent can resolve the path without scanning disk. On macOS and Linux use that `localPath`; Baseline has not checked the data folder there.
 - **Open it:** `Start-Process "C:\...\projects\<id>\concept.html"` (Windows), `open <localPath>` (macOS) or `xdg-open <localPath>` (Linux). The artifact is self-contained — verified headless at 1440×900 and 390×844 with zero page errors and no daemon, sign-in or session involved.
@@ -138,9 +139,9 @@ Three separate behaviours, checked against 0.27.0 on 2026-11-05:
 - `opendesign://` handles only workspace invites (`/invite/continue`) and `workspace/open`; there is no deep link to a project file. `od://` is the packaged app's own proxy, not an external navigation API.
 - Tab state (`tabs`, `tabs_state`) is read when the view mounts, and artifact writes emit no event.
 
-So after an external write, the owner reloads the window and clicks the file, or you open the artifact URL `http://127.0.0.1:<web-port>/projects/<project-id>/files/<artifact>` — a real route (`apps/web/src/router.ts`), but it needs a signed-in session in that browser: an unauthenticated fresh browser lands on the sign-in screen. Opening the file from disk has neither limitation, which is why it is the default here.
+So after an external write, the owner reloads the window and clicks the file for comment review, or you open the artifact URL `http://127.0.0.1:<web-port>/projects/<project-id>/files/<artifact>` — a real route (`apps/web/src/router.ts`) that needs a signed-in session in that browser. Opening the file from disk avoids session setup during headless or intermediate browser checks, then OpenDesign Desktop is refreshed for owner comment review.
 
-## When the owner insists on the desktop UI
+## Refreshing and troubleshooting the desktop UI
 
 When an external agent creates a project via the daemon API or CLI while the OpenDesign Electron window is already open, the desktop UI may not display it immediately for three reasons:
 
@@ -150,4 +151,4 @@ When an external agent creates a project via the daemon API or CLI while the Ope
 | Desktop sidebar filters out projects without a conversation title or active tab | Ensure `conversations` has a row with a non-null `title` for `project_id`, and `tabs` / `tabs_state` list the active `.html` artifact |
 | Electron React frontend caches project state in memory | Ask the user to focus the OpenDesign desktop window and press `Ctrl + R` (`Cmd + R` on a Mac), or use `View -> Reload`, or open the local Next.js web sidecar URL (`http://127.0.0.1:<web-port>`) in any browser |
 
-Upstream status, checked 2026-11-05: [issue #8964](https://github.com/nexu-io/open-design/issues/8964) confirms the cause — the daemon emits no catalog event and the Home view keeps its own `POST` response. [PR #8968](https://github.com/nexu-io/open-design/pull/8968) adds a thin `project-catalog-changed` SSE and a cache-bypassing re-read; it is approved and green but **unmerged**, so 0.27.0 (2026-11-04) still needs the reload. The earlier Projects-tab polling fix (#3993) never covered Home, and artifact content has no change event at all, so that part outlives #8968. Treat this section as a fallback, not the workflow.
+Upstream status, checked 2026-11-05: [issue #8964](https://github.com/nexu-io/open-design/issues/8964) confirms the cause — the daemon emits no catalog event and the Home view keeps its own `POST` response. [PR #8968](https://github.com/nexu-io/open-design/pull/8968) adds a thin `project-catalog-changed` SSE and a cache-bypassing re-read; it is approved and green but **unmerged**, so 0.27.0 (2026-11-04) still needs the reload. The earlier Projects-tab polling fix (#3993) never covered Home, and artifact content has no change event at all, so that part outlives #8968. Keep this reload step in every owner handoff alongside the required Desktop check.

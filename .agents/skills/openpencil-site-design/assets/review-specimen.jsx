@@ -1,3 +1,4 @@
+{/* Synthetic OpenPencil 0.17 font-status & component-set test specimen; real site compositions use two voices by default and omit ungrounded kicker labels or italic accents (`audit:composition`). */}
 <Frame name="Baseline / Scoped review / Mobile" w={390} h="hug" flex="col" p={designVar('spacing-container')} gap={designVar('spacing-content')} bg={designVar('color-page')}>
   <Text name="Telemetry" w="fill" font="Consolas" size={12} color={designVar('color-text')}>BASELINE / SYNTHETIC REVIEW</Text>
   <Text name="Display" w="fill" font="Arial" size={32} weight={700} color={designVar('color-text')}>Room for useful ideas</Text>

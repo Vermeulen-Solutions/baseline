@@ -2,7 +2,7 @@
 
 When setting art direction for a site or landing page, choose a primary lane from the seven starting profiles below (four for software and product sites, three for organisations, places and makers), or **Custom / existing brand — rationale**. These profiles are hypotheses, not sector rules or universal coverage. Brief, real brand evidence, accessibility, language coverage, and user tasks override their sample fonts, palettes, radii, and anti-patterns.
 
-The four lanes below each have a `design:tokens` preset (`--lane <lane-id> --write`). A preset is a seed that makes the contrast pairs pass on the first run; it is not the site's palette or its type. [World building](world-building.md) applies to these lanes as it does to the three for organisations: set the ground and the accent from the colours `npm run design:world -- palette <folder>` reads off the client's own material, and choose the display face by looking, from a specimen sheet (`npm run design:world -- faces <kind> --text "<the site's display line>"`). Three of these seeds are looks that generated pages reach for whatever the client: Editorial Paper's warm paper with a display serif and a terracotta accent, and the near-black ground with one bright accent of Technical Systems and Luminous Futurism. World building's "Write the decisions down" names both as the easy version. A direction that still has its lane's seed ground, sample face and sample accent together is the preset, not a direction: the colours and faces each lane names below are examples of the kind of answer.
+The four lanes below each have a `design:tokens` preset (`--lane <lane-id> --write`). A preset is a seed that makes the contrast pairs pass on the first run; it is not the site's palette or its type. [World building](world-building.md) applies to these lanes as it does to the three for organisations: set the ground and the accent from the colours `npm run design:world -- palette <folder>` reads off the client's own material, and choose the display face by looking, from a specimen sheet (`npm run design:world -- faces <kind> --text "<the site's display line>"`). Three of these lane characters are the looks generated pages reach for whatever the client: Editorial Paper's warm paper with a display serif and a terracotta accent, and the near-black ground with one bright accent associated with Technical Systems and Luminous Futurism (note that the `design:tokens` presets for Technical Systems and Luminous Futurism seed a daylight light `--color-page` with dark `[data-surface="dark"]` bands so default contrast pairs pass; building a dark-first ground requires [token handoff](token-handoff.md)). World building's "Write the decisions down" names both as the easy version. A direction that still has its lane's seed ground, sample face and sample accent together is the preset, not a direction: the colours and faces each lane names below are examples of the kind of answer.
 
 ---
 
@@ -12,14 +12,14 @@ High-density instrument panels, telemetry readouts, terminal precision, and indu
 
 - **Narrative Anchors:** Radar sweeps, space observatory telemetry, server racks, high-precision laboratory calipers, airfield instrument HUDs.
 - **Typography:**
-  - *Display / Metrics:* Strict monospace (`JetBrains Mono`, `Geist Mono`, `IBM Plex Mono`).
-  - *UI Labels:* Crisp geometric or neutral sans (`Space Grotesk`, `Inter`).
+  - *Display / Metrics:* Character examples like monospace (`JetBrains Mono`, `Geist Mono`, `IBM Plex Mono`). Several of these (`JetBrains Mono`, `Space Grotesk`, `Inter`) are in `design-world.mjs`'s from-memory shortlist: include one on a `design:world -- faces` specimen sheet beside open alternatives rather than picking it unviewed.
+  - *UI Labels:* Crisp geometric or neutral sans (`Space Grotesk`, `Inter` as character examples; verify via specimen sheet).
   - *Details:* Uppercase tracking (`0.06em` to `0.12em`), small font steps (11px–13px) for data tags and metadata.
 - **Color Physics:**
-  - *Canvas:* Dark slate or charcoal foundations (`oklch(16% 0.01 260)` to `oklch(22% 0.015 260)`).
+  - *Canvas:* Dark slate or charcoal foundations (`oklch(16% 0.01 260)` to `oklch(22% 0.015 260)`) when building dark-first via [token handoff](token-handoff.md); the `--lane technical-systems` preset seeds a daylight `--color-page` (`oklch(98.5% ...)`) with dark `[data-surface="dark"]` bands.
   - *Borders:* Hairline 1px zinc/slate rules (`oklch(32% 0.01 260)`).
   - *Accents / Status:* High-visibility functional colors — phosphor amber (`oklch(75% 0.18 65)`), telemetry green (`oklch(78% 0.20 145)`), or radar cyan (`oklch(80% 0.14 210)`).
-- **Surfaces & Borders:** Sharp corners (`0px` or `2px` radius), micro-dot or hairline grid overlays, crosshair markers, corner bracket ticks, zero-blur drop shadows.
+- **Surfaces & Borders:** Sharp corners (target `0px` or `2px` after adjusting the preset's `0.25rem`/`0.375rem` seed radii), micro-dot or hairline grid overlays, crosshair markers, corner bracket ticks, zero-blur drop shadows.
 - **Density:** Compact / High (`--spacing-content: 0.875rem`, `--spacing-grid: 1.25rem`).
 - **Layout Grid:** `columns`: tags, units and labels in 1–3, readouts and text from line 4, hairline rules on the column lines.
 - **Header:** `bar`: an exposed multi-cell bar with hairline cells, and a telemetry strip only when there is real status to show.
@@ -34,7 +34,7 @@ Quiet, confident clarity with high functional readability, purposeful negative s
 
 - **Narrative Anchors:** Architectural drafting tables, Swiss mechanical watch faces, precision optical lenses, uncluttered studios.
 - **Typography:**
-  - *Display & Body:* Modern grotesque sans (`Inter Display`, `Geist`, `Plus Jakarta Sans`, `SF Pro`).
+  - *Display & Body:* Modern grotesque sans (`Inter Display`, `Geist`, `Plus Jakarta Sans`, `SF Pro` as character examples; `Inter` and `Plus Jakarta Sans` are in the from-memory set, so pick from a `design:world -- faces` specimen sheet rather than from memory).
   - *Details:* Subtle negative tracking on large display headings (`-0.02em` to `-0.03em`), neutral letter spacing on body copy.
 - **Color Physics:**
   - *Canvas:* Clean optical white (`oklch(99% 0.002 240)`) or deep neutral dark (`oklch(14% 0.01 250)`).
@@ -62,7 +62,7 @@ Swiss editorial craftsmanship meets technical journalism. Rich typography, physi
   - *Canvas:* The paper this client prints on or the room it works in, read from its covers, pages and photographs. The preset seeds a warm unbleached paper (`#F9F6F0` / `oklch(97% 0.01 85)`); printed paper is white, grey, blue-white, coloured or dark as often as it is cream.
   - *Ink:* Deep carbon black (`#141414` / `oklch(18% 0.01 260)`).
   - *Accents:* One spot colour taken from the client's own printed matter or place (a cover, a spine, a door, the logo). The preset seeds a terracotta; vermilion red (`oklch(58% 0.22 25)`) and forest ink are other spot colours of the kind.
-- **Surfaces & Borders:** Hairline solid ink divider rules, sharp square corners (`0px` radius), optional subtle paper grain texture.
+- **Surfaces & Borders:** Hairline solid ink divider rules, sharp square corners (target `0px` radius after adjusting the preset's `0.1875rem`/`0.25rem` seed radii), subtle paper grain texture when the World's sources show paper.
 - **Density:** Spacious / Reading-led (`--spacing-content: 1.5rem`, `--measure-reading: 65ch`).
 - **Layout Grid:** `columns`: folio and section label in 1–3, text from line 4 at the reading measure, pictures from line 4 to the edge or at full width.
 - **Header:** `hairline`: the editorial masthead on an ink rule, numbered only when the order carries information.
@@ -77,11 +77,11 @@ Deep cosmos, refractive glass, glowing edge highlights, dynamic gradients, and h
 
 - **Narrative Anchors:** Deep space telescopes, fiber-optic conduits, laser optics, iridescent prism reflections, night sky horizons.
 - **Typography:**
-  - *Display:* Bold geometric or futuristic sans (`Syne`, `Space Grotesk`, `Uncut Sans`).
-  - *Body:* Neutral clean sans (`Inter`, `Geist`).
+  - *Display:* Bold geometric or futuristic sans (`Syne`, `Space Grotesk`, `Uncut Sans` as character examples; `Space Grotesk` and `Syne` are in the from-memory set, so choose from a `design:world -- faces` specimen sheet).
+  - *Body:* Neutral clean sans (`Inter`, `Geist` as character examples; verify via specimen sheet).
   - *Details:* Monumental light headings paired with micro tracking labels.
 - **Color Physics:**
-  - *Canvas:* Pitch obsidian or deep cosmic violet (`oklch(8% 0.01 270)`).
+  - *Canvas:* Pitch obsidian or deep cosmic violet (`oklch(8% 0.01 270)`) when building dark-first via [token handoff](token-handoff.md); the `--lane luminous-futurism` preset seeds a daylight `--color-page` (`oklch(98.2% ...)`) with dark `[data-surface="dark"]` bands.
   - *Gradients:* Controlled luminescent accents (electric violet, laser cyan, cyber magenta).
 - **Surfaces & Borders:** Frosted glassmorphism (`backdrop-filter: blur(16px)`), luminous edge borders (`box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.2)`), ambient radial backdrops.
 - **Density:** Varied / Cinematic (`--spacing-section: clamp(4rem, 12vi, 10rem)`).

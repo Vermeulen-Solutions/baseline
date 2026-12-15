@@ -10,7 +10,7 @@ Keep one canonical `defineBlockComponents<GeneratedFieldBlock>` map per blocks f
 
 In 1.4.0 the Astro integration generates the expanded `emdash-env.d.ts` union on dev-server startup. Start/restart it against the updated rehearsal schema and inspect that file for all retained versions. The CLI's separate `emdash types` output uses the schema endpoint's simpler TypeScript generator in this release; it does not emit these expanded block unions and is not a substitute for this check.
 
-The following helper is a site-local file to add when needed, not an EmDash export. Adapted from [emdash-build's block-versions.ts](https://github.com/emdash-cms/emdash-build/blob/e072f0f92f3545a000df62003fa88b67cdfcb1ca/prototype/builder-cloudflare/src/components/ui/block-versions.ts), MIT, Copyright (c) 2026 Cloudflare Inc. Preserve the [license](emdash-build-MIT.txt) when copying it into a site.
+The following helper is a site-local file to add when a collection uses multiple block versions, not an EmDash export. Adapted from [emdash-build's block-versions.ts](https://github.com/emdash-cms/emdash-build/blob/e072f0f92f3545a000df62003fa88b67cdfcb1ca/prototype/builder-cloudflare/src/components/ui/block-versions.ts), MIT, Copyright (c) 2026 Cloudflare Inc. Preserve the [license](emdash-build-MIT.txt) when copying it into a site.
 
 **src/components/blocks/block-versions.ts**
 

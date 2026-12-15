@@ -74,13 +74,15 @@ A change to what agents are told reaches them by more than one path, and a path 
 | An italic word or phrase in a heading | `.agents/skills/site-art-direction/SKILL.md` › "Inline Editorial Contrast Accent" | `audit:composition` `accent-word` |
 | Which pages open on their content, and what a hero holds | `.agents/skills/site-art-direction/SKILL.md` › "Opening format (decide per page archetype, before the hero)" | `audit:composition` `hero-copy` `hero-actions` `hero-strip` |
 | The motion tier | `.agents/skills/site-art-direction/SKILL.md` › "Record the motion tier" | `check:art-direction` `impression-motion` |
+| The layout grid | `.agents/skills/site-art-direction/SKILL.md` › "Record the layout grid" | `check:art-direction` `audit:composition` `layout-grid` |
+| The signature header | `.agents/skills/site-art-direction/SKILL.md` › "Signature header & navigation archetype" | `check:art-direction` `audit:composition` `header-world` |
 | A lane preset is a seed | `.agents/skills/site-art-direction/references/aesthetic-lanes.md` › "A preset is a seed" | review only |
 | Content set as the object it is | `.agents/skills/site-art-direction/references/distinctive-direction.md` › "Set content as the real object it is" | `audit:composition` `card-grids` `repeated-run` |
 | One signature moment per page archetype | `.agents/skills/site-art-direction/references/distinctive-direction.md` › "Give each page archetype one signature moment" | `audit:composition` `no-signature` |
 | A photograph is never shown wider than its pixels | `.agents/skills/site-art-direction/references/world-building.md` › "Photographs framed by the world, never stretched" | `audit:composition` `soft-photo` |
 | A framed photograph takes the photograph's shape | `.agents/skills/astro-site-design/SKILL.md` › "Framed photographs take the shape of the photograph" | `audit:ui` `image-cover-cropped` |
 | Code draws geometry; figures come from a drawn set or a photograph | `.agents/skills/site-art-direction/references/world-building.md` › "Drawings: code draws geometry; figures come from a drawn set or a photograph" | review only |
-| Every word can be read at both widths | `.agents/skills/site-art-direction/references/world-building.md` › "Every word can be read at 390px and at 1440px" | `audit:composition` `text-cut` `text-squeezed` `text-tiny` `text-unreadable` |
+| Every word can be read at both widths | `.agents/skills/site-art-direction/references/world-building.md` › "Every word can be read at 390px and at 1440px" | `audit:composition` `text-cut` `text-squeezed` `text-tiny` `text-unreadable` `text-covered` `text-against-edge` `text-collision` |
 | What each text does when it is longer, decided before its markup | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Decide what each text does when it is longer, before writing its markup" | `check:art-direction`; `audit:composition` `text-cut` `text-squeezed` `text-covered`; `audit:ui` `large-text-squeezed` |
 | Nothing stands in for a fact the client has not given | `.agents/skills/site-art-direction/references/world-building.md` › "Nothing on the page stands in for a fact the client has not given" | `audit:composition` `placeholder-text` |
 | The patterns that read as a generated page | `.agents/skills/astro-site-design/SKILL.md` › "generic-fingerprint check" | `audit:composition` |

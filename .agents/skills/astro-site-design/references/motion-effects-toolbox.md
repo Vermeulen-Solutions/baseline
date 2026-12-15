@@ -239,7 +239,7 @@ export const surfaceSpotlight: BehaviourEntry = [
 
 ## 5. Clip-path image wipe and angled bands
 
-Animate `clip-path` only inside `@media (prefers-reduced-motion: no-preference)` and trigger via an `IntersectionObserver` toggle or hover/focus state. Keep angled band cuts shallower on narrow screens (`--clip-depth: 2vw` below `48rem`) so text keeps its inner padding.
+Animate `clip-path` only inside `@media (prefers-reduced-motion: no-preference)` and trigger via an `IntersectionObserver` toggle or hover/focus state. Keep angled band cuts shallower on narrow screens (`--clip-depth: 1.5rem` below `48rem`) so text keeps its inner padding.
 
 ```css
 @layer components {
@@ -299,7 +299,7 @@ Keep scroll-driven rules below the first viewport so elements never render parti
 
 ## 7. Stacked sticky cards
 
-Apply sticky stacking only from `@media (min-width: 48rem)` where the viewport has room for stacked headers, falling back to an ordinary vertical gap on phones.
+Apply sticky stacking only from `@media (min-width: 48rem)` where the viewport has room for stacked headers, falling back to an ordinary vertical gap on phones. Use `.card-pile` below instead of the shipped `.stack-cards` / `.stack-card` helper in `global.css` when narrow mobile viewports need an unstacked vertical gap and `var(--header-height, 0px)` header clearance.
 
 ```css
 @layer components {

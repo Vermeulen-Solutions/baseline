@@ -6,10 +6,10 @@ Read the installed `src/styles/global.css` and actual component props first; ins
 
 | Penpot role | Baseline source/implementation | Preserve during translation |
 | --- | --- | --- |
-| Canvas, panel, raised specimen | `--color-page`, `--color-surface`, derived `--color-elevated` / `.surface-elevated` or `.surface-glass` | Contextual dark/light derivations; do not flatten all panels into white shadow cards |
-| Display, reading, accent, metadata | `--font-display`, `--font-body`, `--font-accent` / `.font-accent`, `--font-mono` / `.eyebrow-telemetry` + `.tabular-nums` | Actual served fonts/weights, source fluid sizes, meaningful metadata |
-| Section/chapter | `<Section labelledBy="…" spacing="section|content|none" layout="stack|custom">` | Section owns block padding; `none` does not mean all gaps are zero |
-| Measure and gutters | `<Container width="reading|content|wide">` or `breakout` | Shell applies horizontal gutters once; preserve named breakout lines |
+| Canvas, named ground, raised specimen | `[data-ground="<material>"]` (`--ground-bg`, `--ground-text`, `--ground-scheme`), `--color-page`, `--color-surface`, derived `--color-elevated` / `.surface-elevated` or `.surface-glass` (optional recipes) | World ground textures/edges and contextual dark/light derivations; do not flatten all panels into white shadow cards |
+| Display, reading, accent, metadata | `--font-display`, `--font-body` (default two voices; add `--font-accent` / `.font-accent` or `--font-mono` / `.eyebrow-telemetry` + `.tabular-nums` only where earned in the record) | Actual served fonts/weights, source fluid sizes, meaningful metadata |
+| Section/chapter | `<Section labelledBy="…" spacing="section|medium|content|none" layout="stack|custom">` | Section owns block padding; `none` does not mean all gaps are zero |
+| Measure, gutters, and column grid | `<Container width="reading|content|wide">` or `breakout`; `.column-grid` (`--column`, `--column-sm`, `--column-md`) for unequal pieces on recorded column lines | Shell applies horizontal gutters once; preserve named breakout and Layout Grid lines |
 | Repeated items | `<Grid minimum="compact|standard|wide">`, `<Sidebar>`, `<Cluster>` | Intrinsic reflow and DOM order; no invented `Grid min` prop |
 | Linked editorial tile | `<Card title href description action transitionName>` | Real title/link/edit props, semantic heading level, image fit and aspect |
 | Actions | Native `<a>` or `<button>` with `.btn`, `.btn--secondary`, `.btn--ghost`, `.icon-nudge` | Correct semantics, destinations, focus/hover/active/disabled and hit area |

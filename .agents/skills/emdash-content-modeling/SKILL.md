@@ -199,7 +199,7 @@ Once new structures are verified live:
 - [ ] `seed/seed.json` reflects the evolved schema and content items.
 - [ ] Every cached route that now queries a new or renamed collection lists its tag in the route rule (`routeRules` tags in `astro.config.mjs`) as well as registering the query's cache hint; an edit to that collection refreshes the page within the documented window (see `docs/edge-cache-lifecycle.md`).
 - [ ] Concurrent edits pass the current `_rev`; a `409 CONFLICT` means re-read fresh raw state, preserve unrelated values and reconcile before retrying. Never remove `_rev` to force a write.
-- [ ] Cloudflare Worker is built and deployed (`build:cloudflare` + `deploy:cloudflare`) when Cloudflare hosting is used.
+- [ ] Cloudflare Worker is built and deployed (using the site's build and deploy commands from `package.json`; Baseline ships no `build:cloudflare` or `deploy:cloudflare` scripts) when Cloudflare hosting is used.
 
 ---
 

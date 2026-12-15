@@ -78,7 +78,7 @@ const { accessKey, successUrl } = Astro.props;
 </form>
 ```
 
-Use ordinary Astro/Tailwind classes or the site's semantic form components for styling; never use a provider embed. Native constraint validation works without custom JavaScript. A honeypot is only a secondary spam measure: follow the provider's current advice and use its supported challenge/rate controls when needed. Web3Forms currently labels its honeypot deprecated/less effective, so don't present it as sufficient protection.
+Use ordinary Astro/Tailwind classes or the site's semantic form components for styling; never use a provider embed. Native constraint validation works without custom JavaScript. A honeypot is only a secondary spam measure: follow the provider's current advice and turn on its supported challenge and rate controls when the form faces public traffic. Web3Forms currently labels its honeypot deprecated/less effective, so don't present it as sufficient protection. For a Cloudflare Workers API endpoint sending directly through `env.EMAIL.send()`, follow [Native contact forms on Cloudflare Workers](../../emdash-production-cutover/references/contact-forms.md).
 
 The recipient is configured in the provider account, not trusted from a user-controlled input. The client should own that account/access key. A generic Astro `PUBLIC_*` variable is suitable only when the selected service explicitly documents a public browser key. Preserve the audited source interaction (for example, open the native form in an accessible modal if the source CTA opens a popup). Test every CTA, form validation, successful delivery, provider/network failure, and the requested on-site confirmation. Do not expose internal implementation/provider disclosures or an email `mailto:` address as form copy unless the client asks for that disclosure.
 
@@ -154,7 +154,7 @@ The schema above uses documented seed properties (`routable`, `supports`, `admin
 
 Suggested collection slug: `form_submissions`. Keep the collection non-routable, without SEO, comments, or public rendering. Store every submission as a draft/unpublished item and never call publish. Verify anonymously that no submitted PII is returned by content/query APIs or public search. Configure searchable display fields (for example, title, name, email, form label) and use EmDash field rules:
 
-- `form_key` — required string, searchable/indexed when useful.
+- `form_key` — required string, indexed and searchable when admin queries filter by form.
 - `title` — required string, set by the action to a readable label plus stable submission reference.
 - `name`, `email` — separate required strings; mark searchable only if the client needs those searches.
 - `email_key` — required normalized composite key such as `${formKey}:${email.trim().toLowerCase()}`, **unique**. Avoid global email uniqueness when duplicates are only forbidden within one form/event.
@@ -248,7 +248,7 @@ Do not use this Action as written without implementing and testing `formSubmissi
 
 At request time, query persisted submissions on the Astro server (or the same read service), not localStorage and not a client-only increment. Compute `remaining = max(0, limit - confirmedCount)` and render a visible textual status. Disable the submit button when the form is full for usability, but keep the Action-side atomic reservation because multiple users may submit concurrently after the page renders. On a failed/full Action result, retain user input and show an associated error summary. A cached/static page may show stale spots; use on-demand rendering or explicitly describe the count as approximate and refresh it client-side from a read-only, rate-limited endpoint.
 
-This is the zero-JavaScript submission shape supported by Astro Actions. `Astro.getActionResult()` provides server-rendered feedback after POST; set the page to on-demand rendering. Add the site's Tailwind token classes and field-specific messages as appropriate:
+This is the zero-JavaScript submission shape supported by Astro Actions. `Astro.getActionResult()` provides server-rendered feedback after POST; set the page to on-demand rendering. Add the site's Tailwind token classes and field-specific messages matching the site's form tokens and each field's validation rules:
 
 ```astro
 ---
@@ -285,25 +285,6 @@ const remaining = Math.max(0, form.limit - count);
 ```
 
 The honeypot is removed from keyboard and accessibility navigation; include a project CSS rule that places `.form-honeypot` off-screen without using `display:none` if the chosen bot filter requires it to exist in layout. Never rely on it alone. Astro converts empty form fields to `null` for Action validation, so optional blank strings must accept `null` or normalize it explicitly.
-
-Example server query in a page (helper names are project-owned):
-
-```astro
----
-export const prerender = false;
-import { getFormConfig } from "../lib/forms/config";
-import { formSubmissions } from "../lib/forms/submissions";
-
-const form = getFormConfig("summer_registration")!;
-const count = await formSubmissions.countForForm(form.key);
-const remaining = Math.max(0, form.limit - count);
----
-
-<p aria-live="polite">
-  {remaining === 0 ? "Registration is full." : `${remaining} places remaining.`}
-</p>
-<button type="submit" disabled={remaining === 0}>Register</button>
-```
 
 Do not treat this render-time count as a reservation. The Action rechecks and claims a unique slot.
 
