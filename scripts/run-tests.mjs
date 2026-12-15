@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const TEST_TIERS = Object.freeze(['unit', 'rehearsal']);
-// Keep CPU-heavy build/install/Git rehearsals away from sub-second HTML checks.
-// Every caller that runs a tier uses these values, so local and CI runs agree.
-const TIER_CONCURRENCY = Object.freeze({ unit: 2, rehearsal: 1 });
+export function tierConcurrency(tier) {
+  const cores = availableParallelism();
+  return tier === 'unit' ? Math.min(4, Math.max(2, cores)) : Math.min(2, Math.max(1, Math.floor(cores / 2)));
+}
 
 // Hooks export repository/index locations. Git fixtures must discover their own
 // repository from cwd, never inherit the committing worktree's metadata or index.
@@ -36,7 +38,7 @@ export function testFiles(tier, directory = 'tests') {
 
 /** The exact `node` arguments for one tier. Single source for run-tests and the fast CI check. */
 export function testInvocation(tier, directory = 'tests') {
-  const files = testFiles(tier, directory), concurrency = TIER_CONCURRENCY[tier];
+  const files = testFiles(tier, directory), concurrency = tierConcurrency(tier);
   return { files, concurrency, args: ['--test', `--test-concurrency=${concurrency}`, ...files] };
 }
 

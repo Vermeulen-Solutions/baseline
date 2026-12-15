@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
@@ -17,7 +18,7 @@ async function main() {
   await collect('scripts'); await collect('tests');
   if (existsSync('profiles')) await collect('profiles');
   let cursor = 0, failures = 0;
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  await Promise.all(Array.from({ length: Math.min(12, Math.max(4, availableParallelism())) }, async () => {
     while (cursor < files.length) {
       const file = files[cursor++];
       await new Promise((resolve, reject) => {
