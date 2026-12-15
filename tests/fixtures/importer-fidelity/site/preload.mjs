@@ -15,3 +15,21 @@ globalThis.fetch = async (input, init) => {
   if ([fixture.origin, cms.origin].includes(url.origin) || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.port === cms.port) return original(input, init);
   throw Error('Importer rehearsal refused undeclared network origin: ' + url.origin);
 };
+
+// From EmDash 1.8, hostFetch uses a pinned Node transport on Node 22/24 unless overridden.
+// Route validated hops through globalThis.fetch above so synthetic hosts stay on loopback.
+globalThis[Symbol.for('emdash.egress.defaultTransport')] = {
+  async fetch(input) {
+    return {
+      response: await globalThis.fetch(input.url.href, {
+        ...input.init,
+        method: input.method,
+        headers: input.headers,
+        body: input.body,
+        redirect: 'manual',
+        signal: input.signal,
+      }),
+      connectedAddress: null,
+    };
+  },
+};
