@@ -260,8 +260,8 @@
   },
   {
     "path": "src/lib/partners.ts",
-    "reason": "Functional starter flag normalization for optional CMS partner activity; ordering, media resolution and presentation remain intact. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "285add9cd0936594baa7e8403da546aae6610d32769cf4ec19976d026bd63192"
+    "reason": "Functional starter normalizer for CMS partner entries with configurable field mapping, optional active/order filtering and media width/height forwarding; ordering, media resolution and presentation remain intact. Any source edit invalidates this exact LF-normalized exception.",
+    "sha256": "1d0f88a30e3bb9a03f36072f112eead70ac380caeb035027387f7069046f91df"
   },
   {
     "path": "src/lib/form-recovery.ts",
@@ -281,8 +281,9 @@
   },
   {
     "path": "src/components/CMSPartnersPanel.astro",
-    "reason": "Optional neutral CMS querying wrapper with published status, complete collection and cache hints; no client seed/content or visual direction.",
-    "sha256": "ed46ebc986f33666679004b10c287703fdacf8932566567e18d5d5c8663e0955"
+    "reason": "Retired hardcoded sponsors-collection query wrapper; sites query their own collection and pass entries through partnersFromEntries to PartnersPanel.",
+    "sha256": "ed46ebc986f33666679004b10c287703fdacf8932566567e18d5d5c8663e0955",
+    "deleted": true
   },
   {
     "path": "src/lib/image-source.ts",
@@ -397,7 +398,7 @@
   {
     "path": "src/dev/emdash-styleguide-fixtures.ts",
     "reason": "CMS-only synthetic coverage inventory for shared native/intrinsic production primitives, preserving the separate Portable Text/media extensions; no live CMS content. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "f34fbdfb212c011c82616600100c57f5f33e5eac83992d1a63ff4372c916c017"
+    "sha256": "930bf93c6d99d3216d7a12fcec12e016d4e995880c8a2d60c42ac6b35ed5cb27"
   },
   {
     "path": "src/dev/styleguide-prose.md",

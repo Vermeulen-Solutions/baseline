@@ -74,7 +74,6 @@
     "scripts/sync-site-skills.mjs",
     "scripts/test-visual.mjs",
     "seed/seed.json",
-    "src/components/CMSPartnersPanel.astro",
     "src/components/EditorialImage.astro",
     "src/components/EmDashImage.astro",
     "src/components/PhotoGallery.astro",

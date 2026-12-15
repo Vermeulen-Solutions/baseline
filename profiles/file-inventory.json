@@ -404,10 +404,6 @@
       "disposition": "shared",
       "static": "copy"
     },
-    "src/components/CMSPartnersPanel.astro": {
-      "disposition": "emdash-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
     "src/components/Card.astro": {
       "disposition": "shared",
       "static": "copy"
