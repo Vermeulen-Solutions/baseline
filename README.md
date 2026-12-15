@@ -52,7 +52,7 @@ Baseline defaults to **EmDash CMS** (Node.js + SQLite locally, with optional Clo
 
 ### 1. Create your EmDash site repository
 
-[Create your own repository from the Baseline template](https://github.com/new?template_name=baseline&template_owner=Vermeulen-Solutions), then clone it. With the GitHub CLI, both steps are:
+Click **[Use this template](https://github.com/new?template_name=baseline&template_owner=Vermeulen-Solutions)** (the green button at the top of this page) to create your own repository, then clone it. With the GitHub CLI, both steps are:
 
 ```sh
 gh repo create my-site --template Vermeulen-Solutions/baseline --private --clone
