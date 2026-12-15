@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/images/baseline-logo.svg?v=2" alt="Baseline" width="400" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/baseline-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/baseline-logo-light.svg" />
+    <img src="docs/images/baseline-logo-light.svg" alt="Baseline" width="400" />
+  </picture>
 </p>
 
 <p align="center">

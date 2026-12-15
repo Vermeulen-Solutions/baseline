@@ -1,4 +1,4 @@
-<p align="center"> <img src="images/baseline-logo.svg?v=2" alt="Baseline — Agent-First Astro & EmDash CMS Starter" width="420" /> </p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="images/baseline-logo-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="images/baseline-logo-light.svg" /><img src="images/baseline-logo-light.svg" alt="Baseline — Agent-First Astro &amp; EmDash CMS Starter" width="420" /></picture></p>
 
 # Documentation Directory
 
