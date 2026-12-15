@@ -44,6 +44,16 @@
 //   when the end padding of one section stacks on the start padding of the next. The limit is 1.5
 //   times the page's own resolved --spacing-section (a same-ground join pays one step), or 160px
 //   on a page without that token; --band <px> sets a fixed limit instead;
+// - dead-arbitrary-class (widest width): a class attribute token using Tailwind arbitrary [...]
+//   syntax whose escaped selector does not appear in any loaded stylesheet rule (catches typos or
+//   excluded sources where styles silently fail to compile);
+// - nav-weight-mismatch: sibling non-button links on the same row inside a header <nav> with mixed
+//   font-weight values, which causes horizontal layout jitter when active state changes;
+// - control-misaligned: single-line flex controls or status banners (switch, checkbox, radio, alert,
+//   status) whose horizontal children have a vertical center spread exceeding 2.2px;
+// - collapsed-focus-leak: collapsed panels ([data-open="false"], [data-state="closed"], or
+//   [aria-hidden="true"]) that still expose tabbable descendants instead of hiding them with
+//   display: none, visibility: hidden, or inert;
 // - overflow-x, broken-image, http, console-error and failed-request.
 // --open-details opens every closed <details> outside the header and navigation before measuring, so
 // folded content (accordions, phone folds) is checked too. Run one pass with it at phone widths.
@@ -178,6 +188,145 @@ export function bandThreshold({ band = null, sectionStep = 0 } = {}) {
   if (Number.isFinite(band)) return { limit: band, basis: 'fixed' };
   if (Number.isFinite(sectionStep) && sectionStep > 0) return { limit: Math.round(sectionStep * BAND_STEP_FACTOR), basis: 'section-step', step: Math.round(sectionStep) };
   return { limit: BAND_FALLBACK_PX, basis: 'fallback' };
+}
+
+// Spec-compatible CSS identifier escaper for Node unit tests when CSS.escape is unavailable.
+export function escapeCssIdent(value) {
+  if (typeof globalThis.CSS?.escape === 'function') return globalThis.CSS.escape(value);
+  const str = String(value);
+  let out = '';
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code === 0) { out += '\uFFFD'; continue; }
+    if ((code >= 1 && code <= 0x1f) || code === 0x7f || (i === 0 && code >= 0x30 && code <= 0x39) || (i === 1 && code >= 0x30 && code <= 0x39 && str.charCodeAt(0) === 0x2d)) {
+      out += `\\${code.toString(16)} `;
+      continue;
+    }
+    if (i === 0 && str.length === 1 && code === 0x2d) { out += '\\-'; continue; }
+    if (code >= 0x80 || code === 0x2d || code === 0x5f || (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
+      out += str[i];
+    } else {
+      out += `\\${str[i]}`;
+    }
+  }
+  return out;
+}
+
+function hasBalancedBrackets(token) {
+  let depth = 0, seen = false;
+  for (const ch of String(token)) {
+    if (ch === '[') { depth++; seen = true; }
+    else if (ch === ']') { if (--depth < 0) return false; }
+  }
+  return seen && depth === 0;
+}
+
+// Arbitrary [...] class tokens that do not appear in any compiled stylesheet selector.
+// Skips evaluation when selectorTexts is empty so cross-origin sheets never trigger false positives.
+export function findDeadArbitraryClasses(usages, selectorTexts, escapeClass = escapeCssIdent) {
+  if (!selectorTexts?.length || !usages?.length) return [];
+  const joined = selectorTexts.join('\n');
+  const seen = new Set();
+  const out = [];
+  for (const { sig, classes } of usages) {
+    for (const token of classes ?? []) {
+      if (!hasBalancedBrackets(token) || seen.has(token)) continue;
+      const escaped = escapeClass(token);
+      if (joined.includes('.' + escaped)) continue;
+      seen.add(token);
+      out.push({ sig, detail: token, note: 'class uses arbitrary [...] syntax with no matching compiled CSS rule' });
+      if (out.length >= 10) return out;
+    }
+  }
+  return out;
+}
+
+function parseFontWeightNumber(value) {
+  const s = String(value ?? '').trim().toLowerCase();
+  if (s === 'normal') return 400;
+  if (s === 'bold') return 700;
+  const n = Number.parseFloat(s);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+// Sibling header nav links on the same horizontal row with differing font-weight values.
+export function navWeightMismatch(groups) {
+  const out = [];
+  for (const group of groups ?? []) {
+    const links = (group.links ?? []).filter(l => !l.isButton && Number.isFinite(l.top) && Number.isFinite(l.bottom) && parseFontWeightNumber(l.weight) !== null);
+    if (links.length < 2) continue;
+    // Cluster links into horizontal rows by vertical overlap or center proximity (<= 12px).
+    const rows = [];
+    for (const link of links) {
+      const cy = (link.top + link.bottom) / 2;
+      const match = rows.find(row => Math.abs(cy - row.cy) <= 12 || (Math.min(link.bottom, row.bottom) > Math.max(link.top, row.top)));
+      if (match) {
+        match.links.push(link);
+        match.top = Math.min(match.top, link.top);
+        match.bottom = Math.max(match.bottom, link.bottom);
+        match.cy = (match.top + match.bottom) / 2;
+      } else {
+        rows.push({ links: [link], top: link.top, bottom: link.bottom, cy });
+      }
+    }
+    const targetRow = rows.filter(r => r.links.length >= 2).sort((a, b) => b.links.length - a.links.length)[0];
+    if (!targetRow) continue;
+    const weights = [...new Set(targetRow.links.map(l => parseFontWeightNumber(l.weight)))].sort((a, b) => a - b);
+    if (weights.length > 1) {
+      out.push({
+        sig: group.sig,
+        detail: weights.join(' vs '),
+        note: 'mixed font-weight across sibling header nav links causes horizontal layout shift on active state',
+      });
+    }
+  }
+  return out;
+}
+
+// Horizontal flex controls/alerts whose inline children exceed the allowed vertical center spread.
+export function controlMisalignment(controls, maxSpread = 2.2) {
+  const out = [];
+  for (const c of controls ?? []) {
+    const children = (c.children ?? []).filter(k => Number.isFinite(k.left) && Number.isFinite(k.right) && Number.isFinite(k.top) && Number.isFinite(k.bottom));
+    if (children.length < 2) continue;
+    const hCenters = children.map(k => (k.left + k.right) / 2);
+    if (Math.max(...hCenters) - Math.min(...hCenters) <= 2) continue;
+    // Skip column/wrapped stacks where two items overlap horizontally yet sit one above the other.
+    let stacked = false;
+    for (let i = 0; i < children.length && !stacked; i++) {
+      for (let j = i + 1; j < children.length; j++) {
+        const a = children[i], b = children[j];
+        const xOverlap = Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1;
+        if (xOverlap && (a.top >= b.bottom - 1 || b.top >= a.bottom - 1)) { stacked = true; break; }
+      }
+    }
+    if (stacked) continue;
+    const vCenters = children.map(k => (k.top + k.bottom) / 2);
+    const spread = Math.max(...vCenters) - Math.min(...vCenters);
+    if (spread > maxSpread) {
+      out.push({
+        sig: c.sig,
+        text: c.text,
+        detail: c.role,
+        note: `vertical center spread ${spread.toFixed(1)}px (limit ${maxSpread}px)`,
+      });
+    }
+  }
+  return out;
+}
+
+// Collapsed containers that still expose focusable descendants in the tab order.
+export function collapsedFocusLeaks(panels) {
+  const out = [];
+  for (const panel of panels ?? []) {
+    if (!panel.leaked?.length) continue;
+    out.push({
+      sig: panel.sig,
+      detail: panel.reason,
+      note: `${panel.leaked.length} tabbable descendant(s) reachable while collapsed (${panel.leaked.slice(0, 2).map(l => l.sig).join(', ')})`,
+    });
+  }
+  return out;
 }
 
 export function parseArgs(argv) {
@@ -569,6 +718,121 @@ function sectionStep() {
   return px;
 }
 
+// Runs in the page. Collects bracketed class tokens on visible DOM elements and loaded stylesheet selectors.
+function deadArbitraryClassData() {
+  const selectors = [];
+  const walk = rules => {
+    for (const rule of rules) {
+      try {
+        if (rule.selectorText) selectors.push(rule.selectorText);
+        if (rule.styleSheet?.cssRules) walk(rule.styleSheet.cssRules);
+        if (rule.cssRules) walk(rule.cssRules);
+      } catch {}
+    }
+  };
+  for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch {} }
+  const usages = [];
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].filter(c => !c.includes('[')).slice(0, 2).map(c => '.' + c).join('');
+  for (const el of document.querySelectorAll('[class]')) {
+    if (el.closest('[data-audit-ignore]')) continue;
+    const classes = [...el.classList].filter(c => c.includes('[') && c.includes(']'));
+    if (classes.length) usages.push({ sig: sigOf(el), classes });
+  }
+  return { selectors, usages };
+}
+
+// Runs in the page. Groups visible header navigation links by their list/nav container.
+function headerNavGroups() {
+  const alpha = c => { const m = String(c).match(/rgba?\(([^)]+)\)|oklab\(([^)]+)\)|oklch\(([^)]+)\)/); if (!m) return c === 'transparent' ? 0 : 1; const parts = (m[1] || m[2] || m[3]).split(/[ ,/]+/).filter(Boolean); return parts.length > 3 ? parseFloat(parts[parts.length - 1]) : 1; };
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const groups = new Map();
+  for (const nav of document.querySelectorAll('header nav, [role="banner"] nav')) {
+    if (nav.closest('[data-audit-ignore]')) continue;
+    const header = nav.closest('header, [role="banner"]');
+    const headerBg = header ? getComputedStyle(header).backgroundColor : '';
+    for (const link of nav.querySelectorAll('a[href]')) {
+      if (link.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+      const closedDetails = link.closest('details:not([open])');
+      if (closedDetails && !link.closest('summary')) continue;
+      const cs = getComputedStyle(link), r = link.getBoundingClientRect();
+      if (cs.display === 'none' || cs.visibility === 'hidden' || r.width < 1 || r.height < 1) continue;
+      const container = link.closest('ul, ol, nav') ?? nav;
+      let group = groups.get(container);
+      if (!group) { group = { sig: sigOf(container), links: [] }; groups.set(container, group); }
+      const isButton = link.classList.contains('btn') || link.getAttribute('role') === 'button' || (alpha(cs.backgroundColor) > 0.1 && cs.backgroundColor !== headerBg && parseFloat(cs.paddingInlineStart) >= 10);
+      group.links.push({ text: (link.textContent || '').trim().slice(0, 30), weight: cs.fontWeight, top: r.top, bottom: r.bottom, isButton });
+    }
+  }
+  return [...groups.values()];
+}
+
+// Runs in the page. Collects single-line flex controls/banners and their visible horizontal children.
+function singleLineControls() {
+  const out = [];
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  for (const el of document.querySelectorAll('[role="switch"], [role="checkbox"], [role="radio"], [role="alert"], [role="status"]')) {
+    if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    if (!cs.display.includes('flex') || cs.flexDirection.startsWith('column')) continue;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || r.height <= 0 || r.height > 72 || r.width <= 0) continue;
+    const children = [];
+    for (const child of el.childNodes) {
+      if (child.nodeType === 1) {
+        const ccs = getComputedStyle(child);
+        if (ccs.display === 'none' || ccs.visibility === 'hidden' || ccs.position === 'absolute' || ccs.position === 'fixed') continue;
+        const cr = child.getBoundingClientRect();
+        if (cr.width > 0 && cr.height > 0) children.push({ left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom });
+      } else if (child.nodeType === 3 && child.textContent.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        const cr = range.getBoundingClientRect();
+        if (cr.width > 0 && cr.height > 0) children.push({ left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom });
+      }
+    }
+    if (children.length >= 2) {
+      out.push({
+        sig: sigOf(el),
+        role: el.getAttribute('role') || '',
+        text: (el.textContent || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        children,
+      });
+    }
+  }
+  return out;
+}
+
+// Runs in the page. Finds collapsed panels whose focusable descendants remain tabbable.
+function collapsedPanelFocusData() {
+  const out = [];
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const focusableSel = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+  const candidates = [...document.querySelectorAll('[data-open="false"], [data-state="closed"], [aria-hidden="true"]')];
+  const candidateSet = new Set(candidates);
+  for (const panel of candidates) {
+    if (panel.tagName.toLowerCase() === 'svg') continue;
+    if (panel.closest('[data-audit-ignore], [inert]')) continue;
+    let ancestorCollapsed = false;
+    for (let p = panel.parentElement; p; p = p.parentElement) if (candidateSet.has(p)) { ancestorCollapsed = true; break; }
+    if (ancestorCollapsed) continue;
+    const pcs = getComputedStyle(panel);
+    if (pcs.display === 'none' || pcs.visibility === 'hidden') continue;
+    const reason = panel.getAttribute('data-open') === 'false' ? 'data-open="false"' : panel.getAttribute('data-state') === 'closed' ? 'data-state="closed"' : 'aria-hidden="true"';
+    const leaked = [];
+    for (const node of panel.querySelectorAll(focusableSel)) {
+      if (node.closest('[inert]')) continue;
+      if (node.tabIndex < 0) continue;
+      const closedDetails = node.closest('details:not([open])');
+      if (closedDetails && node.closest('summary')?.parentElement !== closedDetails) continue;
+      const ncs = getComputedStyle(node);
+      if (ncs.display === 'none' || ncs.visibility === 'hidden') continue;
+      leaked.push({ sig: sigOf(node), text: (node.textContent || node.getAttribute('aria-label') || '').trim().slice(0, 30) });
+      if (leaked.length >= 5) break;
+    }
+    if (leaked.length) out.push({ sig: sigOf(panel), reason, leaked });
+  }
+  return out;
+}
+
 // Pseudo-element boxes through the DevTools protocol (the page cannot measure them itself), as
 // decorations with their host's box in the same coordinates.
 // Opens every closed <details> outside the page header and navigation (a menu opened over the page
@@ -693,6 +957,13 @@ export async function audit(options, hooks = {}) {
         const fit = await page.evaluate(textFitCheck);
         for (const hit of fit.off) note('text-offscreen', hit);
         for (const hit of fit.squeezed) note('text-squeezed', hit);
+        for (const hit of navWeightMismatch(await page.evaluate(headerNavGroups))) note('nav-weight-mismatch', hit);
+        for (const hit of controlMisalignment(await page.evaluate(singleLineControls))) note('control-misaligned', hit);
+        for (const hit of collapsedFocusLeaks(await page.evaluate(collapsedPanelFocusData))) note('collapsed-focus-leak', hit);
+        if (width === widest) {
+          const arbData = await page.evaluate(deadArbitraryClassData);
+          for (const hit of findDeadArbitraryClasses(arbData.usages, arbData.selectors)) note('dead-arbitrary-class', hit);
+        }
         // Enlarged text on phone widths: reload for each case so the cases do not compound.
         if (phoneWidths.has(width) && options.textScale.length) {
           const headerAtRest = await page.evaluate(bannerBoxes), rowsAtRest = headerAtRest ? countRows(headerAtRest.boxes) : 0;

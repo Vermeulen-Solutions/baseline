@@ -177,3 +177,54 @@ test('built CSS custom property check flags fallback-free undefined vars while r
   assert.deepEqual(findings.map(f => [f.file, f.rule]), [['assets/app.css', 'undefined-css-var']]);
   assert.match(findings[0].message, /--spacing-typo/);
 });
+
+test('advisory guardrails report double-dimming, unguarded outline-none, polarity-mismatch and nested-card-border', async () => {
+  const { inspectMarkupGuardrails, inspectCssGuardrails } = await import('../scripts/css-contracts.mjs');
+  const markup = [
+    '<p class="text-muted opacity-60">Dimmed twice</p>',
+    '<p class="text-muted/70">Alpha muted</p>',
+    '<p class="text-muted opacity-100 hover:opacity-50">Explicit reset or hover-only</p>',
+    '<button class="outline-none">No focus</button>',
+    '<button class="outline-none focus-visible:ring-2">Recovered ring</button>',
+    '<a class="bg-action text-text">Wrong ink on action</a>',
+    '<a class="bg-action text-on-action">Proper ink</a>',
+    '<Card><Card /><div class="box"><Card>Nested</Card></div></Card>',
+    '<Card><div class="card">Nested css card</div></Card>',
+    '<div class="card">Sibling</div><div class="card">Ok</div>',
+    '<!-- token-exempt: intentional nested sample -->',
+    '<Card><Card>Exempted</Card></Card>',
+  ].join('\n');
+  const markupRules = inspectMarkupGuardrails(markup, 'src/pages/sample.astro').map(item => [item.line, item.rule]);
+  assert.deepEqual(markupRules, [
+    [1, 'double-dimming'],
+    [2, 'double-dimming'],
+    [4, 'unguarded-outline-none'],
+    [6, 'polarity-mismatch'],
+    [8, 'nested-card-border'],
+    [8, 'nested-card-border'],
+    [9, 'nested-card-border'],
+  ]);
+
+  const css = [
+    '.dimmed { color: var(--color-muted); opacity: 0.65; }',
+    '.disabled-ok:disabled { color: var(--color-muted); opacity: 0.5; }',
+    '.bad-focus { outline: none; }',
+    '.good-focus { outline: none; } .good-focus:focus-visible { outline: 2px solid var(--color-focus); }',
+    '.focus-parent:focus-within:has(:focus-visible) { box-shadow: 0 0 0 2px var(--color-focus); }',
+    '.focus-parent:focus-within:has(:focus-visible) :focus-visible { outline: none; }',
+    '.inverted { background-color: var(--color-action); color: var(--color-text); }',
+    '.exempt { /* token-exempt: third-party reset */ outline: 0; }',
+  ].join('\n');
+  const cssRules = inspectCssGuardrails(css).map(item => [item.line, item.rule]);
+  assert.deepEqual(cssRules, [
+    [1, 'double-dimming'],
+    [3, 'unguarded-outline-none'],
+    [7, 'polarity-mismatch'],
+  ]);
+});
+
+test('global.css degrades translucent glass surfaces under reduced-transparency, prefers-contrast and forced-colors', () => {
+  const globalCss = fs.readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(globalCss, /@media \(prefers-reduced-transparency: reduce\), \(prefers-contrast: more\) \{[^}]*\.surface-glass,\s*:where\(\[data-sticky-header\]\[data-scrolled\]\)[^}]*backdrop-filter:\s*none/);
+  assert.match(globalCss, /@media \(forced-colors: active\) \{[\s\S]*?\.surface-glass,\s*:where\(\[data-sticky-header\]\[data-scrolled\]\)[^}]*background:\s*Canvas !important/);
+});

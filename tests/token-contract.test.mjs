@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   REQUIRED_THEME_TOKENS, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, CONTRACT_STARTER_VALUES,
   contractGap, addMissingContractTokens, auditDesignTokens, applyTokenOverrides, parseDesignTokens,
-  parseTokenCliArguments, colorLuminance, parseToOklch,
+  parseTokenCliArguments, colorLuminance, parseToOklch, apcaContrast,
 } from '../scripts/design-system.mjs';
 
 // Portable: synthetic stylesheets only, so installed sites can run this suite.
@@ -237,4 +237,49 @@ test('design:tokens --format dtcg exports source tokens with types, aliases and 
 test('an @theme static block is the token block', () => {
   const tokens = parseDesignTokens('@theme static {\n\t--radius-card: 0.75rem;\n}\n');
   assert.equal(tokens.theme['--radius-card'], '0.75rem');
+});
+
+test('apcaContrast computes signed Lc values and reports them alongside WCAG contrast ratios', () => {
+  assert.equal(apcaContrast('#000000', '#ffffff'), 106);
+  assert.equal(apcaContrast('#ffffff', '#000000'), -107.9);
+  assert.equal(apcaContrast('#334455', '#334455'), 0);
+  assert.equal(apcaContrast('oklch(24% 0.02 260)', 'oklch(100% 0 0)'), 103.4);
+  assert.equal(apcaContrast('rgb(0 0 0)', '#ffffff'), null);
+
+  const report = auditDesignTokens(readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8'));
+  assert.ok(report.contrast.every(pair => typeof pair.apcaLc === 'number' && Number.isFinite(pair.apcaLc)));
+  assert.equal(report.nonTextBorders.length, 2);
+  assert.equal(report.nonTextBorders[0].status, 'advisory');
+});
+
+test('dark-surface elevation monotonicity catches darker surface or elevated layers', () => {
+  const darkBase = addMissingContractTokens(olderSite);
+  const validReport = auditDesignTokens(darkBase);
+  assert.equal(validReport.valid, true);
+  assert.equal(validReport.elevation[0].status, 'pass');
+
+  const invertedSurface = applyTokenOverrides(darkBase, {
+    theme: { '--color-page': 'oklch(25% 0.02 280)', '--color-surface': 'oklch(16% 0.02 280)' },
+  });
+  const surfaceFail = auditDesignTokens(invertedSurface);
+  assert.equal(surfaceFail.valid, false);
+  assert.ok(surfaceFail.errors.some(e => e.includes('Dark elevation inversion (default:surface-above-page)')));
+
+  const invertedElevated = darkBase.replace('\t--color-surface:', '\t--color-elevated: oklch(14% 0.02 280);\n\t--color-surface:');
+  const elevatedFail = auditDesignTokens(invertedElevated);
+  assert.equal(elevatedFail.valid, false);
+  assert.ok(elevatedFail.errors.some(e => e.includes('Dark elevation inversion (default:elevated-above-surface)')));
+});
+
+test('explicit control border tokens enforce WCAG 1.4.11 >= 3.0:1 against surface', () => {
+  const base = addMissingContractTokens(olderSite);
+  const lowControl = base.replace('\t--color-border:', '\t--color-border-control: oklch(28% 0.02 280);\n\t--color-border:');
+  const failing = auditDesignTokens(lowControl);
+  assert.equal(failing.valid, false);
+  assert.ok(failing.errors.some(e => e.includes('default:border-control-on-surface')));
+
+  const highControl = base.replace('\t--color-border:', '\t--color-border-control: oklch(55% 0.02 280);\n\t--color-border:');
+  const passing = auditDesignTokens(highControl);
+  assert.equal(passing.valid, true, passing.errors.join('\n'));
+  assert.equal(passing.contrast.find(p => p.id === 'default:border-control-on-surface')?.status, 'pass');
 });

@@ -197,6 +197,108 @@ export function classTokens(text) {
   return String(text).split(/\s+/).filter(Boolean).map(name => name.replace(/^!|!$/g, '').split(':').pop().replace(/^-/, ''));
 }
 
+function rawClassTokens(text) {
+  return String(text).split(/\s+/).filter(Boolean).map(name => name.replace(/^!|!$/g, ''));
+}
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr', 'Fragment']);
+
+/** Scans Astro template markup to flag nested `<Card>` or `.card` elements (ignoring frontmatter, style, script and comments). */
+function inspectNestedCardMarkup(source, file, exempt) {
+  const findings = [];
+  const text = String(source);
+  const lineAt = pos => text.slice(0, pos).split('\n').length - 1;
+  let i = 0;
+  // Skip Astro frontmatter at top of file.
+  if (text.startsWith('---')) {
+    const close = text.indexOf('\n---', 3);
+    if (close !== -1) i = close + 4;
+  }
+  const stack = [];
+  let cardDepth = 0;
+
+  const isCardTag = (tag, attrs) => {
+    if (tag === 'Card') return true;
+    for (const match of attrs.matchAll(/\bclass(?::list)?=(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/g)) {
+      const values = match[3] !== undefined ? [...match[3].matchAll(/(["'`])((?:(?!\1).)*)\1/g)].map(m => m[2]) : [match[1] ?? match[2]];
+      if (values.flatMap(rawClassTokens).includes('card')) return true;
+    }
+    return false;
+  };
+
+  while (i < text.length) {
+    if (text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      i = end === -1 ? text.length : end + 3;
+      continue;
+    }
+    if (text.startsWith('{/*', i)) {
+      const end = text.indexOf('*/}', i + 3);
+      i = end === -1 ? text.length : end + 3;
+      continue;
+    }
+    if (text[i] !== '<') { i++; continue; }
+
+    // Closing tag </Tag>
+    const closeMatch = text.slice(i).match(/^<\/([A-Za-z][\w.-]*)\s*>/);
+    if (closeMatch) {
+      const tag = closeMatch[1];
+      for (let s = stack.length - 1; s >= 0; s--) {
+        if (stack[s].tag === tag) {
+          const popped = stack.splice(s);
+          for (const item of popped) if (item.isCard) cardDepth--;
+          break;
+        }
+      }
+      i += closeMatch[0].length;
+      continue;
+    }
+
+    const openStart = text.slice(i).match(/^<([A-Za-z][\w.-]*)(?=[\s/>])/);
+    if (!openStart) { i++; continue; }
+    const tag = openStart[1];
+    let j = i + openStart[0].length;
+    let quote = '', brace = 0;
+    while (j < text.length) {
+      const ch = text[j];
+      if (quote) { if (ch === '\\') j++; else if (ch === quote) quote = ''; j++; continue; }
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '{') brace++;
+      else if (ch === '}' && brace > 0) brace--;
+      else if (ch === '>' && brace === 0) break;
+      j++;
+    }
+    if (j >= text.length) break;
+
+    const attrs = text.slice(i + openStart[0].length, j);
+    const selfClosing = /\/\s*$/.test(attrs) || VOID_TAGS.has(tag.toLowerCase());
+    const lowerTag = tag.toLowerCase();
+
+    if (!selfClosing && (lowerTag === 'style' || lowerTag === 'script')) {
+      const endTag = text.toLowerCase().indexOf(`</${lowerTag}>`, j + 1);
+      i = endTag === -1 ? text.length : endTag + lowerTag.length + 3;
+      continue;
+    }
+
+    const card = isCardTag(tag, attrs);
+    const lineIndex = lineAt(i);
+    if (card && cardDepth >= 1 && !exempt(lineIndex)) {
+      findings.push({
+        file,
+        line: lineIndex + 1,
+        rule: 'nested-card-border',
+        message: `<${tag === 'Card' ? 'Card' : `${tag} class="...card..."`}> nested inside another card; use a borderless layout container or subtle divider instead of stacking bordered cards`,
+      });
+    }
+    if (!selfClosing) {
+      stack.push({ tag, isCard: card });
+      if (card) cardDepth++;
+    }
+    i = j + 1;
+  }
+  return findings;
+}
+
 /** Advisory findings for utility classes and gap props in Astro markup. */
 export function inspectMarkupGuardrails(source, file = 'component.astro') {
   const findings = [];
@@ -206,9 +308,25 @@ export function inspectMarkupGuardrails(source, file = 'component.astro') {
     if (exempt(index)) return;
     for (const match of line.matchAll(/\bclass(?::list)?=(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/g)) {
       const values = match[3] !== undefined ? [...match[3].matchAll(/(["'`])((?:(?!\1).)*)\1/g)].map(m => m[2]) : [match[1] ?? match[2]];
-      for (const name of values.flatMap(classTokens)) {
+      const tokens = values.flatMap(classTokens);
+      for (const name of tokens) {
         const rule = GUARDRAIL_CLASS_RULES.find(candidate => candidate.re.test(name));
         if (rule) findings.push({ file, line: index + 1, rule: rule.id, message: `${name}: ${rule.hint}` });
+      }
+      const raw = values.flatMap(rawClassTokens);
+      const rawSet = new Set(raw);
+      const hasAlphaMuted = raw.some(t => /^text-muted\/(?:[1-9]\d?)$/.test(t));
+      const hasDoubleOpacity = rawSet.has('text-muted') && raw.some(t => /^opacity-(?:[1-9]\d?)$/.test(t));
+      if (hasAlphaMuted || hasDoubleOpacity) {
+        findings.push({ file, line: index + 1, rule: 'double-dimming', message: 'stacking opacity on text-muted reduces contrast below verified token pairs; adjust --color-muted instead' });
+      }
+      const hasOutlineNone = raw.some(t => /^(?:focus(?:-visible)?:)?outline-(?:none|0)$/.test(t));
+      const hasFocusRecovery = raw.some(t => /(?:^|:)focus-visible:(?:outline(?!-(?:none|0)\b)|ring(?!-(?:0|none)\b))/.test(t) || /(?:^|:)focus:ring(?!-(?:0|none)\b)/.test(t) || t === 'focus-parent');
+      if (hasOutlineNone && !hasFocusRecovery) {
+        findings.push({ file, line: index + 1, rule: 'unguarded-outline-none', message: 'outline removal without a paired :focus-visible outline/ring recovery hides keyboard focus' });
+      }
+      if (rawSet.has('bg-action') && (rawSet.has('text-text') || rawSet.has('text-muted')) && !rawSet.has('text-on-action')) {
+        findings.push({ file, line: index + 1, rule: 'polarity-mismatch', message: 'bg-action paired with text-text or text-muted instead of text-on-action; use text-on-action on solid action surfaces' });
       }
     }
     for (const match of line.matchAll(/<(Section|Container|Grid)\b[^>]*?\sgap=(?:"([^"]*)"|'([^']*)')/g)) {
@@ -216,6 +334,7 @@ export function inspectMarkupGuardrails(source, file = 'component.astro') {
       if (value && !GAP_NAMES.has(value) && !/^var\(--(?:spacing|layout)-[a-z0-9-]+\)$/.test(value)) findings.push({ file, line: index + 1, rule: 'raw-gap', message: `<${match[1]} gap="${value}">: use a token name (content, grid, s, m …)` });
     }
   });
+  findings.push(...inspectNestedCardMarkup(source, file, exempt));
   return findings;
 }
 
@@ -239,25 +358,79 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
   const findings = [];
   let root;
   try { root = postcss.parse(css, { from: file }); } catch { return findings; }
-  root.walkDecls(decl => {
-    if (decl.prop.startsWith('--')) return;
-    for (let node = decl.parent; node; node = node.parent) if (node.type === 'atrule' && (node.name === 'theme' || /keyframes$/.test(node.name))) return;
-    const previous = decl.prev();
-    if (previous?.type === 'comment' && EXEMPT.test(previous.text)) return;
-    const value = stripGroups(decl.value);
-    const at = { file, line: (decl.source?.start?.line || 1) + lineOffset };
-    // Mask gradients use black and transparent as alpha, not as colour.
-    if (!decl.prop.includes('mask') && COLOR_LITERAL.test(value)) findings.push({ ...at, rule: 'raw-color', message: `${decl.prop}: ${decl.value.slice(0, 60)}; use a colour token` });
-    if (SPACING_PROPERTY.test(decl.prop)) {
-      const raw = [...value.matchAll(/(?<![\w.-])(\d*\.?\d+)(px|rem)\b/g)].filter(([, number, unit]) => Number(number) >= (unit === 'px' ? 16 : 1));
-      if (raw.length) findings.push({ ...at, rule: 'raw-spacing', message: `${decl.prop}: ${decl.value.slice(0, 60)}; use a spacing token (--spacing-s, --spacing-content …)` });
+  const inSkippedAtRule = node => {
+    for (let p = node.parent; p; p = p.parent) if (p.type === 'atrule' && (p.name === 'theme' || /keyframes$/.test(p.name))) return true;
+    return false;
+  };
+  const isDeclExempt = decl => { const prev = decl.prev(); return prev?.type === 'comment' && EXEMPT.test(prev.text); };
+  const hasVisibleFocusRecovery = decls => decls.some(d =>
+    (d.prop === 'box-shadow' && !/^(?:none|initial|unset)$/i.test(d.value.trim()))
+    || (d.prop === 'outline' && !/^(?:none|0(?:px|rem|em)?)$/i.test(d.value.trim()))
+    || (d.prop === 'outline-style' && !/^(?:none|hidden)$/i.test(d.value.trim())),
+  );
+
+  // Collect :focus-visible and :has(:focus-visible) recovery rules so outline: none overrides on base or parent-focus targets are not flagged.
+  const focusVisibleRecoveryBases = new Set();
+  const hasFocusParentSelectors = [];
+  root.walkRules(rule => {
+    if (inSkippedAtRule(rule)) return;
+    const decls = (rule.nodes || []).filter(n => n.type === 'decl');
+    if (!hasVisibleFocusRecovery(decls)) return;
+    for (const sel of rule.selector.split(',').map(s => s.trim())) {
+      if (sel.includes(':has(:focus-visible)')) hasFocusParentSelectors.push(sel);
+      if (sel.includes(':focus-visible')) focusVisibleRecoveryBases.add(sel.replace(/:focus-visible\b/g, ''));
     }
-    if (decl.prop === 'z-index' && /^-?\d+$/.test(decl.value.trim()) && decl.value.trim() !== '0') findings.push({ ...at, rule: 'raw-z-index', message: `z-index: ${decl.value}; use a layering token (--z-raised, --z-sticky …)` });
-    // Three habits the guidance names and nothing checked (astro-site-design/references/interaction-motion.md,
-    // docs/design-framework.md). They are not token rules, but they are read from the same declarations.
-    if ((decl.prop === 'transition' || decl.prop === 'transition-property') && /(?:^|,)\s*all(?![\w-])/.test(value)) findings.push({ ...at, rule: 'transition-all', message: `${decl.prop}: ${decl.value.slice(0, 60)}; name the properties that change, so a later change to another property does not start animating` });
-    if ((decl.prop === 'line-height' || decl.prop === 'letter-spacing') && FIXED_LENGTH.test(value.trim()) && parseFloat(value) !== 0) findings.push({ ...at, rule: 'fixed-text-metric', message: `${decl.prop}: ${decl.value}; ${decl.prop === 'line-height' ? 'use a unitless value, so it follows the font size' : 'use em, so the tracking follows the font size'}` });
-    if ((decl.prop === 'text-wrap' || decl.prop === 'text-wrap-style') && /\bbalance\b/.test(value) && PARAGRAPH_SELECTOR.test(decl.parent?.selector ?? '')) findings.push({ ...at, rule: 'balance-on-paragraph', message: `${decl.prop}: balance on a paragraph; use pretty: balance is for headings and short lines, and browsers stop balancing after a few lines` });
+  });
+
+  root.walkRules(rule => {
+    if (inSkippedAtRule(rule)) return;
+    const decls = (rule.nodes || []).filter(n => n.type === 'decl');
+    const ruleBasePos = { file, line: (rule.source?.start?.line || 1) + lineOffset };
+    const selector = rule.selector || '';
+
+    // Rule-level contrast/polarity guardrails
+    const mutedColor = decls.find(d => d.prop === 'color' && !isDeclExempt(d) && /var\(\s*--color-muted\b/.test(d.value));
+    const dimOpacity = decls.find(d => d.prop === 'opacity' && !isDeclExempt(d) && /^0?\.\d+$/.test(d.value.trim()) && Number(d.value.trim()) > 0 && Number(d.value.trim()) < 1);
+    if (mutedColor && dimOpacity && !/:disabled|\[aria-disabled/i.test(selector)) {
+      const line = (dimOpacity.source?.start?.line || 1) + lineOffset;
+      findings.push({ file, line, rule: 'double-dimming', message: `${selector.slice(0, 60)}: opacity ${dimOpacity.value} stacked on var(--color-muted) reduces contrast below verified token pairs` });
+    }
+
+    const solidActionBg = decls.find(d => (d.prop === 'background' || d.prop === 'background-color') && !isDeclExempt(d) && /^var\(\s*--color-action\s*\)$/.test(d.value.trim()));
+    const bodyTextOnAction = decls.find(d => d.prop === 'color' && !isDeclExempt(d) && /^var\(\s*--color-(?:text|muted)\s*\)$/.test(d.value.trim()));
+    if (solidActionBg && bodyTextOnAction) {
+      const line = (bodyTextOnAction.source?.start?.line || ruleBasePos.line) + lineOffset;
+      findings.push({ file, line, rule: 'polarity-mismatch', message: `${selector.slice(0, 60)}: var(--color-action) paired with ${bodyTextOnAction.value.trim()}; use var(--color-on-action)` });
+    }
+
+    const ruleRecoversFocus = decls.some(d => d.prop === 'box-shadow' && !/^(?:none|initial|unset)$/i.test(d.value.trim()));
+    const selectorParts = selector.split(',').map(s => s.trim());
+    const selectorHasRecovery = selectorParts.some(part =>
+      focusVisibleRecoveryBases.has(part.replace(/:focus-visible\b/g, '').replace(/:focus\b/g, ''))
+      || hasFocusParentSelectors.some(parent => part === parent || part.startsWith(parent + ' ') || part.startsWith(parent + '>') || part.startsWith(parent + '~') || part.startsWith(parent + '+')),
+    );
+
+    for (const decl of decls) {
+      if (decl.prop.startsWith('--')) continue;
+      if (isDeclExempt(decl)) continue;
+      const value = stripGroups(decl.value);
+      const at = { file, line: (decl.source?.start?.line || 1) + lineOffset };
+      // Mask gradients use black and transparent as alpha, not as colour.
+      if (!decl.prop.includes('mask') && COLOR_LITERAL.test(value)) findings.push({ ...at, rule: 'raw-color', message: `${decl.prop}: ${decl.value.slice(0, 60)}; use a colour token` });
+      if (SPACING_PROPERTY.test(decl.prop)) {
+        const raw = [...value.matchAll(/(?<![\w.-])(\d*\.?\d+)(px|rem)\b/g)].filter(([, number, unit]) => Number(number) >= (unit === 'px' ? 16 : 1));
+        if (raw.length) findings.push({ ...at, rule: 'raw-spacing', message: `${decl.prop}: ${decl.value.slice(0, 60)}; use a spacing token (--spacing-s, --spacing-content …)` });
+      }
+      if (decl.prop === 'z-index' && /^-?\d+$/.test(decl.value.trim()) && decl.value.trim() !== '0') findings.push({ ...at, rule: 'raw-z-index', message: `z-index: ${decl.value}; use a layering token (--z-raised, --z-sticky …)` });
+      // Three habits the guidance names and nothing checked (astro-site-design/references/interaction-motion.md,
+      // docs/design-framework.md). They are not token rules, but they are read from the same declarations.
+      if ((decl.prop === 'transition' || decl.prop === 'transition-property') && /(?:^|,)\s*all(?![\w-])/.test(value)) findings.push({ ...at, rule: 'transition-all', message: `${decl.prop}: ${decl.value.slice(0, 60)}; name the properties that change, so a later change to another property does not start animating` });
+      if ((decl.prop === 'line-height' || decl.prop === 'letter-spacing') && FIXED_LENGTH.test(value.trim()) && parseFloat(value) !== 0) findings.push({ ...at, rule: 'fixed-text-metric', message: `${decl.prop}: ${decl.value}; ${decl.prop === 'line-height' ? 'use a unitless value, so it follows the font size' : 'use em, so the tracking follows the font size'}` });
+      if ((decl.prop === 'text-wrap' || decl.prop === 'text-wrap-style') && /\bbalance\b/.test(value) && PARAGRAPH_SELECTOR.test(decl.parent?.selector ?? '')) findings.push({ ...at, rule: 'balance-on-paragraph', message: `${decl.prop}: balance on a paragraph; use pretty: balance is for headings and short lines, and browsers stop balancing after a few lines` });
+      if (((decl.prop === 'outline' && /^(?:none|0(?:px|rem|em)?)$/i.test(value.trim())) || (decl.prop === 'outline-style' && /^none$/i.test(value.trim()))) && !ruleRecoversFocus && !selectorHasRecovery) {
+        findings.push({ ...at, rule: 'unguarded-outline-none', message: `${decl.prop}: ${decl.value.trim()} without a paired :focus-visible recovery hides keyboard focus` });
+      }
+    }
   });
   return findings;
 }

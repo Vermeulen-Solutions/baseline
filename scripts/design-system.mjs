@@ -555,6 +555,48 @@ function parseHexLinearRgb(value) {
   return [0, 2, 4].map(offset => srgbChannelToLinear(parseInt(hex.slice(offset, offset + 2), 16) / 255));
 }
 
+function oklchToLinearRgb(oklch) {
+  const L = oklch.percent ? oklch.lightness / 100 : oklch.lightness;
+  const C = oklch.chroma;
+  const hRad = (oklch.hueDegrees * Math.PI) / 180;
+  const a = C * Math.cos(hRad);
+  const b = C * Math.sin(hRad);
+
+  // OKLab to non-linear LMS
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+  const l = l_ ** 3;
+  const m = m_ ** 3;
+  const s = s_ ** 3;
+
+  // Linear LMS to linear sRGB
+  return [
+    Math.min(1, Math.max(0, +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
+    Math.min(1, Math.max(0, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
+    Math.min(1, Math.max(0, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)),
+  ];
+}
+
+function linearChannelToSrgb(cLin) {
+  const v = Math.min(1, Math.max(0, cLin));
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * (v ** (1 / 2.4)) - 0.055;
+}
+
+/** Converts an OKLCH or Hex CSS color string into encoded sRGB channels in [0, 1], or null. */
+export function colorToSrgb(rawValue) {
+  const value = String(rawValue ?? '').trim();
+  const oklch = parseOklchSyntax(value);
+  if (oklch) return oklchToLinearRgb(oklch).map(linearChannelToSrgb);
+  const hexMatch = value.match(HEX_COLOR);
+  if (hexMatch) {
+    const hex = hexMatch[1].length === 3 ? hexMatch[1].split('').map(ch => ch + ch).join('') : hexMatch[1];
+    return [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  }
+  return null;
+}
+
 /**
  * Converts an OKLCH or Hex CSS color string into WCAG 2.1 relative luminance (0..1).
  * Returns null for any other syntax; callers report that as unverified, never as a pass.
@@ -563,26 +605,7 @@ export function colorLuminance(rawValue) {
   const value = String(rawValue ?? '').trim();
   const oklch = parseOklchSyntax(value);
   if (oklch) {
-    const L = oklch.percent ? oklch.lightness / 100 : oklch.lightness;
-    const C = oklch.chroma;
-    const hRad = (oklch.hueDegrees * Math.PI) / 180;
-    const a = C * Math.cos(hRad);
-    const b = C * Math.sin(hRad);
-
-    // OKLab to non-linear LMS
-    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-
-    const l = l_ ** 3;
-    const m = m_ ** 3;
-    const s = s_ ** 3;
-
-    // Linear LMS to linear sRGB
-    const rLin = Math.min(1, Math.max(0, +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s));
-    const gLin = Math.min(1, Math.max(0, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s));
-    const bLin = Math.min(1, Math.max(0, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s));
-
+    const [rLin, gLin, bLin] = oklchToLinearRgb(oklch);
     return 0.2126 * rLin + 0.7152 * gLin + 0.0722 * bLin;
   }
 
@@ -658,6 +681,66 @@ export function contrastRatio(foreground, background) {
   const lighter = Math.max(lumA, lumB);
   const darker = Math.min(lumA, lumB);
   return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
+// APCA-W3 0.0.98G-4g perceptual lightness contrast (Lc). Positive for dark-on-light, negative for light-on-dark.
+export function apcaContrast(foreground, background) {
+  const fg = colorToSrgb(foreground);
+  const bg = colorToSrgb(background);
+  if (!fg || !bg) return null;
+  const apcaY = ([r, g, b]) => {
+    const raw = 0.2126729 * (r ** 2.4) + 0.7151522 * (g ** 2.4) + 0.0721750 * (b ** 2.4);
+    return raw > 0.022 ? raw : raw + ((0.022 - raw) ** 1.414);
+  };
+  const yTxt = apcaY(fg);
+  const yBg = apcaY(bg);
+  if (Math.abs(yBg - yTxt) < 0.0005) return 0;
+  let lc;
+  if (yBg > yTxt) {
+    const sapc = ((yBg ** 0.56) - (yTxt ** 0.57)) * 1.14;
+    lc = sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+  } else {
+    const sapc = ((yBg ** 0.65) - (yTxt ** 0.62)) * 1.14;
+    lc = sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+  }
+  return Number(lc.toFixed(1));
+}
+
+// Ensures dark-surface elevation layers climb in relative luminance instead of inverting darker.
+export function checkDarkElevation(tokens, defaults, darkScope, errors = []) {
+  const elevation = [];
+  const checkStep = (id, lowerName, upperName, scope) => {
+    const lowerVal = resolveColorVar(scope[lowerName], scope, defaults);
+    const upperVal = resolveColorVar(scope[upperName], scope, defaults);
+    const lowerLum = colorLuminance(lowerVal);
+    const upperLum = colorLuminance(upperVal);
+    if (lowerLum === null || upperLum === null) return;
+    const status = upperLum >= lowerLum ? 'pass' : 'fail';
+    elevation.push({ id, lower: lowerName, upper: upperName, lowerLuminance: Number(lowerLum.toFixed(4)), upperLuminance: Number(upperLum.toFixed(4)), status });
+    if (status === 'fail') {
+      errors.push(`Dark elevation inversion (${id}): ${upperName} (${upperVal}) is darker than ${lowerName} (${lowerVal}).`);
+    }
+  };
+
+  const defaultPageLum = colorLuminance(resolveColorVar(defaults['--color-page'], defaults, defaults));
+  const defaultSurfaceLum = colorLuminance(resolveColorVar(defaults['--color-surface'], defaults, defaults));
+  if (defaultPageLum !== null && defaultPageLum < 0.2 && defaultSurfaceLum !== null && defaultSurfaceLum < 0.25) {
+    checkStep('default:surface-above-page', '--color-page', '--color-surface', defaults);
+    if (Object.hasOwn(tokens.theme, '--color-elevated') || Object.hasOwn(tokens.root, '--color-elevated')) {
+      checkStep('default:elevated-above-surface', '--color-surface', '--color-elevated', defaults);
+    }
+  }
+
+  const darkSurfaceLum = colorLuminance(resolveColorVar(darkScope['--color-surface'], darkScope, defaults));
+  if (darkSurfaceLum !== null && darkSurfaceLum < 0.25) {
+    if (Object.hasOwn(tokens.dark, '--color-page')) {
+      checkStep('dark:surface-above-page', '--color-page', '--color-surface', darkScope);
+    }
+    if (Object.hasOwn(tokens.dark, '--color-elevated')) {
+      checkStep('dark:elevated-above-surface', '--color-surface', '--color-elevated', darkScope);
+    }
+  }
+  return elevation;
 }
 
 function resolveColorVar(value, scopeMap, fallbackMap = {}) {
@@ -904,11 +987,22 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     ...groundContrastPairs(css, allDefaults),
   ];
 
+  // WCAG 1.4.11 non-text control boundaries (>= 3.0:1) when explicit verifiable tokens are declared.
+  for (const [scopeName, scope, declared] of [['default', allDefaults, { ...tokens.theme, ...tokens.root }], ['dark', allDark, tokens.dark]]) {
+    for (const token of ['--color-border-control', '--color-border-strong']) {
+      if (!Object.hasOwn(declared, token)) continue;
+      const val = resolveColorVar(scope[token], scope, allDefaults);
+      if (colorLuminance(val) === null) continue;
+      pairs.push({ id: `${scopeName}:${token.slice(8)}-on-surface`, fg: token, bg: '--color-surface', scope, min: 3.0 });
+    }
+  }
+
   const contrast = [];
   for (const pair of pairs) {
     const fgValue = resolveColorVar(pair.scope[pair.fg], pair.scope, allDefaults);
     const bgValue = resolveColorVar(pair.scope[pair.bg], pair.scope, allDefaults);
     const ratio = contrastRatio(fgValue, bgValue);
+    const apcaLc = apcaContrast(fgValue, bgValue);
     const status = ratio === null ? 'unverified' : ratio >= pair.min ? 'pass' : 'fail';
     contrast.push({
       id: pair.id,
@@ -917,6 +1011,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
       foregroundValue: fgValue,
       backgroundValue: bgValue,
       ratio,
+      apcaLc,
       minimum: pair.min,
       status,
     });
@@ -931,12 +1026,35 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     }
   }
 
+  const elevation = checkDarkElevation(tokens, allDefaults, allDark, errors);
+
+  const nonTextBorders = [];
+  for (const [scopeName, scope] of [['default', allDefaults], ['dark', allDark]]) {
+    const fgValue = resolveColorVar(scope['--color-border'], scope, allDefaults);
+    const bgValue = resolveColorVar(scope['--color-surface'], scope, allDefaults);
+    const ratio = contrastRatio(fgValue, bgValue);
+    const apcaLc = apcaContrast(fgValue, bgValue);
+    nonTextBorders.push({
+      id: `${scopeName}:border-on-surface`,
+      foreground: '--color-border',
+      background: '--color-surface',
+      foregroundValue: fgValue,
+      backgroundValue: bgValue,
+      ratio,
+      apcaLc,
+      minimum: 3.0,
+      status: ratio === null ? 'unverified' : ratio >= 3.0 ? 'pass' : 'advisory',
+    });
+  }
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
     tokens,
     contrast,
+    elevation,
+    nonTextBorders,
     fluid,
     spacing,
     contract,
@@ -1943,7 +2061,21 @@ function main() {
     for(const c of report.spacing)console.log('  ['+c.status.toUpperCase()+'] '+c.name+' -> '+c.consumer+' ('+(c.samples?.find(x=>x.viewportSizePx===1280 && x.rootFontPx===16)?.px ?? c.error)+'px at 1280/16)');
     console.log('- WCAG Relative Luminance Contrast Pairs:');
     for (const item of report.contrast) {
-      console.log(`  [${item.status.toUpperCase()}] ${item.id}: ${item.ratio}:1 (min ${item.minimum}:1)`);
+      const apca = item.apcaLc !== null && item.apcaLc !== undefined ? `, APCA Lc ${item.apcaLc}` : '';
+      console.log(`  [${item.status.toUpperCase()}] ${item.id}: ${item.ratio}:1 (min ${item.minimum}:1${apca})`);
+    }
+    if (report.elevation?.length) {
+      console.log('- Dark Elevation Monotonicity:');
+      for (const step of report.elevation) {
+        console.log(`  [${step.status.toUpperCase()}] ${step.id}: ${step.lower} (${step.lowerLuminance}) <= ${step.upper} (${step.upperLuminance})`);
+      }
+    }
+    if (report.nonTextBorders?.length) {
+      console.log('- Non-Text Borders (WCAG 1.4.11 advisory for hairline --color-border):');
+      for (const b of report.nonTextBorders) {
+        const apca = b.apcaLc !== null && b.apcaLc !== undefined ? `, APCA Lc ${b.apcaLc}` : '';
+        console.log(`  [${b.status.toUpperCase()}] ${b.id}: ${b.ratio}:1 (control target 3:1${apca})`);
+      }
     }
     const allErrors = [...report.errors, ...fontAudit.warnings, ...proxyAudit.issues];
     if (allErrors.length) {

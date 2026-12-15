@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Existing pages are unchanged.",
-    "sha256": "8fa201e16a233faff1b36d12f793148ee9a71991e3fdd1b04b0b28a082205caa"
+    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Existing pages are unchanged.",
+    "sha256": "8802d15164310009552ad0aab13746277c19a0881736222c720716c8eba20069"
   },
   {
     "path": "src/styles/registry-aliases.css",
