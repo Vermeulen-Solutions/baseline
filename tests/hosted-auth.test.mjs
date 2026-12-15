@@ -35,11 +35,28 @@ test('bootstrap and locked probes send no credential or nonce and require exact 
 });
 
 test('from 1.7 an external-auth site refuses passkey setup before the session check, and is reported as such', async () => {
+  for (const version of ['1.7.1', REVIEWED_EMDASH]) {
+    let count = 0;
+    const result = await checkHostedAuth({ ...input, version, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_SUPPORTED'), 400) });
+    assert.equal(result.externalAuth, true); assert.equal(result.sessionGuardReached, false); assert.equal(result.setupLocked, true);
+  }
   let count = 0;
-  const result = await checkHostedAuth({ ...input, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_SUPPORTED'), 400) });
-  assert.equal(result.externalAuth, true); assert.equal(result.sessionGuardReached, false); assert.equal(result.setupLocked, true);
-  count = 0;
   await assert.rejects(checkHostedAuth({ ...input, version: '1.6.0', fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_SUPPORTED'), 400) }));
+});
+
+test('from 1.8 a completed site closes setup-only routes with 404 NOT_FOUND and production external-auth omits passkey verify', async () => {
+  let count = 0;
+  const locked = await checkHostedAuth({ ...input, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_FOUND'), 404) });
+  assert.equal(locked.setupLocked, true); assert.equal(locked.externalAuth, false); assert.equal(locked.sessionGuardReached, false);
+
+  count = 0;
+  const ext = await checkHostedAuth({ ...input, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: true, authMode: 'cloudflare-access' } }) : new Response('Not found', { status: 404 }) });
+  assert.equal(ext.setupLocked, false); assert.equal(ext.externalAuth, true); assert.equal(ext.sessionGuardReached, false);
+
+  count = 0;
+  await assert.rejects(checkHostedAuth({ ...input, version: '1.7.1', fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: false } }) : json(error('NOT_FOUND'), 404) }));
+  count = 0;
+  await assert.rejects(checkHostedAuth({ ...input, fetcher: async () => ++count === 1 ? json({ success: true, data: { needsSetup: true, authMode: 'passkey' } }) : json(error('NOT_FOUND'), 404) }));
 });
 
 test('session failures, blocked/redirected/SPAs, oversized responses and unsupported versions remain unverified', async () => {
@@ -61,4 +78,8 @@ test('the installed reviewed native verification route guards session and nonce 
   const session = route.indexOf('if (!session)'), nonce = route.indexOf('if (!setupState.nonce'), parse = route.indexOf('await parseBody'), create = route.indexOf('await createFirstAdmin');
   assert.ok(external > 0 && session > external && nonce > session && parse > nonce && create > parse);
   assert.match(route.slice(session, nonce), /"INVALID_STATE"/);
+  const setupMiddleware = fs.readFileSync(new URL('../node_modules/emdash/dist/astro/middleware/setup.mjs', import.meta.url), 'utf8');
+  assert.match(setupMiddleware, /isSetupKnownComplete\(\)\s*&&\s*isSetupOnlyRoute\(pathname\)\)\s*return\s*apiError\("NOT_FOUND",\s*"Not found",\s*404\)/);
+  const statusRoute = fs.readFileSync(new URL('../node_modules/emdash/dist/astro/routes/api/setup/status.mjs', import.meta.url), 'utf8');
+  assert.match(statusRoute, /markSetupComplete\(\)/);
 });

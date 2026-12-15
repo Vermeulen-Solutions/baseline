@@ -128,10 +128,10 @@ test('diff CLI requires one explicit target; saved capture yields equal JSON/Mar
   const drift = await diffDatabase({ local: file, snapshot: path.join(capture, 'schema.json'), seed }); assert.equal(drift.exitCode, 1); assert.equal(drift.seedExpectations.status, 'drift');
 }));
 test('seed allowlist retains array/reference/locale semantics and refuses excluded references or relation gaps', () => {
-  const seed = { version: '1', settings: { privateEmail: 'never-export' }, collections: [{ slug: 'pages', label: 'Pages', fields: [{ slug: 'title', label: 'Title', type: 'string' }, { slug: 'secret', label: 'Secret', type: 'string' }] }], content: { pages: [{ id: 'a', slug: 'a', data: { title: ['second', 'first'], secret: 'private' } }] } };
+  const seed = { version: '1', settings: { privateEmail: 'never-export' }, collections: [{ slug: 'pages', label: 'Pages', fields: [{ slug: 'title', label: 'Title', type: 'json' }, { slug: 'secret', label: 'Secret', type: 'string' }] }], content: { pages: [{ id: 'a', slug: 'a', data: { title: ['second', 'first'], secret: 'private' } }] } };
   const policy = { policyVersion: 1, collections: { pages: { fields: ['title'], content: true } } }, result = projectSeed(seed, policy);
   assert.deepEqual(result.seed.content.pages[0].data.title, ['second', 'first']); assert.equal(JSON.stringify(result).includes('never-export'), false); assert.equal(JSON.stringify(result.seed).includes('secret'), false);
-  seed.content.pages[0].data.title = '$ref:excluded'; assert.throws(() => projectSeed(seed, policy));
+  seed.content.pages[0].data.title = '$ref:excluded'; assert.throws(() => projectSeed(seed, policy), /excluded/);
 });
 test('installed EmDash CLI export wrapper is read-only, allowlisted and round-trips a fresh synthetic seed without leaking private fields', () => sandbox(directory => {
   const seed = { version: '1', collections: [{ slug: 'pages', label: 'Pages', fields: [{ slug: 'title', label: 'Title', type: 'string' }, { slug: 'private_note', label: 'Private note', type: 'string' }] }], content: { pages: [{ id: 'one', slug: 'one', status: 'published', data: { title: 'Synthetic title', private_note: 'DO-NOT-EXPORT' } }] } };

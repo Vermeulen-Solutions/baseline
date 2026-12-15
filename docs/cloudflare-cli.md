@@ -4,7 +4,7 @@ Cloudflare released its CLI, `cf`, as 1.0 on 2026-12-08 and recommends it for ne
 
 ## Baseline's position
 
-- **Sites stay on Wrangler.** A Baseline site deploys through Astro's Cloudflare adapter. The stable adapter (14.4) builds with Wrangler and `@cloudflare/vite-plugin` 1. The adapter that reads `cloudflare.config.ts` (15, with `@cloudflare/vite-plugin` 2) was still in beta when `cf` reached 1.0, and Cloudflare's own `cf` guide said Astro 6 and later did not build with `cf`. A site moves only with a standards release that certifies adapter 15 and says how; the site Renovate preset holds `@astrojs/**` and every major version until then.
+- **Sites stay on Wrangler.** A Baseline site deploys through Astro's Cloudflare adapter. The stable `wrangler` path (adapter 14.4 with `@cloudflare/vite-plugin` 1) remains Baseline's default across existing sites. Adapter 15 (now stable with `@cloudflare/vite-plugin` 2 and `.cloudflare/` output) is configured through `cloudflare.config.ts` and deployed with `cf`. A site moves only with a standards release that certifies adapter 15 and says how; the site Renovate preset holds `@astrojs/**` and every major version until then.
 - **Do not run `cf init .`, `cf dev`, `cf build`, `cf deploy` or `cf migrate` in a site.** They work from `cloudflare.config.ts`. `cf migrate` writes that file; `cf init .` sets the project up for `cf` and ignores the Wrangler file.
 - **`cf` is fine for account and resource tasks** (`cf d1 list`, `cf r2 buckets list`, `cf d1 time-travel get-bookmark`, products Wrangler does not cover). These work in an unmigrated project and do not read the Wrangler file. `cf` has its own sign-in (`cf auth login`); in automation both tools read `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 

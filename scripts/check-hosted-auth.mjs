@@ -3,15 +3,18 @@ import { stripVTControlCharacters } from 'node:util';
 import { REVIEWED_EMDASH } from './emdash-reviewed.mjs';
 
 // Releases whose native setup/admin/verify route was read and found to keep the same guard order.
-export const HOSTED_AUTH_VERSIONS = ['1.3.0', '1.4.0', '1.5.0', '1.6.0', REVIEWED_EMDASH];
+export const HOSTED_AUTH_VERSIONS = ['1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.1', REVIEWED_EMDASH];
 // From 1.7 the route refuses with NOT_SUPPORTED before the session check when the site signs in
 // through an external provider (Cloudflare Access): passkey setup cannot be reached there at all.
-export const EXTERNAL_AUTH_GUARD_VERSIONS = [REVIEWED_EMDASH];
+export const EXTERNAL_AUTH_GUARD_VERSIONS = ['1.7.1', REVIEWED_EMDASH];
+// From 1.8 setup middleware closes setup-only routes with 404 NOT_FOUND once setup is complete,
+// and production external-auth builds omit passkey setup routes entirely.
+export const SETUP_GATE_404_VERSIONS = [REVIEWED_EMDASH];
 
 export function checkAuthBuildLog(log) {
   requireFact(typeof log === 'string' && log.trim().length > 0, 'A complete successful build log is required');
   log = stripVTControlCharacters(log);
-  requireFact(/\[build\]\s+Complete!/.test(log), 'Build completion marker missing; retain the full successful Astro 7.4 log');
+  requireFact(/\[build\]\s+Complete!/.test(log), 'Build completion marker missing; retain the full successful Astro build log');
   // Reject this specific functional warning, not unrelated size/deprecation warnings.
   requireFact(!/(?:Astro sessions are disabled|session[^\r\n]{0,120}(?:driver|store)[^\r\n]{0,120}(?:missing|not configured|unavailable|required|disabled)|(?:no|without|missing)[^\r\n]{0,60}session[^\r\n]{0,60}(?:driver|store)|Sign-in needs an Astro session driver)/i.test(log), 'Build reports a missing session driver; repair the supported adapter/session binding before owner setup');
 }
@@ -43,6 +46,16 @@ export async function checkHostedAuth({ origin, version, buildLog, fetcher = fet
   const probe = await fetcher(new URL('/_emdash/api/setup/admin/verify', url), {
     ...options, method: 'POST', headers: { ...options.headers, Origin: url.origin, 'Content-Type': 'application/json', 'X-EmDash-Request': '1' }, body: '{}', signal: AbortSignal.timeout(10000),
   });
+  if (SETUP_GATE_404_VERSIONS.includes(version) && probe.status === 404) {
+    if (!body.data.needsSetup) {
+      const result = await jsonResponse(probe);
+      requireFact(result.success === false && result.error?.code === 'NOT_FOUND', 'Session/authentication preflight failed or is unverified; do not hand off owner setup or reset accounts');
+      return { status: 'passed', origin: url.origin, contract: 'emdash-' + version, setupLocked: true, externalAuth: false, sessionGuardReached: false, scope: 'setup gate closed with 404 NOT_FOUND; owner passkey/login and session-store writes remain separate acceptance' };
+    }
+    if (body.data.authMode && body.data.authMode !== 'passkey') {
+      return { status: 'passed', origin: url.origin, contract: 'emdash-' + version, setupLocked: false, externalAuth: true, sessionGuardReached: false, scope: 'external auth omitted passkey setup route (404); owner login remains separate acceptance' };
+    }
+  }
   const result = await jsonResponse(probe);
   const expected = body.data.needsSetup ? ['INVALID_STATE'] : ['SETUP_COMPLETE'];
   if (EXTERNAL_AUTH_GUARD_VERSIONS.includes(version)) expected.push('NOT_SUPPORTED');

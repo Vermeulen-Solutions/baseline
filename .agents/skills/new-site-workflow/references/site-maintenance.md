@@ -117,7 +117,7 @@ installed release notes and verify:
   `@emdash-cms/sandbox-workerd` install resolve one `emdash` version
   (`npm ls emdash` / `pnpm why emdash`). The sandbox runner vendors its own core:
   EmDash 1.5 needs runner 0.9.7 (0.9.6 pulls EmDash 1.4.0); EmDash 1.6 needs 0.9.8;
-  EmDash 1.7.0 needs 0.9.9 and 1.7.1 needs 0.9.10.
+  EmDash 1.7.0 needs 0.9.9, 1.7.1 needs 0.9.10, and 1.8.0 needs 0.9.11.
 - After an upgrade to EmDash 1.6, run `npx emdash media repair-usage --all` once
   against the deployed site, and pass `{ locale: Astro.currentLocale }` to menu
   and taxonomy reads on multilingual sites.
@@ -125,7 +125,7 @@ installed release notes and verify:
   `EmDashWorker` as its default (a custom `fetch` or `scheduled` extends it),
   so scheduled publishes purge Workers Cache; `npx emdash doctor` flags the old
   object export. Scripts that sign in through `/_emdash/api/setup/dev-bypass`
-  or `auth/dev-bypass` run against `astro dev` only.
+  or `auth/dev-bypass` run against `astro dev` only (from EmDash 1.8 those routes are omitted from built apps, completed setup routes return 404, and HTTPS origins use `__Host-` session/preview cookies).
 - On Workers with EmDash 1.5 or later, `@astrojs/cloudflare` is 14.4 or newer.
   Older adapters leave a `require("path")` in the Worker bundle and every page
   answers 500; a local Node build does not show it.
@@ -171,7 +171,7 @@ installed release notes and verify:
   for editor/admin bundle growth (`docs/client-bundles.md`), followed by a real
   editor select/type/save/reload check.
 
-See `docs/emdash-1.7-upgrade.md` for current version behavior and
+See `docs/emdash-1.8-upgrade.md` for current version behavior and
 `docs/cloudflare-backup-restore.md` for recovery.
 
 For image additions, use the general `media:prepare` workflow when installed;
