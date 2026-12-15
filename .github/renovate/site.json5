@@ -69,8 +69,8 @@
       ]
     },
     {
-      "description": "Certified runtime versions reach sites only with a standards release (standards/manifest.json, runtimeProfiles). EmDash moves with its packages, its plugins and the @cloudflare/kumo version its admin requires; the owner's own EmDash plugins move with site work.",
-      "matchPackageNames": ["astro", "@astrojs/**", "!@astrojs/check", "emdash", "@emdash-cms/**", "@cloudflare/kumo", "@vermeulen.solutions/**", "react", "react-dom"],
+      "description": "Certified runtime versions reach sites only with a standards release (standards/manifest.json, runtimeProfiles). EmDash moves with its packages, its plugins and the @cloudflare/kumo version its admin requires; the owner's own EmDash plugins move with site work. Direct rolldown pins must match Vite's ~1.x.0 dependency range to prevent duplicate-bundler build failures.",
+      "matchPackageNames": ["astro", "@astrojs/**", "!@astrojs/check", "emdash", "@emdash-cms/**", "@cloudflare/kumo", "@vermeulen.solutions/**", "react", "react-dom", "rolldown"],
       "enabled": false,
       "prBodyNotes": [
         "This package is a certified runtime version, which sites normally take only with a standards release. This pull request exists because of a security advisory. Check the fix against Baseline (`docs/standards-releases.md`), and for EmDash rehearse its database migrations first (`npm run db:export-d1`, then `npm run db:rehearse`)."

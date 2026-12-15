@@ -1,6 +1,6 @@
 # Production Deployment & Cloudflare Cutover
 
-Current EmDash target: core/auth 1.7.1, with the exactly matching Cloudflare adapter 1.7.1 on Workers only, whose `src/worker.ts` re-exports `EmDashWorker` as the default (see [the 1.7 guide](emdash-1.7-upgrade.md#workers-entry-point)). Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.7 upgrade guide](emdash-1.7-upgrade.md) before upgrading an existing site.
+Current EmDash target: core/auth 1.8.0, with the exactly matching Cloudflare adapter 1.8.0 on Workers only, whose `src/worker.ts` re-exports `EmDashWorker` as the default (see [the 1.8 guide](emdash-1.8-upgrade.md) and [the 1.7 Worker entry guide](emdash-1.7-upgrade.md#workers-entry-point)). Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.8 upgrade guide](emdash-1.8-upgrade.md) before upgrading an existing site.
 
 Baseline sites can be deployed in two primary configurations:
 1. **Node.js (Default Baseline):** Standalone Node server with SQLite and local media storage. Ideal for VPS hosting, Docker containers, Railway, Fly.io, or traditional infrastructure.
@@ -120,7 +120,7 @@ EmDash runs on the Workers Free plan; only sandboxed registry plugins need Worke
 
 Baseline's Cloudflare cache provider (`src/lib/cloudflare-cache-provider.mjs`) runs inside the Worker so it can skip the cache for signed-in and query-string requests and key HTML per build; every page view, cached or not, is therefore a Worker request and counts toward the daily limit. EmDash's documented Workers Cache sits in front of the Worker instead, so its hits do not run the Worker ([EmDash on Cloudflare](https://docs.emdashcms.com/deployment/cloudflare/#workers-cache)); `docs/edge-cache-lifecycle.md` explains why Baseline uses its own provider.
 
-Read the Worker's CPU time and request counts in the Cloudflare dashboard (the Worker's **Metrics**) before choosing a plan. Move a site to Workers Paid when its CPU time per request approaches 10 ms, its traffic approaches the daily limit, or it needs sandboxed plugins. Record the plan and the measured numbers in the project notes.
+Read the Worker's CPU time, compressed bundle size (EmDash 1.8 trimmed the core bundle under the Workers Free 3 MiB gzipped script ceiling), and request counts in the Cloudflare dashboard (the Worker's **Metrics**) before choosing a plan. Move a site to Workers Paid when its CPU time per request approaches 10 ms, its traffic approaches the daily limit, or it needs sandboxed plugins. From EmDash 1.8, session and preview cookies on HTTPS origins use the `__Host-` prefix, operators can purge the route cache manually from Settings -> Cache or `npx emdash cache invalidate`, `notFoundLog: false` disables built-in 404 request logging when edge logs suffice, and `generator: false` suppresses the `<meta name="generator" content="EmDash 1" />` tag if a site opts out. Record the plan and the measured numbers in the project notes.
 
 #### F. Cold renders on D1
 

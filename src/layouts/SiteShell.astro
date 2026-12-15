@@ -64,6 +64,7 @@ const routerSupport = pageTransitions !== 'cross-document';
 <html
   lang={lang}
   dir={resolvedDir}
+  class={surface === 'dark' || surface === 'light' ? surface : undefined}
   data-spacing-policy={spacingPolicy === 'automatic-v2' ? 'automatic-v2' : 'legacy'}
   data-section-joins={sectionJoins === 'shared' ? 'shared' : undefined}
   data-surface={surface === 'dark' || surface === 'light' ? surface : undefined}
@@ -157,6 +158,10 @@ const routerSupport = pageTransitions !== 'cross-document';
           void root.offsetHeight;
           root.removeAttribute('data-surface-switching');
           const surf = root.getAttribute('data-surface');
+          if (root.classList) {
+            root.classList.toggle('dark', surf === 'dark');
+            root.classList.toggle('light', surf === 'light');
+          }
           document.querySelectorAll('[data-surface-toggle]').forEach((btn) => {
             btn.setAttribute('aria-pressed', String(surf === 'dark'));
           });

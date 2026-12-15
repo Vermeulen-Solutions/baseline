@@ -1,11 +1,11 @@
 ---
 import { getMenuWithCacheHint, getRequestContext, getSiteSettingsWithCacheHint } from "emdash";
+import { WidgetArea } from "emdash/ui";
 import {
-	WidgetArea,
 	EmDashHead,
 	EmDashBodyStart,
 	EmDashBodyEnd,
-} from "emdash/ui";
+} from "emdash/ui/hooks";
 import { createPublicPageContext, type CreatePublicPageContextInput } from "emdash/page";
 import LiveSearch from "emdash/ui/search";
 import { resolveStarterSiteIdentity } from "../utils/site-identity";

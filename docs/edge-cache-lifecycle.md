@@ -1,6 +1,6 @@
 # Edge caching and deployment lifecycle
 
-The Node/SQLite starter enables no cache provider by default. This is the optional Workers blueprint, reviewed against EmDash 1.7.1 source and [official route caching](https://docs.emdashcms.com/deployment/route-caching/). Query hints, object-cache TTL, browser caching and edge HTML caching are separate contracts.
+The Node/SQLite starter enables no cache provider by default. This is the optional Workers blueprint, reviewed against EmDash 1.8.0 source and [official route caching](https://docs.emdashcms.com/deployment/route-caching/). Query hints, object-cache TTL, browser caching and edge HTML caching are separate contracts.
 
 ## Explicit route policy
 

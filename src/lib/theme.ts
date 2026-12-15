@@ -138,12 +138,23 @@ export function applyTheme(
   if (effectivePref === null) {
     root.removeAttribute('data-surface');
     root.removeAttribute('data-surface-mode');
+    if (root.classList) {
+      root.classList.remove('dark', 'light');
+    }
   } else if (effectivePref === 'system') {
     root.setAttribute('data-surface-mode', 'system');
     if (surface) root.setAttribute('data-surface', surface);
+    if (root.classList) {
+      root.classList.toggle('dark', surface === 'dark');
+      root.classList.toggle('light', surface === 'light');
+    }
   } else {
     root.removeAttribute('data-surface-mode');
     if (surface) root.setAttribute('data-surface', surface);
+    if (root.classList) {
+      root.classList.toggle('dark', surface === 'dark');
+      root.classList.toggle('light', surface === 'light');
+    }
   }
 
   if (typeof window !== 'undefined' && typeof (root as HTMLElement).offsetHeight === 'number') {
