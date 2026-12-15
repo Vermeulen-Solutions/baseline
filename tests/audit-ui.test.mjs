@@ -282,3 +282,136 @@ test('--open-details is opt-in and opens folds outside the header and navigation
   try { assert.equal(openFolds(), 2); } finally { globalThis.document = previous; }
   assert.deepEqual(folds.map(f => f.open), [true, false, false, true]);
 });
+
+test('dead arbitrary classes, nav weight mismatches, control alignment and collapsed focus leaks are detected cleanly', async () => {
+  const {
+    findDeadArbitraryClasses, escapeCssIdent,
+    navWeightMismatch, controlMisalignment, collapsedFocusLeaks,
+  } = await import('../scripts/audit-ui.mjs');
+
+  // 1. Dead arbitrary class detector
+  assert.deepEqual(
+    findDeadArbitraryClasses(
+      [
+        { sig: 'div.box', classes: ['bg-[#123456]', 'w-[calc(100%-2rem)]', 'p-[13px]'] },
+        { sig: 'span.dup', classes: ['p-[13px]', 'unbalanced-[foo'] },
+      ],
+      [`.${escapeCssIdent('bg-[#123456]')}`, `.${escapeCssIdent('w-[calc(100%-2rem)]')}`],
+    ),
+    [{ sig: 'div.box', detail: 'p-[13px]', note: 'class uses arbitrary [...] syntax with no matching compiled CSS rule' }],
+  );
+  // Empty selectors list (e.g., cross-origin stylesheets) never produces false positives.
+  assert.deepEqual(findDeadArbitraryClasses([{ sig: 'div', classes: ['p-[13px]'] }], []), []);
+
+  // 2. Nav weight mismatch detector
+  assert.deepEqual(
+    navWeightMismatch([
+      {
+        sig: 'ul.nav-list',
+        links: [
+          { text: 'Home', weight: '600', top: 10, bottom: 30, isButton: false },
+          { text: 'About', weight: '400', top: 10, bottom: 30, isButton: false },
+          { text: 'Join', weight: '700', top: 8, bottom: 34, isButton: true },
+        ],
+      },
+      {
+        sig: 'ul.uniform',
+        links: [
+          { text: 'Work', weight: 'normal', top: 10, bottom: 30, isButton: false },
+          { text: 'Notes', weight: '400', top: 10, bottom: 30, isButton: false },
+          { text: 'CTA', weight: 'bold', top: 8, bottom: 34, isButton: true },
+        ],
+      },
+    ]),
+    [{ sig: 'ul.nav-list', detail: '400 vs 600', note: 'mixed font-weight across sibling header nav links causes horizontal layout shift on active state' }],
+  );
+
+  // 3. Single-line control vertical misalignment detector
+  assert.deepEqual(
+    controlMisalignment([
+      {
+        sig: 'div.switch-row',
+        role: 'switch',
+        text: 'Dark mode',
+        children: [
+          { left: 10, right: 30, top: 10, bottom: 30 }, // cy = 20
+          { left: 40, right: 110, top: 15, bottom: 35 }, // cy = 25 (spread 5px > 2.2px)
+        ],
+      },
+      {
+        sig: 'div.aligned',
+        role: 'status',
+        text: 'Saved',
+        children: [
+          { left: 10, right: 26, top: 12, bottom: 28 }, // cy = 20
+          { left: 32, right: 90, top: 11, bottom: 30 }, // cy = 20.5 (spread 0.5px)
+        ],
+      },
+      {
+        sig: 'div.stacked-alert',
+        role: 'alert',
+        text: 'Line 1 Line 2',
+        children: [
+          { left: 10, right: 120, top: 10, bottom: 28 },
+          { left: 10, right: 120, top: 32, bottom: 50 },
+        ],
+      },
+    ]),
+    [{ sig: 'div.switch-row', text: 'Dark mode', detail: 'switch', note: 'vertical center spread 5.0px (limit 2.2px)' }],
+  );
+
+  // 4. Collapsed panel focus leak detector
+  assert.deepEqual(
+    collapsedFocusLeaks([
+      { sig: 'div.drawer', reason: 'data-open="false"', leaked: [{ sig: 'a.link', text: 'Menu' }] },
+      { sig: 'div.inert-panel', reason: 'aria-hidden="true"', leaked: [] },
+    ]),
+    [{ sig: 'div.drawer', detail: 'data-open="false"', note: '1 tabbable descendant(s) reachable while collapsed (a.link)' }],
+  );
+});
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('a real browser run catches dead arbitrary classes, nav weight mismatch, control misalignment and collapsed focus leaks', { timeout: 120000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { audit } = await import('../scripts/audit-ui.mjs');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Physical checks</title><style>
+      body { margin: 0; font: 16px/1.5 sans-serif; background: #fff; color: #111; }
+      header nav ul { display: flex; gap: 16px; list-style: none; margin: 0; padding: 12px; }
+      header nav a { font-weight: 400; text-decoration: none; }
+      header nav a[aria-current="page"] { font-weight: 700; }
+      header nav a.btn { font-weight: 600; background: #111; color: #fff; padding: 8px 16px; }
+      .p-\\[8px\\] { padding: 8px; }
+      [role="switch"] { display: inline-flex; align-items: flex-start; gap: 8px; padding: 8px; }
+      .knob { width: 16px; height: 16px; margin-top: 8px; background: #333; }
+      .lbl { line-height: 16px; }
+    </style></head><body>
+      <header>
+        <nav>
+          <ul class="nav-links">
+            <li><a href="/" aria-current="page">Home</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/join" class="btn">Join</a></li>
+          </ul>
+        </nav>
+      </header>
+      <main>
+        <div class="p-[8px] bg-[#123456]">Arbitrary classes</div>
+        <div class="toggle" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Toggle</span></div>
+        <div class="drawer" data-open="false"><a href="/hidden">Still tabbable</a></div>
+        <div class="inert-drawer" aria-hidden="true" inert><a href="/safe">Not tabbable</a></div>
+      </main>
+    </body></html>`;
+    const server = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const options = parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0']);
+      const { entries } = await audit(options);
+      const of = kind => entries.filter(e => e.kind === kind);
+      assert.deepEqual(of('dead-arbitrary-class').map(e => e.detail), ['bg-[#123456]']);
+      assert.deepEqual(of('nav-weight-mismatch').map(e => e.detail), ['400 vs 700']);
+      assert.equal(of('control-misaligned').length, 1);
+      assert.deepEqual(of('collapsed-focus-leak').map(e => e.sig), ['div.drawer']);
+    } finally { server.close(); }
+  });
+}
