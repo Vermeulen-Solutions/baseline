@@ -75,6 +75,15 @@ export const RETIRED = Object.freeze([
     dependencies: [],
     removal: 'Delete PROJECT.example.md; PRODUCT.example.md replaces it. A filled PROJECT.md is not retired automatically: merge it into PRODUCT.md following "One brief" in docs/project-context.md, then delete it and update the link in AGENTS.md.',
   },
+  {
+    commit: '01ef56ce',
+    date: '2026-12-15',
+    title: 'CMSPartnersPanel wrapper',
+    paths: ['src/components/CMSPartnersPanel.astro'],
+    mounts: [],
+    dependencies: [],
+    removal: 'Delete src/components/CMSPartnersPanel.astro and query your own collection directly with getEmDashCollection(), passing entries through partnersFromEntries (src/lib/partners.ts) into <PartnersPanel /> as documented in docs/reusable-public-patterns.md.',
+  },
 ]);
 
 const readText = file => { try { return statSync(file).isFile() ? readFileSync(file, 'utf8') : null; } catch { return null; } };

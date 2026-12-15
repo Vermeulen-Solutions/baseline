@@ -14,7 +14,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `Card` | All | Semantic article card with stretched link | [Cards](#cards) |
 | `ResponsiveImage` | All | Native Astro `getImage` responsive images | [Responsive media](#responsive-media) |
 | `EmDashImage`, `EditorialImage`, `PhotoGallery`, `RichText` | EmDash (static has its own `RichText`) | CMS images, Portable Text, justified galleries | [Responsive media](#responsive-media), [PhotoGallery](#justified-photogallery-css-flexbox-engine) |
-| `PartnersPanel`, `CMSPartnersPanel`, `LogoTicker` | All (`CMSPartnersPanel` EmDash) | Partner logos and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
+| `PartnersPanel`, `LogoTicker` | All | Partner/logo grids and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
 | `Form`, `FormError` | All | Progressively enhanced forms, error summaries | [Forms](#progressively-enhanced-forms), [Form recovery](#form-recovery-and-error-summaries) |
 | `Tabs`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
@@ -92,16 +92,29 @@ To bring in a component a site does not have yet, or replace Baseline-owned comp
 
 ## CMS-owned partners
 
-PartnersPanel receives items; partnersFromEntries normalizes structured logo references, active flags and ordering. No collection is added to the seed. When a site needs editor-owned partners, define title, URL, native logo, alt_text, sort_order, active and optional logo_ground fields in its collection, then use one shared querying component for all consuming pages.
+`PartnersPanel` receives `Partner[]` items (`name`, optional `href`, `image`, `alt`, optional intrinsic `width` and `height`, and light/dark `ground`), while `partnersFromEntries` in `src/lib/partners.ts` normalizes structured media references, forwards media dimensions, filters active flags, sorts entries, and sanitizes URLs. No sponsor collection is hardcoded or seeded by Baseline: each site queries its own EmDash collection and maps its fields through `partnersFromEntries`.
 
 ```astro
 ---
-import CMSPartnersPanel from '../components/CMSPartnersPanel.astro';
+import { getEmDashCollection } from 'emdash';
+import PartnersPanel from '../components/PartnersPanel.astro';
+import { partnersFromEntries } from '../lib/partners';
+
+const result = await getEmDashCollection('sponsors', {
+  status: 'published',
+  locale: Astro.currentLocale,
+  orderBy: { sort_order: 'asc' },
+});
+if (result.error) throw new Error('Unable to query partner collection');
+if (Astro.cache?.enabled) Astro.cache.set(result.cacheHint);
+const partners = partnersFromEntries(result.entries, Astro.locals.emdash?.getPublicMediaUrl, {
+  fields: { title: 'title', url: 'url', logo: 'logo', alt: 'alt_text', active: 'active', sortOrder: 'sort_order', ground: 'logo_ground' },
+});
 ---
-<CMSPartnersPanel collection="sponsors" locale={Astro.currentLocale} />
+<PartnersPanel partners={partners} />
 ```
 
-CMSPartnersPanel explicitly queries published entries, registers cache hints and applies no limit. The original EmDash 1.3.0 review found that it returns the complete collection when limit is omitted; recheck this contract during upgrades. Choose deliberate shared/translatable collection semantics, not duplicate page lists. Add/remove/unpublish/deactivate in CMS and verify all consuming pages stay in sync. `logo_ground="dark"` places a dark inset behind artwork inside the light tile. Logos keep original colors. Hover changes no layout geometry; motion respects reduced motion. URL fields should use CMS URL validation.
+Pass `fields` overrides to `partnersFromEntries` whenever a collection uses different field names, or pass `active: false` / `sortOrder: false` to preserve caller order without filtering. Omitting `limit` in `getEmDashCollection` returns the full published collection and registers cache hints; choose deliberate shared/translatable collection semantics rather than duplicating lists across pages. `logo_ground="dark"` places a dark inset behind artwork inside the light tile while keeping logos in their original colors, zero layout shift on hover, and reduced-motion respect.
 
 ## Form recovery and error summaries
 
