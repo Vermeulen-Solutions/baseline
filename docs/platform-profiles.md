@@ -42,6 +42,18 @@ Use `new-site-workflow`, `site-art-direction`, `astro-site-design` and `impeccab
 
 ## Updating and delivery
 
-Generator 0.4.0 includes unified per-platform metadata, Astro accessibility lint, native composition and fluid diagnostics. The [architecture upgrade](architecture-hardening-upgrade.md) separates current generation from existing-site sync/additive adoption. Original receipts and historical standards certification are retained; changing their version fields does not perform an upgrade.
+Original receipts and historical standards certification are retained; changing their version fields does not perform an upgrade.
 
-[Baseline updates](baseline-updates.md) describes immutable, staged shared-file and skill synchronization. Client content, settings, routes and admin config are never updated by that tool; calibrated tokens become review conflicts when changed locally. Review dependency upgrades separately with the site's own lockfile. Static sites do not inherit EmDash registry, database audit or screenshot baseline commands. Record their deployment and browser acceptance evidence in project notes; the existing Windows screenshot harness remains EmDash-specific. Baseline CI's `test:profiles` independently installs, builds and HTTP-checks both generated profiles without running screenshot regression in CI.
+[Baseline updates](baseline-updates.md) describes immutable, staged shared-file and skill synchronization. Client content, settings, routes and admin config are never updated by that tool; calibrated tokens become review conflicts when changed locally. Review dependency upgrades separately with the site's own lockfile. Static sites do not inherit EmDash registry, database audit or screenshot baseline commands. Record their deployment and browser acceptance evidence in project notes; the existing Windows screenshot harness remains EmDash-specific.
+
+Baseline CI's `test:profiles` independently generates, installs, clean-installs, checks and builds both static profiles (including production/fixture HTTP verification) without running screenshot regression in CI. Reproduce the automated profile checks from the Baseline root:
+
+```sh
+npm ci
+npm run verify
+npm run build
+npm run check:dev-tools
+npm run test:profiles
+```
+
+For optional local browser acceptance on a generated profile, retain the generated project with `npm run test:profiles -- --profile static-sveltia --keep`, then run `node tests/static-pilot.integration.mjs --root <generated-project> --browser`. Credentialed Sveltia login/upload/publishing requires the destination repository, OAuth proxy or PAT and real editor accounts; it is not certified by these local checks.

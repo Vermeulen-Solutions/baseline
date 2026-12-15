@@ -88,7 +88,7 @@ To check or move the pin by hand:
 ```sh
 node scripts/sveltia-pin.mjs --check
 node scripts/sveltia-pin.mjs --apply
-node scripts/sveltia-pin.mjs --apply --version 0.269.0
+node scripts/sveltia-pin.mjs --apply --version 5.8.0
 npm run test:profiles
 ```
 

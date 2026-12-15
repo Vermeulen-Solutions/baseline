@@ -44,10 +44,7 @@ not come from deleting CMS code from the root application.
 | Skills | .agents/skills/ and the ownership rules below; changes to workflows may affect more than one profile |
 | Checks and runtime guarantees | scripts/, tests/, tests/test-tiers.json and .github/workflows/; keep command discovery, generated scripts and applicable checks aligned |
 
-Read [platform profiles](docs/platform-profiles.md), [generation manifests](profiles/README.md)
-and [architecture hardening](docs/architecture-hardening-upgrade.md) when changing
-generation or cross-foundation behavior. A platform profile describes editing and
-runtime, not whether the current task is site work or Baseline maintenance.
+Read [platform profiles](docs/platform-profiles.md) and [generation manifests](profiles/README.md) when changing generation or cross-foundation behavior. A platform profile describes editing and runtime, not whether the current task is site work or Baseline maintenance.
 
 Before changing shared behavior, identify which installed sites can receive it and
 how. Shared SiteShell defaults retain installed-site compatibility; site-owned
@@ -79,7 +76,7 @@ and npx.cmd. These launchers avoid execution-policy friction.
    full verification; generated-project snapshots bind source bytes.
 4. For changes to generation logic, manifests, distributed code or update behavior,
    also run the applicable independent
-   generated-profile checks described in [profile verification](docs/verification/platform-profiles.md)
+   generated-profile checks described in [platform profiles](docs/platform-profiles.md#updating-and-delivery)
    and the installed `test:profiles` command. Do not treat a root build as proof
    that both static profiles work.
 5. For visual/component changes, use the relevant styleguide and the local

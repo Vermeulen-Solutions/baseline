@@ -1,6 +1,6 @@
 # Production Deployment & Cloudflare Cutover
 
-Current EmDash target: core/auth 1.8.0, with the exactly matching Cloudflare adapter 1.8.0 on Workers only, whose `src/worker.ts` re-exports `EmDashWorker` as the default (see [the 1.8 guide](emdash-1.8-upgrade.md) and [the 1.7 Worker entry guide](emdash-1.7-upgrade.md#workers-entry-point)). Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.8 upgrade guide](emdash-1.8-upgrade.md) before upgrading an existing site.
+Current EmDash target: core/auth 1.8.0, with the exactly matching Cloudflare adapter 1.8.0 on Workers only, whose `src/worker.ts` re-exports `EmDashWorker` as the default (see [Workers entry point](#workers-entry-point) and [the 1.8 guide](emdash-1.8-upgrade.md)). Auto migrations can return 503 until complete; large migrations may require explicit native migrate before promotion. Review [the 1.8 upgrade guide](emdash-1.8-upgrade.md) before upgrading an existing site.
 
 Baseline sites can be deployed in two primary configurations:
 1. **Node.js (Default Baseline):** Standalone Node server with SQLite and local media storage. Ideal for VPS hosting, Docker containers, Railway, Fly.io, or traditional infrastructure.
@@ -47,7 +47,7 @@ The starter leaves `coEditing` off; the edit lock then works as before and none 
 - **Other WebSocket handlers** on the same server must leave room paths alone: use a `ws` server created with `noServer: true` that handles only its own paths.
 - **Collections need revisions.** Co-editing applies only to collections with `revisions` in `supports`; others keep the edit lock.
 
-After enabling it, open one entry in two browsers and confirm both avatars appear and concurrent rich text edits merge. API clients see different conflicts while an entry is co-edited; see [EmDash 1.5 upgrade](emdash-1.5-upgrade.md#collaborative-editing). Workers sites need the `EMDASH_ROOMS` Durable Object binding and room class exports instead; follow the official Cloudflare co-editing guide.
+After enabling it, open one entry in two browsers and confirm both avatars appear and concurrent rich text edits merge. API clients see different conflicts while an entry is co-edited: a co-edited entry has no edit lock, `_rev` writers get `409 CONFLICT` more often, and MCP publish/unpublish/schedule/discard conflict while a room holds unsaved edits. Workers sites need the `EMDASH_ROOMS` Durable Object binding and room class exports instead; follow the official Cloudflare co-editing guide.
 
 ---
 
@@ -56,6 +56,21 @@ After enabling it, open one entry in two browsers and confirm both avatars appea
 When deploying to Cloudflare Workers, Astro compiles templates for serverless edge isolates, EmDash connects to Cloudflare D1, and media is stored in Cloudflare R2.
 
 The commands here are Wrangler commands, which Baseline sites use. The Cloudflare CLI (`cf`, 1.0 since December 2026) is not yet for site projects; its equivalents and pitfalls are in [Cloudflare CLI and Wrangler](cloudflare-cli.md).
+
+### Workers entry point
+
+Scheduled Workers Cache purges require EmDash's `EmDashWorker` class as the Worker's default export in `src/worker.ts`:
+
+```ts
+export {
+	EmDashWorker as default,
+	EmDashRoom,
+	EmDashRoomSite,
+	PluginBridge,
+} from "@emdash-cms/cloudflare/worker";
+```
+
+A site with its own `fetch` or `scheduled` handler extends `EmDashWorker` instead and calls `invalidateViaDefaultEntrypoint: true` in `createScheduledHandler` so cache purges stay on the default entrypoint. `npx emdash doctor` recognizes the class export and flags legacy object-style exports.
 
 ### Recovery and release gates
 

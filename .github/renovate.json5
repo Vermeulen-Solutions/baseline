@@ -48,7 +48,7 @@
       enabled: false,
     },
     {
-      description: 'Overrides are reviewed security pins, removed once upstream ships a fix (docs/dependency-review-2026-10-25.md). Security fixes to them still open (vulnerabilityAlerts).',
+      description: 'Overrides are reviewed security pins, removed once upstream ships a fix. Security fixes to them still open (vulnerabilityAlerts).',
       matchDepTypes: ['overrides'],
       enabled: false,
     },

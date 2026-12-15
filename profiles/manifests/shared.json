@@ -83,8 +83,6 @@
     "tests/reference-research.test.mjs",
     "tests/world-record.test.mjs",
     "docs/design-framework.md",
-    "docs/architecture-hardening-upgrade.md",
-    "docs/upgrades/architecture-hardening-static.patch",
     "scripts/css-contracts.mjs",
     "scripts/check-css-contracts.mjs",
     "tests/css-contracts.test.mjs",

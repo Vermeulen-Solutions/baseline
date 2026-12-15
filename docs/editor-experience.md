@@ -1,6 +1,6 @@
 # Making the EmDash Admin Easy for Non-Technical Editors
 
-This guide applies to the `emdash` profile (EmDash 1.5). It collects what a review of a live site's admin, done from the point of view of a non-technical editor working in French, taught us. The editor could publish news, but stalled on number fields, English option values, a crowded sidebar and lists that did not say what each entry was for. Each section says what to do and points to a template or helper where Baseline has one.
+This guide applies to the `emdash` profile. It collects what a review of a live site's admin, done from the point of view of a non-technical editor working in French, taught us. The editor could publish news, but stalled on number fields, English option values, a crowded sidebar and lists that did not say what each entry was for. Each section says what to do and points to a template or helper where Baseline has one.
 
 Start from the editor's real tasks, as [the editor handoff guide](editor-handoff.md) describes: walk through each task in the admin as that person, in their language, on a phone as well as a desktop, and write down every place where they would need to ask someone.
 
@@ -69,9 +69,9 @@ emdash({
 })
 ```
 
-EmDash 1.5 accepts `calendar`, `media`, `comments`, `menus`, `redirects`, `widgets`, `sections`, `bylines` and `import`; an unknown name fails the build. Hidden pages stay reachable by URL. Hide an area only when the site stores and renders nothing from it.
+EmDash accepts `calendar`, `media`, `comments`, `menus`, `redirects`, `widgets`, `sections`, `bylines` and `import`; an unknown name fails the build. Hidden pages stay reachable by URL. Hide an area only when the site stores and renders nothing from it.
 
-For the rest, each editor can simplify their own account once: their name → Settings → Personal → Language, and Settings → Sidebars (the Navigation and Editor sidebar tabs) to switch off entries and panels they do not use; Reset restores everything. Put these steps in the help page. The French admin catalog in EmDash 1.5 leaves "Sidebars", its tabs and several panel names in English, so name them as shown. These settings belong to the editor's account: set them with the editor, not for them.
+For the rest, each editor can simplify their own account once: their name → Settings → Personal → Language, and Settings → Sidebars (the Navigation and Editor sidebar tabs) to switch off entries and panels they do not use; Reset restores everything. Put these steps in the help page. Where the admin catalog leaves "Sidebars", its tabs or panel names in English, name them as shown. These settings belong to the editor's account: set them with the editor, not for them.
 
 ## 5. Trap: `translationGroup`, not `translation_group`
 

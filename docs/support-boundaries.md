@@ -27,9 +27,8 @@ Profile selects editing/runtime independently of Standard/Express delivery track
 
 ## Tested scope and evidence
 
-- [Standards 0.5.0](../standards/releases/0.5.0.md) is the current scoped Node/SQLite/local-media and Windows Chromium certification (`standards/manifest.json`); earlier releases and their evidence are under `standards/releases/`. Resolve the immutable standards reference for downstream audits; current main is not automatically that certified release. See [standards releases](standards-releases.md).
-- [Platform-profile verification](verification/platform-profiles.md) records independent generated builds and browser checks. Its linked Sveltia pilot verified token publishing on a disposable static deployment, with OAuth, fine-grained PAT and automatic Git hosting limitations stated separately.
-- Phase 5 infrastructure evidence (`audit/phase-5-2026-10-16/README.md`, pruned from the repository on 2026-11-03; in Git history) covers synthetic offline transports and a local CMS media/content API rehearsal. It does not certify live Workers/D1/R2, cloud restore or browser editor saving.
+- `standards/manifest.json` records the current scoped Node/SQLite/local-media and Windows Chromium certification (`standardsVersion`, tag `standards-v<version>`); releases and their evidence are under `standards/releases/`. Resolve the immutable standards reference for downstream audits; current `main` is not automatically that certified release. See [standards releases](standards-releases.md).
+- [Platform Profiles](platform-profiles.md#updating-and-delivery) documents independent generated builds and `test:profiles` checks across `static` and `static-sveltia`. Credentialed Sveltia OAuth, fine-grained PAT and automatic Git hosting integration remain site-specific acceptance.
 - [Native forms evaluation](forms-adoption.md) distinguishes tested local storage/validation from external delivery, Workers and full accessibility/editor acceptance.
 - [Gallery migration case study](../audit/gallery-migration-case-study.md) is a privacy-edited architectural example, not a reproducible client receipt or universal importer guarantee.
 

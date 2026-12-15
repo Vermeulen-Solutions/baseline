@@ -23,7 +23,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `MediaStage`, `IndexList`, `PhotoSet`, `src/styles/expressive.css` | All | Image-led stage, ruled index, bleed, frame shapes, photograph treatments, fitted display line, scroll-driven reveals, page-transition styles (opt-in) | [Expressive layer](#expressive-layer-opt-in) |
 | `SearchDialog` | All, when search is configured | Pagefind search in a native dialog | [Optional site search](search.md) |
 | `PostListItem` | EmDash | Starter blog list row (`post`, `showDate`) | Starter routes |
-| `StaticMetadata` (`profiles/static/project/src/components/`) | Static profiles | Build-time title, description, canonical and JSON-LD | [Metadata phase 2](verification/metadata-phase-2.md) |
+| `StaticMetadata` (`profiles/static/project/src/components/`) | Static profiles | Build-time title, description, canonical and JSON-LD | [Platform profiles](platform-profiles.md#shared-presentation) |
 
 `PortableTextHeading` and `PortableTextUnknown` are internal RichText block renderers, and `src/components/dev/` holds the development styleguide; neither is a component for site pages.
 
@@ -44,7 +44,7 @@ All three forward other HTML attributes, `class`, `class:list` and `style`.
 
 ## Native structural composition
 
-Compose open-slot `Disclosure`, `Cluster` and `Sidebar` alongside `Section`, `Container`, `Grid` and `Card`. Disclosure delegates toggling, grouping and closed-content focus exclusion to native details/summary; Cluster wraps children, and Sidebar preserves main-first DOM order while adapting to its host's width. See [native composition](native-composition.md) for exact slots and semantic limits. Both foundations run the same production specimens; Markdown and Portable Text remain platform-owned. Existing sites follow the explicit [architecture upgrade](architecture-hardening-upgrade.md) before adopting shared specimens that import new paths.
+Compose open-slot `Disclosure`, `Cluster` and `Sidebar` alongside `Section`, `Container`, `Grid` and `Card`. Disclosure delegates toggling, grouping and closed-content focus exclusion to native details/summary; Cluster wraps children, and Sidebar preserves main-first DOM order while adapting to its host's width. See [native composition](native-composition.md) for exact slots and semantic limits. Both foundations run the same production specimens; Markdown and Portable Text remain platform-owned.
 
 ## Responsive media
 
@@ -253,17 +253,17 @@ With cross-document transitions, a small inline head script (`src/lib/page-trans
 
 `expressive.css` is about 10 KB before compression (about 2 KB compressed) and has no script; `MediaStage`, `IndexList` and `PhotoSet` ship no script; the transition script is about 6 KB inline (about 2 KB compressed) and only on sites that set `transitionStyle`; a cross-document site no longer carries the client-router script, about 30 KB inline per page. Scroll-driven animations run in Chromium and Safari 26; view-transition types of motion run in Chromium and Safari 18+; `match-element` arrival in Chromium and recent Safari. Firefox and older browsers show the pages at rest, with the ordinary crossfade or a plain page load.
 
-## Tranche coverage
+## Public runtime and component capabilities
 
-The sections below document the shipped contracts across Tranches 1–5. These capabilities are shared infrastructure; client layouts, branding, endpoint provisioning and deployment remain site-owned.
+The sections below document the shipped public runtime, form, transition and navigation capabilities. These capabilities are shared infrastructure; client layouts, branding, endpoint provisioning and deployment remain site-owned.
 
-| Tranche | Public contracts |
+| Capability area | Public contracts |
 | --- | --- |
-| 1 | [Navigation lifecycle and warming](#navigation-lifecycle-and-warming), navigation ownership, scroll intent and BFCache cleanup |
-| 2 | [Progressively enhanced forms](#progressively-enhanced-forms) and [skeleton loading geometry](#skeleton-loading-geometry) |
-| 3 | [Directional transitions](#directional-transitions) and [targeted swaps and persistence](#targeted-swaps-and-persistence) |
-| 4 | [Accessible interactive primitives](#accessible-interactive-primitives), theme state and [capabilities](#build-time-capabilities-virtualbaselinecapabilities) |
-| 5 | [Content navigation primitives](#content-navigation-and-structured-primitives) and [CMS heading parity](#emdash-cms-heading-ids-richtextastro-emdash-headingsts) |
+| Navigation & warming | [Navigation lifecycle and warming](#navigation-lifecycle-and-warming), navigation ownership, scroll intent and BFCache cleanup |
+| Forms & loading | [Progressively enhanced forms](#progressively-enhanced-forms) and [skeleton loading geometry](#skeleton-loading-geometry) |
+| Transitions & swaps | [Directional transitions](#directional-transitions) and [targeted swaps and persistence](#targeted-swaps-and-persistence) |
+| Interactive & platform | [Accessible interactive primitives](#accessible-interactive-primitives), theme state and [capabilities](#build-time-capabilities-virtualbaselinecapabilities) |
+| Content & heading parity | [Content navigation primitives](#content-navigation-and-structured-primitives) and [CMS heading parity](#emdash-cms-heading-ids-richtextastro-emdash-headingsts) |
 
 ## Navigation lifecycle and warming
 
