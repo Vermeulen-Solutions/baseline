@@ -31,9 +31,11 @@ Re-open each cited file to falsify candidates before presenting them, and cap un
 
 ### Turn an audit into a delivery plan
 
-For an audit request, use `new-site-workflow`'s **Audit requests and release completion** policy. Lead with a recommended follow-up sequence, why it matters, the changes and boundaries, meaningful decisions and how success will be verified. Keep diagnostic detail behind those actions; producing a report is not a substitute for proposing what to do next. An audit-only request ends with that actionable plan for user selection, not unrequested code or CMS changes. Reuse any implementation scope already approved.
+Follow [Audit requests and release completion](decisions-and-release.md#audit-requests-and-release-completion): an unqualified audit request asks for an actionable follow-up plan, boundaries, meaningful decisions, and release scope (commit, push, deploy target, live checks) first, without applying unrequested code or CMS changes; once authorized, carry through release without repeated continuation prompts.
 
-Plan through release where applicable: verified changes, commit, push to the named branch, deployment to the named environment and live checks. Establish those targets and authority early; carry out authorized release steps after verification without another continuation prompt. Respect local-only scope and report genuinely missing authority precisely. A reusable-template or documentation change need not have a site deployment.
+### Older sites and command availability
+
+Commands named in Baseline skills are this starter's script names. Older or receipt-free checkouts often lack newer scripts (`verify`, `verify:fast`, `doctor`, `audit:html`, `check:art-direction`, `design:tokens`, `test:design`, `sync:baseline`, `audit:page`) or `docs/` guides: inspect `package.json` `scripts` (and `commands` in `baseline:inspect --json` when installed, noting it covers core scripts only) before running any named command. When a command is absent, use the site's own equivalent from its `AGENTS.md` and `package.json` (for example `typecheck`, `test`, lint, and `build` in place of `verify`) or run manual source and browser checks and report them as manual. Never install Baseline tooling or CMS packages solely to match a script name; adding missing capabilities is a separate reviewed adoption via `docs/baseline-updates.md`.
 
 ## Follow the affected surfaces
 

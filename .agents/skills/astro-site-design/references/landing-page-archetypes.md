@@ -165,24 +165,21 @@ Commit to a header architecture from the record's `Header:` line (`capsule`, `ha
 
 ### 4. Instant Page Transitions & Hover Prefetching (`<ClientRouter fallback="swap" />`)
 
-When opting out of the default zero-JS cross-document shell to enable `<ClientRouter />` with `20ms` `pointerover` HTML + `img.decode()` warming, `<head>` CSS deduplication, an `80ms` `astro:before-preparation` image decode gate, and `250ms` (`--duration-slow`) native View Transitions:
+When opting out of the default cross-document shell (`baseline-utilities.md` holds the full timings and `Base.astro` / `SiteShell.astro` editor guards), slot `<ClientRouter fallback="swap" />` into `<SiteShell>` with `pageTransitions="none" prefetch="off"` and use the router hooks:
 
-1. **Slot `<ClientRouter fallback="swap" />` into `<SiteShell>` inside `src/layouts/Base.astro` (with `pageTransitions="none" prefetch="off"` so `<ClientRouter />` owns navigation and warming alone):**
-   ```astro
-   ---
-   import { ClientRouter } from 'astro:transitions';
-   import SiteShell from './SiteShell.astro';
-   ---
-   <SiteShell spacingPolicy="automatic-v2" title={title} metadataOwner="platform" lang={lang} pageTransitions="none" prefetch="off">
-     <ClientRouter fallback="swap" slot="head" />
-     <!-- head metadata, header, main slot, footer -->
-   </SiteShell>
-   ```
-   (`SiteShell.astro` already marks `a.skip-link` with `data-astro-reload` so native `#main-content` keyboard focus transfer is preserved.)
-2. **Follow the View Transition Script Lifecycle:**
-   - Re-apply any dynamic `<html>` surface/theme attributes inside `document.addEventListener('astro:after-swap', applySurfaceState)` so the new DOM frame paints without a flash (`SiteShell.astro` already persists `baseline:surface` across swaps automatically).
-   - Bind all interactive UI behavior (drawers, tab switchers, calculators) inside `document.addEventListener('astro:page-load', () => { ... })` instead of `DOMContentLoaded`.
-   - On `emdash` CMS sites, add `data-astro-reload` to `/_emdash/*` links and server-validated `<form method="post">` elements, or restrict `<ClientRouter />` to public routes where live inline Portable Text editing is not active.
+```astro
+---
+import { ClientRouter } from 'astro:transitions';
+import SiteShell from './SiteShell.astro';
+---
+<SiteShell spacingPolicy="automatic-v2" title={title} metadataOwner="platform" lang={lang} pageTransitions="none" prefetch="off">
+  <ClientRouter fallback="swap" slot="head" />
+  <!-- head metadata, header, main slot, footer -->
+</SiteShell>
+```
+
+- Re-apply any custom `<html>` attributes in `astro:after-swap` (`SiteShell.astro` persists `baseline:surface` automatically) and bind interactive scripts in `astro:page-load`.
+- On `emdash`, add `data-astro-reload` to `/_emdash/*` links and server-validated `<form method="post">` forms (`SiteShell.astro` marks `a.skip-link` with `data-astro-reload` by default).
 
 ### 5. Zero-JS Sticky Stacking Cards (`.stack-cards` & `.stack-card`)
 
@@ -244,13 +241,9 @@ Embed live-coded CSS bar charts directly inside `<Card>` or Bento cells without 
 </div>
 ```
 
-### 8. Progressive-Enhancement Scroll Reveals (`[data-reveal]`) & FOUC-Free Daylight / Dark Mode (`<SiteShell surface="...">` + `[data-surface-toggle]`)
+### 8. Scroll Reveals (`[data-reveal]`) & Daylight / Dark Mode (`<SiteShell surface="...">` + `[data-surface-toggle]`)
 
-- **Scroll Reveals:** Add `data-reveal` and optional `data-reveal-delay="120"` (`ms`) to cards or sections. Content remains 100% visible when JS is disabled or when already above the fold; `global.css` animates `[data-reveal]` with CSS scroll-driven `animation-timeline: view()` by default, while `SiteShell.astro` enables `html[data-reveal-ready]` and `IntersectionObserver` fallback only when scroll-driven animations are unsupported (automatically respecting `prefers-reduced-motion: reduce`).
-- **Light/Dark Mode & Daylight Switch (`surface="dark|light|system"`):**
-  1. Choose the default surface in `Base.astro` on `<SiteShell>`: pass `surface="dark"` for dark-first sites (`Technical Systems`, `Luminous Futurism`, or a dark-first custom brand built via `token-handoff.md`) that offer a **Daylight Switch**, `surface="light"` for daylight-first sites that offer a **Night Switch**, or `surface="system"` to follow `prefers-color-scheme: dark` until the user overrides it. When the public pages are dark by design (`surface="dark"`), also pass `darkReaderLock`: it adds `<meta name="darkreader-lock">`, the opt-out the Dark Reader extension documents. Without it the extension recoloured white text on a dark ground to near-black on a real site, and the page became unreadable. Leave it off for light and `system` sites, whose visitors may rely on the extension.
-  2. When `<html data-surface="dark">` or `<html data-surface="light">` is active, `global.css` automatically derives a deeper `--color-page` canvas beneath `--color-surface` cards and `--color-elevated` controls so 3-tier depth is preserved in both modes.
-  3. Render a `[data-surface-toggle]` button anywhere in the header or footer and use `[data-surface-icon="light"]` (shown when in dark mode, inviting a switch to daylight) and `[data-surface-icon="dark"]` (shown when in light mode, inviting a switch to dark) for zero-JS label/icon swapping:
+See [baseline-utilities.md](baseline-utilities.md) for how CSS `animation-timeline: view()` `[data-reveal]` and 3-tier `--color-page` / `--color-surface` / `--color-elevated` surface derivations work. Pass `<SiteShell surface="dark|light|system">` in `Base.astro` (add `darkReaderLock` when public pages are dark by design so Dark Reader does not recolour light text), and place a `[data-surface-toggle]` control with `[data-surface-icon="light"]` / `[data-surface-icon="dark"]` children:
 
 ```astro
 <button type="button" class="badge-pill" data-surface-toggle aria-label="Toggle color theme" aria-pressed="true">
@@ -400,9 +393,7 @@ To avoid repetitive equal-width 3-column card rows and flat link styling, combin
      <div slot="fallback" class="skeleton-shimmer" style="block-size: 2.5rem; inline-size: 14rem;" aria-hidden="true"></div>
    </LiveTelemetryBanner>
    ```
-5. **Speculation Rules Prefetch & Progressive-Enhancement `astro:actions` Forms:**
-   - The starter Base layouts pass `prefetch="moderate"` to `<SiteShell>`, which emits a static `<script type="speculationrules">` so Chromium browsers prefetch hovered same-origin links with no script. Use `"conservative"` for click-start only, `"off"` with ClientRouter. Do not switch on Astro's `prefetch` config or `experimental.clientPrerender` as well: two prefetchers double the requests, and prerender runs a page's scripts and analytics before the visitor arrives.
-   - Use `defineAction({ accept: 'form', input: z.object(...) })` in `src/actions/index.ts` so `<form method="POST" action={actions.contact}>` validates on the server with zero client JS required.
+5. **Speculation Rules Prefetch & `astro:actions` Forms:** Keep `Base.astro`'s `prefetch="moderate"` (`"off"` with `ClientRouter`, never enabling Astro's `prefetch` or `experimental.clientPrerender` alongside it; see [baseline-utilities.md](baseline-utilities.md)), and use `defineAction({ accept: 'form', input: z.object(...) })` in `src/actions/index.ts` for zero-JS progressive-enhancement form validation.
 
 ## Schema.org structured data patterns
 
