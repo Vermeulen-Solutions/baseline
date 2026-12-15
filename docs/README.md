@@ -18,21 +18,17 @@
 
 Baseline provides two Astro foundations and three Platform Profiles: **`static`** (developer/agent edits files), **`static-sveltia`** (browser editing of the same files), and **`emdash`** (relational CMS, live canvas and MCP). Shared tokens, layout primitives and component quarantine serve all three.
 
-- **[Platform Profiles](platform-profiles.md):** compare content editing, hosting, infrastructure costs and project generation.
+- **[Platform Profiles](platform-profiles.md):** compare content editing, hosting, infrastructure costs and project generation, plus independent profile verification commands.
 - **[Capability and Support Boundaries](support-boundaries.md):** upstream versus Baseline responsibilities, runtime expectations, tested scopes and site-specific acceptance.
 - **[Baseline Updates](baseline-updates.md):** existing-site catch-up across dependencies, skills and starter capabilities, plus bounded static synchronization and explicit migrations that preserve client changes.
-- **[Architecture Hardening Upgrade](architecture-hardening-upgrade.md):** generator 0.4.0, explicit existing-site additions, reviewed static patch and preservation/rollback contracts.
-- **[Release and Adoption Acceptance](verification/architecture-hardening-phase-8.md):** current CMS/static rehearsals, downstream preservation evidence and explicit manual limits.
-- **[Real Downstream Update Rehearsal](verification/baseline-sync-rehearsal.md):** immutable GitHub updates, rename bridging and preserved design conflicts across both static profiles and provenance forms.
 - **[Generation Manifests](../profiles/README.md):** explicit file/dependency inventories and independent profile verification.
 - **[Optional Project Inspection](project-inspection.md):** source-derived profile facts, available commands, entry points and a bounded declared-props pilot.
 - **[Local Public-Page Evidence](page-performance.md):** optional controlled loading/resource observations and actual rendered-font readback, with explicit local-only limits.
 - **[Project Context and Document Scope](project-context.md):** optional client brief, AGENTS.md working rules, DESIGN.md references and focused handoffs.
 - **[Detailed Site Working Rules](site-working-rules.md):** task-specific implementation, rendering, layout and production contracts for the root foundation.
 - **[Maintaining Baseline](../CONTRIBUTING.md):** contributor and agent guidance for improving the reusable starter, generators, distribution and checks.
-- **[Platform Profile Verification](verification/platform-profiles.md):** milestone test results, reproduction commands and verification scope.
 
-Current EmDash pin: 1.8.0; see [the upgrade and adoption guide](emdash-1.8-upgrade.md). Native Forms 0.2.17 remains opt-in. The [1.7](emdash-1.7-upgrade.md), [1.6](emdash-1.6-upgrade.md), [1.5](emdash-1.5-upgrade.md) and [1.4](emdash-1.4-upgrade.md) guides are retained as history.
+Current EmDash pin: 1.8.0; see [the upgrade and adoption guide](emdash-1.8-upgrade.md). Native Forms 0.2.17 remains opt-in.
 
 CMS modeling, deployment, registry and migration guides below apply to `emdash` unless stated otherwise. Static Sveltia projects include their own `docs/sveltia-cms.md` for repository configuration, OAuth proxy/PAT options and native media paths.
 
@@ -67,12 +63,6 @@ Bounded fluid scales, root-font/inline-axis assumptions and diagnostics, reading
 - **[Reusable Public Patterns & Primitives](reusable-public-patterns.md)**  
 An index of every shipped component with its props: SiteShell, Section/Container/Grid with token `gap`, Cards/media and galleries, ClientRouter lifecycle, warming and speculation-rules prefetch, progressive forms with inline field errors, skeleton geometry, directional transitions and persistent swaps, accessible Tabs/CopyButton/theme controls, BeforeAfter, Stars and quote helpers, Hours, consent-aware Analytics, ConsentBanner, click-to-load VideoEmbed/MapEmbed, heading/TOC/Callout/Steps primitives, and platform capabilities.
 - **[Optional Site Search](search.md)** Opt-in Pagefind SearchDialog with native `<dialog>`, lazy bundle loading, profile-aware `search:index`, explicit EmDash public exports and configuration-versus-readiness receipts.
-- **[CMS Metadata Ownership Verification](verification/metadata-phase-1.md)** Shared-shell compatibility, article semantics, public-origin defaults, editor/plugin precedence, and the disposable local metadata rehearsal.
-- **[Static Metadata and Safe JSON-LD](verification/metadata-phase-2.md)** Static/Sveltia ownership, public URL and image policy, independent profile verification, and explicit existing-site adoption.
-- **[Foundational Interaction Journeys](verification/interactions-phase-3.md)** Local keyboard, error recovery, no-JS and motion checks across CMS/static profiles, with explicit manual AT limits.
-- **[Astro Accessibility Lint](verification/template-lint-phase-4.md)** Portable parser/rules, regression probes, runtime floor and additive adoption.
-- **[Native Composition Verification](verification/native-composition-phase-5.md)** Shared production specimens, real browser focus/fragment behavior and calibrated reference comparisons.
-- **[Fluid Mathematics Verification](verification/fluid-tokens-phase-6.md)** Independent numerical contracts, preserved scale values and advisory resize estimates.
 
 ---
 
@@ -86,7 +76,6 @@ An index of every shipped component with its props: SiteShell, Section/Container
 Methodology for migrating WordPress sites: hunting for implicit content entities buried in page builder blocks or ACF repeaters, relational normalization, `routable: false`, admin language strategy, and manifest-driven media preparation (`npm run media:migrate-wp`).
 - **[Editorial Canvas & Content Binding](emdash-editorial-canvas.md)**  
 How to query EmDash collections in Astro templates and bind live editing field proxies (`entry.edit.title`) so clients can visually edit content. Also details the **50-column physical schema budget** for Cloudflare D1 safety.
-- **[EmDash 1.3 Adoption Review](emdash-1.3-upgrade-review.md)** Native AI-training policy, contributor permissions, revisions/custom editor callbacks, scoped MCP names, guest bylines and focused runtime verification.
 - **[Internationalization (i18n)](internationalization.md)**  
 Native row-per-locale multilingual architecture linked by translation groups, avoiding anti-pattern duplicate language columns (e.g. `title_en`).
 - **[Choosing Registry Plugins](plugin-selection.md)** Reviewing permissions and Cloudflare support, needs better met in the site itself, and plugins worth considering or avoiding.
@@ -123,7 +112,7 @@ Optional, surface-independent UX and design references, `DESIGN.md` exchange, vi
 *Performant, responsive image delivery and interactive galleries.*
 
 - **[Native Image Delivery](image-delivery.md)**  
-Native Astro 7.4 image optimization backed by EmDash's storage endpoint. Covers responsive WebP/AVIF generation, aspect ratio preservation, resumable WordPress media preparation (`media:migrate-wp`), and Cloudflare R2 staging.
+Native Astro image optimization backed by EmDash's storage endpoint. Covers responsive WebP/AVIF generation, aspect ratio preservation, resumable WordPress media preparation (`media:migrate-wp`), and Cloudflare R2 staging.
 - **[Prepare Incoming Images](media-preparation.md)** Local Sharp preparation for greenfield builds and day-2 additions on every profile, with prepared EmDash uploads and stored-byte verification.
 - **[Gallery Workflow](gallery-workflow.md)**  
 Progressively enhanced PhotoSwipe lightboxes embedded directly within Portable Text and custom gallery sections.
@@ -140,10 +129,11 @@ Curated prompts for new sites, component quarantine, WP migrations, live token t
 Connecting coding assistants to official Astro/EmDash docs, optional design MCP sources (`designmd-mcp`, `21st.dev`, `Nicelydone`, `Stitch`) used through shared reference research and component quarantine, and generating site-level access tokens with `npm run mcp:token`.
 - **[Skill Synchronization](skill-synchronization.md)**  
 Managing staged updates for mirrored EmDash skills (`sync:emdash-skills`) and shared Vermeulen-maintained skills (`sync:site-skills`) while protecting local customizations.
+- **[Writing Baseline Skills](skill-writing.md)**  
+Rules and checks (`npm run check:skills`) for authoring maintained skills and instruction files.
 - **[Local Workflow Replays](workflow-replay.md)** `workflow:replay` fixtures for re-running recorded workflow briefs.
 - **[Automated Upstream Updates & CI Maintenance](automated-upstream-updates.md)**  
 Reviewed maintenance patches: weekly root dependency proposals, the Renovate pilot for pinned packages and GitHub Actions, manual profile-filtered static source proposals, verification artifacts and explicit skill updates.
-- **[Dependency Advisory Review — October 2026](dependency-review-2026-10-25.md)** Compatible Sharp/transitive patches, remaining Zod paths, profile audit results and existing-site adoption.
 
 ---
 
@@ -155,6 +145,14 @@ Reviewed maintenance patches: weekly root dependency proposals, the Renovate pil
 Read-only SQLite vs. Cloudflare D1 structural parity (`db:diff`), 50-column physical budget inspection, allowlisted privacy-aware seed export (`db:export-seed`), and isolated remote inspection snapshots (`db:pull-remote`).
 - **[Production Deployment & Cloudflare Cutover](production-deployment.md)**  
 Standalone Node.js deployment, Cloudflare Workers/D1/R2 setup, R2 media sync, serverless sessions, and the critical corporate mail DNS preservation checklist (protecting Google Workspace / Microsoft 365).
+- **[Cloudflare CLI (cf) and Wrangler](cloudflare-cli.md)**  
+Why Baseline sites currently use Wrangler, equivalent `cf` commands, and safety guards when both configs exist.
+- **[Cloudflare Backup & Restore](cloudflare-backup-restore.md)**  
+D1/media/key recovery, migration gates and isolated drills.
+- **[Edge Cache & Asset Lifecycle](edge-cache-lifecycle.md)**  
+Explicit freshness, seven-day asset carry-forward, normalization and scheduler verification.
+- **[Scanner-safe Newsletter & Webhooks](newsletter-architecture.md)**  
+Deliberate confirmation and domain-isolated idempotent events.
 - **[Node.js + SQLite Production Backup & Disaster Recovery](node-backup-restore.md)** Consistent SQLite acquisition (.backup / VACUUM INTO), synchronized media/secret bundles, retention schedules, and isolated restore drills.
 - **[Standards Releases & Change Notes](standards-releases.md)**  
 Change notes for every change sites receive, `standards:check`, cutting a release with `standards:release`, tagging and publishing it, and how sites take it.
@@ -175,18 +173,7 @@ Private site registry conventions for agencies managing multiple client deployme
 
 ---
 
-## 📦 8. Starter Provenance & Historical Receipts
+## 📦 8. Plans & Third-Party Licenses
 
-*Background records for maintainers and auditors.*
-
-- **[Clean-History Public Release](public-release.md)**  
-How this repository was sanitized and extracted from internal development history.
-- **[Phase 3 Standards Certification](phase-3-certification.md)**  
-The certification sequence each standards release follows, from the first `standards-v0.1.1` to the current release.
-- **Completed plans and trials:** [font and token follow-up](font-and-token-followup-plan.md), [visual audit acceptance](visual-audit-acceptance-plan.md), [workflow delivery](workflow-delivery-followup-plan.md), [workflow replay follow-up](workflow-replay-followup-plan.md) and the [design-surface trial](design-tool-comparison-2026-10-26.md); current plans are under [plans/](plans/).
-- **[Third-Party Licenses](licenses/)**  
-Attributions for included upstream libraries (EmDash, Noto Sans OFL, PhotoSwipe, Impeccable).
-
-- **[Cloudflare Backup & Restore](cloudflare-backup-restore.md):** D1/media/key recovery, migration gates and isolated drills.
-- **[Edge Cache & Asset Lifecycle](edge-cache-lifecycle.md):** explicit freshness, seven-day asset carry-forward, normalization and scheduler verification.
-- **[Scanner-safe Newsletter & Webhooks](newsletter-architecture.md):** deliberate confirmation and domain-isolated idempotent events.
+- **[Fleet Management Roadmap](plans/fleet-management.md)** Direction from status reporting to fleet update tooling alongside `@emdash-cms/fleet`.
+- **[Third-Party Licenses](licenses/)** Attributions for included upstream libraries (EmDash, Noto Sans OFL, PhotoSwipe, Impeccable, OpenDesign, modern-web-guidance).

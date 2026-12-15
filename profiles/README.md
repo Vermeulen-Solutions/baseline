@@ -75,7 +75,7 @@ renderer consumes one build-time model for description/canonical/social/schema.
 `src/config/routing.ts` supplies both Astro and the model; `SITE_URL` sets the
 public origin. Existing installed projects need explicit adoption for the added
 files, dev-only `parse5` dependency and client-owned wrapper; sync membership is
-unchanged. See [Phase 2](../docs/verification/metadata-phase-2.md).
+unchanged. See [Platform Profiles](../docs/platform-profiles.md).
 Named `head`, `body-start`, `header`, `footer`, `body-end` slots
 accept platform contributions. The existing `Base.astro` remains the EmDash
 wrapper: queries, cache hints, menus, widgets, search and page contribution context

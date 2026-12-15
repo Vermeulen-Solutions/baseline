@@ -81,7 +81,7 @@ Screenshots do not certify editor saves, Cloudflare, provider delivery or WCAG c
 
 ## Foundational interaction additions
 
-The functional selection also verifies public skip-link focus transfer, resolved field error relationships, and a developer-only `/_form-recovery` route with real invalid POST/repeated failure/correction flows, with and without document JavaScript or available session support. The normal artifact excludes the fixture and reserves its URL as 404. Native summary autofocus is an explicit response policy; manual screen-reader announcements remain untested. See [Phase 3](verification/interactions-phase-3.md).
+The functional selection also verifies public skip-link focus transfer, resolved field error relationships, and a developer-only `/_form-recovery` route with real invalid POST/repeated failure/correction flows, with and without document JavaScript or available session support. The normal artifact excludes the fixture and reserves its URL as 404. Native summary autofocus is an explicit response policy; manual screen-reader announcements remain untested.
 
 For both independently generated static profiles, run `npm run test:profiles -- --public-browser` locally. This adds public keyboard, no-JS, reduced-motion and narrow text-spacing checks to the existing HTTP pilot; it leaves Sveltia remote admin sign-in/publishing outside that mode. CI rejects the browser flag and retains ordinary HTTP-only profile verification.
 

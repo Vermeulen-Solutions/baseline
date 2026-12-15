@@ -182,28 +182,7 @@ Once your components are mounted on `/_styleguide` and representative routes:
 
 ---
 
-## 2. Historical Token Mapping Findings
-
-The retired bridge used `@google/design.md@0.4.0` and the alpha specification at commit `9bf8eae`. These observations describe that reviewed version; they are not a compatibility promise for other releases or a requirement for current sites.
-
-The historical neutral specimen and sidecar mappings remain in [`audit/visual-concepts/neutral-interchange/`](../audit/visual-concepts/neutral-interchange/) as reference evidence. They are not installed into generated sites or executed by the current checks.
-
-### Observed Format Mappings & Schema Boundaries
-
-The historical mapping sidecar (`mapping.json`) documented these boundaries:
-
-| Source Token / Case | `DESIGN.md` Representation | Observed Limitation in 0.4.0 |
-| :--- | :--- | :--- |
-| `--color-action` (OKLCH) | `colors.primary` accepts raw OKLCH expression | `css-vars` export converts to sRGB hex; original gamut intent is lost. Retain OKLCH in source. |
-| Semantic Alias | `{colors.primary}` | Export duplicates the resolved value instead of preserving the token reference. |
-| Fluid scales (`clamp()`) | Retained in `mapping.json` and prose | Alpha Dimension schema cannot express `clamp()/calc()/vi`. Never flatten fluid scales into fixed px sizes. |
-| Body font stack | `typography.body.fontFamily` | Lint accepts partial roles; `css-vars` exporter omits typography when `fontSize` is absent. |
-| Control radius | `rounded.control` | Namespace differs from production `--radius-control`. Review before merging. |
-| Surface & focus roles | Documented in sidecar prose | `data-surface="dark"` changes contextual focus ink; no independent full dark theme is inferred. |
-
----
-
-## 3. Guiding Rules
+## 2. Guiding Rules
 
 - **Source Code is Authoritative:** `src/styles/global.css` and Astro component templates own production values. `DESIGN.md` and external registries act as bridges, never runtime dependencies.
 - **Review Exchange Output:** Never redirect an external export over `global.css`, and never paste un-quarantined registry components directly into `src/pages/`.

@@ -4,7 +4,7 @@ These presentation primitives use the existing Tailwind v4 semantic tokens. They
 
 ## Automatic-v2 contract
 
-The site-owned Base explicitly selects `spacingPolicy="automatic-v2"` on SiteShell; shared SiteShell defaults legacy for installed-site compatibility. Standard Sections and Containers provide structural stack gaps; `layout="custom"` relinquishes display/direction/gap. Breakout retains named tracks. RichText owns bounded editorial rhythm; structural collections own their alignment. CSS and the existing token CLI remain authoritative without a settings panel or second token store. See [implementation progress](../audit/automatic-spacing-progress.md) for evidence and limits.
+The site-owned Base explicitly selects `spacingPolicy="automatic-v2"` on SiteShell; shared SiteShell defaults legacy for installed-site compatibility. Standard Sections and Containers provide structural stack gaps; `layout="custom"` relinquishes display/direction/gap. Breakout retains named tracks. RichText owns bounded editorial rhythm; structural collections own their alignment. CSS and the existing token CLI remain authoritative without a settings panel or second token store.
 
 ## Cascade layers and spacing ownership
 

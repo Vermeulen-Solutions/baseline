@@ -1062,7 +1062,7 @@ Cut Baseline standards release [version] from main.
 
 Follow docs/standards-releases.md step by step. List pending notes with
 npm run standards:check -- --list and confirm [version] covers the largest bump.
-Certify the candidate commit (docs/phase-3-certification.md) and record the
+Certify the candidate commit (`docs/standards-releases.md#certification-sequence`) and record the
 evidence; update standards/manifest.json by hand for what certification
 decides, leaving standardsVersion to the script. Run npm run standards:release
 with --dry-run, then for real with --source-commit <certified SHA> and a short
