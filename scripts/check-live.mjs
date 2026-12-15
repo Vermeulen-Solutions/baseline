@@ -22,6 +22,7 @@
 // Run it locally: Cloudflare bot protection answers data-centre runners (GitHub Actions) with a
 // challenge, which would be measured instead of the site.
 import { argumentsOf, isMain } from './infrastructure-io.mjs';
+import { anchorExempt, scanHTML } from './html-tags.mjs';
 
 const TIMEOUT_MS = 20_000;
 
@@ -100,9 +101,9 @@ export function stylesheetHrefs(html, pageUrl) {
   return [...hrefs];
 }
 
-async function get(url, { redirect = 'manual' } = {}) {
-  const response = await fetch(url, { redirect, signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': 'baseline-check-live' } });
-  return { status: response.status, location: response.headers.get('location'), body: response.status === 200 ? await response.text() : (await response.arrayBuffer(), '') };
+async function get(url, { redirect = 'manual', method = 'GET' } = {}) {
+  const response = await fetch(url, { method, redirect, signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': 'baseline-check-live' } });
+  return { status: response.status, location: response.headers.get('location'), body: method === 'GET' && response.status === 200 ? await response.text() : (await response.arrayBuffer(), '') };
 }
 
 // Every page the sitemap (or its index) lists, rerooted on the checked origin, with the hreflang
@@ -189,16 +190,18 @@ export async function measureTiming(pages, { samples = 3, timer = timeRequest, t
   };
 }
 
-export async function checkLive({ origin, maxPages = 300, strictSeo = false }, fetcher = get) {
+export async function checkLive({ origin, maxPages, strictSeo = false, links = false }, fetcher = get) {
+  const pageLimit = maxPages ?? (links ? 200 : 300);
   const base = new URL(origin).origin;
   const report = { origin: base, health: null, pages: [], redirects: [], failures: [], warnings: [], stylesheets: [], extra: {} };
   const health = await fetcher(new URL('/_emdash/api/health', base).href, { redirect: 'follow' });
   if (health.status === 200) { try { report.health = JSON.parse(health.body).data ?? null; } catch {} }
   const listed = await sitemapEntries(base, fetcher);
   const inSitemap = new Set(listed.pages);
-  const pages = listed.pages.slice(0, maxPages);
+  const pages = listed.pages.slice(0, pageLimit);
   if (!pages.includes(new URL('/', base).href)) pages.unshift(new URL('/', base).href);
   const sheets = new Map();
+  const crawledPages = new Map();
   for (const page of pages) {
     let response = await fetcher(page);
     let final = page;
@@ -211,6 +214,7 @@ export async function checkLive({ origin, maxPages = 300, strictSeo = false }, f
     }
     report.pages.push({ url: page, status: response.status });
     if (response.status !== 200) { report.failures.push(`${page} answered ${response.status}${final !== page ? ` (after a redirect to ${final})` : ''}`); continue; }
+    crawledPages.set(final, response.body);
     if (final === page && inSitemap.has(page)) report.warnings.push(...seoWarnings(page, response.body, listed.alternates.get(page)));
     for (const href of stylesheetHrefs(response.body, final)) if (!sheets.has(href)) sheets.set(href, page);
   }
@@ -218,6 +222,100 @@ export async function checkLive({ origin, maxPages = 300, strictSeo = false }, f
     const response = await fetcher(href, { redirect: 'follow' });
     report.stylesheets.push({ url: href, status: response.status, firstSeenOn: page });
     if (response.status !== 200) report.failures.push(`Stylesheet ${href} (used by ${page}) answered ${response.status}`);
+  }
+  if (links) {
+    const pageKeys = new Map();
+    const assetChecks = new Map();
+    const anchorChecks = [];
+    const queue = [];
+    const queued = new Set();
+    const enqueuePage = href => {
+      const u = new URL(href, base);
+      if (u.origin !== base) return;
+      const key = u.origin + u.pathname + u.search;
+      if (!queued.has(key)) { queued.add(key); queue.push(key); }
+    };
+    const recordHtmlLinks = (pageUrl, html) => {
+      const tags = scanHTML(html);
+      const anchors = new Set(tags.flatMap(({ name, attrs }) => [attrs.id, ...(name === 'a' ? [attrs.name] : [])]).filter(Boolean));
+      pageKeys.set(pageUrl, anchors);
+      for (const { name, attrs } of tags) {
+        if (name === 'a' && attrs.href !== undefined) {
+          let u;
+          try { u = new URL(attrs.href.trim(), pageUrl); } catch { continue; }
+          if (!['http:', 'https:'].includes(u.protocol) || u.origin !== base) continue;
+          const dest = u.origin + u.pathname + u.search;
+          enqueuePage(dest);
+          if (u.hash) {
+            const frag = decodeURIComponent(u.hash.slice(1));
+            if (frag && !anchorExempt(frag)) anchorChecks.push({ from: pageUrl, to: dest, frag, raw: attrs.href.trim() });
+          }
+        } else if ((name === 'img' || name === 'script') && attrs.src) {
+          let u;
+          try { u = new URL(attrs.src.trim(), pageUrl); } catch { continue; }
+          if (u.origin === base && !assetChecks.has(u.href)) assetChecks.set(u.href, pageUrl);
+        } else if (name === 'link' && attrs.href) {
+          const rels = (attrs.rel ?? '').toLowerCase().split(/\s+/);
+          if (rels.some(r => ['icon', 'apple-touch-icon', 'manifest'].includes(r))) {
+            let u;
+            try { u = new URL(attrs.href.trim(), pageUrl); } catch { continue; }
+            if (u.origin === base && !assetChecks.has(u.href)) assetChecks.set(u.href, pageUrl);
+          }
+        }
+      }
+    };
+    for (const [pageUrl, html] of crawledPages) {
+      queued.add(pageUrl);
+      recordHtmlLinks(pageUrl, html);
+    }
+    const llms = await fetcher(new URL('/llms.txt', base).href, { redirect: 'follow' });
+    if (llms.status === 200 && llms.body) {
+      for (const match of llms.body.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
+        try {
+          const u = new URL(match[1], base);
+          if (['http:', 'https:'].includes(u.protocol) && u.origin === base) enqueuePage(u.href);
+        } catch {}
+      }
+    }
+    let cursor = 0;
+    let truncated = false;
+    while (cursor < queue.length) {
+      if (pageKeys.size >= pageLimit && !pageKeys.has(queue[cursor])) { truncated = true; break; }
+      const batch = [];
+      while (cursor < queue.length && batch.length < 6) {
+        const nextUrl = queue[cursor++];
+        if (!pageKeys.has(nextUrl)) {
+          if (pageKeys.size + batch.length >= pageLimit) { truncated = true; break; }
+          batch.push(nextUrl);
+        }
+      }
+      if (!batch.length) continue;
+      const responses = await Promise.all(batch.map(async url => ({ url, res: await fetcher(url, { redirect: 'follow' }) })));
+      for (const { url, res } of responses) {
+        if (res.status !== 200) {
+          pageKeys.set(url, null);
+          report.failures.push(`Linked page ${url} answered ${res.status}`);
+        } else {
+          recordHtmlLinks(url, res.body);
+        }
+      }
+      if (truncated) break;
+    }
+    if (truncated) report.failures.push(`Crawl truncated at --max-pages (${pageLimit})`);
+    const assetEntries = [...assetChecks.entries()];
+    for (let i = 0; i < assetEntries.length; i += 6) {
+      await Promise.all(assetEntries.slice(i, i + 6).map(async ([assetUrl, seenOn]) => {
+        let res = await fetcher(assetUrl, { redirect: 'follow', method: 'HEAD' });
+        if (res.status === 405 || res.status === 501) res = await fetcher(assetUrl, { redirect: 'follow', method: 'GET' });
+        if (res.status !== 200) report.failures.push(`Asset ${assetUrl} (used by ${seenOn}) answered ${res.status}`);
+      }));
+    }
+    for (const check of anchorChecks) {
+      const targetAnchors = pageKeys.get(check.to);
+      if (targetAnchors && !targetAnchors.has(check.frag)) {
+        report.failures.push(`Missing anchor ${check.raw} (linked from ${check.from})`);
+      }
+    }
   }
   for (const [name, path] of [['robots', '/robots.txt'], ['missingPage', `/check-live-missing-${Date.now()}`]]) {
     const response = await fetcher(new URL(path, base).href);
@@ -234,9 +332,10 @@ if (isMain(import.meta.url)) {
     const argv = process.argv.slice(2);
     const strictSeo = argv.includes('--strict-seo');
     const timing = argv.includes('--timing');
-    const args = argumentsOf(argv.filter(arg => arg !== '--strict-seo' && arg !== '--timing'), ['--origin', '--max-pages', '--samples', '--timing-pages']);
+    const links = argv.includes('--links');
+    const args = argumentsOf(argv.filter(arg => arg !== '--strict-seo' && arg !== '--timing' && arg !== '--links'), ['--origin', '--max-pages', '--samples', '--timing-pages']);
     if (!args.origin) throw new Error('Specify --origin <https://site>');
-    const report = await checkLive({ origin: args.origin, maxPages: args['max-pages'] ? Number(args['max-pages']) : 300, strictSeo });
+    const report = await checkLive({ origin: args.origin, maxPages: args['max-pages'] ? Number(args['max-pages']) : undefined, strictSeo, links });
     const ok200 = report.pages.filter(page => page.status === 200).length;
     console.log(`[check:live] ${report.origin}${report.health?.version ? ` (EmDash ${report.health.version})` : ''}`);
     console.log(`[check:live] Pages: ${ok200} of ${report.pages.length} answer 200${report.redirects.length ? `; ${report.redirects.length} redirect (${report.redirects.slice(0, 5).map(item => `${new URL(item.from).pathname} -> ${new URL(item.to).pathname} ${item.targetStatus}`).join(', ')}${report.redirects.length > 5 ? `, and ${report.redirects.length - 5} more` : ''})` : ''}.`);

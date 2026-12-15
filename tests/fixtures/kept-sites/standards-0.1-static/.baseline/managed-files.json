@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "src/components/Form.astro": {
+      "source": "src/components/Form.astro",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+      "ownership": "shared"
+    },
+    "src/lib/consent.ts": {
+      "source": "src/lib/consent.ts",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+      "ownership": "shared"
+    },
+    "src/layouts/Base.astro": {
+      "source": "src/layouts/Base.astro",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+      "ownership": "owned"
+    }
+  }
+}

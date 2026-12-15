@@ -34,8 +34,8 @@ const galleryNode = node || (Array.isArray(value) ? value.find(n => n?._type ===
 const requestedColumns = galleryNode && typeof galleryNode === 'object' && 'columns' in galleryNode && (typeof galleryNode.columns === 'number' || typeof galleryNode.columns === 'string') ? Number(galleryNode.columns) : 3;
 const columns = Number.isInteger(requestedColumns) && requestedColumns >= 1 && requestedColumns <= 6 ? requestedColumns : 3;
 const labels = locale === 'fr'
-  ? { open: 'Agrandir la photo', close: 'Fermer', next: 'Photo suivante', previous: 'Photo précédente', zoom: 'Zoomer', error: 'Photo indisponible. Fermez la visionneuse et réessayez.' }
-  : { open: 'Enlarge photo', close: 'Close', next: 'Next photo', previous: 'Previous photo', zoom: 'Zoom', error: 'Photo unavailable. Close the viewer and try again.' };
+  ? { open: 'Agrandir la photo', close: 'Fermer', next: 'Photo suivante', previous: 'Photo précédente', zoom: 'Zoomer', error: 'Photo indisponible. Fermez la visionneuse et réessayez.', reload: 'Recharger la page' }
+  : { open: 'Enlarge photo', close: 'Close', next: 'Next photo', previous: 'Previous photo', zoom: 'Zoom', error: 'Photo unavailable. Close the viewer and try again.', reload: 'Reload page' };
 
 const galleryTitle = typeof title === 'string' && title ? title : (galleryNode && typeof galleryNode === 'object' && 'title' in galleryNode && typeof galleryNode.title === 'string' ? galleryNode.title : undefined);
 const jsonLd = galleryJsonLd(photos, {
@@ -58,6 +58,7 @@ const jsonLd = galleryJsonLd(photos, {
   data-previous={labels.previous}
   data-zoom={labels.zoom}
   data-error={labels.error}
+  data-reload={labels.reload}
 >
   {photos.map((p, i) => {
     const href = photoUrl(p, Astro.locals.emdash?.getPublicMediaUrl);
@@ -105,6 +106,21 @@ const jsonLd = galleryJsonLd(photos, {
 
   const instances = new Map<HTMLElement, PhotoSwipeLightbox>();
 
+  function showGalleryLoadError(element: HTMLElement) {
+    if (element.parentElement?.querySelector('.photo-gallery-alert')) return;
+    const notice = document.createElement('p');
+    notice.className = 'photo-gallery-alert';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = element.dataset.error || 'Photo unavailable.';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'photo-gallery-reload';
+    button.textContent = element.dataset.reload || 'Reload page';
+    button.addEventListener('click', () => location.reload());
+    notice.append(' ', button);
+    element.insertAdjacentElement('afterend', notice);
+  }
+
   function mount() {
     document.querySelectorAll<HTMLElement>('[data-photo-gallery]').forEach(element => {
       if (instances.has(element)) return;
@@ -112,7 +128,10 @@ const jsonLd = galleryJsonLd(photos, {
       const box = new PhotoSwipeLightbox({
         gallery: element,
         children: 'a[data-lightbox]',
-        pswpModule: () => import('photoswipe'),
+        pswpModule: () => import('photoswipe').catch(error => {
+          showGalleryLoadError(element);
+          throw error;
+        }),
         closeTitle: element.dataset.close,
         zoomTitle: element.dataset.zoom,
         arrowPrevTitle: element.dataset.previous,
@@ -275,6 +294,28 @@ const jsonLd = galleryJsonLd(photos, {
 
   :global(.pswp__caption:empty) {
     display: none;
+  }
+
+  :global(.photo-gallery-alert) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-2xs, 0.5rem);
+    margin-block: var(--spacing-3xs, 0.5rem) 0;
+    padding: var(--spacing-2xs, 0.5rem) var(--spacing-xs, 0.75rem);
+    border: 1px solid var(--color-border, currentColor);
+    border-radius: var(--radius-control, 0.375rem);
+    font-size: var(--text-step--1, 0.875rem);
+  }
+
+  :global(.photo-gallery-reload) {
+    padding: var(--spacing-3xs, 0.25rem) var(--spacing-2xs, 0.5rem);
+    border: 1px solid var(--color-border, currentColor);
+    border-radius: var(--radius-control, 0.375rem);
+    background: var(--color-surface, transparent);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
 }
 </style>

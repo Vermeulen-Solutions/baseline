@@ -1,0 +1,10 @@
+---
+interface Props {
+  action: string;
+}
+const { action } = Astro.props;
+---
+<form method="post" action={action}>
+  <slot />
+  <button type="submit">Send</button>
+</form>

@@ -25,15 +25,20 @@ export function responsiveImageInput(src: unknown, width?: number, height?: numb
     catch { /* Malformed sources render reserved fallback space. */ }
   }
   const metadata = original && candidate && dimension(candidate.width) && dimension(candidate.height) && typeof candidate.format === 'string' ? candidate as ImageMetadata : undefined;
+  const isSvg = metadata?.format === 'svg' || /\.svg(?:$|[?#])/i.test(original);
   // Imported assets carry native bounds. Preserve their ratio when a display
   // width is authored, and never generate a candidate beyond the native width.
   const nativeWidth = dimension(metadata?.width) ?? dimension(width);
   const nativeHeight = dimension(metadata?.height) ?? dimension(height);
   const resolvedWidth = dimension(width) ?? nativeWidth;
   const resolvedHeight = dimension(height) ?? (metadata && resolvedWidth ? dimension(resolvedWidth * metadata.height / metadata.width) : nativeHeight);
-  const widths = original && nativeWidth && nativeHeight && nativeWidth >= 800
-    ? [...new Set([480, 800, 1400, 2000, 2800].map(candidate => Math.min(candidate, nativeWidth)))]
-    : [];
+  const widths = !original || isSvg || !nativeWidth || !nativeHeight
+    ? []
+    : nativeWidth >= 800
+      ? [...new Set([480, 800, 1400, 2000, 2800].map(candidate => Math.min(candidate, nativeWidth)))]
+      : nativeWidth >= 160
+        ? [...new Set([80, 160, 320, 480].filter(candidate => candidate < nativeWidth).concat(nativeWidth))]
+        : [];
   const aspectRatio = resolvedWidth && resolvedHeight ? resolvedWidth / resolvedHeight : 4 / 3;
   return { original, src: metadata ?? original, width: resolvedWidth, height: resolvedHeight, nativeWidth, nativeHeight, widths, aspectRatio };
 }

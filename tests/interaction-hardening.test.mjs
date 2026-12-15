@@ -39,6 +39,8 @@ test('security headers survive immutable responses and skip protocol upgrades', 
   const middleware = read('src/middleware.ts');
   // Every response leaves through withSecurityHeaders, after the optional computed policy.
   assert.match(middleware, /export const onRequest = defineMiddleware\(async \(context, next\) => \{[\s\S]*?withContentSecurityPolicy\(await handle\(context, next\)[\s\S]*?return withSecurityHeaders\(response\);\n\}\);/);
+  // Signed preview requests keep Referrer-Policy: no-referrer, X-Robots-Tag: noindex, and private, no-store.
+  assert.match(middleware, /searchParams\.has\('_preview'\)[\s\S]*?'Referrer-Policy', 'no-referrer'[\s\S]*?'X-Robots-Tag', 'noindex'[\s\S]*?'Cache-Control', 'private, no-store'/);
 });
 
 test('missing CMS entries answer with the 404 page and a 404 status, not a redirect', () => {

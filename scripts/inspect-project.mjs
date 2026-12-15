@@ -235,10 +235,10 @@ export function inspectProject(directory = process.cwd(), options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const usage = 'Usage: baseline:inspect -- [--root <project-dir>] [--json] [--structure] [--markdown] [--write-index [relative-path]]\nRead-only source observations for a Baseline or older site; run from a Baseline checkout with --root to inspect another site.';
+  const usage = 'Usage: baseline:inspect -- [--root <project-dir>] [--json] [--structure] [--markdown] [--write-index [relative-path]] [--check [relative-path]]\nRead-only source observations for a Baseline or older site; run from a Baseline checkout with --root to inspect another site.';
   let argumentError = null;
   try {
-    let root = process.cwd(), json = false, structure = false, markdown = false, writeIndex = null; const seen = new Set();
+    let root = process.cwd(), json = false, structure = false, markdown = false, writeIndex = null, checkIndex = null; const seen = new Set();
     for (let i = 2; i < process.argv.length; i++) {
       const flag = process.argv[i];
       if (flag === '--help' || flag === '-h') { console.log(usage); process.exit(0); }
@@ -253,16 +253,40 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         if (next && !next.startsWith('--')) { writeIndex = next; i += 1; }
         else writeIndex = 'audit/project-index.md';
       }
+      else if (flag === '--check') {
+        structure = true;
+        const next = process.argv[i + 1];
+        if (next && !next.startsWith('--')) { checkIndex = next; i += 1; }
+        else checkIndex = 'audit/project-index.md';
+      }
       else if (flag === '--root') { root = process.argv[++i]; if (!root || root.startsWith('--')) { argumentError = 'Missing value for --root'; throw Error(argumentError); } }
       else { argumentError = `Unknown argument: ${flag}`; throw Error(argumentError); }
     }
-    if (json && (markdown || writeIndex !== null)) { argumentError = '--json cannot be combined with --markdown or --write-index'; throw Error(argumentError); }
+    if (json && (markdown || writeIndex !== null || checkIndex !== null)) { argumentError = '--json cannot be combined with --markdown, --write-index or --check'; throw Error(argumentError); }
+    if (writeIndex !== null && checkIndex !== null) { argumentError = '--write-index cannot be combined with --check'; throw Error(argumentError); }
     const report = inspectProject(root, { structure });
-    if (markdown || writeIndex !== null) {
+    const warnClaudeBridge = () => {
+      const claude = reader(root).read('CLAUDE.md');
+      if (claude !== null && !/\bAGENTS\.md\b/.test(claude)) {
+        console.error('Note: CLAUDE.md exists without referencing AGENTS.md; add @AGENTS.md or link AGENTS.md so coding assistants see the project rules.');
+      }
+    };
+    if (markdown || writeIndex !== null || checkIndex !== null) {
       const css = reader(root).read('src/styles/global.css') ?? '';
       const rendered = formatProjectIndexMarkdown(report, extractThemeTokens(css));
-      if (writeIndex !== null) {
+      if (checkIndex !== null) {
+        const destination = safeRelativeTarget(root, checkIndex);
+        warnClaudeBridge();
+        const existing = fs.existsSync(destination) ? fs.readFileSync(destination, 'utf8').replaceAll('\r\n', '\n') : null;
+        if (existing === rendered.replaceAll('\r\n', '\n')) {
+          console.log(`Project index up to date: ${checkIndex}`);
+        } else {
+          console.error(`Project index is stale or missing: ${checkIndex}. Run npm run baseline:index.`);
+          process.exitCode = 1;
+        }
+      } else if (writeIndex !== null) {
         const destination = safeRelativeTarget(root, writeIndex);
+        warnClaudeBridge();
         fs.mkdirSync(path.dirname(destination), { recursive: true });
         fs.writeFileSync(destination, rendered, 'utf8');
         console.log(writeIndex);

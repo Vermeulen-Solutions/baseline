@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "fixture": "standards-0.1-static",
+  "files": {
+    ".baseline/managed-files.json": "f776dfc113e7a1839e8cca611d044119aca998efa5660f02548f2be98c46388d",
+    "AGENTS.md": "91d3eba94e3eafab400eb390620865822b6d20047a8b2be211d31b636c93416f",
+    "astro.config.mjs": "e5d5ea9257e249ae17fca29f597bc14551cda34cbcb5ee277491f634091ea861",
+    "baseline.config.json": "ed259dd03a861281bd386773e2f57b0f56ce0d6cda925306a09449b35545a547",
+    "package-lock.json": "50d7b10ad666a0ebed90aed3215bfe699e35d15db6c9e3a2364fda7d3fe1c33c",
+    "package.json": "686a5fe9178359e6cfb26f1ae9f60b46b2ba8ab0b4ce9be821dc968cb005d3dc",
+    "src/components/Form.astro": "005bdf92437966f800d1686d7f914324ba56354909dd335a79210e310d1acd01",
+    "src/layouts/Base.astro": "f3aafdc05e572598c8c4860e99b5fecb1d55f7089f2c2cccc6ed2609e33e8154",
+    "src/lib/consent.ts": "63cd8aac0516856c24bd9d9aa645c4089b63be8ab88e4fc0bb68e596e0486428",
+    "src/pages/index.astro": "d44b3069e2766eee4035c0a4d06500186357ff69132ee71c72c315cbe04990c0",
+    "src/styles/global.css": "f19be6dc666b91bf2a5dbb525f96dfa03cb75e08f1fb957a4c5f3032757ec900"
+  }
+}

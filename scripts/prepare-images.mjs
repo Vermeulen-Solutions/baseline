@@ -152,6 +152,62 @@ export function verifyPreparedStage(stage, { projectRoot = process.cwd() } = {})
   }
   return { directory, manifest };
 }
+function lockHolderPid(lockFile) {
+  try {
+    const raw = fs.readFileSync(lockFile, 'utf8').trim();
+    const pid = Number(raw);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch { return null; }
+}
+function pidAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
+function acquirePrepareLock(lockFile) {
+  const payload = `${process.pid}\n`;
+  const scratch = `${lockFile}.${process.pid}.${Date.now()}.tmp`;
+  const tryCreate = () => {
+    try {
+      fs.writeFileSync(scratch, payload, { flag: 'wx', mode: 0o600 });
+      try { fs.linkSync(scratch, lockFile); return true; }
+      catch (error) {
+        if (error.code === 'EEXIST') return false;
+        if (['EPERM', 'EXDEV', 'ENOSYS'].includes(error.code)) {
+          try { fs.writeFileSync(lockFile, payload, { flag: 'wx', mode: 0o600 }); return true; }
+          catch (inner) { if (inner.code === 'EEXIST') return false; throw inner; }
+        }
+        throw error;
+      }
+    } finally { try { fs.unlinkSync(scratch); } catch {} }
+  };
+  if (tryCreate()) return;
+  const holder = lockHolderPid(lockFile);
+  if (holder && pidAlive(holder)) throw new Error(`Image preparation stage is locked by active process ${holder}`);
+  let stale = false;
+  if (holder !== null) stale = true;
+  else {
+    try { stale = Date.now() - fs.statSync(lockFile).mtimeMs > 5000; }
+    catch { stale = false; }
+  }
+  if (!stale) throw new Error('Image preparation stage is locked');
+  const aside = `${lockFile}.stale.${process.pid}.${Date.now()}`;
+  try { fs.renameSync(lockFile, aside); }
+  catch (error) { if (error.code === 'ENOENT') { if (tryCreate()) return; throw new Error('Image preparation stage is locked'); } throw error; }
+  const movedHolder = lockHolderPid(aside);
+  if (movedHolder && pidAlive(movedHolder)) {
+    try { fs.renameSync(aside, lockFile); } catch {}
+    throw new Error(`Image preparation stage is locked by active process ${movedHolder}`);
+  }
+  try { fs.unlinkSync(aside); } catch {}
+  if (!tryCreate()) throw new Error('Image preparation stage is locked');
+}
+function releasePrepareLock(lockFile) {
+  if (lockHolderPid(lockFile) === process.pid) {
+    try { fs.unlinkSync(lockFile); } catch {}
+  }
+}
+
 export function prepareImages({ source, out, preset, maxEdge, quality, maxBytes, reason, overrides = {}, resume = false }, { projectRoot = process.cwd() } = {}) {
   requireImageFact(source && out, 'Explicit --source and --out are required');
   const input = imagePath(source), directory = stagePath(out, projectRoot);
@@ -164,7 +220,8 @@ export function prepareImages({ source, out, preset, maxEdge, quality, maxBytes,
     requireImageFact(!fs.existsSync(directory), 'Output stage already exists; use --resume with identical source/policy or choose a new stage');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   }
-  const lockFile = path.join(directory, 'prepare.lock'), lock = fs.openSync(lockFile, 'wx');
+  const lockFile = path.join(directory, 'prepare.lock');
+  acquirePrepareLock(lockFile);
   try {
     let manifest;
     if (resume) {
@@ -207,7 +264,7 @@ export function prepareImages({ source, out, preset, maxEdge, quality, maxBytes,
     writeManifest(directory, manifest);
     verifyPreparedStage(directory, { projectRoot });
     return { ...manifest.summary, status: manifest.entries.every(entry => entry.status === 'ready') ? 'ready' : 'needs-review', exitCode: manifest.entries.every(entry => entry.status === 'ready') ? 0 : 1, manifest: path.join(directory, 'manifest.json') };
-  } finally { fs.closeSync(lock); fs.unlinkSync(lockFile); }
+  } finally { releasePrepareLock(lockFile); }
 }
 // A refusal that comes from how the command was written carries the form that works. Six designers in a
 // row gave the folder as a plain argument, and five needed up to three tries: the form was only in --help.

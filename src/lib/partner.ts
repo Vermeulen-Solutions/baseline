@@ -4,5 +4,7 @@ export interface Partner {
   href?: string;
   image: string;
   alt: string;
+  width?: number;
+  height?: number;
   ground?: 'light' | 'dark';
 }

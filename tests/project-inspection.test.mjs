@@ -114,3 +114,21 @@ test('JSON CLI is parseable and failures withhold source details', () => fixture
   result = spawnSync(process.execPath, [script, '--root', directory, '--json'], { encoding: 'utf8' });
   assert.equal(result.status, 1); assert.ok(!result.stderr.includes('private-malformed-marker'));
 }));
+
+test('baseline:index --check detects missing or stale index and notes CLAUDE.md without AGENTS.md', () => fixture((directory, write) => {
+  const script = path.join(root, 'scripts/inspect-project.mjs');
+  const stale = spawnSync(process.execPath, [script, '--root', directory, '--check'], { encoding: 'utf8' });
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /stale or missing/);
+
+  write('CLAUDE.md', '# Local notes\n');
+  const written = spawnSync(process.execPath, [script, '--root', directory, '--write-index'], { encoding: 'utf8' });
+  assert.equal(written.status, 0, written.stderr);
+  assert.match(written.stderr, /CLAUDE\.md exists without referencing AGENTS\.md/);
+
+  write('CLAUDE.md', '@AGENTS.md\n');
+  const fresh = spawnSync(process.execPath, [script, '--root', directory, '--check'], { encoding: 'utf8' });
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(fresh.stdout, /Project index up to date/);
+  assert.equal(fresh.stderr, '');
+}));

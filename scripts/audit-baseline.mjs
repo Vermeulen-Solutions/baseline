@@ -10,6 +10,8 @@ function json(file) {
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
+const CORE_RUNTIME_PACKAGES = ['astro', 'emdash', '@astrojs/node', '@astrojs/react', '@cloudflare/kumo', 'tailwindcss', '@tailwindcss/vite', 'react', 'react-dom', '@emdash-cms/auth'];
+
 /** Read-only observations, not compatibility, database or upstream certification. */
 export function collectBaseline(root, now = new Date()) {
   const pkg = json(path.join(root, 'package.json'));
@@ -24,6 +26,10 @@ export function collectBaseline(root, now = new Date()) {
       peerDependencies: installed?.peerDependencies ?? null, engines: installed?.engines ?? null,
       status: !evidence ? 'unverified' : evidence.source === 'local' ? 'local-source' : !evidence.version || !installed ? 'unverified' : evidence.version === installed.version ? 'observed-match' : 'drift' };
   });
+  const prereleaseCorePackages = CORE_RUNTIME_PACKAGES.flatMap(name => {
+    const version = lock.entries?.get(name)?.version;
+    return version && !/^\d+\.\d+\.\d+$/.test(version) ? [{ name, version }] : [];
+  });
   let git;
   try {
     const run = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -36,7 +42,7 @@ export function collectBaseline(root, now = new Date()) {
     } catch (error) { if (error.code !== 'ENOENT') throw error; return { name, status: 'unverified', reason: 'Skill missing.' }; }
   });
   return { formatVersion: 1, capturedAt: now.toISOString(), git,
-    node: { running: process.version, declared: pkg.engines?.node ?? null }, packageManager: { manager: lock.manager ?? null, lockfile: lock.lockfile ?? null, status: lock.status, formatVersion: lock.formatVersion ?? null, sha256: lock.sha256 ?? null, alternateLockfile: lock.alternateLockfile ?? false, reason: lock.reason ?? null }, packages, skills,
+    node: { running: process.version, declared: pkg.engines?.node ?? null }, packageManager: { manager: lock.manager ?? null, lockfile: lock.lockfile ?? null, status: lock.status, formatVersion: lock.formatVersion ?? null, sha256: lock.sha256 ?? null, alternateLockfile: lock.alternateLockfile ?? false, reason: lock.reason ?? null }, packages, prereleaseCorePackages, skills,
     skillSources: { emdash: json(path.join(root, '.emdash', 'upstream-skills.json')), site: json(path.join(root, '.emdash', 'site-skills.json')) },
     verification: { compatibility: 'unverified', upstreamCurrency: 'unverified', databaseParity: 'unverified', editorSaveReload: 'unverified', cloudflare: 'unverified' },
     note: 'Local read-only inventory. No secrets, database rows, synchronization, package updates or network requests. Matching versions/hashes do not prove upstream currency or runtime compatibility.' };

@@ -27,7 +27,8 @@ test('V02-V05 real primitives isolate nested modes, merge attributes and own eac
 test('behavior ID-only media resolves through its provider and gallery utilities override defaults', async ({ page }) => {
   await page.goto(process.env.VISUAL_ORIGIN + '/media-spacing-fixture');
   const image = page.locator('#id-only-media img');
-  await expect(image).toHaveJSProperty('naturalWidth',400);
+  await expect.poll(()=>image.evaluate(img=>img.complete && img.naturalWidth>0)).toBe(true);
+  expect(await image.evaluate(img=>img.naturalWidth)).toBeLessThanOrEqual(400);
   await expect(image).toHaveAttribute('alt','ID-only local image');
   await expect(page.locator('#id-only-media a')).toHaveAttribute('href','#media-target');
   await expect(page.locator('#id-only-media figure figure')).toHaveCount(0);
@@ -66,7 +67,13 @@ test('behavior responsive media falls back to its original when an optimized ren
 
 test('behavior missing local media keeps its accessible alternative when storage returns 404',async({page},info)=>{
   test.skip(info.project.name!=='chromium-390','One unavailable-media run');
-  await page.route('**/_emdash/api/media/file/**',route=>route.fulfill({status:404,contentType:'text/plain',body:'Unavailable'}));
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.includes('/_emdash/api/media/file/')||(url.pathname==='/_image'&&(url.searchParams.get('href')??'').includes('/_emdash/api/media/file/'))){
+      return route.fulfill({status:404,contentType:'text/plain',body:'Unavailable'});
+    }
+    return route.continue();
+  });
   await page.goto(process.env.VISUAL_ORIGIN+'/media-spacing-fixture');
   const image=page.locator('#id-only-media img');
   await expect(image).toHaveAttribute('alt','ID-only local image');
@@ -80,7 +87,9 @@ test('V01/V15 image placement, calibrated gutters, breakout tracks and selected 
   for(const width of [320,390,1280]) {
     await page.setViewportSize({width,height:900});
     await page.goto(process.env.VISUAL_ORIGIN+'/media-spacing-fixture');
-    const image=page.locator('#id-only-media img');await expect(image).toHaveJSProperty('naturalWidth',400);
+    const image=page.locator('#id-only-media img');
+    await expect.poll(()=>image.evaluate(img=>img.complete && img.naturalWidth>0)).toBe(true);
+    expect(await image.evaluate(img=>img.naturalWidth)).toBeLessThanOrEqual(400);
     const responsive=page.locator('#responsive-frame img');await responsive.scrollIntoViewIfNeeded();
     await expect(responsive).toHaveAttribute('srcset',/480w/);await expect(responsive).toHaveAttribute('sizes',/^auto,/);
     await expect.poll(()=>responsive.evaluate(img=>img.complete && img.naturalWidth>0)).toBe(true);

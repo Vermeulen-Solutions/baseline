@@ -156,3 +156,16 @@ test('a refusal over how the command was written says the form that works', asyn
   assert.equal(run.status, 2);
   assert.deepEqual(JSON.parse(run.stderr), { status: 'refused', error: 'Unknown image option: photos', usage: form });
 });
+
+test('prepare lock reclaims dead-PID locks on resume and refuses live-PID locks', () => fixture(async ({ source, projectRoot, out, put }) => {
+  put('small.png', await sharp({ create: { width: 8, height: 6, channels: 3, background: '#336699' } }).png().toBuffer());
+  const stage = out();
+  prepareImages({ source, out: stage }, { projectRoot });
+  const lockFile = path.join(stage, 'prepare.lock');
+  fs.writeFileSync(lockFile, '99999999\n');
+  assert.equal(prepareImages({ source, out: stage, resume: true }, { projectRoot }).status, 'ready');
+  assert.equal(fs.existsSync(lockFile), false);
+  fs.writeFileSync(lockFile, `${process.pid}\n`);
+  assert.throws(() => prepareImages({ source, out: stage, resume: true }, { projectRoot }), /locked by active process/);
+  fs.unlinkSync(lockFile);
+}));

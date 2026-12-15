@@ -12,6 +12,7 @@ import {
   parseExcerpt,
   safeResultHref,
   isOutsideRect,
+  nextSearchFocusIndex,
 } from '../src/lib/search.ts';
 import {
   parseArgs,
@@ -234,5 +235,15 @@ test('search dialog uses native light dismiss with a guarded position-based fall
   assert.match(component, /<dialog[^>]*closedby="any"/);
   assert.match(controller, /'closedBy' in HTMLDialogElement\.prototype/);
   assert.doesNotMatch(controller, /event\.target === dialog/);
+});
+
+test('arrow navigation cycles focus between the search input and result links', () => {
+  assert.equal(nextSearchFocusIndex(-1, 0, 'ArrowDown'), -1);
+  assert.equal(nextSearchFocusIndex(-1, 3, 'ArrowDown'), 0);
+  assert.equal(nextSearchFocusIndex(0, 3, 'ArrowDown'), 1);
+  assert.equal(nextSearchFocusIndex(2, 3, 'ArrowDown'), -1);
+  assert.equal(nextSearchFocusIndex(-1, 3, 'ArrowUp'), 2);
+  assert.equal(nextSearchFocusIndex(0, 3, 'ArrowUp'), -1);
+  assert.equal(nextSearchFocusIndex(2, 3, 'ArrowUp'), 1);
 });
 

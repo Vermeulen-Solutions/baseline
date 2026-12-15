@@ -11,6 +11,7 @@ import { spawnNpmSync } from './process-runner.mjs';
 import { argumentsOf } from './infrastructure-io.mjs';
 import { saveCapture } from './wordpress-source.mjs';
 import { planStatic, applyStatic } from './wordpress-static.mjs';
+import { scanDirectoryForLeaks } from './leak-check.mjs';
 
 async function main() {
   const source = fileURLToPath(new URL('../', import.meta.url));
@@ -107,6 +108,9 @@ async function main() {
       assert.equal(local.status, 0, `${profile}: npm run build without SITE_URL`);
       for (const relative of ['dist/sitemap.xml', 'dist/rss.xml']) await assert.rejects(fs.stat(path.join(root, relative)), { code: 'ENOENT' });
       await fs.stat(path.join(root, 'dist/index.html'));
+      const sourceLeaks = scanDirectoryForLeaks(root, { checkLoopbackOrigin: false, skipPath: relative => /^(?:dist|scripts|tests|docs)\//.test(relative) });
+      const distLeaks = scanDirectoryForLeaks(path.join(root, 'dist'), { checkLoopbackOrigin: true });
+      assert.deepEqual([...sourceLeaks, ...distLeaks], [], `${profile}: secret, private host, local path or loopback origin leaked`);
       receipts.push({ profile, root, independentInstall: true, cleanInstall: true, databasePackages: 0, verify: 'passed', production: 'passed', fixtures: 'passed', http: 'passed', ...(publicBrowser && { publicBrowser: 'passed' }) });
     }
     console.log(JSON.stringify(receipts, null, 2));

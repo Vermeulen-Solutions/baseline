@@ -74,6 +74,16 @@ export async function rehearseImporter({ out, signal } = {}) {
       const prepared = await api('import/wordpress/prepare', { postTypes }); assert.equal(prepared.success, true);
       for (const pt of postTypes) await api('schema/collections/' + pt.collection, { hasSeo: true }, 'PUT');
     }
+    const preexistingRows = [];
+    for (const [collection, slug, title] of [
+      ['wxr_posts', 'preexisting-offset-1', 'Preexisting offset post 1'],
+      ['wxr_posts', 'preexisting-offset-2', 'Preexisting offset post 2'],
+      ['wxr_posts', 'preexisting-offset-3', 'Preexisting offset post 3'],
+      ['wxr_pages', 'preexisting-offset-page-1', 'Preexisting offset page 1'],
+    ]) {
+      const created = await api(`content/${collection}`, { slug, data: { title } });
+      preexistingRows.push({ collection, id: created.item.id, slug });
+    }
     const wxrImport = async posts => {
       let phase = await api('import/wordpress/execute', wxrForm(posts, configs.wxr, { phase: 'taxonomy' })), cursor = phase.cursor, chunk = phase.chunk;
       let imported = 0, skipped = 0;
@@ -106,7 +116,8 @@ export async function rehearseImporter({ out, signal } = {}) {
     assert.equal(result.wxrResume.sections.created, 1);
     const list = async lane => (await Promise.all(['post', 'page'].map(async type => {
       const collection = configs[lane].postTypeMappings[type].collection;
-      const r = await api(`content/${collection}?status=all&limit=100`); return r.items.map(item => ({ ...item, collection }));
+      const r = await api(`content/${collection}?status=all&limit=100`);
+      return r.items.filter(item => !item.slug.startsWith('preexisting-offset-')).map(item => ({ ...item, collection }));
     }))).flat();
     let wxr = await list('wxr'), plugin = await list('plugin');
     writeJSON(path.join(out, 'imported-before-repairs.json'), { wxr, plugin });
@@ -218,6 +229,13 @@ export async function rehearseImporter({ out, signal } = {}) {
     for (const lane of ['wxr', 'plugin']) {
       const items = await list(lane); assert.equal(items.length, 14);
       assert.ok(items.some(i => i.slug === 'classic')); assert.ok(items.some(i => i.slug === 'classic-changed')); assert.ok(items.some(i => i.slug === 'gutenberg'));
+    }
+    const rawWxr = await Promise.all(['wxr_posts', 'wxr_pages'].map(async c => (await api(`content/${c}?status=all&limit=100`)).items.map(i => ({ ...i, collection: c }))));
+    const allWxrRows = rawWxr.flat();
+    const importedIds = new Set((await list('wxr')).map(i => i.id));
+    for (const seed of preexistingRows) {
+      assert.ok(allWxrRows.some(r => r.collection === seed.collection && r.id === seed.id && r.slug === seed.slug), `preexisting row survived: ${seed.slug}`);
+      assert.ok(!importedIds.has(seed.id), `imported entity did not collide with preexisting id ${seed.id}`);
     }
     result.retrySemantics = { partialResumeSkips: 3, repeatImports: 0, sourceEditOverwritten: false, sameSlugDifferentSourceSkipped: true, changedSlugCreatesExtraEntity: true, deletedSourceRemovesTarget: false };
     result.dispositions = { classicAndGutenberg: 'Imported', galleryOrderAndMediaIdentity: 'Imported', unsupportedSavedHTML: 'Preserved for repair', dynamicQueryFixtureReplacement: 'Deliberately rebuilt', shortcodeExecution: 'Unsupported', nativeSEO: 'Preserved for repair', customNestedImageLinks: 'Unsupported', automaticParentRelationsAndPermalinkRedirects: 'Unsupported' };

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { scanHTML } from './html-tags.mjs';
+import { anchorExempt, scanHTML } from './html-tags.mjs';
 import { snapshotSSR } from './snapshot-ssr.mjs';
+import { scanDirectoryForLeaks } from './leak-check.mjs';
+import { definedCustomProperties, inspectBuiltCssCustomProperties } from './css-contracts.mjs';
 export { scanHTML } from './html-tags.mjs';
 
 const origin = 'https://artifact.invalid';
@@ -25,7 +27,7 @@ function schemaValid(value, inherited = false) {
 const leaked = relative => relative.split('/').some(part => /^(?:_styleguide|_form-recovery)(?:[._-]|$)|^(?:__fixtures__|fixtures?|tests?|__tests__|dev-fixtures)(?:\.|$)/i.test(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(relative);
 
 /** Offline HTML validation, including URL/status maps from captured responses. */
-export function auditHTMLIntegrity(directory = 'dist') {
+export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
   const start = performance.now(), root = path.resolve(directory), files = new Set(), errors = [], pages = new Map();
   const resources = new Map(), pageURLs = new Map();
   const fail = (file, rule, message) => errors.push({ file: pageURLs.get(file) ?? file, rule, message });
@@ -92,7 +94,8 @@ export function auditHTMLIntegrity(directory = 'dist') {
           if (!['http:', 'https:'].includes(url.protocol) || ![pageOrigin, snapshot?.origin].includes(url.origin)) continue;
           if (snapshot) {
             if ((href === '' || href.startsWith('#')) && url.pathname + url.search === pageURLs.get(file)) {
-              if (url.hash && !pages.get(file).anchors.has(decodeURIComponent(url.hash.slice(1)))) fail(file, 'anchor', `Missing anchor: ${href}`);
+              const frag = url.hash ? decodeURIComponent(url.hash.slice(1)) : '';
+              if (frag && !anchorExempt(frag) && !pages.get(file).anchors.has(frag)) fail(file, 'anchor', `Missing anchor: ${href}`);
               continue;
             }
             let key = url.pathname + url.search, hash = url.hash;
@@ -104,7 +107,8 @@ export function auditHTMLIntegrity(directory = 'dist') {
             }
             const resource = resources.get(key);
             if (!resource || resource.status < 200 || resource.status >= 300) { fail(file, 'link', `Broken internal destination: ${href} (HTTP ${resource?.status ?? 'not captured'})`); continue; }
-            if (hash && resource.file && !pages.get(resource.file)?.anchors.has(decodeURIComponent(hash.slice(1)))) fail(file, 'anchor', `Missing anchor: ${href}`);
+            const frag = hash ? decodeURIComponent(hash.slice(1)) : '';
+            if (frag && !anchorExempt(frag) && resource.file && !pages.get(resource.file)?.anchors.has(frag)) fail(file, 'anchor', `Missing anchor: ${href}`);
             continue;
           }
           const relative = decodeURIComponent(url.pathname).replace(/^\//, '');
@@ -114,7 +118,8 @@ export function auditHTMLIntegrity(directory = 'dist') {
           // A directory page linked without its slash costs a redirect: Cloudflare static assets answer
           // /about with a 307 to /about/, and Search Console reports the page as "Page with redirect".
           if (relative !== '' && !relative.endsWith('/') && target === relative + '/index.html') fail(file, 'link-slash', `Link without its trailing slash: ${href} (the page is ${target}; static hosts redirect it)`);
-          if (url.hash && pages.has(target) && !pages.get(target).anchors.has(decodeURIComponent(url.hash.slice(1)))) fail(file, 'anchor', `Missing anchor: ${href}`);
+          const frag = url.hash ? decodeURIComponent(url.hash.slice(1)) : '';
+          if (frag && !anchorExempt(frag) && pages.has(target) && !pages.get(target).anchors.has(frag)) fail(file, 'anchor', `Missing anchor: ${href}`);
         } catch { fail(file, 'link', `Invalid internal URL: ${href}`); }
       }
       if (name === 'img') {
@@ -137,6 +142,75 @@ export function auditHTMLIntegrity(directory = 'dist') {
       }
     }
   }
+  if (files.has('llms.txt') && !snapshot) {
+    const llms = fs.readFileSync(path.join(client, 'llms.txt'), 'utf8');
+    const baseOrigin = snapshot?.origin ?? origin;
+    for (const match of llms.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
+      const raw = match[1];
+      let url;
+      try { url = new URL(raw, baseOrigin); } catch { fail('llms.txt', 'llms-link', `Invalid URL in llms.txt: ${raw}`); continue; }
+      if (!['http:', 'https:'].includes(url.protocol)) continue;
+      const relative = decodeURIComponent(url.pathname).replace(/^\//, '');
+      if (relative.split('/').includes('..') || relative.includes('\\') || relative.includes('\0')) continue;
+      const target = [relative, relative.replace(/\/$/, '') + '/index.html', relative + '.html'].find(candidate => files.has(candidate)) ?? (relative === '' && files.has('index.html') ? 'index.html' : null);
+      if (!target) fail('llms.txt', 'llms-link', `Broken link in llms.txt: ${raw}`);
+    }
+  }
+  for (const leak of scanDirectoryForLeaks(client, { checkLoopbackOrigin: !snapshot && pages.size > 0 })) {
+    fail(leak.file, leak.rule, leak.message);
+  }
+  if (pages.size > 0) {
+    const cssRoot = assetRoot ? path.resolve(assetRoot) : client;
+    const cssEntries = [];
+    const runtimeTexts = [];
+    const seenAssets = new Set();
+    const resolveLocalAsset = (raw, base) => {
+      if (!raw) return null;
+      try {
+        const url = new URL(raw, base);
+        if (url.origin !== base.origin) return null;
+        const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+        if (!relative || relative.split('/').includes('..') || relative.includes('\\') || relative.includes('\0')) return null;
+        const full = path.resolve(cssRoot, relative);
+        const rel = path.relative(cssRoot, full);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+        if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+        return { relative: rel.replaceAll('\\', '/'), full };
+      } catch {
+        return null;
+      }
+    };
+    for (const [file, { tags }] of pages) {
+      const htmlPath = path.join(client, file);
+      if (fs.existsSync(htmlPath)) runtimeTexts.push(fs.readFileSync(htmlPath, 'utf8'));
+      const canonical = tags.find(t => t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical'));
+      const pageOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href).origin : snapshot?.origin ?? origin;
+      const base = new URL(pageURLs.get(file) ?? routeFor(file), pageOrigin);
+      for (const tag of tags) {
+        if (tag.name === 'style' && tag.body) {
+          cssEntries.push({ file, css: tag.body });
+        } else if (tag.name === 'link' && tag.attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet')) {
+          const asset = resolveLocalAsset(tag.attrs.href, base);
+          if (asset && !seenAssets.has(`css:${asset.relative}`)) {
+            seenAssets.add(`css:${asset.relative}`);
+            cssEntries.push({ file: asset.relative, css: fs.readFileSync(asset.full, 'utf8') });
+          }
+        } else if (tag.name === 'script' && tag.attrs.src) {
+          const asset = resolveLocalAsset(tag.attrs.src, base);
+          if (asset && !seenAssets.has(`js:${asset.relative}`)) {
+            seenAssets.add(`js:${asset.relative}`);
+            runtimeTexts.push(fs.readFileSync(asset.full, 'utf8'));
+          }
+        }
+      }
+    }
+    if (cssEntries.length) {
+      const definedExternal = definedCustomProperties(runtimeTexts);
+      for (const issue of inspectBuiltCssCustomProperties(cssEntries, { definedExternal })) {
+        fail(issue.file, issue.rule, issue.message);
+      }
+    }
+  }
   return { valid: errors.length === 0, htmlFiles: pages.size, runtimeRoutes, durationMs: performance.now() - start, errors };
 }
 
@@ -148,7 +222,8 @@ export async function auditBuildIntegrity(directory = 'dist', options = {}) {
   if (!report.valid || report.htmlFiles) return report;
   if (!fs.existsSync(path.join(artifact, 'server/entry.mjs'))) throw Error('No emitted HTML or Node SSR entrypoint to audit');
   const capture = await snapshotSSR({ ...options, directory: artifact });
-  const rendered = auditHTMLIntegrity(capture.directory);
+  const assetRoot = fs.existsSync(path.join(artifact, 'client')) ? path.join(artifact, 'client') : artifact;
+  const rendered = auditHTMLIntegrity(capture.directory, { assetRoot });
   return { ...rendered, runtimeRoutes: report.runtimeRoutes, ssr: capture, durationMs: performance.now() - started };
 }
 

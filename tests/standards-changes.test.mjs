@@ -119,6 +119,10 @@ test('a release pins the manifest, the audit digest and the schemas, writes note
     assert.throws(() => prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit }), /differs from .* in distributed files/);
     put(dir, '.agents/skills/impeccable/SKILL.md', 'skill\n');
 
+    put(dir, '.agents/skills/impeccable/stray.md', 'untracked skill file\n');
+    assert.throws(() => prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit }), /untracked files exist in distributed paths/);
+    rmSync(path.join(dir, '.agents/skills/impeccable/stray.md'));
+
     const dry = prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit, date: '2026-11-18', dryRun: true });
     assert.equal(existsSync(path.join(dir, 'standards/baselines/0.3.0.json')), false, 'a dry run writes nothing');
     assert.match(dry.releaseNotesText, /#### Impeccable 4\.9\.2/);

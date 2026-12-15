@@ -230,3 +230,49 @@ test('HTML auditor stays below one second on a 250-page generated site', () => f
     assert.ok(report.durationMs < 1000, `Audit took ${report.durationMs}ms`);
   },
 ));
+
+test('HTML auditor ignores fake tags inside template/noscript/code/pre, exempts #top/text/state fragments, and checks llms.txt', () => fixture({
+  'index.html': `<!doctype html><html><head><link rel="canonical" href="https://example.com/"><title>Quiet</title></head><body>
+    <pre id="code-sample"><code><img src="/fake.png"><a href="/not-a-link">x</a><code>nested</code></code></pre>
+    <template><a href="/template-link">x</a><img></template>
+    <noscript><img src="/noscript.png"></noscript>
+    <a href="#top">Top</a><a href="#:~:text=Quiet">Text</a><a href="#tab=two">State</a><a href="#code-sample">Code</a>
+    </body></html>`,
+  'llms.txt': '# Site\n\n- [Home](https://example.com/)\n- [Gone](https://example.com/missing/)\n',
+}, root => {
+  const errors = auditHTMLIntegrity(root).errors;
+  assert.deepEqual(errors.map(e => [e.file, e.rule]), [['llms.txt', 'llms-link']]);
+  assert.match(errors[0].message, /\/missing\//);
+}));
+
+test('HTML auditor flags leaked secrets, developer home paths and loopback origins in static output while allowing SSR capture origins', () => fixture({
+  'index.html': '<!doctype html><html><head><title>Leak</title></head><body><a href="http://127.0.0.1:4321/preview">Local</a><p>C:\\Users\\alice\\project</p><p>https://box.example.ts.net</p><pre>npm_1234567890abcdefghijklmnopqrstuvwxyz</pre></body></html>',
+}, root => {
+  const errors = auditHTMLIntegrity(root).errors;
+  assert.ok(errors.some(e => e.rule === 'origin-leak'));
+  assert.equal(errors.filter(e => e.rule === 'secret-leak').length, 3);
+  const ssrDir = fs.mkdtempSync(path.join(os.tmpdir(), 'html-leak-ssr-'));
+  try {
+    fs.writeFileSync(path.join(ssrDir, 'page-0.html'), '<!doctype html><html><head><title>SSR</title></head><body><a href="http://127.0.0.1:49999/">Home</a></body></html>');
+    fs.writeFileSync(path.join(ssrDir, '.ssr-snapshot.json'), JSON.stringify({ version: 1, origin: 'http://127.0.0.1:49999', resources: [{ url: '/', status: 200, file: 'page-0.html' }] }));
+    assert.deepEqual(auditHTMLIntegrity(ssrDir).errors, []);
+  } finally { fs.rmSync(ssrDir, { recursive: true, force: true }); }
+}));
+
+test('HTML auditor inspects linked public stylesheets for undefined var(), skips unlinked vendor CSS and --vt-name, and supports SSR assetRoot', () => fixture({
+  'index.html': '<!doctype html><html><head><title>CSS</title><link rel="stylesheet" href="/_astro/public.css"></head><body><div style="view-transition-name: var(--vt-name)">Hero</div></body></html>',
+  '_astro/public.css': '.vt{view-transition-name:var(--vt-name)}.bad{color:var(--missing-brand)}.good{color:var(--ok-color, red)}',
+  '_astro/admin-vendor.css': '.admin{height:var(--vendor-runtime)}',
+}, root => {
+  const errors = auditHTMLIntegrity(root).errors;
+  assert.deepEqual(errors.map(e => [e.file, e.rule]), [['_astro/public.css', 'undefined-css-var']]);
+  assert.match(errors[0].message, /--missing-brand/);
+
+  const ssrDir = fs.mkdtempSync(path.join(os.tmpdir(), 'html-css-ssr-'));
+  try {
+    fs.writeFileSync(path.join(ssrDir, 'page-0.html'), '<!doctype html><html><head><title>SSR</title><link rel="stylesheet" href="/_astro/public.css"></head><body><a href="/">Home</a></body></html>');
+    fs.writeFileSync(path.join(ssrDir, '.ssr-snapshot.json'), JSON.stringify({ version: 1, origin: 'http://127.0.0.1:49999', resources: [{ url: '/', status: 200, file: 'page-0.html' }] }));
+    const ssrErrors = auditHTMLIntegrity(ssrDir, { assetRoot: root }).errors;
+    assert.deepEqual(ssrErrors.map(e => [e.file, e.rule]), [['_astro/public.css', 'undefined-css-var']]);
+  } finally { fs.rmSync(ssrDir, { recursive: true, force: true }); }
+}));

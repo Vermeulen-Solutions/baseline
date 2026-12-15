@@ -129,3 +129,17 @@ test('admin-metadata refuses unsupported plan keys, bad widgets and plain-http r
   assert.throws(() => parseArgs(['--base', 'http://example.org', '--plan', 'p.json']), /https/);
   assert.deepEqual(parseArgs(['--base', 'http://127.0.0.1:4321/x', '--plan', 'p.json']), { base: 'http://127.0.0.1:4321', plan: 'p.json', apply: false });
 });
+
+test('admin plugin templates use container queries, readable alert text and an active-only beforeunload guard', async () => {
+  const { readFileSync } = await import('node:fs');
+  const orderCss = readFileSync(new URL('../src/plugins/editorial-order/styles.css', import.meta.url), 'utf8');
+  const uiCss = readFileSync(new URL('../src/plugins/editor-ui/styles.css', import.meta.url), 'utf8');
+  const orderTsx = readFileSync(new URL('../src/plugins/editorial-order/admin.tsx', import.meta.url), 'utf8');
+  assert.match(orderCss, /container-type:\s*inline-size/);
+  assert.match(orderCss, /@container\s*\(max-width:/);
+  assert.match(orderCss, /\.site-order-message\.is-alert[^}]*color:/);
+  assert.match(uiCss, /container-type:\s*inline-size/);
+  assert.match(uiCss, /@container\s*\(max-width:/);
+  assert.match(orderTsx, /if\s*\(!dirty\s*\|\|\s*saving\)\s*return;/);
+  assert.match(orderTsx, /addEventListener\('beforeunload'/);
+});

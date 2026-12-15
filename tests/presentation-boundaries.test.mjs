@@ -21,6 +21,11 @@ test('native image metadata bounds responsive candidates and preserves authored 
   assert.equal(image.src, metadata);
   assert.equal(responsiveImageInput(metadata, 600).height, 400);
   assert.deepEqual(responsiveImageInput({ ...metadata, width: 96, height: 64 }).widths, []);
+  assert.deepEqual(responsiveImageInput({ ...metadata, width: 240, height: 120 }).widths, [80, 160, 240]);
+  assert.deepEqual(responsiveImageInput({ ...metadata, width: 480, height: 240 }).widths, [80, 160, 320, 480]);
+  assert.deepEqual(responsiveImageInput({ ...metadata, width: 640, height: 480 }).widths, [80, 160, 320, 480, 640]);
+  assert.deepEqual(responsiveImageInput({ src: '/_astro/logo.svg', width: 240, height: 120, format: 'svg' }).widths, []);
+  assert.deepEqual(responsiveImageInput('/logo.svg', 400, 200).widths, []);
   assert.deepEqual(responsiveImageInput('/photo.jpg').widths, []);
   assert.deepEqual(responsiveImageInput('/photo.jpg', 1800, 1200).widths, [480, 800, 1400, 1800]);
   // A wide photograph shown full width on a large or dense screen gets candidates up to its own width.

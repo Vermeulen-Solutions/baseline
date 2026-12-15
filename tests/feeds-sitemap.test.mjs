@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SaxesParser } from 'saxes';
-import { generateRssFeed, isPublicationEligible, escapeXml, resolveFeedUrl } from '../src/lib/publication-feed.ts';
+import { generateRssFeed, isPublicationEligible, escapeXml, resolveFeedUrl, feedPageNumber, feedCachePolicy, feedDocumentEtag, etagMatchesIfNoneMatch } from '../src/lib/publication-feed.ts';
 import { generateSitemapXml, formatW3cDate } from '../src/lib/sitemap.ts';
 
 // Saxes validates XML well-formedness and namespace handling (not full XSD schema validation).
@@ -200,4 +200,26 @@ test('generateSitemapXml enforces host scope for <loc> while allowing cross-doma
   });
   assert.ok(xml.includes('<loc>https://example.com/page/</loc>'));
   assert.ok(xml.includes('<xhtml:link rel="alternate" hreflang="fr" href="https://example.fr/page/"/>'));
+});
+
+test('feed pagination, fail-closed cache policy and whole-document ETag matching', async () => {
+  assert.deepEqual(feedPageNumber(undefined, 3), { page: 1, valid: true });
+  assert.deepEqual(feedPageNumber('2', 3), { page: 2, valid: true });
+  assert.deepEqual(feedPageNumber('4', 3), { page: 0, valid: false });
+  assert.deepEqual(feedPageNumber('0', 3), { page: 0, valid: false });
+  assert.deepEqual(feedPageNumber('-2', 3), { page: 0, valid: false });
+  assert.deepEqual(feedPageNumber('abc', 3), { page: 0, valid: false });
+
+  assert.equal(feedCachePolicy({ hasAuthOrCookie: false, hasUndeclaredQuery: false }), 'public, max-age=300, must-revalidate');
+  assert.equal(feedCachePolicy({ hasAuthOrCookie: true, hasUndeclaredQuery: false }), 'private, no-store');
+  assert.equal(feedCachePolicy({ hasAuthOrCookie: false, hasUndeclaredQuery: true }), 'private, no-store');
+
+  const etag = await feedDocumentEtag('<rss/>');
+  assert.match(etag, /^"[0-9a-f]{16}"$/);
+  assert.equal(etagMatchesIfNoneMatch(etag, etag), true);
+  assert.equal(etagMatchesIfNoneMatch(etag, `W/${etag}`), true);
+  assert.equal(etagMatchesIfNoneMatch(etag, `"other", ${etag}`), true);
+  assert.equal(etagMatchesIfNoneMatch(etag, '*'), true);
+  assert.equal(etagMatchesIfNoneMatch(etag, '"different"'), false);
+  assert.equal(etagMatchesIfNoneMatch(etag, null), false);
 });

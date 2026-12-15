@@ -106,8 +106,8 @@
   },
   {
     "path": "src/lib/publication-feed.ts",
-    "reason": "Non-visual syndication utility: publication-aware RSS 2.0 feed generator with XML escaping and RFC-822 date formatting. Exact LF-normalized source hash.",
-    "sha256": "659aae813600c97eb9c8ab4a05789d497360eb7e61ff9762476030d7d5960203"
+    "reason": "Non-visual syndication utility: publication-aware RSS 2.0 feed generator with XML escaping, RFC-822 date formatting, page bounds and ETag/cache helpers. Exact LF-normalized source hash.",
+    "sha256": "23768f191feb8c28c8ccaf7ad4adfbacc0b1e90342e78266e678d5f98ae812b7"
   },
   {
     "path": "src/lib/sitemap.ts",
@@ -250,8 +250,8 @@
   },
   {
     "path": "src/components/PartnersPanel.astro",
-    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Use a standalone presentation-data type rather than importing the collection mapper; retain panel markup and styles. No client theme/content. Any edit invalidates this exact LF-normalized exception. Fixed logo backplate recorded as a token-exempt exception.",
-    "sha256": "5748e3a7603e56db7a816745be5ed1d92ea10dd6ca5ff4bf4d17554096c9c912"
+    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Use a standalone presentation-data type rather than importing the collection mapper; forward optional intrinsic width/height on partner marks to eliminate pre-decode layout shift; retain panel markup and styles. No client theme/content. Any edit invalidates this exact LF-normalized exception. Fixed logo backplate recorded as a token-exempt exception.",
+    "sha256": "d6d82a90cb3727b715bc4be8b23499e483ab81a7b699d28349da301d5d4952e1"
   },
   {
     "path": "src/components/FormError.astro",
@@ -306,8 +306,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "bd7154a5e56b9dcc9441283950282b461926850112d0568daafa05dc53b83196"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), pass explicit fixture dimensions to PartnersPanel marks, pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "f5dab5a496efc938dcb29b4eb707f18048807b2334bd53471aaad37218ad37cb"
   },
   {
     "path": "src/utils/grid-guide.ts",
@@ -342,8 +342,8 @@
   },
   {
     "path": "src/components/PhotoGallery.astro",
-    "reason": "Reusable gallery primitive: additive opt-in full-frame image fit preserves existing cover presentation; no client art direction or page assembly. Exact LF-normalized source; edits invalidate this exception. Fixed caption scrim recorded as a token-exempt exception. Gallery link radius reads --radius-control (same 0.375rem fallback) instead of the undefined --radius-sm.",
-    "sha256": "d393fb9ce676562a63c766f50c06bbae98a54126c7212c76a675482e9c482e53"
+    "reason": "Reusable gallery primitive: additive opt-in full-frame image fit preserves existing cover presentation, plus inline chunk-failure reload banner on lightbox bundle load failure; no client art direction or page assembly. Exact LF-normalized source; edits invalidate this exception. Fixed caption scrim recorded as a token-exempt exception. Gallery link radius reads --radius-control (same 0.375rem fallback) instead of the undefined --radius-sm.",
+    "sha256": "a045964f1a89a6b17628b67bcedc90b8a403afe530eafc0d23fd096b7bcf75d1"
   },
   {
     "path": "src/utils/reference-overlay.ts",
@@ -381,13 +381,13 @@
   },
   {
     "path": "src/lib/partner.ts",
-    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Platform-neutral resolved partner presentation contract extracted for shared panel typing. No client theme/content. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "e228316e1cc7d3ba05961942b73e863b85558369b5c2753a13c64d52e79c468a"
+    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Platform-neutral resolved partner presentation contract (including optional intrinsic width/height) extracted for shared panel typing. No client theme/content. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "747865b16a341a08e7ebefc57fec3baf30a62ccb824c8a5d173a3558ee0bdad6"
   },
   {
     "path": "src/lib/responsive-image.ts",
-    "reason": "Responsive candidates up to 2800px within the file width, so wide photographs are not stretched on large or dense screens; no layout change.",
-    "sha256": "0a038762a545d0100cb7b51c5d138a56e14c20dea0c9adaf015d26da8a09baa0"
+    "reason": "Responsive candidates up to 2800px within the file width (including small 160-799px raster logo/badge widths while keeping SVGs unrasterized), so wide photographs and crisp small marks are not stretched or oversized; no layout change. Exact LF-normalized source hash.",
+    "sha256": "7d6525cc952faf191ade03b3da9237237b26ce5356cca834e022fe9bf5b0522d"
   },
   {
     "path": "src/components/dev/EmDashStyleguide.astro",
@@ -597,8 +597,8 @@
   },
   {
     "path": "src/middleware.ts",
-    "reason": "Functional starter request policy: opt-in page redirects, bounded robots caching and explicit browser revalidation for public HTML without an existing policy/session cookie; no client visual implementation. Exact LF-normalized source hash. Non-visual production hardening: wraps the existing media/robots/HTML cache middleware so every response receives missing baseline security headers. Exact LF-normalized source hash. Applies the optional computed Content-Security-Policy (CSP_MODE) before the baseline security headers. Media caching moved to src/lib/media-edge-cache.mjs: EmDash's browser header kept, one-hour edge copy; no visual change. On Workers it takes waitUntil from locals.cfContext (locals.runtime.ctx throws under @astrojs/cloudflare on Astro 6+).",
-    "sha256": "474c1f4afb04d3d12986cd5f6faa7bdbbff6d48174dd2b4514a3b15857490ea7"
+    "reason": "Functional starter request policy: opt-in page redirects, bounded robots caching, hardened preview-query headers (Referrer-Policy: no-referrer, X-Robots-Tag: noindex, Cache-Control: private, no-store) and explicit browser revalidation for public HTML without an existing policy/session cookie; no client visual implementation. Exact LF-normalized source hash. Non-visual production hardening: wraps the existing media/robots/HTML cache middleware so every response receives missing baseline security headers. Applies the optional computed Content-Security-Policy (CSP_MODE) before the baseline security headers. Media caching moved to src/lib/media-edge-cache.mjs: EmDash's browser header kept, one-hour edge copy; no visual change. On Workers it takes waitUntil from locals.cfContext (locals.runtime.ctx throws under @astrojs/cloudflare on Astro 6+).",
+    "sha256": "50386e70c141ff006a39a0ed4672d873488f3f27e7cd90854bcf0fe5ed8d2222"
   },
   {
     "path": "src/plugins/baseline-metadata/index.ts",
@@ -637,8 +637,8 @@
   },
   {
     "path": "src/lib/search.ts",
-    "reason": "Functional interaction primitive: framework-free Pagefind search controller with lazy runtime bundle loading, safe text-only result rendering, editable-aware shortcuts, query cancellation and ClientRouter teardown. Exact LF-normalized source hash.",
-    "sha256": "ec04df5ec4d813d89a4868fad7e398c3249765dc255601ba54424774bb456370"
+    "reason": "Functional interaction primitive: framework-free Pagefind search controller with lazy runtime bundle loading, chunk-failure reload affordance, safe text-only result rendering, editable-aware shortcuts, Arrow/Enter result navigation, query cancellation and ClientRouter teardown. Exact LF-normalized source hash.",
+    "sha256": "602ceeef77d18608bd2bf5d396ea9292793b1df5b0aa3697b312a4de199d6fba"
   },
   {
     "path": "src/components/SearchDialog.astro",
@@ -657,8 +657,8 @@
   },
   {
     "path": "src/plugins/editorial-order/admin.tsx",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "3d43fed9d305e754d3f939224b3d26f8a54ba8c35249b418e0946528363407a8"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "039dd6db07354380863b2cb8fb4bab559adb87ec56777c5b812a1aabd1ac66b1"
   },
   {
     "path": "src/plugins/editorial-order/config.ts",
@@ -682,8 +682,8 @@
   },
   {
     "path": "src/plugins/editorial-order/styles.css",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "68a6c89c208750fc4280ef1ca8c8726990605bd6934d511a386f0e2e6aa71013"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow fallback and readable Kumo danger text token; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "dd1da760540f95e774fa8990272280fcb0e993ad0ab889df676405d7757c54d3"
   },
   {
     "path": "src/plugins/editor-ui/admin.tsx",
@@ -712,8 +712,8 @@
   },
   {
     "path": "src/plugins/editor-ui/styles.css",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "befcdf4b9f2aaeef7222a4fea21e2e2e645077c3c9bfe226bdda2b3fc644c66f"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow layout fallback; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "1d6dfb0bb8ff0d8241e5e2e3a015ad4db16d92033f2a138997d536d9d54bd081"
   },
   {
     "path": "src/components/PortableTextUnknown.astro",
