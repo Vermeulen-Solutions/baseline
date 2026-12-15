@@ -378,3 +378,21 @@ test('operational CLI failures are stack-free, exit 1 and do not create output b
     assert.deepEqual(readFileSync(database), before);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('all GitHub Actions workflows pin actions to full 40-character commit SHAs', () => {
+  const dirs = ['.github/workflows', 'profiles/static/project/.github/workflows'];
+  const uses = [];
+  for (const dir of dirs) {
+    for (const file of readdirSync(dir).filter(name => /\.ya?ml$/i.test(name)).sort()) {
+      const full = path.join(dir, file);
+      const lines = readFileSync(full, 'utf8').split(/\r?\n/);
+      lines.forEach((line, index) => {
+        const match = line.match(/^\s*-?\s*uses:\s*([^\s#]+)/);
+        if (!match) return;
+        uses.push({ file: `${dir}/${file}:${index + 1}`, ref: match[1] });
+        assert.match(match[1], /^[^@]+@[0-9a-f]{40}$/, `${dir}/${file}:${index + 1} must pin ${match[1]} to a 40-char commit SHA`);
+      });
+    }
+  }
+  assert.ok(uses.length >= 10);
+});

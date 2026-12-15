@@ -1076,3 +1076,77 @@ test('interaction primitives: accessible tabs keyboard navigation, syncKey peer 
 
   expect(problems).toEqual([]);
 });
+
+test('behavior images reserve exact layout bounds before decode (zero pre-decode shift)', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium-390', 'Run once on narrow 390px viewport');
+
+  let holdImages = true;
+  const heldResolvers = [];
+  await page.route('**/*', async route => {
+    if (holdImages && route.request().resourceType() === 'image') {
+      await new Promise(resolve => heldResolvers.push(resolve));
+    }
+    await route.fallback();
+  });
+
+  await page.goto(process.env.VISUAL_ORIGIN + styleguide.path, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-styleguide-ready]')).toHaveAttribute('data-fixture-version', String(contract.fixtureVersion));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([document.fonts.load('400 16px "Noto Sans"'), document.fonts.load('700 16px "Noto Sans"')]);
+  });
+  await settlePage(page);
+
+  const snapshotBounds = () => page.evaluate(() => {
+    const imgs = [...document.querySelectorAll('img')].filter(img => !img.closest('.logo-ticker__duplicate[aria-hidden="true"][inert]'));
+    return imgs.map((img, index) => {
+      const rect = img.getBoundingClientRect();
+      const container = img.closest('figure, .media-stage, .card, .photo-item') ?? img;
+      const next = container.nextElementSibling ?? img.nextElementSibling;
+      const nextRect = next ? next.getBoundingClientRect() : null;
+      return {
+        index,
+        src: img.getAttribute('src') ?? '',
+        complete: img.complete,
+        width: rect.width,
+        height: rect.height,
+        top: rect.top + window.scrollY,
+        nextTop: nextRect ? nextRect.top + window.scrollY : null,
+      };
+    });
+  });
+
+  const before = await snapshotBounds();
+  expect(before.length).toBeGreaterThan(0);
+  expect(heldResolvers.length).toBeGreaterThan(0);
+  expect(before.some(entry => !entry.complete && entry.width > 0 && entry.height > 0)).toBe(true);
+
+  holdImages = false;
+  while (heldResolvers.length) heldResolvers.shift()();
+
+  await page.waitForLoadState('load');
+  await settlePage(page);
+  await expect.poll(
+    () => page.evaluate(() => [...document.images].filter(img => !img.closest('.logo-ticker__duplicate[aria-hidden="true"][inert]')).every(img => img.complete)),
+    { timeout: 10000, message: 'waiting for released images to complete' },
+  ).toBe(true);
+  await page.evaluate(async () => {
+    for (const img of document.images) {
+      if (img.closest('.logo-ticker__duplicate[aria-hidden="true"][inert]')) continue;
+      await img.decode();
+    }
+    scrollTo(0, 0);
+  });
+
+  const after = await snapshotBounds();
+  expect(after.length).toBe(before.length);
+  for (let i = 0; i < before.length; i++) {
+    expect(Math.abs(after[i].width - before[i].width), `width shift on ${before[i].src}`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(after[i].height - before[i].height), `height shift on ${before[i].src}`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(after[i].top - before[i].top), `top shift on ${before[i].src}`).toBeLessThanOrEqual(0.5);
+    if (before[i].nextTop !== null && after[i].nextTop !== null) {
+      expect(Math.abs(after[i].nextTop - before[i].nextTop), `sibling top shift after ${before[i].src}`).toBeLessThanOrEqual(0.5);
+    }
+  }
+  expect(page.visualProblems).toEqual([]);
+});

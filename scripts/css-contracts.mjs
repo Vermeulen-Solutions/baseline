@@ -344,3 +344,36 @@ export function inspectGuardrailTree(rootDir = process.cwd(), roots = ['src', 'p
   findings.push(...inspectGroundReferences(sources));
   return { files: seen.size, findings };
 }
+
+/**
+ * Inspect built CSS sheets for `var(--name)` references that lack both a fallback value and any
+ * declaration in the emitted CSS or caller-supplied runtime definitions (inline styles, scripts).
+ */
+export function inspectBuiltCssCustomProperties(cssEntries, {
+  definedExternal = new Set(),
+  ignorePrefixes = ['--tw-', '--color-kumo-', '--text-color-kumo-', '--pswp-'],
+  ignoreNames = new Set(['--vt-name']),
+} = {}) {
+  const entries = (cssEntries ?? []).map((entry, index) => typeof entry === 'string'
+    ? { file: `bundle-${index}.css`, css: entry }
+    : { file: entry.file ?? `bundle-${index}.css`, css: String(entry.css ?? '') });
+  const declared = new Set(definedExternal);
+  for (const { css } of entries) {
+    for (const match of css.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) declared.add(match[1]);
+    for (const match of css.matchAll(/@property\s+(--[a-zA-Z0-9_-]+)\b/g)) declared.add(match[1]);
+  }
+  const findings = [];
+  const seen = new Set();
+  for (const { file, css } of entries) {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const match of stripped.matchAll(/\bvar\(\s*(--[a-zA-Z0-9_-]+)\s*\)/g)) {
+      const name = match[1];
+      if (declared.has(name) || SCALE_TOKEN_HOOKS.has(name) || ignoreNames.has(name) || ignorePrefixes.some(prefix => name.startsWith(prefix))) continue;
+      const key = `${file}:${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push({ file, rule: 'undefined-css-var', message: `${name} is referenced without a fallback and is not defined in the built CSS` });
+    }
+  }
+  return findings;
+}

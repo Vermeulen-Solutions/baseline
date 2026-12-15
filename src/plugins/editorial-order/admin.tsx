@@ -57,6 +57,15 @@ function EditorialOrderPage() {
   useEffect(() => { void load(); }, [load]);
 
   const dirty = rows.map(row => row.group).join() !== saved.join();
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty, saving]);
   const shift = (from: number, to: number, focus = false) => {
     setRows(current => move(current, from, to));
     setMessage(null);

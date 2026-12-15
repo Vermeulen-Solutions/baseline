@@ -7,7 +7,7 @@ const { partners } = Astro.props;
 {partners.length > 0 && <div class="partners-panel">{partners.map(partner=>{
  const href = publicLink(partner.href);
  const Tag = href ? 'a' : 'div';
- return <Tag href={href} class="partner-tile" aria-label={href ? partner.name : undefined}><span class:list={['partner-art',{'partner-art--dark':partner.ground==='dark'}]}><img src={partner.image} alt={partner.alt} loading="lazy" decoding="async" /></span></Tag>;
+ return <Tag href={href} class="partner-tile" aria-label={href ? partner.name : undefined}><span class:list={['partner-art',{'partner-art--dark':partner.ground==='dark'}]}><img src={partner.image} alt={partner.alt} width={partner.width} height={partner.height} loading="lazy" decoding="async" /></span></Tag>;
 })}</div>}
 <style>
 @layer components {

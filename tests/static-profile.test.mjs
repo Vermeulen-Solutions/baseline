@@ -166,3 +166,28 @@ test('generator still refuses a calibrated source without reviewed infrastructur
     await fs.rm(stage, { recursive: true, force: true });
   }
 });
+
+test('generator transliterates diacritics in package names and cleans up partial writes on failure', async () => {
+  const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'baseline-generator-cleanup-'));
+  try {
+    const cafeDir = path.join(stage, 'Café-Zürich-Øresund');
+    const plan = await planProfile({ profile: 'static', out: cafeDir, sourceRoot: fixtureSource.root });
+    assert.equal(JSON.parse(plan.outputs.get('package.json')).name, 'cafe-zurich-oresund');
+
+    const failOut = path.join(stage, 'partial-site');
+    const origWriteFile = fs.writeFile;
+    let writes = 0;
+    fs.writeFile = async (...args) => {
+      if (++writes === 3) throw new Error('Simulated mid-copy disk failure');
+      return origWriteFile.apply(fs, args);
+    };
+    try {
+      await assert.rejects(initProfile({ profile: 'static', out: failOut, sourceRoot: fixtureSource.root }), /Simulated mid-copy disk failure/);
+    } finally {
+      fs.writeFile = origWriteFile;
+    }
+    await assert.rejects(fs.stat(failOut), { code: 'ENOENT' });
+  } finally {
+    await fs.rm(stage, { recursive: true, force: true });
+  }
+});

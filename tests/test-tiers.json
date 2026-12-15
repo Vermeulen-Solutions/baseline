@@ -486,5 +486,13 @@
   "design-review.test.mjs": {
     "tier": "unit",
     "reason": "Local browser-native review server and CLI: argument validation, loopback Host/Origin/CSP guards, static and proxy overlay injection, comment store CRUD and formatting"
+  },
+  "commands-contract.test.mjs": {
+    "tier": "unit",
+    "reason": "Cross-check script references across docs/skills, Parse/validate CSS snippets in skills, and enforce stable lockfile ranges on core packages; reads checked-in files only"
+  },
+  "kept-sites.test.mjs": {
+    "tier": "unit",
+    "reason": "Verifies SHA-256 manifest integrity of frozen kept-site corpus and read-only audit/site:files/update:plan compatibility (~0.7s); reads checked-in files only"
   }
 }

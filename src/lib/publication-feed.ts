@@ -149,3 +149,37 @@ export function generateRssFeed(options: RssFeedOptions): string {
   channelLines.push('</rss>');
   return channelLines.join('\n') + '\n';
 }
+
+/** Validates 1-based feed/archive pagination so out-of-range pages return 404 instead of empty 200. */
+export function feedPageNumber(rawPage: string | null | undefined, totalPages: number): { page: number; valid: boolean } {
+  const maxPage = Math.max(1, Math.floor(totalPages));
+  if (rawPage === null || rawPage === undefined || rawPage === '') return { page: 1, valid: true };
+  if (!/^[1-9]\d*$/.test(String(rawPage).trim())) return { page: 0, valid: false };
+  const page = Number(rawPage);
+  if (!Number.isSafeInteger(page) || page < 1 || page > maxPage) return { page: 0, valid: false };
+  return { page, valid: true };
+}
+
+/** Fails closed to non-cacheable headers for authenticated sessions or unpurgeable query variants. */
+export function feedCachePolicy({ hasAuthOrCookie, hasUndeclaredQuery }: { hasAuthOrCookie: boolean; hasUndeclaredQuery: boolean }): string {
+  return hasAuthOrCookie || hasUndeclaredQuery ? 'private, no-store' : 'public, max-age=300, must-revalidate';
+}
+
+/** Computes a strong quoted SHA-256 ETag over a finished feed document using Web Crypto. */
+export async function feedDocumentEtag(xml: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(xml));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `"${hex.slice(0, 16)}"`;
+}
+
+/** Matches an HTTP If-None-Match header (including `*`, weak `W/` tags and comma lists) against an ETag. */
+export function etagMatchesIfNoneMatch(etag: string, header: string | null | undefined): boolean {
+  if (!header) return false;
+  const target = etag.replace(/^W\//i, '').trim();
+  for (const part of header.split(',')) {
+    const candidate = part.trim();
+    if (candidate === '*') return true;
+    if (candidate.replace(/^W\//i, '').trim() === target) return true;
+  }
+  return false;
+}

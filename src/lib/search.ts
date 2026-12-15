@@ -29,6 +29,7 @@ export interface SearchLabels {
   results: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
   unavailable: string;
   error: string;
+  reload?: string;
 }
 
 export const DEFAULT_SEARCH_LABELS: Readonly<SearchLabels> = Object.freeze({
@@ -43,6 +44,7 @@ export const DEFAULT_SEARCH_LABELS: Readonly<SearchLabels> = Object.freeze({
   results: { one: '1 result for “{query}”.', other: '{count} results for “{query}”.' },
   unavailable: 'Search is not available yet: this site’s search index has not been built.',
   error: 'Search failed. Please try again.',
+  reload: 'Reload page',
 });
 
 export function resolveSearchLabels(overrides?: Partial<SearchLabels>): SearchLabels {
@@ -192,6 +194,20 @@ export function isOutsideRect(
   return point.clientX < rect.left || point.clientX > rect.right || point.clientY < rect.top || point.clientY > rect.bottom;
 }
 
+/** Cycles keyboard focus between the search input (-1) and result links (0..totalLinks-1). */
+export function nextSearchFocusIndex(currentIndex: number, totalLinks: number, key: string): number {
+  if (totalLinks <= 0) return -1;
+  if (key === 'ArrowDown') {
+    if (currentIndex < 0) return 0;
+    return currentIndex >= totalLinks - 1 ? -1 : currentIndex + 1;
+  }
+  if (key === 'ArrowUp') {
+    if (currentIndex < 0) return totalLinks - 1;
+    return currentIndex === 0 ? -1 : currentIndex - 1;
+  }
+  return currentIndex;
+}
+
 /* ------------------------------------------------------------------ */
 /* Browser controller                                                  */
 /* ------------------------------------------------------------------ */
@@ -309,15 +325,31 @@ export class SearchController {
     // Chromium consumes Escape in a non-empty type="search" input to clear it,
     // so the native cancel never fires. Escape always dismisses the dialog here.
     dialog.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-      event.preventDefault();
-      this.close();
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.close();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const links = Array.from(this.list?.querySelectorAll<HTMLAnchorElement>('a.search__result-link[href]') ?? []);
+        if (!links.length) return;
+        const active = document.activeElement;
+        const currentIndex = active === input ? -1 : links.indexOf(active as HTMLAnchorElement);
+        if (active !== input && currentIndex === -1) return;
+        event.preventDefault();
+        const nextIndex = nextSearchFocusIndex(currentIndex, links.length, event.key);
+        (nextIndex < 0 ? input : links[nextIndex]).focus();
+      }
     }, { signal });
     input.addEventListener('input', () => this.schedule(), { signal });
     this.root.querySelector('form[data-search-form]')?.addEventListener('submit', (event) => {
       event.preventDefault();
+      const pending = this.debounceTimer !== undefined;
       this.flush();
-      this.list?.querySelector<HTMLAnchorElement>('a[href]')?.focus();
+      const first = this.list?.querySelector<HTMLAnchorElement>('a.search__result-link[href]');
+      if (!pending && document.activeElement === input && first) first.click();
+      else first?.focus();
     }, { signal });
 
     document.addEventListener('keydown', (event) => {
@@ -420,6 +452,14 @@ export class SearchController {
       this.list?.removeAttribute('aria-busy');
       this.renderResults([]);
       this.setStatus('unavailable', this.labels.unavailable, 'assertive');
+      if (this.status) {
+        const reload = document.createElement('button');
+        reload.type = 'button';
+        reload.className = 'search__close';
+        reload.textContent = this.labels.reload || 'Reload page';
+        reload.addEventListener('click', () => location.reload(), { signal: this.lifetime.signal });
+        this.status.append(' ', reload);
+      }
       return;
     }
 

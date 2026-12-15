@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "platformProfile": "static",
+  "foundation": "astro-static",
+  "runtime": "static-output"
+}

@@ -110,7 +110,19 @@ export async function planProfile({ profile, out, sourceRoot = ROOT }) {
   }));
   Object.assign(scripts, manifest.scriptOverrides);
   const packages = profilePackages(profile, canonical);
-  const projectPackage = { name: path.basename(destination).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'baseline-static', version: '0.0.0', private: true, type: 'module', engines: canonical.engines, scripts, ...packages, license: canonical.license };
+  const packageName = path.basename(destination)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[łŁ]/g, 'l')
+    .replace(/[đĐ]/g, 'd')
+    .replace(/[øØ]/g, 'o')
+    .replace(/ß/g, 'ss')
+    .replace(/[æÆ]/g, 'ae')
+    .replace(/[œŒ]/g, 'oe')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'baseline-static';
+  const projectPackage = { name: packageName, version: '0.0.0', private: true, type: 'module', engines: canonical.engines, scripts, ...packages, license: canonical.license };
   if (/emdash|schema-budget|dist\/server/.test(JSON.stringify(projectPackage.scripts))) throw new Error('CMS command leaked into static package');
   const { commit, sourceTreeDirty } = sourceRevision(root);
   const config = validateProfileConfig({ schemaVersion: 1, platformProfile: profile, foundation: manifest.foundation, runtime: 'static', source: { repository: BASELINE_REPOSITORY, commit, release: null }, generatorVersion: GENERATOR_VERSION, features: [], checks: manifest.checks, skills: manifest.skills });
@@ -128,12 +140,27 @@ export async function initProfile(options) {
   if (options.dryRun) return summary;
   // Recheck after planning. Never merge into a populated project or overwrite a file.
   await validateDestination(plan.destination, options.sourceRoot ?? ROOT);
+  let existed = false;
+  try { existed = (await fs.lstat(plan.destination)).isDirectory(); } catch {}
   await fs.mkdir(plan.destination, { recursive: true });
-  for (const [relative, bytes] of plan.outputs) {
-    const target = containedPath(plan.destination, relative);
-    await noLinks(path.dirname(target));
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, bytes, { flag: 'wx' });
+  const createdFiles = [];
+  try {
+    for (const [relative, bytes] of plan.outputs) {
+      const target = containedPath(plan.destination, relative);
+      await noLinks(path.dirname(target));
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, bytes, { flag: 'wx' });
+      createdFiles.push(target);
+    }
+  } catch (error) {
+    for (const file of createdFiles.reverse()) { try { await fs.unlink(file); } catch {} }
+    if (!existed) { try { await fs.rm(plan.destination, { recursive: true, force: true }); } catch {} }
+    else {
+      for (const entry of await fs.readdir(plan.destination).catch(() => [])) {
+        try { await fs.rm(path.join(plan.destination, entry), { recursive: true, force: true }); } catch {}
+      }
+    }
+    throw error;
   }
   return summary;
 }

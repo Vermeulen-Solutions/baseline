@@ -165,3 +165,15 @@ test('a component class named like a Tailwind display or position utility fails'
   assert.equal(issues.length, 1);
   assert.match(issues[0].message, /\.contents is also a Tailwind utility .*display: contents/);
 });
+
+test('built CSS custom property check flags fallback-free undefined vars while respecting runtime and fallback hooks', async () => {
+  const { inspectBuiltCssCustomProperties, definedCustomProperties } = await import('../scripts/css-contracts.mjs');
+  const css = [
+    ':root { --spacing-s: 1rem; }',
+    '.a { padding: var(--spacing-s); gap: var(--spacing-typo); color: var(--color-optional, currentColor); border-radius: var(--tw-radius); box-shadow: var(--card-shadow); }',
+  ].join('\n');
+  const definedExternal = definedCustomProperties(['<div style="--card-shadow: 0 1px 2px black"></div>']);
+  const findings = inspectBuiltCssCustomProperties([{ file: 'assets/app.css', css }], { definedExternal });
+  assert.deepEqual(findings.map(f => [f.file, f.rule]), [['assets/app.css', 'undefined-css-var']]);
+  assert.match(findings[0].message, /--spacing-typo/);
+});

@@ -231,3 +231,31 @@ test('live timing separates cold renders from warm cache answers and never times
   assert.equal(result.warmMedianMs, 80);
   assert.deepEqual(result.slowestCold.map(item => item.url), ['https://site.example/']);
 });
+
+test('live check --links crawls internal links, assets, anchors and llms.txt and fails on truncation or 404s', async () => {
+  const site = {
+    '/_emdash/api/health': { status: 404, body: '' },
+    '/sitemap.xml': { status: 200, body: '<urlset><url><loc>https://staging.example/</loc></url></urlset>' },
+    '/': { status: 200, body: '<link rel="icon" href="/favicon.svg"><a href="/about/#team">About</a><a href="#top">Top</a><img src="/logo.png" alt="Logo">' },
+    '/about/': { status: 200, body: '<h2 id="team">Team</h2><a href="/about/#missing">Broken anchor</a>' },
+    '/llms.txt': { status: 200, body: '- [Guide](https://staging.example/guide/)\n' },
+    '/guide/': { status: 404, body: '' },
+    '/favicon.svg': { status: 200, body: '<svg/>' },
+    '/logo.png': { status: 200, body: 'png' },
+    '/robots.txt': { status: 200, body: '' },
+  };
+  const fetcher = async (url, opts) => {
+    const pathname = new URL(url).pathname;
+    if (opts?.method === 'HEAD' && pathname === '/logo.png') return { status: 405, body: '' };
+    return site[pathname] ?? { status: 404, body: '' };
+  };
+  const report = await checkLive({ origin: 'https://staging.example', links: true }, fetcher);
+  assert.equal(report.ok, false);
+  assert.ok(report.failures.some(f => f.includes('/guide/') && f.includes('404')));
+  assert.ok(report.failures.some(f => f.includes('/about/#missing')));
+  assert.ok(!report.failures.some(f => f.includes('#top') || f.includes('/logo.png') || f.includes('/favicon.svg')));
+
+  const truncated = await checkLive({ origin: 'https://staging.example', links: true, maxPages: 1 }, fetcher);
+  assert.equal(truncated.ok, false);
+  assert.ok(truncated.failures.some(f => f.includes('Crawl truncated')));
+});

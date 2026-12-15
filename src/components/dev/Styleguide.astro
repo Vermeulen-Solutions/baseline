@@ -82,7 +82,7 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
         <Section labelledBy="media"><div class="flow"><h2 id="media">Images, galleries and partner artwork</h2><p>Local geometric assets demonstrate ratio, native dimensions and captions. This SVG is intentionally retained; runtime photographic optimization is a separate integration check.</p>
           <slot name="platform-media" />
           <Grid minimum="compact"><ResponsiveImage {...smallImage} alt={smallImage.alt} optimize={false} /><ResponsiveImage {...portraitImage} alt={portraitImage.alt} optimize={false} /></Grid>
-          <PartnersPanel partners={[{ name: 'Synthetic partner artwork with a deliberately long accessible name', image: image.src, alt: image.alt, href: '#coverage' }, { name: 'Unlinked specimen', image: image.src, alt: image.alt, ground: 'dark' }]} />
+          <PartnersPanel partners={[{ name: 'Synthetic partner artwork with a deliberately long accessible name', image: image.src, alt: image.alt, width: image.width, height: image.height, href: '#coverage' }, { name: 'Unlinked specimen', image: image.src, alt: image.alt, width: image.width, height: image.height, ground: 'dark' }]} />
           <PartnersPanel partners={[]} /><slot name="platform-empty-media" />
           <h3>Logo ticker</h3><p>Use the checkbox to stop or start optional motion. With reduced motion enabled, the full static list appears and the motion control is hidden.</p>
           <LogoTicker id="specimen-logos" label="Synthetic partner ticker" animate>{['Example circle', 'Example outline', 'Example grid', 'Example shape'].map(name => <li><img src={smallImage.src} width="96" height="64" alt="" loading="lazy" /><span>{name}</span></li>)}</LogoTicker>

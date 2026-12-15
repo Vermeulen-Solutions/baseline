@@ -22,6 +22,16 @@ const handle = async (context: APIContext, next: MiddlewareNext): Promise<Respon
     return serveMedia(context.request, next, { edgeCache, waitUntil });
   }
   const response = await next();
+  if (context.url.searchParams.has('_preview')) {
+    const headers = new Headers(response.headers);
+    headers.set('Referrer-Policy', 'no-referrer');
+    if (!headers.has('X-Robots-Tag')) headers.set('X-Robots-Tag', 'noindex');
+    const existingCache = headers.get('Cache-Control')?.toLowerCase() ?? '';
+    if (!existingCache.includes('no-store') || !existingCache.includes('private')) {
+      headers.set('Cache-Control', 'private, no-store');
+    }
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
   if (context.url.pathname === '/robots.txt' && response.status === 200) {
     // Cap the native 24h cache without replacing the body; keep the staging no-store (see robots-cache.ts).
     const headers = new Headers(response.headers);
