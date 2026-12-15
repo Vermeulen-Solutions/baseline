@@ -167,14 +167,7 @@ Use this lane when the profiles force the wrong identity: organic hospitality, p
 
 ## Composing Lanes with 4-Voice Typography & Surface Physics
 
-1. **Pick a Primary Lane (70% weight)** for your canvas physics, border rules, and spatial density, and an optional **Secondary Inflection (30% weight)** for typography or structural tension (for example, *Editorial Paper* canvas paired with exposed `.grid-hairline` cell walls for an architecture practice).
-2. **Orchestrate the 4-Voice Typographic Hierarchy** (display and body required; accent and mono only where the content earns them):
-   - **Display (`--font-display`):** Primary structural headline voice (`-0.03em` to `-0.04em` tracking, `0.95–1.08` line-height).
-   - **Inline Editorial Contrast Accent (`.font-accent` / `--font-accent`):** earned once, in the page heading, or as the recorded way of setting every heading. An italic word in some headings and not others is what `audit:composition` reports as `accent-word`.
-   - **Body (`--font-body`):** High-legibility reading and UI copy (`1.6–1.68` line-height, `60ch–68ch` measure).
-   - **Telemetry Monospace (`.eyebrow-telemetry` / `--font-mono` + `.tabular-nums`, optional):** Uppercase `0.75rem` labels (`0.12em` tracking) for real metadata: version pills (`.badge-pill`), dates, status and aligned numeric metrics. Not for kicker labels above headings or decorative section coordinates (`[01 // ARCHITECTURE]`).
-3. **Choose the Hero Visual Specimen & Surface Architecture:**
-   - Select a **Live-Coded UI Specimen** (`.ui-specimen` + `.ui-specimen__header` with real HTML/SVG telemetry and `.tabular-nums` for SaaS/developer/AI/B2B sites), an **Interactive Capability Stage** (for studios/agencies), or **Prepared Editorial Photography** (for craft/hospitality/architecture).
-   - Combine 3 surface tiers (`--color-page`, `--color-surface`, `.surface-elevated`) with `1px` top specular highlights (`--surface-highlight`) or exposed hairline cell walls (`.grid-hairline`, `.frame-crosshair`, `.bg-grid-blueprint`).
+1. **Pick a Primary Lane (70% weight)** for your canvas physics, border rules, and spatial density, and a **Secondary Inflection (30% weight)** for typography or structural tension when earned by the brief (for example, *Editorial Paper* canvas paired with exposed `.grid-hairline` cell walls for an architecture practice).
+2. **Apply the visual system and World rules** in [SKILL.md](../SKILL.md#define-the-visual-system) and [world building](world-building.md) (default two type voices, earned italic accent or third voice, opening format, hero strategy, and named `[data-ground]` surfaces; reserve optional 4-voice/3-tier/UI-specimen SaaS recipes for directions whose record selects them).
 
 Narrative anchors guide expressive imagery; functional icons and factual diagrams retain semantic accuracy. State where the metaphor changes visible design and where it stays absent. Never choose dark mode, tiny labels, or glass effects solely because a sector appears in a lane description. Verify font licenses, language coverage, available weights, contrast, and reduced-motion behavior in implementation.

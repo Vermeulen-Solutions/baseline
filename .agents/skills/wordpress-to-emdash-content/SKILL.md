@@ -92,42 +92,13 @@ A successful migration does not merely copy raw WordPress postmeta shapes; it pr
 
 ### Theme and page-builder audit
 
-Treat the rendered WordPress site as the visual/behavior reference and the builder configuration as supporting evidence. Content import does not migrate the theme, builder design system, templates, or responsive behavior. Inspect the source front end at desktop and mobile sizes, and inspect the WordPress settings/templates when available; record the site-wide shell separately from page content.
-
-- **Blocksy:** inspect Customizer/global colors and typography, content/container widths, header and footer builder layouts, sticky or transparent header behavior, archive/single templates, sidebars, and responsive visibility/spacing. Note whether Blocksy Companion or Pro features provide content conditions, hooks, or custom templates.
-- **Stackable:** inspect global color/typography/spacing presets, design system settings, block defaults, reusable designs/patterns, and responsive controls such as stacking order, visibility, and alignment. Record each section's content roles and hierarchy, not its nested Stackable wrapper markup.
-- **Elementor:** inspect Site Settings/global tokens, Theme Builder templates and display conditions, global widgets, reusable templates, dynamic tags/fields, responsive breakpoints and per-device overrides, popups, and widget-specific interactions. Identify Elementor Pro features and third-party widgets whose behavior or data needs a replacement.
-- **GeneratePress / GenerateBlocks:** inspect global palette and typography presets, GeneratePress Elements/hooked layouts, dynamic template placeholders (`{{post_title}}`, `{{post_meta ...}}`) that remain unresolved in imported HTML, Query Loop blocks whose repeated rows vanish on import leaving orphaned headings or dead carousel/accordion controls, and builder scratch draft pages (such as "Styles" or "Table") to classify and remove.
-
-Other builders by storage pattern:
-
-- **Block themes and block suites (WordPress Full Site Editing / FSE, Kadence, Spectra):** inspect `theme.json`, template post types (`wp_template`, `wp_template_part`, `wp_global_styles`, `kadence_element`), block menus (`wp_navigation`) that classic menu imports can miss, empty dynamic `core/query` or post-grid loops, and built-in block forms.
-- **Shortcode-wrapped builders (Divi, WPBakery):** page text is wrapped inside nested shortcodes (`[et_pb_*]`, `[vc_*]`), so extract copy from rendered HTML or a deliberate shortcode-stripping pass rather than trusting raw `post_content`.
-- **Postmeta-stored builders (Bricks, Breakdance, Oxygen):** page bodies can import empty while real copy lives in builder postmeta (such as `_bricks_page_content_2` or `_breakdance_data`); inspect builder metadata and rendered pages before treating a page as blank.
-
-### High-volume builder-HTML detail pages
-
-Choose the conversion strategy by page count and ongoing editorial ownership rather than leaving raw builder HTML unstyled or rewriting dozens of pages by hand:
-
-- **Small page count:** rebuild each entry directly in native collection fields and Portable Text.
-- **Active site with 30+ builder-HTML detail pages that editors will keep updating:** after taking a verified backup, run a one-time revision-safe API conversion script to normalize recurring builder patterns (duplicate hero photos/titles already rendered by the template, bold paragraphs standing in for headings, FAQ blocks, comparison lists, and dead query-loop or carousel chrome) into native Portable Text or custom blocks, then scan 100% of migrated entries for unrecognized `htmlBlock` remnants and inherited source copy-paste errors.
-- **Archived or frozen site whose content will not grow:** a bounded render-time reshaper in the Astro template may normalize the stored builder HTML while leaving entries untouched; verify it by running 100% of stored bodies through the reshaper and failing on unrecognized markup.
-
-For each distinct page archetype, separate global tokens and shared components from one-off editorial layout. Record meaningful interactions, responsive changes, source assets, and settings/templates that could not be inspected. Do not recreate builder wrapper trees or blindly port generated CSS into Astro. Use the route-by-route screenshots and preserve/improve/replace record in the Astro visual-audit workflow to rebuild the visual language with semantic HTML, shared tokens, and reusable components.
+When the WordPress source uses a theme or page builder (Blocksy, Stackable, Elementor, GeneratePress/GenerateBlocks, FSE/Kadence/Spectra block suites, Divi/WPBakery shortcodes, Bricks/Breakdance/Oxygen postmeta) or includes high-volume builder-HTML detail pages (30+ entries), read [references/builder-audit.md](references/builder-audit.md) before modeling or normalizing bodies. Treat rendered pages as visual/behavior evidence and builder settings as supporting configuration; never recreate builder wrapper trees or copy generated CSS into Astro.
 
 Run content import, then media copy and URL rewrite. Use the optimized media mapping if assets were prepared separately. Review failed media downloads and broken references; byte-identical retries are deduplicated.
 
-### Media Library preparation, ingestion & reference verification
+### Media Library, galleries & image quality
 
-Audit imported assets and unresolved attachment markers separately from filenames. A WordPress suffix such as `-scaled` is not evidence that an original can be renamed or deleted. A copied public URL does not by itself establish Media Library ownership or an editable native field reference.
-
-Before public handoff:
-
-1. Follow `docs/image-delivery.md`: inventory with `npm run media:migrate-wp -- --source <uploads-path> --source-id <stable-id> --metadata <reviewed-attachments.json> --out .emdash/backups/wp-plan-001`. Metadata uses the version-1 attachment projection, not raw WXR/REST payloads. Review `manifest.json`; planning performs no CMS requests.
-2. Prepare with the same source/ID/metadata plus `--prepare --out .emdash/backups/wp-prepared-001`. Review `plan.json`, `prepared.json`, quarantines and archived originals. Do not infer renames/deletions from suffixes; equal bytes do not collapse distinct attachment/locale metadata. Use a new destination except for an explicit identical `--prepare --resume`.
-3. Ingest only into the selected local instance with `--apply-local --stage .emdash/backups/wp-prepared-001 --url <loopback-url>` and securely supplied `EMDASH_TOKEN`. Verify actual returned media IDs, storage keys, metadata and bytes. The retired `media:organize` helper exits 2 without mutation; folder creation and filename cleanup are not supplied by this pipeline.
-4. Map source attachments to native references through supported content APIs with fresh revisions, preserving field/locale, captions and order. Verify the real Media Picker and public rendering; do not write internal CMS tables or invent media object shapes.
-5. For Cloudflare, `--stage-r2 --stage .emdash/backups/wp-prepared-001 --out .emdash/backups/r2-stage-001` creates `objects/` and `staging.json` after verified ingestion. Use the image-delivery runbook's explicit config/environment/account/bucket `media:sync-r2` plan/apply commands with that receipt and a private apply journal. R2 upload does not transfer CMS records; cloud acceptance remains separate.
+When transferring WordPress uploads (`media:migrate-wp`), migrating albums/galleries, or diagnosing blurry/mis-oriented imported images, read [references/media-and-galleries.md](references/media-and-galleries.md). Core invariants that always hold: keep imported assets registered in EmDash Media Library rather than copying files into `public/`, never infer deletions or renames from `-scaled` filename suffixes, render mixed-orientation albums in uncropped justified rows by default (`docs/gallery-workflow.md`), and apply image/metadata repairs through supported APIs with backups and `_rev` checks rather than direct table writes or stock fallbacks.
 
 ## Verify and hand off
 
@@ -136,19 +107,6 @@ Include editor-facing library organization and independently managed link record
 Inspect article headings, paragraphs, lists, credits, galleries and blank blocks, not only wording/route counts. Where installed, `migration:check-editorial` supplies bounded Portable Text/HTML advisories and optional normalized text comparison; intentional poetry remains explicit. Never auto-rewrite ambiguous prose or call a clear scan editorial approval. Preserve source/history, dates/bylines and ordered media, then verify actual native save/reload/publication and the rendered route after normalization.
 
 Resume from the existing source capture, operator plan and phase receipts. Separate native importer ownership from supplemental prepared-media mapping; reconcile native operation status and current destination IDs/revisions before retrying uncertain writes. Do not reset a populated target or blindly reimport to bypass a missing receipt. Link exclusions/conflicts and refresh the existing checkpoint at promotion, without a second orchestration system.
-
-### Gallery migration acceptance
-
-For galleries, distinguish the Media Library assets, album/image membership and order, the editing workflow, and public presentation. Inspect the installed EmDash version: native Portable Text gallery blocks support bulk media selection and contextual captions/alt; image repeater support is version-dependent. Do not assume a separate `gallery` schema field exists or install a plugin just because an older source says native galleries are unavailable.
-
-- Map every source attachment ID/key/URL to a canonical target media ID/provider reference. Copying files into `public/` and rendering them through a static URL map does **not** register them in the Media Library. Preserve the mapping, original order, contextual metadata, covers, locales, and intentional repeated positions.
-- Trial one complete album in the editor: select/upload multiple images, reorder, edit captions/alt, save, reload, preview, and publish. Verify that a newly selected CMS image appears on the public page without editing code. Raw JSON text fields, WordPress marker strings inside image fields, and manual numeric position fields are not sufficient gallery-editor acceptance.
-- Use one canonical editable gallery source. For repairs, retain the old payload as a recovery snapshot, fence writes against concurrent edits, and migrate through supported schema/content/media APIs. A seed edit does not change the schema of an existing instance.
-- Reconcile album/image counts and ordered source identities, and verify every media reference and available target file. Store the actual source URL or storage key alongside the native reference: Cloudflare media IDs can differ from storage filenames. Check actual rendered preview/full-image URLs, not only Media Library API URLs. Report unresolved references explicitly; never substitute unrelated stock/fallback photos to conceal an unresolved gallery image.
-- Test the largest real album before selecting a single gallery block versus separate image records and an album manager. Shared frontend components and lightboxes do not fix bulk editorial workflows. Code deployment and remote media/content transfer remain separate operations.
-- For mixed portrait/landscape albums, use the starter's uncropped justified rows as the public default, with lazy previews and PhotoSwipe. Preserve source and keyboard order; avoid filling gaps by cropping artworks or reordering photos. Trial the final incomplete row, captions, and desktop-to-mobile resizing inside the real page container. Fixed columns remain an explicit component option, and the non-JavaScript fallback must retain every image and its full-image link. See `docs/gallery-workflow.md` for the reusable component contract.
-
-See the starter's `audit/gallery-evaluation-and-repair-plan.md` and `audit/gallery-migration-case-study.md` for the evaluated options and the legacy WordPress migration pilot findings; those audits are evidence, not a mandatory client schema.
 
 Compare counts by source post type and proposed collection, locale, and status; inspect representative translation groups across every source language as well as Gutenberg, Classic Editor, shortcode, and page-builder content. For each content candidate, verify required fields, ordering, relationships, taxonomy assignments, source identifiers, and intended routes. Create or edit representative entries in EmDash and confirm the public Astro loop renders the updated data. Check images, rewritten URLs, alt text, authors/bylines, taxonomies and their translations, locale-specific menus/settings where applicable, and every old URL that needs a redirect. Confirm translations are linked in EmDash, keep their intended per-language publication states, and verify fallback behavior. WordPress `pending`, `private`, `future`, `trash`, and unknown statuses may import as drafts; review before publishing. WordPress scheduled dates and visibility rules are not reconstructed.
 
@@ -193,10 +151,6 @@ Use these heuristics: inspect Gravity Forms/WS Form/WPForms/Contact Form 7 setti
 Read [`references/forms.md`](references/forms.md) for the native form, Astro Action, EmDash collection, quota/deduplication, email, privacy, and CSV export recipes. For a Tier 1 form, ask the client which provider they prefer before implementation; if they have no preference, compare suitable current services and present the tradeoffs for a choice. Do not infer consent to a provider from an example in the reference. Before coding, check the current Astro Actions guide and EmDash seed, collection, content, and REST API docs. The REST API OpenAPI document from the target EmDash site is authoritative for exact request and response schemas. Do not invent a universal `ctx.db`, Astro Action database binding, SQL adapter API, or undocumented EmDash helper.
 
 Form failures should preserve allowlisted non-secret answers in private short-lived sessions, expose reason-specific localized feedback and field links, and align native/server date formats. Put fees/documents/preparation before forms at mobile widths. Treat this separately from the agreed storage/email-provider workflow; recovery utilities alone do not deliver or store submissions.
-
-## Image-quality diagnosis and recovery
-
-Before blaming import optimization for softness, compare decoded oriented pixels and native dimensions with the actual export originals; file hashes may differ only because metadata was stripped. Search for larger originals versus WordPress derivatives, measure rendered width and pixel density, and inspect the browser's selected responsive source. Preserve small originals without enlargement or repeated lossy encoding. Keep official logo artwork/colors and suitable local grounds; readable locale-specific alt text should use verified source context, never invented pictured identities/action. Apply content corrections through APIs with backups/revision checks while preserving media identities, captions and order. See docs/reusable-public-patterns.md when using this starter's image preparation.
 
 ## Engineering verification loop
 

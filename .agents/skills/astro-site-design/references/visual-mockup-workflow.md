@@ -20,7 +20,7 @@ For a migration classify preserve/refine/overhaul using the existing migration a
 
 ## Borrowing components and interactions (`21st.dev` & external registries)
 
-Component sourcing follows a selected direction; it is not discovery and cannot choose the visual world. Treat a registry blueprint as a candidate: inspect its actual behavior, record source and license, and note what the brief keeps, changes or refuses. Route external component blueprints (such as React/Tailwind snippets from `21st.dev MCP`) through `references/component-quarantine.md` on `/_styleguide`: strip unnecessary React/Framer Motion runtime down to zero-JS Astro, replace hardcoded Tailwind palette classes with semantic tokens, and bind fluid typographic/spacing steps. Prefer CSS where sufficient, but do not promise CSS-only implementation for behavior needing JavaScript. Test keyboard/focus/touch, reduced motion and performance. Do not install smooth scrolling or magnetic effects as a default modernization step.
+Component sourcing follows direction selection; read [component quarantine](component-quarantine.md) for the full 5-step transmutation protocol on `/_styleguide` (inspect source/license, strip React/Framer runtime, replace palette utilities with semantic tokens, bind fluid scales, forward EmDash edit proxies, and test keyboard/motion/responsive behavior). Do not install smooth scrolling or magnetic effects as a default modernization step.
 
 ## Verification and handoff
 
