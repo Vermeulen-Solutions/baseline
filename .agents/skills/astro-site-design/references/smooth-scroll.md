@@ -1,6 +1,6 @@
 # Smooth scroll for impression-led sites
 
-Read this when the Art Direction Record sets the motion range to expressive and the site's job is the impression, or when a page's staging is built on the scroll (pinned photographs, view-timeline entrances, layered parallax). Smoothed wheel scrolling gives that staging weight: the page glides and settles instead of jumping by the wheel's steps, and the scroll-linked motion moves with it. It is a recorded dependency decision for one site, never a default. When the record says `Motion Tier: impression` it is required: build it as the first of the three pieces in [impression motion](impression-motion.md).
+Read this when the Art Direction Record selects `Motion Tier: impression`, or when a page's staging is built on the scroll (pinned photographs, view-timeline entrances, layered parallax) under a recorded dependency decision. Smoothed wheel scrolling gives that staging weight: the page glides and settles instead of jumping by the wheel's steps, and the scroll-linked motion moves with it. It is a recorded dependency decision for one site, never a default. When the record says `Motion Tier: impression` it is required: build it as the first of the three pieces in [impression motion](impression-motion.md). On `task` and `editorial` tiers, omit Lenis unless the record documents a scroll-smoothing dependency decision.
 
 ## When to reach for it
 
@@ -8,7 +8,7 @@ Read this when the Art Direction Record sets the motion range to expressive and 
 |---|---|
 | The visitor comes to look and be persuaded by the work, the place or the food: an architect, a studio, a photographer, an artist's or maker's portfolio, a restaurant, caterer or hotel, a venue, an event, a launch | The visitor comes to do something or find a fact: a local service where people want the phone number and the hours, booking and shop flows, forms, timetables, documentation, news |
 | Long, image-led pages whose sections are staged with the scroll | Short pages, or pages read as reference |
-| The motion range is expressive and the World names scroll-linked motions | The audience includes many older, motion-sensitive or assistive-technology users, or the performance budget is tight (public services, health, schools' admissions pages) |
+| The site carries `Motion Tier: impression` (or a recorded scroll-smoothing decision for World scroll-linked motions) | The audience includes many older, motion-sensitive or assistive-technology users, or the performance budget is tight (public services, health, schools' admissions pages) |
 
 A site with both jobs (a maker whose site is a portfolio and takes commissions) decides from the record's first job; when the enquiry comes first, keep the scroll native and put the expression in the world's objects and motions. Smooth scroll on its own adds little: it pays off with the scroll-linked staging it carries, so build that first.
 

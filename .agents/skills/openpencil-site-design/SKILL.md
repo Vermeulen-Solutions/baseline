@@ -1,6 +1,6 @@
 ---
 name: openpencil-site-design
-description: Design Baseline site concepts in the OpenPencil desktop canvas through MCP and review them with the owner through comments pinned on the design: set up the app and its MCP bridge, build each board in one JSX render, run OpenPencil's accessibility check, then read the owner's comments, change the design, reply and resolve. Use when the owner chooses OpenPencil or wants to review designs by marking them; direct Astro/browser design does not require it.
+description: Design Baseline site concepts in the OpenPencil desktop canvas through MCP and review them with the owner through comments pinned on the design: set up the app and its MCP bridge, build each board in one JSX render, run OpenPencil's accessibility check, then read the owner's comments, change the design, reply and resolve. Use when the owner chooses OpenPencil as their vector-canvas alternative; HTML/browser concepts served with `npm run design:review` are the default when no canvas is requested (and already support element-pinned comments).
 ---
 
 # OpenPencil site design

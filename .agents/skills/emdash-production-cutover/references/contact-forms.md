@@ -14,7 +14,7 @@ Run `npx wrangler types` after binding changes and include generated declaration
 
 ## Request and validation contract
 
-- Accept only frontend content types, typically URL-encoded/multipart forms and JSON only if needed. Reject unsupported types with `415`.
+- Accept only frontend content types, typically URL-encoded/multipart forms and JSON only when a client script posts JSON. Reject unsupported types with `415`.
 - Bound the body before parsing. A configurable 32 KiB cap is a starting point for small text-only forms. Check declared length where present, but enforce a byte limit while reading the stream even with absent/misleading `Content-Length`. Reject with `413` and parse bounded bytes, not the original unbounded stream. Attachments need a separate size/storage design.
 - Return `400` for malformed JSON/form data, non-object JSON, invalid field types, and unexpected files. Do not coerce `File` to string. Reject ambiguous repeated scalar fields that affect delivery.
 - Trim and validate required fields. Enforce server limits matching the form, for example name 120, email 254, phone 50, message 5,000 characters. Determine whether message is required from the site's contract; HTML `maxlength` is only a convenience.

@@ -21,7 +21,7 @@ Before bulk import, agree the default language and initial translation scope, co
 
 For multilingual sources, consult EmDash's [internationalization guide](https://docs.emdashcms.com/guides/internationalization/) before importing. Configure the target Astro locales and default locale first. For Polylang, inspect its configured languages and URL mode, language assignments and translation links on posts and terms, per-language menus, translated strings, and relevant custom-field/ACF settings. Check whether translated URL slugs or language-specific media are in use; available behavior can differ between Polylang and Polylang Pro. The [Polylang language setup](https://polylang.pro/documentation/support/guides/configure-the-languages/) and [multilingual post types and taxonomies](https://polylang.pro/documentation/support/guides/multilingual-custom-post-types-and-taxonomies/) docs describe these source settings. Verify the current EmDash importer preserves the source's translated records and translation relationships; do not assume Polylang metadata or language-plugin relationships are imported just because each post is present. During analysis and import, check locale mapping, per-language slugs, and whether entries are linked as translations. If relationship mapping is missing or ambiguous, pause and document a mapping/recovery plan before importing rather than creating unrelated duplicates. Preserve per-locale statuses and review fallback and URL behavior in Astro.
 
-**Crucial Architecture Rule:** Multilingual content in EmDash must ALWAYS use the native row-per-locale model linked via `translation_group` / `translationOf`. **NEVER** map translations into duplicate field columns on a single entry (e.g. `title_en`, `content_en`, `facilities_en`, or a custom language string field). Doing so breaks EmDash's visual editor, prevents independent publishing per language, creates unmanageable forms as languages scale, and breaks native { locale } content queries. See docs/internationalization.md.
+**Architecture Rule:** Multilingual content in EmDash uses the native row-per-locale model linked via `translation_group` / `translationOf`. Do not map translations into duplicate field columns on a single entry (e.g. `title_en`, `content_en`, `facilities_en`, or a custom language string field): doing so breaks EmDash's visual editor, prevents independent publishing per language, creates unmanageable forms as languages scale, and breaks native `{ locale }` content queries. See `docs/internationalization.md`.
 
 - Prefer EmDash's admin at `/_emdash/admin/import/wordpress`.
 - Prefer the first-party EmDash Exporter installed from its official packaged release ZIP through Plugins → Add New → Upload Plugin; dashboard search may have no listing. Use Tools → EmDash Migration to generate a migration key, or the documented application-password flow. The native wizard can import supported content/settings and download media from their source URLs without FTP or a separate media-download plugin.
@@ -80,15 +80,15 @@ A successful migration does not merely copy raw WordPress postmeta shapes; it pr
 3. **Admin Audience, Language Strategy & Form Polish:**
    - **Identify the Client's Working Language:** Determine the primary administrative language of the client's editors (e.g., French for a Swiss or French client, Dutch for a Netherlands business, or English for a global agency).
    - **Programmatic Slugs vs Display Labels:**
-     - **Slugs** MUST remain clean, standardized ASCII / kebab-case / English conventions (`sessions`, `title`, `phone`, `kind`, `sort_order`, `url`) for API stability, frontend queries, and database column consistency.
-     - **Display Labels** (`label`, `label_singular`), **field labels** (`field.label`), **select option labels**, and **admin group folders** (`nav_group`) MUST be authored in the client's working language.
+     - **Slugs** stay clean, standardized ASCII / kebab-case / English conventions (`sessions`, `title`, `phone`, `kind`, `sort_order`, `url`) for API stability, frontend queries, and database column consistency.
+     - **Display Labels** (`label`, `label_singular`), **field labels** (`field.label`), **select option labels**, and **admin group folders** (`nav_group`) are authored in the client's working language.
    - **Admin Organization & Polish:**
      - Group collections into 2–4 logical collapsible sidebar folders (`nav_group`), e.g. *Editorial Content*, *Organization & Teams*, *Forms & Submissions* (translated into the client's working language).
      - Assign appropriate Phosphor icons and helpful descriptions so non-technical client team members immediately understand what each content type represents.
    - **Post-Import Form Hygiene & Schema Pruning:**
      - WordPress imports inevitably leave scratch columns and legacy markers (e.g. `asset` holding `wordpress-attachment:123`, `legacy_id`, serialized JSON dumps, raw HTML blocks).
      - Once structured fields and relations are hydrated (e.g. raw attachments hydrated to structured media objects, legacy sessions migrated to child collections), **prune or retire legacy fields from `_emdash_fields`**.
-     - Editors must NEVER be confronted with intimidating raw JSON textareas containing legacy multilingual fields (`period_en`, `day_en`) or obsolete WordPress markers.
+     - Editors are never confronted with intimidating raw JSON textareas containing legacy multilingual fields (`period_en`, `day_en`) or obsolete WordPress markers.
 
 ### Theme and page-builder audit
 
@@ -192,11 +192,11 @@ Use these heuristics: inspect Gravity Forms/WS Form/WPForms/Contact Form 7 setti
 
 Read [`references/forms.md`](references/forms.md) for the native form, Astro Action, EmDash collection, quota/deduplication, email, privacy, and CSV export recipes. For a Tier 1 form, ask the client which provider they prefer before implementation; if they have no preference, compare suitable current services and present the tradeoffs for a choice. Do not infer consent to a provider from an example in the reference. Before coding, check the current Astro Actions guide and EmDash seed, collection, content, and REST API docs. The REST API OpenAPI document from the target EmDash site is authoritative for exact request and response schemas. Do not invent a universal `ctx.db`, Astro Action database binding, SQL adapter API, or undocumented EmDash helper.
 
+Form failures should preserve allowlisted non-secret answers in private short-lived sessions, expose reason-specific localized feedback and field links, and align native/server date formats. Put fees/documents/preparation before forms at mobile widths. Treat this separately from the agreed storage/email-provider workflow; recovery utilities alone do not deliver or store submissions.
+
 ## Image-quality diagnosis and recovery
 
 Before blaming import optimization for softness, compare decoded oriented pixels and native dimensions with the actual export originals; file hashes may differ only because metadata was stripped. Search for larger originals versus WordPress derivatives, measure rendered width and pixel density, and inspect the browser's selected responsive source. Preserve small originals without enlargement or repeated lossy encoding. Keep official logo artwork/colors and suitable local grounds; readable locale-specific alt text should use verified source context, never invented pictured identities/action. Apply content corrections through APIs with backups/revision checks while preserving media identities, captions and order. See docs/reusable-public-patterns.md when using this starter's image preparation.
-
-Form failures should preserve allowlisted non-secret answers in private short-lived sessions, expose reason-specific localized feedback and field links, and align native/server date formats. Put fees/documents/preparation before forms at mobile widths. Treat this separately from the agreed storage/email-provider workflow; recovery utilities alone do not deliver or store submissions.
 
 ## Engineering verification loop
 

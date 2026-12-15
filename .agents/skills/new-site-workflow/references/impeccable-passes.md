@@ -94,4 +94,4 @@ Detector output alone, a critique that was not persisted, or a run that ended wi
 
 ## Day-2 changes
 
-A visible change to a page gets the same steps on that page: `critique` when the change is a new section or a new layout, `polish` for a narrow fix, with craft floor read first. [site-maintenance.md](site-maintenance.md) decides when a change is visible.
+A change to a page is visible when it edits `src/styles/`, a layout, a component template, or page markup/assets in a way that alters rendered appearance; copy-only, metadata, and backend or configuration edits are excluded. Any visible change gets the same steps on that page: `critique` when the change adds a new section or a new layout, `polish` for a narrow fix, with craft floor read first.

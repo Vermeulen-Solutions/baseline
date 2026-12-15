@@ -50,11 +50,7 @@ why a surface is unaffected when that matters to understanding the result.
 
 ## Spacing and shared components
 
-Use `astro-site-design` for implementation and the established visual gate and
-Impeccable passes in [impeccable-passes.md](impeccable-passes.md#day-2-changes)
-when applicable. Preserve the site's selected
-direction and shell policy. `docs/design-framework.md` and
-`docs/native-composition.md` describe the installed controls.
+Use `astro-site-design` for implementation, the established visual gate, and the Impeccable passes in [impeccable-passes.md](impeccable-passes.md#day-2-changes) when the change alters rendered appearance. Preserve the site's selected direction and shell policy. `docs/design-framework.md` and `docs/native-composition.md` describe the installed controls.
 
 Choose a primitive prop for one instance, regional aliases for a composition,
 root aliases for structural spacing across the site, and the base scale only
@@ -226,7 +222,7 @@ When resuming, reconcile historical limitations with later results: retain faile
 
 When asked to review, audit, or improve the design of a site built on an earlier version of Baseline (whether EmDash or static):
 
-First establish whether this is primitive modernization/refinement or a significant visual overhaul. Preserve the accepted direction for refinement. A larger redesign uses the concept pass in `site-art-direction` and stages 4–6 of `new-site-workflow`; backporting utilities alone is not an overhaul. Primitive flags and usage counts diagnose installed capabilities, not visual quality or mandatory per-route adoption.
+First establish whether this is primitive modernization/refinement or a significant visual overhaul. Preserve the accepted direction for refinement. A larger redesign uses the concept pass in `site-art-direction` and stages 4–6 of `new-site-workflow`, and when the owner reviews interactively follow [Settle one section, then carry it across the site](../../site-art-direction/references/design-iteration.md#settle-one-section-then-carry-it-across-the-site) (settle one seed section with the owner, record `Settled Treatments`, then carry across every page type including single templates and close each pass with `audit:ui --widths auto`); backporting utilities alone is not an overhaul. Primitive flags and usage counts diagnose installed capabilities, not visual quality or mandatory per-route adoption.
 
 Use the implementation steps below only within the selected scope. When the request is to audit first, diagnose and present the follow-up plan before backporting primitives or editing routes.
 

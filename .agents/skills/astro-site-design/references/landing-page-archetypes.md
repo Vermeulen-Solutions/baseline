@@ -85,11 +85,11 @@ When generating or refactoring a landing page, use this concrete sequence as a d
 For technical, SaaS, AI, fintech, or B2B sites, build the hero visual as a real HTML/CSS/SVG telemetry or product console instead of using generic stock photography:
 
 ```astro
-<Section class="bg-grid-blueprint surface-spotlight">
+<Section labelledBy="hero-heading" class="bg-grid-blueprint surface-spotlight">
   <Container width="wide">
-    <div class="grid items-center gap-[var(--spacing-grid)] lg:grid-cols-12">
+    <div class="grid items-center gap-grid lg:grid-cols-12">
       <div class="flow lg:col-span-7">
-        <h1>
+        <h1 id="hero-heading">
           Deterministic infrastructure for <em class="font-accent">autonomous</em> workflows.
         </h1>
         <p>
@@ -129,9 +129,9 @@ The mono voice lives inside the specimen, on real measurements. The heading carr
 When presenting technical specifications, architectural pillars, or numbered process steps, replace floating drop-shadow cards with an exposed `1px` cell-wall matrix:
 
 ```astro
-<Section>
+<Section labelledBy="scale-heading">
   <Container width="content">
-    <h2>Engineered for precision at scale</h2>
+    <h2 id="scale-heading">Engineered for precision at scale</h2>
     <div class="grid-hairline frame-crosshair">
       <article class="flow">
         <span class="eyebrow-telemetry">01 // INGEST</span>
@@ -157,22 +157,23 @@ The `01`–`03` labels are earned here because they name the order of a real pip
 
 ### 3. Signature Header Archetypes
 
-Commit to a header architecture that reinforces the chosen Aesthetic Lane rather than rendering an unstyled link row:
-- **Floating Glass Capsule (`Obsidian Tech` / `Clinical Clarity`):** Wrap `.site-nav` inside a centered capsule (`margin-block-start: 0.75rem; border-radius: 9999px`) using `.surface-glass`.
-- **Exposed Brutalist Multi-Cell Bar (`Brutalist Signal` / `Kinetic Poster`):** Pair a compact top `.eyebrow-telemetry` status strip with a full-width `1px solid var(--color-border)` header where navigation groups are separated by vertical `1px` cell borders.
-- **Editorial Hairline Masthead (`Editorial Paper` / `Warm Craft`):** Pair a serif or geometric brand mark with numbered navigation links (`01 Index`, `02 Archive`, `03 Practice`) above a crisp `1px` ink rule.
+Commit to a header architecture from the record's `Header:` line (`capsule`, `hairline`, `bar`, or `world`) that reinforces the chosen Aesthetic Lane rather than rendering an unstyled link row:
+- **Floating Capsule (`Header: capsule` — `Luminous Futurism` via `.surface-glass`, or `Product-Led Minimalism` via `.surface-elevated` with a `1px` border and no backdrop blur):** Wrap `.site-nav` inside a centered capsule (`margin-block-start: 0.75rem; border-radius: 9999px`).
+- **Exposed Multi-Cell Bar (`Header: bar` — `Technical Systems`):** Full-width `1px solid var(--color-border)` header where navigation groups are separated by vertical `1px` cell borders, adding a top `.eyebrow-telemetry` strip only when the site has real status or metadata to show.
+- **Editorial Hairline Masthead (`Header: hairline` — `Editorial Paper`):** Pair a serif or geometric brand mark with clean navigation links above a crisp `1px` ink rule (number links only when the sequence carries real order).
+- **Built-as-Object Masthead (`Header: world` — `Atelier & Craft`, `Civic & Community`, `Club & Fixture`):** Build the header like the object named in the Art Direction Record using its real material, edges, lettering, and a live fact where that object carries one.
 
-### 4. Instant Page Transitions & Hover/Tap Prefetching (`<ClientRouter fallback="swap" />`)
+### 4. Instant Page Transitions & Hover Prefetching (`<ClientRouter fallback="swap" />`)
 
-To achieve instantaneous multi-page navigation with 80ms hover prefetching, `touchstart`/`mousedown` mobile preloading, `<head>` CSS deduplication, and `180ms` native View Transitions:
+When opting out of the default zero-JS cross-document shell to enable `<ClientRouter />` with `20ms` `pointerover` HTML + `img.decode()` warming, `<head>` CSS deduplication, an `80ms` `astro:before-preparation` image decode gate, and `250ms` (`--duration-slow`) native View Transitions:
 
-1. **Slot `<ClientRouter fallback="swap" />` into `<SiteShell>` inside `src/layouts/Base.astro`:**
+1. **Slot `<ClientRouter fallback="swap" />` into `<SiteShell>` inside `src/layouts/Base.astro` (with `pageTransitions="none" prefetch="off"` so `<ClientRouter />` owns navigation and warming alone):**
    ```astro
    ---
    import { ClientRouter } from 'astro:transitions';
    import SiteShell from './SiteShell.astro';
    ---
-   <SiteShell spacingPolicy="automatic-v2" title={title} metadataOwner="platform" lang={lang}>
+   <SiteShell spacingPolicy="automatic-v2" title={title} metadataOwner="platform" lang={lang} pageTransitions="none" prefetch="off">
      <ClientRouter fallback="swap" slot="head" />
      <!-- head metadata, header, main slot, footer -->
    </SiteShell>
@@ -245,9 +246,9 @@ Embed live-coded CSS bar charts directly inside `<Card>` or Bento cells without 
 
 ### 8. Progressive-Enhancement Scroll Reveals (`[data-reveal]`) & FOUC-Free Daylight / Dark Mode (`<SiteShell surface="...">` + `[data-surface-toggle]`)
 
-- **Scroll Reveals:** Add `data-reveal` and optional `data-reveal-delay="120"` (`ms`) to cards or sections. Content remains 100% visible when JS is disabled or when already above the fold; `SiteShell.astro` sets `html[data-reveal-ready]` and observes below-the-fold `[data-reveal]` elements on `astro:page-load` (automatically respecting `prefers-reduced-motion: reduce`).
+- **Scroll Reveals:** Add `data-reveal` and optional `data-reveal-delay="120"` (`ms`) to cards or sections. Content remains 100% visible when JS is disabled or when already above the fold; `global.css` animates `[data-reveal]` with CSS scroll-driven `animation-timeline: view()` by default, while `SiteShell.astro` enables `html[data-reveal-ready]` and `IntersectionObserver` fallback only when scroll-driven animations are unsupported (automatically respecting `prefers-reduced-motion: reduce`).
 - **Light/Dark Mode & Daylight Switch (`surface="dark|light|system"`):**
-  1. Choose the default surface in `Base.astro` on `<SiteShell>`: pass `surface="dark"` for dark-first lanes (`Obsidian Tech`, `Kinetic Poster`, `Luminous Futurism`) that offer a **Daylight Switch**, `surface="light"` for daylight-first lanes that offer a **Night Switch**, or `surface="system"` to follow `prefers-color-scheme: dark` until the user overrides it. When the public pages are dark by design (`surface="dark"`), also pass `darkReaderLock`: it adds `<meta name="darkreader-lock">`, the opt-out the Dark Reader extension documents. Without it the extension recoloured white text on a dark ground to near-black on a real site, and the page became unreadable. Leave it off for light and `system` sites, whose visitors may rely on the extension.
+  1. Choose the default surface in `Base.astro` on `<SiteShell>`: pass `surface="dark"` for dark-first sites (`Technical Systems`, `Luminous Futurism`, or a dark-first custom brand built via `token-handoff.md`) that offer a **Daylight Switch**, `surface="light"` for daylight-first sites that offer a **Night Switch**, or `surface="system"` to follow `prefers-color-scheme: dark` until the user overrides it. When the public pages are dark by design (`surface="dark"`), also pass `darkReaderLock`: it adds `<meta name="darkreader-lock">`, the opt-out the Dark Reader extension documents. Without it the extension recoloured white text on a dark ground to near-black on a real site, and the page became unreadable. Leave it off for light and `system` sites, whose visitors may rely on the extension.
   2. When `<html data-surface="dark">` or `<html data-surface="light">` is active, `global.css` automatically derives a deeper `--color-page` canvas beneath `--color-surface` cards and `--color-elevated` controls so 3-tier depth is preserved in both modes.
   3. Render a `[data-surface-toggle]` button anywhere in the header or footer and use `[data-surface-icon="light"]` (shown when in dark mode, inviting a switch to daylight) and `[data-surface-icon="dark"]` (shown when in light mode, inviting a switch to dark) for zero-JS label/icon swapping:
 
@@ -336,8 +337,9 @@ To avoid repetitive equal-width 3-column card rows and flat link styling, combin
   </Container>
 </header>
 
-<Section class="surface-grain">
+<Section labelledBy="architecture-heading" class="surface-grain">
   <Container width="content">
+    <h2 id="architecture-heading">Distributed platform capabilities</h2>
     <div class="bento-grid">
       <div class="bento-span-8">
         <Card title="Global State Replication" description="Deterministic consensus across 38 edge regions." href="/replication" />

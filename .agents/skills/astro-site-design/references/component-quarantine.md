@@ -1,6 +1,6 @@
 # URL-to-Astro & external registry component quarantine
 
-Use for a URL/screenshot migration or when sourcing candidate UI patterns from an external component registry (such as `21st.dev MCP`) after source inspection, content ownership, and the saved Art Direction Record. This is Stage 4.5 of `new-site-workflow`, before broad page assembly. A URL or registry snippet alone supplies neither complete content nor permission to bypass project token physics. The Issue #10 video is an inspiration supplied with the RFC, not a verified transcript or a promise of perfect conversion.
+Use for a URL/screenshot migration or when sourcing candidate UI patterns from an external component registry (such as `21st.dev MCP`) after source inspection, content ownership, and the saved Art Direction Record. This is Stage 4.5 of `new-site-workflow`, before broad page assembly. A URL or registry snippet alone supplies neither complete content nor permission to bypass project token physics. External reference videos show the workflow pattern, not a verified transcript or a promise of automatic conversion.
 
 Component sourcing is an execution input after the direction decision, not reference discovery. Use the shared [reference research](../../site-art-direction/references/reference-research.md) and [adaptation pass](../../site-art-direction/references/external-prompt-adaptation.md) for the candidate's useful idea, keep/change/refuse decisions and provenance. A registry hit cannot choose the direction, approve a dependency, establish proof or replace the brief. Record the source, licence and inspected actual behavior before transmuting it.
 
@@ -39,7 +39,7 @@ Use parent `gap`, container padding and editorial `.flow` for rhythm. Reusable s
 
 ## Surface-aware actions
 
-Where the brief requires them, document three distinct action roles: primary solid action; secondary ghost/outline; and inverted contrast on a contrasting surface. Scope semantic foreground/background/border/focus tokens to the containing surface, not merely the root theme. Test text/control contrast and hover, active, focus, disabled and applicable loading states on each supported surface. An anchor navigates; a button performs an action. The starter currently has native controls, not a universal Button API or a complete dark theme. Add patterns when required and test them; do not fabricate three variants solely for the specimen page.
+Where the brief requires them, document three distinct action roles: primary solid action; secondary ghost/outline; and inverted contrast on a contrasting surface. Scope semantic foreground/background/border/focus tokens to the containing surface, not merely the root theme. Test text/control contrast and hover, active, focus, disabled and applicable loading states on each supported surface. An anchor navigates; a button performs an action. The starter ships semantic `.btn` / `.btn--secondary` / `.btn--ghost` classes and `[data-surface="dark"]` defaults, not a `<Button.astro>` component API or a finished client dark palette. Add patterns when required and test them; do not fabricate three variants solely for the specimen page.
 
 ## Asset boundary
 

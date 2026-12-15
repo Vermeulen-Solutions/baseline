@@ -71,7 +71,7 @@ Serve the admin on the canonical hostname, the one `siteUrl` names, so passkeys 
 
 Set the effective EmDash public origin to production without a trailing slash, for example `EMDASH_SITE_URL=https://example.com`. Reconcile explicit configuration and stored settings according to installed-version precedence. Update Astro's `site` and other canonical URL sources where used. Preserve database, media, secrets, and user records.
 
-For a first production bootstrap, follow `emdash-site-setup`: protect the uninitialized deployment, attach the canonical domain and set its origin before creating an admin. For an existing site, preserve its users and recovery path. Verify `check:production-setup` reports the actual JSON `success: true` and `data.needsSetup: false`, then fresh login through the configured auth mode. A setup SPA can return 200 after completion; 404/redirect/Access login alone cannot prove lockdown. External auth can defer first-user provisioning, so verify its policy. Restrict setup page/API paths externally after bootstrap so database loss cannot reopen public ownership; preserve normal authentication/media flows. An Access-blocked probe stays unverified until checked through authorized access.
+For a first production bootstrap, follow `emdash-site-setup`: protect the uninitialized deployment, attach the canonical domain and set its origin before creating an admin. For an existing site, preserve its users and recovery path. Verify `check:production-setup` reports the actual JSON `success: true` and `data.needsSetup: false`, then fresh login through the configured auth mode (note that EmDash 1.8.0 activates `__Host-` prefixed auth cookies over HTTPS, so verify fresh sign-in on the production HTTPS origin after DNS and TLS are live). A setup SPA can return 200 after completion; 404/redirect/Access login alone cannot prove lockdown. External auth can defer first-user provisioning, so verify its policy. Restrict setup page/API paths externally after bootstrap so database loss cannot reopen public ownership; preserve normal authentication/media flows. An Access-blocked probe stays unverified until checked through authorized access.
 
 Passkeys are scoped to a relying-party ID, and authentication also checks the browser origin. A credential created for an unrelated `workers.dev` hostname cannot authenticate on the new domain. EmDash versions supporting additional allowed origins can share credentials across compatible subdomains with the same RP ID; not every origin change requires re-registration.
 
@@ -84,9 +84,9 @@ When a new passkey is required:
 
 Verify OAuth or Access login instead when configured. If recovery fails, stop the cutover and restore the recorded working origin, configuration and deployment, whichever of them the cutover changed. Do not reseed, delete users, or reset authentication automatically. Restoring Worker code alone may not restore CMS settings or edge rules; include those in rollback.
 
-## Cloudflare Email Sending, when needed
+## Cloudflare Email Sending (when the site sends mail from Workers)
 
-Use a dedicated sender subdomain such as `cms-mail.example.com` when appropriate. This separates application sender authentication from corporate mail; inspect proposed DNS changes rather than promising zero interference.
+Use a dedicated sender subdomain such as `cms-mail.example.com` when the apex domain already carries corporate mail. This separates application sender authentication from corporate mail; inspect proposed DNS changes rather than promising zero interference.
 
 Email Sending and Email Routing are distinct. Sending creates bounce MX/SPF under `cf-bounce.<sender-domain>`, DKIM under its managed selector, and DMARC for the sender domain. Routing uses inbound MX on the routed domain. Do not enable apex Email Routing or replace corporate mail records merely to send application email.
 

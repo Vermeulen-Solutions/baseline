@@ -13,7 +13,7 @@ Use this downstream handoff plugin when moving an accepted OpenDesign HTML/CSS a
    - Run `npm run design:tokens` to verify WCAG AA perceptual contrast across default and `[data-surface="dark"]` surfaces and valid `clamp()` bounds.
 3. **Decompose into Zero-JS Astro Primitives on `/_styleguide`:**
    - Replace prototype wrapper divs with Baseline's native primitives in `src/components/`:
-     - `<Section labelledBy="..." surface="default|dark">` for vertical section rhythm.
+     - `<Section labelledBy="..." data-surface="dark">` or `data-ground="..."` (and optional `spacing="medium|content|none"`) for vertical section rhythm.
      - `<Container width="content|wide|reading">` (or `<Container breakout>` for long-form editorial layouts).
      - `.column-grid` with the record's Layout Grid lines for unequal pieces, `<Grid>` for equal items; `.bento-grid` / `.grid-hairline` only where the record selects that recipe.
      - `<Card>` for surface panels, forwarding `--card-*` custom properties and `.clickable-parent` / `.focus-parent` where appropriate.
@@ -25,4 +25,4 @@ Use this downstream handoff plugin when moving an accepted OpenDesign HTML/CSS a
    - **`emdash` profile:** Wire server-rendered EmDash collection queries, `<RichText>` for Portable Text, `<EmDashImage>` for media, and forward live-editor field attributes (`{...entry.edit.title}`, `{...entry.edit.summary}`).
 5. **Verify Route & Build Integrity:**
    - Inspect the rendered Astro route at `390px`, `768px`, and `1440px` viewports.
-   - Run `npm run verify`, `npm run build`, and `npm run audit:html` (or `npm run check:dev-tools` on static profiles).
+   - Run `npm run verify`, `npm run build`, and `npm run check:dev-tools` on every profile, plus `npm run audit:html` against that fresh build on EmDash.
