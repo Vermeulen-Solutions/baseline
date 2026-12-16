@@ -332,6 +332,22 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/check-migration-guardrails.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-migration-guardrails.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/extract-motion.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/extract-motion.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/migration-html.mjs": {
       "disposition": "shared",
       "static": "copy"

@@ -158,6 +158,12 @@ V2/v3 also require a deterministic `scopeNotice` in JSON and Markdown, explicitl
 
 Report validation recomputes coverage, declarations/severity, bindings and exit precedence from the paired manifest. Dropping checks or setting exit 0 on an unverified report is invalid. Standalone shape validation or a matching digest is not a substitute for local artifact verification or independent runtime checks.
 
+## Rendered guardrails and per-dimension coverage
+
+In addition to HTTP/inventory reconciliation, `migration-report.mjs` emits a non-aggregated per-dimension coverage table (blocking vs. advisory, `discovered`, `ignored`, `denominator = discovered - ignored`, `passed` and status, without merging dimensions into one combined score), checks `isUploadedTargetUrl` on migrated media so `public/` copies and echoed source URLs are not counted as uploaded assets, and requires `message` and `suggestedAction` on every unresolved item.
+
+For rendered-DOM acceptance across all profiles, run `npm run migration:guardrails -- --guardrails audit/migration-guardrails.json --base-url <origin>` (or `--captures <dir>` with `.html.json` sidecars) to evaluate cited `required-text`, Unicode whole-word `forbidden-text`, `required-link`, `links-resolve`, `forbidden-host` (HTML and linked stylesheets) and EmDash `editable-text` (`data-emdash-ref`, skipped on static profiles). See `.agents/skills/site-migration/references/rendered-guardrails.md`.
+
 ## Live HTTP behavior and limits
 
 The collector manually follows 301/302/303/307/308 redirects and checks every destination before requesting it. Page and internal-link hops are limited to `targetOrigin`/`productionOrigin`; image hops are limited to `allowedAssetOrigins`. User-info URLs, unsupported schemes, HTTPS downgrades and undeclared destinations fail without being followed. Relative locations resolve using URL semantics; query bytes/order and empty query markers remain significant. Expected redirects must match every status/path hop and terminal status; retained/removed routes cannot silently acquire redirects. Loops and redirect-limit violations fail.

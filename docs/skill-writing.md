@@ -123,6 +123,10 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Swap-before-delete media replacement | `docs/media-preparation.md` › "Normal agent workflow" | review only |
 | Dual-purpose field descriptions and grouping restraint | `docs/editor-experience.md` › "Dual-purpose field descriptions." | review only |
 | Screenshot callout measurement and PII scrubbing | `.agents/skills/astro-site-design/references/rollout-verification.md` › "Callout annotations and screenshot privacy." | review only |
+| Site migration source intake and completion status | `.agents/skills/site-migration/SKILL.md` › "1. Which source is it?" | `migration:guardrails` `migration:verify` |
+| Rendered migration guardrails and cited sources | `.agents/skills/site-migration/references/rendered-guardrails.md` › "1. Write the cited inventory" | `migration:guardrails` |
+| Exact-value motion extraction for faithful parity | `.agents/skills/site-migration/references/motion-extraction.md` › "1. Extract literal source values" | `migration:extract-motion` |
+| Content-delivery transport parity on migrations | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Content-delivery transport parity (migrations)" | review only |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

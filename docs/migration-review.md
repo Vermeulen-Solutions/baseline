@@ -34,7 +34,7 @@ Review each advisory in context. A deliberate normalization needs a before/after
 
 ## One existing plan, separate phase receipts
 
-Keep one operator plan in the project's established progress/evidence home. Link the source capture/digest, candidate register, native locale proof, routes/mappings, exclusions/conflicts, target runtime/origin and reviewed native import plan. Identify who owns native importer media versus supplemental prepared-media mapping; do not let both upload the same source by accident. Link immutable operation IDs and phase receipts rather than copying credentials or a second inventory into the plan.
+Keep one operator plan in the project's established progress/evidence home. Link the source capture/digest, candidate register, native locale proof, routes/mappings, exclusions/conflicts, target runtime/origin and reviewed native import plan. Identify who owns native importer media versus supplemental prepared-media mapping; do not let both upload the same source by accident. Link immutable operation IDs and phase receipts rather than copying credentials or a second inventory into the plan. Keep working plans, decisions, worker ownership and validator reports in plain Markdown rather than creating a JSON worker ledger or decision registry; reserve JSON strictly for schemas, import/upload payloads and machine-verified acceptance contracts (`migration:verify` manifests/inventories and `migration:guardrails` rule inventories).
 
 | Phase | Before resuming after interruption |
 | --- | --- |

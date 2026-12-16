@@ -42,9 +42,11 @@ authorized autonomous build may use an explicit recommended assumption. Keep
 the current shell policy for both choices; custom layouts use tokens and explicit
 primitive controls. No settings panel or external-product terminology is needed.
 
-## WordPress migration
+## WordPress and site migrations
 
 For WordPress migrations, read `docs/wordpress-migration.md` and use the installed `migration:wordpress` capture → assess → plan → apply workflow. Prefer the first-party exporter installed from its official packaged release ZIP through Plugins → Add New → Upload Plugin; a local uploads-directory copy and FTP access are optional fallbacks. For Elementor sites, offer the optional private Website Template kit reference and inspect it with `assess --kit`; the client can skip it when replacing the design. Review source/mapped routes, field dispositions, source exclusions and unsupported widgets. Generate an acceptance manifest with `migration:wordpress acceptance`, then run `migration:verify`; full scope requires actual content/editor/design evidence in addition to HTTP checks. Preserve existing files and finish redirects, navigation, media and publication acceptance. Source captures remain private; the output uses native Markdown/assets and the matching Sveltia form. Do not load CMS migration specialists or add an EmDash runtime to perform this migration.
+
+For non-WordPress website-builder, API or URL-only migrations, use the checked-in `site-migration` skill (`new-site-workflow` Standard track), store content in Astro Content Collections and `src/assets/`, and verify the built output with `npm run migration:guardrails` and `npm run migration:verify` (`editable-text` rules are skipped on static profiles). <!-- differs-by-profile: static profiles omit EmDash CMS migration tooling and store migrated content in Content Collections -->
 
 ## Design iteration surface
 

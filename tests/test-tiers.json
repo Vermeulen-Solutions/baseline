@@ -507,6 +507,14 @@
     "tier": "unit",
     "reason": "Verifies SHA-256 manifest integrity of frozen kept-site corpus and read-only audit/site:files/update:plan compatibility (~0.7s); reads checked-in files only"
   },
+  "extract-motion.test.mjs": {
+    "tier": "unit",
+    "reason": "Literal JS/HTML motion and module-media extraction, mocked bounded fetch, and CLI exit contracts on tmp files"
+  },
+  "check-migration-guardrails.test.mjs": {
+    "tier": "unit",
+    "reason": "Rendered-DOM migration guardrail rules, CSS host scanning, vacuous-check rejection, captures sidecars and CLI exit contracts on local fixtures"
+  },
   "annotate-shot.test.mjs": {
     "tier": "unit",
     "reason": "Pure bounding-box clamping, edge-aware badge placement, XML escaping and one tiny synthetic Sharp PNG round-trip; no browser"

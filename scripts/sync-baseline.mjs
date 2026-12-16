@@ -19,7 +19,7 @@ const localHash = (bytes, ...known) => {
 };
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const legacySkills = ['new-site-workflow', 'site-art-direction', 'astro-site-design', 'impeccable'];
-const skills = [...legacySkills, 'penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design'];
+const skills = [...legacySkills, 'penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design', 'site-migration'];
 const validSkillCounts = Array.from({ length: skills.length - legacySkills.length + 1 }, (_, index) => legacySkills.length + index);
 // Keep this script self-contained: older generated sites cannot acquire new
 // module paths through bounded sync. Both provenance URLs identify this one repo;

@@ -110,3 +110,39 @@ test('a loopback origin that does not answer falls back to the name that does', 
   // A public origin is never probed or changed.
   assert.equal(await reachableBase('https://example.org', { probe: async () => { throw Error('probed'); }, log }), 'https://example.org');
 });
+
+test('--record-requests is off by default and aggregates unique hosts and URLs per route and type', async () => {
+  const { aggregateRequests, REQUEST_TYPES } = await import('../scripts/capture-routes.mjs');
+  const base = ['--base', 'http://127.0.0.1:4321', '--routes', '/', '--out', 'x'];
+  assert.equal(parseArgs(base).recordRequests, undefined, 'no requests.json unless asked');
+  assert.equal(parseArgs([...base, '--record-requests']).recordRequests, true);
+  assert.deepEqual(REQUEST_TYPES, ['image', 'font', 'media', 'script', 'stylesheet']);
+  const result = aggregateRequests([
+    { route: '/', resourceType: 'image', url: 'https://cdn.example.test/a.jpg#crop' },
+    { route: '/', resourceType: 'image', url: 'https://cdn.example.test/a.jpg' },
+    { route: '/', resourceType: 'font', url: 'https://fonts.example.test/f.woff2?v=2' },
+    { route: '/', resourceType: 'stylesheet', url: 'http://127.0.0.1:4321/_astro/site.css' },
+    { route: '/about/', resourceType: 'script', url: 'https://tags.example.test/t.js' },
+    { route: '/about/', resourceType: 'media', url: 'https://video.example.test/clip.mp4' },
+    // Not recorded: documents and fetches, inline data, malformed events.
+    { route: '/', resourceType: 'document', url: 'http://127.0.0.1:4321/' },
+    { route: '/', resourceType: 'fetch', url: 'https://api.example.test/x' },
+    { route: '/', resourceType: 'image', url: 'data:image/png;base64,AAAA' },
+    { route: '/', resourceType: 'image', url: 'not a url' },
+    null,
+  ], { base: 'http://127.0.0.1:4321' });
+  assert.equal(result.version, 1);
+  assert.deepEqual(result.routes.map(r => r.route), ['/', '/about/']);
+  const home = result.routes[0];
+  assert.deepEqual(home.byType.image, { hosts: ['cdn.example.test'], urls: ['https://cdn.example.test/a.jpg'] });
+  assert.deepEqual(home.byType.font.urls, ['https://fonts.example.test/f.woff2?v=2'], 'queries are kept');
+  assert.deepEqual(home.hosts, ['127.0.0.1:4321', 'cdn.example.test', 'fonts.example.test']);
+  assert.deepEqual(result.routes[1].byType.script.hosts, ['tags.example.test']);
+  assert.deepEqual(result.hosts.media, ['video.example.test']);
+  assert.deepEqual(result.externalHosts, ['cdn.example.test', 'fonts.example.test', 'tags.example.test', 'video.example.test'], 'the captured origin is not an external host');
+  assert.deepEqual(aggregateRequests([]).routes, []);
+  const many = Array.from({ length: 1001 }, (_, i) => ({ route: '/', resourceType: 'image', url: `https://cdn.example.test/${i}.jpg` }));
+  const capped = aggregateRequests(many).routes[0].byType.image;
+  assert.equal(capped.urls.length, 1000);
+  assert.equal(capped.truncated, true);
+});

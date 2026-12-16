@@ -24,6 +24,11 @@
 // --motion captures with full motion instead and adds a `load` frame: the first screen as it paints,
 // taken before any animation is forced to its end (a scroll-driven entrance caught part-way shows
 // there; `check:quality` reports the same as first-viewport-scroll-motion).
+// --record-requests also writes requests.json next to summary.json: per route, the unique hosts and
+// URLs requested for images, fonts, media, scripts and stylesheets (every width and repeat together).
+// A source capture lists the hosts a migration must replace or approve; a target capture shows
+// whether any of them is still requested. Requests are recorded when issued, so a blocked or failed
+// load still counts.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -97,6 +102,7 @@ export function parseArgs(argv) {
     else if (flag === '--click') out.click = value().split(',').map(s => s.trim()).filter(Boolean);
     else if (flag === '--decline-consent') out.declineConsent = true;
     else if (flag === '--motion') out.motion = true;
+    else if (flag === '--record-requests') out.recordRequests = true;
     else if (flag === '--wait') out.wait = Number(value());
     else if (flag === '--route-timeout') out.routeTimeout = Number(value()) * 1000;
     else if (flag === '--out') out.out = msysToNative(value());
@@ -130,6 +136,50 @@ export const isBotWall = (title, text) => BOT_WALL.test(`${title}\n${String(text
 export const routeSlug = route => route === '/' ? 'home' : route.replace(/^\/|\/$/g, '').replace(/[^A-Za-z0-9._-]+/g, '_') || 'home';
 export const shotName = (route, width, kind) => `${routeSlug(route)}-${width}-${kind}.png`;
 export const sha = buffer => createHash('sha256').update(buffer).digest('hex');
+
+// Resource types recorded by --record-requests (Playwright's request.resourceType() names).
+export const REQUEST_TYPES = ['image', 'font', 'media', 'script', 'stylesheet'];
+const MAX_URLS_PER_TYPE = 1000;
+
+// Pure aggregation of { route, resourceType, url } events into requests.json. Only http(s) URLs
+// count (data: and blob: have no host); fragments are dropped, queries kept. Hosts and URLs are
+// sorted and unique, so two captures of the same site compare line by line. `externalHosts` leaves
+// out the captured origin's own host, which is what a forbidden-host inventory starts from.
+export function aggregateRequests(events, { base } = {}) {
+  let own = null;
+  try { own = base ? new URL(base).host : null; } catch { own = null; }
+  const routes = new Map();
+  const all = Object.fromEntries(REQUEST_TYPES.map(type => [type, new Set()]));
+  for (const event of events ?? []) {
+    if (!event || typeof event.route !== 'string' || !REQUEST_TYPES.includes(event.resourceType)) continue;
+    let url;
+    try { url = new URL(event.url); } catch { continue; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    url.hash = '';
+    let entry = routes.get(event.route);
+    if (!entry) routes.set(event.route, entry = Object.fromEntries(REQUEST_TYPES.map(type => [type, { hosts: new Set(), urls: new Set(), truncated: false }])));
+    const bucket = entry[event.resourceType];
+    bucket.hosts.add(url.host);
+    all[event.resourceType].add(url.host);
+    if (bucket.urls.size < MAX_URLS_PER_TYPE) bucket.urls.add(url.href);
+    else if (!bucket.urls.has(url.href)) bucket.truncated = true;
+  }
+  const sorted = set => [...set].sort();
+  const hosts = Object.fromEntries(REQUEST_TYPES.map(type => [type, sorted(all[type])]));
+  const every = new Set(REQUEST_TYPES.flatMap(type => hosts[type]));
+  return {
+    version: 1,
+    base: base ?? null,
+    types: REQUEST_TYPES,
+    hosts,
+    externalHosts: sorted(every).filter(host => host !== own),
+    routes: [...routes].sort(([a], [b]) => a.localeCompare(b)).map(([route, entry]) => ({
+      route,
+      hosts: sorted(new Set(REQUEST_TYPES.flatMap(type => [...entry[type].hosts]))),
+      byType: Object.fromEntries(REQUEST_TYPES.map(type => [type, { hosts: sorted(entry[type].hosts), urls: sorted(entry[type].urls), ...(entry[type].truncated ? { truncated: true } : {}) }])),
+    })),
+  };
+}
 
 // A route is deterministic when every repeated capture of every shot has the same hash.
 export function summarize(records) {
@@ -173,12 +223,16 @@ async function capture(options) {
   for (const base of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { ({ chromium } = createRequire(base)('@playwright/test')); break; } catch {} }
   if (!chromium) throw Error('capture:routes needs @playwright/test and an installed Chromium (npx playwright install chromium).');
   mkdirSync(options.out, { recursive: true });
-  const browser = await chromium.launch(), records = [], skipped = [];
+  const browser = await chromium.launch(), records = [], skipped = [], requestEvents = [];
+  let currentRoute = null;
   try {
     for (const width of options.widths) {
       const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, reducedMotion: options.motion ? 'no-preference' : 'reduce' });
+      // On the context, so a page reopened after a skipped route is still recorded.
+      if (options.recordRequests) context.on('request', request => { if (currentRoute) requestEvents.push({ route: currentRoute, resourceType: request.resourceType(), url: request.url() }); });
       let page = await context.newPage();
       for (const route of options.routes) for (let run = 0; run < options.repeat; run++) {
+      currentRoute = route;
       // A watchdog per route: some pages never settle (an intro that loops, a script that blocks), and the
       // run hung with empty logs. Closing the page makes every pending step throw, so the route is SKIPPED.
       let timedOut = false;
@@ -262,7 +316,9 @@ async function capture(options) {
   } finally { await browser.close(); }
   const summary = summarize(records);
   writeFileSync(path.join(options.out, 'summary.json'), JSON.stringify(summary, null, 1) + '\n');
-  return { summary, skipped };
+  const requests = options.recordRequests ? aggregateRequests(requestEvents, { base: options.base }) : null;
+  if (requests) writeFileSync(path.join(options.out, 'requests.json'), JSON.stringify(requests, null, 1) + '\n');
+  return { summary, skipped, requests };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -270,7 +326,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
     if (options.help) {
-      console.log('Usage: capture:routes -- --base <origin> --routes /,/contact --out <dir> [--widths 390,768,1440] [--frames 0,900,1800] [--repeat 2] [--hide "#dev-panel"] [--css overlay.css] [--click "[data-pause]"] [--decline-consent] [--wait 8000] [--route-timeout 180] [--motion]\n       capture:routes -- --compare <before-dir> <after-dir>\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when a route is "/".');
+      console.log('Usage: capture:routes -- --base <origin> --routes /,/contact --out <dir> [--widths 390,768,1440] [--frames 0,900,1800] [--repeat 2] [--hide "#dev-panel"] [--css overlay.css] [--click "[data-pause]"] [--decline-consent] [--wait 8000] [--route-timeout 180] [--motion] [--record-requests]\n       capture:routes -- --compare <before-dir> <after-dir>\n--record-requests writes requests.json: hosts and URLs requested per route for images, fonts, media, scripts and stylesheets.\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when a route is "/".');
     } else if (options.compare) {
       const [a, b] = options.compare.map(dir => { const file = path.join(dir, 'summary.json'); if (!existsSync(file)) throw Error('No summary.json in ' + dir); return JSON.parse(readFileSync(file, 'utf8')); });
       const result = compareSummaries(a, b);
@@ -287,9 +343,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       }
       if (result.changed.length || result.missing.length) process.exitCode = 2;
     } else {
-      const { summary, skipped } = await capture(options);
+      const { summary, skipped, requests } = await capture(options);
       for (const r of summary) console.log(`${r.width} ${r.status} ${r.route} ${r.kind}${r.overflowX ? ` OVERFLOW-X${r.overflowBy ? ` (${r.overflowBy})` : ''}` : ''}${r.deterministic ? '' : ' NON-DETERMINISTIC'}`);
       for (const s of skipped) console.log(`${s.width} SKIPPED ${s.route} ${s.kind}: ${s.reason}`);
+      if (requests) console.log(`requests.json: ${requests.routes.length} routes, external hosts: ${requests.externalHosts.join(', ') || 'none'}`);
       if (!summary.length || skipped.some(s => s.kind === 'page')) process.exitCode = 1;
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }

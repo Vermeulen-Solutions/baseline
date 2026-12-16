@@ -78,7 +78,7 @@ test('older installed inventory preserves legacy primitives, calibrated tokens a
 test('historical four-skill sites remain valid and cannot acquire Penpot or OpenPencil through bounded sync', () => fixture(async root => {
   const configPath = path.join(root, 'baseline.config.json');
   const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
-  config.skills = config.skills.filter(skill => !['penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design'].includes(skill));
+  config.skills = config.skills.filter(skill => !['penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design', 'site-migration'].includes(skill));
   await fs.writeFile(configPath, JSON.stringify(config));
   const originalConfig = await fs.readFile(configPath);
   const managedPath = path.join(root, '.baseline/managed-files.json');
@@ -112,7 +112,7 @@ test('historical four-skill sites remain valid and cannot acquire Penpot or Open
 test('seven-skill sites cannot acquire Brilliant through retained records or a forged stage', () => fixture(async root => {
   const configPath = path.join(root, 'baseline.config.json');
   const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
-  config.skills = config.skills.filter(skill => skill !== 'brilliant-site-design');
+  config.skills = config.skills.filter(skill => !['brilliant-site-design', 'site-migration'].includes(skill));
   assert.equal(config.skills.length, 7);
   await fs.writeFile(configPath, JSON.stringify(config));
   const originalConfig = await fs.readFile(configPath);
