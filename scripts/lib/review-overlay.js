@@ -327,6 +327,108 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .tag-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .tag-chip {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+      color: var(--br-muted);
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tag-chip:hover { color: var(--br-text); border-color: rgba(255, 255, 255, 0.28); }
+    .tag-chip[aria-pressed="true"] {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: var(--br-accent);
+      color: #fcd34d;
+      font-weight: 600;
+    }
+    .tag-badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    .copy-diff {
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      word-break: break-word;
+    }
+    .copy-diff__before {
+      color: var(--br-muted);
+      text-decoration: line-through;
+    }
+    .copy-diff__after {
+      color: var(--br-ok);
+      font-weight: 500;
+    }
+    .send-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--br-muted);
+    }
+    .send-input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+      color: var(--br-text);
+      font-size: 12px;
+    }
+    .direction-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .direction-pill {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+      color: var(--br-text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .direction-pill[aria-pressed="true"][data-direction="on_track"] {
+      border-color: var(--br-ok);
+      background: rgba(74, 222, 128, 0.16);
+      color: #bbf7d0;
+      font-weight: 600;
+    }
+    .direction-pill[aria-pressed="true"][data-direction="refine"] {
+      border-color: var(--br-accent);
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+      font-weight: 600;
+    }
+    .direction-pill[aria-pressed="true"][data-direction="rethink"] {
+      border-color: var(--br-danger);
+      background: rgba(252, 165, 165, 0.16);
+      color: #fecaca;
+      font-weight: 600;
+    }
     textarea {
       width: 100%;
       min-height: 78px;
@@ -818,15 +920,39 @@
     };
   }
 
+  const QUICK_TAGS = [
+    { id: 'too-generic', label: 'Too generic' },
+    { id: 'too-busy', label: 'Too busy' },
+    { id: 'too-wordy', label: 'Too wordy' },
+    { id: 'wrong-tone', label: 'Wrong tone' },
+    { id: 'off-brand', label: 'Off-brand' },
+    { id: 'too-much-motion', label: 'Too much motion' },
+    { id: 'spacing-off', label: 'Spacing off' },
+  ];
+
+  const DIRECTIONS = [
+    { id: 'on_track', label: 'On track' },
+    { id: 'refine', label: 'Close, refine' },
+    { id: 'rethink', label: 'Rethink from scratch' },
+  ];
+
+  const SKIP_COPY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'OPTION', 'IMG', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS', 'IFRAME']);
+
   const ICONS = {
     comment: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5v6A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-6Z"/></svg>',
     tune: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor"/></svg>',
+    editText: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3a1.6 1.6 0 0 1 2.3 2.3L6 12.1 2.8 13l.9-3.2 7.5-7.5Z"/></svg>',
     notes: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>',
     copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5A1 1 0 0 0 9.5 2.5h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>',
     send: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.5 7 9M13.5 2.5l-4 11-2.5-4.5L2.5 6.5l11-4Z"/></svg>',
     collapse: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 3 3 3-3M4 11.5h8"/></svg>',
     expand: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 3-3 3 3"/></svg>',
   };
+
+  function rawCopyText(el) {
+    if (!el) return '';
+    return String(el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  }
 
   function normalizeRoute(p) {
     const raw = String(p || '/').split('?')[0].split('#')[0] || '/';
@@ -842,8 +968,16 @@
     return !clean || /^index\.html?$/i.test(clean) ? '/' : '/' + clean;
   }
 
-  function formatMarkdown(comments) {
-    return comments.map((c, idx) => {
+  function formatMarkdown(comments, meta = null) {
+    const headerParts = [];
+    if (meta && meta.mark !== null && meta.mark !== undefined) headerParts.push(`Mark: ${meta.mark}/10`);
+    if (meta && meta.direction) headerParts.push(`Direction: ${meta.direction}`);
+    const headerLines = [];
+    if (headerParts.length) headerLines.push(`**${headerParts.join(' | ')}**`);
+    if (meta && meta.sendNote) headerLines.push(`Overall note: ${meta.sendNote}`);
+    const header = headerLines.join('\n');
+
+    const body = comments.map((c, idx) => {
       const box = c.box ? ` (${c.box.width}×${c.box.height})` : '';
       const vp = c.viewport ? ` @ ${c.viewport.width}×${c.viewport.height}` : '';
       const grp = Array.isArray(c.group) && c.group.length > 1 ? ` (+${c.group.length - 1} more)` : '';
@@ -853,12 +987,20 @@
       const regionLine = c.region ? `\n   region:  ${c.region.width}×${c.region.height} at ${c.region.x},${c.region.y}` : '';
       const nearbyStr = Array.isArray(c.nearby) && c.nearby.length ? c.nearby.map((n) => n.selector || n.label).filter(Boolean).join(', ') : '';
       const nearbyLine = nearbyStr ? `\n   nearby:  ${nearbyStr}` : '';
+      const tagsStr = Array.isArray(c.tags) && c.tags.length ? c.tags.join(', ') : '';
+      const tagsLine = tagsStr ? `\n   tags:    ${tagsStr}` : '';
       const tunerStr = Array.isArray(c.tunerChanges) && c.tunerChanges.length
         ? c.tunerChanges.map((t) => `${t.target} ${t.property}: ${t.before} -> ${t.after}`).join('; ')
         : '';
       const tunerLine = tunerStr ? `\n   changes: ${tunerStr}` : '';
-      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${styleLine}${regionLine}${nearbyLine}${tunerLine}\n   ${c.text}`;
+      const copyStr = Array.isArray(c.copyChanges) && c.copyChanges.length
+        ? c.copyChanges.map((ch) => `"${ch.before}" -> "${ch.after}"`).join('; ')
+        : '';
+      const copyLine = copyStr ? `\n   copy:    ${copyStr}` : '';
+      const textLine = c.text ? `\n   ${c.text}` : '';
+      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${styleLine}${regionLine}${nearbyLine}${tagsLine}${tunerLine}${copyLine}${textLine}`;
     }).join('\n\n');
+    return header ? (body ? `${header}\n\n${body}` : header) : body;
   }
 
   class BaselineReviewOverlay extends HTMLElement {
@@ -872,23 +1014,31 @@
 
       this.state = {
         pickMode: false,
+        copyMode: false,
         drawerOpen: false,
         tunerOpen: false,
         tunePickMode: false,
         tuneTargetEl: null,
+        sendOpen: false,
         collapsed: false,
         filter: 'open',
         allPages: false,
         revision: -1,
         comments: [],
+        direction: null,
+        mark: null,
+        sendNote: '',
         pages: [],
         activeId: null,
         draft: null,
+        draftTags: [],
         draftEls: [],
         hoverEl: null,
         selected: [],
       };
       this._tunerEdits = new Map();
+      this._activeCopyEdit = null;
+      this._eventSource = null;
       this._drag = null;
       this._suppressNextClick = false;
 
@@ -920,10 +1070,37 @@
             <span class="popover__sel" data-composer-target></span>
             <span>Enter saves · Esc cancels</span>
           </div>
-          <textarea placeholder="Write what should change..." aria-label="Comment text"></textarea>
+          <div class="tag-chips" role="group" aria-label="Quick tags">
+            ${QUICK_TAGS.map((t) => `<button type="button" class="tag-chip" data-tag="${t.id}" aria-pressed="false">${t.label}</button>`).join('')}
+          </div>
+          <textarea placeholder="Write what should change (or just pick tags above)..." aria-label="Comment text"></textarea>
           <div class="row">
             <button type="button" class="btn btn--ghost" data-act="cancel-compose">Cancel</button>
             <button type="submit" class="btn btn--primary">Save comment</button>
+          </div>
+        </form>
+        <form class="popover send-popover" role="dialog" aria-label="Send review verdict" hidden>
+          <div class="popover__head">
+            <span>Send to agent</span>
+            <span>Esc cancels</span>
+          </div>
+          <div class="send-field">
+            <span>Overall direction (optional)</span>
+            <div class="direction-group" role="group" aria-label="Overall direction">
+              ${DIRECTIONS.map((d) => `<button type="button" class="direction-pill" data-direction="${d.id}" aria-pressed="false">${d.label}</button>`).join('')}
+            </div>
+          </div>
+          <label class="send-field">
+            <span>Mark (0-10, optional)</span>
+            <input type="number" class="send-input" data-send-mark min="0" max="10" step="0.5" placeholder="e.g. 7.5">
+          </label>
+          <label class="send-field">
+            <span>Overall note (optional)</span>
+            <input type="text" class="send-input" data-send-note placeholder="Synthesis note for next round...">
+          </label>
+          <div class="row">
+            <button type="button" class="btn btn--ghost" data-act="cancel-send">Cancel</button>
+            <button type="submit" class="btn btn--primary">Send review</button>
           </div>
         </form>
         <aside class="drawer" role="dialog" aria-label="Review comments" hidden>
@@ -981,6 +1158,7 @@
           <span class="status" role="status" hidden></span>
           <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element, drag region, or Shift+click multiple (c)">${ICONS.comment}<span>Comment</span></button>
           <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
+          <button type="button" class="btn" data-act="copy-edit" aria-pressed="false" title="Click text to edit copy inline (e)">${ICONS.editText}<span>Edit text</span></button>
           <div class="nav-group" data-vp ${isFramed ? 'hidden' : ''} role="group" aria-label="Preview width">
             <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
             <button type="button" class="btn" data-act="vp" data-w="768">768</button>
@@ -1016,6 +1194,9 @@
         composer: shadow.querySelector('.composer'),
         composerTarget: shadow.querySelector('[data-composer-target]'),
         textarea: shadow.querySelector('.composer textarea'),
+        sendPopover: shadow.querySelector('.send-popover'),
+        sendMarkInput: shadow.querySelector('[data-send-mark]'),
+        sendNoteInput: shadow.querySelector('[data-send-note]'),
         drawer: shadow.querySelector('.drawer'),
         drawerList: shadow.querySelector('.drawer__list'),
         tuner: shadow.querySelector('.tuner'),
@@ -1032,6 +1213,7 @@
         status: shadow.querySelector('.status'),
         pickBtn: shadow.querySelector('[data-act="pick"]'),
         tuneBtn: shadow.querySelector('[data-act="tune"]'),
+        copyEditBtn: shadow.querySelector('[data-act="copy-edit"]'),
         navGroup: shadow.querySelector('[data-nav]'),
         navSelect: shadow.querySelector('.nav-select'),
         drawerBtn: shadow.querySelector('[data-act="drawer"]'),
@@ -1049,17 +1231,41 @@
       this._loadPages();
       this._syncToolbarHeight();
       this._refresh(true);
+      this._connectSse();
       this._pollTimer = window.setInterval(() => {
         if (document.visibilityState === 'visible') this._refresh(false);
-      }, 2500);
+      }, 5000);
     }
 
     disconnectedCallback() {
       window.clearInterval(this._pollTimer);
+      if (this._eventSource) {
+        try { this._eventSource.close(); } catch {}
+        this._eventSource = null;
+      }
+      this._cancelActiveCopyEdit(true);
       window.cancelAnimationFrame(this._raf);
       window.cancelAnimationFrame(this._jumpRaf);
       this._setPickStylesheet(false);
       if (this._cleanupGlobal) this._cleanupGlobal();
+    }
+
+    _connectSse() {
+      if (typeof EventSource !== 'function') return;
+      try {
+        const es = new EventSource('/__review/events');
+        es.addEventListener('store', (event) => {
+          try {
+            const store = JSON.parse(event.data);
+            if (store && store.revision !== this.state.revision) {
+              this._applyStore(store);
+            }
+          } catch {}
+        });
+        this._eventSource = es;
+      } catch {
+        this._eventSource = null;
+      }
     }
 
     _syncToolbarHeight() {
@@ -1118,6 +1324,7 @@
         this._layoutTargetBoxes();
         if (this.state.pickMode && this.state.hoverEl) this._updateHover();
         if (this.state.tunePickMode && this.state.hoverEl) this._updateHover();
+        if (this.state.copyMode && this.state.hoverEl) this._updateHover();
       });
     }
 
@@ -1127,15 +1334,18 @@
       this.els.collapsedPill.hidden = !this.state.collapsed;
       if (this.state.collapsed && this.state.pickMode) this._setPickMode(false);
       if (this.state.collapsed && this.state.tunePickMode) this._setTunePickMode(false);
+      if (this.state.collapsed && this.state.copyMode) this._setCopyMode(false);
+      if (this.state.collapsed && this.state.sendOpen) this._setSendPopover(false);
       this._syncToolbarHeight();
     }
 
     _bindEvents(shadow) {
       shadow.addEventListener('click', (event) => {
-        const target = event.target instanceof Element ? event.target.closest('[data-act], [data-filter], .pin, .item__goto') : null;
+        const target = event.target instanceof Element ? event.target.closest('[data-act], [data-filter], [data-tag], [data-direction], .pin, .item__goto') : null;
         if (!target) return;
         const act = target.dataset.act;
         if (act === 'pick') return this._setPickMode(!this.state.pickMode);
+        if (act === 'copy-edit') return this._setCopyMode(!this.state.copyMode);
         if (act === 'tune') return this._setTuner(!this.state.tunerOpen);
         if (act === 'close-tuner') return this._setTuner(false);
         if (act === 'tune-pick') return this._setTunePickMode(!this.state.tunePickMode);
@@ -1150,10 +1360,18 @@
         if (act === 'drawer') return this._setDrawer(!this.state.drawerOpen);
         if (act === 'close-drawer') return this._setDrawer(false);
         if (act === 'cancel-compose') return this._closeComposer();
+        if (act === 'cancel-send') return this._setSendPopover(false);
         if (act === 'copy') return this._copyOpen();
-        if (act === 'send') return this._sendFeedback();
+        if (act === 'send') return this._setSendPopover(!this.state.sendOpen);
         if (act === 'prev') return this._stepPage(-1);
         if (act === 'next') return this._stepPage(1);
+        if (target.dataset.tag) return this._toggleDraftTag(target.dataset.tag);
+        if (target.dataset.direction) {
+          const dir = target.dataset.direction;
+          this.state.direction = this.state.direction === dir ? null : dir;
+          this._syncSendDirectionPills();
+          return;
+        }
         if (act === 'toggle-scope') {
           this.state.allPages = !this.state.allPages;
           target.setAttribute('aria-pressed', String(this.state.allPages));
@@ -1197,6 +1415,11 @@
         this._submitDraft();
       });
 
+      this.els.sendPopover.addEventListener('submit', (event) => {
+        event.preventDefault();
+        this._sendFeedback();
+      });
+
       this.els.textarea.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
           event.preventDefault();
@@ -1205,7 +1428,8 @@
       });
 
       const onPointerMove = (event) => {
-        if (!this.state.pickMode && !this.state.tunePickMode) return;
+        if (!this.state.pickMode && !this.state.tunePickMode && !this.state.copyMode) return;
+        if (this._activeCopyEdit) return;
         if (this.state.pickMode && this._drag) {
           this._drag.curX = event.clientX;
           this._drag.curY = event.clientY;
@@ -1236,13 +1460,16 @@
           this.els.hoverTip.hidden = true;
           return;
         }
-        const el = this._pickTargetAt(event.clientX, event.clientY, null);
+        const el = this.state.copyMode
+          ? this._pickCopyTargetAt(event.clientX, event.clientY, null)
+          : this._pickTargetAt(event.clientX, event.clientY, null);
         this.state.hoverEl = el;
         this._updateHover();
       };
 
       const onPointerDownCapture = (event) => {
-        if (!this.state.pickMode && !this.state.tunePickMode) return;
+        if (this.state.copyMode && this._activeCopyEdit) return;
+        if (!this.state.pickMode && !this.state.tunePickMode && !this.state.copyMode) return;
         if (event.composedPath().includes(this)) return;
         event.preventDefault();
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
@@ -1304,6 +1531,16 @@
           this._renderTuner();
           return;
         }
+        if (this.state.copyMode) {
+          if (this._activeCopyEdit && event.composedPath().includes(this._activeCopyEdit.el)) return;
+          if (event.composedPath().includes(this)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          const el = this._pickCopyTargetAt(event.clientX, event.clientY, event.target);
+          if (el) this._startCopyEdit(el);
+          return;
+        }
         if (!this.state.pickMode) {
           if (this.state.activeId) {
             const path = event.composedPath();
@@ -1340,6 +1577,14 @@
         const inShadowInput = this.shadowRoot && this.shadowRoot.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(this.shadowRoot.activeElement.tagName);
         const typing = inShadowInput || (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)));
         if (event.key === 'Escape') {
+          if (this._activeCopyEdit) {
+            event.preventDefault();
+            return this._cancelActiveCopyEdit(true);
+          }
+          if (!this.els.sendPopover.hidden) {
+            event.preventDefault();
+            return this._setSendPopover(false);
+          }
           if (!this.els.composer.hidden) {
             event.preventDefault();
             return this._closeComposer();
@@ -1352,6 +1597,10 @@
           if (this.state.tunePickMode) {
             event.preventDefault();
             return this._setTunePickMode(false);
+          }
+          if (this.state.copyMode) {
+            event.preventDefault();
+            return this._setCopyMode(false);
           }
           if (this.state.tunerOpen) {
             event.preventDefault();
@@ -1383,6 +1632,9 @@
           } else if (lower === 't') {
             event.preventDefault();
             this._setTuner(!this.state.tunerOpen);
+          } else if (lower === 'e') {
+            event.preventDefault();
+            this._setCopyMode(!this.state.copyMode);
           }
         }
       };
@@ -1390,6 +1642,9 @@
       const onScrollOrResize = () => this._scheduleLayout();
       const onRouteChange = () => {
         this.state.activeId = null;
+        this._cancelActiveCopyEdit(true);
+        this._setCopyMode(false);
+        this._setSendPopover(false);
         this._closeComposer();
         this._renderAll();
       };
@@ -1431,9 +1686,11 @@
     _setPickMode(on) {
       this.state.pickMode = Boolean(on);
       if (this.state.pickMode && this.state.tunePickMode) this._setTunePickMode(false);
+      if (this.state.pickMode && this.state.copyMode) this._setCopyMode(false);
+      if (this.state.pickMode && this.state.sendOpen) this._setSendPopover(false);
       if (this.state.pickMode && this.state.collapsed) this._setCollapsed(false);
       this.els.pickBtn.setAttribute('aria-pressed', String(this.state.pickMode));
-      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode);
+      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.pickMode && this.els.pickHintText) {
         this.els.pickHintText.textContent = 'Click element · Drag region · Shift+click multi · Esc exits';
       }
@@ -1441,9 +1698,11 @@
       if (!this.state.pickMode) {
         this._drag = null;
         this.els.regionDragBox.hidden = true;
-        this.state.hoverEl = null;
-        this.els.hoverBox.hidden = true;
-        this.els.hoverTip.hidden = true;
+        if (!this.state.copyMode && !this.state.tunePickMode) {
+          this.state.hoverEl = null;
+          this.els.hoverBox.hidden = true;
+          this.els.hoverTip.hidden = true;
+        }
         this._clearSelection();
       } else {
         this.state.activeId = null;
@@ -1452,9 +1711,132 @@
       this._syncSendStyle();
     }
 
+    _pickCopyTargetAt(x, y, fallback) {
+      const el = this._pickTargetAt(x, y, fallback);
+      if (!el || SKIP_COPY_TAGS.has(el.tagName)) return null;
+      return rawCopyText(el) ? el : null;
+    }
+
+    _setCopyMode(on) {
+      this.state.copyMode = Boolean(on);
+      if (this.state.copyMode && this.state.pickMode) this._setPickMode(false);
+      if (this.state.copyMode && this.state.tunePickMode) this._setTunePickMode(false);
+      if (this.state.copyMode && this.state.sendOpen) this._setSendPopover(false);
+      if (this.state.copyMode && this.state.collapsed) this._setCollapsed(false);
+      if (!this.state.copyMode) this._cancelActiveCopyEdit(true);
+      if (this.els.copyEditBtn) this.els.copyEditBtn.setAttribute('aria-pressed', String(this.state.copyMode));
+      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
+      if (this.state.copyMode && this.els.pickHintText) {
+        this.els.pickHintText.textContent = 'Click text to edit inline · Enter saves diff · Esc cancels';
+      }
+      if (!this.state.copyMode && !this.state.pickMode && !this.state.tunePickMode) {
+        this.state.hoverEl = null;
+        this.els.hoverBox.hidden = true;
+        this.els.hoverTip.hidden = true;
+      }
+      if (this.state.copyMode) {
+        this.state.activeId = null;
+        this._renderThread();
+      }
+      this._syncSendStyle();
+    }
+
+    _startCopyEdit(el) {
+      this._cancelActiveCopyEdit(true);
+      const before = rawCopyText(el);
+      if (!before) return;
+      const selector = selectorFor(el);
+      const label = labelFor(el);
+      const rect = el.getBoundingClientRect();
+      const hadAttr = el.hasAttribute('contenteditable');
+      const prevAttr = hadAttr ? el.getAttribute('contenteditable') : null;
+      const prevOutline = el.style.outline;
+      const prevOffset = el.style.outlineOffset;
+
+      this.state.hoverEl = null;
+      this.els.hoverBox.hidden = true;
+      this.els.hoverTip.hidden = true;
+
+      try { el.contentEditable = 'plaintext-only'; } catch { el.contentEditable = 'true'; }
+      if (!el.isContentEditable) el.contentEditable = 'true';
+      el.style.outline = '2px dashed #f59e0b';
+      el.style.outlineOffset = '2px';
+
+      let finished = false;
+      const cleanup = () => {
+        el.removeEventListener('keydown', onKeyDown);
+        el.removeEventListener('blur', onBlur);
+        if (hadAttr && prevAttr !== null) el.setAttribute('contenteditable', prevAttr);
+        else el.removeAttribute('contenteditable');
+        el.style.outline = prevOutline;
+        el.style.outlineOffset = prevOffset;
+        this._activeCopyEdit = null;
+      };
+
+      const finish = async (cancelled) => {
+        if (finished) return;
+        finished = true;
+        const after = rawCopyText(el);
+        cleanup();
+        if (cancelled || !after || after === before) {
+          if (after !== before) el.textContent = before;
+          return;
+        }
+        const payload = {
+          kind: 'copy',
+          page: currentRoute(),
+          selector,
+          label,
+          elementText: before.slice(0, 140),
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          box: { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) },
+          copyChanges: [{ selector, label, before, after }],
+          text: '',
+        };
+        const res = await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          el.textContent = before;
+          return this._notify('Save failed');
+        }
+        const data = await res.json();
+        if (data.store) this._applyStore(data.store);
+        else await this._refresh(true);
+        this._notify('Saved copy edit');
+      };
+
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(true);
+        } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(false);
+        }
+      };
+      const onBlur = () => finish(false);
+
+      el.addEventListener('keydown', onKeyDown);
+      el.addEventListener('blur', onBlur);
+      this._activeCopyEdit = { el, finish };
+      el.focus();
+    }
+
+    _cancelActiveCopyEdit(cancelled) {
+      if (this._activeCopyEdit) {
+        this._activeCopyEdit.finish(cancelled);
+      }
+    }
+
     _syncSendStyle() {
       const openCount = this.state.comments.filter((c) => c.status !== 'resolved').length;
-      this.els.sendBtn.classList.toggle('btn--primary', openCount > 0 && !this.state.pickMode);
+      const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
+      this.els.sendBtn.classList.toggle('btn--primary', (openCount > 0 || hasVerdict) && !this.state.pickMode && !this.state.copyMode);
     }
 
     _toggleSelection(el) {
@@ -1631,6 +2013,8 @@
         ...(nearby.length ? { nearby } : {}),
       };
       this.state.draftEls = [];
+      this._resetDraftTags();
+      this._setSendPopover(false);
       this.els.composerTarget.textContent = `region (${docBox.width}×${docBox.height})`;
       this.els.textarea.value = '';
       this._positionPopover(this.els.composer, (clientX ?? rect.left) + 8, (clientY ?? rect.top) + 8);
@@ -1688,6 +2072,8 @@
         group,
       };
       this.state.draftEls = els;
+      this._resetDraftTags();
+      this._setSendPopover(false);
       this.els.composerTarget.textContent = `${group[0].selector} (+${group.length - 1} more)`;
       this.els.textarea.value = '';
       const firstRect = els[0].getBoundingClientRect();
@@ -1729,13 +2115,14 @@
     _setTunePickMode(on) {
       this.state.tunePickMode = Boolean(on);
       if (this.state.tunePickMode && this.state.pickMode) this._setPickMode(false);
+      if (this.state.tunePickMode && this.state.copyMode) this._setCopyMode(false);
       this.els.tunerPickBtn.setAttribute('aria-pressed', String(this.state.tunePickMode));
-      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode);
+      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.tunePickMode && this.els.pickHintText) {
         this.els.pickHintText.textContent = 'Click any element to tune · Esc exits';
       }
       this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
-      if (!this.state.tunePickMode) {
+      if (!this.state.tunePickMode && !this.state.copyMode && !this.state.pickMode) {
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
         this.els.hoverTip.hidden = true;
@@ -1981,6 +2368,8 @@
         ...(styles ? { styles } : {}),
       };
       this.state.draftEls = [el];
+      this._resetDraftTags();
+      this._setSendPopover(false);
       this.els.composerTarget.textContent = selector;
       this.els.textarea.value = '';
       this._positionPopover(this.els.composer, (clientX ?? r.left) + 8, (clientY ?? r.bottom) + 8);
@@ -1989,9 +2378,25 @@
       window.setTimeout(() => this.els.textarea.focus(), 0);
     }
 
+    _resetDraftTags() {
+      this.state.draftTags = [];
+      for (const btn of this.els.composer.querySelectorAll('[data-tag]')) {
+        btn.setAttribute('aria-pressed', 'false');
+      }
+    }
+
+    _toggleDraftTag(tagId) {
+      const idx = this.state.draftTags.indexOf(tagId);
+      if (idx === -1) this.state.draftTags.push(tagId);
+      else this.state.draftTags.splice(idx, 1);
+      const btn = this.els.composer.querySelector(`[data-tag="${cssEscape(tagId)}"]`);
+      if (btn) btn.setAttribute('aria-pressed', String(idx === -1));
+    }
+
     _closeComposer() {
       this.state.draft = null;
       this.state.draftEls = [];
+      this._resetDraftTags();
       this.els.composer.hidden = true;
       this.els.textarea.value = '';
       this._layoutTargetBoxes();
@@ -1999,8 +2404,9 @@
 
     async _submitDraft() {
       const text = this.els.textarea.value.trim();
-      if (!text || !this.state.draft) return;
-      const payload = { ...this.state.draft, text };
+      const tags = [...this.state.draftTags];
+      if ((!text && !tags.length) || !this.state.draft) return;
+      const payload = { ...this.state.draft, ...(tags.length ? { tags } : {}), text };
       const res = await fetch('/__review/comments', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -2012,6 +2418,30 @@
       if (data.store) this._applyStore(data.store);
       else await this._refresh(true);
       this._notify('Saved');
+    }
+
+    _syncSendDirectionPills() {
+      for (const btn of this.els.sendPopover.querySelectorAll('[data-direction]')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.direction === this.state.direction));
+      }
+    }
+
+    _setSendPopover(open) {
+      this.state.sendOpen = Boolean(open);
+      if (!this.state.sendOpen) {
+        this.els.sendPopover.hidden = true;
+        return;
+      }
+      if (this.state.pickMode) this._setPickMode(false);
+      if (this.state.copyMode) this._setCopyMode(false);
+      if (!this.els.composer.hidden) this._closeComposer();
+      this.state.activeId = null;
+      this._renderThread();
+      this.els.sendMarkInput.value = this.state.mark !== null && this.state.mark !== undefined ? String(this.state.mark) : '';
+      this.els.sendNoteInput.value = this.state.sendNote || '';
+      this._syncSendDirectionPills();
+      this._positionPopover(this.els.sendPopover, window.innerWidth - 344, window.innerHeight - this._toolbarClearance() - 280);
+      window.setTimeout(() => this.els.sendMarkInput.focus(), 0);
     }
 
     async _setStatus(id, status) {
@@ -2041,8 +2471,10 @@
 
     async _copyOpen() {
       const open = this.state.comments.filter((c) => c.status !== 'resolved');
-      if (!open.length) return this._notify('No open comments');
-      const md = formatMarkdown(open);
+      if (!open.length && !this.state.direction && (this.state.mark === null || this.state.mark === undefined) && !this.state.sendNote) {
+        return this._notify('No open comments');
+      }
+      const md = formatMarkdown(open, { direction: this.state.direction, mark: this.state.mark, sendNote: this.state.sendNote });
       try {
         await navigator.clipboard.writeText(md);
         this._notify(`Copied ${open.length}`);
@@ -2052,13 +2484,29 @@
     }
 
     async _sendFeedback() {
+      const rawMark = this.els.sendMarkInput.value.trim();
+      let mark = null;
+      if (rawMark !== '') {
+        const parsed = Number(rawMark);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10) {
+          return this._notify('Mark must be 0-10');
+        }
+        mark = parsed;
+      }
+      const note = this.els.sendNoteInput.value.trim();
       const res = await fetch('/__review/send', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ page: currentRoute() }),
+        body: JSON.stringify({
+          page: currentRoute(),
+          direction: this.state.direction,
+          mark,
+          note,
+        }),
       });
       if (!res.ok) return this._notify('Send failed');
       const data = await res.json();
+      this._setSendPopover(false);
       if (data.store) this._applyStore(data.store);
       this._notify('Sent');
     }
@@ -2109,6 +2557,9 @@
 
     _applyStore(store) {
       this.state.revision = store.revision ?? 0;
+      this.state.direction = store.direction ?? null;
+      this.state.mark = store.mark !== undefined ? store.mark : null;
+      this.state.sendNote = store.sendNote || '';
       this.state.comments = Array.isArray(store.comments) ? store.comments : [];
       this._renderAll();
     }
@@ -2224,7 +2675,36 @@
       const note = document.createElement('p');
       note.className = 'item__note';
       note.textContent = comment.text;
-      this.els.thread.append(head, note);
+      this.els.thread.appendChild(head);
+      if (comment.text) this.els.thread.appendChild(note);
+
+      if (Array.isArray(comment.tags) && comment.tags.length) {
+        const tagRow = document.createElement('div');
+        tagRow.className = 'group-chips';
+        for (const tagId of comment.tags) {
+          const found = QUICK_TAGS.find((t) => t.id === tagId);
+          const chip = document.createElement('span');
+          chip.className = 'tag-badge';
+          chip.textContent = found ? found.label : tagId;
+          tagRow.appendChild(chip);
+        }
+        this.els.thread.appendChild(tagRow);
+      }
+
+      if (Array.isArray(comment.copyChanges) && comment.copyChanges.length) {
+        for (const ch of comment.copyChanges) {
+          const diff = document.createElement('div');
+          diff.className = 'copy-diff';
+          const bef = document.createElement('span');
+          bef.className = 'copy-diff__before';
+          bef.textContent = ch.before;
+          const aft = document.createElement('span');
+          aft.className = 'copy-diff__after';
+          aft.textContent = ch.after;
+          diff.append(bef, aft);
+          this.els.thread.appendChild(diff);
+        }
+      }
 
       if (hasGroup) {
         const chips = document.createElement('div');
@@ -2352,7 +2832,13 @@
 
         const note = document.createElement('p');
         note.className = 'item__note';
-        note.textContent = comment.text;
+        if (comment.text) note.textContent = comment.text;
+        else if (Array.isArray(comment.copyChanges) && comment.copyChanges.length) {
+          const ch = comment.copyChanges[0];
+          note.textContent = `"${ch.before}" -> "${ch.after}"`;
+        } else if (Array.isArray(comment.tags) && comment.tags.length) {
+          note.textContent = comment.tags.map((id) => QUICK_TAGS.find((t) => t.id === id)?.label || id).join(', ');
+        }
         const sel = document.createElement('span');
         sel.className = 'item__sel';
         const grp = Array.isArray(comment.group) && comment.group.length > 1 ? ` (+${comment.group.length - 1} elements)` : '';
@@ -2360,6 +2846,18 @@
         goto.append(note, sel);
 
         card.append(meta, goto);
+
+        if (Array.isArray(comment.tags) && comment.tags.length && comment.text) {
+          const tagRow = document.createElement('div');
+          tagRow.className = 'group-chips';
+          for (const tagId of comment.tags) {
+            const chip = document.createElement('span');
+            chip.className = 'tag-badge';
+            chip.textContent = QUICK_TAGS.find((t) => t.id === tagId)?.label || tagId;
+            tagRow.appendChild(chip);
+          }
+          card.appendChild(tagRow);
+        }
 
         if (Array.isArray(comment.replies) && comment.replies.length) {
           const replies = document.createElement('div');

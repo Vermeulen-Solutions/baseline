@@ -23,6 +23,7 @@ import {
   renderReviewShell,
   sanitizeStyles,
   sanitizeCommentInput,
+  sanitizeSendInput,
   createReviewServer,
 } from '../scripts/design-review.mjs';
 
@@ -573,4 +574,167 @@ test('renderReviewShell supports arbitrary clamped widths and renders resize han
   const defaultWidth = renderReviewShell({ path: '/' });
   assert.match(defaultWidth, /width: 390px;/);
   assert.match(defaultWidth, /data-w="390" aria-pressed="true"/);
+  assert.match(custom, /id="replay-btn"/);
+  assert.match(custom, /Replay<\/button>/);
+});
+
+test('parseArgs supports --strict-port only on serve and auto-port fallback binds next free port', async () => {
+  const strictArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1', '--strict-port']);
+  assert.equal(strictArgs.strictPort, true);
+  assert.equal(parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']).strictPort, false);
+  assert.throws(() => parseArgs(['list', '--strict-port']), /--strict-port is only supported/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-port-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hi</h1></body></html>');
+  const first = createReviewServer({ dir, port: 0, store: storePath });
+  let second = null;
+  let strict = null;
+  try {
+    await new Promise((resolve) => first.on('listening', resolve));
+    const busyPort = first.address().port;
+
+    second = createReviewServer({ dir, port: busyPort, store: storePath, fallbackPort: true, maxPortOffset: 10 });
+    await new Promise((resolve, reject) => {
+      second.once('listening', resolve);
+      second.once('error', reject);
+    });
+    assert.ok(second.address().port > busyPort);
+
+    strict = createReviewServer({ dir, port: busyPort, store: storePath, fallbackPort: false });
+    const err = await new Promise((resolve) => {
+      strict.once('error', resolve);
+      strict.once('listening', () => resolve(null));
+    });
+    assert.equal(err?.code, 'EADDRINUSE');
+  } finally {
+    first.closeAllConnections?.();
+    second?.closeAllConnections?.();
+    strict?.closeAllConnections?.();
+    first.close();
+    second?.close();
+    strict?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sanitizeCommentInput, sanitizeSendInput, formatText, and SSE stream support quick tags, copy diffs, and verdict metadata', async () => {
+  const tagsOnly = sanitizeCommentInput({
+    selector: 'section.hero',
+    tags: ['too-generic', 'too-busy', 'unknown-tag', 'too-busy'],
+    text: '',
+  });
+  assert.equal(tagsOnly.error, undefined);
+  assert.equal(tagsOnly.kind, 'element');
+  assert.deepEqual(tagsOnly.tags, ['too-generic', 'too-busy']);
+
+  const copyFiltered = sanitizeCommentInput({
+    selector: 'h1',
+    copyChanges: [
+      { selector: 'h1', label: 'h1', before: 'Same', after: 'Same' },
+      { selector: 'h1', label: 'h1', before: 'Old headline', after: 'Sharper headline' },
+    ],
+    text: '',
+  });
+  assert.equal(copyFiltered.kind, 'copy');
+  assert.equal(copyFiltered.copyChanges.length, 1);
+  assert.equal(copyFiltered.copyChanges[0].after, 'Sharper headline');
+
+  assert.equal(sanitizeSendInput({ direction: 'rethink', mark: 6.5, note: 'Drop card grid' }).mark, 6.5);
+  assert.match(sanitizeSendInput({ direction: 'bogus' }).error, /Invalid direction/);
+  assert.match(sanitizeSendInput({ mark: 11 }).error, /between 0 and 10/);
+  assert.match(sanitizeSendInput({ mark: -1 }).error, /between 0 and 10/);
+
+  const zeroWithVerdict = formatText([], 'store', {
+    mark: 6,
+    direction: 'rethink',
+    sendNote: 'Try editorial typography instead',
+  });
+  assert.match(zeroWithVerdict, /Verdict: mark 6\/10 \| direction rethink \(rethink from scratch/);
+  assert.match(zeroWithVerdict, /Overall note: Try editorial typography instead/);
+  assert.match(zeroWithVerdict, /\(No element comments\.\)/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-sse-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Concept</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  let sseReq = null;
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const badHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/events`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHost, 403);
+
+    const events = [];
+    await new Promise((resolve, reject) => {
+      sseReq = httpRequest(`${base}/__review/events`, (res) => {
+        assert.equal(res.statusCode, 200);
+        assert.match(res.headers['content-type'], /text\/event-stream/);
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          buf += chunk;
+          const parts = buf.split('\n\n');
+          buf = parts.pop() || '';
+          for (const frame of parts) {
+            if (frame.includes('event: store')) {
+              const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+              if (dataLine) events.push(JSON.parse(dataLine.slice(6)));
+              if (events.length === 1) resolve();
+            }
+          }
+        });
+      });
+      sseReq.on('error', reject);
+      sseReq.end();
+    });
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].revision, 0);
+    assert.equal(server.getSseClientCount(), 1);
+
+    const postRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'copy',
+        page: '/',
+        selector: 'h1',
+        tags: ['too-wordy'],
+        copyChanges: [{ selector: 'h1', label: 'h1', before: 'Concept', after: 'Better headline' }],
+        text: '',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+
+    const sendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', direction: 'rethink', mark: 6.5, note: 'Use full-bleed photo' }),
+    });
+    assert.equal(sendRes.status, 200);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.ok(events.some((ev) => ev.comments?.length === 1 && ev.comments[0].kind === 'copy'));
+    assert.ok(events.some((ev) => ev.direction === 'rethink' && ev.mark === 6.5));
+
+    const cliOut = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(cliOut, /Verdict: mark 6\.5\/10 \| direction rethink/);
+    assert.match(cliOut, /tags:\s+too-wordy/);
+    assert.match(cliOut, /copy:\s+h1: "Concept" -> "Better headline"/);
+  } finally {
+    sseReq?.destroy();
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

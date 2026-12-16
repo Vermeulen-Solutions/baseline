@@ -15,6 +15,17 @@ import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+export const QUICK_TAGS = Object.freeze([
+  { id: 'too-generic', label: 'Too generic' },
+  { id: 'too-busy', label: 'Too busy' },
+  { id: 'too-wordy', label: 'Too wordy' },
+  { id: 'wrong-tone', label: 'Wrong tone' },
+  { id: 'off-brand', label: 'Off-brand' },
+  { id: 'too-much-motion', label: 'Too much motion' },
+  { id: 'spacing-off', label: 'Spacing off' },
+]);
+const ALLOWED_TAGS = new Set(QUICK_TAGS.map((item) => item.id));
+const ALLOWED_DIRECTIONS = new Set(['on_track', 'refine', 'rethink']);
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
 const OVERLAY_PATH = fileURLToPath(new URL('./lib/review-overlay.js', import.meta.url));
@@ -56,7 +67,7 @@ export function parseArgs(argv) {
   if (!['serve', 'list', 'resolve', 'reopen', 'reply', 'wait'].includes(command)) {
     throw Error(`Unknown subcommand "${command}". Use serve, list, resolve, reopen, reply or wait.`);
   }
-  const out = { command, port: 4410, all: false, json: false, open: false, positional: [] };
+  const out = { command, port: 4410, strictPort: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => {
@@ -67,6 +78,7 @@ export function parseArgs(argv) {
     if (flag === '--dir') out.dir = value();
     else if (flag === '--proxy') out.proxy = value();
     else if (flag === '--port') out.port = Number(value());
+    else if (flag === '--strict-port') out.strictPort = true;
     else if (flag === '--store') out.store = value();
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
@@ -77,6 +89,7 @@ export function parseArgs(argv) {
     else throw Error(`Unknown option: ${flag}`);
   }
   if (out.open && command !== 'serve') throw Error('--open is only supported with serve.');
+  if (out.strictPort && command !== 'serve') throw Error('--strict-port is only supported with serve.');
   if (out.dir && out.store === undefined && command !== 'serve') out.store = path.join(out.dir, 'review-comments.json');
   if (command === 'serve') {
     if (Boolean(out.dir) === Boolean(out.proxy)) throw Error('serve requires exactly one of --dir <folder> or --proxy <loopback-url>.');
@@ -146,7 +159,14 @@ export function relaxLoopbackCsp(cspHeader) {
 }
 
 export function emptyStore() {
-  return { version: 1, nextId: 1, revision: 0, lastSentAt: null, comments: [] };
+  return { version: 1, nextId: 1, revision: 0, lastSentAt: null, direction: null, mark: null, sendNote: '', comments: [] };
+}
+
+function normalizeMarkValue(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 10) return null;
+  return Math.round(num * 10) / 10;
 }
 
 export function readStore(storePath) {
@@ -159,6 +179,9 @@ export function readStore(storePath) {
     nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
     revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
     lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
+    direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
+    mark: normalizeMarkValue(parsed.mark),
+    sendNote: typeof parsed.sendNote === 'string' ? parsed.sendNote : '',
     comments: Array.isArray(parsed.comments) ? parsed.comments : [],
   };
 }
@@ -372,6 +395,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
     </div>
     <div class="controls">
       <span class="size" id="size-label">${w}px</span>
+      <button type="button" class="wbtn" id="replay-btn" title="Reload preview to replay motion">Replay</button>
       <div class="widths" role="group" aria-label="Viewport width">
         <button type="button" class="wbtn" data-full="1">Full</button>
         <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
@@ -421,6 +445,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       };
       frame.addEventListener('load', syncUrl);
       window.addEventListener('resize', syncSize);
+      document.getElementById('replay-btn').addEventListener('click', () => {
+        try { frame.contentWindow.location.reload(); }
+        catch { frame.src = frame.src; }
+      });
       document.querySelector('[data-full]').addEventListener('click', () => {
         window.location.assign(currentPath());
       });
@@ -469,9 +497,24 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
 </html>`;
 }
 
-export function formatText(comments, label = 'review store') {
-  if (!comments.length) return `No comments to act on in ${label}.`;
-  return comments.map((comment, index) => {
+export function formatText(comments, label = 'review store', storeMeta = null) {
+  const headerLines = [];
+  if (storeMeta && typeof storeMeta === 'object') {
+    const verdictParts = [];
+    if (storeMeta.mark !== null && storeMeta.mark !== undefined) verdictParts.push(`mark ${storeMeta.mark}/10`);
+    if (storeMeta.direction) {
+      const hint = storeMeta.direction === 'rethink' ? ' (rethink from scratch: do not polish current layout)' : '';
+      verdictParts.push(`direction ${storeMeta.direction}${hint}`);
+    }
+    if (verdictParts.length) headerLines.push(`Verdict: ${verdictParts.join(' | ')}`);
+    if (storeMeta.sendNote) headerLines.push(`Overall note: ${storeMeta.sendNote}`);
+  }
+  const header = headerLines.join('\n');
+
+  if (!comments.length) {
+    return header ? `${header}\n\n(No element comments.)` : `No comments to act on in ${label}.`;
+  }
+  const body = comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
     const region = comment.region ? `${comment.region.width}×${comment.region.height} at ${comment.region.x},${comment.region.y}` : null;
@@ -485,8 +528,14 @@ export function formatText(comments, label = 'review store') {
     const stylesList = styleObj && typeof styleObj === 'object'
       ? Object.entries(styleObj).map(([k, v]) => `${k}=${v}`).join(', ')
       : '';
+    const tagsList = Array.isArray(comment.tags) && comment.tags.length
+      ? comment.tags.join(', ')
+      : '';
     const tunerLines = Array.isArray(comment.tunerChanges) && comment.tunerChanges.length
       ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after} }`)
+      : [];
+    const copyLines = Array.isArray(comment.copyChanges) && comment.copyChanges.length
+      ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
       : [];
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
@@ -497,14 +546,17 @@ export function formatText(comments, label = 'review store') {
       nearbyList ? `  nearby:  ${nearbyList}` : null,
       groupList ? `  group:   ${groupList}` : null,
       stylesList ? `  styles:  ${stylesList}` : null,
+      tagsList ? `  tags:    ${tagsList}` : null,
       ...tunerLines,
-      `  note:    ${comment.text}`,
+      ...copyLines,
+      comment.text ? `  note:    ${comment.text}` : null,
     ];
     for (const reply of comment.replies ?? []) {
       lines.push(`  reply:   [${reply.author || 'agent'}] ${reply.text}`);
     }
     return lines.filter(Boolean).join('\n');
   }).join('\n\n');
+  return header ? `${header}\n\n${body}` : body;
 }
 
 function sendJson(res, status, payload) {
@@ -554,7 +606,7 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy']);
 const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
 
 export function sanitizeStyles(raw) {
@@ -573,9 +625,43 @@ function sanitizeBox(raw) {
   return { x: Math.round(Number(raw.x)), y: Math.round(Number(raw.y)), width: Math.round(Number(raw.width)), height: Math.round(Number(raw.height)) };
 }
 
+export function sanitizeSendInput(body = {}) {
+  const rawDirection = body.direction;
+  let direction = null;
+  if (rawDirection !== undefined && rawDirection !== null && rawDirection !== '') {
+    const candidate = String(rawDirection).trim();
+    if (!ALLOWED_DIRECTIONS.has(candidate)) return { error: 'Invalid direction.' };
+    direction = candidate;
+  }
+
+  const rawMark = body.mark;
+  let mark = null;
+  if (rawMark !== undefined && rawMark !== null && rawMark !== '') {
+    const parsed = Number(rawMark);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10) {
+      return { error: 'Mark must be a number between 0 and 10.' };
+    }
+    mark = Math.round(parsed * 10) / 10;
+  }
+
+  const rawNote = body.note !== undefined ? body.note : body.sendNote;
+  const sendNote = typeof rawNote === 'string' ? rawNote.trim().slice(0, 600) : '';
+  return { direction, mark, sendNote };
+}
+
 export function sanitizeCommentInput(body) {
   const text = String(body.text ?? '').trim();
-  if (!text) return { error: 'Comment text is required.' };
+  const tags = Array.isArray(body.tags)
+    ? Array.from(new Set(body.tags.map((item) => String(item ?? '').trim()).filter((tag) => ALLOWED_TAGS.has(tag)))).slice(0, QUICK_TAGS.length)
+    : undefined;
+  const copyChanges = Array.isArray(body.copyChanges)
+    ? body.copyChanges.slice(0, 40).map((item) => ({
+      selector: String(item?.selector ?? '').trim().slice(0, 400),
+      label: item?.label ? String(item.label).trim().slice(0, 120) : '',
+      before: String(item?.before ?? '').trim().slice(0, 1000),
+      after: String(item?.after ?? '').trim().slice(0, 1000),
+    })).filter((item) => item.selector && item.before !== item.after)
+    : undefined;
   const page = normalizeRoute(body.page);
   const selector = String(body.selector ?? 'body').slice(0, 400) || 'body';
   const label = body.label ? String(body.label).slice(0, 120) : '';
@@ -613,9 +699,12 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 120),
     })).filter((item) => item.target && item.property)
     : undefined;
+  if (!text && !tags?.length && !copyChanges?.length && !tunerChanges?.length) {
+    return { error: 'Comment text is required.' };
+  }
   const kind = ALLOWED_KINDS.has(body.kind)
     ? body.kind
-    : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')));
+    : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))));
   return {
     kind,
     page,
@@ -628,7 +717,9 @@ export function sanitizeCommentInput(body) {
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
+    ...(tags?.length ? { tags } : {}),
     ...(tunerChanges?.length ? { tunerChanges } : {}),
+    ...(copyChanges?.length ? { copyChanges } : {}),
     text,
   };
 }
@@ -673,16 +764,50 @@ function proxyRequest(req, res, targetOrigin) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, port = 4410, store: storePath }) {
+export function createReviewServer({ dir = null, proxy = null, port = 4410, store: storePath, fallbackPort = false, maxPortOffset = 20 }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const root = dir ? path.resolve(dir) : null;
   const resolvedStore = path.resolve(storePath);
+  const sseClients = new Set();
+  const broadcastStore = (store) => {
+    const payload = `event: store\ndata: ${JSON.stringify(store)}\n\n`;
+    for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try { client.write(payload); } catch { sseClients.delete(client); }
+    }
+  };
+  const sseKeepalive = setInterval(() => {
+    for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try { client.write(': keepalive\n\n'); } catch { sseClients.delete(client); }
+    }
+  }, 20_000);
+  sseKeepalive.unref?.();
 
   let server;
   const handleApi = async (req, res, url, boundPort) => {
     const pathname = url.pathname;
     if (!isLoopbackHost(req.headers.host, boundPort)) return sendJson(res, 403, { error: 'Forbidden host' });
+    if (req.method === 'GET' && pathname === '/__review/events') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-content-type-options': 'nosniff',
+      });
+      res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(readStore(resolvedStore))}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => sseClients.delete(res));
+      res.on('close', () => sseClients.delete(res));
+      return;
+    }
     if (req.method === 'GET' && pathname === '/__review/shell') {
       const html = renderReviewShell({ path: url.searchParams.get('path') ?? '/', width: url.searchParams.get('w') ?? 390 });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -731,13 +856,20 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       store.revision += 1;
       store.comments.push(comment);
       writeStore(resolvedStore, store);
+      broadcastStore(store);
       return sendJson(res, 201, { comment, store });
     }
 
     if (req.method === 'POST' && pathname === '/__review/send') {
+      const sendClean = sanitizeSendInput(body);
+      if (sendClean.error) return sendJson(res, 400, { error: sendClean.error });
+      if ('direction' in body) store.direction = sendClean.direction;
+      if ('mark' in body) store.mark = sendClean.mark;
+      if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
       store.lastSentAt = new Date().toISOString();
       store.revision += 1;
       writeStore(resolvedStore, store);
+      broadcastStore(store);
       return sendJson(res, 200, { ok: true, store });
     }
 
@@ -755,7 +887,9 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       }
       if (body.text !== undefined) {
         const text = String(body.text).trim();
-        if (!text) return sendJson(res, 400, { error: 'Comment text cannot be empty' });
+        if (!text && !(Array.isArray(target.tags) && target.tags.length) && !(Array.isArray(target.copyChanges) && target.copyChanges.length)) {
+          return sendJson(res, 400, { error: 'Comment text cannot be empty' });
+        }
         target.text = text;
       }
       if (body.reply !== undefined) {
@@ -767,6 +901,7 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       target.updatedAt = new Date().toISOString();
       store.revision += 1;
       writeStore(resolvedStore, store);
+      broadcastStore(store);
       return sendJson(res, 200, { comment: target, store });
     }
 
@@ -774,6 +909,7 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       store.comments.splice(index, 1);
       store.revision += 1;
       writeStore(resolvedStore, store);
+      broadcastStore(store);
       return sendJson(res, 200, { deleted: id, store });
     }
 
@@ -854,7 +990,29 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     });
   }
 
-  server.listen(port, '127.0.0.1');
+  server.on('close', () => {
+    clearInterval(sseKeepalive);
+    for (const client of sseClients) {
+      try { client.end(); } catch {}
+    }
+    sseClients.clear();
+  });
+
+  server.getSseClientCount = () => sseClients.size;
+
+  let attemptPort = port;
+  const maxPort = Math.min(65535, port + Math.max(0, maxPortOffset));
+  const rawEmit = server.emit.bind(server);
+  server.emit = function emitWithPortFallback(event, ...args) {
+    if (event === 'error' && fallbackPort && port > 0 && args[0]?.code === 'EADDRINUSE' && attemptPort < maxPort) {
+      attemptPort += 1;
+      server.listen(attemptPort, '127.0.0.1');
+      return true;
+    }
+    return rawEmit(event, ...args);
+  };
+
+  server.listen(attemptPort, '127.0.0.1');
   return server;
 }
 
@@ -878,7 +1036,7 @@ async function waitCommand(options) {
     const hasNewComment = current.comments.length > startCount;
     if (hasNewSend || hasNewComment) {
       const open = current.comments.filter((c) => c.status !== 'resolved');
-      console.log(formatText(open, options.store));
+      console.log(formatText(open, options.store, current));
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -891,8 +1049,8 @@ async function main() {
   if (options.help) {
     console.log([
       'Usage:',
-      '  npm run design:review -- serve --dir <folder> [--port 4410] [--store <file>] [--open]',
-      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--store <file>] [--open]',
+      '  npm run design:review -- serve --dir <folder> [--port 4410] [--strict-port] [--store <file>] [--open]',
+      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--strict-port] [--store <file>] [--open]',
       '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
       '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
@@ -906,7 +1064,7 @@ async function main() {
     if (options.dir && (!existsSync(options.dir) || !statSync(options.dir).isDirectory())) {
       throw Error(`--dir ${options.dir} is not a folder.`);
     }
-    const server = createReviewServer(options);
+    const server = createReviewServer({ ...options, fallbackPort: !options.strictPort });
     const shutdown = () => {
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 1500).unref();
@@ -914,10 +1072,12 @@ async function main() {
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
     server.on('listening', () => {
+      const boundPort = server.address()?.port ?? options.port;
       const target = options.dir ? path.resolve(options.dir) : options.proxy;
-      const reviewUrl = `http://127.0.0.1:${options.port}/`;
-      console.log(`Serving review for ${target} on ${reviewUrl} (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
-      if (options.open) {
+      const reviewUrl = `http://127.0.0.1:${boundPort}/`;
+      const portNote = boundPort !== options.port ? ` (requested ${options.port} was busy)` : '';
+      console.log(`Serving review for ${target} on ${reviewUrl}${portNote} (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      if (options.open && server.getSseClientCount() === 0) {
         const { command, args } = openBrowserCommand(reviewUrl);
         spawn(command, args, { stdio: 'ignore', detached: true }).unref();
       }
@@ -932,7 +1092,7 @@ async function main() {
   if (options.command === 'list') {
     const store = readStore(options.store);
     const shown = store.comments.filter((c) => options.all || c.status !== 'resolved');
-    console.log(options.json ? JSON.stringify({ store: options.store, ...store, comments: shown }, null, 2) : formatText(shown, options.store));
+    console.log(options.json ? JSON.stringify({ store: options.store, ...store, comments: shown }, null, 2) : formatText(shown, options.store, store));
     return;
   }
 
