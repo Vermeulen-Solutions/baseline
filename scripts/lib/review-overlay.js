@@ -28,10 +28,10 @@
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    button, select, textarea { font: inherit; color: inherit; }
+    button, select, textarea, input { font: inherit; color: inherit; }
     svg { width: 14px; height: 14px; flex: 0 0 auto; pointer-events: none; }
 
-    .hover-box, .flash-box, .select-box, .target-box {
+    .hover-box, .flash-box, .select-box, .target-box, .region-drag-box, .region-box {
       position: fixed;
       pointer-events: none;
       border-radius: 5px;
@@ -41,9 +41,13 @@
       background: rgba(245, 158, 11, 0.09);
       box-shadow: 0 0 0 1px rgba(24, 24, 27, 0.35);
     }
-    .select-box {
+    .select-box, .region-drag-box, .region-box {
       border: 2px dashed var(--br-accent);
       background: rgba(245, 158, 11, 0.13);
+    }
+    .region-drag-box, .region-box {
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.11);
     }
     .target-box {
       border: 2px solid rgba(245, 158, 11, 0.9);
@@ -172,7 +176,7 @@
       white-space: nowrap;
     }
     .btn:hover { background: var(--br-bg-soft); }
-    .btn:focus-visible, .collapsed-pill:focus-visible, select:focus-visible, textarea:focus-visible {
+    .btn:focus-visible, .collapsed-pill:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible {
       outline: 2px solid var(--br-accent);
       outline-offset: 2px;
     }
@@ -275,7 +279,7 @@
       box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 3px 10px rgba(0, 0, 0, 0.35);
     }
 
-    .popover, .drawer {
+    .popover, .drawer, .tuner {
       pointer-events: auto;
       background: var(--br-bg);
       backdrop-filter: blur(14px) saturate(160%);
@@ -342,7 +346,7 @@
     }
     .row--between { justify-content: space-between; }
 
-    .drawer {
+    .drawer, .tuner {
       position: fixed;
       top: 14px;
       right: 12px;
@@ -351,6 +355,101 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+    .tuner__body {
+      flex: 1;
+      overflow: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tuner__section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .tuner__section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--br-muted);
+    }
+    .tuner__target {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: #fcd34d;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-transform: none;
+      letter-spacing: normal;
+      font-weight: 400;
+      max-width: 210px;
+    }
+    .tuner__row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 9px;
+      border-radius: 9px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+    }
+    .tuner__label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .tuner__name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--br-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tuner__val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--br-accent);
+      flex: 0 0 auto;
+    }
+    .tuner__range {
+      width: 100%;
+      accent-color: var(--br-accent);
+      cursor: pointer;
+      margin: 0;
+    }
+    .tuner__foot {
+      padding: 10px 12px;
+      border-top: 1px solid var(--br-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tuner__note {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--br-border);
+      background: var(--br-bg-elevated);
+      color: var(--br-text);
+      font-size: 12px;
+    }
+    .tuner__empty {
+      font-size: 12px;
+      color: var(--br-muted);
+      padding: 4px 0;
     }
     .drawer__head {
       padding: 12px;
@@ -543,6 +642,172 @@
     return String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   }
 
+  const STYLE_OMIT = {
+    fontSize: new Set(),
+    lineHeight: new Set(['normal']),
+    fontWeight: new Set(['400']),
+    color: new Set(),
+    backgroundColor: new Set(['rgba(0, 0, 0, 0)', 'transparent']),
+    padding: new Set(['0px']),
+    gap: new Set(['normal', '0px']),
+    borderRadius: new Set(['0px']),
+  };
+  const STYLE_KEYS = Object.keys(STYLE_OMIT);
+
+  function stylesFor(el) {
+    if (!el || el.nodeType !== 1 || typeof window.getComputedStyle !== 'function') return undefined;
+    const cs = window.getComputedStyle(el);
+    const out = {};
+    for (const key of STYLE_KEYS) {
+      const raw = cs[key];
+      if (!raw) continue;
+      const val = String(raw).trim();
+      if (!val || STYLE_OMIT[key].has(val)) continue;
+      out[key] = val.slice(0, 80);
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  const TUNER_ALLOWED_UNITS = new Set(['px', 'rem', 'em', 'ms', 's', 'ch', '%', 'vw', 'vh', 'deg', '']);
+  const TUNER_TOKEN_RE = /^--(spacing|radius|duration|measure|text)-/;
+  const TUNER_NUMERIC_RE = /^(-?\d*\.?\d+)(px|rem|em|ms|s|ch)$/;
+  const TUNER_ANY_NUM_RE = /^(-?\d*\.?\d+)\s*(px|rem|em|ms|s|ch|%|vw|vh|deg)?$/i;
+
+  function parseNumericCss(raw) {
+    const m = TUNER_ANY_NUM_RE.exec(String(raw || '').trim());
+    if (!m) return null;
+    const num = Number(m[1]);
+    if (!Number.isFinite(num)) return null;
+    return { num, unit: (m[2] || '').toLowerCase() };
+  }
+
+  function sliderBoundsForUnit(num, unit) {
+    const abs = Math.abs(num);
+    if (unit === 'rem' || unit === 'em') return { min: 0, max: Math.max(8, Math.ceil(abs * 3 * 10) / 10), step: 0.05 };
+    if (unit === 'ms') return { min: 0, max: Math.max(1000, Math.ceil(abs * 3)), step: 10 };
+    if (unit === 's') return { min: 0, max: Math.max(2, Math.ceil(abs * 3 * 10) / 10), step: 0.05 };
+    if (unit === 'ch') return { min: 10, max: Math.max(90, Math.ceil(abs * 2)), step: 1 };
+    return { min: 0, max: Math.max(96, Math.ceil(abs * 3)), step: 1 };
+  }
+
+  function readTunerManifest() {
+    const script = document.getElementById('review-tuner');
+    if (!script) return [];
+    let parsed;
+    try { parsed = JSON.parse(script.textContent || ''); } catch { return []; }
+    const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.controls) ? parsed.controls : []);
+    const out = [];
+    for (const item of list.slice(0, 40)) {
+      if (!item || typeof item !== 'object') continue;
+      const varName = typeof item.var === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(item.var.trim()) ? item.var.trim() : null;
+      const propName = typeof item.property === 'string' && /^[a-zA-Z-]{1,64}$/.test(item.property.trim()) ? item.property.trim().toLowerCase() : null;
+      const property = varName || propName;
+      if (!property) continue;
+      const selector = typeof item.selector === 'string' && item.selector.trim() ? item.selector.trim().slice(0, 200) : (varName ? ':root' : 'body');
+      let targetEl = null;
+      try { targetEl = document.querySelector(selector); } catch { targetEl = null; }
+      if (!targetEl) continue;
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 60) : property;
+      const unit = typeof item.unit === 'string' && TUNER_ALLOWED_UNITS.has(item.unit.trim()) ? item.unit.trim() : '';
+      const computedRaw = window.getComputedStyle(targetEl).getPropertyValue(property).trim();
+      const parsedVal = parseNumericCss(computedRaw);
+      const effectiveUnit = unit || parsedVal?.unit || '';
+      const min = Number.isFinite(Number(item.min)) ? Number(item.min) : 0;
+      const rawMax = Number.isFinite(Number(item.max)) ? Number(item.max) : Math.max(min + 1, 100);
+      const max = rawMax > min ? rawMax : min + 1;
+      const step = Number.isFinite(Number(item.step)) && Number(item.step) > 0 ? Number(item.step) : (effectiveUnit === 'rem' || effectiveUnit === 'em' || effectiveUnit === 's' || effectiveUnit === '' ? 0.05 : 1);
+      const value = parsedVal ? Math.min(max, Math.max(min, parsedVal.num)) : min;
+      out.push({
+        targetEl,
+        targetSelector: selector,
+        property,
+        label,
+        min,
+        max,
+        step,
+        unit: effectiveUnit,
+        value,
+        initialDisplay: computedRaw || `${value}${effectiveUnit}`,
+      });
+    }
+    return out;
+  }
+
+  function discoverRootTokens(excludeNames) {
+    const found = new Map();
+    const walkRules = (rules) => {
+      if (!rules) return;
+      for (const rule of rules) {
+        if (rule.type === 1 && rule.selectorText && rule.style) {
+          const isRoot = rule.selectorText.split(',').some((s) => /^(:root|html)$/i.test(s.trim()));
+          if (isRoot) {
+            for (let i = 0; i < rule.style.length; i++) {
+              const name = rule.style[i];
+              if (!TUNER_TOKEN_RE.test(name) || excludeNames.has(name)) continue;
+              const raw = rule.style.getPropertyValue(name).trim();
+              if (!raw || /\b(clamp|calc|min|max|var)\s*\(/i.test(raw)) continue;
+              const m = TUNER_NUMERIC_RE.exec(raw);
+              if (!m) continue;
+              const num = Number(m[1]);
+              if (!Number.isFinite(num)) continue;
+              const unit = m[2];
+              const bounds = sliderBoundsForUnit(num, unit);
+              found.set(name, {
+                targetEl: document.documentElement,
+                targetSelector: ':root',
+                property: name,
+                label: name,
+                min: bounds.min,
+                max: Math.max(bounds.max, num),
+                step: bounds.step,
+                unit,
+                value: num,
+                initialDisplay: raw,
+              });
+            }
+          }
+        } else if (rule.cssRules) {
+          walkRules(rule.cssRules);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets || [])) {
+      try {
+        walkRules(sheet.cssRules);
+      } catch {
+        // Cross-origin stylesheet; skip safely
+      }
+    }
+    return Array.from(found.values()).slice(0, 16);
+  }
+
+  function elementControlsFor(el) {
+    if (!el || !el.isConnected) return [];
+    const cs = window.getComputedStyle(el);
+    const targetSelector = selectorFor(el);
+    const fs = Math.round(parseFloat(cs.fontSize) || 16);
+    let lh = 1.4;
+    if (cs.lineHeight && cs.lineHeight !== 'normal') {
+      if (/px$/i.test(cs.lineHeight)) {
+        lh = Math.round(((parseFloat(cs.lineHeight) || fs * 1.4) / Math.max(1, fs)) * 100) / 100;
+      } else {
+        const parsedLh = parseFloat(cs.lineHeight);
+        if (Number.isFinite(parsedLh)) lh = Math.round(parsedLh * 100) / 100;
+      }
+    }
+    const pad = Math.round(parseFloat(cs.paddingTop) || 0);
+    const gapRaw = cs.gap === 'normal' ? 0 : (parseFloat(cs.gap) || 0);
+    const gap = Math.round(gapRaw);
+    const radius = Math.round(parseFloat(cs.borderTopLeftRadius || cs.borderRadius) || 0);
+    return [
+      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px` },
+      { targetEl: el, targetSelector, property: 'line-height', label: 'line-height', min: 0.9, max: 2.2, step: 0.05, unit: '', value: Math.min(2.2, Math.max(0.9, lh)), initialDisplay: cs.lineHeight || String(lh) },
+      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px` },
+      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px` },
+      { targetEl: el, targetSelector, property: 'border-radius', label: 'border-radius', min: 0, max: 48, step: 1, unit: 'px', value: Math.min(48, Math.max(0, radius)), initialDisplay: cs.borderRadius || `${radius}px` },
+    ];
+  }
+
   function clampBox(x, y, width, height, bottomClearance = 16) {
     const pad = 12;
     const maxX = Math.max(pad, window.innerWidth - width - pad);
@@ -555,6 +820,7 @@
 
   const ICONS = {
     comment: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5v6A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-6Z"/></svg>',
+    tune: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor"/></svg>',
     notes: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>',
     copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5A1 1 0 0 0 9.5 2.5h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>',
     send: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.5 7 9M13.5 2.5l-4 11-2.5-4.5L2.5 6.5l11-4Z"/></svg>',
@@ -581,7 +847,17 @@
       const box = c.box ? ` (${c.box.width}×${c.box.height})` : '';
       const vp = c.viewport ? ` @ ${c.viewport.width}×${c.viewport.height}` : '';
       const grp = Array.isArray(c.group) && c.group.length > 1 ? ` (+${c.group.length - 1} more)` : '';
-      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}\n   ${c.text}`;
+      const styleObj = c.styles || (Array.isArray(c.group) && c.group[0]?.styles);
+      const styleStr = styleObj && typeof styleObj === 'object' ? Object.entries(styleObj).map(([k, v]) => `${k}=${v}`).join(', ') : '';
+      const styleLine = styleStr ? `\n   styles:  ${styleStr}` : '';
+      const regionLine = c.region ? `\n   region:  ${c.region.width}×${c.region.height} at ${c.region.x},${c.region.y}` : '';
+      const nearbyStr = Array.isArray(c.nearby) && c.nearby.length ? c.nearby.map((n) => n.selector || n.label).filter(Boolean).join(', ') : '';
+      const nearbyLine = nearbyStr ? `\n   nearby:  ${nearbyStr}` : '';
+      const tunerStr = Array.isArray(c.tunerChanges) && c.tunerChanges.length
+        ? c.tunerChanges.map((t) => `${t.target} ${t.property}: ${t.before} -> ${t.after}`).join('; ')
+        : '';
+      const tunerLine = tunerStr ? `\n   changes: ${tunerStr}` : '';
+      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${styleLine}${regionLine}${nearbyLine}${tunerLine}\n   ${c.text}`;
     }).join('\n\n');
   }
 
@@ -597,6 +873,9 @@
       this.state = {
         pickMode: false,
         drawerOpen: false,
+        tunerOpen: false,
+        tunePickMode: false,
+        tuneTargetEl: null,
         collapsed: false,
         filter: 'open',
         allPages: false,
@@ -609,6 +888,9 @@
         hoverEl: null,
         selected: [],
       };
+      this._tunerEdits = new Map();
+      this._drag = null;
+      this._suppressNextClick = false;
 
       const shadow = this.attachShadow({ mode: 'open' });
       let adopted = false;
@@ -626,10 +908,11 @@
       shadow.innerHTML = `${adopted ? '' : `<style>${CSS}</style>`}
         <div class="target-boxes"></div>
         <div class="select-boxes"></div>
+        <div class="region-drag-box" hidden></div>
         <div class="hover-box" hidden></div>
         <div class="hover-tip" hidden></div>
         <div class="flash-box" hidden></div>
-        <div class="pick-hint" hidden><span class="pick-hint__dot" aria-hidden="true"></span><span>Click to select · Shift+click multi · Esc exits</span></div>
+        <div class="pick-hint" hidden><span class="pick-hint__dot" aria-hidden="true"></span><span>Click element · Drag region · Shift+click multi · Esc exits</span></div>
         <div class="pins"></div>
         <div class="popover thread" role="dialog" aria-label="Comment thread" hidden></div>
         <form class="popover composer" role="dialog" aria-label="Add review comment" hidden>
@@ -660,6 +943,29 @@
           </div>
           <div class="drawer__list"></div>
         </aside>
+        <aside class="tuner" role="dialog" aria-label="Live tuner" hidden>
+          <div class="drawer__head">
+            <div class="drawer__title">
+              <span>Live tuner</span>
+              <div class="row">
+                <button type="button" class="pill" data-act="tune-pick" aria-pressed="false">Pick element</button>
+                <button type="button" class="btn btn--icon" data-act="close-tuner" aria-label="Close live tuner">×</button>
+              </div>
+            </div>
+          </div>
+          <div class="tuner__body"></div>
+          <div class="tuner__foot">
+            <input type="text" class="tuner__note" placeholder="Optional note for comment..." aria-label="Tuner comment note">
+            <div class="row row--between">
+              <span class="tuner__val" data-tuner-changed>0 changed</span>
+              <div class="row">
+                <button type="button" class="btn btn--ghost" data-act="tune-reset" disabled>Reset</button>
+                <button type="button" class="btn btn--ghost" data-act="tune-copy" disabled>Copy CSS</button>
+                <button type="button" class="btn btn--primary" data-act="tune-save" disabled>Save as comment</button>
+              </div>
+            </div>
+          </div>
+        </aside>
         <div class="select-bar" hidden>
           <span data-sel-count>0 selected</span>
           <button type="button" class="btn btn--primary" data-act="comment-group">Comment</button>
@@ -673,7 +979,8 @@
         </button>
         <nav class="toolbar" aria-label="Review controls">
           <span class="status" role="status" hidden></span>
-          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element or Shift+click multiple (c)">${ICONS.comment}<span>Comment</span></button>
+          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element, drag region, or Shift+click multiple (c)">${ICONS.comment}<span>Comment</span></button>
+          <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
           <div class="nav-group" data-vp ${isFramed ? 'hidden' : ''} role="group" aria-label="Preview width">
             <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
             <button type="button" class="btn" data-act="vp" data-w="768">768</button>
@@ -696,9 +1003,11 @@
       this.els = {
         targetBoxes: shadow.querySelector('.target-boxes'),
         selectBoxes: shadow.querySelector('.select-boxes'),
+        regionDragBox: shadow.querySelector('.region-drag-box'),
         selectBar: shadow.querySelector('.select-bar'),
         selectCount: shadow.querySelector('[data-sel-count]'),
         pickHint: shadow.querySelector('.pick-hint'),
+        pickHintText: shadow.querySelector('.pick-hint span:last-child'),
         hoverBox: shadow.querySelector('.hover-box'),
         hoverTip: shadow.querySelector('.hover-tip'),
         flashBox: shadow.querySelector('.flash-box'),
@@ -709,11 +1018,20 @@
         textarea: shadow.querySelector('.composer textarea'),
         drawer: shadow.querySelector('.drawer'),
         drawerList: shadow.querySelector('.drawer__list'),
+        tuner: shadow.querySelector('.tuner'),
+        tunerBody: shadow.querySelector('.tuner__body'),
+        tunerNote: shadow.querySelector('.tuner__note'),
+        tunerPickBtn: shadow.querySelector('[data-act="tune-pick"]'),
+        tunerResetBtn: shadow.querySelector('[data-act="tune-reset"]'),
+        tunerCopyBtn: shadow.querySelector('[data-act="tune-copy"]'),
+        tunerSaveBtn: shadow.querySelector('[data-act="tune-save"]'),
+        tunerChangedCount: shadow.querySelector('[data-tuner-changed]'),
         toolbar: shadow.querySelector('.toolbar'),
         collapsedPill: shadow.querySelector('.collapsed-pill'),
         collapsedCount: shadow.querySelector('[data-collapsed-count]'),
         status: shadow.querySelector('.status'),
         pickBtn: shadow.querySelector('[data-act="pick"]'),
+        tuneBtn: shadow.querySelector('[data-act="tune"]'),
         navGroup: shadow.querySelector('[data-nav]'),
         navSelect: shadow.querySelector('.nav-select'),
         drawerBtn: shadow.querySelector('[data-act="drawer"]'),
@@ -799,6 +1117,7 @@
         this._layoutSelections();
         this._layoutTargetBoxes();
         if (this.state.pickMode && this.state.hoverEl) this._updateHover();
+        if (this.state.tunePickMode && this.state.hoverEl) this._updateHover();
       });
     }
 
@@ -807,6 +1126,7 @@
       this.els.toolbar.hidden = this.state.collapsed;
       this.els.collapsedPill.hidden = !this.state.collapsed;
       if (this.state.collapsed && this.state.pickMode) this._setPickMode(false);
+      if (this.state.collapsed && this.state.tunePickMode) this._setTunePickMode(false);
       this._syncToolbarHeight();
     }
 
@@ -816,6 +1136,12 @@
         if (!target) return;
         const act = target.dataset.act;
         if (act === 'pick') return this._setPickMode(!this.state.pickMode);
+        if (act === 'tune') return this._setTuner(!this.state.tunerOpen);
+        if (act === 'close-tuner') return this._setTuner(false);
+        if (act === 'tune-pick') return this._setTunePickMode(!this.state.tunePickMode);
+        if (act === 'tune-reset') return this._resetTuner();
+        if (act === 'tune-copy') return this._copyTunerCss();
+        if (act === 'tune-save') return this._saveTunerComment();
         if (act === 'collapse') return this._setCollapsed(true);
         if (act === 'expand') return this._setCollapsed(false);
         if (act === 'vp') return window.location.assign(`/__review/shell?path=${encodeURIComponent(currentRoute())}&w=${encodeURIComponent(target.dataset.w)}`);
@@ -879,7 +1205,31 @@
       });
 
       const onPointerMove = (event) => {
-        if (!this.state.pickMode) return;
+        if (!this.state.pickMode && !this.state.tunePickMode) return;
+        if (this.state.pickMode && this._drag) {
+          this._drag.curX = event.clientX;
+          this._drag.curY = event.clientY;
+          const dx = event.clientX - this._drag.startX;
+          const dy = event.clientY - this._drag.startY;
+          if (!this._drag.active && Math.hypot(dx, dy) > 12) {
+            this._drag.active = true;
+            this.state.hoverEl = null;
+            this.els.hoverBox.hidden = true;
+            this.els.hoverTip.hidden = true;
+          }
+          if (this._drag.active) {
+            const left = Math.min(this._drag.startX, event.clientX);
+            const top = Math.min(this._drag.startY, event.clientY);
+            const width = Math.abs(dx);
+            const height = Math.abs(dy);
+            this.els.regionDragBox.hidden = false;
+            this.els.regionDragBox.style.left = `${left}px`;
+            this.els.regionDragBox.style.top = `${top}px`;
+            this.els.regionDragBox.style.width = `${width}px`;
+            this.els.regionDragBox.style.height = `${height}px`;
+            return;
+          }
+        }
         if (event.composedPath().includes(this)) {
           this.state.hoverEl = null;
           this.els.hoverBox.hidden = true;
@@ -892,19 +1242,74 @@
       };
 
       const onPointerDownCapture = (event) => {
-        if (!this.state.pickMode) return;
+        if (!this.state.pickMode && !this.state.tunePickMode) return;
         if (event.composedPath().includes(this)) return;
         event.preventDefault();
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
+        if (this.state.pickMode && event.type === 'pointerdown' && event.button === 0 && !event.shiftKey) {
+          this._drag = {
+            startX: event.clientX,
+            startY: event.clientY,
+            curX: event.clientX,
+            curY: event.clientY,
+            active: false,
+          };
+        }
+      };
+
+      const onPointerUpCapture = (event) => {
+        if (!this._drag) return;
+        const drag = this._drag;
+        this._drag = null;
+        this.els.regionDragBox.hidden = true;
+        if (!this.state.pickMode || !drag.active) return;
+        const endX = Number.isFinite(event.clientX) ? event.clientX : drag.curX;
+        const endY = Number.isFinite(event.clientY) ? event.clientY : drag.curY;
+        const left = Math.min(drag.startX, endX);
+        const top = Math.min(drag.startY, endY);
+        const width = Math.round(Math.abs(endX - drag.startX));
+        const height = Math.round(Math.abs(endY - drag.startY));
+        if (width >= 12 && height >= 12) {
+          this._suppressNextClick = true;
+          window.setTimeout(() => { this._suppressNextClick = false; }, 200);
+          event.preventDefault();
+          event.stopPropagation();
+          this._openRegionComposer({ left, top, width, height }, endX, endY);
+        }
+      };
+
+      const onPointerCancel = () => {
+        this._drag = null;
+        this.els.regionDragBox.hidden = true;
       };
 
       const onClickCapture = (event) => {
+        if (this._suppressNextClick) {
+          this._suppressNextClick = false;
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          return;
+        }
+        if (this.state.tunePickMode) {
+          if (event.composedPath().includes(this)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          try { window.getSelection()?.removeAllRanges?.(); } catch {}
+          const el = this._pickTargetAt(event.clientX, event.clientY, event.target);
+          if (!el) return;
+          this.state.tuneTargetEl = el;
+          this._setTunePickMode(false);
+          this._renderTuner();
+          return;
+        }
         if (!this.state.pickMode) {
           if (this.state.activeId) {
             const path = event.composedPath();
             const insideThread = path.includes(this.els.thread);
             const onPin = path.some((node) => node instanceof Element && node.classList && node.classList.contains('pin'));
-            if (!insideThread && !onPin && !path.includes(this.els.drawer)) {
+            if (!insideThread && !onPin && !path.includes(this.els.drawer) && !path.includes(this.els.tuner)) {
               this.state.activeId = null;
               this._renderThread();
             }
@@ -944,6 +1349,14 @@
             this.state.activeId = null;
             return this._renderThread();
           }
+          if (this.state.tunePickMode) {
+            event.preventDefault();
+            return this._setTunePickMode(false);
+          }
+          if (this.state.tunerOpen) {
+            event.preventDefault();
+            return this._setTuner(false);
+          }
           if (this.state.drawerOpen) {
             event.preventDefault();
             return this._setDrawer(false);
@@ -962,9 +1375,15 @@
           event.preventDefault();
           return this._openGroupComposer();
         }
-        if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'c') {
-          event.preventDefault();
-          this._setPickMode(!this.state.pickMode);
+        if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          const lower = event.key.toLowerCase();
+          if (lower === 'c') {
+            event.preventDefault();
+            this._setPickMode(!this.state.pickMode);
+          } else if (lower === 't') {
+            event.preventDefault();
+            this._setTuner(!this.state.tunerOpen);
+          }
         }
       };
 
@@ -978,6 +1397,8 @@
       window.addEventListener('pointermove', onPointerMove, true);
       window.addEventListener('pointerdown', onPointerDownCapture, true);
       window.addEventListener('mousedown', onPointerDownCapture, true);
+      window.addEventListener('pointerup', onPointerUpCapture, true);
+      window.addEventListener('pointercancel', onPointerCancel, true);
       window.addEventListener('click', onClickCapture, true);
       window.addEventListener('keydown', onKeyDown, true);
       window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
@@ -995,6 +1416,8 @@
         window.removeEventListener('pointermove', onPointerMove, true);
         window.removeEventListener('pointerdown', onPointerDownCapture, true);
         window.removeEventListener('mousedown', onPointerDownCapture, true);
+        window.removeEventListener('pointerup', onPointerUpCapture, true);
+        window.removeEventListener('pointercancel', onPointerCancel, true);
         window.removeEventListener('click', onClickCapture, true);
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('scroll', onScrollOrResize, true);
@@ -1007,11 +1430,17 @@
 
     _setPickMode(on) {
       this.state.pickMode = Boolean(on);
+      if (this.state.pickMode && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.pickMode && this.state.collapsed) this._setCollapsed(false);
       this.els.pickBtn.setAttribute('aria-pressed', String(this.state.pickMode));
-      this.els.pickHint.hidden = !this.state.pickMode;
-      this._setPickStylesheet(this.state.pickMode);
+      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode);
+      if (this.state.pickMode && this.els.pickHintText) {
+        this.els.pickHintText.textContent = 'Click element · Drag region · Shift+click multi · Esc exits';
+      }
+      this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
       if (!this.state.pickMode) {
+        this._drag = null;
+        this.els.regionDragBox.hidden = true;
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
         this.els.hoverTip.hidden = true;
@@ -1067,12 +1496,37 @@
 
     _layoutTargetBoxes() {
       this.els.targetBoxes.innerHTML = '';
+      const appendRegionBox = (region) => {
+        if (!region) return;
+        const left = region.x - window.scrollX;
+        const top = region.y - window.scrollY;
+        const right = left + region.width;
+        const bottom = top + region.height;
+        if (bottom < 0 || top > window.innerHeight || right < 0 || left > window.innerWidth) return;
+        const box = document.createElement('div');
+        box.className = 'region-box';
+        box.style.left = `${left}px`;
+        box.style.top = `${top}px`;
+        box.style.width = `${region.width}px`;
+        box.style.height = `${region.height}px`;
+        this.els.targetBoxes.appendChild(box);
+      };
+
+      if (!this.els.composer.hidden && this.state.draft?.kind === 'region' && this.state.draft.region) {
+        appendRegionBox(this.state.draft.region);
+        return;
+      }
+
       let targets = [];
       if (!this.els.composer.hidden && this.state.draftEls.length) {
         targets = this.state.draftEls.filter((el) => el && el.isConnected);
       } else if (this.state.activeId) {
         const comment = this.state.comments.find((c) => c.id === this.state.activeId);
         if (comment && normalizeRoute(comment.page) === currentRoute()) {
+          if (comment.region && (comment.kind === 'region' || comment.selector === 'region')) {
+            appendRegionBox(comment.region);
+            return;
+          }
           const selectors = [comment.selector, ...((Array.isArray(comment.group) ? comment.group : []).map((g) => g.selector))];
           const seen = new Set();
           for (const sel of selectors) {
@@ -1099,6 +1553,92 @@
       }
     }
 
+    _nearbyForRegion(left, top, width, height) {
+      const right = left + width;
+      const bottom = top + height;
+      const cx = left + width / 2;
+      const cy = top + height / 2;
+      const maxX = Math.max(0, window.innerWidth - 1);
+      const maxY = Math.max(0, window.innerHeight - 1);
+      const rawPoints = [
+        [left + 2, top + 2],
+        [right - 2, top + 2],
+        [left + 2, bottom - 2],
+        [right - 2, bottom - 2],
+        [cx, top + 2],
+        [cx, bottom - 2],
+        [left + 2, cy],
+        [right - 2, cy],
+        [cx, cy],
+      ];
+      const smaller = [];
+      const wrappers = [];
+      const seenEls = new Set();
+      const vpArea = Math.max(1, window.innerWidth * window.innerHeight);
+
+      for (const [rx, ry] of rawPoints) {
+        const px = Math.min(Math.max(0, rx), maxX);
+        const py = Math.min(Math.max(0, ry), maxY);
+        let stack = [];
+        try { stack = document.elementsFromPoint(px, py) || []; } catch { stack = []; }
+        for (const el of stack) {
+          if (!el || el.nodeType !== 1 || seenEls.has(el)) continue;
+          seenEls.add(el);
+          if (el === this || this.contains(el)) continue;
+          if (el === document.documentElement || el === document.body) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          if (r.right < left || r.left > right || r.bottom < top || r.top > bottom) continue;
+          const isWrapper = (r.width * r.height) > vpArea * 0.9 || (r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.9);
+          if (isWrapper) wrappers.push(el);
+          else smaller.push(el);
+        }
+      }
+
+      const candidates = smaller.length ? smaller : wrappers;
+      const out = [];
+      const seenSelectors = new Set();
+      for (const el of candidates) {
+        const selector = selectorFor(el);
+        if (!selector || seenSelectors.has(selector)) continue;
+        seenSelectors.add(selector);
+        out.push({ selector, label: labelFor(el), elementText: textFor(el) });
+        if (out.length >= 4) break;
+      }
+      return out;
+    }
+
+    _openRegionComposer(rect, clientX, clientY) {
+      const docBox = {
+        x: Math.round(rect.left + window.scrollX),
+        y: Math.round(rect.top + window.scrollY),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+      const nearby = this._nearbyForRegion(rect.left, rect.top, rect.width, rect.height);
+      this.state.activeId = null;
+      this._renderThread();
+      if (window.innerWidth < 768) this._setDrawer(false);
+      this.state.draft = {
+        kind: 'region',
+        page: currentRoute(),
+        selector: 'region',
+        label: 'region',
+        elementText: nearby.map((n) => n.label || n.selector).filter(Boolean).join(', ').slice(0, 140),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        box: docBox,
+        region: docBox,
+        ...(nearby.length ? { nearby } : {}),
+      };
+      this.state.draftEls = [];
+      this.els.composerTarget.textContent = `region (${docBox.width}×${docBox.height})`;
+      this.els.textarea.value = '';
+      this._positionPopover(this.els.composer, (clientX ?? rect.left) + 8, (clientY ?? rect.top) + 8);
+      this._setPickMode(false);
+      this._layoutTargetBoxes();
+      window.setTimeout(() => this.els.textarea.focus(), 0);
+    }
+
     _positionPopover(popoverEl, anchorX, anchorY) {
       popoverEl.style.left = '0px';
       popoverEl.style.top = '0px';
@@ -1116,13 +1656,15 @@
         const r = els[0].getBoundingClientRect();
         return this._openComposer(els[0], clientX ?? r.left, clientY ?? r.bottom);
       }
-      const group = els.map((el) => {
+      const group = els.map((el, idx) => {
         const r = el.getBoundingClientRect();
+        const itemStyles = idx === 0 ? stylesFor(el) : undefined;
         return {
           selector: selectorFor(el),
           label: labelFor(el),
           elementText: textFor(el),
           box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+          ...(itemStyles ? { styles: itemStyles } : {}),
         };
       });
       const minX = Math.min(...group.map((g) => g.box.x));
@@ -1134,6 +1676,7 @@
       this._renderThread();
       if (window.innerWidth < 768) this._setDrawer(false);
       this.state.draft = {
+        kind: 'group',
         page: currentRoute(),
         selector: group[0].selector,
         tag: 'group',
@@ -1141,6 +1684,7 @@
         elementText: group.map((g) => g.label).join(', ').slice(0, 140),
         viewport: { width: window.innerWidth, height: window.innerHeight },
         box: unionBox,
+        ...(group[0].styles ? { styles: group[0].styles } : {}),
         group,
       };
       this.state.draftEls = els;
@@ -1155,6 +1699,7 @@
 
     _setDrawer(open) {
       this.state.drawerOpen = Boolean(open);
+      if (this.state.drawerOpen && this.state.tunerOpen) this._setTuner(false);
       this.els.drawer.hidden = !this.state.drawerOpen;
       this.els.drawerBtn.setAttribute('aria-expanded', String(this.state.drawerOpen));
       if (this.state.drawerOpen) {
@@ -1163,6 +1708,225 @@
         this._syncToolbarHeight();
         this._renderDrawer();
       }
+    }
+
+    _setTuner(open) {
+      this.state.tunerOpen = Boolean(open);
+      if (this.state.tunerOpen && this.state.drawerOpen) this._setDrawer(false);
+      if (this.state.tunerOpen && this.state.collapsed) this._setCollapsed(false);
+      if (!this.state.tunerOpen && this.state.tunePickMode) this._setTunePickMode(false);
+      this.els.tuner.hidden = !this.state.tunerOpen;
+      this.els.tuneBtn.setAttribute('aria-pressed', String(this.state.tunerOpen));
+      this.els.tuneBtn.setAttribute('aria-expanded', String(this.state.tunerOpen));
+      if (this.state.tunerOpen) {
+        this.state.activeId = null;
+        this._renderThread();
+        this._syncToolbarHeight();
+        this._renderTuner();
+      }
+    }
+
+    _setTunePickMode(on) {
+      this.state.tunePickMode = Boolean(on);
+      if (this.state.tunePickMode && this.state.pickMode) this._setPickMode(false);
+      this.els.tunerPickBtn.setAttribute('aria-pressed', String(this.state.tunePickMode));
+      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode);
+      if (this.state.tunePickMode && this.els.pickHintText) {
+        this.els.pickHintText.textContent = 'Click any element to tune · Esc exits';
+      }
+      this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
+      if (!this.state.tunePickMode) {
+        this.state.hoverEl = null;
+        this.els.hoverBox.hidden = true;
+        this.els.hoverTip.hidden = true;
+      }
+    }
+
+    _applyTunerEdit(ctrl, rawNum) {
+      const valueStr = `${rawNum}${ctrl.unit || ''}`;
+      const key = `${ctrl.targetSelector}\0${ctrl.property}`;
+      let entry = this._tunerEdits.get(key);
+      if (!entry) {
+        const inlineBefore = ctrl.targetEl.style.getPropertyValue(ctrl.property);
+        const inlinePriority = ctrl.targetEl.style.getPropertyPriority(ctrl.property);
+        const hadInline = inlineBefore !== '';
+        const before = ctrl.initialDisplay || inlineBefore || window.getComputedStyle(ctrl.targetEl).getPropertyValue(ctrl.property).trim() || 'initial';
+        entry = {
+          target: ctrl.targetSelector,
+          property: ctrl.property,
+          before,
+          after: valueStr,
+          restore: () => {
+            if (hadInline) ctrl.targetEl.style.setProperty(ctrl.property, inlineBefore, inlinePriority);
+            else ctrl.targetEl.style.removeProperty(ctrl.property);
+          },
+        };
+        this._tunerEdits.set(key, entry);
+      } else {
+        entry.after = valueStr;
+      }
+      ctrl.targetEl.style.setProperty(ctrl.property, valueStr);
+      this._syncTunerFooter();
+      this._scheduleLayout();
+    }
+
+    _syncTunerFooter() {
+      const count = this._tunerEdits.size;
+      this.els.tunerChangedCount.textContent = `${count} changed`;
+      this.els.tunerResetBtn.disabled = count === 0;
+      this.els.tunerCopyBtn.disabled = count === 0;
+      this.els.tunerSaveBtn.disabled = count === 0;
+    }
+
+    _renderTunerSection(title, controls, targetNote) {
+      const section = document.createElement('section');
+      section.className = 'tuner__section';
+      const head = document.createElement('div');
+      head.className = 'tuner__section-head';
+      const heading = document.createElement('span');
+      heading.textContent = title;
+      head.appendChild(heading);
+      if (targetNote) {
+        const note = document.createElement('span');
+        note.className = 'tuner__target';
+        note.textContent = targetNote;
+        note.title = targetNote;
+        head.appendChild(note);
+      }
+      section.appendChild(head);
+
+      for (const ctrl of controls) {
+        const key = `${ctrl.targetSelector}\0${ctrl.property}`;
+        const existing = this._tunerEdits.get(key);
+        const parsedExisting = existing ? parseNumericCss(existing.after) : null;
+        const currentVal = parsedExisting ? Math.min(ctrl.max, Math.max(ctrl.min, parsedExisting.num)) : ctrl.value;
+        const currentDisplay = existing ? existing.after : `${currentVal}${ctrl.unit || ''}`;
+
+        const row = document.createElement('div');
+        row.className = 'tuner__row';
+
+        const labelRow = document.createElement('div');
+        labelRow.className = 'tuner__label-row';
+        const nameEl = document.createElement('label');
+        nameEl.className = 'tuner__name';
+        nameEl.textContent = ctrl.label;
+        const valEl = document.createElement('span');
+        valEl.className = 'tuner__val';
+        valEl.textContent = currentDisplay;
+        labelRow.append(nameEl, valEl);
+
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.className = 'tuner__range';
+        range.min = String(ctrl.min);
+        range.max = String(ctrl.max);
+        range.step = String(ctrl.step);
+        range.value = String(currentVal);
+        range.setAttribute('aria-label', `${ctrl.label} (${ctrl.targetSelector})`);
+        range.addEventListener('input', () => {
+          const num = Number(range.value);
+          valEl.textContent = `${num}${ctrl.unit || ''}`;
+          this._applyTunerEdit(ctrl, num);
+        });
+
+        row.append(labelRow, range);
+        section.appendChild(row);
+      }
+      return section;
+    }
+
+    _renderTuner() {
+      this.els.tunerBody.innerHTML = '';
+      const manifest = readTunerManifest();
+      const manifestVars = new Set(manifest.filter((c) => c.property.startsWith('--')).map((c) => c.property));
+      const rootTokens = discoverRootTokens(manifestVars);
+
+      if (manifest.length) {
+        this.els.tunerBody.appendChild(this._renderTunerSection('Controls', manifest));
+      }
+
+      if (this.state.tuneTargetEl && this.state.tuneTargetEl.isConnected) {
+        const elControls = elementControlsFor(this.state.tuneTargetEl);
+        const elSel = selectorFor(this.state.tuneTargetEl);
+        this.els.tunerBody.appendChild(this._renderTunerSection('Element', elControls, elSel));
+      } else {
+        const hint = document.createElement('div');
+        hint.className = 'tuner__empty';
+        hint.textContent = 'Use Pick element to adjust font-size, line-height, padding, gap, or radius on any element.';
+        this.els.tunerBody.appendChild(hint);
+      }
+
+      if (rootTokens.length) {
+        this.els.tunerBody.appendChild(this._renderTunerSection('Tokens (:root)', rootTokens));
+      } else if (!manifest.length) {
+        const empty = document.createElement('div');
+        empty.className = 'tuner__empty';
+        empty.textContent = 'No numeric :root tokens found in same-origin stylesheets.';
+        this.els.tunerBody.appendChild(empty);
+      }
+
+      this._syncTunerFooter();
+    }
+
+    _resetTuner() {
+      for (const entry of this._tunerEdits.values()) {
+        try { entry.restore(); } catch {}
+      }
+      this._tunerEdits.clear();
+      this._renderTuner();
+      this._scheduleLayout();
+      this._notify('Reset');
+    }
+
+    async _copyTunerCss() {
+      if (!this._tunerEdits.size) return this._notify('No changes');
+      const byTarget = new Map();
+      for (const entry of this._tunerEdits.values()) {
+        if (!byTarget.has(entry.target)) byTarget.set(entry.target, []);
+        byTarget.get(entry.target).push(`  ${entry.property}: ${entry.after};`);
+      }
+      const blocks = Array.from(byTarget.entries()).map(([target, props]) => `${target} {\n${props.join('\n')}\n}`);
+      try {
+        await navigator.clipboard.writeText(blocks.join('\n\n'));
+        this._notify('Copied CSS');
+      } catch {
+        this._notify('Clipboard unavailable');
+      }
+    }
+
+    async _saveTunerComment() {
+      if (!this._tunerEdits.size) return this._notify('No changes');
+      const tunerChanges = Array.from(this._tunerEdits.values()).map(({ target, property, before, after }) => ({
+        target,
+        property,
+        before,
+        after,
+      }));
+      const summary = tunerChanges.map((c) => `${c.target} ${c.property}: ${c.before} -> ${c.after}`).join('; ');
+      const note = this.els.tunerNote.value.trim();
+      const text = note ? `${note} (${summary})` : `Live tune: ${summary}`;
+      const uniqueTargets = Array.from(new Set(tunerChanges.map((c) => c.target)));
+      const selector = uniqueTargets.length === 1 ? uniqueTargets[0] : 'tune';
+      const payload = {
+        kind: 'tune',
+        page: currentRoute(),
+        selector,
+        label: 'live tuner',
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        tunerChanges,
+        text,
+      };
+      const res = await fetch('/__review/comments', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return this._notify('Save failed');
+      const data = await res.json();
+      this.els.tunerNote.value = '';
+      if (data.store) this._applyStore(data.store);
+      else await this._refresh(true);
+      this._notify('Saved tune');
     }
 
     _updateHover() {
@@ -1201,10 +1965,12 @@
     _openComposer(el, clientX, clientY) {
       const r = el.getBoundingClientRect();
       const selector = selectorFor(el);
+      const styles = stylesFor(el);
       this.state.activeId = null;
       this._renderThread();
       if (window.innerWidth < 768) this._setDrawer(false);
       this.state.draft = {
+        kind: 'element',
         page: currentRoute(),
         selector,
         tag: el.tagName.toLowerCase(),
@@ -1212,6 +1978,7 @@
         elementText: textFor(el),
         viewport: { width: window.innerWidth, height: window.innerHeight },
         box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        ...(styles ? { styles } : {}),
       };
       this.state.draftEls = [el];
       this.els.composerTarget.textContent = selector;
@@ -1385,17 +2152,34 @@
       for (const pin of pins) {
         const comment = this.state.comments.find((c) => c.id === pin.dataset.id);
         if (!comment) { pin.hidden = true; continue; }
-        let target = null;
-        try { target = document.querySelector(comment.selector); } catch {}
-        if (!target) { pin.hidden = true; continue; }
-        const r = target.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) { pin.hidden = true; continue; }
-        if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
-          pin.hidden = true;
-          continue;
+        let left;
+        let top;
+        if (comment.region && (comment.kind === 'region' || comment.selector === 'region')) {
+          const rx = comment.region.x - window.scrollX;
+          const ry = comment.region.y - window.scrollY;
+          if (ry + comment.region.height < 0 || ry > window.innerHeight || rx + comment.region.width < 0 || rx > window.innerWidth) {
+            pin.hidden = true;
+            continue;
+          }
+          left = Math.min(Math.max(8, rx), window.innerWidth - 32);
+          top = Math.min(Math.max(8, ry), maxTop);
+        } else {
+          if (comment.kind === 'tune' && (!comment.selector || comment.selector === 'tune' || comment.selector === ':root')) {
+            pin.hidden = true;
+            continue;
+          }
+          let target = null;
+          try { target = document.querySelector(comment.selector); } catch {}
+          if (!target) { pin.hidden = true; continue; }
+          const r = target.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) { pin.hidden = true; continue; }
+          if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+            pin.hidden = true;
+            continue;
+          }
+          left = Math.min(Math.max(8, r.right - 12), window.innerWidth - 32);
+          top = Math.min(Math.max(8, r.top - 10), maxTop);
         }
-        let left = Math.min(Math.max(8, r.right - 12), window.innerWidth - 32);
-        let top = Math.min(Math.max(8, r.top - 10), maxTop);
         for (let tries = 0; tries < 6; tries++) {
           const hit = placed.some((p) => Math.abs(p.left - left) < 22 && Math.abs(p.top - top) < 22);
           if (!hit) break;
@@ -1425,8 +2209,10 @@
       const sel = document.createElement('span');
       sel.className = 'popover__sel';
       const hasGroup = Array.isArray(comment.group) && comment.group.length > 1;
+      const hasNearby = Array.isArray(comment.nearby) && comment.nearby.length > 0;
       const groupNote = hasGroup ? ` (+${comment.group.length - 1} more)` : '';
-      sel.textContent = `${comment.id} · ${comment.selector}${groupNote}`;
+      const regionNote = comment.region ? ` (${comment.region.width}×${comment.region.height})` : '';
+      sel.textContent = `${comment.id} · ${comment.selector}${regionNote}${groupNote}`;
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'btn btn--icon';
@@ -1454,6 +2240,18 @@
           more.className = 'group-chip';
           more.textContent = `+${comment.group.length - 4} more`;
           chips.appendChild(more);
+        }
+        this.els.thread.appendChild(chips);
+      }
+
+      if (hasNearby) {
+        const chips = document.createElement('div');
+        chips.className = 'group-chips';
+        for (const item of comment.nearby.slice(0, 4)) {
+          const chip = document.createElement('span');
+          chip.className = 'group-chip';
+          chip.textContent = item.selector;
+          chips.appendChild(chip);
         }
         this.els.thread.appendChild(chips);
       }
@@ -1603,9 +2401,44 @@
         window.location.assign(normalizeRoute(comment.page));
         return;
       }
+      if (comment.region && (comment.kind === 'region' || comment.selector === 'region')) {
+        if (window.innerWidth < 768) this._setDrawer(false);
+        window.scrollTo({
+          top: Math.max(0, comment.region.y - window.innerHeight / 3),
+          left: Math.max(0, comment.region.x - window.innerWidth / 3),
+          behavior: 'smooth',
+        });
+        this.state.activeId = comment.status === 'resolved' ? null : comment.id;
+        this._layoutPins();
+        if (this.state.activeId) this._renderThread();
+        window.cancelAnimationFrame(this._jumpRaf);
+        clearTimeout(this._flashTimer);
+        const started = performance.now();
+        const trackRegion = (now) => {
+          this.els.flashBox.style.left = `${comment.region.x - window.scrollX}px`;
+          this.els.flashBox.style.top = `${comment.region.y - window.scrollY}px`;
+          this.els.flashBox.style.width = `${comment.region.width}px`;
+          this.els.flashBox.style.height = `${comment.region.height}px`;
+          this.els.flashBox.hidden = false;
+          this._layoutPins();
+          this._layoutTargetBoxes();
+          if (this.state.activeId) this._positionThread();
+          if (now - started < 1400) this._jumpRaf = window.requestAnimationFrame(trackRegion);
+          else this.els.flashBox.hidden = true;
+        };
+        this._jumpRaf = window.requestAnimationFrame(trackRegion);
+        return;
+      }
       let target = null;
       try { target = document.querySelector(comment.selector); } catch {}
-      if (!target) return this._notify('Element not on page');
+      if (!target) {
+        if (comment.kind === 'tune') {
+          this.state.activeId = comment.status === 'resolved' ? null : comment.id;
+          if (this.state.activeId) this._renderThread();
+          return;
+        }
+        return this._notify('Element not on page');
+      }
       if (window.innerWidth < 768) this._setDrawer(false);
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       this.state.activeId = comment.status === 'resolved' ? null : comment.id;

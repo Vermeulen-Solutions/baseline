@@ -96,6 +96,7 @@ Rendered acceptance follows the root/site verification rules: headless Chromium 
 - Replay the motion slowly: the browser's Animations panel at 10–25 % speed, or a temporary 2–5× duration. Check that crossfades blend, easing does not stop abruptly, `transform-origin` is right and coordinated properties stay in sync.
 - Walk every state: hover, focus, active, open, closed, loading and error.
 - Try touch on an actual device or touch emulation for hover gating and gestures, and say which was used.
+- Dial in motion timing and spring values live during review with `npm run design:review`'s **Tune** panel (auto token sliders or an opt-in `<script type="application/json" id="review-tuner">` manifest on concepts and local prototypes), then write the settled values into CSS tokens without leaving tuning UI in shipped templates.
 - If a value depends on feel that cannot be judged from code, say so instead of presenting a guess as settled.
 
 ## Review report

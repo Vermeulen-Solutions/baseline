@@ -21,6 +21,8 @@ import {
   openBrowserCommand,
   safeShellPath,
   renderReviewShell,
+  sanitizeStyles,
+  sanitizeCommentInput,
   createReviewServer,
 } from '../scripts/design-review.mjs';
 
@@ -418,4 +420,157 @@ test('proxy review server tunnels WebSocket upgrades to loopback upstream and re
     upstream.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('sanitizeStyles and sanitizeCommentInput enforce allowlists, bounds, and round-trip styles, region, and tune comments', async () => {
+  assert.equal(sanitizeStyles(null), undefined);
+  assert.equal(sanitizeStyles(['16px']), undefined);
+  assert.deepEqual(sanitizeStyles({
+    fontSize: ' 16px ',
+    lineHeight: '24px',
+    fontWeight: '600',
+    color: 'rgb(24, 24, 27)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    padding: '12px 16px',
+    gap: '8px',
+    borderRadius: '10px',
+    position: 'absolute',
+    overflow: 'x'.repeat(120),
+  }), {
+    fontSize: '16px',
+    lineHeight: '24px',
+    fontWeight: '600',
+    color: 'rgb(24, 24, 27)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    padding: '12px 16px',
+    gap: '8px',
+    borderRadius: '10px',
+  });
+  const longStyle = sanitizeStyles({ color: '  ' + 'a'.repeat(120) });
+  assert.equal(longStyle.color.length, 80);
+
+  const sanitizedInvalidKind = sanitizeCommentInput({ kind: 'arbitrary', text: 'Check fallback' });
+  assert.equal(sanitizedInvalidKind.kind, 'element');
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-ext-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Home</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // 1. Element comment with computed styles snapshot
+    const styleRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'element',
+        page: '/',
+        selector: 'h1',
+        label: 'h1',
+        styles: {
+          fontSize: '40px',
+          lineHeight: '44px',
+          color: 'rgb(24, 24, 27)',
+          zIndex: '99',
+        },
+        text: 'Tighten display tracking',
+      }),
+    });
+    assert.equal(styleRes.status, 201);
+    const styleSaved = (await styleRes.json()).comment;
+    assert.equal(styleSaved.kind, 'element');
+    assert.deepEqual(styleSaved.styles, { fontSize: '40px', lineHeight: '44px', color: 'rgb(24, 24, 27)' });
+
+    // 2. Region drag comment with region + nearby (capped at 6)
+    const manyNearby = Array.from({ length: 8 }, (_, i) => ({
+      selector: `.card-${i + 1}`,
+      label: `div.card-${i + 1}`,
+      elementText: `Card ${i + 1}`,
+    }));
+    const regionRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'region',
+        page: '/',
+        selector: 'region',
+        label: 'region',
+        box: { x: 120.4, y: 340.6, width: 280.2, height: 96.8 },
+        region: { x: 120.4, y: 340.6, width: 280.2, height: 96.8 },
+        nearby: manyNearby,
+        text: 'Seam between cards feels uneven',
+      }),
+    });
+    assert.equal(regionRes.status, 201);
+    const regionSaved = (await regionRes.json()).comment;
+    assert.equal(regionSaved.kind, 'region');
+    assert.deepEqual(regionSaved.region, { x: 120, y: 341, width: 280, height: 97 });
+    assert.equal(regionSaved.nearby.length, 6);
+
+    // 3. Live tune comment with tunerChanges
+    const tuneRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'tune',
+        page: '/',
+        selector: ':root',
+        label: 'live tuner',
+        tunerChanges: [
+          { target: ':root', property: '--spacing-md', before: '16px', after: '24px' },
+          { target: 'h1', property: 'line-height', before: '1.2', after: '1.08' },
+        ],
+        text: 'More breathing room (:root --spacing-md: 16px -> 24px)',
+      }),
+    });
+    assert.equal(tuneRes.status, 201);
+    const tuneSaved = (await tuneRes.json()).comment;
+    assert.equal(tuneSaved.kind, 'tune');
+    assert.equal(tuneSaved.tunerChanges.length, 2);
+
+    const formatted = formatText(readStore(storePath).comments);
+    assert.match(formatted, /styles:\s+fontSize=40px, lineHeight=44px, color=rgb\(24, 24, 27\)/);
+    assert.match(formatted, /region:\s+280×97 at 120,341/);
+    assert.match(formatted, /nearby:\s+\.card-1, \.card-2/);
+    assert.match(formatted, /change:\s+:root \{ --spacing-md: 16px -> 24px \}/);
+    assert.match(formatted, /change:\s+h1 \{ line-height: 1\.2 -> 1\.08 \}/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderReviewShell supports arbitrary clamped widths and renders resize handle without justify-content center', () => {
+  const custom = renderReviewShell({ path: '/concept', width: 912 });
+  assert.match(custom, /width: 912px;/);
+  assert.match(custom, /aria-valuenow="912"/);
+  assert.match(custom, /id="resize-handle"/);
+  assert.match(custom, /role="separator"/);
+  assert.match(custom, /aria-orientation="vertical"/);
+  assert.match(custom, /class="frame-wrap"/);
+  assert.match(custom, /box-sizing: content-box;/);
+  assert.match(custom, /flex: 0 0 auto;/);
+  assert.match(custom, /margin-inline: auto;/);
+  assert.doesNotMatch(custom, /justify-content: center;/);
+  assert.doesNotMatch(custom, /data-w="\d+" aria-pressed="true"/);
+  assert.match(custom, /data-w="1440" aria-pressed="false"/);
+  assert.match(custom, /data-w="768" aria-pressed="false"/);
+  assert.match(custom, /data-w="390" aria-pressed="false"/);
+
+  const clampedLow = renderReviewShell({ path: '/', width: 120 });
+  assert.match(clampedLow, /width: 320px;/);
+  assert.match(clampedLow, /aria-valuenow="320"/);
+
+  const clampedHigh = renderReviewShell({ path: '/', width: 2400 });
+  assert.match(clampedHigh, /width: 1600px;/);
+  assert.match(clampedHigh, /aria-valuenow="1600"/);
+
+  const defaultWidth = renderReviewShell({ path: '/' });
+  assert.match(defaultWidth, /width: 390px;/);
+  assert.match(defaultWidth, /data-w="390" aria-pressed="true"/);
 });

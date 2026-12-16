@@ -93,6 +93,18 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Who owns which spacing | `docs/design-framework.md` › "Cascade and layout spacing contract" | `check:css` |
 | Copy devices and their budget | `.agents/skills/new-site-workflow/references/copy-voice.md` › "The device budget, per page" | `check:quality` `copy-tell` |
 | Non-breaking spaces in French copy | `.agents/skills/new-site-workflow/references/copy-voice.md` › "French spacing" | `audit:composition` `text-stranded` |
+| Two-stage HTML component lab | `.agents/skills/site-art-direction/references/design-iteration.md` › "Two-stage HTML component lab" | review only |
+| Live browser tuning for final proportions | `.agents/skills/site-art-direction/references/design-iteration.md` › "Live browser tuning for final proportions" | review only |
+| Break out when iteration stalls | `.agents/skills/site-art-direction/references/design-iteration.md` › "Break out when iteration stalls" | review only |
+| Structural vs. interactive color separation | `.agents/skills/site-art-direction/SKILL.md` › "Structural vs. interactive color separation" | review only |
+| Purpose reads before style | `.agents/skills/site-art-direction/SKILL.md` › "Purpose reads before style" | review only |
+| Asymmetric polish on the primary control | `.agents/skills/site-art-direction/SKILL.md` › "Asymmetric polish on the primary control" | review only |
+| Dynamic image extremes | `.agents/skills/astro-site-design/SKILL.md` › "Dynamic image extremes" | review only |
+| Single-sentence coherence check | `.agents/skills/astro-site-design/SKILL.md` › "Single-sentence coherence check" | review only |
+| Contrast depth ladder | `.agents/skills/astro-site-design/references/fluid-tokens.md` › "Contrast depth ladder" | review only |
+| Type-size restraint and alignment | `.agents/skills/astro-site-design/references/fluid-tokens.md` › "Type-size restraint and alignment" | review only |
+| Small-scale optical adjustment and light direction | `.agents/skills/site-art-direction/references/brand-assets.md` › "Small-scale optical adjustment and light direction" | review only |
+| Screenshot estimate honesty | `.agents/skills/astro-site-design/references/visual-mockup-workflow.md` › "Screenshot estimate honesty" | review only |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 
