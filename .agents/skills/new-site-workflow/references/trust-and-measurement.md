@@ -24,6 +24,8 @@ Whatever the tier:
 
 Recommend tier 1 by default. Add tier 2 or 3 when the owner has a concrete use (ad conversion tracking, a usability problem to watch) and accepts the banner that comes with it.
 
+**Check what a visitor's browser does before they choose.** Before launch, and again after adding any tag, embed or font provider, run `npm run check:quality -- --only pre-consent` against the production build (or the deployed preview with the production hostname listed in `PUBLIC_ANALYTICS_HOSTS`). It opens each route in a fresh browser with no stored state and records what happens before any click: cookies set (`pre-consent-cookie`), requests to other origins (`pre-consent-third-party`), a consent banner without a refuse control as easy to reach as accept (`consent-no-refuse`), and a page with a form or analytics but no link to the privacy notice (`missing-privacy-link`). A tier 1 site passes with no cookies and its beacon origin named with `--allow-origin` (the allowed origins stay listed in the output); a tier 2 or 3 site in strict mode passes with neither. A finding is fixed in the site or recorded with the reason the owner accepted it, since the reading of the law belongs to the client's adviser.
+
 ## Privacy notice: structure
 
 Organise it by what happens to data, in plain words, one section per flow. Swiss sites need one under the nFADP; EU visitors bring the GDPR.

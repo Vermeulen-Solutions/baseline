@@ -26,7 +26,11 @@ The neutral starter has no invented client art direction. Maintainer intent is
 not a blanket gate exemption: source exceptions remain exact, reviewed and hash-bound.
 
 Keep changes focused and explain the concrete problem, supported runtime and
-reproduction. Open an issue before proposing broad architecture changes.
+reproduction. Open an issue before proposing broad architecture changes. For durable
+architectural choices in Baseline maintenance or complex sites, an optional
+immutable decision record at `docs/adr/NNNN-<slug>.md` (with `Status`, `Revisit
+Trigger` and `Superseded by`) captures why an approach was chosen; never edit an
+accepted ADR in place to reverse it—write a superseding ADR instead.
 
 ## Understand the foundations
 
@@ -67,10 +71,13 @@ and npx.cmd. These launchers avoid execution-policy friction.
 1. Run `npm run doctor` before `npm ci`. Doctor needs no installed dependencies;
    warnings exit 0 and critical failures exit 1. Use
    `node scripts/doctor.mjs --json` if npm cannot start, or NO_COLOR for plain logs.
-2. Use `npm run verify:fast` during edits. Classify new top-level tests with a
+2. Use `npm run verify:fast` during edits, and `node --test tests/<file>.test.mjs` for a fast single-file inner loop. Classify new top-level tests with a
    reason in tests/test-tiers.json; unit and rehearsal tiers partition the full
-   suite. Add regression coverage for meaningful behavior changes, including
-   preservation or refusal behavior where relevant.
+   suite. Add behavior-first regression coverage for meaningful changes (including
+   preservation or refusal behavior): confirm a new failing test fails for the exact
+   intended root cause before writing the fix, test public behavior against real local
+   SQLite databases, filesystems or local servers, and restrict mocks or stubs
+   strictly to external network, clock or third-party provider boundaries.
 3. Before handoff, run `npm run verify`, `npm run build`, then
    `npm run audit:html` against that fresh build. Keep source files fixed during
    full verification; generated-project snapshots bind source bytes.

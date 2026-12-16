@@ -3,9 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_LIMITS, parseArgs, parseBudget, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes,
-  crowdedTargets, weightIssues, initBudget, budgetIssues, formatIssue, parseCopyRules, copyMatches,
-  jsonLdGraphIssues, metadataIssues, duplicateIssues, artifactTextIssues,
+  DEFAULT_LIMITS, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
+  limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
+  formatIssue, parseCopyRules, copyMatches, jsonLdGraphIssues, metadataIssues, duplicateIssues,
+  artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, runtimeGlitchMatches,
+  runtimeGlitchIssues, isControlNamed, emptyControlIssues,
 } from '../scripts/check-quality.mjs';
 
 test('JSON-LD graphs: ids defined once, references resolved, no rating on the site\'s own organization', () => {
@@ -50,6 +52,12 @@ test('arguments need an origin and routes, and refuse Git Bash path conversion',
   assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', 'D:/sites/page']), /MSYS_NO_PATHCONV/);
   assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--tabs', '-1']), /--tabs/);
   assert.equal(parseArgs(['--base', 'https://example.test', '--sitemap', '--init']).init, true);
+  const compliance = parseArgs(['--base', 'https://example.test', '--routes', '/', '--compliance', '--allow-origin', 'https://beacon.example/js', '--allow-cookie', 'cf_clearance,sid']);
+  assert.equal(compliance.compliance, true);
+  assert.deepEqual(compliance.allowOrigins, ['https://beacon.example']);
+  assert.deepEqual(compliance.allowCookies, ['cf_clearance', 'sid']);
+  assert.throws(() => parseArgs(['--base', 'https://example.test', '--routes', '/', '--allow-origin', 'not-a-url']), /--allow-origin/);
+  assert.throws(() => parseArgs(['--base', 'https://example.test', '--routes', '/', '--compliance', '--init']), /--compliance/);
 });
 
 test('a budget refuses unknown keys and bad values instead of falling back to a default', () => {
@@ -189,6 +197,125 @@ test('artifactTextIssues flags unresolved template tokens and double-encoded HTM
   assert.deepEqual(viaBudget.map(i => i.kind).sort(), ['raw-entity', 'template-token']);
 });
 
+test('serpPixelIssues measures title in 20px Arial and description in 14px Arial', () => {
+  const seenFonts = [];
+  const measure = (text, font) => {
+    seenFonts.push(font);
+    return font.startsWith('20px') ? text.length * 12 : text.length * 8;
+  };
+  assert.deepEqual(serpPixelIssues({ route: '/', title: 'Short Title', description: 'Short description.' }, measure), []);
+  assert.deepEqual(seenFonts, ['20px Arial', '14px Arial']);
+  const over = serpPixelIssues(
+    { route: '/long', title: 'x'.repeat(51), description: 'y'.repeat(116) },
+    measure,
+  );
+  assert.deepEqual(over.map(i => [i.kind, i.value, i.limit]), [
+    ['title-pixels', 612, SERP_TITLE_MAX_PX],
+    ['description-pixels', 928, SERP_DESCRIPTION_MAX_PX],
+  ]);
+  assert.deepEqual(
+    serpPixelIssues({ route: '/hidden', title: 'x'.repeat(20), description: 'y'.repeat(200), noindex: true }, measure),
+    [],
+    'noindex pages skip description-pixels',
+  );
+});
+
+test('titleSuffixIssues flags missing, different and doubled suffixes when most routes agree', () => {
+  assert.deepEqual(titleSuffixIssues([
+    { route: '/', title: 'Home | Atelier' },
+    { route: '/about', title: 'About | Atelier' },
+    { route: '/contact', title: 'Contact | Atelier' },
+  ]), []);
+  assert.deepEqual(titleSuffixIssues([
+    { route: '/', title: 'Home — Studio' },
+    { route: '/work', title: 'Work — Studio' },
+    { route: '/journal', title: 'Journal — Studio' },
+  ]), []);
+  const issues = titleSuffixIssues([
+    { route: '/', title: 'Home · Brand' },
+    { route: '/about', title: 'About · Brand' },
+    { route: '/services', title: 'Services · Brand' },
+    { route: '/pricing', title: 'Pricing' },
+    { route: '/faq', title: 'FAQ - Brand' },
+    { route: '/team', title: 'Team · Brand · Brand' },
+    { route: '/404', title: 'Not Found', noindex: true },
+  ]);
+  assert.deepEqual(issues.map(i => [i.route, i.value]), [
+    ['/team', 'doubled suffix'],
+    ['/pricing', 'missing suffix'],
+    ['/faq', 'different suffix'],
+  ]);
+  assert.deepEqual(titleSuffixIssues([
+    { route: '/', title: 'Alpha' },
+    { route: '/b', title: 'Beta | Site' },
+    { route: '/c', title: 'Gamma - Other' },
+  ]), [], 'no dominant suffix when no majority agrees');
+  assert.deepEqual(titleSuffixIssues([
+    { route: '/about', title: 'About | Site | Site' },
+  ]).map(i => [i.kind, i.value]), [['title-suffix', 'doubled suffix']]);
+});
+
+test('previewHostIssues flags workers.dev and pages.dev canonical or og:url links', () => {
+  assert.deepEqual(previewHostIssues({ route: '/', canonical: 'https://example.com/', ogUrl: 'https://example.com/' }), []);
+  assert.deepEqual(previewHostIssues({ route: '/', canonical: '/relative', ogUrl: '' }), []);
+  assert.deepEqual(
+    previewHostIssues({
+      route: '/about',
+      canonical: 'https://my-site.workers.dev/about',
+      ogUrl: 'https://preview.my-site.pages.dev/about',
+    }).map(i => [i.kind, i.value]),
+    [
+      ['canonical-preview-host', 'canonical -> my-site.workers.dev'],
+      ['canonical-preview-host', 'og:url -> preview.my-site.pages.dev'],
+    ],
+  );
+});
+
+test('runtimeGlitchMatches and runtimeGlitchIssues catch JS glitches with Unicode word boundaries', () => {
+  assert.deepEqual(runtimeGlitchMatches('A financial report cannot nullify Nancy or café_null or NaNcy.'), []);
+  assert.deepEqual(
+    runtimeGlitchMatches('Hello undefined, value is null, [object Object], price NaN!').map(m => m.token),
+    ['undefined', 'null', '[object Object]', 'NaN'],
+  );
+  assert.deepEqual(runtimeGlitchMatches('item[object Object]end').map(m => m.token), ['[object Object]']);
+  const issues = runtimeGlitchIssues({
+    route: '/team',
+    title: 'undefined | Team',
+    text: 'Price: NaN CHF. Financial plan for Nancy.',
+    attributes: [
+      { where: 'meta[description]', value: 'About [object Object]' },
+      { where: 'img.hero[alt]', value: 'Portrait of null' },
+      { where: 'input#email[placeholder]', value: 'nullify@example.org' },
+    ],
+  });
+  assert.deepEqual(issues.map(i => [i.kind, i.value]), [
+    ['runtime-glitch', '"undefined" in title'],
+    ['runtime-glitch', '"NaN" in text'],
+    ['runtime-glitch', '"[object Object]" in meta[description]'],
+    ['runtime-glitch', '"null" in img.hero[alt]'],
+  ]);
+});
+
+test('emptyControlIssues flags links and buttons with no visible text or accessible name', () => {
+  assert.equal(isControlNamed({ text: 'Read more' }), true);
+  assert.equal(isControlNamed({ ariaLabel: 'Close dialog' }), true);
+  assert.equal(isControlNamed({ labelledByTexts: ['', 'Menu'] }), true);
+  assert.equal(isControlNamed({ title: 'Open settings' }), true);
+  assert.equal(isControlNamed({ imgAlts: ['Company logo'] }), true);
+  assert.equal(isControlNamed({ svgTitles: ['Search'] }), true);
+  assert.equal(isControlNamed({ text: '   ', ariaLabel: '', labelledByTexts: ['  '], title: '', imgAlts: [''], svgTitles: [''] }), false);
+
+  const issues = emptyControlIssues('/nav', [
+    { sig: 'a.logo', tag: 'a', imgAlts: ['Home'] },
+    { sig: 'button.icon', tag: 'button', text: '', ariaLabel: '', labelledByTexts: [], title: '', imgAlts: [], svgTitles: [] },
+    { sig: 'a.empty', tag: 'a', text: '', labelledByTexts: [''] },
+  ]);
+  assert.deepEqual(issues.map(i => [i.kind, i.value]), [
+    ['empty-control', 'button.icon'],
+    ['empty-control', 'a.empty'],
+  ]);
+});
+
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   test('a real browser run finds each defect class on a fixture site', { timeout: 300000 }, async () => {
     const { createServer } = await import('node:http');
@@ -250,6 +377,51 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.ok(measurements.find(m => m.route === '/').jsonLdTypes.includes('Organization'));
       assert.ok(issues.some(i => i.kind === 'csp-violation' && /script-src-elem inline/.test(i.value) && /report-only/.test(i.detail)), 'report-only violations are reported');
       assert.ok(issues.some(i => i.kind === 'focus-obscured' && /Under the header/.test(i.value) && /header/.test(i.detail)));
+    } finally { server.close(); }
+  });
+
+  test('browser run detects SERP pixels, title-suffix, preview hosts, runtime glitches, empty controls and notChecked', { timeout: 300000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { checkQuality } = await import('../scripts/check-quality.mjs');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const pageHtml = (title, desc, extraHead, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>
+      <meta name="description" content="${desc}">
+      <meta property="og:image" content="/og.png">${extraHead}
+      <style>body{margin:0;font:16px/1.5 sans-serif} a,button{display:inline-block;padding:12px}</style>
+      </head><body><main>${body}</main></body></html>`;
+    const wideDesc = 'Wide summary '.repeat(12).trim();
+    const pages = {
+      '/': pageHtml('Home | Studio', 'Home page fixture with a unique description that fits cleanly inside the search snippet limit.', '', '<h1>Home</h1><a href="/a"><svg><title>About</title></svg></a><button aria-labelledby="lbl"></button><span id="lbl">Menu</span>'),
+      '/a': pageHtml('About | Studio', 'About page fixture with a unique description that fits cleanly inside the search snippet limit.', '', '<h1>About</h1><a href="/b"><img src="/og.png" alt="Next"></a>'),
+      '/b': pageHtml('Work | Studio', 'Work page fixture with a unique description that fits cleanly inside the search snippet limit.', '', '<h1>Work</h1>'),
+      '/glitches': pageHtml(
+        'Wide Title That Exceeds Six Hundred Pixels In Twenty Pixel Arial | Studio | Studio',
+        wideDesc,
+        `<link rel="canonical" href="https://demo.workers.dev/glitches"><meta property="og:url" content="https://demo.pages.dev/glitches">`,
+        '<h1>Glitches</h1><p>Result is undefined and [object Object] for Nancy financial.</p><img src="/og.png" alt="Photo of null" width="1" height="1"><button class="bare"><svg aria-hidden="true"><path d="M0 0h10v10z"/></svg></button><a href="/empty"></a>',
+      ),
+    };
+    const server = createServer((req, res) => {
+      if (req.url === '/og.png') { res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return; }
+      const html = pages[req.url];
+      res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' });
+      res.end(html ?? 'Not found');
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const result = await checkQuality(parseArgs(['--base', base, '--routes', '/,/a,/b,/glitches', '--tabs', '5', '--no-axe']));
+      const kindsOn = r => [...new Set(result.issues.filter(i => i.route === r).map(i => i.kind))].sort();
+      assert.deepEqual(kindsOn('/'), []);
+      assert.deepEqual(kindsOn('/a'), []);
+      assert.deepEqual(kindsOn('/b'), []);
+      for (const expected of ['canonical-preview-host', 'description-pixels', 'empty-control', 'runtime-glitch', 'title-pixels', 'title-suffix']) {
+        assert.ok(kindsOn('/glitches').includes(expected), `expected ${expected} on /glitches, got ${kindsOn('/glitches')}`);
+      }
+      assert.ok(result.notChecked.some(n => n.check === 'axe' && /--no-axe/.test(n.reason)));
+      const limited = await checkQuality(parseArgs(['--base', base, '--routes', '/', '--tabs', '0', '--only', 'title-pixels']));
+      assert.ok(limited.notChecked.some(n => n.check === 'other-checks' && /--only/.test(n.reason)));
+      assert.ok(limited.notChecked.some(n => n.check === 'focus-obscured' && /--tabs 0/.test(n.reason)));
     } finally { server.close(); }
   });
 }

@@ -44,6 +44,22 @@ test('template and conversation residue is reported on any page', () => {
   assert.deepEqual(tells({ lang: 'fr', text: 'Atelier ouvert. © 2024–2026 Atelier' }), [], 'a range ending this year is current');
 });
 
+test('launch-placeholder residue is matched case-insensitively as whole phrases', () => {
+  assert.deepEqual(
+    tells({ lang: 'en', text: 'Coming soon. Our new shop is UNDER CONSTRUCTION.' }),
+    ['residue "coming soon"', 'residue "under construction"'],
+  );
+  assert.deepEqual(
+    tells({ lang: 'fr', text: 'Page Bientôt disponible — site en construction.' }),
+    ['residue "bientôt disponible"', 'residue "en construction"'],
+  );
+  assert.deepEqual(
+    tells({ lang: 'en', text: 'Incoming sooner than expected, ongoing construction work.' }),
+    [],
+    'partial words must not match whole-phrase residue',
+  );
+});
+
 test('headings in two fragments and pairs of counts are habits only when repeated', () => {
   assert.equal(isTwoFragment('Un arbre tombe. Il reste.'), true);
   assert.equal(isTwoFragment('Où je sculpte'), false);

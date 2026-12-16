@@ -6,10 +6,10 @@ When asked to add or upload images, prepare suitable stored copies before adding
 
 ## Normal agent workflow
 
-1. Read the installed profile, intended image use and any existing site policy. Inspect the images; a PNG extension does not tell you whether it is a photo, screenshot or logo.
+1. Read the installed profile, intended image use and any existing site policy. Inspect every source, generated or prepared image visually (check framing, crops, artefacts, text and transparency); a PNG extension does not tell you whether it is a photo, screenshot or logo, and a file saved to disk is not ready until viewed.
 2. Prepare the selected file/directory with the appropriate preset and any per-file overrides. Inspect the manifest and representative output images.
 3. Resolve review/rejected results with suitable exports, adjusted options or a justified preservation/size exception. Record the reason; routine preparation and image review need no separate approval checkpoint when already authorized.
-4. Upload only eligible prepared files to the selected EmDash instance, or copy them to `src/assets/` for a static site. Use accurate alt/caption information and preserve source credits/provenance.
+4. Upload only eligible prepared files to the selected EmDash instance, or copy them to `src/assets/` for a static site. Use accurate alt/caption information and preserve source credits/provenance. When replacing or retiring an existing asset, scan the codebase, content entries and seed data for references to that path or media ID first, swap every active reference to the new asset, and only then delete the old asset so no route points to a missing file.
 5. Verify stored bytes/metadata and the image at its rendered size. Report the source/prepared byte totals, uploaded media IDs or asset paths and exceptions.
 
 This is the agent-assisted workflow. Direct browser uploads in EmDash admin or Sveltia do not run the local preparation command. Existing library objects and content references are not automatically rewritten. A request to replace an image must identify the intended record/field and use the supported revision and content workflow.

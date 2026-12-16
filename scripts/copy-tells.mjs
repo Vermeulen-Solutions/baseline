@@ -51,7 +51,8 @@ const PROCESS = {
 
 // Left behind by a template or a conversation: the strongest single tell.
 const RESIDUE = [/lorem ipsum/giu, /\[(?:company|client|business|your) name\]/giu, /\[nom (?:de l'entreprise|du client)\]/giu, /\{\{[^}]{1,40}\}\}/gu,
-  /\bcertainly!/giu, /i hope this helps/giu, /\bas an ai\b/giu, /\[NEED[^\]]*\]/gu, /\*\*[^*\n]{1,60}\*\*/gu, /^#{1,4} /gmu];
+  /\bcertainly!/giu, /i hope this helps/giu, /\bas an ai\b/giu, /\[NEED[^\]]*\]/gu, /\*\*[^*\n]{1,60}\*\*/gu, /^#{1,4} /gmu,
+  any(['coming soon', 'under construction', 'bientôt disponible', 'en construction'])];
 
 // Sincerity said instead of shown: counted, reported only as a habit.
 const VIRTUE = {

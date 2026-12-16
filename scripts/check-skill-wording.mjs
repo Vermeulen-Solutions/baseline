@@ -11,8 +11,15 @@
 //   shouting         a capitalised command (MUST, NEVER, ALWAYS, CRITICAL). Recent models over-apply
 //                    it; say the rule plainly and give the reason.
 //   skill-length     a SKILL.md over 500 lines.
+//   frontmatter-yaml a SKILL.md whose YAML frontmatter is missing, fails to parse, or sets a
+//                    `name` that does not match its skill folder.
 //   description      a SKILL.md without a description, longer than 1024 characters, or written in the
 //                    first or second person.
+//   canvas-contract  one of the four canvas skills missing a link to design-iteration.md or not
+//                    stating the HTML/browser default in its description.
+//   skill-security   a hidden/bidi Unicode character, piped remote shell execution (`curl ... | sh`),
+//                    or a symlink inside `.agents/skills/` (checked across all skills, including
+//                    vendored and upstream mirrors).
 //   rule-home        a row of the rule-home table in docs/skill-writing.md (section 6) that points at
 //                    nothing: its file is gone, the quoted words are no longer in it, or a script or
 //                    finding it names does not exist. Each rule has one home, and the table is how a
@@ -26,10 +33,11 @@
 // backticks. A line that must keep a phrase carries `<!-- wording-ok: <reason> -->`. Findings that
 // predate the check are listed in audit/skill-wording-debt.json; an entry that no longer matches
 // fails, so the list only shrinks.
-import { readFileSync, readdirSync, existsSync, lstatSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { readFileSync, readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import YAML from 'yaml';
 
 export const DEBT_FILE = 'audit/skill-wording-debt.json';
 // Vendored skills keep their authors' wording; Baseline only checks what it writes.
@@ -49,6 +57,10 @@ const JUDGMENT = new RegExp([
 ].join('|'), 'giu');
 const SHOUTING = /\b(?:MUST(?: NOT)?|NEVER|ALWAYS|CRITICAL|IMPORTANT|REQUIRED|DO NOT|DON'T)\b/gu;
 const ALLOW = /<!--\s*wording-ok:\s*\S[^>]*-->/u;
+const CANVAS_SKILLS = new Set(['brilliant-site-design', 'opendesign-site-design', 'openpencil-site-design', 'penpot-site-design']);
+const HIDDEN_UNICODE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u061C\uFEFF]/u;
+const PIPED_REMOTE_SHELL = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|fish|python3?|node|perl|ruby|iex|Invoke-Expression|pwsh|powershell)\b/iu;
+const BINARY_EXT = /\.(?:png|jpe?g|gif|webp|avif|woff2?|ttf|otf|ico|pdf|zip|gz|tar|wasm)$/iu;
 
 // The prose of a Markdown file, line by line, with fenced blocks, code spans and comments blanked
 // (line numbers are kept so findings point at the source).
@@ -75,11 +87,29 @@ export function proseLines(markdown) {
 const lineKey = (raw) => createHash('sha256').update(raw.trim().replace(/\s+/gu, ' ')).digest('hex').slice(0, 12);
 
 export function frontmatterOf(markdown) {
-  const match = markdown.replaceAll('\r\n', '\n').match(/^---\n([\s\S]*?)\n---/u);
+  const normalized = markdown.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n');
+  const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)/u);
   if (!match) return null;
-  const description = match[1].match(/^description:\s*(?:>-?|\|-?)?\s*\n?([\s\S]*?)(?=\n[a-z-]+:|$)/mu);
-  return { description: description ? description[1].replace(/\s+/gu, ' ').replace(/^["']|["']$/gu, '').trim() : null };
+  try {
+    const parsed = YAML.parse(match[1]);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { valid: false, error: 'frontmatter must be a YAML mapping', name: null, description: null };
+    }
+    const name = typeof parsed.name === 'string' ? parsed.name.trim() : null;
+    const description = typeof parsed.description === 'string' ? parsed.description.replace(/\s+/gu, ' ').trim() : null;
+    return { valid: true, error: null, name, description, data: parsed };
+  } catch (error) {
+    return { valid: false, error: error instanceof Error ? error.message.split('\n')[0] : String(error), name: null, description: null };
+  }
 }
+
+function skillFolderOf(file) {
+  const normalized = file.replaceAll('\\', '/');
+  const match = normalized.match(/(?:^|\/)\.agents\/skills\/([^/]+)\/SKILL\.md$/u);
+  return match ? match[1] : null;
+}
+
+const isTopLevelSkill = (file) => !file.includes('/references/') && !file.includes('/assets/');
 
 export function checkMarkdown(file, markdown) {
   const findings = [];
@@ -91,15 +121,93 @@ export function checkMarkdown(file, markdown) {
       }
     }
   }
-  if (/(^|\/)SKILL\.md$/u.test(file)) {
+  if (/(^|\/)SKILL\.md$/u.test(file) && isTopLevelSkill(file)) {
     const count = markdown.replaceAll('\r\n', '\n').replace(/\n$/u, '').split('\n').length;
     if (count > 500) findings.push({ file, line: 1, rule: 'skill-length', match: `${count} lines`, key: 'length' });
     const meta = frontmatterOf(markdown);
-    const description = meta?.description;
-    if (!description) findings.push({ file, line: 1, rule: 'description', match: 'missing', key: 'description' });
-    else if (description.length > 1024) findings.push({ file, line: 1, rule: 'description', match: `${description.length} characters`, key: 'description' });
-    else if (/^(?:I|I'm|I'll|We|You|Your)\b/u.test(description)) findings.push({ file, line: 1, rule: 'description', match: description.split(/\s+/u).slice(0, 3).join(' '), key: 'description' });
+    const folder = skillFolderOf(file);
+    if (!meta) {
+      findings.push({ file, line: 1, rule: 'frontmatter-yaml', match: 'missing YAML frontmatter', key: 'frontmatter-yaml' });
+      findings.push({ file, line: 1, rule: 'description', match: 'missing', key: 'description' });
+    } else if (!meta.valid) {
+      findings.push({ file, line: 1, rule: 'frontmatter-yaml', match: meta.error, key: 'frontmatter-yaml' });
+    } else {
+      if (folder && meta.name !== folder) {
+        findings.push({ file, line: 1, rule: 'frontmatter-yaml', match: `name ${JSON.stringify(meta.name)} does not match folder ${folder}`, key: 'frontmatter-yaml' });
+      }
+      const description = meta.description;
+      if (!description) findings.push({ file, line: 1, rule: 'description', match: 'missing', key: 'description' });
+      else if (description.length > 1024) findings.push({ file, line: 1, rule: 'description', match: `${description.length} characters`, key: 'description' });
+      else if (/^(?:I|I'm|I'll|We|You|Your)\b/u.test(description)) findings.push({ file, line: 1, rule: 'description', match: description.split(/\s+/u).slice(0, 3).join(' '), key: 'description' });
+      if (folder && CANVAS_SKILLS.has(folder)) {
+        if (!markdown.includes('site-art-direction/references/design-iteration.md')) {
+          findings.push({ file, line: 1, rule: 'canvas-contract', match: 'missing link to site-art-direction/references/design-iteration.md', key: 'canvas-contract' });
+        }
+        if (description && !/\bHTML\/browser\b/iu.test(description)) {
+          findings.push({ file, line: 1, rule: 'canvas-contract', match: 'description does not state the HTML/browser default', key: 'canvas-contract' });
+        }
+      }
+    }
   }
+  return findings;
+}
+
+/**
+ * Lightweight static security checks across ALL skills under .agents/skills/ (including vendored
+ * and upstream mirrors), plus strict YAML validation for every SKILL.md. Never debt-exempted.
+ */
+export function checkSkillSecurity(root) {
+  const findings = [];
+  const base = join(root, '.agents/skills');
+  if (!existsSync(base)) return findings;
+  if (lstatSync(base).isSymbolicLink()) {
+    findings.push({ file: '.agents/skills', line: 1, rule: 'skill-security', match: 'symlinked .agents/skills directory', key: 'skill-security' });
+    return findings;
+  }
+  const resolvedBase = realpathSync(base);
+  const scanFile = (filePath) => {
+    const rel = relative(root, filePath).replaceAll('\\', '/');
+    if (BINARY_EXT.test(filePath)) return;
+    let text;
+    try { text = readFileSync(filePath, 'utf8'); } catch { return; }
+    if (/(?:^|\/)\.agents\/skills\/[^/]+\/SKILL\.md$/u.test(rel)) {
+      const meta = frontmatterOf(text);
+      const folder = skillFolderOf(rel);
+      if (!meta) findings.push({ file: rel, line: 1, rule: 'frontmatter-yaml', match: 'missing YAML frontmatter', key: 'frontmatter-yaml' });
+      else if (!meta.valid) findings.push({ file: rel, line: 1, rule: 'frontmatter-yaml', match: meta.error, key: 'frontmatter-yaml' });
+      else if (folder && meta.name !== folder) {
+        findings.push({ file: rel, line: 1, rule: 'frontmatter-yaml', match: `name ${JSON.stringify(meta.name)} does not match folder ${folder}`, key: 'frontmatter-yaml' });
+      }
+    }
+    const lines = text.replaceAll('\r\n', '\n').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = i === 0 ? lines[i].replace(/^\uFEFF/u, '') : lines[i];
+      if (HIDDEN_UNICODE.test(line)) {
+        findings.push({ file: rel, line: i + 1, rule: 'skill-security', match: 'hidden or bidirectional Unicode control character', key: 'skill-security' });
+      }
+      if (PIPED_REMOTE_SHELL.test(line)) {
+        findings.push({ file: rel, line: i + 1, rule: 'skill-security', match: 'piped remote shell execution', key: 'skill-security' });
+      }
+    }
+  };
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = join(directory, entry.name);
+      const rel = relative(root, full).replaceAll('\\', '/');
+      if (entry.isSymbolicLink() || lstatSync(full).isSymbolicLink()) {
+        findings.push({ file: rel, line: 1, rule: 'skill-security', match: 'symlink inside .agents/skills', key: 'skill-security' });
+        continue;
+      }
+      const real = realpathSync(full);
+      if (real !== resolvedBase && !real.startsWith(resolvedBase + sep)) {
+        findings.push({ file: rel, line: 1, rule: 'skill-security', match: 'path escapes .agents/skills', key: 'skill-security' });
+        continue;
+      }
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) scanFile(full);
+    }
+  };
+  walk(base);
   return findings;
 }
 
@@ -280,21 +388,30 @@ export function checkInstructionCopies(root) {
 const ADVICE = {
   'copy-drift': 'make the two paragraphs the same text, or end the one that is meant to differ with <!-- differs-by-profile: <reason> -->',
   'rule-home': 'point the row at where the rule now lives, or at the new name (docs/skill-writing.md, section 6)',
+  'frontmatter-yaml': 'quote YAML scalars containing colons and ensure name matches the skill folder',
+  'canvas-contract': 'link site-art-direction/references/design-iteration.md and state the HTML/browser default in description',
+  'skill-security': 'remove hidden/bidi Unicode characters, piped remote shell execution, and symlinks inside .agents/skills/',
   'judgment-branch': 'name the fact that decides it, make the step required, or drop it',
   shouting: 'say it plainly and give the reason',
   'skill-length': 'move detail into references/ and keep SKILL.md under 500 lines',
   description: 'write a third-person description of up to 1024 characters: what the skill does and when to use it',
 };
 
+const NEVER_DEBT_RULES = new Set(['frontmatter-yaml', 'skill-security']);
+
 function main() {
   const args = process.argv.slice(2);
   const root = process.cwd();
   const debtFile = join(root, DEBT_FILE);
   const debt = existsSync(debtFile) ? JSON.parse(readFileSync(debtFile, 'utf8')).entries ?? [] : [];
-  const result = checkTree(root, debt);
-  // Rows of the rule-home table that point at nothing, and copies that have drifted, are new findings;
-  // they are never recorded as debt.
-  const unrecorded = [...checkRuleHomes(root), ...checkInstructionCopies(root)];
+  const filteredDebt = debt.filter((entry) => !NEVER_DEBT_RULES.has(entry.rule));
+  const result = checkTree(root, filteredDebt);
+  // Rows of the rule-home table that point at nothing, copies that have drifted, invalid YAML
+  // frontmatter, and security findings across all skills are never recorded as debt.
+  const securityAll = checkSkillSecurity(root);
+  const seen = new Set(result.fresh.map((f) => `${f.file}:${f.line}:${f.rule}:${f.match}`));
+  const dedupSecurity = securityAll.filter((f) => !seen.has(`${f.file}:${f.line}:${f.rule}:${f.match}`));
+  const unrecorded = [...checkRuleHomes(root), ...checkInstructionCopies(root), ...dedupSecurity];
   result.findings.push(...unrecorded);
   result.fresh.push(...unrecorded);
   if (args.includes('--json')) { console.log(JSON.stringify(result, null, 2)); process.exitCode = result.fresh.length || result.stale.length ? 1 : 0; return; }

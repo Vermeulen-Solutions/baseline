@@ -38,3 +38,9 @@ A blog, gallery, news or events section with nothing published stays out of the 
 ## Facts that switch features on
 
 Keep contact and identity facts (business name, email, phone, address, profile links, booking link) in one place: EmDash settings plus the metadata plugin's `options.organization`, or the static site config. A feature that depends on a fact appears only when the fact is set: an empty booking URL means no "Book a call" button anywhere, rather than a button to nowhere.
+
+## Internal links are root-relative
+
+Inside editorial content (Portable Text on EmDash, Markdown bodies on static sites), link to another page of the same site with its root-relative path: `/pricing`, `/blog/first-post`. Do not write the site's own origin (`https://example.com/pricing`), a preview host or `localhost`. An absolute link to the site's own origin keeps working on production only: on a preview or staging deployment it sends the reviewer to the live site, so the change under review is never seen, and after a domain change every such link points at the old domain or a redirect. External links stay absolute, and so do the canonical, `og:url`, hreflang and sitemap URLs, which the layout builds from the configured site URL.
+
+`npm run audit:html` reports `editorial-absolute-link` on the built pages, and `npm run migration:check-editorial` reports it in imported content, so links copied from an old site are rewritten before launch.

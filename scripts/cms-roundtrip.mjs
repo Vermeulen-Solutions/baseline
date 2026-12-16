@@ -9,15 +9,16 @@
 //   3. npm run audit:cms-roundtrip -- --base http://127.0.0.1:4428 --db <copy> --locale fr \
 //        --check "pages/home/title@/" --check "teams/first-team/description@/teams/first-team/"
 //
-// Each --check is <collection>/<slug>/<field>@<public route>. For every check it
-// - requires a text edit proxy for that field on the route in edit mode (and reports any image
-//   proxy, for sites that keep media out of the frontend canvas: --no-image-proxies fails on one);
+// Each --check is <collection>/<slug>/<field>@<public route>[@head:title|@head:description|@head:og:title].
+// For every check it
+// - requires a text edit proxy for that field on the route in edit mode (skipped for @head:* targets,
+//   which live outside the editable body canvas; --no-image-proxies still fails on image proxies);
 // - saves the field with a marker appended, publishes, reloads the public route and requires the
-//   marker in the HTML;
+//   marker in the HTML (or in the decoded target <title> / <meta content> for @head:*);
 // - proves isolation: the marker must be in the copied database file and must NOT be in the
 //   working database (--working-db, default ./data.db). If it is found there, the run stops;
-// - restores the original value, publishes, and requires the public text to equal the text
-//   before the test.
+// - restores the original value, publishes, and requires the public text (or target value) to equal
+//   the value before the test.
 // It refuses any origin that is not a loopback address, a --db inside the current project, and
 // a --db that is the working database. Fields must hold plain text. Exit 0 = pass, 1 = failure.
 // Sign-in uses the local dev bypass, which exists only on a dev server.
@@ -26,12 +27,17 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative } from './capture-routes.mjs';
 
+export const HEAD_TARGETS = new Set(['head:title', 'head:description', 'head:og:title']);
+
 // "pages/home/title@/" -> { collection: 'pages', slug: 'home', field: 'title', route: '/' }
+// "pages/home/seo_title@/@head:title" -> { ..., route: '/', target: 'head:title' }
 export function parseCheck(value) {
-  const match = String(value).match(/^([a-z0-9_]+)\/([^/@]+)\/([a-z0-9_]+)@(\/.*)$/i);
-  if (!match) throw Error(`--check takes <collection>/<slug>/<field>@<route>, for example pages/home/title@/; got "${value}"`);
+  const match = String(value).match(/^([a-z0-9_]+)\/([^/@]+)\/([a-z0-9_]+)@(\/[^@]*)(?:@(head:[a-z0-9:_-]+))?$/i);
+  if (!match) throw Error(`--check takes <collection>/<slug>/<field>@<route>[@head:title|@head:description|@head:og:title], for example pages/home/title@/; got "${value}"`);
   if (/^[A-Za-z]:[\\/]/.test(match[4].slice(1))) throw Error(`Route in "${value}" looks like a Windows path: Git Bash converted it. Re-run with MSYS_NO_PATHCONV=1.`);
-  return { collection: match[1], slug: match[2], field: match[3], route: match[4] };
+  const target = match[5] ? match[5].toLowerCase() : null;
+  if (target && !HEAD_TARGETS.has(target)) throw Error(`Unknown target "@${target}"; expected @head:title, @head:description or @head:og:title`);
+  return { collection: match[1], slug: match[2], field: match[3], route: match[4], ...(target ? { target } : {}) };
 }
 
 export function parseArgs(argv, cwd = process.cwd()) {
@@ -73,6 +79,50 @@ export function pageText(html) {
   return String(html).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+
+/** Decode named and numeric HTML character references in text or attribute values. */
+export function decodeHtmlEntities(value) {
+  return String(value).replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (full, entity) => {
+    const lower = entity.toLowerCase();
+    if (Object.hasOwn(NAMED_ENTITIES, lower)) return NAMED_ENTITIES[lower];
+    const code = lower.startsWith('#x') ? Number.parseInt(lower.slice(2), 16) : lower.startsWith('#') ? Number.parseInt(lower.slice(1), 10) : Number.NaN;
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return full;
+    try { return String.fromCodePoint(code); } catch { return full; }
+  });
+}
+
+function parseTagAttributes(raw) {
+  const attrs = {};
+  for (const match of String(raw).matchAll(/([a-zA-Z_:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
+    attrs[match[1].toLowerCase()] = decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return attrs;
+}
+
+/**
+ * Extract decoded <head> metadata for `@head:title`, `@head:description` or `@head:og:title`.
+ * Returns null when the tag or its content attribute is absent.
+ */
+export function headTargetValue(html, target) {
+  if (!HEAD_TARGETS.has(target)) throw Error(`Unknown head target: ${target}`);
+  const source = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  if (target === 'head:title') {
+    const match = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+    return match ? decodeHtmlEntities(match[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : null;
+  }
+  const [attr, expected] = target === 'head:description' ? ['name', 'description'] : ['property', 'og:title'];
+  for (const match of source.matchAll(/<meta\b([^>]*)>/gi)) {
+    const attrs = parseTagAttributes(match[1]);
+    if (attrs[attr]?.toLowerCase() === expected && Object.hasOwn(attrs, 'content')) return attrs.content;
+  }
+  return null;
+}
+
+export function targetValue(html, target) {
+  return target ? headTargetValue(html, target) : pageText(html);
+}
+
 // True when the marker bytes are in the SQLite file or its write-ahead log.
 export function databaseHolds(file, marker) {
   return [file, file + '-wal'].some(candidate => existsSync(candidate) && readFileSync(candidate).includes(Buffer.from(marker, 'utf8')));
@@ -98,7 +148,7 @@ async function run(options) {
   };
   let failures = 0;
   for (const check of options.checks) {
-    const label = `${check.collection}/${check.slug}/${check.field} on ${check.route}`;
+    const label = `${check.collection}/${check.slug}/${check.field} on ${check.route}${check.target ? ` (@${check.target})` : ''}`;
     let restore = null;
     try {
       const list = await api(`/content/${check.collection}?limit=100${options.locale ? `&locale=${encodeURIComponent(options.locale)}` : ''}`);
@@ -107,20 +157,27 @@ async function run(options) {
       const original = (await api(`/content/${check.collection}/${entry.id}`)).data?.item?.data?.[check.field];
       if (typeof original !== 'string') throw Error(`field "${check.field}" does not hold plain text`);
       const refs = refsFromHtml(await editHtml(check.route));
-      if (!refs.some(ref => ref.collection === check.collection && ref.id === entry.id && ref.field === check.field)) throw Error('no edit proxy for this field on the route in edit mode');
+      if (!check.target && !refs.some(ref => ref.collection === check.collection && ref.id === entry.id && ref.field === check.field)) throw Error('no edit proxy for this field on the route in edit mode');
       const images = refs.filter(ref => isImageField(ref.field));
       if (images.length && !options.imageProxies) throw Error(`${images.length} image proxy/proxies on the route (--no-image-proxies)`);
-      const before = pageText(await publicHtml(check.route));
+      const before = targetValue(await publicHtml(check.route), check.target);
+      if (check.target && before === null) throw Error(`target @${check.target} not found on ${check.route}`);
       const marker = `QA${String(Date.now()).slice(-7)}${Math.floor(Math.random() * 90 + 10)}`;
       restore = () => save(check.collection, entry.id, { [check.field]: original });
       await save(check.collection, entry.id, { [check.field]: `${original} ${marker}` });
       if (databaseHolds(options.workingDb, marker)) throw Error('ISOLATION FAILURE: the marker reached the working database. The server is not using the copy; the original value is being restored.');
       if (!databaseHolds(options.db, marker)) throw Error('the marker is not in the copied database: the server at --base does not use --db');
-      if (!(await publicHtml(check.route)).includes(marker)) throw Error('the saved value did not appear on the reloaded public route');
+      const reloaded = await publicHtml(check.route);
+      if (check.target) {
+        const updated = targetValue(reloaded, check.target);
+        if (updated === null || !updated.includes(marker)) throw Error(`the saved value did not appear in @${check.target} on the reloaded public route`);
+      } else if (!reloaded.includes(marker)) {
+        throw Error('the saved value did not appear on the reloaded public route');
+      }
       await restore(); restore = null;
-      const after = pageText(await publicHtml(check.route));
-      if (after !== before) throw Error('the public text differs after restoring the original value');
-      console.log(`  pass  ${label}: proxy present${images.length ? `, ${images.length} image proxies` : ''}; saved, published, reloaded, restored`);
+      const after = targetValue(await publicHtml(check.route), check.target);
+      if (after !== before) throw Error(check.target ? `@${check.target} differs after restoring the original value` : 'the public text differs after restoring the original value');
+      console.log(`  pass  ${label}: ${check.target ? `target @${check.target} verified` : 'proxy present'}${images.length ? `, ${images.length} image proxies` : ''}; saved, published, reloaded, restored`);
     } catch (error) {
       failures++; console.log(`  FAIL  ${label}: ${error.message}`);
       if (restore) await restore().catch(e => console.log(`        restore failed: ${e.message}`));
@@ -133,7 +190,7 @@ async function run(options) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    if (options.help) console.log('Usage: audit:cms-roundtrip -- --base http://127.0.0.1:<port> --db <copied database outside the project> [--working-db ./data.db] [--locale fr] [--no-image-proxies] --check "<collection>/<slug>/<field>@<route>" [--check …]\nSaves, publishes, reloads and restores plain-text fields on a disposable dev server, and proves the working database was not touched. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
+    if (options.help) console.log('Usage: audit:cms-roundtrip -- --base http://127.0.0.1:<port> --db <copied database outside the project> [--working-db ./data.db] [--locale fr] [--no-image-proxies] --check "<collection>/<slug>/<field>@<route>[@head:title|@head:description|@head:og:title]" [--check …]\nSaves, publishes, reloads and restores plain-text fields on a disposable dev server, and proves the working database was not touched. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
     else {
       const failures = await run(options);
       console.log(failures ? `${failures} check(s) failed` : 'CMS save and reload: all checks passed on the disposable copy.');

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compareWithStandard, fleetStatus, siteStatus, htmlCacheKeyedPerBuild, loadFleet, markdownStatus, repositoryName, versionAtLeast } from '../scripts/fleet-status.mjs';
+import { compareWithStandard, fleetStatus, siteStatus, htmlCacheKeyedPerBuild, loadFleet, markdownStatus, notCheckedFor, repositoryName, versionAtLeast } from '../scripts/fleet-status.mjs';
 import { STANDARD } from '../scripts/audit-site.mjs';
 
 // Portable: throwaway site folders and one throwaway Git repository; no network.
@@ -65,6 +65,16 @@ test('fleet status classifies sites, reads locked versions and compares Baseline
     assert.match(markdown, /\| gone-site \| missing \|/);
     assert.match(markdown, /### old-static\n\n- astro 7\.0\.1/);
     assert.match(markdown, /### current-site\n\n- skills not installed: /, 'the pinned skills are listed, not the matching dependencies');
+    assert.ok(report.notChecked.some(item => item.check === 'live-checks'));
+    assert.ok(report.notChecked.some(item => item.check === 'git-remote-fetch'));
+    assert.ok(report.notChecked.some(item => item.check === 'credentials-and-secrets'));
+    assert.deepEqual(report.notChecked.find(item => item.check === 'missing-checkouts')?.sites, ['gone-site']);
+    assert.deepEqual(report.notChecked.find(item => item.check === 'git-missing-repo')?.sites, ['old-static', 'other-site']);
+    assert.deepEqual(report.notChecked.find(item => item.check === 'git-untracked-upstream')?.sites, ['current-site']);
+    assert.deepEqual(report.notChecked.find(item => item.check === 'lockfile-missing')?.sites, ['current-site', 'other-site']);
+    assert.deepEqual(report.notChecked.find(item => item.check === 'non-baseline-projects')?.sites, ['other-site']);
+    assert.match(markdown, /## Not checked and why\n\n- \*\*live-checks\*\*:/);
+    assert.match(markdown, /- \*\*missing-checkouts\*\*:.*\(gone-site\)/);
 
     // With a release that pins its distribution, skills and helpers count too, and a site page is linked.
     put(path.join(dir, "private"), "sites/current-site.md", "# current-site");
@@ -138,4 +148,19 @@ test('the fleet record adds status, origins, adoption and the last deploy, and f
     assert.match(markdown, /- fleet record says standards 0\.0\.1: follow the release notes after it/);
     assert.match(markdown, /## Deployments[\s\S]*\| a \| preview \| https:\/\/a\.example\.org \| 0\.0\.1 \(2026-01-02\) \| 2026-01-03 \(w-123\) \| roll back to w-122 \|/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('notCheckedFor omits per-site gaps when sites have git upstreams, lockfiles, and Baseline standards', () => {
+  const clean = notCheckedFor([
+    {
+      id: 'healthy',
+      missing: false,
+      hasLockfile: true,
+      standards: { current: true },
+      git: { repository: 'org/healthy', ahead: 0, behind: 0 },
+      record: { origins: ['https://healthy.example'] },
+    },
+  ], { distribution: {} });
+  assert.deepEqual(clean.map(i => i.check), ['live-checks', 'git-remote-fetch', 'credentials-and-secrets']);
+  assert.deepEqual(clean[0].sites, ['healthy']);
 });

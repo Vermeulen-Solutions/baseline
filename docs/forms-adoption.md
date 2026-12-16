@@ -15,6 +15,7 @@ The local rehearsal uses native npm registration on core 1.8.0 and plugin 0.2.17
 - **Recovery:** The plugin's client saves every string `FormData` value to `sessionStorage` and restores without enforcing a `savedAt` expiry. Review sensitive fields and keep the starter's bounded allowlist/TTL/consumed-once recovery helper where needed.
 - **Retention:** New forms default `retentionDays` to `0`, which scheduled cleanup skips. Choose a deliberate retention period and verify scheduled cleanup before collecting real submissions.
 - **Turnstile and Workers:** Local tests exercise missing-token and unconfigured-service rejections only. Valid external Turnstile verification, real provider delivery and Cloudflare Workers/D1 runtime behavior must be verified on the target site.
+- **Field patterns and file uploads:** Keep any custom validation regular expression linear-time (RE2-safe, at most 500 characters, no lookarounds, backreferences or nested quantifiers) so crafted input cannot stall validation, and never accept base64-encoded files inside JSON payloads (use multipart uploads with bounded streaming).
 
 ## Submission limits and custom workflows
 

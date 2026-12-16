@@ -8,10 +8,46 @@ import { definedCustomProperties, inspectBuiltCssCustomProperties } from './css-
 export { scanHTML } from './html-tags.mjs';
 
 const origin = 'https://artifact.invalid';
+const PREVIEW_HOST_SUFFIXES = ['.workers.dev', '.pages.dev'];
 
 const httpURL = value => {
   try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !/\s/.test(value); }
   catch { return false; }
+};
+const configSiteOrigins = dir => {
+  const found = [];
+  if (!dir) return found;
+  for (const name of ['astro.config.mjs', 'astro.config.mts', 'astro.config.ts', 'astro.config.js']) {
+    const file = path.join(dir, name);
+    if (!fs.existsSync(file)) continue;
+    try {
+      const source = fs.readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/\bsite\s*:\s*(['"])(https?:\/\/[^'"\s]+)\1/g)) {
+        if (httpURL(match[2])) found.push(match[2]);
+      }
+    } catch {}
+    break;
+  }
+  return found;
+};
+const isEditorialAbsoluteLink = (href, origins, hosts, canonicalOrigin = null, fallbackProtocol = 'https:') => {
+  if (!/^(?:https?:)?\/\//i.test(href)) return null;
+  try {
+    const abs = new URL(href.startsWith('//') ? `${fallbackProtocol}${href}` : href);
+    if (!['http:', 'https:'].includes(abs.protocol) || abs.username || abs.password || /\s/.test(href)) return null;
+    const host = abs.hostname.toLowerCase();
+    const hostPort = abs.host.toLowerCase();
+    const isPreview = host === 'localhost' || PREVIEW_HOST_SUFFIXES.some(suffix => host.endsWith(suffix));
+    const matchesCanonical = canonicalOrigin && (
+      abs.origin === canonicalOrigin.origin ||
+      hostPort === canonicalOrigin.host.toLowerCase() ||
+      host === canonicalOrigin.hostname.toLowerCase()
+    );
+    const isOwnSite = matchesCanonical || origins.has(abs.origin) || hosts.has(hostPort) || hosts.has(host);
+    return isPreview || isOwnSite ? abs : null;
+  } catch {
+    return null;
+  }
 };
 const schemaContext = value => typeof value === 'string' && /^https?:\/\/schema\.org\/?$/.test(value);
 function schemaValid(value, inherited = false) {
@@ -27,10 +63,22 @@ function schemaValid(value, inherited = false) {
 const leaked = relative => relative.split('/').some(part => /^(?:_styleguide|_form-recovery)(?:[._-]|$)|^(?:__fixtures__|fixtures?|tests?|__tests__|dev-fixtures)(?:\.|$)/i.test(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(relative);
 
 /** Offline HTML validation, including URL/status maps from captured responses. */
-export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
+export function auditHTMLIntegrity(directory = 'dist', { assetRoot, siteUrl, origins, cwd } = {}) {
   const start = performance.now(), root = path.resolve(directory), files = new Set(), errors = [], pages = new Map();
   const resources = new Map(), pageURLs = new Map();
   const fail = (file, rule, message) => errors.push({ file: pageURLs.get(file) ?? file, rule, message });
+  const configuredOrigins = new Set(), configuredHosts = new Set();
+  const addSiteOrigin = raw => {
+    if (!httpURL(raw)) return;
+    const parsed = new URL(raw);
+    configuredOrigins.add(parsed.origin);
+    configuredHosts.add(parsed.host.toLowerCase());
+    configuredHosts.add(parsed.hostname.toLowerCase());
+  };
+  addSiteOrigin(siteUrl);
+  for (const item of origins ?? []) addSiteOrigin(item);
+  addSiteOrigin(process.env.SITE_URL);
+  for (const found of configSiteOrigins(cwd ?? path.dirname(root))) addSiteOrigin(found);
   if (!fs.statSync(root).isDirectory()) throw new Error('HTML audit requires a build directory');
   const client = fs.existsSync(path.join(root, 'client')) ? path.join(root, 'client') : root;
   const walk = (dir, prefix = '') => {
@@ -76,19 +124,42 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
     }
   }
   for (const file of files) if (/\.html?$/i.test(file)) {
-    const tags = scanHTML(fs.readFileSync(path.join(client, file), 'utf8'));
-    pages.set(file, { tags, anchors: new Set(tags.flatMap(({ name, attrs }) => [attrs.id, ...(name === 'a' ? [attrs.name] : [])]).filter(Boolean)) });
+    const html = fs.readFileSync(path.join(client, file), 'utf8');
+    const tags = scanHTML(html);
+    const anchors = new Set();
+    for (const { name, attrs } of tags) {
+      if (attrs.id) anchors.add(attrs.id);
+      if (name === 'a' && attrs.name) anchors.add(attrs.name);
+    }
+    pages.set(file, { html, tags, anchors });
   }
   const routeFor = file => '/' + file.replace(/index\.html?$/i, '');
+  const resolveTarget = relative => {
+    if (files.has(relative)) return relative;
+    const dirIndex = relative.replace(/\/$/, '') + '/index.html';
+    if (files.has(dirIndex)) return dirIndex;
+    const htmlFile = relative + '.html';
+    if (files.has(htmlFile)) return htmlFile;
+    return relative === '' && files.has('index.html') ? 'index.html' : null;
+  };
   for (const [file, { tags }] of pages) {
-    const canonical = tags.find(t => t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical'));
-    const pageOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href).origin : snapshot?.origin ?? origin;
+    let canonical = null, baseTag = null;
+    for (const t of tags) {
+      if (!canonical && t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical')) canonical = t;
+      else if (!baseTag && t.name === 'base' && t.attrs.href !== undefined) baseTag = t;
+    }
+    const canonicalOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href) : null;
+    const pageOrigin = canonicalOrigin ? canonicalOrigin.origin : snapshot?.origin ?? origin;
     let base = new URL(pageURLs.get(file) ?? routeFor(file), pageOrigin);
-    const baseTag = tags.find(t => t.name === 'base' && t.attrs.href !== undefined);
     if (baseTag) { try { base = new URL(baseTag.attrs.href, base); } catch { fail(file, 'link', 'Invalid base href'); } }
     for (const { name, attrs, body } of tags) {
       if (name === 'a' && attrs.href !== undefined) {
         const href = attrs.href.trim();
+        const absoluteInternal = isEditorialAbsoluteLink(href, configuredOrigins, configuredHosts, canonicalOrigin, base.protocol);
+        if (absoluteInternal) {
+          const relativePath = (absoluteInternal.pathname || '/') + absoluteInternal.search + absoluteInternal.hash;
+          fail(file, 'editorial-absolute-link', `Internal link uses an absolute URL (${href}); use root-relative ${relativePath}`);
+        }
         try {
           const url = new URL(href, base);
           if (!['http:', 'https:'].includes(url.protocol) || ![pageOrigin, snapshot?.origin].includes(url.origin)) continue;
@@ -113,7 +184,7 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
           }
           const relative = decodeURIComponent(url.pathname).replace(/^\//, '');
           if (relative.split('/').includes('..') || relative.includes('\\') || relative.includes('\0')) throw Error('Unsafe path');
-          const target = [relative, relative.replace(/\/$/, '') + '/index.html', relative + '.html'].find(candidate => files.has(candidate)) ?? (relative === '' && files.has('index.html') ? 'index.html' : null);
+          const target = resolveTarget(relative);
           if (!target) { fail(file, 'link', `Missing internal destination: ${href}`); continue; }
           // A directory page linked without its slash costs a redirect: Cloudflare static assets answer
           // /about with a 307 to /about/, and Search Console reports the page as "Page with redirect".
@@ -180,23 +251,28 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
         return null;
       }
     };
-    for (const [file, { tags }] of pages) {
-      const htmlPath = path.join(client, file);
-      if (fs.existsSync(htmlPath)) runtimeTexts.push(fs.readFileSync(htmlPath, 'utf8'));
-      const canonical = tags.find(t => t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical'));
-      const pageOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href).origin : snapshot?.origin ?? origin;
-      const base = new URL(pageURLs.get(file) ?? routeFor(file), pageOrigin);
+    for (const [file, { html, tags }] of pages) {
+      runtimeTexts.push(html);
+      let base;
+      const pageBase = () => {
+        if (!base) {
+          const canonical = tags.find(t => t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical'));
+          const pageOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href).origin : snapshot?.origin ?? origin;
+          base = new URL(pageURLs.get(file) ?? routeFor(file), pageOrigin);
+        }
+        return base;
+      };
       for (const tag of tags) {
         if (tag.name === 'style' && tag.body) {
           cssEntries.push({ file, css: tag.body });
         } else if (tag.name === 'link' && tag.attrs.rel?.toLowerCase().split(/\s+/).includes('stylesheet')) {
-          const asset = resolveLocalAsset(tag.attrs.href, base);
+          const asset = resolveLocalAsset(tag.attrs.href, pageBase());
           if (asset && !seenAssets.has(`css:${asset.relative}`)) {
             seenAssets.add(`css:${asset.relative}`);
             cssEntries.push({ file: asset.relative, css: fs.readFileSync(asset.full, 'utf8') });
           }
         } else if (tag.name === 'script' && tag.attrs.src) {
-          const asset = resolveLocalAsset(tag.attrs.src, base);
+          const asset = resolveLocalAsset(tag.attrs.src, pageBase());
           if (asset && !seenAssets.has(`js:${asset.relative}`)) {
             seenAssets.add(`js:${asset.relative}`);
             runtimeTexts.push(fs.readFileSync(asset.full, 'utf8'));
@@ -217,13 +293,15 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot } = {}) {
 /** Static artifacts stay offline; Node SSR artifacts capture real public HTML. */
 export async function auditBuildIntegrity(directory = 'dist', options = {}) {
   const started = performance.now();
-  const artifact = path.resolve(options.cwd ?? process.cwd(), directory);
-  const report = auditHTMLIntegrity(artifact);
+  const cwd = options.cwd ?? process.cwd();
+  const artifact = path.resolve(cwd, directory);
+  const siteOptions = { cwd, siteUrl: options.siteUrl, origins: options.origins };
+  const report = auditHTMLIntegrity(artifact, siteOptions);
   if (!report.valid || report.htmlFiles) return report;
   if (!fs.existsSync(path.join(artifact, 'server/entry.mjs'))) throw Error('No emitted HTML or Node SSR entrypoint to audit');
   const capture = await snapshotSSR({ ...options, directory: artifact });
   const assetRoot = fs.existsSync(path.join(artifact, 'client')) ? path.join(artifact, 'client') : artifact;
-  const rendered = auditHTMLIntegrity(capture.directory, { assetRoot });
+  const rendered = auditHTMLIntegrity(capture.directory, { ...siteOptions, assetRoot });
   return { ...rendered, runtimeRoutes: report.runtimeRoutes, ssr: capture, durationMs: performance.now() - started };
 }
 
@@ -237,8 +315,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       else if (flag === '--timeout-ms' && value && /^\d+$/.test(value) && options.timeoutMs === undefined) { options.timeoutMs = Number(value); index++; }
       else if (flag === '--max-resources' && value && /^\d+$/.test(value) && options.maxResources === undefined) { options.maxResources = Number(value); index++; }
       else if (flag === '--query-link-mode' && ['crawl', 'status-only'].includes(value) && options.queryLinkMode === undefined) { options.queryLinkMode = value; index++; }
+      else if (flag === '--site' && value && httpURL(value) && options.siteUrl === undefined) { options.siteUrl = value; index++; }
       else if (!directory && !flag.startsWith('-')) directory = flag;
-      else throw Error('Usage: node scripts/audit-html-integrity.mjs [dist] [--route <path>] [--timeout-ms <1-10000>] [--max-resources <2-512>] [--query-link-mode crawl|status-only]');
+      else throw Error('Usage: node scripts/audit-html-integrity.mjs [dist] [--route <path>] [--timeout-ms <1-10000>] [--max-resources <2-512>] [--query-link-mode crawl|status-only] [--site <url>]');
     }
     if (!routeSeen) options.routes = ['/'];
     if (options.maxResources !== undefined && (!Number.isSafeInteger(options.maxResources) || options.maxResources < 2 || options.maxResources > 512)) throw Error('SSR resource budget must be an integer between 2 and 512');

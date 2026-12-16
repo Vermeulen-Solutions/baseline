@@ -203,6 +203,18 @@
     "tier": "unit",
     "reason": "Parsed author layer and flow semantics with bounded mutation fixtures"
   },
+  "leak-check.test.mjs": {
+    "tier": "unit",
+    "reason": "Static secret-pattern scanning on temporary emitted text fixtures; no build or network"
+  },
+  "skill-evals.test.mjs": {
+    "tier": "unit",
+    "reason": "Structural validation of fast skill-trigger and turn-1 boundary eval cases against checked-in skills"
+  },
+  "skill-security.test.mjs": {
+    "tier": "unit",
+    "reason": "Static skill security rules, YAML frontmatter checks, and symlink refusal on temporary directories"
+  },
   "spacing-tokens.test.mjs": {
     "tier": "unit",
     "reason": "Bounded spacing and transactional token CLI regression cases"
@@ -502,5 +514,29 @@
   "check-migration-guardrails.test.mjs": {
     "tier": "unit",
     "reason": "Rendered-DOM migration guardrail rules, CSS host scanning, vacuous-check rejection, captures sidecars and CLI exit contracts on local fixtures"
+  },
+  "annotate-shot.test.mjs": {
+    "tier": "unit",
+    "reason": "Pure bounding-box clamping, edge-aware badge placement, XML escaping and one tiny synthetic Sharp PNG round-trip; no browser"
+  },
+  "check-live-graph.test.mjs": {
+    "tier": "unit",
+    "reason": "Live-site graph analysis, robots.txt parsing, post-deploy text/header expectations, and notChecked truncation reporting with stubbed fetch and CLI help check; no network"
+  },
+  "check-quality-consent.test.mjs": {
+    "tier": "unit",
+    "reason": "Pre-consent cookie, third-party origin, consent-refuse and privacy-link classification; the fixture-page browser run is opt-in (BASELINE_UI_BROWSER_TESTS=1)"
+  },
+  "check-merge-readiness.test.mjs": {
+    "tier": "unit",
+    "reason": "Read-only head-SHA merge-readiness audit against temporary Git repositories (clean tree, scratch paths, conflicts, standards note, skipped gh)"
+  },
+  "check-change-contract.test.mjs": {
+    "tier": "unit",
+    "reason": "Validates Agreement-to-Proof change contract markdown structure, A<n>/P<n> pairing and Verified proof statuses on disk"
+  },
+  "check-branch-scope.test.mjs": {
+    "tier": "unit",
+    "reason": "Validates git diff --name-only <base>..<head> against --allow globs in temporary Git repositories"
   }
 }

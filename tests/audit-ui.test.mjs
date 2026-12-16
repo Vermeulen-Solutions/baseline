@@ -414,4 +414,87 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(of('collapsed-focus-leak').map(e => e.sig), ['div.drawer']);
     } finally { server.close(); }
   });
+
+  test('contrast skips over gradient, background-image and video are reported in notChecked', async () => {
+    const { createServer } = await import('node:http');
+    const { audit } = await import('../scripts/audit-ui.mjs');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NotChecked</title><style>
+      body { margin: 0; font: 16px/1.5 sans-serif; background: #fff; color: #111; }
+      .grad { background: linear-gradient(#111, #333); color: #fff; padding: 16px; }
+      .bgimg { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"); color: #fff; padding: 16px; }
+      .vid-wrap { position: relative; width: 320px; height: 120px; }
+      .vid-wrap video { width: 320px; height: 120px; display: block; }
+      .vid-wrap .vid-text { position: absolute; inset: 12px; color: #fff; }
+      .plain { background: #fff; color: #ddd; padding: 16px; }
+    </style></head><body><main>
+      <div class="grad"><p class="over-grad">On gradient</p></div>
+      <div class="bgimg"><p class="over-img">On background image</p></div>
+      <div class="vid-wrap"><video></video><p class="vid-text">On video</p></div>
+      <p class="plain">Low solid contrast</p>
+      <details><summary>Fold</summary><p>Hidden</p></details>
+    </main></body></html>`;
+    const server = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const options = parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0', '--contrast']);
+      const { entries, notChecked } = await audit(options);
+      assert.deepEqual(entries.filter(e => e.kind === 'low-contrast').map(e => e.sig), ['p.plain']);
+      assert.ok(notChecked.some(n => n.check === 'low-contrast' && n.reason === 'text sits over a gradient' && n.count >= 1 && n.selectors.includes('p.over-grad')));
+      assert.ok(notChecked.some(n => n.check === 'low-contrast' && n.reason === 'text sits over a background image' && n.count >= 1 && n.selectors.includes('p.over-img')));
+      assert.ok(notChecked.some(n => n.check === 'low-contrast' && n.reason === 'text sits over a video' && n.count >= 1 && n.selectors.includes('p.vid-text')));
+      assert.ok(notChecked.some(n => n.check === 'closed-details' && n.count === 1));
+    } finally { server.close(); }
+  });
 }
+
+test('notChecked summarizes skipped contrast, widths, routes, hover and folds in JSON and console report', async () => {
+  const { buildNotChecked } = await import('../scripts/audit-ui.mjs');
+
+  // Negative case: complete run with no skips produces an empty list and no Not checked section.
+  assert.deepEqual(buildNotChecked({
+    contrast: true, maxHover: 80, tabs: 45, openDetails: true, textScaleCount: 4,
+    widest: 1440, hasLargeWidth: true, hasPhoneWidth: true, nonWidestWidths: [],
+  }), []);
+  assert.doesNotMatch(formatReport([], 3, []), /Not checked/);
+
+  // Positive cases: skipped contrast grounds, disabled options, widths, and sampled routes.
+  const skipped = buildNotChecked({
+    contrast: true, maxHover: 20, tabs: 0, openDetails: false, textScaleCount: 0,
+    widest: 1440, hasLargeWidth: false, hasPhoneWidth: false, nonWidestWidths: [768],
+    sampledOutRoutes: ['/news/3', '/news/4'],
+    failedLoads: ['768 /broken'],
+    redirectedDupes: ['1440 /old -> /new'],
+    contrastSkipped: {
+      gradient: { count: 2, selectors: ['div.hero', 'h1.title'] },
+      backgroundImage: { count: 1, selectors: ['section.banner'] },
+      video: { count: 1, selectors: ['p.caption'] },
+    },
+    hoverContrastSkipped: { gradient: { count: 1, selectors: ['a.cta'] } },
+    hoverTruncated: 5,
+    closedDetails: { count: 3, selectors: ['details.faq'] },
+  });
+  assert.ok(skipped.some(item => item.check === 'routes-sampled-out' && item.count === 2));
+  assert.ok(skipped.some(item => item.check === 'empty-band' && /1024px/.test(item.reason)));
+  assert.ok(skipped.some(item => item.check === 'large-text' && item.reason === '--text-scale off'));
+  assert.ok(skipped.some(item => item.check === 'hover-focus-contrast-widths' && item.count === 1));
+  assert.ok(skipped.some(item => item.check === 'low-contrast' && item.reason === 'text sits over a gradient' && item.count === 2 && item.selectors.includes('h1.title')));
+  assert.ok(skipped.some(item => item.check === 'low-contrast' && item.reason === 'text sits over a background image' && item.count === 1));
+  assert.ok(skipped.some(item => item.check === 'low-contrast' && item.reason === 'text sits over a video' && item.count === 1));
+  assert.ok(skipped.some(item => item.check === 'hover-low-contrast' && item.reason === 'hovered text sits over a gradient'));
+  assert.ok(skipped.some(item => item.check === 'edge-on-hover' && item.count === 5));
+  assert.ok(skipped.some(item => item.check === 'focus-invisible' && item.reason === '--tabs 0'));
+  assert.ok(skipped.some(item => item.check === 'closed-details' && item.count === 3));
+
+  const disabledContrast = buildNotChecked({ contrast: false, maxHover: 0, tabs: 45, openDetails: true, textScaleCount: 4, widest: 1440, hasLargeWidth: true, hasPhoneWidth: true });
+  assert.deepEqual(disabledContrast.map(i => [i.check, i.reason]), [
+    ['low-contrast', '--contrast not enabled'],
+    ['hover-low-contrast', '--contrast not enabled'],
+    ['edge-on-hover', '--max-hover 0'],
+  ]);
+
+  const text = formatReport([], 2, skipped);
+  assert.match(text, /== Not checked: \d+/);
+  assert.match(text, /low-contrast: text sits over a gradient \(2\) \[div\.hero, h1\.title\]/);
+  assert.match(text, /low-contrast: text sits over a video \(1\) \[p\.caption\]/);
+});

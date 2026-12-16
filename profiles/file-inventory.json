@@ -40,6 +40,18 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "tests/check-merge-readiness.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-change-contract.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-branch-scope.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/rehearse-media-preparation.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
@@ -204,8 +216,24 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
+    "scripts/check-skill-security.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
     "tests/skill-wording.test.mjs": {
       "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/skill-security.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/skill-evals.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/leak-check.test.mjs": {
+      "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/check-docs-mcp.mjs": {
@@ -1244,6 +1272,18 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/check-merge-readiness.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/check-change-contract.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/check-branch-scope.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "tests/css-contracts.test.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -1628,6 +1668,22 @@
       "static": "copy"
     },
     "tests/capture-routes.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/annotate-shot.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/annotate-shot.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-live-graph.test.mjs": {
+      "disposition": "emdash-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/check-quality-consent.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
