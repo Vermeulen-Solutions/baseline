@@ -1,0 +1,611 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.16.0",
+  "status": "certified-scoped",
+  "reviewedAt": "2026-12-16",
+  "stableReleaseRef": "refs/tags/standards-v0.16.0",
+  "runtimeProfiles": {
+    "node-sqlite": {
+      "status": "certified-scoped",
+      "nodeMinimum": "22.23.4",
+      "nodeObserved": "26.15.0",
+      "dependencies": {
+        "astro": "7.5.1",
+        "emdash": "1.8.0",
+        "@astrojs/node": "11.2.0",
+        "@astrojs/react": "7.1.10",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "tailwindcss": "^4.3.3"
+      },
+      "evidence": "audit/certification-2026-11-18/README.md",
+      "serverBundling": "Vite ssr.noExternal zod: resolve dependency-local versions before emitting server chunks",
+      "nodeTested": [
+        "22.23.4",
+        "24.22.3",
+        "26.15.0"
+      ],
+      "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.16.0.json",
+        "audit/certification-2026-11-18/verification-0.15.0.json",
+        "audit/certification-2026-11-18/verification-0.14.0.json",
+        "audit/certification-2026-11-18/verification-0.13.0.json",
+        "audit/certification-2026-11-18/verification-0.12.0.json",
+        "audit/certification-2026-11-18/verification-0.7.0.json",
+        "audit/certification-2026-11-18/verification-0.5.0.json",
+        "audit/certification-2026-11-18/verification-0.4.0.json",
+        "audit/certification-2026-11-18/verification-0.3.1.json",
+        "audit/certification-2026-11-18/verification.json",
+        "audit/certification-2026-11-16/README.md",
+        "audit/certification-2026-11-16/verification.json",
+        "audit/visual-renderer-2026-11-16/README.md"
+      ],
+      "nodeRecommended": "26 LTS (current security patch)",
+      "nodeEngineRange": "^22.23.4 || ^24.22.1 || >=26.12.1",
+      "browser": {
+        "platform": "win32-x64",
+        "playwright": "1.66.0",
+        "chromiumRevision": "1259",
+        "node": "24.22.3",
+        "scope": "Local-only; not a cross-platform browser matrix"
+      },
+      "applicability": {
+        "i18n": "not enabled; opt-in locale matrix required",
+        "routeCaching": "disabled; opt-in shared cache-hint review required",
+        "forms": "optional; live provider delivery unverified",
+        "galleryOuterKey": "regenerated during observed inline conversion; semantic image data preserved"
+      }
+    },
+    "cloudflare-d1-r2": {
+      "status": "unverified",
+      "reason": "Optional adapter/resources and Worker delivery not certified",
+      "phase": "Phase 5 (#8/#9)"
+    }
+  },
+  "checks": [
+    {
+      "id": "art-direction",
+      "command": "npm run check:art-direction",
+      "level": "required",
+      "availability": "shipped"
+    },
+    {
+      "id": "unit",
+      "command": "npm test",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "unit and rehearsal tiers from tests/test-tiers.json"
+    },
+    {
+      "id": "typecheck",
+      "command": "npm run typecheck",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local; excluded from fast automated CI"
+    },
+    {
+      "id": "build",
+      "command": "npm run build",
+      "level": "required",
+      "availability": "shipped"
+    },
+    {
+      "id": "html-integrity",
+      "command": "npm run audit:html",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local, against a fresh build"
+    },
+    {
+      "id": "production-dev-tools-exclusion",
+      "command": "npm run check:dev-tools",
+      "level": "required",
+      "availability": "shipped",
+      "execution": "local; excluded from fast automated CI"
+    },
+    {
+      "id": "upstream-availability",
+      "command": "npm run check:upstream",
+      "level": "advisory",
+      "availability": "shipped",
+      "offline": "unverified"
+    },
+    {
+      "id": "schema-budget",
+      "command": "npm run check:schema-budget",
+      "level": "required-when-database-present",
+      "availability": "shipped; certified fresh SQLite physical widths 17/19; remote/missing DB remains unmeasured",
+      "offline": "missing database is unmeasured"
+    },
+    {
+      "id": "release-artifact-profile",
+      "command": "npm run check:release-artifact",
+      "level": "required-before-release",
+      "availability": "shipped; marker is packaging metadata, not authentication"
+    },
+    {
+      "id": "visual-regression",
+      "command": "npm run test:visual",
+      "level": "local-review-required-for-visual-changes",
+      "availability": "shipped",
+      "execution": "Windows only; Node 24.22.3 / Playwright 1.66.0 / Chromium revision 1259 (Linux manifest updated pending verification on Linux); prohibited in CI/build/deployment",
+      "evidence": "audit/visual-renderer-2026-11-16/README.md"
+    },
+    {
+      "id": "rendered-ui",
+      "command": "npm run audit:ui",
+      "level": "advisory",
+      "availability": "shipped on every profile",
+      "execution": "Local Chromium against a running origin; excluded from CI/build/deployment"
+    }
+  ],
+  "pending": [
+    "Workers/D1/R2 parity and R2/WordPress ingestion (#8/#9)",
+    "Native forms real notification/Turnstile providers",
+    "Opt-in multilingual/cache/full admin/plugin block matrix",
+    "Reviewed upstream skill snapshot refresh (emdash, site and impeccable candidates available); existing drift preserved",
+    "TypeScript 7 (major), evaluated when @astrojs/check and @typescript-eslint/parser support it"
+  ],
+  "releasePolicy": "Scoped standards certification only. Downstream audits must resolve and pin the published immutable standards reference and manifest digest; unsupported scopes remain unverified. Latest supported security patches are recommended; declared engine compatibility is not certification of every admitted Node version.",
+  "automatedCI": {
+    "node": "26.15.0",
+    "matrix": false,
+    "checks": [
+      "art-direction",
+      "script-syntax-lint",
+      "schema-budget",
+      "unit",
+      "normal-build"
+    ],
+    "visual": false,
+    "targetSeconds": 60,
+    "timingScope": "Local command rehearsal excludes checkout, setup, install and network; not a GitHub runtime guarantee",
+    "localRehearsalSeconds": 21.593,
+    "pushBranchesOnly": true
+  },
+  "certification": {
+    "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
+    "sourceCommit": "ba13f6d288d4b92a2291c035b2421363b3edbd88",
+    "sourceTree": "d076dfaded65680463bef8892bf8b39eb76fea61",
+    "receipt": "audit/certification-2026-11-18/verification-0.16.0.json",
+    "releaseNotes": "standards/releases/0.16.0.md",
+    "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
+    "frameworkEvidence": "audit/certification-2026-11-18/verification-0.15.0.json (0.15.0: EmDash 1.8.0, @emdash-cms/auth 1.8.0, 1.7.1-to-1.8.0 database migration rehearsal, check:emdash-current, importer, cache and forms 0.2.17 integration); audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10)",
+    "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
+    "sourceEvidence": "audit/certification-2026-11-18/README.md",
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.16.0.json (0.16.0: clean clones on Node 22.23.4, 24.22.3 and 26.15.0 including check:ci-fast passing within budget, and the Windows visual suite)"
+  },
+  "distribution": {
+    "skills": {
+      "astro-site-design": {
+        "files": 21,
+        "sha256": "0d3b5b5fc6c44f9c3caec8cd0430286d44746672d739c0c16eb976c43a5cb84f"
+      },
+      "brilliant-site-design": {
+        "files": 4,
+        "sha256": "149d39f6025ccb19dba754efb8c0965848a4767797699416431c72aa55887e62"
+      },
+      "building-emdash-site": {
+        "files": 5,
+        "sha256": "c53c77c493b15ec8fd992b195ce885cfec55a35ab8cebce2e4c8bc771dc91316"
+      },
+      "creating-plugins": {
+        "files": 13,
+        "sha256": "71104ecbcc8def32cb973d4b028a6ca348ae12dc3b8d1310527695c1bbb1b30f"
+      },
+      "emdash-cli": {
+        "files": 2,
+        "sha256": "b1abdc86ed35a5dafd64d7964871c8cf7919837b2617f5eddc6fad58ae9dc017"
+      },
+      "emdash-content-modeling": {
+        "files": 4,
+        "sha256": "65d3c6eadccbdc3a94d3427d2d9f32490969b4d7e0eff66c9707ffaab2976065"
+      },
+      "emdash-production-cutover": {
+        "files": 3,
+        "sha256": "412be5f01fb8bad04d4b52de3e4f10a0bc4cc1aee8d11662a8383843726b2b38"
+      },
+      "emdash-site-setup": {
+        "files": 3,
+        "sha256": "540baef464d25c4202b521b625b64550489daf50488b331b9eee48878a8a00fe"
+      },
+      "impeccable": {
+        "files": 71,
+        "sha256": "0114789464547e9cbb73f8c943918386ca6aac64eb630efe3f9fadcec210c0a5"
+      },
+      "new-site-workflow": {
+        "files": 20,
+        "sha256": "8c91d7c55197c20aab1ac740c741e6c74bb38b9551e00eaa24d629047b164239"
+      },
+      "opendesign-site-design": {
+        "files": 8,
+        "sha256": "9e385c7ad238a16f8e45c590a54cb31f356b519fb3cfddbb86cae1fca8410fcb"
+      },
+      "openpencil-site-design": {
+        "files": 11,
+        "sha256": "be91677f7a2836fcb044cc797384feba78b4edf4e806e0ea51326d06a60ae408"
+      },
+      "penpot-site-design": {
+        "files": 7,
+        "sha256": "d44c203dcc4386595a3e76987e8666d6390876f8852dd42989c13f855d722d16"
+      },
+      "site-art-direction": {
+        "files": 17,
+        "sha256": "dbbb1299b507589bd7a51e64e52ed17d9d1259d22401eee6a1d32c995b18b8c8"
+      },
+      "upgrading-emdash": {
+        "files": 1,
+        "sha256": "92b82f6c07da4c950c133bd07d7516874319fecfdf79e47a3fbb73e92fe14061"
+      },
+      "wordpress-to-emdash-content": {
+        "files": 5,
+        "sha256": "3019a9350a9ebbda0d34bd03b9aeb9255818e3740e485a02028d7d927ca65164"
+      }
+    },
+    "optionalSkills": [
+      "penpot-site-design",
+      "openpencil-site-design",
+      "opendesign-site-design",
+      "brilliant-site-design"
+    ],
+    "emdashOnlySkills": [
+      "building-emdash-site",
+      "creating-plugins",
+      "emdash-cli",
+      "upgrading-emdash",
+      "emdash-site-setup",
+      "emdash-content-modeling",
+      "wordpress-to-emdash-content",
+      "emdash-production-cutover"
+    ],
+    "tools": {
+      "scripts/skill-sync.mjs": "7f1b41f6d573b9110fdd0f5ae59324451a564932a795b94b1468bd5199e113d6",
+      "scripts/sync-site-skills.mjs": "5e2e817f4e707ef60212c5cf52abaa78268e761511c3ab5196a9372085fb518e",
+      "scripts/sync-emdash-skills.mjs": "f8b8682a9a715440f4c05c418a86c716c9aae155c341b28b2cc63835f60f3f45",
+      "scripts/sync-impeccable-skill.mjs": "30c26f51c0afeebdd66798bb2af75950872dde7cd25e6ae2a74b9ba386694cf7",
+      "scripts/sync-baseline.mjs": "12b0cbc3b89f058fea5efd693f6e22ce34c000e14118418ce8d42d86eea46e22",
+      "scripts/audit-ui.mjs": "a74894ce53ee319439eb5dbd98ceee02130d5704ff44fde8273c316760eb22e2",
+      "scripts/check-quality.mjs": "a39dc551ec4b739e3a6b18789801515c18ab5cbf3e237853b1b10054d5681990",
+      "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
+      "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
+    },
+    "impeccable": {
+      "skillVersion": "4.13.14",
+      "launcherVersion": "0.1.42",
+      "upstreamCommit": "22ed02b81146e83fa7db8a940a54cb0f40c6eed5"
+    }
+  },
+  "changes": [
+    {
+      "slug": "cleanup-obsolete-docs",
+      "title": "Retire obsolete upgrade docs and historical audit records",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-copy-tags-and-direction",
+      "title": "Upgrade design:review with inline copy diffs, quick tags, send verdict, shell replay, auto-port fallback, and SSE sync",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/design-review.mjs",
+        "scripts/lib/review-overlay.js",
+        "tests/design-review.test.mjs",
+        ".agents/skills/site-art-direction/references/design-iteration.md",
+        "docs/commands.md"
+      ]
+    },
+    {
+      "slug": "design-review-tier1-upgrades",
+      "title": "Add instant CLI-to-browser SSE sync, UX focus hardening, Astro source mapping, runtime context, and motion Pause to design:review",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "astro.config.mjs",
+        "profiles/static/project/astro.config.mjs",
+        "scripts/design-review.mjs",
+        "scripts/lib/review-overlay.js",
+        "tests/design-review.test.mjs",
+        ".agents/skills/site-art-direction/references/design-iteration.md",
+        "docs/commands.md"
+      ]
+    },
+    {
+      "slug": "design-review-tuner-and-craft-skills",
+      "title": "Add design:review live tuner, region drag pins, style snapshots, width drag handle, and craft skill rules",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/design-review.mjs",
+        "scripts/lib/review-overlay.js",
+        "tests/design-review.test.mjs",
+        ".agents/skills/site-art-direction/SKILL.md",
+        ".agents/skills/site-art-direction/references/design-iteration.md",
+        ".agents/skills/site-art-direction/references/token-handoff.md",
+        ".agents/skills/site-art-direction/references/brand-assets.md",
+        ".agents/skills/astro-site-design/SKILL.md",
+        ".agents/skills/astro-site-design/references/fluid-tokens.md",
+        ".agents/skills/astro-site-design/references/visual-mockup-workflow.md",
+        ".agents/skills/astro-site-design/references/interaction-motion.md",
+        "docs/skill-writing.md",
+        "docs/commands.md",
+        "docs/art-direction-workflow.md"
+      ]
+    },
+    {
+      "slug": "docs-section-audit-accuracy-and-cleanup",
+      "title": "Fix stale documentation, dead paths and historical migration clutter",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "docs-tier3-consolidation",
+      "title": "Retire overlapping docs and consolidate duplicated reference sections",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "entry-docs-cleanup",
+      "title": "Update CI Node version and clarify entry documentation",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "faster-tests-and-site-files",
+      "title": "Batch git reads in site-files and scale test concurrency",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/run-tests.mjs",
+        "scripts/check-script-syntax.mjs"
+      ]
+    },
+    {
+      "slug": "hardening-contracts-and-polish",
+      "title": "Release hardening, anti-drift contracts, and component/admin UX polish",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "components",
+        "styles",
+        "delivery",
+        "docs"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "src/components/PartnersPanel.astro",
+        "src/components/PhotoGallery.astro",
+        "src/lib/partner.ts",
+        "src/lib/publication-feed.ts",
+        "src/lib/responsive-image.ts",
+        "src/lib/search.ts",
+        "src/middleware.ts",
+        "src/plugins/editor-ui/styles.css",
+        "src/plugins/editorial-order/admin.tsx",
+        "src/plugins/editorial-order/styles.css",
+        "scripts/audit-html-integrity.mjs",
+        "scripts/check-live.mjs",
+        "scripts/css-contracts.mjs",
+        "scripts/html-tags.mjs",
+        "scripts/init-profile.mjs",
+        "scripts/inspect-project.mjs",
+        "scripts/leak-check.mjs",
+        "scripts/prepare-images.mjs"
+      ]
+    },
+    {
+      "slug": "logo-github-theme-variants",
+      "title": "Add explicit light and dark logo variants for GitHub themes",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "retire-cms-partners-panel",
+      "title": "Generalize `partnersFromEntries` and retire `CMSPartnersPanel.astro`",
+      "bump": "minor",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "components",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": [
+        "src/lib/partners.ts",
+        "docs/reusable-public-patterns.md"
+      ]
+    },
+    {
+      "slug": "retire-media-organize-and-manifest-cleanup",
+      "title": "Remove retired media:organize stub and clean up standards manifest",
+      "bump": "patch",
+      "platforms": [
+        "emdash"
+      ],
+      "areas": [
+        "tooling",
+        "docs",
+        "skills"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/retired-paths.mjs"
+      ]
+    },
+    {
+      "slug": "skills-tier1-accuracy-cleanup",
+      "title": "Tier 1 accuracy and wording-debt cleanup across Baseline skills",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "skills-tier2-progressive-disclosure",
+      "title": "Tier 2 progressive-disclosure splits across Baseline skills",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "ui-audit-and-css-guardrails",
+      "title": "Add rendered UI audit checks, CSS guardrails, APCA/border token math, and glass accessibility fallbacks",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "styles"
+      ],
+      "adoption": "copy",
+      "visible": false,
+      "database": false,
+      "files": [
+        "scripts/audit-ui.mjs",
+        "scripts/css-contracts.mjs",
+        "scripts/design-system.mjs",
+        "src/styles/global.css",
+        "tests/audit-ui.test.mjs",
+        "tests/css-contracts.test.mjs",
+        "tests/token-contract.test.mjs",
+        "docs/commands.md"
+      ]
+    },
+    {
+      "slug": "wp-theme-porting-guidance",
+      "title": "Classic WordPress theme mapping, layout selection, and asset licensing notes",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    }
+  ]
+}

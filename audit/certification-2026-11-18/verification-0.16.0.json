@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.16.0",
+  "recordedAt": "2026-12-16T15:38:00.000Z",
+  "sourceCommit": "ba13f6d288d4b92a2291c035b2421363b3edbd88",
+  "scope": "Minor release after 0.15.0 with the runtime and EmDash database schema unchanged (Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.8.0, React 19.3.1): design:review live tuner, region drag pins, style snapshots, inline copy diffs, quick tags, send verdict, shell replay, SSE two-way sync, Astro source mapping, runtime context and animation pause; rendered UI audit checks, CSS guardrails, APCA/border token math and glass accessibility fallbacks; release hardening and component/admin UX polish; generalized partnersFromEntries and retirement of CMSPartnersPanel.astro and media:organize; faster test concurrency and batched git reads in site:files; and skills/docs consolidation and WordPress theme porting notes (PRs #273-#290).",
+  "cleanCheckout": {
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "ba13f6d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 130
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 158
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 46
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 56
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "ba13f6d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 140
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 162
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 45
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 50
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "ba13f6d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 140
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 139
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 36
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 40
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 8
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub of the certified commit with the machine's global core.autocrlf=true, one Node version at a time: the engine minimum (22.23.4), the visual renderer (24.22.3) and the CI pin (26.15.0). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "commit": "ba13f6d",
+    "result": "131 passed, 0 failed, 52 skipped by design, 5.7 minutes, on the first run. No picture comparison failed and no reference image asked to be renewed."
+  },
+  "emdashRehearsals": {
+    "reusedFrom": "0.15.0",
+    "note": "EmDash 1.8.0, @emdash-cms/auth 1.8.0, schema tables and editor runtime are unchanged since Standards 0.15.0 (audit/certification-2026-11-18/verification-0.15.0.json)."
+  },
+  "versionDecision": "check:upstream on 16 December: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.8.0, Playwright 1.66.0, Sveltia CMS 5.8.0 and Node 26.15.0 stay certified here (no runtime dependency bumps in this release). Astro 7.5.2 and @astrojs/node 11.2.1 (published 15 December) and @sveltia/cms 5.9.0 (published 16 December) stay deferred inside Renovate's three-day release window. @cloudflare/kumo 2.21.0 stays held at 2.19.0 (pinned by EmDash 1.8.0). TypeScript 7.0.2 stays held at 6.0.3. Workers types 5.20261214.1, @typescript-eslint/parser 8.76.0, eslint 10.17.0 and impeccable 4.13.16 are left to Renovate and the weekly upstream sync.",
+  "findings": [
+    "All eleven clean-checkout steps including check:ci-fast exited 0 within budget across Node 22.23.4 (56 s), 24.22.3 (50 s) and 26.15.0 (40 s), helped by the test concurrency tuning shipped in this release."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.0 / Chromium 1259 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
