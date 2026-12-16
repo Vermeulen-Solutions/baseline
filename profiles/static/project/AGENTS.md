@@ -24,8 +24,7 @@ For an audit request, lead with an actionable follow-up plan and meaningful user
 Keep site decisions in their established home: a new site writes its brief in
 `PRODUCT.md` (from `PRODUCT.example.md`) linked here; an older site may keep it here. Keep working rules and the compact Art
 Direction Record in this file. `PRODUCT.md` is the one brief (the `impeccable` skill
-reads only that file): audience, scope, ownership and nonvisual rationale; the selected optional `DESIGN.md` holds visual references
-and interchange. CSS and configuration own implemented values. Keep one home per
+reads only that file): audience, scope, ownership and nonvisual rationale; the selected optional `DESIGN.md` holds visual references. CSS and configuration own implemented values. Keep one home per
 fact, link actual sources, and resolve disagreements by subject and evidence.
 Current progress belongs in the existing tracker, or in a short handoff when the project has none.
 Missing optional records do not block authorized work. See `docs/project-context.md`
@@ -61,7 +60,7 @@ Progressive-enhancement visual behaviours (`src/lib/behaviours.ts`, `astro-site-
 and `check:art-direction` are canonical. Before client-specific visual work,
 save a complete Art Direction Record section (replaced by its heading line) with Aesthetic Lane, Narrative Metaphor,
 Typography Pairing (Display and Body), Token Physics (Canvas, Action/Accent,
-Borders, Spatial Density), two or three semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task, editorial or impression, with the client's words that decide it; `site-art-direction`, "Record the motion tier") the Layout Grid (columns with the lines where pieces start, or intrinsic with the reason; "Record the layout grid") and the Header (capsule, hairline, bar, or world with the thing it is built like).
+Borders, Spatial Density), two or three semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task, editorial or impression, with the client's words that decide it; `site-art-direction`, "Record the motion tier"), the Layout Grid (columns with the lines where pieces start, or intrinsic with the reason; "Record the layout grid") and the Header (capsule, hairline, bar, or world with the thing it is built like).
 Run `npm run check:art-direction -- --require-record` before implementing that work.
 
 This reusable foundation has no invented client art direction. Starter infrastructure

@@ -81,7 +81,7 @@ Save one complete Art Direction Record section in this file before site-specific
 visual work (replace it by its heading line), including Aesthetic Lane, Narrative Metaphor, Typography Pairing,
 Token Physics (Canvas, Action/Accent, Borders, Spatial Density), and two or three
 semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task,
-editorial or impression, with the client's words that decide it) the Layout Grid (columns with
+editorial or impression, with the client's words that decide it), the Layout Grid (columns with
 the lines where pieces start, or intrinsic with the reason) and the Header (capsule, hairline, bar,
 or world with the thing it is built like). Saving does not require a Git commit.
 Run `npm run check:art-direction -- --require-record` before implementation.

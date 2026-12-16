@@ -101,7 +101,7 @@ final checks. [HTML integrity](docs/html-integrity.md) documents SSR capture and
 content prerequisites. Do not install CMS tooling into generated static projects
 to satisfy checks that do not apply.
 
-CI uses Node 26.13.1 (the current LTS line) with separate fast/build, lifecycle rehearsal and generated-profile
+CI uses Node 26.15.0 (the current LTS line) with separate fast/build, lifecycle rehearsal and generated-profile
 jobs. Fast checks enforce a 60-second budget (checkout/setup/install excluded) and
 publish timing receipts; typecheck follows the measured segment. Browser tests
 stay local and independent of push/PR CI and production/deploy commands.
@@ -118,7 +118,7 @@ explicitly apply under [skill synchronization](docs/skill-synchronization.md).
 Preserve dirty mirrors and backups.
 
 Vermeulen-maintained skills include new-site-workflow, site-art-direction,
-penpot-site-design, openpencil-site-design, opendesign-site-design, brilliant-site-design, astro-site-design, emdash-content-modeling and migration/setup guidance.
+penpot-site-design, openpencil-site-design, opendesign-site-design, brilliant-site-design, astro-site-design, emdash-content-modeling, emdash-site-setup, emdash-production-cutover and wordpress-to-emdash-content.
 sync:site-skills distributes reviewed snapshots; it does not own client content
 or AGENTS.md. Impeccable is a separately licensed upstream snapshot: preserve its
 LICENSE/PROVENANCE and update deliberately. Checked-in mirror drift is pending
