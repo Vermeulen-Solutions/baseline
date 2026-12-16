@@ -1,6 +1,6 @@
 ---
 name: emdash-site-setup
-description: Scaffold, configure, and deploy Astro sites that use EmDash. Choose Node.js or Cloudflare independently from whether the site needs registry-installed sandboxed plugins.
+description: Scaffold, configure, and deploy Astro sites that use EmDash. Choose Node.js or Cloudflare independently from whether the site needs registry-installed sandboxed plugins. Use for initial setup, hosting choice, and routine deployments; do not use for moving an existing Cloudflare Workers site from preview to its production custom domain (`emdash-production-cutover`) or designing collection schemas (`emdash-content-modeling`).
 ---
 
 # EmDash site setup

@@ -1,6 +1,6 @@
 ---
 name: penpot-site-design
-description: Design and iterate Baseline site concepts in Penpot through MCP, inspect existing boards, map Baseline tokens and Astro primitives, and optionally hand an approved design to another agent. Use when the user chooses Penpot; direct Astro design does not require it.
+description: Design and iterate Baseline site concepts in Penpot through MCP, inspect existing boards, map Baseline tokens and Astro primitives, and optionally hand an approved design to another agent. Use when the user chooses Penpot; HTML/browser concepts served with `npm run design:review` are the default when no canvas is requested.
 ---
 
 # Penpot site design

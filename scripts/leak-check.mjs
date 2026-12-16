@@ -11,7 +11,9 @@ const SECRET_PATTERNS = [
   { rule: 'secret-leak', label: 'npm token', re: /\bnpm_[A-Za-z0-9]{30,}\b/ },
   { rule: 'secret-leak', label: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/ },
   { rule: 'secret-leak', label: 'Stripe live key', re: /\bsk_live_[A-Za-z0-9]{20,}\b/ },
+  { rule: 'secret-leak', label: 'Stripe test key', re: /\bsk_test_[A-Za-z0-9]{20,}\b/ },
   { rule: 'secret-leak', label: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{20,}\b/ },
+  { rule: 'secret-leak', label: 'JWT token', re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/ },
 ];
 
 const PRIVATE_HOST_PATTERN = /\b[\w-]+\.ts\.net\b/i;

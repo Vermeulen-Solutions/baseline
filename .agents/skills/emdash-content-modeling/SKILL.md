@@ -1,6 +1,6 @@
 ---
 name: emdash-content-modeling
-description: Architect, normalize, refine, and migrate EmDash content models for both greenfield builds and active brownfield sites. Covers relational design vs embedded fields, versioned block rendering and evolution, enum constraints, entity variant decomposition, schema migration scripts, dual-read template compatibility, multi-database parity (SQLite, D1, seed), field pruning, and menu synchronization.
+description: Architect, normalize, refine, and migrate EmDash content models for both greenfield builds and active brownfield sites. Covers relational design vs embedded fields, versioned block rendering and evolution, enum constraints, entity variant decomposition, schema migration scripts, dual-read template compatibility, multi-database parity (SQLite, D1, seed), field pruning, and menu synchronization. Use when designing or evolving CMS collections and schemas; do not use for WordPress source capture and import (`wordpress-to-emdash-content`), Astro page templates (`astro-site-design`), or hosting setup (`emdash-site-setup`).
 ---
 
 # EmDash Content Modeling & Schema Evolution
