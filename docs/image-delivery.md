@@ -36,13 +36,9 @@ Check actual HTTP responses: candidates decode in the requested format, dimensio
 
 `npm run check:native-images` creates guarded disposable fixtures, checks development and built Node responses, adds a source through the Storage API after the build, then removes its sources and rebuilds clean output. It does not create CMS records or modify editorial content. It uses port 4332 and writes bounded audit evidence.
 
-## Media Library organization & sanitation
-
-The former `media:organize` utility is retired and exits **2** without changing files or the database. It guessed internal tables, renamed originals by filename patterns and rewrote arbitrary content JSON. Use the supported WordPress importer first when it meets the mapping, or the explicit preparation/ingestion workflow below. No raw SQL media hydration is part of this toolkit.
-
 ## WordPress media plan and preparation
 
-For a new migration, start with [dashboard source capture](wordpress-migration.md). The native EmDash importer can copy media from source URLs; static projects can capture and convert the same source without a CMS. The local uploads-directory pipeline below remains available for explicit offline batches and repairs and is not a required first step for every migration.
+For a new migration, start with [dashboard source capture](wordpress-migration.md). The native EmDash importer can copy media from source URLs; static projects can capture and convert the same source without a CMS. The local uploads-directory pipeline below remains available for explicit offline batches and repairs and is not a required first step for every migration. No raw SQL media hydration is part of this toolkit.
 
 The default command is read-only inventory. It recursively hashes an explicit uploads source, probes bounded raster pixels, and records ownership, dimensions, source/original/derivative relationships, locale, captions, alt, credit, provenance, aliases and usage. Nothing is deleted or downloaded. Use a stable source ID so retries retain attachment identity.
 

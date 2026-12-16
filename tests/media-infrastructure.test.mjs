@@ -165,7 +165,6 @@ test('real R2 CLI sets exit 1 on upload failures using injected offline fetch; a
   assert.equal(result.status, 1, result.stderr); assert.match(result.stdout, /failed-or-unverified/);
   const missing = spawnSync(process.execPath, [path.join(root, 'scripts/sync-r2-media.mjs')], { cwd: root, encoding: 'utf8' }); assert.equal(missing.status, 2);
   assert.throws(() => localEmdashAdapter({ url: 'https://example.invalid', token: 'synthetic' })); assert.equal(fs.existsSync(config), false);
-  const retired = spawnSync(process.execPath, [path.join(root, 'scripts/organize-media.mjs'), '--db=never-create.db', '--hydrate'], { cwd: source, encoding: 'utf8' }); assert.equal(retired.status, 2); assert.equal(fs.existsSync(path.join(source, 'never-create.db')), false);
 }));
 
 test('REST uploads send a small placeholder thumbnail for opaque rasters only and never fail an upload over it', async () => {

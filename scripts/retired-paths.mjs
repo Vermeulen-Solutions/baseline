@@ -84,6 +84,15 @@ export const RETIRED = Object.freeze([
     dependencies: [],
     removal: 'Delete src/components/CMSPartnersPanel.astro and query your own collection directly with getEmDashCollection(), passing entries through partnersFromEntries (src/lib/partners.ts) into <PartnersPanel /> as documented in docs/reusable-public-patterns.md.',
   },
+  {
+    commit: '93ed0bb4',
+    date: '2026-10-16',
+    title: 'Legacy media organizer (media:organize)',
+    paths: ['scripts/organize-media.mjs'],
+    mounts: [],
+    dependencies: [],
+    removal: 'Delete scripts/organize-media.mjs and remove the "media:organize" script from package.json. Use the WordPress importer or npm run media:migrate-wp instead.',
+  },
 ]);
 
 const readText = file => { try { return statSync(file).isFile() ? readFileSync(file, 'utf8') : null; } catch { return null; } };
