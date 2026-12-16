@@ -1,0 +1,51 @@
+name: Skill static security scan
+on:
+  pull_request:
+    paths:
+      - '.agents/skills/**'
+      - 'scripts/check-skill-security.mjs'
+      - 'scripts/check-skill-wording.mjs'
+      - '.github/workflows/skill-security-scan.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: skill-security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  skill-security-scan:
+    name: Static skill security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run static security scan on skills
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            # Run full scan when the scanner or workflow itself changed; scope to changed skills otherwise.
+            if git diff --name-only "$PR_BASE" "$PR_HEAD" -- scripts/check-skill-security.mjs scripts/check-skill-wording.mjs .github/workflows/skill-security-scan.yml | grep -q .; then
+              node scripts/check-skill-security.mjs --summary "$GITHUB_STEP_SUMMARY"
+            else
+              node scripts/check-skill-security.mjs --base "$PR_BASE" --head "$PR_HEAD" --summary "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            node scripts/check-skill-security.mjs --summary "$GITHUB_STEP_SUMMARY"
+          fi

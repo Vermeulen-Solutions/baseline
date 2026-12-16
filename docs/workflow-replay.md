@@ -1,6 +1,6 @@
 # Local agent workflow replays
 
-`npm run workflow:replay` is a local operator entry point for reproducible agent-workflow evaluations (originally built for [issue #7](https://github.com/Vermeulen-Solutions/baseline/issues/7) and extended with `--without-skills` control arms). It prepares fresh fixtures and records operations; it does not dispatch models or provide a general benchmark.
+`npm run workflow:replay` is the end-to-end artifact benchmark tier for reproducible agent-workflow evaluations (originally built for [issue #7](https://github.com/Vermeulen-Solutions/baseline/issues/7) and extended with `--without-skills` control arms). For fast single-turn trigger disambiguation and boundary/stop-gate checks without fixture installs, use the companion suite in `evals/skills/` ([skill eval README](../evals/skills/README.md), structurally verified in `tests/skill-evals.test.mjs`). `workflow:replay` prepares fresh fixtures and records operations; it does not dispatch models or provide a general benchmark.
 
 Run on a local development machine with the repository's Node/npm toolchain, Git, registry access and sufficient space for seven independent dependency installs. The examples below use `npm` (macOS, Linux, Git Bash); in Windows PowerShell use `npm.cmd`, and an absolute path such as `C:/dev/baseline-workflow-replay-example` works too. Fixtures must be new sibling directories with the `baseline-workflow-replay-` prefix. Do not use a client checkout or production data.
 

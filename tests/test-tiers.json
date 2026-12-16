@@ -203,6 +203,18 @@
     "tier": "unit",
     "reason": "Parsed author layer and flow semantics with bounded mutation fixtures"
   },
+  "leak-check.test.mjs": {
+    "tier": "unit",
+    "reason": "Static secret-pattern scanning on temporary emitted text fixtures; no build or network"
+  },
+  "skill-evals.test.mjs": {
+    "tier": "unit",
+    "reason": "Structural validation of fast skill-trigger and turn-1 boundary eval cases against checked-in skills"
+  },
+  "skill-security.test.mjs": {
+    "tier": "unit",
+    "reason": "Static skill security rules, YAML frontmatter checks, and symlink refusal on temporary directories"
+  },
   "spacing-tokens.test.mjs": {
     "tier": "unit",
     "reason": "Bounded spacing and transactional token CLI regression cases"

@@ -1,6 +1,6 @@
 ---
 name: emdash-production-cutover
-description: Move an existing EmDash site on Cloudflare Workers from preview to its production custom domain, preserving admin access and corporate mail DNS. Configure Cloudflare Email Sending or native Astro contact forms when requested.
+description: Move an existing EmDash site on Cloudflare Workers from preview to its production custom domain, preserving admin access and corporate mail DNS. Configure Cloudflare Email Sending or native Astro contact forms when requested. Use for the production domain transition of an already deployed Cloudflare Workers site; do not use for initial scaffolding, Node-to-Cloudflare setup, or routine Worker deployments (`emdash-site-setup`).
 ---
 
 # EmDash production cutover
