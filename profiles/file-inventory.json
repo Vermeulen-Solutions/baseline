@@ -204,8 +204,24 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
+    "scripts/check-skill-security.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
     "tests/skill-wording.test.mjs": {
       "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/skill-security.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/skill-evals.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/leak-check.test.mjs": {
+      "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/check-docs-mcp.mjs": {
