@@ -148,9 +148,22 @@ npm run migration:wordpress -- plan --capture .emdash/backups/wp-capture-001 --o
 
 This writes `handoff.json` and `native-import.xml`. Prefer the native wizard's exporter connection for its full supported settings/menu/custom-field/SEO behavior. The generated WXR is a snapshot fallback for standard records, HTML, terms, statuses, attachment URLs and raw postmeta; it does not claim full exporter parity. The native importer still downloads media from the source URLs. Local captured files are retained for recovery and review rather than injected through internal database APIs.
 
-Baseline's command performs no CMS writes, schema migration, publication or deployment. Use the native wizard for the EmDash destination; `apply` is for generated static targets only. Preserve the existing CMS migration skill's content-modeling, privacy, media and editor acceptance requirements.
+Baseline's command performs no CMS writes, schema migration, publication or deployment. Use the native wizard (`/_emdash/admin/import/wordpress`) for the EmDash destination; `apply` is for generated static targets only. Preserve the existing CMS migration skill's content-modeling, privacy, media and editor acceptance requirements (`wordpress-to-emdash-content` and `emdash-content-modeling`).
 
-Keep `pages` compatible with `portableText` during the EmDash import and add page-section `blocks` fields afterwards so the importer does not mark `pages` incompatible. Choose clean target collection slugs in the importer mapping before running the batch because EmDash does not rename collection slugs after creation, and export plugin-managed redirects from WordPress admin separately because SEO and redirect plugins are absent from WXR and Exporter payloads. After import, inspect site settings for double-encoded HTML entities, align imported menu names with the template's menu queries, and set each collection's `urlPattern` to match preserved WordPress routes.
+### Content Candidate Register and importer behavior
+
+Before modeling collections, audit source pages, widgets and ACF JSON blobs for repeated operational entities (staff rosters, event schedules, shared venues, partner logos, categorized downloads) and record them in `audit/content-candidate-register.md` before building routes:
+
+| Candidate Entity | Source Location | Cardinality | Proposed EmDash Model | Rationale |
+| :--- | :--- | :--- | :--- | :--- |
+| `sessions` | Page accordion or table | 1:N per item | Separate collection (`routable: false`) | Linked via reference; schedules update independently |
+| `venues` | Free text across entries | 1:N shared | Master lookup collection | Shared address and map links without duplicating strings |
+| `partners` | Footer grid | N items | Collection (`routable: false`) | Editors add or archive partners with active flags |
+| `documents` | Resources page | N items | Collection with media field | Categorized PDFs with title, category and file |
+
+Classify every candidate as a **first-class collection** (use `routable: false` when items lack standalone URLs), **page content** (narrative Portable Text), **site setting**, or **deliberate exclusion**. Keep each table well inside the **50-column physical schema budget** ([editorial canvas](emdash-editorial-canvas.md#keep-collection-schemas-within-budget)), and use `select` / `multiSelect` fields rather than leaving free-text enums.
+
+Native importer notes: keep `pages` compatible with `portableText` during the EmDash import and add page-section `blocks` fields afterwards so the importer does not mark `pages` incompatible; WXR skips `acf_field` / `acf_field_group` definitions while Exporter preserves ACF values as raw JSON (classify relationships into normalized references rather than leaving nested JSON blobs); choose clean target collection slugs before the batch because EmDash does not rename collection slugs after creation; export SEO/redirect plugin rules separately; source links become root-relative paths retaining source permalinks (add explicit redirects where URLs change); challenged sources fail with `WP_SITE_CHALLENGE` (fix allowlisting or use WXR); unsupported server-rendered blocks survive as `htmlBlock` placeholders for deliberate rebuild. After import, inspect site settings for double-encoded HTML entities, align imported menu names with the template's menu queries, and set each collection's `urlPattern` to match preserved WordPress routes.
 
 ## Generate and run migration acceptance
 

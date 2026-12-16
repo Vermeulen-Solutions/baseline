@@ -70,10 +70,7 @@ An index of every shipped component with its props: SiteShell, Section/Container
 
 *Relational modeling, schema safety, and client-friendly CMS administration.*
 
-- **[WordPress Dashboard Migration for Every Profile](wordpress-migration.md)** First-party exporter/WXR capture with media, native EmDash handoff and protected Markdown/assets/Sveltia output for static projects.
-
-- **[WordPress Content Modeling & Candidate Register](wordpress-content-modeling.md)**  
-Methodology for migrating WordPress sites: hunting for implicit content entities buried in page builder blocks or ACF repeaters, relational normalization, `routable: false`, admin language strategy, and manifest-driven media preparation (`npm run media:migrate-wp`).
+- **[WordPress Dashboard Migration for Every Profile](wordpress-migration.md)** First-party exporter/WXR capture with media, Content Candidate Register and EmDash importer notes, native EmDash handoff, and protected Markdown/assets/Sveltia output for static projects.
 - **[Editorial Canvas & Content Binding](emdash-editorial-canvas.md)**  
 How to query EmDash collections in Astro templates and bind live editing field proxies (`entry.edit.title`) so clients can visually edit content. Also details the **50-column physical schema budget** for Cloudflare D1 safety.
 - **[Internationalization (i18n)](internationalization.md)**  
@@ -100,8 +97,6 @@ How `/_styleguide` renders components and responsive stress cases in isolation b
 - **[Font Source Preflight](font-preflight.md)** Exact-case local font references, format/header and descriptor checks, typography roles, unresolved-source advice and the browser acceptance boundary.
 - **[Local Visual Regression Testing](visual-regression.md)**  
 Local-first Chromium screenshot regression testing harness for Windows, macOS and Linux, with per-system references (`npm run test:visual`). Catch unintended layout reflows without Docker or consuming GitHub Actions runner quotas.
-- **[AI-Native Visual Design, Component Sourcing & DESIGN.md Interchange](design-interchange.md)**  
-Optional, surface-independent UX and design references, `DESIGN.md` exchange, visual concepts and component sourcing, followed by native CSS token validation and rendered calibration. No external design package, account or MCP connection is required.
 
 ---
 

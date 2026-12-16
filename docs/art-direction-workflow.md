@@ -8,7 +8,7 @@ One of the most persistent frustrations when building websites with AI coding as
 - Low-contrast light gray body text on white backgrounds
 - Monotonous page pacing (repeating the same 3-column card grid four times down the page)
 
-Baseline addresses this with an **Art Direction Gate** (`npm run check:art-direction`) and optional shared [reference research](../.agents/skills/site-art-direction/references/reference-research.md): real websites and UX references (for example `Nicelydone`, `Refero` or `Kombai` when available), prompt libraries, community `DESIGN.md` systems and OpenDesign public/local systems and templates. Reading those sources works on any surface without an OpenDesign connection, MCP, key or account. `21st.dev` component blueprints remain an optional Stage 4.5 input through component quarantine, after the direction is chosen. `AGENTS.md` requires saving a complete Art Direction Record before site-specific visual implementation, then verifying it with `npm run check:art-direction -- --require-record`.
+Baseline addresses this with an **Art Direction Gate** (`npm run check:art-direction`) and optional shared [reference research](../.agents/skills/site-art-direction/references/reference-research.md): real websites and UX references (for example `Nicelydone`, `Refero` or `Inspicado` when available), prompt libraries, community `DESIGN.md` systems and OpenDesign public/local systems and templates. Reading those sources works on any surface without an OpenDesign connection, MCP, key or account. `21st.dev` component blueprints remain an optional Stage 4.5 input through component quarantine, after the direction is chosen. `AGENTS.md` requires saving a complete Art Direction Record before site-specific visual implementation, then verifying it with `npm run check:art-direction -- --require-record`.
 
 ---
 
@@ -40,7 +40,7 @@ The core workflow proceeds through six focused steps:
 5. **Establish the native foundation:** Pick an Aesthetic Lane, write the Art Direction Record in `AGENTS.md`, set up tokens in `src/styles/global.css` via `npm run design:tokens`, and verify on `/_styleguide`.
 6. **Source reusable components only after direction selection (optional):** If native primitives leave a real gap, treat a `21st.dev` or other registry blueprint as a candidate and transmute it through [component quarantine](../.agents/skills/astro-site-design/references/component-quarantine.md) on `/_styleguide`. Record source/licence and verify behavior; this is not reference discovery and cannot choose the direction.
 
-See [AI-Native Visual Design & DESIGN.md Interchange](design-interchange.md) and [AI Agent & Harness Configuration](agent-documentation.md) for tool configuration.
+`src/styles/global.css` and the Astro component templates own shipped design values; optional `DESIGN.md` files hold visual references, rationale and snapshots without adding a second canonical token store or required validator. Every external MCP (`designmd-mcp`, `Inspicado`, `21st.dev`, `Nicelydone`) is optional: reference material enters through shared research and adaptation, and sourced registry patterns pass through `/_styleguide` [component quarantine](../.agents/skills/astro-site-design/references/component-quarantine.md). See [AI Agent & Harness Configuration](agent-documentation.md) for optional MCP client setup.
 
 ---
 
