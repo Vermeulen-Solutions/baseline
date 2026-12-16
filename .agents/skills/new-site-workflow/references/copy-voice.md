@@ -49,7 +49,7 @@ Choose one register by the visitor, the price and the owner's real character, an
 
 ## 3. Shape from the visitor's questions
 
-A visitor asks roughly: what is this, is it for me, why believe you, how does it work, what does it cost, what if it goes wrong, what do I do now. A section exists only if the brief has true material for it; five full sections beat eight padded ones. Counts follow the content: four real services are four items, one quote is one quote, no testimonials is a normal page. Vary what fills the sections (a list, a table, a short letter, one longer paragraph, a heading with one line under it) rather than repeating label, heading, lead and three cards.
+A visitor asks roughly: what is this, is it for me, why believe you, how does it work, what does it cost, what if it goes wrong, what do I do now. A section exists only if the brief has true material for it; five full sections beat eight padded ones. Counts follow the content: four real services are four items, one quote is one quote, no testimonials is a normal page. Never pad feature or benefit lists to fill a fixed symmetric card count (inventing a fifth and sixth bullet to complete two rows of three cards reads as filler and dilutes true claims). Vary what fills the sections (a list, a table, a short letter, one longer paragraph, a heading with one line under it) rather than repeating label, heading, lead and three cards.
 
 ## 4. Drafting
 

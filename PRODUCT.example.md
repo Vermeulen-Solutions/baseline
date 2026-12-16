@@ -104,13 +104,19 @@ reverse. Move a confirmed one to Decisions and open questions.]
 
 ## Decisions and open questions
 
-| Topic | Decision or question | Status | Evidence / owner |
-| --- | --- | --- | --- |
-| [topic] | [choice, rationale or missing answer] | [approved / assumed / unresolved] | [source, date, decision owner] |
+| Topic | Decision or question | Status | Alternatives rejected & revisit trigger | Evidence / owner |
+| --- | --- | --- | --- | --- |
+| [topic] | [choice, conditions verbatim, or missing answer] | [approved / approved-with-conditions / rejected / assumed / unresolved] | [rejected options; observable condition to revisit] | [source, date, decision owner] |
 
-Use approved only for an actual owner decision with supporting evidence; keep an assumption labelled until
-resolved. A recorded decision or a passing check does not grant permission to deploy, publish, transfer
-content or act externally.
+Use `approved` or `approved-with-conditions` (recording the conditions verbatim) only for an actual owner decision with supporting evidence; never infer approval from silence. Record `rejected` choices so later sessions do not re-propose them without a new revisit trigger, and keep assumptions labelled until resolved. A recorded decision or a passing check does not grant permission to deploy, publish, transfer content or act externally.
+
+## Terminology
+
+[Optional verified glossary for domain terms that look alike across copy, schemas and routes. Verify every pointer against actual source before recording.]
+
+| Term | Meaning | Do not confuse with | Source / schema pointer |
+| --- | --- | --- | --- |
+| [term] | [plain definition] | [look-alike term and difference] | [verified `file:line` or schema path] |
 
 ## Source map
 

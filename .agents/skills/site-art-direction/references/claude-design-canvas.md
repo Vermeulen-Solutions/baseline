@@ -1,6 +1,6 @@
 # Checking a Claude Design canvas
 
-Read this only when the selected review surface is a Claude Design artifact (the session runs in Claude and exposes the Artifact tool with the core **Design** type). It holds the verification steps and the practical limits for that surface. The surface rule, the concept quality gate and the review-shell contract stay in [design-iteration.md](design-iteration.md); this file does not replace them.
+Read this only when the selected review surface is a Claude Design artifact (the session runs in Claude and exposes the Artifact tool with the core **Design** type). It holds the verification steps and the practical limits for that surface. The surface rule, the concept quality gate, the review-shell contract (including findings-first ordering, inline SVG readability and disconnected-tool handling) stay in [design-iteration.md](design-iteration.md); this file does not replace them.
 
 A private claude.ai canvas cannot be rendered headlessly without the owner's sign-in, and the Design type's own instructions discourage verification; the owner's request for a checked review overrides that. Check everything upstream of the upload and say what remains:
 

@@ -208,6 +208,16 @@ Draft read access is also broader than edit ownership: a Contributor can read an
 
 No account is selected or created automatically. `--db` must name an existing, non-linked local file; `--user` must resolve to one existing account. Without `--apply`, the helper opens the database read-only and returns a JSON plan with no secret. Creation returns the token once in JSON, its ID, owner, exact grants and expiry; only its hash is stored in the database. Expiry defaults to 30 days; override it with `--expires-at <future-ISO-timestamp>`. Keep the token in private client settings using the client schema above; do not commit the creation output. Static profiles have no EmDash MCP endpoint.
 
+### MCP Tool Action-Tier Safety Matrix
+
+Configure client tool-approval rules by action risk so an agent never triggers an external write or live site mutation without confirmation:
+
+| Action tier | Examples | Recommended client approval setting |
+| --- | --- | --- |
+| `reads-only` | Docs MCP lookup (`astro`, `emdash`), `content:read`, `media:read`, `schema:read`, `design:comments` list, git status/diff reads | Allow automatically within session scope |
+| `writes-draft-or-local` | Saving draft EmDash entries, uploading staged media to a local/disposable instance, resolving local review comments, creating draft canvas boards | Prompt on first write or restrict to explicitly authorized local/disposable target |
+| `publishes-or-mutates-live` | EmDash publish, delete, schema/menu write or media overwrite tools on a live site (`content:write`, `media:write`, `schema:write`, `settings:write`, `publish`), external issue-tracker create/update calls, remote deploy or DNS mutations | Pin to `"ask"` in client settings so every live mutation requires explicit user confirmation |
+
 ---
 
 ## 4. Starting a Task With Any Agent

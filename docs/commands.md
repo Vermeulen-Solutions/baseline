@@ -157,6 +157,7 @@ Commands that the workflow and skills name but the sections above do not. Scope 
 | Command | Scope | Purpose |
 | --- | --- | --- |
 | `npm run lint:scripts` / `lint:templates` / `check:css` | All profiles | Script syntax, Astro accessibility lint, CSS layer/spacing contracts and token guardrails (`--guardrails`, `--strict-guardrails`; part of `verify`) |
+| `npm run check:pr` / `check:contracts` | All profiles | Read-only head-SHA merge-readiness audit (`--base`, `--no-gh`, `--json`) and `audit/contracts/*.md` Agreement-to-Proof validator |
 | `npm run check:release-artifact` | All profiles | Confirm the build output matches the configured profile; also runs automatically after `build` (`postbuild`) and before `start` (`prestart`, `prestart:local`) |
 | `npm run build:timings` | All profiles | Build with Astro timing output |
 | `npm run check:native-images` | Root EmDash, Node with local media | Disposable fixture check of responsive image output, including media uploaded after the build; needs port 4332 |

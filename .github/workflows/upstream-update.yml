@@ -33,6 +33,8 @@ jobs:
       - name: Prove the resulting lockfile installs cleanly
         run: npm ci --no-audit --no-fund
       - run: npm run verify
+      - name: Run static security scan across all skills (including updated mirrors)
+        run: node scripts/check-skill-security.mjs --summary "$GITHUB_STEP_SUMMARY"
       - run: npm run build
       - name: Verify both static profiles against the proposed dependency versions and Sveltia pin
         run: npm run test:profiles

@@ -172,6 +172,18 @@ authorization. Report the actual revisions/URLs, observed acceptance and any
 concrete remaining decision or action. Respect an explicitly local-only scope.
 ```
 
+### Grounded Code-to-Handover / Technical Brief
+
+Use when onboarding to an unfamiliar codebase or writing a handover summary that cites only verified facts from the repository.
+
+```text
+Inspect this repository directly and write a concise technical handover brief grounded strictly in observed files, configuration and command output.
+
+Cite exact file:line paths for every confirmed behavior, label every non-obvious conclusion as inferred, and write not found (never guess) for anything absent from the inspected files.
+
+Cover four sections: (1) runtime, entry points and build configuration; (2) content models, routes and external integrations; (3) verification commands and their observed status at HEAD; and (4) unfinished items, known risks and open blockers for the next owner.
+```
+
 ### Evaluating & Installing Sandboxed Registry Plugins (Stage 2)
 Use this prompt when your site requires specialized functionality (e.g. event management, registration, or translation dashboards) before writing custom code.
 
