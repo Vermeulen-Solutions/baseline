@@ -64,16 +64,4 @@ For expired keys, a wrong target file or an uncertain timed-out edit, use the [c
 
 ## The Agent Switch & Handoff Workflow
 
-Use the shared [portable design brief](../.agents/skills/penpot-site-design/assets/design-brief.md) and [design handoff](../.agents/skills/penpot-site-design/assets/design-handoff.md) when delegating work between design and coding agents:
-
-1. **Design Agent Scope:** The design agent receives the brief and token rules, authors bounded desktop and mobile boards in Penpot, and captures exports for review.
-2. **Preparing the Handoff Packet:** When a direction is approved, the design agent prepares a structured handoff packet containing:
-   - Target file, page, and board identifiers.
-   - Selected direction vs. draft concepts.
-   - Design token mappings to Baseline custom properties (`--color-*`, `--text-step-*`, `--spacing-*`).
-   - Component-to-primitive mapping (`<Section>`, `<Container>`, `<Grid>`, `<Card>`).
-   - Responsive and state intent (mobile drawer, hover states, dark surface variants).
-   - High-resolution exported board images for visual comparison.
-3. **Implementation Agent Scope:** The implementation agent reads the saved Penpot file and handoff packet, records the Art Direction Record in `AGENTS.md`, synchronizes `src/styles/global.css` (`npm run design:tokens`), calibrates components on `/_styleguide`, and implements the production Astro routes.
-
-Single-agent workflows follow the same translation steps in a single continuous session without requiring a formal packet file.
+For an optional handoff between design and coding agents, use the shared [portable design brief](../.agents/skills/penpot-site-design/assets/design-brief.md) and [design handoff](../.agents/skills/penpot-site-design/assets/design-handoff.md) templates: the design agent exports bounded boards, token mappings and board captures, and the implementation agent saves the Art Direction Record in `AGENTS.md`, calibrates `/_styleguide`, and builds the Astro routes. Single-agent workflows skip the packet file.

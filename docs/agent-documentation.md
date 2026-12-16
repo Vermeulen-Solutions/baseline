@@ -212,8 +212,4 @@ No account is selected or created automatically. `--db` must name an existing, n
 
 ## 4. Starting a Task With Any Agent
 
-When starting a new site or major feature, instruct your agent:
-
-> *"Read AGENTS.md and the installed profile/tooling. For a new site, follow new-site-workflow in .agents/skills/. Complete the requested local build and verification, report stage handoffs, and continue authorized work. Ask only for consequential missing decisions or external actions not already authorized. Record approved versus assumed choices, save the Art Direction Record and pass its gate before visual implementation, and calibrate on /_styleguide before broad page assembly."*
-
-Run the verification commands actually installed in `package.json`. Root CMS checks and screenshot reference images are not automatically available in generated static projects. Report observed results and leave unperformed browser/editor/deployment acceptance pending; a passing build does not establish user approval or a live launch.
+See the [AI Developer Prompt Library](prompt-library.md) for copy-paste starter, redesign, maintenance and cutover prompts (or `README.md` Quickstart for a new EmDash, Static or Static + Sveltia site). Report only observed checks and leave unperformed browser, editor or deployment acceptance pending.

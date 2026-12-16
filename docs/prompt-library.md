@@ -668,7 +668,7 @@ Once the diagnosis completes:
 
 Use this for a substantial visual overhaul of an existing Baseline or other site. The concept pass defines the new composition before broad implementation. Specify fixed identity elements independently of the permitted visual change; use a local-only release unless broader actions are authorized.
 
-This remains the right recipe when revisiting an already completed redesign: reopen its visual direction while preserving the working site's content and functionality. Resume at art direction rather than repeating the initial migration. Reuse the selected design surface, or resolve a new preference if the user wants to change it. Reference research stays shared across surfaces; the [OpenDesign recipe](#opendesign-design-and-implementation-same-agent) supplies tool-specific execution only, and does not replace the preservation and release scope below.
+This remains the right recipe when revisiting an already completed redesign: reopen its visual direction while preserving the working site's content and functionality. Resume at art direction rather than repeating the initial migration. Reuse the selected design surface, or resolve a new preference if the user wants to change it. Reference research stays shared across surfaces; an optional canvas choice can use the [optional canvas recipe](#optional-canvas-design) for tool-specific execution, and does not replace the preservation and release scope below.
 
 ```text
 Significantly redesign this existing site using new-site-workflow,
@@ -772,35 +772,20 @@ After launch, owner feedback on the live site goes through the same loop: change
 
 ### Modernizing an Earlier Baseline Site (Primitives & Refinement)
 
-Use this to backport compatible primitives, audit rendered quality and refine routes within the accepted brand and composition. The legacy “Auditing & Redesigning” anchor above is retained for existing links. Use the significant-redesign recipe when the visual direction itself should change.
+Use this to backport compatible primitives, audit rendered quality and refine routes within the accepted brand and composition (see the significant-redesign recipe above when changing the visual direction itself).
 
 ```markdown
-Audit and modernize the design of this earlier Baseline site while preserving its brand identity, content, and CMS bindings.
+Modernize the design and primitives of this earlier Baseline site while preserving its brand identity, content and CMS bindings.
 
 - Target site folder: [path/to/site, or current project]
-- Live / preview URL (optional): [e.g., https://my-site.workers.dev]
+- Live / preview URL (optional): [origin]
 - Baseline reference: [path/to/current-baseline, or https://github.com/Vermeulen-Solutions/baseline]
-- Release scope: [Repository/branch, deployment target and authorized commit/push/deploy actions, or explicitly local-only]
+- Release scope: [Repository/branch, deployment target and authorized actions, or local-only]
 
-Use the installed profile, scripts, package manager and lockfile. Preserve the
-accepted visual direction and record each requested deliverable in the existing
-tracker with its implementation, evidence and current status.
-
-Please follow the Early-Baseline upgrade playbook in `.agents/skills/new-site-workflow/references/site-maintenance.md` and `.agents/skills/astro-site-design/references/migration-visual-audit.md`:
-
-1. **Diagnose Installed Primitives**:
-   - On EmDash sites, run `npm run audit:site -- --root <site-path> --out <private-report-dir>` and inspect `design-system:tokens-and-rhythm` and `design-system:card-and-breakout` (`columnGrid`, `namedGrounds`, `tactileActionVariants`, `cardTransitionMorphing`, `siteShellChoreography`, `worldPrimitiveUsageCount`; `optionalRecipes` and `recipeUsageCount` are reported for information and are never something to add).
-   - On static sites, inspect `src/styles/global.css`, `src/layouts/SiteShell.astro`, `src/layouts/Base.astro`, and `src/components/Card.astro` (or stage `npm run sync:baseline`).
-2. **Backport Modern Primitives Non-Destructively**:
-   - Preserve the site's calibrated `@theme` palette, `--font-display`, `--font-body`, and `AGENTS.md` `## Art Direction Record`.
-   - Merge the core `@layer base` / `@layer components` primitives: `.column-grid` and its placements, `[data-ground]` named grounds, `data-pause` / `data-join="tight"`, the `--reveal-name` / `--ease-world` hooks, `.btn--secondary` / `.btn--ghost`, `[data-reveal]`, `[data-sticky-header]` and View Transition rules. Merge an optional recipe (`--font-mono` / `--font-accent`, `.eyebrow-telemetry`, `--surface-glass`, `.bento-grid`, `.grid-hairline`, `.ui-specimen`) only where the Art Direction Record selects it. Review/adapt `SiteShell.astro`, `Base.astro` and `Card.astro` without overwriting client wrappers or calibration. Use the concrete checklist; record specific brand/function exceptions. Audit flags/counts are diagnostic cues, not quality scores.
-3. **Visual Audit & Route-by-Route Upgrade Proposal**:
-   - Inspect the rendered pages at desktop (`1440x900`) and mobile (`390x844`) against the **Visual Self-Critique Rubric** (`astro-site-design/SKILL.md`), `audit:composition` and the **Early-Baseline & Legacy Pattern -> Modern Baseline Upgrade Matrix**.
-   - Present a concise **Preserve / Improve / Upgrade** table per route before editing routes. Identify actual problems, proposed remedies and reasons to retain or decline capabilities. Reuse settled decisions; resolve only consequential open choices before implementation.
-4. **Execute & Verify**:
-   - Apply the approved route upgrades, calibrate applicable primitives on `/_styleguide` (`audit/component-calibration.md`), preserve all EmDash `{...entry.edit.*}` proxies and URLs, and run the installed verification/build and HTML/release-isolation checks.
-   - Browser-test affected routes at the requested and relevant intermediate widths. Validate actual tab/capture dimensions and inspect saved pixels; exercise changed interactions and editor behavior when affected. If a native browser fails, discover supported built-in/connector alternatives without bypassing a policy denial.
-   - Reconcile every requested result with observed evidence before final delivery. Continue required authorized work; distinguish implemented, verified and explicitly deferred scope. Complete the agreed commit/push/deploy steps and live acceptance, or leave a local diff for explicitly local-only scope. Report concrete blockers and actual revisions/URLs; do not infer missing release authority or unrelated data/DNS permissions.
+Follow `.agents/skills/new-site-workflow/references/site-maintenance.md` and `.agents/skills/astro-site-design/references/migration-visual-audit.md`:
+1. Diagnose current primitives (`npm run audit:site` on EmDash, or inspect `global.css` / `SiteShell` / `Base` / `Card` / `sync:baseline` on static).
+2. Merge updated `@layer base`/`@layer components` primitives, `.column-grid`, `[data-ground]` and tactile actions without overwriting calibrated brand tokens or `AGENTS.md` `## Art Direction Record`. Add optional recipes only where selected by the record.
+3. Review routes at `390x844` and `1440x900` against `astro-site-design/SKILL.md` and `audit:composition`, propose a short Preserve / Improve / Upgrade route table, then implement, calibrate on `/_styleguide`, run `verify`/`build`/browser checks, and deliver within the authorized release scope.
 ```
 
 ### Synchronizing Upstream Skills
@@ -861,69 +846,13 @@ production origin after a deploy, and report what changed, the checks run and
 anything I still have to provide.
 ```
 
-### Day-2 Design System & Token Updates (Client Request)
-Use this prompt when a client requests system-wide styling changes (e.g., border radii, brand colors, typography pairings, or spacing density).
+### Focused Day-2 Shortcuts (Tokens, Layout Refactoring, New Page, Route Rename)
 
-```markdown
-We need to update our design system tokens based on client feedback: [Insert request, e.g., "Change our card corner radius to be sharper / softer" or "Update the primary brand accent to #0066CC"].
-
-Please:
-1. Inspect the current token consumers and establish whether the request affects the whole site, one region or one primitive. Reuse the site's approved design and existing content.
-2. Before visual implementation, align the existing `## Art Direction Record` in `AGENTS.md` with the requested change and run `npm run check:art-direction -- --require-record`.
-3. Change the smallest appropriate scope in `src/styles/global.css` or the affected composition. Global scales belong in `@theme`; structural spacing aliases such as `--layout-grid-gap` belong in regular `:root`. A local spacing request should use the region's alias or primitive gap control. Preview token CLI changes before writing; reserve lane/space-scale resets for an explicitly requested global recalibration.
-4. Run `npm run design:tokens` for the supported token diagnostics. Inspect affected components and the styleguide at narrow, intermediate and wide widths, including an unaffected reference composition. Record actual observations separately from generated calibration data; token diagnostics do not establish complete accessibility or visual acceptance.
-5. Run the installed verification, build and release checks, and report changed scope, preservation checks and remaining acceptance. Refresh source-bound calibration after saving the final CSS when applicable.
-```
-
-### Day-2 Section Layout Refactoring (e.g., Bento, Split, Timeline)
-Use this prompt when a client requests restructuring a specific section on a page into a different layout pattern.
-
-```markdown
-We need to refactor a section layout based on client feedback:
-- Page / Route: [Insert path, e.g., src/pages/index.astro]
-- Section to update: [Insert section, e.g., "Features / Services grid"]
-- Desired layout: [Insert pattern, e.g., Bento grid / Alternating split feature / Timeline]
-
-Please:
-1. Inspect the target composition and its content/editing owner. Preserve the established design, copy, navigation and unaffected sections. Check the existing Art Direction Record with `npm run check:art-direction -- --require-record` before visual implementation.
-2. Recompose the section using the existing semantic primitives (`<Section>`, `<Container>`, `<Grid>`). For a local grid-gap change, use that Grid's `gap` prop, for example `gap="calc(var(--layout-grid-gap) * 0.75)"`; use regional aliases for changes spanning several primitives. Keep CSS in named layers and avoid combining gap with flow margins for the same relationship.
-3. Reuse existing tokens and component controls. If a new reusable component is needed, follow the installed component-quarantine guidance and calibrate it on the styleguide.
-4. Compare the changed section and an unaffected reference at narrow, intermediate and wide widths. Check intended geometry, responsive reflow, copy, navigation and relevant keyboard behavior. Run the installed verification, build and release checks, and report actual rendered observations.
-```
-
-### Day-2 Adding a New Page or Section (Client Request)
-Use this prompt when a client asks to build a new page or add a new section to an existing route.
-
-```markdown
-We need to add a new [page / section] based on client feedback:
-- Type: [New standalone route, e.g., src/pages/pricing.astro / New section on existing page]
-- Goal & Content: [Describe purpose, headings, content, and call-to-actions]
-- Content Source: [Editor-managed via CMS or Content Collections / Static code template]
-
-Please:
-1. Inspect the installed profile and reuse an existing content type when it fits. Static profiles use typed Markdown; static-sveltia also needs a paired editor form when fields change. EmDash uses live content APIs. Change schemas only when needed, preserving existing entries; a seed is not a content migration.
-2. Before visual implementation, check the existing Art Direction Record with `npm run check:art-direction -- --require-record`. Wrap new routes with the existing `Base.astro` or site shell and compose with layout primitives. Preserve the installed static/server rendering behavior.
-3. Fit new sections into the established page rhythm, spacing and editorial rendering. Preserve unaffected sections and existing copy.
-4. For assets: place photographic/vector images in `src/assets/` using `<ResponsiveImage>` or native Astro `<Image>`, or upload to the CMS Media Library (never put content images in `public/`).
-5. If the page should be discoverable, update the actual navigation owner: for example `src/config/site.ts` in static profiles or live EmDash menus. Update seeds separately only when changing new-install defaults; editing a seed does not update an existing site's menu records.
-6. On EmDash sites, preserve live editing with the correct `{...entry.edit.*}` field proxies. Verify typing, save and reload when edit targets change, reporting any acceptance that access prevents.
-7. Run the installed verification, build and release checks, and `npm run check:quality -- --base <local preview origin> --routes <new route>` (title, description, one `h1`, share image). Inspect the route/section, links, draft exclusion where applicable, keyboard behavior and responsive reflow; report remaining editorial or launch acceptance.
-```
-
-### Day-2 Renaming, Moving, or Deprecating Routes (Client Request)
-Use this prompt when a client asks to rename an existing page or remove an obsolete route.
-
-```markdown
-We need to [rename / move / remove] an existing route based on client feedback:
-- Existing route: [Insert path, e.g., /our-team or /faq]
-- Action: [Rename to /team / Remove and consolidate into /contact]
-
-Please:
-1. Move or remove the target route template/content.
-2. Set up a permanent 301 redirect from the old URL to the new destination to protect SEO and backlinks, each path in one place: EmDash Redirects (admin) for content-owned URLs on CMS sites, `astro.config.mjs` `redirects` for code-owned routes and on static sites (docs/site-working-rules.md).
-3. Update all internal links across existing pages and site menus (header, footer, CMS menus).
-4. Run `npm run verify` and, on a local build, `npm run check:quality -- --base <origin> --routes <changed routes>`; on EmDash also `npm run audit:html`. After deployment run `npm run check:live -- --origin <production URL>`: every sitemap page must answer 200 and the old URL must redirect.
-```
+When your change falls cleanly into one of these common patterns (outside the general `day-2-recipes.md` prompt above), specify it directly:
+- **Global or regional token update:** Align `AGENTS.md` `## Art Direction Record`, update the smallest scope in `src/styles/global.css` (`@theme` vs `:root --layout-*` alias vs regional rule), preview with `npm run design:tokens`, verify on `/_styleguide`, and run `npm run verify` + `npm run test:design`.
+- **Section layout refactor:** Compose with `<Section>`, `<Container>`, and `<Grid>` (or `.column-grid`) using layered CSS; compare the changed section against an unaffected reference across `390px`/`768px`/`1440px` and run `npm run verify`.
+- **New page or section:** Add CMS/Markdown content or wrap new `.astro` routes in `Base.astro`, keep images in `src/assets/` or Media Library, update navigation owners (`src/config/site.ts` or live EmDash menus), forward `{...entry.edit.*}`, and verify `npm run verify` + `npm run check:quality -- --base <origin> --routes <new route>`.
+- **Rename, move, or deprecate a route:** Register a 301 redirect in **one** place (EmDash Redirects for CMS content URLs; `astro.config.mjs` `redirects` for code-owned/static paths), update all menus/internal links, and verify `npm run verify`, `npm run audit:html`, `npm run check:quality`, and post-deploy `npm run check:live -- --origin <production URL>`.
 
 ### Day-2 Deploying Changes to Staging (Cloudflare Workers)
 Use this prompt when changes are ready for client review or pre-production testing on staging.
@@ -1013,34 +942,27 @@ For a new site or substantial overhaul, default to HTML/browser concepts served 
 Follow new-site-workflow and site-art-direction/references/design-iteration.md. I want to review the concepts by leaving comments on them before broad implementation (use `npm run design:review` in the browser by default, or my settled canvas tool). Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot as optional canvas alternatives if requested. Reuse settled choices and onboard me only for a missing connection step. Preserve [fixed brand/content/features]; explore [changeable scope] using a representative real route. For a new direction, compare two or three structurally distinct concepts side by side with desktop/mobile intent and full-size links. Show the render and recommend a meaningful next change; incorporate feedback in focused batches without recreating every route or the component library. Resolve direction selection, then calibrate native primitives, prove one real Astro route and roll out with browser acceptance. Keep one agent unless I request a handoff. Finish [authorized commit/push/applicable deployment, or local-only].
 ```
 
-### Direct Astro/browser, one agent
+### Browser-native or direct Astro iteration, one agent
 
 ```markdown
-Follow new-site-workflow, site-art-direction and astro-site-design. I want to iterate directly in Astro/browser with this agent. Preserve [fixed branding/content/features], and explore [changeable scope] for [representative route]. For a substantial overhaul, show two or three materially different native concepts under audit/visual-concepts/ using real copy or labeled drafts, at 1440×900 and 390×844. Compare them with an actionable recommendation and the choice you need from me before broad implementation. Keep the concrete surface/type/rhythm/action/motion recipes and record justified exceptions. After selection, calibrate production primitives on /_styleguide and test real routes, intermediate reflow, keyboard and content states. Finish [authorized commit/push/deploy targets, or local-only].
+Follow new-site-workflow, site-art-direction (`references/reference-research.md`, `references/design-iteration.md`) and astro-site-design. Keep this work in one agent unless I request a handoff.
+Preserve [fixed branding/content/features], and explore [changeable scope] for [representative route].
+Compare two or three structurally distinct native HTML/Astro concepts under audit/visual-concepts/ with real copy or labeled drafts at 1440×900 and 390×844, served with `npm run design:review` so I can pin comments directly on elements. Present the shortlisted references, recommended direction and open choices before broad implementation; after selection, calibrate primitives on /_styleguide, roll out routes with browser checks at 390/768/1440 and finish [authorized commit/push/deploy targets, or local-only].
 ```
 
-### OpenDesign design and implementation, same agent
+<a id="optional-canvas-design"></a>
+
+### Optional canvas design & implementation ([OpenDesign / OpenPencil / Brilliant / Penpot]), one agent
 
 ```markdown
-Use opendesign-site-design and Baseline's design-iteration workflow. Keep this task in one agent unless I request a handoff. Use the shared site-art-direction/references/reference-research.md step for the shortlist, including relevant public/local systems and templates, and reuse settled inspiration answers. Catalogue research is independent of this surface; connect the local OpenDesign daemon for the selected canvas/export operations. Present the named references with links/paths, the extent of inspection, their concrete influence on each concept and what our brief rules out, directly in chat and with the comparison. Author zero-JS HTML/CSS slices with data-od-id section anchors, validate with `od lint --fail-on p1`, export 1440×900 and 390×844 renders, and iterate based on my feedback. Resolve the direction selection, translate components into Baseline Astro primitives, calibrate on /_styleguide, and complete the routes. Finish [authorized commit/push/deploy targets, or local-only].
-```
-
-### OpenPencil design and implementation, same agent
-
-```markdown
-Use openpencil-site-design, the official open-pencil/open-pencil skill matching my desktop app/MCP release, and Baseline's shared design-iteration loop. Keep one agent unless I request a handoff. Confirm document identity and live schemas; preserve existing designs and [fixed commitments]. Use native layout and reusable variables/components for representative concepts, show renders and iterate my feedback in focused batches. Check exact font availability and long-copy/mobile constraints. Resolve the direction choice and save to an agreed local .fig path; verify recovery when needed. Apply the actual Baseline token/component APIs, prove one native Astro route, then roll out with styleguide/browser acceptance and [authorized release endpoint]. Exported design JSX is not production Astro. Avoid a duplicate full site or repeated library rebuilds during canvas iteration.
-```
-
-### Penpot design and implementation, same agent
-
-```markdown
-Use penpot-site-design and Baseline's shared design-iteration loop. Keep this task in one agent. Confirm the connected file/page matches [target]; onboard me only for the missing step. Read source CSS/component APIs and preserve [fixed commitments]. Develop representative concepts for [scope], show exports and iterate my feedback in focused batches using existing nodes/tokens/components. Preserve fluid expressions and real content ownership. Resolve the meaningful direction choice, then prove it in native Astro, calibrate /_styleguide and roll out. Browser-test affected routes at 390/768/1440 including important states, run installed checks and finish [authorized release endpoint]. Do not maintain a duplicate full Astro site during canvas edits or require a redundant same-agent handoff packet.
+Follow new-site-workflow, site-art-direction (`references/design-iteration.md`) and my settled canvas skill (`opendesign-site-design`, `openpencil-site-design`, `brilliant-site-design`, or `penpot-site-design` matching the installed app/MCP release). Keep this task in one agent.
+Confirm connection/file identity first; onboard me only for a missing step. Preserve [fixed branding/content/features] and explore [changeable scope] for [representative route] with two or three distinct concepts at 1440×900 and 390×844 intent. Use the shared reference-research and adaptation pass, inspect renders, check long-copy/mobile constraints, and iterate feedback in focused batches. Once a direction is chosen, save the Art Direction Record in AGENTS.md, calibrate /_styleguide, translate to native Astro primitives (exported markup/JSX is never pasted into public routes), browser-test at 390/768/1440, run installed checks and finish [authorized release endpoint].
 ```
 
 ### Optional design-agent handoff
 
 ```markdown
-Prepare a portable design brief for another agent to iterate in [OpenDesign / OpenPencil / Penpot] using Baseline's design framework. Include the actual direction, source token expressions/components, fixed/changeable commitments, representative real content/assets, 1440×900 and 390×844 intent, important states, the Art Direction Record and the Visual Self-Critique Rubric (`astro-site-design/SKILL.md`) with accepted exceptions. Include or attach the relevant skill/reference files so the other agent has the instructions. Keep source copy/CMS, CSS and visual proposals distinct. No credentials. Do not message or launch another agent; I will transfer the brief. That agent should save selected/draft board IDs, dated evidence, approval status, native mapping and open questions in a portable handoff.
+Prepare a portable design brief for another agent to iterate in [OpenDesign / OpenPencil / Penpot] using Baseline's design framework. Include the actual direction, source token expressions/components, fixed/changeable commitments, representative real content/assets, 1440×900 and 390×844 intent, important states, the Art Direction Record and the Visual Self-Critique Rubric (`astro-site-design/SKILL.md`) with accepted exceptions. Attach the relevant skill/reference files without credentials. Do not message or launch another agent; I will transfer the brief. That agent should save selected/draft board IDs, dated evidence, approval status, native mapping and open questions in a portable handoff.
 ```
 
 ### Implement a reviewed canvas design

@@ -2,15 +2,9 @@
 
 These presentation primitives use the existing Tailwind v4 semantic tokens. They have no queries, content schema, hydration, custom keyboard controller or automatic structured data. Import their Astro components and compose authored content in slots. Root and generated profiles share the implementations and calibration specimens.
 
-## Automatic-v2 contract
+## Automatic-v2, layers and spacing ownership
 
-The site-owned Base explicitly selects `spacingPolicy="automatic-v2"` on SiteShell; shared SiteShell defaults legacy for installed-site compatibility. Standard Sections and Containers provide structural stack gaps; `layout="custom"` relinquishes display/direction/gap. Breakout retains named tracks. RichText owns bounded editorial rhythm; structural collections own their alignment. CSS and the existing token CLI remain authoritative without a settings panel or second token store.
-
-## Cascade layers and spacing ownership
-
-Owned styles use `@layer base` or `@layer components`, after vendor/framework ownership and before utilities in the declared document order. Contextual defaults use `:where()`; `py-0`, `mt-0` and `gap-0` can override them without `!important`. Keyframes stay outside these rule layers. The parsed check covers owned standalone CSS, Astro styles, local imports and static overlays; third-party editor/admin styles have a separate boundary.
-
-Section owns block padding and a stack's container gap. `spacing="section|medium|content|none"` controls padding only, with none equal to zero. Ordinary Container owns content gap; Grid owns grid gap. Each primitive resets its local defaults from inherited root-context aliases. The shell pays horizontal gutters once and has no inferred block rhythm under v2. Intentionally scoped aliases inherit; local mode values do not.
+Site-owned Base layouts select `spacingPolicy="automatic-v2"` on `SiteShell` (`legacy` stays the default for older installed sites), and author CSS belongs in `@layer base` or `@layer components` with `:where()` defaults. Section/Container/Grid spacing, breakout tracks and `RichText` flow controls follow the contracts in [design framework](design-framework.md#cascade-and-layout-spacing-contract), with `Section spacing="section|medium|content|none"`.
 
 **Lists used as layout rows.** The base rule gives every `p` and `li` the prose measure (`max-width: var(--measure-reading)`). A `ul > li` list whose items are layout rows (linked rows with a photo, title and facts; a directory; a schedule) inherits that limit and stays at the reading width inside a full-width container. Lift it on the rows and keep it on prose:
 
@@ -22,10 +16,6 @@ Section owns block padding and a stack's container gap. `spacing="section|medium
 
 The narrowing only appears where the container is wider than the measure, so check a wide viewport (1440px) in a full-page capture; a narrow preview pane hides it.
 
-RichText establishes `.flow` and `data-editorial-content`; generic flow only spaces visible direct siblings. Editorial controls include heading/list/item/figure/quote/base flow spacing. Native CSS scope stops recursive list/quote defaults at islands and nested editorial boundaries. `flow={false}` removes both defaults, wrapperless unless attributes require a plain wrapper. Empty public content is omitted while real CMS edit metadata retains selectable empty fields.
-
-## Section, Grid and RichText
-
 ```astro
 <Section labelledBy="post-title">
   <article class="article-stack">
@@ -35,8 +25,6 @@ RichText establishes `.flow` and `data-editorial-content`; generic flow only spa
   <aside aria-label="Article facts">...</aside>
 </Section>
 ```
-
-`Section` renders a native section with `aria-labelledby`, `data-spacing` and a merged class list; its global contextual rules own the spacing. `Grid` accepts `minimum` and `gap`. `RichText` accepts `flow` and forwards other attributes to its wrapper. These APIs preserve zero-specificity contextual defaults while leaving every utility escape hatch open.
 
 ## Column grid
 
@@ -131,12 +119,4 @@ The structured content and interaction primitives (`Callout`, `Steps`, `Tabs`, `
 
 `/_styleguide` renders production primitives with independent/grouped disclosures, long German summaries, a dark surface, native Markdown or the platform Portable Text adapter, RTL wrapped siblings, wide/narrow unequal regions, stable editorial wrappers, intrinsic images and missing supporting content. The route and fixtures remain excluded from normal release artifacts.
 
-New generation receives these files through explicit manifests. Existing sites adopt components through [Baseline updates](baseline-updates.md), preserving calibrated tokens and reviewed synchronization records. Run `npm run verify`, build and affected rendered journeys. Do not apply starter infrastructure exemptions to client page implementations.
-
-## Automatic spacing and day-2 maintenance
-
-The shipped `automatic-v2` contract is detailed in [design framework](design-framework.md). New Bases explicitly enable it on SiteShell; shared SiteShell defaults legacy. Section's padding and container stack gap are separate, Container stacks with content gap, Grid owns its gap, and breakout retains named tracks. `spacing="none"` removes padding only. `layout="custom"` transfers display/direction/gap to the caller. Local mode values reset; regional `--layout-*` aliases intentionally inherit. A gap prop wins over the same passed style variable; a utility wins through the utilities layer. HTML attributes and unrelated classes/styles persist.
-
-Use CSS as the only spacing configuration. Pick an existing scale for a global density change, a root alias for one relationship, a regional alias for local density, a primitive gap for one composition, or an explicit utility for an exception. Keep generic flow to direct siblings and editorial behavior to RichText or explicitly marked prose; do not add child margins to a gapped group. Preview CLI changes, review the diff, write explicitly, verify/build and inspect actual affected placements. The token report is a bounded reference evaluation, not a browser or universal downstream consumer inventory.
-
-See [Baseline updates](baseline-updates.md) for taking component and helper updates on existing sites.
+New generation receives these files through explicit manifests; existing sites adopt components through [Baseline updates](baseline-updates.md). For day-2 spacing changes and CSS ownership rules, use CSS and the CLI scopes defined in [design framework](design-framework.md#8-contextual-spacing-maintenance).
