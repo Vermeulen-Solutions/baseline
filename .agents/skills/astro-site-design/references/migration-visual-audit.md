@@ -82,6 +82,22 @@ When the source uses Blocksy, Stackable, or Elementor, include its design config
 
 When repeated items have per-instance IDs or divergent builder styles, compare several instances and record the underlying content shape and any purposeful variants. Do not treat each generated selector as a separate design requirement: normalize recurring cards, feature rows, and calls to action into shared Astro components and data-driven variants, unless the visual audit confirms that a difference is intentional. Use source screenshots to detect genuine variation rather than inferring it from generated CSS alone.
 
+### 5. Classic PHP themes, layout selection, and asset rights
+
+When the source is a classic or block WordPress theme (`style.css`, `theme.json`, PHP templates, `functions.php`) rather than a page builder, map only the templates and registrations the target site uses instead of recreating WordPress's implicit template hierarchy:
+
+| WordPress source | Astro / target destination | Decision rule |
+| --- | --- | --- |
+| `front-page.php`, `home.php`, `single*.php`, `page.php`, `archive*.php`, `category.php` / `tag.php`, `search.php`, `404.php` | Explicit Astro routes (`src/pages/...`) matching the target URL plan | Follow the agreed URL inventory rather than WordPress filenames; template parts become ordinary Astro components |
+| `register_post_type()`, `register_taxonomy()` | Collections, fields, and taxonomies (EmDash schema or static Content Collections) | Preserve taxonomy hierarchy and match exact taxonomy names across queries |
+| `register_nav_menu()`, `register_sidebar()` | Named menus (`primary`, `footer`) and components (or EmDash Widget Areas) | Use a CMS Widget Area only when editors manage that region; keep fixed chrome as plain Astro components |
+| Reusable blocks / synced patterns | EmDash Sections (on EmDash sites) or shared Astro components | Use an editor-managed Section only when editors reuse and edit that block across pages |
+| Theme Customizer options | Site CSS tokens, Astro config, or CMS settings | Expose a value in the CMS only when an editor changes it independently of a deployment; keep build-time and design-system choices in code |
+| `wp_head` / `wp_footer`, `pre_get_posts`, `save_post`, shortcodes | Astro layout `<head>`/`<body>`, route query filters, or EmDash plugins | Keep static markup and query filters in Astro; move CMS-event hooks or runtime endpoints to a plugin rather than template code |
+
+- **Page-template selection:** For WordPress `page-{slug}.php` or page-template dropdowns, add a layout schema field only when editors choose between layouts on a per-page basis. Map the stored field value to a fixed table of statically imported Astro layouts; do not construct dynamic component import paths from CMS content.
+- **Theme and demo-asset licensing:** Inspect the source theme's actual license and bundled notices before reusing any code or assets. Do not assume demo content, images, fonts, or icons share the theme code's license: verify rights per asset, record attribution where the license requires it, and replace unlicensed demo assets with licensed or client-owned equivalents of matching proportion. Do not label a rebuilt Astro site GPL-2.0-or-later merely because the source was a WordPress theme.
+
 ## During implementation
 
 - Work from the route inventory, not just the homepage or whichever page is currently open.
