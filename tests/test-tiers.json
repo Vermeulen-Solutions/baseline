@@ -494,5 +494,17 @@
   "kept-sites.test.mjs": {
     "tier": "unit",
     "reason": "Verifies SHA-256 manifest integrity of frozen kept-site corpus and read-only audit/site:files/update:plan compatibility (~0.7s); reads checked-in files only"
+  },
+  "check-merge-readiness.test.mjs": {
+    "tier": "unit",
+    "reason": "Read-only head-SHA merge-readiness audit against temporary Git repositories (clean tree, scratch paths, conflicts, standards note, skipped gh)"
+  },
+  "check-change-contract.test.mjs": {
+    "tier": "unit",
+    "reason": "Validates Agreement-to-Proof change contract markdown structure, A<n>/P<n> pairing and Verified proof statuses on disk"
+  },
+  "check-branch-scope.test.mjs": {
+    "tier": "unit",
+    "reason": "Validates git diff --name-only <base>..<head> against --allow globs in temporary Git repositories"
   }
 }

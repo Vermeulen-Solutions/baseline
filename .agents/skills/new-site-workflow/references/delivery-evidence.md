@@ -2,6 +2,10 @@
 
 Use during representative implementation and delivery, or when a scoped change affects repeated content, reuse, editing or loading behavior. Reuse route notes, calibration and the execution register; this reference does not add a mandatory document, tool or checkpoint. Source observations, browser observations and owner acceptance are distinct evidence.
 
+## Evidence states
+
+Report every check in this reference with one of the four states and the commit it ran against, as [site-maintenance.md](site-maintenance.md#pin-verification-to-a-commit) defines them: **Pass**, **Fail**, **Blocked** (with the reason and who can unblock it) or **Unrun**. Source, browser, owner-task and owner-acceptance evidence stay separate rows, so a Pass on a source check does not close the browser or owner row. An owner task the owner has not done yet is Unrun; it is Blocked only when something named prevents it. A check run before a later commit is rerun for the files that commit touched.
+
 ## Show what was built
 
 For the representative journey, give the operator a compact map: **route → template/components → repeated data source or field owner → editing location → observed result**. Point to actual source/entry/field identities and describe unresolved relationships. Do not copy full schemas, component APIs or inventories into another registry. The optional installed `baseline:inspect -- --structure --json` can supply bounded source observations; ordinary source review remains complete when it is unavailable. Imported code, literal field hints and source loops do not establish runtime use or successful editing.
@@ -48,4 +52,4 @@ When loading behavior matters or a representative release review is in scope, us
 
 Within authorized review work, translate each meaningful comment or chat request into **feedback → confirmed target → bounded change → inspected result → remaining status**. Reuse an existing tracker/decision note. Confirm the document/route and affected component/token/content owner before writing; broaden verification when a shared change affects sibling pages. Apply a small coherent batch, then inspect the relevant saved render or actual browser result.
 
-Distinguish addressed in concept, implemented, browser-verified and owner-approved where those differ. A resolved comment is not approval or native-route acceptance. Reacquire targets after reconnect/reopen and inspect current state before retrying uncertain writes. Use supported comment APIs when available, with the selected design skill's permission/identity rules; chat and a small before/after comparison remain complete alternatives. Do not add a messaging service, duplicate full-site canvas or mandatory reviewer to perform a local correction.
+Distinguish addressed in concept, implemented, browser-verified and owner-approved where those differ; each is its own row with its own state. A resolved comment is not approval or native-route acceptance. Reacquire targets after reconnect/reopen and inspect current state before retrying uncertain writes. Use supported comment APIs when available, with the selected design skill's permission/identity rules; chat and a small before/after comparison remain complete alternatives. Do not add a messaging service, duplicate full-site canvas or mandatory reviewer to perform a local correction.

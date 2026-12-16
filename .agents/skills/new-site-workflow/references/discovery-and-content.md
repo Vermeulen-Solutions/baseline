@@ -6,6 +6,8 @@ Read during Stage 1 for a new site or substantial change to its audience, offer 
 
 Start with supplied briefs, call notes, existing pages, reviews, approved research and assets. Identify what is known, contradictory or missing before asking. An existing site's claims are source material to check, not automatic evidence that those claims remain true or may be republished.
 
+**Conversation-to-brief and out-of-v1 extraction.** When input arrives as a call transcript, chat thread or email dump, extract every confirmed fact into `PRODUCT.md` first and pull every explicit scope exclusion into `Capabilities and Constraints → Deferred or excluded` before asking a single question. Ask only the remaining consequential gaps.
+
 Use **core discovery** for a clear small brief: intended outcome, priority visitor, offer or service, next action, available evidence and delivery constraints. Use **deeper discovery** when positioning is unclear, audiences compete, the buying journey is complex or a redesign must address documented underperformance. Depth is independent of Express/Standard and platform; a small sales page can need deeper discovery, while a large migration can reuse a sound brief.
 
 **Refinement requests start open.** When the owner asks to make an existing site "sleeker", "more modern" or similar, first ask what bothers them when they look at it, in their own words, before offering options. If you do offer options, span opposite directions (quieter and livelier); options built only on your own reading can send the work the wrong way (a "sleeker" request turned out to mean "less sterile, more fun"). Treat the adjective as unresolved until there is a feeling or an example.

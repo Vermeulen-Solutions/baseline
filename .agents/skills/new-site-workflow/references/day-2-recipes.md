@@ -4,6 +4,16 @@ Read this for an everyday change on a site that is already built: a new page, a 
 
 Every recipe ends the same way: `npm run verify`, a build served locally, and `npm run check:quality -- --base <origin> --routes <changed routes>`; for visible changes also `audit:ui` on the changed routes and the art-direction gate. A green check is evidence, not approval.
 
+Every recipe also starts the same way: note the commit it starts from (`git rev-parse HEAD`) and, before a production CMS write on D1, a Time Travel bookmark, so the change has a known rollback target ([site-maintenance.md](site-maintenance.md#record-a-rollback-anchor-before-the-first-edit)). A change of 4 or more files or a hard-to-reverse one leaves the recipes for the routes in that file's "Route the change by scope and reversibility".
+
+## Refresh dated content
+
+- Search the content and the source for what has gone stale: dates that have passed (events, offers, "until" a date, seasonal opening times), past years written as the present ("this year", a typed copyright year, "in 2023 we are"), launch residue ("new website", "coming soon", "opening soon", sample or placeholder copy) and retired names (an old product, team member, address, phone number or partner). On static sites search the Markdown and `src/` with `git grep -n`; on EmDash use the admin's search or the CLI's content listing (the `emdash-cli` skill), since the source holds only seed text.
+- Let code write the current year: when the footer shows a copyright year, it renders `new Date().getFullYear()` rather than a typed year. On a static site that runs at build time, so the year changes at the next build.
+- Ask the owner about each past event and retired name before deleting it: some stay as an archive with a past-tense label, and a removed public page needs its 301.
+- On EmDash edit the live entries (admin or CLI), not `seed/seed.json`: a seed change does not reach live content.
+- **Check:** a repeat of the search finds none of the stale terms on public routes, `check:quality` on the changed routes, and the footer year (when shown) on the built page.
+
 ## Add a page
 
 - **EmDash:** an editorial page is content. Create it in the admin (Pages), or seed it when it must exist on every install. Give it its own SEO title and description (60 and 70 to 160 characters) and add it to the menu in the admin. Only a page with behaviour code (a calculator, an integration) becomes a route in `src/pages/`, using `Base.astro`.

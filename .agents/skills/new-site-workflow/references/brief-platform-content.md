@@ -52,6 +52,18 @@ Before modeling custom collections or writing custom JavaScript for complex capa
 
 Record decisions that constrain later stages, especially locale URL behavior, deployment target, media storage, plugin sandbox runners, and whether content will be imported or authored fresh.
 
+### Subsystem architecture comparisons
+
+When choosing between genuine subsystem architectures (such as a sandboxed plugin versus a native Astro route, edge caching strategy, custom form/booking pipeline or multi-locale routing), compare 2 or 3 real options with each item below so recommendations stay grounded in actual boundaries rather than abstract pros and cons:
+
+- **Boundary and ownership:** which files, database tables, cookies or external accounts each option owns.
+- **Public interface sketch:** the exact route paths, query signatures or prop shapes callers depend on.
+- **Migration path:** how existing data, URLs and templates move without downtime or broken links.
+- **Local testability:** what runs deterministically in local Node/SQLite/Astro without live external keys.
+- **Operational cost:** build minutes, hosting tiers, storage, cron or sandbox runner dependencies.
+- **Before and after diagram:** one 6 to 10 node Mermaid `flowchart` showing the current and proposed request or data path.
+- **Main reason a team might pick another option:** state the strongest concrete case against the recommended option so alternatives are weighed fairly.
+
 **Gate:** later work has a known runtime, localization model, and plugin sandbox decision. Deferred deployment details are explicitly marked and do not block local design work unless they affect architecture.
 
 **Stage 2 completion:** Report the selected profile, editing owner, hosting, locale policy, publishing latency and infrastructure costs. Explain the next content step in that profile's terms: typed files for static, paired file/forms for Sveltia, or relational collections/admin for EmDash. Ask about schema choices only when still unresolved.

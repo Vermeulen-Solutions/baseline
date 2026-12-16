@@ -37,6 +37,89 @@ Follow [Audit requests and release completion](decisions-and-release.md#audit-re
 
 Commands named in Baseline skills are this starter's script names. Older or receipt-free checkouts often lack newer scripts (`verify`, `verify:fast`, `doctor`, `audit:html`, `check:art-direction`, `design:tokens`, `test:design`, `sync:baseline`, `audit:page`) or `docs/` guides: inspect `package.json` `scripts` (and `commands` in `baseline:inspect --json` when installed, noting it covers core scripts only) before running any named command. When a command is absent, use the site's own equivalent from its `AGENTS.md` and `package.json` (for example `typecheck`, `test`, lint, and `build` in place of `verify`) or run manual source and browser checks and report them as manual. Never install Baseline tooling or CMS packages solely to match a script name; adding missing capabilities is a separate reviewed adoption via `docs/baseline-updates.md`.
 
+## Route the change by scope and reversibility
+
+Before planning, read the affected source and run `git log -n 10 --oneline` on the current branch: the plan then follows the repository's recent conventions and does not redo or undo recent work. Take the first row whose fact holds. The rows run from the heaviest to the lightest, so a two-file change to a redirect is still a contract.
+
+| Fact about the change | Route | What exists before the first edit |
+| --- | --- | --- |
+| Hard to reverse or with a wide blast radius: a live schema or D1 migration, a bulk CMS write, a public URL or redirect change, an authentication, CSP or form-endpoint change, a breaking change to a shared primitive's props or defaults | [Change contract](#change-contract-agreement-to-proof) | `audit/contracts/<slug>.md` with `A1..An` paired to `P1..Pn`, rollout and rollback; `npm run check:contracts` passes |
+| Spans more than one pull request or session | [Phased plan](decisions-and-release.md#phased-multi-session-plans) | the plan file, with the current phase's decisions resolved |
+| Touches 4 or more files, a shared component or token, or leaves a product or edge-case question open | [Scoped plan](#scoped-plan) | the read-only scoped plan, shown in chat |
+| 1 to 3 local files, undone by reverting one commit | Recipe | the matching recipe in [day-2-recipes.md](day-2-recipes.md), or the loop in this file |
+
+A phase of a phased plan that meets the first row writes its own contract. Every route records a [rollback anchor](#record-a-rollback-anchor-before-the-first-edit) and ends with the [pinned verification table](#pin-verification-to-a-commit).
+
+### Scoped plan
+
+Draft it read-only: no source edits until it has been shown. Keep it to one screen.
+
+- **Result:** the observable outcome in one sentence, and what stays unchanged.
+- **Confirmed from code:** facts settled by reading source, each with its `file:line`. These are not questions for the owner.
+- **Genuinely unresolved:** each open question, why its answer changes the implementation, and the recommended default.
+- **Changes:** `Area | Files | Summary` rows.
+- **Out of scope:** what this change leaves alone.
+- **Verification:** the rows the [pinned verification table](#pin-verification-to-a-commit) will hold.
+
+Ask the unresolved questions in chat ([decisions-and-release.md](decisions-and-release.md#decision-and-question-policy)). When authorization already covers the work and every question has a recommended default, record the defaults as assumptions and continue.
+
+### Change contract (agreement to proof)
+
+A contract fixes, before the first edit, what the change promises and how each promise is proven. Scope then cannot drift silently, and the proof is not chosen after the result is known. Save it as `audit/contracts/<slug>.md`:
+
+```markdown
+# <Change title>
+
+Status: Draft
+Rollback anchor: <commit SHA>; <D1 Time Travel bookmark, when production data is written>
+
+## Scope
+In: ... Out: ... Invariants: what stays true throughout (existing entries load, published URLs answer).
+
+## Agreement
+| ID | Observable requirement |
+| --- | --- |
+| A1 | /old-services answers 301 to /services |
+
+## Proof
+| ID | Proves | Command or observation | Status |
+| --- | --- | --- | --- |
+| P1 | A1 | request /old-services on the built preview and read the Location header | Unrun |
+
+## Rollout & Rollback
+1. Step, and the rollback that undoes it (returning to the anchor).
+
+## Revision History
+| Date | Change | Reason | Agreed by |
+| --- | --- | --- | --- |
+```
+
+- `Status` is `Draft`, `Agreed` or `Verified`. Each proof row's status is `Pass`, `Fail`, `Blocked` or `Unrun` ([the four states](#pin-verification-to-a-commit)).
+- Every `A<n>` is named in the `Proves` column of at least one proof row, and every proof row names an existing `A<n>`: a requirement without proof is a wish, and a proof without a requirement is scope nobody agreed.
+- `Verified` means every proof row is `Pass` against the final commit.
+- When the scope changes mid-flight, add a Revision History row and the new A and P rows before editing further. Earlier rows stay as they were, so the record shows what changed and why.
+
+`npm run check:contracts` validates every `audit/contracts/*.md` (sections, pairing, status) and passes when the folder is absent.
+
+### Pick the evidence for the question
+
+Each question a change raises has a minimum check. A check from another row is not proof for this one: a green build says nothing about an editor save.
+
+| Question the change raises | Minimum check |
+| --- | --- |
+| Does it still build and type-check? | `npm run verify` and `npm run build` |
+| Does the page render as intended? | the built preview at 390 px and 1440 px; `audit:ui` on the changed routes |
+| Does a client script run? | headless Chromium on the route with `pageerror` and `console.error` listeners, plus rapid repeated interaction |
+| Can the editor still change it? | a real save, reload and public render through the content owner |
+| Does an old URL still answer? | a request to the old path that reads a 301 to the new one |
+| Is the copy right for the visitor? | `check:quality` on the changed routes |
+| Is an endpoint safe? | invalid, unauthenticated, honeypot and rate-limited requests refused ([Day-2 hygiene rules](#day-2-hygiene-rules)) |
+| Did data survive a migration? | row counts and sample records compared before and after, on a local copy first |
+
+### Record a rollback anchor before the first edit
+
+Write down the commit the change starts from (`git rev-parse HEAD`) in the plan, contract or tracker, and on EmDash with D1 a Time Travel bookmark before any production write. A rollback then has a known target instead of a guess. Until a check has run against the edited source, describe the change as "changed in code, not yet tested", never as fixed or done.
+
 ## Follow the affected surfaces
 
 | Request | Inspect before changing | Evidence for completion |
@@ -212,6 +295,35 @@ For a request with several deliverables, keep a compact requirement-to-evidence 
 Before a final response, reconcile every requested result against source and evidence. A proposal reconstructed after route edits does not satisfy a requested pre-implementation review. A passing build does not close browser, editorial or provider rows. Continue unfinished required work within existing authorization when supported tools/access remain available. Do not silently narrow the scope or label remaining acceptance as complete; if a real blocker requires user input or an external change, state it precisely and retain the next executable action. An agreed local-only deliverable may be complete with separately named launch acceptance pending.
 
 When resuming, reconcile historical limitations with later results: retain failed-attempt evidence, mark superseded captures/checks and update current status. Report implementation, local automated checks, rendered behavior, CMS acceptance and deployment separately. Keep brief/design facts in their established home; record what was committed, pushed or deployed only when observed.
+
+### Pin verification to a commit
+
+Derive the rows from the diff, not from memory: `git diff <base>...HEAD --stat` lists every changed file, and each file belongs to at least one row. Record the commit the checks ran against, since a check run before a later commit does not cover it.
+
+Verified at `<short SHA>` against `<base>`:
+
+| ID | Changed files | Check | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| V1 | `src/components/Card.astro` | `audit:ui` on `/services` at 390 and 1440 | Pass | no findings |
+| V2 | `src/pages/contact.astro` | invalid submission refused | Blocked | the form provider key is not available locally; the owner can run it on the preview |
+
+Each result is one of four states:
+
+- **Pass:** the check ran against this commit and met its expectation.
+- **Fail:** it ran and did not. The row stays until a later commit passes it.
+- **Blocked:** it could not run, with the concrete reason (missing access, tool or data) and who can unblock it.
+- **Unrun:** not attempted yet. A handoff that still has an Unrun row says so and does not report the work as done.
+
+When a commit lands after the table, rerun the rows whose files it touches and update the SHA.
+
+### Read your own diff before pushing
+
+Before each commit or push, read `git diff <base>...HEAD` once from top to bottom and check four things:
+
+1. Every changed file belongs to the agreed scope; no stray debug output, temporary files or unrelated reformatting.
+2. The empty, error and missing-field states of the changed code are handled.
+3. No secret, token, private key, local address or preview URL is in the diff.
+4. Every agreed requirement (scope line, contract row or register row) has its verification row.
 
 ## Day-2 hygiene rules
 
