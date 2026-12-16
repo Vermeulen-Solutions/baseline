@@ -320,10 +320,6 @@
       "disposition": "shared",
       "static": "copy"
     },
-    "scripts/organize-media.mjs": {
-      "disposition": "emdash-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
     "scripts/register-site.mjs": {
       "disposition": "adapt-before-static",
       "static": "omit-until-explicitly-allowlisted"
