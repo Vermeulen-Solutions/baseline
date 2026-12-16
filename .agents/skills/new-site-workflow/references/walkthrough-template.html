@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Change Walkthrough — {{TITLE}}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --pass-bg: #dcfce7;
+      --pass-fg: #166534;
+      --warn-bg: #fef3c7;
+      --warn-fg: #92400e;
+      --fail-bg: #fee2e2;
+      --fail-fg: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px 64px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .container { max-width: 980px; margin: 0 auto; }
+    header, section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
+    h2 { margin: 0 0 14px; font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 16px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-pass { background: var(--pass-bg); color: var(--pass-fg); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
+    .svg-frame {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 16px;
+    }
+    .svg-frame svg { display: block; max-width: 100%; height: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; background: #f8fafc; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      background: #f1f5f9;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>{{TITLE}}</h1>
+      <div class="meta">
+        <span>Branch: <code>{{BRANCH}}</code></span>
+        <span>Base: <code>{{BASE}}</code></span>
+        <span>Commit: <code>{{COMMIT_SHA}}</code></span>
+        <span class="badge badge-warn">{{VERDICT_LABEL}}</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>Summary</h2>
+      <p>{{SUMMARY}}</p>
+    </section>
+
+    <section>
+      <h2>Before &amp; After Architecture</h2>
+      <div class="svg-frame">
+        <!-- Keep 6-10 nodes, explicit viewBox, role="img", aria-label, >=16px inner padding, wrapped <tspan> labels -->
+        <svg viewBox="0 0 840 240" width="100%" role="img" aria-label="Before and after architecture diagram">
+          <rect x="16" y="16" width="380" height="208" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+          <text x="36" y="46" font-size="14" font-weight="700" fill="#475569">BEFORE</text>
+          <rect x="444" y="16" width="380" height="208" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+          <text x="464" y="46" font-size="14" font-weight="700" fill="#1d4ed8">AFTER</text>
+        </svg>
+      </div>
+    </section>
+
+    <section>
+      <h2>Key Changes &amp; Reviewer Focus</h2>
+      <table>
+        <thead>
+          <tr><th>Area</th><th>Files</th><th>What Changed</th><th>Risk / Focus</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{{AREA}}</td>
+            <td><code>{{FILES}}</code></td>
+            <td>{{WHAT_CHANGED}}</td>
+            <td>{{FOCUS}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Verification Evidence</h2>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Check / Command</th><th>Status</th><th>Observed Output</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{{CHECK_ID}}</td>
+            <td><code>{{COMMAND}}</code></td>
+            <td><span class="badge badge-pass">Pass</span></td>
+            <td>{{OUTPUT}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Open Risks &amp; Questions</h2>
+      <ul>
+        <li>{{RISK_OR_QUESTION}}</li>
+      </ul>
+    </section>
+  </div>
+</body>
+</html>
