@@ -4,7 +4,7 @@ The optional `src/lib/public-feed-cache.ts` helper keeps request-owned evidence 
 
 ## Host contract
 
-Use an SDK that validates the source protocol. Eventual 0.15.0 is one supported consumer: its `publicFeedCacheOptions()` validates versioned dependencies and expiry and enforces a 15-second ceiling. Read its [integration guide](https://github.com/Vermeulen-Solutions/eventual-emdash-sandbox/blob/v0.15.0/docs/public-feed-caching.md) and verify the source package and backend versions together. Baseline adds no Eventual dependency, collection names or plugin ownership changes.
+Use an SDK that validates the source protocol. Eventual 0.15.0 is one supported consumer: its `publicFeedCacheOptions()` validates versioned dependencies and expiry and enforces a 15-second ceiling. Read its [integration guide](https://github.com/Vermeulen-Solutions/eventual-rsvp-core/blob/v0.15.0/docs/public-feed-caching.md) and verify the source package and backend versions together. Baseline adds no Eventual dependency, collection names or plugin ownership changes.
 
 At request start, create one state with `createPublicFeedCacheState()`. Pass it explicitly through query helpers. Call `recordPublicFeed(state, parsedFeed, rendererBoundaries)` for every successful result, including empty splits. Retain every original absolute expiry. Failed terminal splits/renderers set `state.failed = true`; a retryable failed parent resolved completely by child results is not itself an evidence part. Never key state by a shared runtime singleton.
 

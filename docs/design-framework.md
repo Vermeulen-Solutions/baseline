@@ -155,7 +155,7 @@ Use `layout="custom"` when the caller owns display, direction and gaps. Ordinary
 <Section labelledBy="news" spacing="content">
   <Container width="content">
     <h2 id="news">News</h2>
-    <Grid minimum="standard" gap="var(--spacing-content)">
+    <Grid minimum="standard" gap="content">
       <!-- Repeated cards -->
     </Grid>
   </Container>
@@ -228,9 +228,9 @@ Nested list indentation, list-item rhythm and internal quote paragraphs are boun
 - **Background & Mask Helpers:** Mark background media with `.is-bg` (its parent automatically becomes `position: relative; isolation: isolate` via `:where(:has(> .is-bg))`), and apply `.fade--bottom`, `.fade--top`, `.fade--block`, or `.fade--inline` (`--fade-amount: 25%`) for surface-independent `mask-image` fades.
 - **Document stability & interaction choreography (`global.css`, `src/lib/behaviours.ts`):**
   - `html` leaves `scrollbar-gutter` unset by default (opt-in per site only when short full-bleed bands will not expose a 15px empty classic-scrollbar gutter on Windows/Linux).
-  - Core interactive controls (navigation, disclosures, dialogs, forms) stay zero-JS and token-bound; progressive-enhancement visual behaviours (staggered reveals, sticky-split image swaps, pointer spotlights) mount cleanly through `registerBehaviours` in `src/lib/behaviours.ts` (`data-behaviours-ready="true"`, `AbortSignal`, View Transition swap and BFCache cleanup) while keeping content visible without script and standing still under `prefers-reduced-motion: reduce`.
+  - Core interactive controls (navigation, disclosures, dialogs, forms) stay zero-JS and token-bound; progressive-enhancement visual behaviours (staggered reveals, sticky-split image swaps, pointer spotlights) mount cleanly through `registerBehaviours` in `src/lib/behaviours.ts` (`data-behaviours-ready="true"`, `AbortSignal`, View Transition swap and BFCache cleanup) while keeping content visible without script and standing still under `prefers-reduced-motion: reduce`. When the Art Direction Record selects `Motion Tier: impression`, the smoothed scroll, Interlude page transitions and pinned scene in `astro-site-design/references/impression-motion.md` apply.
   - Hover styles exist only inside `@media (hover: hover)` (Card uses `(hover: hover) and (pointer: fine)`), so a tapped control on a touch screen does not stay highlighted. Focus styles are never gated, and keyboard focus gets the same feedback as hover wherever hover changes more than colour (Card media zoom, `.icon-nudge`).
-  - Animate `opacity`, `transform`, `translate` and `scale` only. Never transition `width`, `height`, `margin`, `padding` or `top`/`left`; the size change of the sticky header belongs to `[data-compact]`, not to `[data-scrolled]` (`check:css` enforces that one).
+  - Animate `opacity`, `transform`, `translate`, `rotate` and `scale` only (plus `stroke-dashoffset` or `clip-path` reveals on drawn world objects). Never transition `width`, `height`, `margin`, `padding` or `top`/`left`; the size change of the sticky header belongs to `[data-compact]`, not to `[data-scrolled]` (`check:css` enforces that one).
   - Entry motion uses `@starting-style`; exit motion of a top-layer element lists `display` and `overlay` with `allow-discrete` so it stays visible until it has faded. Every `@starting-style` block and every new transition sits inside `@media (prefers-reduced-motion: no-preference)`; the global reduced-motion rule is the backstop, not the design.
   - Dialogs rise in over `--duration-base` on `--ease-smooth` and leave over `--duration-fast` on `--ease-exit`, with the backdrop fading alongside. The phone Menu panel settles in from `-0.5rem`; closing a native disclosure is instant.
   - **Cross-document page transitions:** `SiteShell pageTransitions="cross-document"` emits `@view-transition { navigation: auto; }` inside `prefers-reduced-motion: no-preference`, so same-origin page loads crossfade with no script (Chromium and Safari; other browsers load normally). The starter Base layouts opt in; EmDash's Base turns it off in visual edit mode. Mark the single sticky header `data-vt-header`: it is named `site-header` only while a transition is active (`:active-view-transition`), because a permanently named element is composited on its own layer and its text antialiases differently at rest. The starter Base layouts also set `prefetch="moderate"` (speculation-rules prefetch; see [navigation lifecycle](reusable-public-patterns.md#navigation-lifecycle-and-warming)). A site that adds `<ClientRouter />` sets `pageTransitions="none"` and `prefetch="off"`; the router owns navigation and warming then.
@@ -245,8 +245,6 @@ Nested list indentation, list-item rhythm and internal quote paragraphs are boun
 Start `npm run dev` and use its **Component calibration** path on the local origin printed by Astro. The path follows `base` and `trailingSlash`: generated static sites default to `/_styleguide/`, whose slashless variant returns 404. EmDash's default accepts `/_styleguide`. A release preview intentionally returns 404; use development or `npm run fixtures:build` followed by `npm run fixtures:serve` for calibration. Do not rebuild fixtures merely to recover from a missing slash.
 
 `npm run verify` continues to audit the installed site's real tokens, contrast, font loading, edit targets and source contracts after `--init-client`. Algorithm tests use fixed neutral specimens and synthetic exception lists; profile-generator rehearsals use a separate synthetic source. They do not restore starter exemptions or neutral colours in the client site. The production generator still refuses unreviewed source bytes.
-
-Byte-bound migration fixtures use LF checkouts through `.gitattributes`, keeping their reviewed hashes and reports unchanged on Windows. This does not rewrite files already checked out as CRLF. If updating an older checkout, inspect `git ls-files --eol tests/fixtures` and preserve local fixture edits before using a fresh checkout with the new attributes. Do not rebaseline evidence hashes to make a line-ending error pass.
 
 Baseline treats `src/styles/global.css` as the single source of truth for tokens, backed by an automated CLI engine (`scripts/design-system.mjs`) and live Vite HMR on `/_styleguide`:
 
@@ -311,7 +309,7 @@ Choose the smallest scope that answers the change request:
 | Whole site's spatial scale | Existing `@theme --spacing-*` values | Deliberate `--space-scale` recalibration |
 | All structural grid gaps | Regular root alias | `--layout-grid-gap: calc(var(--spacing-grid) * 0.75)` |
 | One region's density | Layered regional alias | `@layer components { :where(.compact-region) { --layout-content-gap: var(--spacing-content); --layout-container-gap: var(--spacing-content); } }` |
-| One primitive | `gap` prop or local property | `<Container gap="0px">` |
+| One primitive | `gap` prop or local property | `<Container gap="none">` |
 | One explicit exception | Utility | `<Grid class="gap-0">` |
 | Editorial media relationship | Prose control on its boundary | `<RichText style="--figure-spacing: 2rem" ... />` |
 

@@ -28,7 +28,7 @@ Baseline provides two Astro foundations and three Platform Profiles: **`static`*
 - **[Detailed Site Working Rules](site-working-rules.md):** task-specific implementation, rendering, layout and production contracts for the root foundation.
 - **[Maintaining Baseline](../CONTRIBUTING.md):** contributor and agent guidance for improving the reusable starter, generators, distribution and checks.
 
-Current EmDash pin: 1.8.0; see [the upgrade and adoption guide](emdash-1.8-upgrade.md). Native Forms 0.2.17 remains opt-in.
+Current framework and plugin adoption details live in [the EmDash 1.8 upgrade guide](emdash-1.8-upgrade.md) and [Forms & Verification](forms-adoption.md).
 
 CMS modeling, deployment, registry and migration guides below apply to `emdash` unless stated otherwise. Static Sveltia projects include their own `docs/sveltia-cms.md` for repository configuration, OAuth proxy/PAT options and native media paths.
 
@@ -54,11 +54,11 @@ Agent instructions require saving the art-direction record before visual impleme
 *Mathematical consistency over arbitrary utility classes.*
 
 - **[Design Framework & Token Physics](design-framework.md)**  
-Bounded fluid scales, root-font/inline-axis assumptions and diagnostics, reading measures (`68ch`), and structural layout primitives.
+Bounded fluid scales, `npm run design:tokens` lane presets and WCAG contrast checks, reading measures (`68ch`), structural layout primitives, and why editor-built landing pages use predefined sections rather than a page builder plugin.
 - **[Brilliant Onboarding](brilliant-onboarding.md)** Editable canvas for an owner who edits by hand, with tested native components/modes, export/undo limits and native Astro proof.
 - **[Canvas Kit](canvas-kit.md)** Source-derived tokens and semantic previews for an external design canvas.
 - **[HTML Artifact Preflight](artifact-lint.md)** `design:artifact-check` for HTML concepts and exports, without OpenDesign or a browser.
-- **Canvas onboarding:** [OpenPencil](openpencil-onboarding.md) (local `.fig` canvas), [Penpot](penpot-onboarding.md) (shared cloud review) and optional [OpenDesign](opendesign-onboarding.md).
+- **Concept review & canvas onboarding:** browser-native concepts via `npm run design:review` (default for element-pinned comments), plus optional [OpenDesign](opendesign-onboarding.md), [OpenPencil](openpencil-onboarding.md), [Brilliant](brilliant-onboarding.md) and [Penpot](penpot-onboarding.md).
 - **[Native Composition](native-composition.md)** Open-slot Disclosure, Cluster and Sidebar contracts, intrinsic wrapping, CMS/static content ownership and manual acceptance limits.
 - **[Reusable Public Patterns & Primitives](reusable-public-patterns.md)**  
 An index of every shipped component with its props: SiteShell, Section/Container/Grid with token `gap`, Cards/media and galleries, ClientRouter lifecycle, warming and speculation-rules prefetch, progressive forms with inline field errors, skeleton geometry, directional transitions and persistent swaps, accessible Tabs/CopyButton/theme controls, BeforeAfter, Stars and quote helpers, Hours, consent-aware Analytics, ConsentBanner, click-to-load VideoEmbed/MapEmbed, heading/TOC/Callout/Steps primitives, and platform capabilities.
@@ -68,9 +68,9 @@ An index of every shipped component with its props: SiteShell, Section/Container
 
 ## 🗄️ 3. Content Architecture & WordPress Migration
 
-- **[WordPress Dashboard Migration for Every Profile](wordpress-migration.md)** First-party exporter/WXR capture with media, native EmDash handoff and protected Markdown/assets/Sveltia output for static projects.
-
 *Relational modeling, schema safety, and client-friendly CMS administration.*
+
+- **[WordPress Dashboard Migration for Every Profile](wordpress-migration.md)** First-party exporter/WXR capture with media, native EmDash handoff and protected Markdown/assets/Sveltia output for static projects.
 
 - **[WordPress Content Modeling & Candidate Register](wordpress-content-modeling.md)**  
 Methodology for migrating WordPress sites: hunting for implicit content entities buried in page builder blocks or ACF repeaters, relational normalization, `routable: false`, admin language strategy, and manifest-driven media preparation (`npm run media:migrate-wp`).
@@ -95,11 +95,9 @@ Form handling, server-side recovery validation, and Cloudflare Turnstile spam pr
 
 *Code-first token calibration, component quarantine, and local visual verification.*
 
-- **[Design Framework, Token Presets & Page Builders](design-framework.md)**  
-How `npm run design:tokens` seeds lane presets, checks 14 semantic WCAG relative-luminance contrast pairs across default/dark/restored-light surfaces, validates bounded fluid math, and why editor-built landing pages use predefined sections rather than a page builder plugin.
-- **[Font Source Preflight](font-preflight.md)** Exact-case local font references, format/header and descriptor checks, typography roles, unresolved-source advice and the browser acceptance boundary.
 - **[Component Quarantine & Styleguide Fixtures](styleguide-fixtures.md)**  
 How `/_styleguide` renders components and responsive stress cases in isolation before page assembly, and how the route is automatically excluded (404) from production builds.
+- **[Font Source Preflight](font-preflight.md)** Exact-case local font references, format/header and descriptor checks, typography roles, unresolved-source advice and the browser acceptance boundary.
 - **[Local Visual Regression Testing](visual-regression.md)**  
 Local-first Chromium screenshot regression testing harness for Windows, macOS and Linux, with per-system references (`npm run test:visual`). Catch unintended layout reflows without Docker or consuming GitHub Actions runner quotas.
 - **[AI-Native Visual Design, Component Sourcing & DESIGN.md Interchange](design-interchange.md)**  
@@ -126,7 +124,7 @@ Progressively enhanced PhotoSwipe lightboxes embedded directly within Portable T
 - **[AI Developer Prompt Library](prompt-library.md)**  
 Curated prompts for new sites, component quarantine, WP migrations, live token tuning, and domain cutovers.
 - **[Agent Documentation & MCP Setup](agent-documentation.md)**  
-Connecting coding assistants to official Astro/EmDash docs, optional design MCP sources (`designmd-mcp`, `21st.dev`, `Nicelydone`, `Stitch`) used through shared reference research and component quarantine, and generating site-level access tokens with `npm run mcp:token`.
+Connecting coding assistants to official Astro/EmDash docs, optional design MCP sources (`designmd-mcp`, `Inspicado`, `21st.dev`, `Nicelydone`) used through shared reference research and component quarantine, and generating site-level access tokens with `npm run mcp:token`.
 - **[Skill Synchronization](skill-synchronization.md)**  
 Managing staged updates for mirrored EmDash skills (`sync:emdash-skills`) and shared Vermeulen-maintained skills (`sync:site-skills`) while protecting local customizations.
 - **[Writing Baseline Skills](skill-writing.md)**  

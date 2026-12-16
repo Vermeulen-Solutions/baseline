@@ -1,6 +1,6 @@
 # Penpot Onboarding for Baseline
 
-Penpot offers a collaborative cloud design canvas accessible in the browser for client reviews and shared inspection. HTML/browser concepts remain the default without a canvas request; [OpenDesign](opendesign-onboarding.md) is recommended when the owner wants to review by marking the design. Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot, preserving a selected tool and working connection. Use `penpot-site-design` for the selected Penpot workflow and [the shared iteration loop](../.agents/skills/site-art-direction/references/design-iteration.md) for two-or-three-direction comparison followed by an Astro proof.
+Penpot offers an optional collaborative cloud design canvas accessible in the browser for client reviews and shared inspection. HTML/browser concepts served with `npm run design:review` remain the default without a canvas request (and already support element-pinned comments); OpenDesign, OpenPencil, Brilliant and Penpot are optional alternatives when a canvas is requested or already settled. Use `penpot-site-design` for the selected Penpot workflow and [the shared iteration loop](../.agents/skills/site-art-direction/references/design-iteration.md) for two-or-three-direction comparison followed by an Astro proof.
 
 Baseline supports two execution models: a single agent completing both design and implementation, or an **optional agent switch** where a design agent explores concepts in Penpot and an implementation agent translates the saved design into Astro.
 

@@ -82,7 +82,7 @@ For a release that changes emitted Worker code, bundling, server-side dependenci
 
 When an upgrade work order lists added core migrations, a migration is observed pending, or a release requires a data-changing project action, obtain a database recovery point before starting/deploying the application. On D1, record the current Time Travel bookmark with existing Wrangler authentication. Retain matching application/media/key recovery versions, reusing existing media/key versions when unchanged. A fresh R2 copy, extra backup bucket, independent offline escrow or full SQL export is not a blanket release requirement. See [Cloudflare backup and restore](cloudflare-backup-restore.md) for the applicable migration and recovery procedure.
 
-Follow [Edge cache and deploy lifecycle](edge-cache-lifecycle.md) for explicit 300-second HTML rules, no HTML SWR, client toolbar, seven-day asset carry-forward, asset exclusions, robots caching, placement and scheduled publication acceptance. Root Node caching stays disabled.
+Follow [Edge cache and deploy lifecycle](edge-cache-lifecycle.md) for explicit public HTML caching (`3600` seconds for typical sites, `300` seconds for frequent editorial updates), no HTML SWR, client toolbar, seven-day asset carry-forward, asset exclusions, robots caching, placement and scheduled publication acceptance. Root Node caching stays disabled.
 
 ### Initial setup lockdown
 
@@ -155,7 +155,7 @@ Cloudflare Workers natively supports environment isolation. Staging should use *
 {
   "name": "client-site",
   "compatibility_date": "2026-03-01",
-  "main": "./dist/_worker.js/index.js",
+  "main": "./src/worker.ts",
   "d1_databases": [
     {
       "binding": "DB",

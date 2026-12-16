@@ -22,7 +22,7 @@ SQLite may manage locking/WAL sidecars for a read-only connection to the live so
 
 EmDash uses Astro's session store; supported adapters provide a filesystem store on Node or KV on Cloudflare. See [official session guidance](https://docs.emdashcms.com/deployment/secrets/#session-and-api-tokens). Inspect the effective release config and generated Worker bindings before deployment: do not set `session: false`, omit the configured session KV namespace or substitute a different environment's binding. Protect bootstrap as required by the setup/cutover skill.
 
-Retain the entire successful Astro build log and check the command's exit status. The tool requires the Astro 7.4 completion marker and rejects the specific native missing/disabled-session warning; unrelated chunk-size warnings remain advisories. A log marker alone cannot establish that a subsequent deploy succeeded or that the log belongs to the requested origin: bind the log, source revision, deployed version and URL in the release receipt.
+Retain the entire successful Astro build log and check the command's exit status. The tool requires the Astro completion marker (`[build] Complete!`) and rejects the specific native missing/disabled-session warning; unrelated chunk-size warnings remain advisories. A log marker alone cannot establish that a subsequent deploy succeeded or that the log belongs to the requested origin: bind the log, source revision, deployed version and URL in the release receipt.
 
 ```sh
 npm run check:hosted-auth -- --url https://preview.example.test --emdash-version 1.8.0 --build-log .emdash/backups/release-build.log
