@@ -41,3 +41,24 @@ test('HTML review preserves intentional media and catches merged heading/body br
   assert.equal(result.blocks,3); assert.equal(result.findings.filter(f=>f.code==='empty-text-block').length,1); assert.ok(result.findings.some(f=>f.code==='possible-flattened-heading'));
   assert.throws(()=>checkEditorialContent({reviewVersion:1,format:'portable-text',value:[{_type:'block'}]}));
 });
+test('editorial review flags editorial-absolute-link in Portable Text and HTML while allowing external, relative and head tags',()=>{
+  const pt=[
+    {_type:'block',style:'normal',markDefs:[{_key:'own',_type:'link',href:'https://example.org/about/'},{_key:'ext',_type:'link',href:'https://external.example.net/'}],children:[{_type:'span',text:'Own',marks:['own']},{_type:'span',text:'Ext',marks:['ext']}]},
+    {_type:'block',style:'normal',markDefs:[{_key:'prev',_type:'link',href:'https://branch.site.pages.dev/news/'},{_key:'rel',_type:'link',href:'/news/'}],children:[{_type:'span',text:'Prev',marks:['prev']},{_type:'span',text:'Rel',marks:['rel']}]},
+  ];
+  const ptResult=checkEditorialContent({reviewVersion:1,format:'portable-text',siteUrl:'https://example.org',value:pt});
+  assert.equal(ptResult.status,'review-required');
+  assert.deepEqual(ptResult.findings,[{index:0,code:'editorial-absolute-link'},{index:1,code:'editorial-absolute-link'}]);
+  assert.doesNotMatch(JSON.stringify(ptResult),/example\.org|pages\.dev|Own|Prev/);
+
+  const html=`<head><link rel="canonical" href="https://example.org/"><link rel="alternate" hreflang="fr" href="https://example.org/fr/"><meta property="og:url" content="https://example.org/"><link rel="sitemap" href="https://example.org/sitemap.xml"></head>
+    <p>See <a href="https://example.org/services/">Services</a> and <a href="https://other.example.com/">External</a>.</p>
+    <ul><li><a href="http://localhost:4321/local">Local</a></li><li><a href="https://demo.workers.dev/w">Worker</a></li><li><a href="/clean/">Clean</a></li></ul>
+    <code><a href="https://example.org/code">Code</a></code>`;
+  const htmlResult=checkEditorialContent({reviewVersion:1,format:'html',siteUrl:'https://example.org',value:html});
+  assert.equal(htmlResult.status,'review-required');
+  assert.deepEqual(htmlResult.findings,[{index:0,code:'editorial-absolute-link'},{code:'editorial-absolute-link'},{code:'editorial-absolute-link'}]);
+
+  const clean=checkEditorialContent({reviewVersion:1,format:'html',siteUrl:'https://example.org',value:'<p><a href="/about/">About</a> and <a href="https://external.example.net/">Partner</a></p>'});
+  assert.equal(clean.status,'no-mechanical-findings');
+});

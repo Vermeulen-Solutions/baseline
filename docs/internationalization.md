@@ -219,6 +219,8 @@ Resolve every search-facing URL through the same route knowledge as the language
 
 After each deploy, `npm run check:live -- --origin <url>` reports sitemap URLs that redirect, pages whose canonical is not themselves, repeated hreflang values, and head hreflang that differs from the sitemap. Add `--strict-seo` to fail on any of them. Compare against production data, not only a local copy: slugs can differ between the two (for example English records that kept their French slugs), and only the live check sees what search engines see.
 
+Run `npm run check:i18n-facts -- --parity` for a read-only translation parity check across configured locales. It reports `missing-locale-variant` when a translation group lacks a configured locale and `stale-translation` when the source/default-locale entry's `updated_at` is newer than a translation's, reading EmDash SQLite `ec_*` tables (`readOnly: true`) or static `src/content` locale files (`updated`/`updatedAt` frontmatter or file mtime).
+
 ---
 
 ## 6. Translation Workflow & `@swiss.ky/linguadash`

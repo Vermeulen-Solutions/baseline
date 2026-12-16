@@ -1655,6 +1655,22 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/annotate-shot.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/annotate-shot.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-live-graph.test.mjs": {
+      "disposition": "emdash-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/check-quality-consent.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/record-motion.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"

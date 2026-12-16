@@ -55,6 +55,30 @@ Status checked 2026-11-10 against `web-features` 3.45.0. Check a row's status ag
 | Styled native select | Customizable `<select>` | Limited | Enhancement only; the plain select must stay usable |
 | Prerender likely next pages | Speculation rules | Limited, Chromium only | Enhancement only; never required for correct navigation |
 
+## Rendering and build choices
+
+Checked against the installed Astro 7.5.1. These choices decide what the first HTML holds and how long a static build takes, so read them before adding a client directive, a server island or a build cache.
+
+**The hydration ladder.** Pick the lowest rung that does the job, and write the reason next to any rung above the first:
+
+1. No directive: the component renders to HTML on the server and ships no JavaScript. This is the default for headings, copy, cards, navigation and forms.
+2. `client:visible`: hydrate when the island scrolls into view, for an interactive widget below the fold (a map, a calculator).
+3. `client:idle`: hydrate after the page settles, for an above-the-fold enhancement that is not needed for the first interaction.
+4. `client:load`: hydrate at once, only for a control the visitor uses in the first second and that has no zero-JS version.
+5. `server:defer`: render the component on the server in a separate request after the page, with fallback content in the `fallback` slot. Use it for per-visitor or slow parts (a cart count, a signed-in greeting, live stock) on a page that is otherwise cacheable. It needs an adapter and on-demand rendering for that island.
+
+Never defer the H1, the primary copy, the canonical link, the title, the meta description, structured data or anything a crawler or a link preview reads: a deferred island arrives after the first HTML, so search engines, previews and visitors without JavaScript see the fallback instead. `check:live` reads the deployed first HTML, the same way a crawler does.
+
+**Incremental static builds (`experimental.incrementalBuild`).** Astro can reuse prerendered pages from the previous build. A page is reused only when its template's module graph is unchanged and the `cacheKey` it returned from `getStaticPaths()` matches the last build, so:
+
+- The `cacheKey` covers every piece of data the page renders, not only its own entry: a hash of the entry's `updated_at` plus every referenced entry, menu, setting and taxonomy the page shows. A key built from the entry alone keeps serving the old menu or the old related posts after an edit elsewhere. A path that returns no `cacheKey` is always rebuilt.
+- The cache lives in `cacheDir` (`node_modules/.astro/` by default). Persist that directory between CI or host builds, or every build starts cold and the setting does nothing.
+- Leave `build.concurrency` at its default of 1 while adopting the setting, so a page that was reused or re-rendered appears in order in the build log and a stale page can be traced to its key.
+- Middleware, integrations and environment values are not in a page's module graph. After editing `src/middleware.ts` or anything it imports, run `astro build --force` once, which discards the cache and records a fresh one.
+- Pages that contain a `server:defer` island are reused only while the server-island key is unchanged, so set a stable `ASTRO_KEY` in the build environment.
+
+The setting applies to prerendered pages only. EmDash routes are server-rendered and do not use it; the static profiles are where it pays.
+
 ## When the need is not listed
 
 Follow step 3 of [capability routing](../../site-art-direction/references/capability-routing.md), checking support on MDN or webstatus.dev before relying on a feature. Google Chrome's `modern-web-guidance` is a useful source to read for a specific pattern, but its guides assume vanilla HTML and its instructions do not override this project's. Keep its output as reference material only.

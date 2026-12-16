@@ -116,7 +116,7 @@ export function versionsOf(dir, names) {
     if (!declared[name]) continue;
     out[name] = lock?.packages?.[`node_modules/${name}`]?.version ?? String(declared[name]).replace(/^[\^~=]/, '');
   }
-  return { versions: out, engines: pkg.engines?.node ?? null };
+  return { versions: out, engines: pkg.engines?.node ?? null, hasLockfile: Boolean(lock) };
 }
 
 export function compareWithStandard(site, manifest) {
@@ -143,9 +143,9 @@ export function siteStatus({ id, path: dir, page = null, record = siteRecord({ i
   if (!fs.existsSync(dir)) return { id, path: dir, page, record, missing: true };
   const kind = kindOf(dir);
   const names = ['astro', 'emdash', '@emdash-cms/cloudflare', '@astrojs/cloudflare', '@astrojs/node', '@astrojs/netlify', 'wrangler', ...Object.keys(manifest.runtimeProfiles['node-sqlite'].dependencies)];
-  const { versions, engines } = versionsOf(dir, [...new Set(names)]);
+  const { versions, engines, hasLockfile } = versionsOf(dir, [...new Set(names)]);
   const hosting = hostingOf(dir);
-  const status = { id, path: dir, page, record, ...kind, hosting, versions, engines, git: gitState(dir), cloudflareConfig: hosting === 'cloudflare' ? cloudflareConfigOf(dir).kind : null, htmlCacheKeyedPerBuild: hosting === 'cloudflare' ? htmlCacheKeyedPerBuild(dir) : null, removedRuntimeLocals: hosting === 'cloudflare' ? removedRuntimeLocals(dir) : null };
+  const status = { id, path: dir, page, record, ...kind, hosting, versions, engines, hasLockfile, git: gitState(dir), cloudflareConfig: hosting === 'cloudflare' ? cloudflareConfigOf(dir).kind : null, htmlCacheKeyedPerBuild: hosting === 'cloudflare' ? htmlCacheKeyedPerBuild(dir) : null, removedRuntimeLocals: hosting === 'cloudflare' ? removedRuntimeLocals(dir) : null };
   status.standards = kind.kind === 'other' ? null : compareWithStandard(status, manifest);
   if (status.standards && manifest.distribution) {
     status.distribution = compareDistribution(dir, manifest.distribution, kind.profile === 'emdash' ? 'emdash' : 'static');
@@ -160,10 +160,44 @@ export function siteStatus({ id, path: dir, page = null, record = siteRecord({ i
   return status;
 }
 
+export function notCheckedFor(sites, manifest = null) {
+  const list = Array.isArray(sites) ? sites : [];
+  const present = list.filter(site => !site.missing);
+  const withOrigins = list.filter(site => site.record?.origins?.length).map(site => site.id);
+  const missing = list.filter(site => site.missing).map(site => site.id);
+  const noGit = present.filter(site => !site.git).map(site => site.id);
+  const noUpstream = present.filter(site => site.git && (!site.git.repository || (site.git.ahead === null && site.git.behind === null))).map(site => site.id);
+  const noLock = present.filter(site => site.hasLockfile === false).map(site => site.id);
+  const nonBaseline = present.filter(site => !site.standards).map(site => site.id);
+  const items = [
+    {
+      check: 'live-checks',
+      reason: 'Live HTTP and deploy checks are not run by fleet:status (reads local checkouts only; run check:live per origin).',
+      ...(withOrigins.length ? { sites: withOrigins } : {}),
+    },
+    {
+      check: 'git-remote-fetch',
+      reason: 'Git remotes are not fetched; ahead/behind counts reflect each checkout\'s last local fetch.',
+    },
+    {
+      check: 'credentials-and-secrets',
+      reason: 'Hosting, CMS, and repository credentials or secrets are absent or not read; remote bindings and production secrets are unchecked.',
+    },
+  ];
+  if (missing.length) items.push({ check: 'missing-checkouts', reason: 'Local checkout folder was not found on disk.', sites: missing });
+  if (noGit.length) items.push({ check: 'git-missing-repo', reason: 'Checkout is not a Git repository.', sites: noGit });
+  if (noUpstream.length) items.push({ check: 'git-untracked-upstream', reason: 'Git origin remote or upstream tracking branch is missing (ahead/behind unavailable).', sites: noUpstream });
+  if (noLock.length) items.push({ check: 'lockfile-missing', reason: 'No package-lock.json found; dependency versions reflect declared package.json ranges instead of locked installs.', sites: noLock });
+  if (nonBaseline.length) items.push({ check: 'non-baseline-projects', reason: 'Not a Baseline project; excluded from Baseline standards comparison.', sites: nonBaseline });
+  if (manifest && !manifest.distribution) items.push({ check: 'distribution-pins', reason: 'Standards manifest has no distribution pins; skill and helper hashes were not compared.' });
+  return items;
+}
+
 export function fleetStatus(configFile, { baselineRoot = root } = {}) {
   const manifest = readJSON(path.join(baselineRoot, `standards/baselines/${STANDARD.version}.json`));
   if (!manifest) throw new Error(`standards baseline ${STANDARD.version} not found in this checkout`);
-  return { generatedAt: new Date().toISOString(), standard: STANDARD.version, sites: loadFleet(configFile).map(site => siteStatus(site, manifest)) };
+  const sites = loadFleet(configFile).map(site => siteStatus(site, manifest));
+  return { generatedAt: new Date().toISOString(), standard: STANDARD.version, sites, notChecked: notCheckedFor(sites, manifest) };
 }
 
 const cell = value => value === null || value === undefined || value === '' ? '-' : String(value).replaceAll('|', '\\|');
@@ -236,6 +270,14 @@ export function markdownStatus(report) {
   if (others.length) {
     lines.push('', '## Other projects', '', 'Not built from Baseline; listed for the record, not compared.', '', '| Site | Hosting | Astro | Git |', '| --- | --- | --- | --- |');
     for (const site of others) lines.push(`| ${link(site)} | ${cell(site.hosting)} | ${cell(site.versions.astro)} | ${cell(gitCell(site.git))} |`);
+  }
+  const notChecked = report.notChecked ?? notCheckedFor(report.sites ?? []);
+  if (notChecked.length) {
+    lines.push('', '## Not checked and why', '');
+    for (const item of notChecked) {
+      const target = item.sites?.length ? ` (${item.sites.join(', ')})` : '';
+      lines.push(`- **${item.check}**: ${item.reason}${target}`);
+    }
   }
   return lines.join('\n') + '\n';
 }

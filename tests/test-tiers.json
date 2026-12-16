@@ -507,6 +507,18 @@
     "tier": "unit",
     "reason": "Verifies SHA-256 manifest integrity of frozen kept-site corpus and read-only audit/site:files/update:plan compatibility (~0.7s); reads checked-in files only"
   },
+  "annotate-shot.test.mjs": {
+    "tier": "unit",
+    "reason": "Pure bounding-box clamping, edge-aware badge placement, XML escaping and one tiny synthetic Sharp PNG round-trip; no browser"
+  },
+  "check-live-graph.test.mjs": {
+    "tier": "unit",
+    "reason": "Live-site graph analysis, robots.txt parsing, post-deploy text/header expectations, and notChecked truncation reporting with stubbed fetch and CLI help check; no network"
+  },
+  "check-quality-consent.test.mjs": {
+    "tier": "unit",
+    "reason": "Pre-consent cookie, third-party origin, consent-refuse and privacy-link classification; the fixture-page browser run is opt-in (BASELINE_UI_BROWSER_TESTS=1)"
+  },
   "check-merge-readiness.test.mjs": {
     "tier": "unit",
     "reason": "Read-only head-SHA merge-readiness audit against temporary Git repositories (clean tree, scratch paths, conflicts, standards note, skipped gh)"

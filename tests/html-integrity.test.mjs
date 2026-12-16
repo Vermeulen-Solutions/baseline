@@ -276,3 +276,49 @@ test('HTML auditor inspects linked public stylesheets for undefined var(), skips
     assert.deepEqual(ssrErrors.map(e => [e.file, e.rule]), [['_astro/public.css', 'undefined-css-var']]);
   } finally { fs.rmSync(ssrDir, { recursive: true, force: true }); }
 }));
+
+test('HTML auditor flags editorial-absolute-link on own origin and preview hosts while allowing head tags and external links', () => fixture({
+  'astro.config.mjs': "export default { site: 'https://example.org' };\n",
+  'dist/index.html': `<!doctype html><html><head>
+    <title>Home</title>
+    <link rel="canonical" href="https://example.org/">
+    <link rel="alternate" hreflang="fr" href="https://example.org/fr/">
+    <link rel="sitemap" href="https://example.org/sitemap-index.xml">
+    <meta property="og:url" content="https://example.org/">
+  </head><body>
+    <a href="/about/">Relative</a>
+    <a href="https://partner.example.net/guide">External</a>
+    <a href="mailto:hello@example.org">Mail</a>
+    <code><a href="https://example.org/code">Code sample</a></code>
+    <a href="https://example.org/about/">Own HTTPS</a>
+    <a href="http://example.org/about/">Own HTTP</a>
+    <a href="http://localhost:4321/about/">Localhost</a>
+    <a href="https://preview.example.workers.dev/about/">Workers preview</a>
+    <a href="https://branch.example.pages.dev/about/">Pages preview</a>
+  </body></html>`,
+  'dist/about/index.html': '<!doctype html><html><head><title>About</title><link rel="canonical" href="https://example.org/about/"></head><body><h1>About</h1></body></html>',
+}, root => {
+  const errors = auditHTMLIntegrity(path.join(root, 'dist'), { cwd: root }).errors;
+  const absoluteErrors = errors.filter(e => e.rule === 'editorial-absolute-link');
+  assert.equal(absoluteErrors.length, 5, JSON.stringify(errors));
+  assert.ok(absoluteErrors.some(e => e.message.includes('https://example.org/about/')));
+  assert.ok(absoluteErrors.some(e => e.message.includes('http://example.org/about/')));
+  assert.ok(absoluteErrors.some(e => e.message.includes('localhost:4321')));
+  assert.ok(absoluteErrors.some(e => e.message.includes('workers.dev')));
+  assert.ok(absoluteErrors.some(e => e.message.includes('pages.dev')));
+  // Head tags, external links, mailto, code snippets, and root-relative links are never flagged.
+  assert.equal(errors.some(e => e.message.includes('partner.example.net')), false);
+  assert.equal(errors.some(e => e.message.includes('sitemap-index.xml')), false);
+  assert.equal(errors.some(e => e.message.includes('/fr/')), false);
+  assert.equal(errors.some(e => e.message.includes('/code')), false);
+
+  // Explicit siteUrl option works even without canonical or astro.config.mjs.
+  const noCanonical = fs.mkdtempSync(path.join(os.tmpdir(), 'html-siteurl-'));
+  try {
+    fs.writeFileSync(path.join(noCanonical, 'index.html'), '<a href="https://custom.example.com/contact/">Contact</a><a href="/contact/">Clean</a>');
+    fs.mkdirSync(path.join(noCanonical, 'contact'));
+    fs.writeFileSync(path.join(noCanonical, 'contact/index.html'), '<h1>Contact</h1>');
+    const flagged = auditHTMLIntegrity(noCanonical, { siteUrl: 'https://custom.example.com' }).errors;
+    assert.deepEqual(flagged.map(e => e.rule), ['editorial-absolute-link']);
+  } finally { fs.rmSync(noCanonical, { recursive: true, force: true }); }
+}));
