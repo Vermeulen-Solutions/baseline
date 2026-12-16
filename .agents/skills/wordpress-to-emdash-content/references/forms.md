@@ -23,6 +23,9 @@ For every Gravity Forms, WS Form, WPForms, Contact Form 7, or custom form, recor
 - Whether a shown counter is informational or must never oversell under simultaneous submissions.
 - Data sensitivity, consent/legal basis, deletion/retention, spam controls, and who owns provider accounts/credentials.
 - Every entry point that opens or links to the form: visible label, page/section, and exact behavior (modal/popup, inline reveal, contact-page navigation, or direct email link). Verify each one in the source at desktop and mobile widths. A contact button that opens a form is not equivalent to a `mailto:` link.
+- **Self-hosted action cutover trap:** flag any form whose `action` posts to the site's own domain or a same-origin handler (`/api/...`, `/wp-admin/admin-post.php`); once the domain cuts over, that endpoint stops answering and belongs in Tier 1/Tier 2 replacement or an explicit unresolved item.
+- **Hidden fields and JS-hidden honeypots:** treat hidden tokens and anti-spam honeypots (including fields hidden by a client script after load) as structural evidence only, never as visitor-facing fields in the target schema.
+- **Definition versus wiring and missing secrets:** report the stored form schema/inbox definition separately from the visitor-facing UI wiring (conditional pricing, client validation, success/error states). When a third-party provider integration lacks its secret in the current environment, keep the integration code wired inertly with the missing environment variable name listed in the handoff rather than removing the behavior.
 
 Classify from configuration and observed behavior. A form with five text fields can be Tier 2 if it enforces a 50-person cap; a long survey can be Tier 1 if it only emails results and no one needs stored submissions. A provider's built-in form inbox is still retained data and must be surfaced to the client as an explicit data/operations choice.
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Site Migration"
+  short_description: "Migrate websites from builders, APIs or URLs into Baseline"
+  default_prompt: "Use $site-migration to inspect, capture, model, verify and report on migrating an existing non-WordPress website into this Baseline project."

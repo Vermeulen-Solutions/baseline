@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { contractDigest, declarations, validateManifest, validateObservations, validateMigrationReport } from '../standards/schemas/migration-acceptance.mjs';
-import { migrationReport, migrationMarkdown } from '../scripts/migration-report.mjs';
+import { migrationReport, migrationMarkdown, buildDimensions, dimensionsMarkdown, isUploadedTargetUrl, checkMediaUploads, checkUnresolvedItems, unresolvedItemsPass } from '../scripts/migration-report.mjs';
 import { localEvidenceVerifier, parseMigrationArgs, readContractJSON } from '../scripts/migration-verify.mjs';
 
 const fixture = fileURLToPath(new URL('./fixtures/migration-acceptance/', import.meta.url));
@@ -258,3 +258,86 @@ test('CLI refuses malformed inputs before output and linked evidence is required
   const linked = invoke(directory,['--manifest',path.join(local,'manifest.json'),'--observations',path.join(local,'observations.json'),'--scope','url','--out',path.join(directory,'linked-report')]);
   assert.equal(linked.status,2); assert.equal(JSON.parse(linked.stdout).result,'unverified');
 }));
+
+
+test('per-dimension coverage table reports carried dimensions without any aggregate percentage', () => {
+  const inputs = {
+    routes: [{ status: 'verified' }, { status: 'imported' }, { status: 'ignored' }],
+    entries: [{ status: 'verified' }, { status: 'unresolved' }],
+    media: [
+      { id: 'm1', status: 'uploaded', targetUrl: 'https://cdn.target.test/media/m1.jpg', sourceUrl: 'https://source.test/uploads/m1.jpg' },
+      { id: 'm2', status: 'uploaded', targetUrl: '/assets/m2.jpg', sourceUrl: 'https://source.test/uploads/m2.jpg' },
+    ],
+    redirects: [{ status: 'verified' }],
+    forms: [{ status: 'verified' }, { status: 'excluded' }],
+    locales: [{ status: 'verified' }],
+  };
+  const dimensions = buildDimensions(inputs);
+  assert.deepEqual(dimensions.map(d => d.dimension), ['routes', 'entries', 'media', 'redirects', 'forms', 'locales']);
+  assert.deepEqual(dimensions[0], { dimension: 'routes', blockingOrAdvisory: 'blocking', discovered: 3, ignored: 1, denominator: 2, passed: 2, status: 'pass' });
+  assert.deepEqual(dimensions[1], { dimension: 'entries', blockingOrAdvisory: 'blocking', discovered: 2, ignored: 0, denominator: 2, passed: 1, status: 'fail' });
+  assert.deepEqual(dimensions[2], { dimension: 'media', blockingOrAdvisory: 'blocking', discovered: 2, ignored: 0, denominator: 2, passed: 1, status: 'fail' });
+  assert.deepEqual(dimensions[4], { dimension: 'forms', blockingOrAdvisory: 'blocking', discovered: 2, ignored: 1, denominator: 1, passed: 1, status: 'pass' });
+  assert.deepEqual(dimensions[5], { dimension: 'locales', blockingOrAdvisory: 'advisory', discovered: 1, ignored: 0, denominator: 1, passed: 1, status: 'pass' });
+  for (const row of dimensions) assert.equal(row.denominator, row.discovered - row.ignored);
+
+  const partial = buildDimensions({ routes: [{ status: 'verified' }], redirects: [{ status: 'verified' }] });
+  assert.deepEqual(partial.map(d => d.dimension), ['routes', 'redirects']);
+
+  const md = migrationMarkdown(load('report'), { inputs });
+  assert.match(md, /\| dimension \| blocking-or-advisory \| discovered \| ignored \| denominator \| passed \| status \|/);
+  assert.match(md, /\| routes \| blocking \| 3 \| 1 \| 2 \| 2 \| pass \|/);
+  assert.match(md, /Media upload validation failed \(1\):/);
+  assert.doesNotMatch(md, /%/, 'no aggregate or per-row percentage is printed');
+  assert.doesNotMatch(md, /overall score|combined score|aggregate/i);
+  assert.equal(dimensionsMarkdown([]), '');
+});
+
+test('isUploadedTargetUrl and checkMediaUploads reject local copies and echoed source URLs', () => {
+  assert.equal(isUploadedTargetUrl({ targetUrl: 'https://cdn.target.test/a.jpg', sourceUrl: 'https://source.test/wp-content/a.jpg' }), true);
+  assert.equal(isUploadedTargetUrl('https://cdn.target.test/a.jpg', 'https://source.test/a.jpg'), true);
+
+  for (const bad of [
+    { targetUrl: 'public/images/a.jpg', sourceUrl: 'https://source.test/a.jpg' },
+    { targetUrl: '/public/images/a.jpg', sourceUrl: 'https://source.test/a.jpg' },
+    { targetUrl: '/images/a.jpg', sourceUrl: 'https://source.test/a.jpg' },
+    { targetUrl: './a.jpg', sourceUrl: 'https://source.test/a.jpg' },
+    { targetUrl: 'data:image/png;base64,AAAA', sourceUrl: 'https://source.test/a.jpg' },
+    { targetUrl: 'https://source.test/uploads/a.jpg', sourceUrl: 'https://source.test/uploads/a.jpg' },
+    { targetUrl: 'https://SOURCE.test/uploads/a.jpg?w=400#crop', sourceUrl: 'https://source.test/uploads/a.jpg?w=800' },
+    { targetUrl: '', sourceUrl: 'https://source.test/a.jpg' },
+  ]) {
+    assert.equal(isUploadedTargetUrl(bad), false, JSON.stringify(bad));
+  }
+
+  const audit = checkMediaUploads([
+    { id: 'ok', status: 'uploaded', targetUrl: 'https://cdn.target.test/ok.jpg', sourceUrl: 'https://source.test/ok.jpg' },
+    { id: 'local', status: 'uploaded', targetUrl: 'public/local.jpg', sourceUrl: 'https://source.test/local.jpg' },
+    { id: 'root-copy', status: 'imported', targetUrl: '/media/copy.jpg', sourceUrl: 'https://source.test/copy.jpg' },
+    { id: 'echo', status: 'verified', targetUrl: 'https://source.test/echo.jpg?v=2', sourceUrl: 'https://source.test/echo.jpg?v=1' },
+    { id: 'ignored', status: 'ignored', targetUrl: '/ignored.jpg', sourceUrl: 'https://source.test/ignored.jpg' },
+  ]);
+  assert.equal(audit.passed, false);
+  assert.equal(audit.checked, 4);
+  assert.equal(audit.valid, 1);
+  assert.deepEqual(audit.failures.map(f => f.id), ['local', 'root-copy', 'echo']);
+});
+
+test('unresolved owner visibility requires non-empty message and suggestedAction', () => {
+  assert.equal(unresolvedItemsPass([]), true);
+  assert.equal(unresolvedItemsPass({ unresolved: [{ id: 'u1', message: 'Embed unsupported', suggestedAction: 'Replace with link card.' }] }), true);
+
+  const bad = checkUnresolvedItems([
+    { id: 'u1', message: 'Missing asset', suggestedAction: 'Upload manually.' },
+    { id: 'u2', message: '   ', suggestedAction: 'Do X' },
+    { id: 'u3', message: 'Shortcode left raw' },
+  ]);
+  assert.equal(bad.passed, false);
+  assert.equal(bad.total, 3);
+  assert.equal(bad.valid, 1);
+  assert.deepEqual(bad.failures, [
+    { index: 1, id: 'u2', missing: ['message'] },
+    { index: 2, id: 'u3', missing: ['suggestedAction'] },
+  ]);
+  assert.equal(unresolvedItemsPass([{ message: 'x', suggestedAction: '' }]), false);
+});

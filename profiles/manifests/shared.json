@@ -123,6 +123,10 @@
     "scripts/migration-html.mjs",
     "scripts/migration-report.mjs",
     "scripts/migration-content.mjs",
+    "scripts/check-migration-guardrails.mjs",
+    "tests/check-migration-guardrails.test.mjs",
+    "scripts/extract-motion.mjs",
+    "tests/extract-motion.test.mjs",
     "standards/schemas/migration-acceptance.mjs",
     "standards/schemas/migration-content.mjs",
     "docs/migration-acceptance.md",
@@ -267,6 +271,8 @@
     "design:artifact-check",
     "migration:wordpress",
     "migration:verify",
+    "migration:guardrails",
+    "migration:extract-motion",
     "audit:page",
     "audit:ui",
     "audit:composition",
@@ -299,6 +305,7 @@
     "new-site-workflow",
     "site-art-direction",
     "astro-site-design",
+    "site-migration",
     "impeccable",
     "penpot-site-design",
     "openpencil-site-design",
@@ -464,6 +471,13 @@
     ".agents/skills/impeccable/reference/foundations.md",
     ".agents/skills/impeccable/reference/new-work-comp.md",
     ".agents/skills/impeccable/reference/new-work-world.md",
-    ".agents/skills/impeccable/scripts/engine-checksums.txt"
+    ".agents/skills/impeccable/scripts/engine-checksums.txt",
+    ".agents/skills/site-migration/SKILL.md",
+    ".agents/skills/site-migration/agents/openai.yaml",
+    ".agents/skills/site-migration/references/api-and-source-intake.md",
+    ".agents/skills/site-migration/references/motion-extraction.md",
+    ".agents/skills/site-migration/references/platforms.md",
+    ".agents/skills/site-migration/references/rendered-guardrails.md",
+    ".agents/skills/site-migration/references/url-capture.md"
   ]
 }

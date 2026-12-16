@@ -48,3 +48,67 @@ test('CLI is read-only, emits counts only, and fails closed on invalid or oversi
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('translation groups link non-default items to a default-locale item and forbid duplicate locales', async () => {
+  const { checkTranslationGroups } = await import('../scripts/check-migration-locale.mjs');
+  const linked = [
+    { id: 'p1', type: 'post', locale: 'en', translationGroup: 'p1' },
+    { id: 'p1-fr', type: 'post', locale: 'fr', translation_group: 'p1' },
+    { id: 'p2', type: 'post', locale: 'en', translationGroup: 'grp-2' },
+  ];
+  assert.deepEqual(checkTranslationGroups({ success: true, data: { items: linked } }, 'en'), {
+    status: 'passed',
+    defaultLocale: 'en',
+    checked: 3,
+    groups: 2,
+    defaultItems: 2,
+    translatedItems: 1,
+    invalidItems: 0,
+    missingLocale: 0,
+    missingGroup: 0,
+    unlinkedTranslations: 0,
+    duplicateLocaleGroups: 0,
+  });
+
+  // Unlinked non-default import: group equals its own id, or matches no default-locale item.
+  const ownGroup = checkTranslationGroups([
+    { id: 'p1', locale: 'en', translationGroup: 'p1' },
+    { id: 'p2-fr', locale: 'fr', translationGroup: 'p2-fr' },
+  ], 'en');
+  assert.equal(ownGroup.status, 'failed');
+  assert.equal(ownGroup.unlinkedTranslations, 1);
+
+  const orphanGroup = checkTranslationGroups([
+    { id: 'p1', locale: 'en', translationGroup: 'g1' },
+    { id: 'p2-fr', locale: 'fr', translationGroup: 'g2' },
+  ], 'en');
+  assert.equal(orphanGroup.status, 'failed');
+  assert.equal(orphanGroup.unlinkedTranslations, 1);
+
+  // Two items of the same locale in one group.
+  const dupLocale = checkTranslationGroups({
+    items: [
+      { id: 'p1', locale: 'en', translationGroup: 'g1' },
+      { id: 'p1-fr-a', locale: 'fr', translationGroup: 'g1' },
+      { id: 'p1-fr-b', locale: 'fr', translationGroup: 'g1' },
+    ],
+  }, 'en');
+  assert.equal(dupLocale.status, 'failed');
+  assert.equal(dupLocale.duplicateLocaleGroups, 1);
+
+  // Missing translation group fails closed.
+  const missingGroup = checkTranslationGroups([{ id: 'p1', locale: 'en', translationGroup: null }], 'en');
+  assert.equal(missingGroup.status, 'failed');
+  assert.equal(missingGroup.missingGroup, 1);
+
+  // CLI --groups mode is read-only and prints counts only.
+  const directory = mkdtempSync(join(tmpdir(), 'baseline-groups-'));
+  const file = join(directory, 'groups.json');
+  try {
+    writeFileSync(file, JSON.stringify({ items: [{ id: 'secret-id', locale: 'fr', translationGroup: 'secret-id', data: { title: 'SECRET' } }] }));
+    const res = spawnSync(process.execPath, ['scripts/check-migration-locale.mjs', '--groups', '--input', file, '--default-locale', 'en'], { encoding: 'utf8' });
+    assert.equal(res.status, 1);
+    assert.equal(JSON.parse(res.stdout).unlinkedTranslations, 1);
+    assert.doesNotMatch(res.stdout + res.stderr, /secret-id|SECRET/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

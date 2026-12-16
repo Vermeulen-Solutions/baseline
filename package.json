@@ -72,6 +72,8 @@
     "media:migrate-wp": "node scripts/media-migrate-wp.mjs",
     "media:sync-r2": "node scripts/sync-r2-media.mjs",
     "migration:verify": "node scripts/migration-verify.mjs",
+    "migration:guardrails": "node scripts/check-migration-guardrails.mjs",
+    "migration:extract-motion": "node scripts/extract-motion.mjs",
     "audit:baseline": "node scripts/audit-baseline.mjs",
     "audit:site": "node scripts/audit-site.mjs",
     "audit:modernize": "node scripts/audit-modernize.mjs",

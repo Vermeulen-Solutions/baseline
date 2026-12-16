@@ -105,6 +105,10 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Type-size restraint and alignment | `.agents/skills/astro-site-design/references/fluid-tokens.md` › "Type-size restraint and alignment" | review only |
 | Small-scale optical adjustment and light direction | `.agents/skills/site-art-direction/references/brand-assets.md` › "Small-scale optical adjustment and light direction" | review only |
 | Screenshot estimate honesty | `.agents/skills/astro-site-design/references/visual-mockup-workflow.md` › "Screenshot estimate honesty" | review only |
+| Site migration source intake and completion status | `.agents/skills/site-migration/SKILL.md` › "1. Which source is it?" | `migration:guardrails` `migration:verify` |
+| Rendered migration guardrails and cited sources | `.agents/skills/site-migration/references/rendered-guardrails.md` › "1. Write the cited inventory" | `migration:guardrails` |
+| Exact-value motion extraction for faithful parity | `.agents/skills/site-migration/references/motion-extraction.md` › "1. Extract literal source values" | `migration:extract-motion` |
+| Content-delivery transport parity on migrations | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Content-delivery transport parity (migrations)" | review only |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 
