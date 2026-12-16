@@ -14,6 +14,8 @@ import {
   isLoopbackHost,
   isLoopbackOrigin,
   injectOverlay,
+  stripAstroDevToolbar,
+  normalizeSourcePath,
   relaxLoopbackCsp,
   readStore,
   formatText,
@@ -735,6 +737,137 @@ test('sanitizeCommentInput, sanitizeSendInput, formatText, and SSE stream suppor
     sseReq?.destroy();
     server.closeAllConnections?.();
     server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ack/dismiss CLI, fs.watch SSE push, /__review/status, stripAstroDevToolbar, source path normalization, and runtime context work end-to-end', async () => {
+  assert.equal(normalizeSourcePath('C:\\Users\\owner\\repo\\src\\components\\Hero.astro'), 'src/components/Hero.astro');
+  assert.equal(normalizeSourcePath('/home/dev/site/profiles/static/project/src/pages/index.astro'), 'profiles/static/project/src/pages/index.astro');
+  assert.equal(normalizeSourcePath('C:\\Users\\owner\\secret\\custom\\Widget.astro'), 'secret/custom/Widget.astro');
+  assert.doesNotMatch(normalizeSourcePath('C:\\Users\\owner\\repo\\src\\a.astro'), /Users|owner/);
+
+  const rawAstroHtml = '<html><body><h1 data-astro-source-file="C:\\site\\src\\pages\\index.astro" data-astro-source-loc="4:5">Hi</h1><script type="module" src="/@id/astro/runtime/client/dev-toolbar/entrypoint.js"></script><astro-dev-toolbar></astro-dev-toolbar></body></html>';
+  const stripped = stripAstroDevToolbar(rawAstroHtml);
+  assert.doesNotMatch(stripped, /dev-toolbar\/entrypoint\.js/);
+  assert.doesNotMatch(stripped, /<astro-dev-toolbar/);
+  assert.match(stripped, /data-astro-source-file/);
+  assert.match(stripped, /data-astro-source-loc="4:5"/);
+
+  const sanitized = sanitizeCommentInput({
+    selector: 'article.card > button',
+    tags: ['keep'],
+    source: { file: 'C:\\dev\\proj\\src\\components\\Card.astro', line: 18, column: 7, island: '/src/components/Counter.tsx', exportName: 'Counter' },
+    runtime: {
+      interactionState: [':hover', ':bogus', ':focus-visible'],
+      mediaState: { colorScheme: 'dark', reducedMotion: true, dpr: 2 },
+      a11y: { role: 'button', ariaLabel: 'Open menu', tabindex: '0' },
+      brokenImages: ['hero-photo.jpg'],
+      recentErrors: ['console.error: Missing config'],
+    },
+    text: '',
+  });
+  assert.equal(sanitized.error, undefined);
+  assert.deepEqual(sanitized.tags, ['keep']);
+  assert.deepEqual(sanitized.source, { file: 'src/components/Card.astro', line: 18, column: 7, island: 'src/components/Counter.tsx', exportName: 'Counter' });
+  assert.deepEqual(sanitized.runtime.interactionState, [':hover', ':focus-visible']);
+
+  const formatted = formatText([{ id: 'c-1', status: 'acknowledged', page: '/', selector: 'article.card > button', ...sanitized }]);
+  assert.match(formatted, /source:\s+src\/components\/Card\.astro:18:7 \(island: Counter @ src\/components\/Counter\.tsx\)/);
+  assert.match(formatted, /state:\s+:hover :focus-visible, dark, reduced-motion/);
+  assert.match(formatted, /a11y:\s+role=button aria-label="Open menu" tabindex=0/);
+  assert.match(formatted, /broken:\s+hero-photo\.jpg/);
+  assert.match(formatted, /errors:\s+console\.error: Missing config/);
+  assert.match(formatted, /tags:\s+keep/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-tier1-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(rawAstroHtml);
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
+  let sseReq = null;
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const { port } = proxyServer.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const proxiedRes = await fetch(`${base}/`);
+    const proxiedHtml = await proxiedRes.text();
+    assert.doesNotMatch(proxiedHtml, /dev-toolbar\/entrypoint\.js/);
+    assert.match(proxiedHtml, /data-astro-source-file/);
+    assert.match(proxiedHtml, /\/__review\/overlay\.js/);
+
+    const statusBadHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/status`, { headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(statusBadHost, 403);
+
+    const events = [];
+    await new Promise((resolve, reject) => {
+      sseReq = httpRequest(`${base}/__review/events`, (res) => {
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          buf += chunk;
+          const parts = buf.split('\n\n');
+          buf = parts.pop() || '';
+          for (const frame of parts) {
+            if (frame.includes('event: store')) {
+              const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+              if (dataLine) events.push(JSON.parse(dataLine.slice(6)));
+              if (events.length === 1) resolve();
+            }
+          }
+        });
+      });
+      sseReq.on('error', reject);
+      sseReq.end();
+    });
+
+    const statusJson = await (await fetch(`${base}/__review/status`)).json();
+    assert.equal(statusJson.sseClients, 1);
+
+    const postRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Check heading spacing' }),
+    });
+    assert.equal(postRes.status, 201);
+
+    // Mutate store via separate CLI process and confirm fs.watch pushes update over SSE
+    execFileSync(process.execPath, [SCRIPT, 'ack', 'c-1', '--note', 'Working on it', '--store', storePath], { encoding: 'utf8' });
+    await new Promise((resolve, reject) => {
+      const deadline = Date.now() + 2000;
+      const check = () => {
+        if (events.some((ev) => ev.comments?.[0]?.status === 'acknowledged')) return resolve();
+        if (Date.now() > deadline) return reject(new Error('Timed out waiting for CLI ack SSE broadcast'));
+        setTimeout(check, 25);
+      };
+      check();
+    });
+
+    const activeList = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(activeList, /c-1 \[acknowledged\]/);
+
+    execFileSync(process.execPath, [SCRIPT, 'dismiss', 'c-1', '--note', 'Intentional overlap', '--store', storePath], { encoding: 'utf8' });
+    const afterDismiss = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(afterDismiss, /No comments to act on/);
+    const allList = execFileSync(process.execPath, [SCRIPT, 'list', '--all', '--store', storePath], { encoding: 'utf8' });
+    assert.match(allList, /c-1 \[dismissed\]/);
+  } finally {
+    sseReq?.destroy();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
