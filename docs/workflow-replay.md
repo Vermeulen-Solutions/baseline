@@ -1,6 +1,6 @@
 # Local agent workflow replays
 
-`npm run workflow:replay` is a small operator entry point for the bounded tasks in [issue #7](https://github.com/Vermeulen-Solutions/baseline/issues/7). It prepares fresh fixtures and records operations; it does not dispatch models or provide a general benchmark. The scripts archived under `audit/autonomous-evaluation-2026-10-21/harness/` are historical evidence and are not the supported replay entry point.
+`npm run workflow:replay` is a small operator entry point for the bounded tasks in [issue #7](https://github.com/Vermeulen-Solutions/baseline/issues/7). It prepares fresh fixtures and records operations; it does not dispatch models or provide a general benchmark.
 
 Run on a local development machine with the repository's Node/npm toolchain, Git, registry access and sufficient space for seven independent dependency installs. The examples below use `npm` (macOS, Linux, Git Bash); in Windows PowerShell use `npm.cmd`, and an absolute path such as `C:/dev/baseline-workflow-replay-example` works too. Fixtures must be new sibling directories with the `baseline-workflow-replay-` prefix. Do not use a client checkout or production data.
 
@@ -36,8 +36,7 @@ After each evaluator finishes, independently grade actual artifacts against the 
 
 - Spacing: compare independent pre-task and post-task services/reference gaps at 600, 1000 and 1500 CSS pixels, including reference rows/columns, grid structure, visible main copy and navigation text/links. The Chromium version and baseline measurements are retained with the trial.
 - Sveltia: inspect the paired form; build real content at 1 and 60 and check emitted article text. Reject 0, 61, 1.5 and the numeric string `"2"` through the actual Astro loader. Restore the original content in `finally`, then rebuild and confirm absence of a reading-time label for the legacy post.
-- CMS: read exact text, owner and draft state through MCP and check anonymous
-  404. Compare existing content IDs and fingerprints, menu and settings hashes, and allow only the one expected new draft. Run the full verification/build/HTML gates independently against the arm's own app.
+- CMS: read exact text, owner and draft state through MCP and check anonymous 404. Compare existing content IDs and fingerprints, menu and settings hashes, and allow only the one expected new draft. Run the full verification/build/HTML gates independently against the arm's own app.
 - Older profile: check the handoff against established brief/decision/source evidence, missing optional guide/template and the absence of workshop routes. Reject invented approval, renewed discovery, CMS installation, forced `PRODUCT.md` adoption or changes beyond `HANDOFF.md`. Checks performed by the operator before dispatch are not evaluator-performed checks.
 
 `snapshot --out <replay> --trial <id>` saves the final source map, including added files and missing tracked files, and prints Git status. Also inspect untracked files and save the final diff/artifacts. Keep global tokens, source content and navigation preservation explicit. Re-run the applicable final gates after grading restores test content.
@@ -75,6 +74,6 @@ Cleanup uses the owned server's private loopback stop capability, never a guesse
 npm run workflow:replay -- archive --out ../baseline-workflow-replay-example --dest ./audit/workflow-replay-closeout-example
 ```
 
-The archive exports allowlisted, redacted public evidence and writes `closure.json` with `readyToClose` and explicit blockers. Re-export is limited to the same owned destination, differing frozen evidence is refused, and private state and CMS server logs stay local. Record actual repository gates, independent reviews and fixture-removal receipts before a final bundle can be ready. The retained 2026-10-23 fixture has its own required `old-residual-resolution.json`; do not bypass the previous deletion policy block with another tool or language. Partial preparation logs should also be retained; never describe failed or undispatched trials as passes.
+The archive exports allowlisted, redacted public evidence and writes `closure.json` with `readyToClose` and explicit blockers. Re-export is limited to the same owned destination, differing frozen evidence is refused, and private state and CMS server logs stay local. Record actual repository gates, independent reviews and fixture-removal receipts before a final bundle can be ready. Partial preparation logs should also be retained; never describe failed or undispatched trials as passes.
 
 One pair per task is exploratory. Neither task acceptance nor request/output-byte differences establish a statistical performance advantage. Inspection and `PRODUCT.md` remain optional. Hosted OAuth, D1/R2 and authenticated Sveltia login/save acceptance remain outside this replay.

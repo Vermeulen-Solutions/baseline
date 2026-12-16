@@ -12,7 +12,7 @@ Use `-` as the sole input for stdin. Directories include `.html` and `.htm` recu
 
 ## Adapted rules
 
-The rules were reviewed against the lint implementation bundled with OpenDesign Desktop 0.27.0. Baseline uses its own HTML/CSS parsing and project vocabulary. This is a selected adaptation, not full OpenDesign policy parity or design approval. Provenance and comparison fixtures are recorded in `audit/artifact-lint-adaptation-2026-11-07.json` in the Baseline source repository.
+The rules draw from OpenDesign's lint checks, using Baseline's own HTML/CSS parsing and project vocabulary. This is a selected adaptation, not full OpenDesign policy parity or design approval.
 
 | Rule | Level | Baseline interpretation |
 | --- | --- | --- |
@@ -30,10 +30,10 @@ No P0 rule is adopted: this source pass cannot infer an emergency defect or inva
 
 OpenDesign's `purple-gradient`, `trust-gradient`, `ai-default-indigo`, `emoji-icon`, `left-accent-card` and `sans-display` encode aesthetic seed choices. Baseline follows the accepted Art Direction Record, semantic tokens and rendered critique instead of banning an approved palette, sans display face, icon language or callout treatment. `scroll-into-view` is an embedding constraint, not a general website ban. `slide-theme-missing` and `slide-rhythm` belong to slide seeds rather than public-page contracts. Keep OpenDesign-specific checks available when those surfaces need them; no app skill or CLI/export capability is removed by this adaptation.
 
-The installed source-only `od lint` function does not measure contrast or clipping. The separate `funnel-label-clipped` finding belongs to diagram rendering. Do not claim those capabilities from its output or this preflight. Load and inspect the concept at 390/768/1440, check computed fonts/themes, keyboard/focus and motion, and use the installed browser evidence tools for geometry and composed contrast. `audit:ui`, when available, checks route overflow, edges and focus; it does not certify text contrast. External stylesheets/assets and script-generated content are not inspected here. Use native token checks, HTML integrity and browser/runtime acceptance for the Astro implementation.
+The installed source-only `od lint` function does not measure contrast or clipping. The separate `funnel-label-clipped` finding belongs to diagram rendering. Do not claim those capabilities from its output or this preflight. Load and inspect the concept at 390/768/1440, check computed fonts/themes, keyboard/focus and motion, and use the installed browser evidence tools for geometry and composed contrast. `audit:ui --contrast` checks text contrast against solid composited backgrounds alongside route overflow, edges and focus, though it still does not certify text over imagery/gradients or full WCAG conformance. External stylesheets/assets and script-generated content are not inspected here. Use native token checks, HTML integrity and browser/runtime acceptance for the Astro implementation.
 
 ## Workflow and adoption
 
 For HTML/browser concepts, run this preflight after each edit batch and before presenting the current comparison; resolve P1 findings and review P2 evidence. Use `design:prompt-check` earlier for an external prompt. Neither tool selects the direction or replaces the art-direction gate, real proof, native calibration or rendered acceptance. For a selected OpenDesign project use `--opendesign`; its native `od lint` remains optional for app/seed-specific diagnostics.
 
-Fresh profiles include the checker, tests, this guide and the npm command using already-shipped `parse5` and `postcss` development dependencies. Older sites adopt these exact files, dependencies if absent, and the package script as a reviewed additive change; run their own lockfile update and verification. Bounded `sync:baseline` does not add missing files, dependencies, commands or managed membership. Carry this guide with the updated design-iteration skill reference, and preserve client artifacts and calibrated tokens.
+All profiles include this preflight (`npm run design:artifact-check`) and test suite. Older sites adopt it through [Baseline updates](baseline-updates.md).

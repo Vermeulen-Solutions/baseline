@@ -70,7 +70,7 @@ systemctl stop emdash-site
 sqlite3 ./data.db "PRAGMA wal_checkpoint(TRUNCATE);"
 
 cp data.db backups/cold-backup.sqlite
-cp -r ./local-media backups/media-backup
+cp -r ./uploads backups/media-backup
 systemctl start emdash-site
 ```
 
@@ -82,7 +82,7 @@ Along with the SQLite file, synchronize the media library and environment:
 
 ```sh
 # Backup media directory (preserving timestamps and permissions)
-rsync -avz --delete ./local-media/ /var/backups/emdash/media/
+rsync -avz --delete ./uploads/ /var/backups/emdash/media/
 
 # Archive environment configuration and lockfile (encrypt with gpg before offsite transfer)
 tar -czf /var/backups/emdash/config-$(date +%Y%m%d).tar.gz .env package-lock.json
@@ -112,13 +112,13 @@ npm ci
 
 ### Step 2: Restore Files
 
-Stop any server using the target first, and remove the target's `-wal` and `-shm` files before copying the backup over it. SQLite replays a leftover write-ahead log onto whatever file now has the database's name: in the 0.2.0 standards drill, a restore over a target with stale sidecars produced "database disk image is malformed" at the first query.
+Stop any server using the target first, and remove the target's `-wal` and `-shm` files before copying the backup over it. SQLite replays a leftover write-ahead log onto whatever file now has the database's name, which can produce "database disk image is malformed" at the first query if stale sidecars remain.
 
 ```sh
 # Remove stale write-ahead log files, then copy backup artifacts
 rm -f ./data.db ./data.db-wal ./data.db-shm
 cp /path/to/backup.sqlite ./data.db
-cp -r /path/to/backup-media ./local-media
+cp -r /path/to/backup-media ./uploads
 cp /path/to/.env.production ./.env
 ```
 
@@ -139,7 +139,7 @@ node --env-file=.env ./dist/server/entry.mjs
 ```
 
 1. **Anonymous Read Check:** Send a request to `http://localhost:4321/` and a sample post route; verify HTTP 200 and rendered content.
-2. **Media Delivery Check:** Request an image URL from `http://localhost:4321/media/...`; verify image headers and HTTP 200.
+2. **Media Delivery Check:** Request an image URL from `http://localhost:4321/_emdash/api/media/file/...`; verify image headers and HTTP 200.
 3. **Admin Authentication:** Navigate to `http://localhost:4321/_emdash/admin` and verify admin login and dashboard functionality.
 
 ---

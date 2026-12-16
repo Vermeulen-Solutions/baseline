@@ -13,9 +13,9 @@ Choose based on who edits, whether relational/runtime features are needed, relea
 From a Baseline source checkout, generate either static profile into a new or empty destination whose parent exists:
 
 ```sh
-npm run init:profile -- --profile static --out C:/dev/my-site
+npm run init:profile -- --profile static --out ../my-site
 # Alternatively: --profile static-sveltia
-cd C:/dev/my-site
+cd ../my-site
 npm install
 npm run verify
 npm run build
@@ -44,7 +44,7 @@ Use `new-site-workflow`, `site-art-direction`, `astro-site-design` and `impeccab
 
 Original receipts and historical standards certification are retained; changing their version fields does not perform an upgrade.
 
-[Baseline updates](baseline-updates.md) describes immutable, staged shared-file and skill synchronization. Client content, settings, routes and admin config are never updated by that tool; calibrated tokens become review conflicts when changed locally. Review dependency upgrades separately with the site's own lockfile. Static sites do not inherit EmDash registry, database audit or screenshot baseline commands. Record their deployment and browser acceptance evidence in project notes; the existing Windows screenshot harness remains EmDash-specific.
+[Baseline updates](baseline-updates.md) describes immutable, staged shared-file and skill synchronization. Client content, settings, routes and admin config are never updated by that tool; calibrated tokens become review conflicts when changed locally. Review dependency upgrades separately with the site's own lockfile. Static sites do not inherit EmDash registry, database audit or screenshot baseline commands. Record their deployment and browser acceptance evidence in project notes; the local visual regression harness runs on Windows, macOS and Linux for EmDash sites.
 
 Baseline CI's `test:profiles` independently generates, installs, clean-installs, checks and builds both static profiles (including production/fixture HTTP verification) without running screenshot regression in CI. Reproduce the automated profile checks from the Baseline root:
 

@@ -1,6 +1,6 @@
 # OpenPencil: setup and comment review
 
-OpenPencil (`open-pencil/open-pencil`) is a local desktop design canvas with an MCP server. In Baseline it is the canvas for owners who want to **review designs by pinning short notes on them**: the agent builds the boards, the owner presses **C** and clicks on what should change, and the agent reads each note, changes the design, replies with what changed and resolves the note. The owner never edits the canvas by hand. The `openpencil-site-design` skill holds the full workflow; this page is the setup an agent walks the owner through. Tested with OpenPencil 0.17.0 on Windows.
+OpenPencil (`open-pencil/open-pencil`) is an optional local desktop vector canvas (`.fig`) with an MCP server. HTML/browser concepts served with `npm run design:review` are Baseline's default for element-pinned comments; OpenPencil is the vector-canvas alternative where the agent builds boards, the owner presses **C** and clicks on what should change, and the agent reads each note, changes the design, replies with what changed and resolves the note. The owner never edits the canvas by hand. The `openpencil-site-design` skill holds the full workflow; this page is the setup an agent walks the owner through. Tested with OpenPencil 0.17.0 on Windows.
 
 ## Setup (once per machine)
 

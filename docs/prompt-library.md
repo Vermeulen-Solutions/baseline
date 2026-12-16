@@ -261,7 +261,7 @@ palette: a lane is a starting point for tokens, not a direction.
 
 Brand goals and personality: [E.g., Editorial craftsmanship, technical precision, high-contrast typography, restrained color palette].
 
-Before choosing the direction, default to HTML/browser concepts when no canvas is requested; when the owner wants to review designs by marking them and no tool is settled, recommend OpenDesign (HTML concepts, each comment tied to the element clicked). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review). Follow `site-art-direction/references/design-iteration.md` for side-by-side comparison and capability boundaries; reuse a settled choice. Use the selected tool’s specialist skill when supplied.
+Before choosing the direction, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Follow `site-art-direction/references/design-iteration.md` for side-by-side comparison and capability boundaries; reuse a settled choice. Use the selected tool’s specialist skill when supplied.
 
 The stage has five parts, each with its own reference under
 .agents/skills/site-art-direction/references/:
@@ -693,7 +693,7 @@ as fixed unless listed above or mistake utility adoption for a redesign.
 Find, capture and judge references before presenting concepts using
 site-art-direction/references/reference-research.md (required: at least eight
 candidates scored on one card, at least three selected). Candidates can include real websites,
-UX references (Nicelydone, Refero or Kombai where available), prompt libraries,
+UX references (Nicelydone, Refero or Inspicado where available), prompt libraries,
 community DESIGN.md systems and OpenDesign public/local systems or templates.
 Reading public/local files needs no OpenDesign app, MCP, key or account; a connected
 catalogue search is optional transport. Adapt selected textual instructions, systems
@@ -708,7 +708,7 @@ fit, identity continuity, readability, function and maintainability. Resolve the
 direction decision before broad implementation; ask only consequential questions
 not already answered. Record which previous visual decisions are superseded.
 
-At the concept checkpoint, reuse our selected design surface. If unresolved, default to HTML/browser concepts when no canvas is requested; when the owner wants to review designs by marking them and no tool is settled, recommend OpenDesign (HTML concepts, each comment tied to the element clicked). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review). Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before proving the selected direction in Astro. Use the selected tool’s specialist skill when supplied.
+At the concept checkpoint, reuse our selected design surface. If unresolved, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before proving the selected direction in Astro. Use the selected tool’s specialist skill when supplied.
 
 Calibrate the selected system on the installed styleguide, implement one real
 page per archetype and critique it in the browser before rolling it out. Keep
@@ -990,27 +990,27 @@ Use this prompt when you need to sync your local development environment with fr
 We need to sync our local development environment with latest production content and media before developing new features.
 
 Please:
-1. Export the current production site package:
-   `npx emdash site export --url https://client-site.com --output .emdash/transfers/prod-latest.emdash`
-2. Prepare a separate empty local content target with an administrator, analyze the package, then execute with the reviewed --plan <digest> --confirm:
-   `npx emdash site import .emdash/transfers/prod-latest.emdash --analyze`
-3. If only D1 database schema inspection is needed without media, pull a D1 snapshot:
+1. For a Cloudflare Workers site, export production D1 and load an isolated local dev copy with media and active plugin bundles:
+   `npm run db:export-d1`
+   `npm run db:local-copy -- --from <export.sql> --to .emdash/local-copy --origin <production-url>`
+   (Or export a `.emdash` site package and import it into an empty local target via `npx emdash site export` + `npx emdash site import --analyze` then `--plan <digest> --confirm`.)
+2. If only D1 schema/row inspection is needed without media, pull a read-only D1 snapshot:
    `npm run db:pull-remote -- --config wrangler.jsonc --env production --account <account-id> --database <database-uuid> --out .emdash/backups/d1-inspection-001`
-4. Run `npm run dev` and confirm that local routes display the latest production content.
+3. Start the printed `npm run dev` command (or local server) and confirm that local routes display the latest production content.
 ```
 
 ---
 
 <a id="10-design-iteration-opendesign-openpencil-penpot-or-astro"></a>
 
-## 10. Design Iteration: HTML, Brilliant, OpenPencil or Penpot
+## 10. Design Iteration: HTML, OpenDesign, OpenPencil, Brilliant or Penpot
 
-For a new site or substantial overhaul, default to HTML/browser concepts when no canvas is requested; when the owner wants to review designs by marking them and no tool is settled, recommend OpenDesign (HTML concepts, each comment tied to the element clicked). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review). Use the shared `site-art-direction/references/design-iteration.md` for HTML side-by-side review, tool capability boundaries and settled-choice reuse. See [Art Direction Workflow](art-direction-workflow.md), [OpenDesign onboarding](opendesign-onboarding.md), [OpenPencil onboarding](openpencil-onboarding.md), [Brilliant onboarding](brilliant-onboarding.md) and [Penpot onboarding](penpot-onboarding.md).
+For a new site or substantial overhaul, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign (desktop HTML/CSS), OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Use the shared `site-art-direction/references/design-iteration.md` for HTML side-by-side review, tool capability boundaries and settled-choice reuse. See [Art Direction Workflow](art-direction-workflow.md), [OpenDesign onboarding](opendesign-onboarding.md), [OpenPencil onboarding](openpencil-onboarding.md), [Brilliant onboarding](brilliant-onboarding.md) and [Penpot onboarding](penpot-onboarding.md).
 
 ### Canvas-led kickoff, one agent
 
 ```markdown
-Follow new-site-workflow and site-art-direction/references/design-iteration.md. I want to review the concepts on a canvas by leaving comments on them before broad implementation. Reuse my settled tool; otherwise recommend OpenDesign. Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot choices. Reuse settled choices and onboard me only for a missing connection step. Preserve [fixed brand/content/features]; explore [changeable scope] using a representative real route. For a new direction, compare two or three structurally distinct concepts side by side with desktop/mobile intent and full-size links. Show the render and recommend a meaningful next change; incorporate feedback in focused batches without recreating every route or the component library. Resolve direction selection, then calibrate native primitives, prove one real Astro route and roll out with browser acceptance. Keep one agent unless I request a handoff. Finish [authorized commit/push/applicable deployment, or local-only].
+Follow new-site-workflow and site-art-direction/references/design-iteration.md. I want to review the concepts by leaving comments on them before broad implementation (use `npm run design:review` in the browser by default, or my settled canvas tool). Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot as optional canvas alternatives if requested. Reuse settled choices and onboard me only for a missing connection step. Preserve [fixed brand/content/features]; explore [changeable scope] using a representative real route. For a new direction, compare two or three structurally distinct concepts side by side with desktop/mobile intent and full-size links. Show the render and recommend a meaningful next change; incorporate feedback in focused batches without recreating every route or the component library. Resolve direction selection, then calibrate native primitives, prove one real Astro route and roll out with browser acceptance. Keep one agent unless I request a handoff. Finish [authorized commit/push/applicable deployment, or local-only].
 ```
 
 ### Direct Astro/browser, one agent

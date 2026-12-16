@@ -27,7 +27,7 @@ This separately requested export requires `CLOUDFLARE_API_TOKEN` and can tempora
 
 Baseline accepts either a closed binary SQLite database or a raw D1 SQL export via `--db-snapshot <file>` or `--d1-dump <dump.sql>`. When a SQL dump is supplied, schema DDL is ingested into an isolated scratch SQLite database to measure physical collection widths without requiring manual conversion or loading row data.
 
-The source is the exact standalone `standards/baselines/<version>.json` artifact of the current release (0.5.0). `STANDARD` in `scripts/audit-site.mjs` pins its version, certified commit and SHA-256, and `npm run standards:release` updates all three; a diagnosis refuses to run when the bytes do not match. `--standards-file` accepts only an identical offline artifact. Missing or changed bytes abort. Mutable main or an identical version label is insufficient; another standards version needs a reviewed resolver extension.
+The source is the exact standalone `standards/baselines/<version>.json` artifact of the current release (`0.15.0` at time of writing; see `standards/manifest.json`). `STANDARD` in `scripts/audit-site.mjs` pins its version, certified commit and SHA-256, and `npm run standards:release` updates all three; a diagnosis refuses to run when the bytes do not match. `--standards-file` accepts only an identical offline artifact. Missing or changed bytes abort. Mutable main or an identical version label is insufficient; another standards version needs a reviewed resolver extension.
 
 ## Implemented coverage
 
@@ -51,15 +51,11 @@ Schema measurement accepts a caller-supplied **closed, consistent offline SQLite
 
 ## Delivery rules
 
-These rules come from updating live sites to EmDash 1.5. The certified standards profile does not cover Workers yet, so they are checked by `audit:site` and `fleet:status` rather than pinned in the standards (`scripts/workers-rules.mjs`).
-
-### Section rhythm
-
-One fluid section step (`--spacing-section`) is set once and used by every section; a site recalibrates it in one place rather than per page or per breakpoint, following the Bricks fluid-spacing model. Two sections on the same ground share one step: the second drops its start padding (`SiteShell sectionJoins="shared"`). Where the ground changes, both keep full padding. Named exceptions are `<Section spacing="medium|content|none">`; contextual spacing belongs to content inside text (editorial flow controls), never to sections. `audit:ui` reports a same-ground join wider than 1.5 section steps as `empty-band`. See [design framework](design-framework.md#section-rhythm-one-fluid-step-set-once).
+The Workers checks below come from updating live sites to EmDash 1.5+. The certified standards profile does not cover Workers yet, so they are enforced by `audit:site` and `fleet:status` (`scripts/workers-rules.mjs`). Note that section rhythm (checked by `audit:ui`, documented in [design framework](design-framework.md#section-rhythm-one-fluid-step-set-once)) is separate from these Workers delivery checks.
 
 ### Declared imports
 
-`declared-imports` warns when site source imports an `@emdash-cms/*` package that `package.json` does not declare. npm only hoists a dependency's own dependencies by accident: EmDash 1.5 nests `@emdash-cms/admin` under `emdash`, and a plugin page importing it undeclared stopped type-checking and building. Declare it at the exact version EmDash uses.
+`declared-imports` warns when site source imports an `@emdash-cms/*` package or `@cloudflare/kumo` that `package.json` does not declare. npm only hoists a dependency's own dependencies by accident: EmDash 1.5+ nests `@emdash-cms/admin` under `emdash`, and a plugin page importing an undeclared companion fails type-checking and builds. Declare each imported package at the exact version EmDash uses.
 
 ### Workers delivery
 
@@ -80,12 +76,11 @@ Each rule carries version, required/recommendation severity, expected/observed f
 
 Ordinary invocation exits 0 after producing findings. `--strict` exits 1 for implemented required fail/unverified rules, including unsupported configuration, managed skill inventories, physical schema and opted-in caching. `--strict-fails` exits 1 only if a rule evaluates to `fail` (ideal for CI pipelines targeting profiles with unverified platform status). Usage, standards or unsafe-output errors exit 2. Recommendations can remain unverified without failing strict mode.
 
-Markdown reports (`report.md`) automatically append a prioritized **`## Recommended follow-up plan`** grouping open findings into 5 actionable tracks:
-1. **Track 1 — Synchronize skills & physical schema** (`skills:site`, `skills:emdash`, `physical-schema`)
-2. **Track 2 — Modernize design-system primitives & component quarantine** (`design-system:tokens-and-rhythm`, `design-system:card-and-breakout`, `design-system:quarantine-hud`)
-3. **Track 3 — Build the routes the Art Direction Record decides & calibrate on `/_styleguide`** (`breakoutPageCount`, `surfaceUsageCount`, `worldPrimitiveUsageCount`, `installedButUnused` and per-route counts in `design-system:primitive-usage`, `calibrationRecord` in `audit/component-calibration.md`)
-4. **Track 4 — Evaluate framework, Node policy & prebuild alignment** (`dependency:*`, `node-policy`, `schema-prebuild`)
-5. **Track 5 — Execute live browser & EmDash editor verification** (`route-capture-evidence`, `editor-save-reload`, `visual-accessibility`)
+Markdown reports (`report.md`) automatically append a prioritized **`## Recommended follow-up plan`** grouping open findings into four actionability buckets emitted by `scripts/audit-site.mjs`:
+1. **Verification needed:** missing inputs or unverified runtime probes (`route-capture-evidence`, `editor-save-reload`).
+2. **Bounded remediation recipes:** deterministic code recipes ready for plan/apply (`schema-prebuild`).
+3. **Design judgment:** art-direction and primitive adoption findings (`design-system:primitive-usage` including `breakoutPageCount`, `surfaceUsageCount`, `worldPrimitiveUsageCount`, `installedButUnused`, plus `calibrationRecord` in `audit/component-calibration.md`).
+4. **Manual review:** site-owned skills, schemas, Workers rules, tokens/cards/quarantine (`skills:site`, `skills:emdash`, `physical-schema`, `design-system:tokens-and-rhythm`, `design-system:card-and-breakout`, `design-system:quarantine-hud`), and dependency updates (`dependency:*`, `node-policy`).
 
 When running an audit or completing a modernization pass, agents must follow the `new-site-workflow` brownfield loop (**Audit → Propose Follow-Up Plan → Execute Approved Track → Re-Audit & Propose Next Track**) rather than stopping after a static report or primitive drop-in.
 
@@ -105,7 +100,7 @@ becomes:
 "prebuild": "npm run check:schema-budget && node scripts/prepare-assets.mjs"
 ```
 
-Supported source: locked Astro **7.4.0**, EmDash **1.3.0**, `build: astro build`, the supported `check:schema-budget` command and exact reviewed hashes of both schema helper files. The hook can be absent/empty, one simple `node scripts/name.mjs` command, or one `npm run name`. Complex shell chains, modified helpers, missing tools, other versions and uncertain scripts are refused for manual review. Existing metadata and hook behavior are preserved; package JSON may be reformatted using its existing indentation/newline style. The lockfile is unchanged.
+Supported source: locked registry **Astro 7.x**, **EmDash 1.x**, `build: astro build`, the supported `check:schema-budget` command and exact reviewed hashes of both schema helper files. The hook can be absent/empty, one simple `node scripts/name.mjs` command, or one `npm run name`. Complex shell chains, modified helpers, missing tools, other versions and uncertain scripts are refused for manual review. Existing metadata and hook behavior are preserved; package JSON may be reformatted using its existing indentation/newline style. The lockfile is unchanged.
 
 Use a clean committed feature branch, preferably a disposable clone first:
 
@@ -133,11 +128,11 @@ The tests use disposable repositories to apply twice, roll back twice, reject st
 
 For a downstream pilot, record its brief, runtime, languages, source revision, snapshot provenance and outstanding integrations. Diagnose first, select a supported recipe, preserve the before report/captures, review the branch diff, run local visual and real public/editor checks, and rehearse rollback before rollout. Do not update visual goldens to hide a finding. Preserve the original design/content requirements.
 
-The local synthetic pilot exercises this flow; individual client acceptance is still required before general rollout. Cloudflare Worker/D1/R2 and registry/media adapters remain planned for subsequent milestones; no production data or deployment follows from diagnosis or this recipe. Browser verification stays local, outside push/PR CI and build/deployment dependencies.
+The local synthetic pilot exercises this flow; individual client acceptance is still required before general rollout. While `db:pull-remote`, `db:export-d1`, `media:sync-r2` and `site:register` are available, Cloudflare Worker/D1/R2 runtime certification remains unverified in `standards/manifest.json`; no production data or deployment follows from diagnosis or this recipe. Browser verification stays local, outside push/PR CI and build/deployment dependencies.
 
 ## Import route and editor observations
 
-`--evidence` reads a caller-supplied **evidenceVersion 1** bundle and its relative artifacts. It never starts a browser, fetches URLs, executes target code or contacts a CMS. Report schema remains v2. The new `route-capture-evidence` and `editor-save-reload` rules are recommendations when evidence is absent and required when explicitly supplied. Missing, stale or refused evidence therefore fails opted-in strict verification. Captures never turn the separate accessibility/provider/Cloudflare findings into passes.
+`--evidence` reads a caller-supplied **evidenceVersion 1** bundle and its relative artifacts. It never starts a browser, fetches URLs, executes target code or contacts a CMS. Report schema is v3. The new `route-capture-evidence` and `editor-save-reload` rules are recommendations when evidence is absent and required when explicitly supplied. Missing, stale or refused evidence therefore fails opted-in strict verification. Captures never turn the separate accessibility/provider/Cloudflare findings into passes.
 
 The bundle has exactly these fields:
 
@@ -162,12 +157,12 @@ Editor receipt JSON has exactly `route`, `locale`, `field`, `surface`, `beforeSH
 On the pinned local renderer (Windows, macOS or Linux), run:
 
 ```sh
-npm run audit:pilot -- --out audit/phase-4-2026-10-16/pilot-new-run
+npm run audit:pilot -- --out audit/<new-pilot-run-dir>
 ```
 
-Choose a new output directory. This manual command refuses CI, creates and clones an older-workflow fixture on `codex/phase4-pilot`, seeds a fresh disposable EmDash database and never copies a working DB, uploads or environment credentials. It uses the current locked Node/SQLite framework profile (Astro 7.4.0 / EmDash 1.4.0); the earlier published pilot receipts were executed on 1.3.0 and are historical evidence, not a fresh run of this optional pilot on 1.4.0. The older behavior is the missing schema guard before an existing prebuild hook. Fixture skill receipts describe local inventory equality, not an upstream refresh.
+Choose a new output directory. This manual command refuses CI, creates an older-workflow fixture branch, seeds a fresh disposable EmDash database and never copies a working DB, uploads or environment credentials. It uses the current locked Node/SQLite framework profile (`Astro 7.5.1 / EmDash 1.8.0`). The older behavior is the missing schema guard before an existing prebuild hook. Fixture skill receipts describe local inventory equality, not an upstream refresh.
 
-The runner uses development setup only to seed/authenticate the isolated instance, then runs the normal built Node server for captures and real inline title save, publish, reload, anonymous read and restoration. It captures public home/about/post and editor about at 390, 768 and 1440 pixels before and after remediation. It supplies a closed offline seeded DB snapshot to the audit, inspects the plan, applies twice, runs measured preflight and the normal build, compares route screenshots, rolls back twice and checks exact package/source restoration and clean branch state. Both JSON and Markdown v2 reports are retained. Servers, dependency junction, disposable repositories and private DB are removed; failed server logs stay ignored locally.
+The runner uses development setup only to seed/authenticate the isolated instance, then runs the normal built Node server for captures and real inline title save, publish, reload, anonymous read and restoration. It captures public home/about/post and editor about at 390, 768 and 1440 pixels before and after remediation. It supplies a closed offline seeded DB snapshot to the audit, inspects the plan, applies twice, runs measured preflight and the normal build, compares route screenshots, rolls back twice and checks exact package/source restoration and clean branch state. Both JSON and Markdown v3 reports are retained. Servers, dependency junction, disposable repositories and private DB are removed; failed server logs stay ignored locally.
 
 Review the report findings, `reviewed-plan.json`, capture bundles/PNGs, field receipts and `verification.json`. Only synthetic/permission-cleared evidence belongs in this repository. A passed fixture rehearsal supports the bounded recipe and ingestion pipeline; it is not certification of a client site, arbitrary legacy frameworks or Cloudflare infrastructure.
 

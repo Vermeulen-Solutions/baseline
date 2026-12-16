@@ -26,7 +26,7 @@ Never create duplicate columns for languages on a single entry (e.g. `title_en`,
 | :--- | :--- | :--- |
 | **Form Usability** | With 3+ languages, editing forms become overwhelmingly long, cluttered, and confusing. | Clean, dedicated form per language with EmDash's native locale selector. |
 | **Lifecycle & Status** | Cannot publish French while English is still a draft. Both share one status. | Each translation has its own independent `status` (`draft`, `published`, `scheduled`). |
-| **URL Slugs** | Slugs cannot be localized (e.g. forced to use a shared slug or hacky query params). | Independent, localized slugs (e.g. `/equipes/dames-lna` and `/en/teams/womens-lna`). |
+| **URL Slugs** | Slugs cannot be localized (e.g. forced to use a shared slug or hacky query params). | Independent, localized slugs (e.g. `/ateliers/debutants` and `/en/workshops/beginners`). |
 | **Visual Editing** | EmDash visual editor and preview cannot bind to arbitrary custom language fields. | Fully supported; editors switch languages in the admin bar seamlessly. |
 | **Content Queries** | Requires fragile in-memory filtering or template-level conditionals. | Native query filtering: `getEmDashCollection(type, { locale })`. |
 | **Relationships** | Cross-collection relationships require manual mapping per language. | Content references store `translation_group`s, linking relationships across all languages automatically. |
@@ -68,7 +68,7 @@ Translations need maintenance. A site's maintainers will not keep two languages 
 }
 ```
 
-Decide this when the field is created. EmDash 1.5 refuses to switch an existing field to non-translatable (`FIELD_UPDATE_REQUIRES_MIGRATION`), even when every translation holds the same value; that needs a content migration (a new field, a copy, removing the old one).
+Decide this when the field is created. EmDash refuses to switch an existing field to non-translatable (`FIELD_UPDATE_REQUIRES_MIGRATION`), even when every translation holds the same value; that needs a content migration (a new field, a copy, removing the old one).
 
 **A fact that reads differently per language is still entered once.** Store it in a language-neutral form and let the page write it in its own language: a weekday as one choice whose label the code prints (`Lundi` on French pages, `Monday` on English ones), a time in one notation the code reformats (`19h30` or `19:30`), a period derived from a season field, an amount as a number with the currency added in each locale's order (`600 CHF`, `CHF 600`). Never ask maintainers to type the English form of a fact.
 
@@ -180,7 +180,7 @@ const { entry: page } = await getEmDashEntry("pages", slug, {
 
 ### Values written per locale
 
-Each translation is its own row, so a value kept as text is written the way that locale writes it. On a launched club site the French training sessions read `19h30 – 21h30` and the English ones `19:30 – 21:30`; a time parser that read only the `h` form dropped every English session, and the English home page and team pages showed no training times while the French ones were complete. The English schedules page, which printed the text unparsed, hid the fault.
+Each translation is its own row, so a value kept as text is written the way that locale writes it. If French schedule entries read `19h30 – 21h30` and English ones read `19:30 – 21:30`, a time parser that accepts only the `h` form drops every English entry from formatted views while an unparsed summary page hides the fault.
 
 - **Parse every form the locales use**, or store the value in a typed field (a time, a number, a date) instead of text.
 - **Print the value in the page's locale** (`19h30` on French pages, `19:30` on English ones), not in the default locale's form.
@@ -215,7 +215,7 @@ Resolve every search-facing URL through the same route knowledge as the language
 
 1. **Sitemap.** Create `src/pages/sitemap.xml.ts`; EmDash does not inject its own route when the site defines one. Also create `src/pages/sitemap-[collection].xml.ts` that permanently redirects to `/sitemap.xml`, so the generated per-collection files disappear. List each public route once, with `<xhtml:link>` alternates only for real translations (`generateSitemapXml` in `src/lib/sitemap.ts` writes the XML). Query each locale separately, and leave out records whose route only redirects.
 2. **hreflang.** Plugin `page:metadata` contributions win over EmDash's own for the same `hreflang` value. A small native plugin can return `fr`, `en` and `x-default` links for every public page from the same resolver the switcher uses; then the layout writes no hreflang tags of its own. Keep passing `content` to the page context, because that is how the SEO panel's description, canonical and noindex reach the page.
-3. **One address per page.** A catch-all route that also resolves entries by bare slug serves copies of real pages (`/accueil` beside `/`, `/en/juniors` beside `/en/teams/juniors/`). Redirect such requests permanently (301) to the entry's real route, and name one form of each address in the canonical, the way `defaultCanonicalUrl` does.
+3. **One address per page.** A catch-all route that also resolves entries by bare slug serves copies of real pages (`/accueil` beside `/`, `/en/services` beside `/en/company/services/`). Redirect such requests permanently (301) to the entry's real route, and name one form of each address in the canonical, the way `defaultCanonicalUrl` does.
 
 After each deploy, `npm run check:live -- --origin <url>` reports sitemap URLs that redirect, pages whose canonical is not themselves, repeated hreflang values, and head hreflang that differs from the sitemap. Add `--strict-seo` to fail on any of them. Compare against production data, not only a local copy: slugs can differ between the two (for example English records that kept their French slugs), and only the live check sees what search engines see.
 

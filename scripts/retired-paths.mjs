@@ -64,7 +64,7 @@ export const RETIRED = Object.freeze([
     paths: ['scripts/design-interchange.mjs', 'tests/design-interchange.test.mjs'],
     mounts: [],
     dependencies: ['@google/design.md'],
-    removal: 'Follow "Retiring the default DESIGN.md package" in docs/baseline-updates.md: uninstall the package, remove design:check, design:export, the script and its test. Keep any site-owned DESIGN.md references.',
+    removal: 'Uninstall @google/design.md, remove design:check, design:export, scripts/design-interchange.mjs and its test, and keep any site-owned DESIGN.md references.',
   },
   {
     commit: '0f970fc',

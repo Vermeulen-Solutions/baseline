@@ -16,10 +16,10 @@ Baseline addresses this with an **Art Direction Gate** (`npm run check:art-direc
 
 Reference research is shared across all surfaces through [reference research](../.agents/skills/site-art-direction/references/reference-research.md). It is required for every new site and new direction: the agent finds at least eight candidates itself (real sites in the trade and neighbouring ones, prompt libraries, community systems and OpenDesign's public/local system and template files), captures them, scores each on one card, selects at least three above the bar and holds the chosen concept to their level; owner references join the candidates. `check:art-direction --require-references` checks the record. HTML/browser and Brilliant have the same source access; OpenDesign's app, MCP and surface skill are unnecessary for reading those references. The existing [adaptation pass](../.agents/skills/site-art-direction/references/external-prompt-adaptation.md) covers selected prompts, systems and templates before concept comparison. The owner chooses useful visual directions, without a mandatory provider or template-selection step.
 
-When entering **Stage 4 (Art Direction)** for a new site or major redesign, default to HTML/browser concepts when no canvas is requested; when the owner wants to review designs by marking them and no tool is settled, recommend OpenDesign (HTML concepts, each comment tied to the element clicked). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review). Reuse an established preference and working connection; name the alternatives once when unresolved without imposing a new setup checkpoint. [The shared iteration loop](../.agents/skills/site-art-direction/references/design-iteration.md) owns the choice and review recipe. Every surface retains two or three structurally distinct concepts, side-by-side desktop/mobile comparison, direction selection and a representative Astro proof.
+When entering **Stage 4 (Art Direction)** for a new site or major redesign, default to **HTML/browser concepts** served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer **OpenDesign** (desktop HTML/CSS comments), **OpenPencil** (vector canvas, also reviewed by comments), **Brilliant** (for an owner who edits the canvas by hand) and **Penpot** (shared cloud review) as optional alternatives. Reuse an established preference and working connection; name the alternatives once when unresolved without imposing a new setup checkpoint. [The shared iteration loop](../.agents/skills/site-art-direction/references/design-iteration.md) owns the choice and review recipe. Every surface retains two or three structurally distinct concepts, side-by-side desktop/mobile comparison, direction selection and a representative Astro proof.
 
-- **HTML/browser (Default without a canvas request):** Agent-authored concept files under `audit/visual-concepts/<round>/`, with one `index.html` comparing A/B/C directions and full-size links. Render each at 390/768/1440; thumbnails do not replace mobile reflow or full-page inspection. `design:watch -- --dir <round>` opens changed HTML files; it is not live reload.
-- **OpenDesign (Recommended for review by comments):** Uses `opendesign-site-design` and [OpenDesign onboarding](opendesign-onboarding.md). Concepts stay HTML/CSS; the owner pins notes on elements in the desktop app and the agent reads them with `npm run design:comments`, edits the element, checks the render and marks the note resolved.
+- **HTML/browser (Default without a canvas request):** Agent-authored concept files under `audit/visual-concepts/<round>/`, with one `index.html` comparing A/B/C directions and full-size links, served with `npm run design:review` so the owner can pin comments directly on elements. Render each at 390/768/1440; thumbnails do not replace mobile reflow or full-page inspection. `design:watch -- --dir <round>` opens changed HTML files; it is not live reload.
+- **OpenDesign (Optional desktop HTML/CSS canvas):** Uses `opendesign-site-design` and [OpenDesign onboarding](opendesign-onboarding.md). Concepts stay HTML/CSS; the owner pins notes on elements in the desktop app and the agent reads them with `npm run design:comments`, edits the element, checks the render and marks the note resolved.
 - **Brilliant (Editable canvas for hand editing):** Uses [brilliant-site-design](../.agents/skills/brilliant-site-design/SKILL.md) and [Brilliant onboarding](brilliant-onboarding.md). Native trials exercised shared components, variants, slots, composite styles, modes and longer-copy edits; use those native relationships for concept work in one named project. Check overrides, cross-canvas persistence and post-undo state. Fixed-width/semantic export limits require translation and native Astro acceptance; no comparative token/speed advantage is established.
 - **OpenPencil (Local desktop canvas):** Uses the `openpencil-site-design` skill and [OpenPencil onboarding](openpencil-onboarding.md). Iterates vector boards in local `.fig` files; the owner pins notes on the boards and the agent reads, replies to and resolves them.
 - **Penpot (Shared cloud canvas):** Uses the `penpot-site-design` skill and [Penpot onboarding](penpot-onboarding.md). Provides a collaborative web workspace ideal for client reviews.
@@ -60,7 +60,7 @@ The record names the lane, the metaphor, the type, the token physics and the ant
   - Canvas: Muted cream ground (`oklch(98% 0.01 80)`) with crisp white elevated surface tiles.
   - Action/Accent: Deep racing green (`oklch(38% 0.12 150)`) with antique gold interactive accents.
   - Borders: Hairline borders (`1px solid oklch(85% 0.02 80)`) on cards; no heavy drop shadows.
-  - Spatial Density: Spacious editorial breathing room (`--space-section` fluidly scaling to `9rem` on desktop).
+  - Spatial Density: Spacious editorial breathing room (`--spacing-section` fluidly scaling to `9rem` on desktop).
 - **Site Anti-Patterns:** No floating SaaS card shadows; no neon or purple gradients; no consecutive 3-column icon card rows.
 ```
 
@@ -76,7 +76,12 @@ Select an aesthetic lane that genuinely serves the client's brief and audience. 
 | **Product-Led Minimalism** | Daylight-first neutral surfaces, tight display tracking, generous whitespace, high-clarity interactive states, restrained accents. | SaaS products, modern services, professional consultancies, design studios |
 | **Editorial Paper** | High typographic contrast (serif display + humanist sans), warm archival paper grounds, hairline rules, `65ch` reading measures. | Publishing, cultural institutions, heritage clubs, law, long-form journalism |
 | **Luminous Futurism** | Deep obsidian canvas, subtle border luminance, high-contrast display headlines, disciplined neon/cyan functional accents. | AI/ML platforms, creative technology, audio/video tools, nighttime events |
+| **Atelier & Craft** | Warm tactile ground, natural material textures, deliberate craft details, understated serif or display warmth. | Craftspeople, studios, food and hospitality, makers, physical products |
+| **Civic & Community** | High-clarity public typography, accessible contrast, structured notices, clear schedules and navigation. | Public institutions, cultural associations, schools, community organizations |
+| **Club & Fixture** | Tabular schedules, score/fixture discipline, crisp dividers, energetic club accent and photographic presence. | Sports clubs, leagues, tournaments, membership venues |
 | **Custom / Existing Brand** | Grounded in an established client brand manual or verified source audit with an explicit written rationale. | Brand-mandated enterprise rebuilds and faithful WordPress migrations |
+
+*(Note: `npm run design:tokens -- --list-lanes` currently seeds the four classic presets plus `neutral`; configure the three organisation and craft lanes directly in `src/styles/global.css` using `aesthetic-lanes.md`.)*
 
 ---
 
@@ -93,7 +98,7 @@ Translate the aesthetic lane into physical CSS parameters and compositional rhyt
    - Define `--radius-control` and `--radius-card`. Are corners architectural (`0px`), tailored (`0.375rem`), or soft (`0.75rem`)?
 4. **Section Pacing & Compositional Variance:**
    - Never stack three identical centered sections or 3-column card grids in a row.
-   - Alternate density and geometry down the page: e.g., **Asymmetric Split Hero** $\rightarrow$ **High-Density Hairline Index / Ticker** $\rightarrow$ **Editorial Feature Spotlight (`data-surface="dark"`)** $\rightarrow$ **Bento / Variable-Span Grid**.
+   - Alternate density and geometry down the page: e.g., **Asymmetric Split Hero** → **High-Density Hairline Index / Ticker** → **Editorial Feature Spotlight (`data-surface="dark"`)** → **Bento / Variable-Span Grid**.
 
 ---
 

@@ -66,10 +66,10 @@ These optional tests compare the sampler's emitted values against a live browser
 To inspect `.fig` design files without opening the desktop GUI, use the standalone `@open-pencil/cli`:
 
 ```sh
-npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil info ~/designs/review.fig --json
-npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil tokens ~/designs/review.fig --format css --json
-npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil lint ~/designs/review.fig --preset accessibility --json
-npm exec --yes --package=@open-pencil/cli@0.16.0 -- openpencil diff files ~/designs/before.fig ~/designs/after.fig --json
+npm exec --yes --package=@open-pencil/cli@0.17.0 -- openpencil info ~/designs/review.fig --json
+npm exec --yes --package=@open-pencil/cli@0.17.0 -- openpencil tokens ~/designs/review.fig --format css --json
+npm exec --yes --package=@open-pencil/cli@0.17.0 -- openpencil lint ~/designs/review.fig --preset accessibility --json
+npm exec --yes --package=@open-pencil/cli@0.17.0 -- openpencil diff files ~/designs/before.fig ~/designs/after.fig --json
 ```
 
 In Windows PowerShell, use `npm.cmd` and a Windows path such as `C:/designs/review.fig`.

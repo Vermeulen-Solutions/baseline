@@ -57,7 +57,7 @@ Delta changes must be identified and reconciled deliberately using export snapsh
    - **Slug Shifts:** Ensure the old URL is registered in EmDash's redirect manager (301 redirect to the new URL) and update the acceptance manifest accordingly.
 4. **Re-run Full Migration Acceptance:**
    ```sh
-   npm run migration:verify -- --scope full --manifest audit/url-inventory.json
+   npm run migration:verify -- --scope full --manifest .emdash/migration-acceptance/preview-manifest.json
    ```
 All required checks must pass (exit `0`) before proceeding to DNS switchover.
 5. **Acquire Pre-Cutover Backup Snapshot:** For Node.js + SQLite deployments, acquire a verified SQLite backup via `.backup` or `VACUUM INTO` and archive current media and configuration per [Node.js Backup & Recovery](node-backup-restore.md). For Cloudflare, enforce the bookmark/media/key gate and setup-status, scheduler and cache-parity acceptance in [edge lifecycle](edge-cache-lifecycle.md).
@@ -69,7 +69,7 @@ All required checks must pass (exit `0`) before proceeding to DNS switchover.
 ### Pre-Cutover Preparation (T - 48 Hours)
 - **Lower TTL:** Reduce DNS Time-To-Live (TTL) on the domain's `A` and `CNAME` records to 300 seconds (5 minutes). This ensures rapid propagation and immediate rollback capability.
 - **SSL Pre-provisioning:** Ensure SSL/TLS certificates for the custom domain are active or ready on the new host (e.g. Cloudflare, Node reverse proxy with Let's Encrypt).
-- **Email DNS Protection:** Verify that MX, SPF, DKIM, and DMARC records remain completely untouched. Follow the [Support Boundaries](support-boundaries.md) and DNS safety guidance to prevent email disruption.
+- **Email DNS Protection:** Verify that MX, SPF, DKIM, and DMARC records remain completely untouched. Follow the [Production Deployment](production-deployment.md#4-the-dns-cutover-checklist-protect-corporate-mail) DNS safety checklist to prevent email disruption.
 
 ### Switchover Day
 1. Update DNS `A` / `CNAME` records to point to the new production server.
@@ -77,9 +77,9 @@ All required checks must pass (exit `0`) before proceeding to DNS switchover.
 3. Verify public response:
    - Check SSL certificate validity.
    - Verify that requests to `https://domain.com/` return HTTP 200 from the new server.
-   - Run a live verification pass against production:
+   - Run a live verification pass against production using a production-bound manifest whose `targetOrigin` equals `productionOrigin` (since `migration:verify` has no `--target` override):
      ```sh
-     npm run migration:verify -- --manifest audit/url-inventory.json --scope url
+     npm run migration:verify -- --manifest .emdash/migration-acceptance/production-manifest.json --scope url
      ```
    - Verify that third-party embeds restricted by domain allowlist (booking, payment, calendar, or map widgets) load on the live production hostname instead of a preview fallback.
 

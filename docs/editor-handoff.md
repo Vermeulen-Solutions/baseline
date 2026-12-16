@@ -64,8 +64,8 @@ Every site migration must complete this checklist with explicit dispositions:
 | Feature Area | Legacy WordPress Plugin / Core | EmDash / Baseline Implementation | Status Disposition | Site-Specific Notes & Rationale |
 |---|---|---|---|---|
 | **Forms & Lead Gen** | Contact Form 7 / Gravity Forms | Native Form Plugin / Astro API Route | **Replaced** | Stateful submissions stored in DB with honeypot spam protection. |
-| **Site Search** | WP Core Search / SearchWP | EmDash LiveSearch Primitive | **Preserved** | Instant search over collections without heavy SQL LIKE queries. |
-| **RSS Feeds** | `/feed/` (WordPress Core) | `@astrojs/rss` Static Endpoint | **Preserved** | Valid RSS 2.0 XML feed generated at `/rss.xml`. |
+| **Site Search** | WP Core Search / SearchWP | EmDash `LiveSearch` or opt-in Pagefind `SearchDialog` (`docs/search.md`) | **Preserved** | Instant search over collections without heavy SQL LIKE queries or build-time static index dialog. |
+| **RSS Feeds** | `/feed/` (WordPress Core) | `src/lib/publication-feed.ts` zero-dependency XML feed | **Preserved** | Valid RSS 2.0 XML feed generated without external RSS dependencies. |
 | **Comments** | WordPress Native Comments | Deliberately Excluded / Giscus | **Deliberately Excluded** | Replaced with modern discussion embed or removed to eliminate spam. |
 | **Newsletter Signup** | Mailchimp for WP / MailPoet | Client Embed / Direct API Webhook | **Replaced** | Connected directly to client's newsletter provider API. |
 | **Analytics** | MonsterInsights / Site Kit | Privacy-friendly script (Plausible / GA4) | **Replaced** | Minimal `<script>` placed in `src/layouts/Base.astro`. |
@@ -74,7 +74,7 @@ Every site migration must complete this checklist with explicit dispositions:
 | **Membership / Auth**| MemberPress / Ultimate Member | Managed Auth Provider (Clerk / Auth0) | **Deliberately Excluded** | Out of scope for standard CMS marketing sites. |
 
 > [!IMPORTANT]
-> A feature cannot be left in an "assumed" state. Every row must be marked as **Preserved**, **Replaced**, or **Deliberately Excluded** with a concrete reason recorded in the client project notes. Integration checklists can be validated programmatically via `validateIntegrations()`.
+> A feature cannot be left in an "assumed" state. Every row must be marked as **Preserved**, **Replaced**, or **Deliberately Excluded** with a concrete reason recorded in the client project notes. Programmatic validation helper: `validateIntegrations()` in `scripts/migration-cutover.mjs`.
 
 ---
 
@@ -86,7 +86,7 @@ Clear ownership prevents post-launch finger-pointing. Agree on these responsibil
 |---|---|---|
 | **Domain Registration & DNS Renewal** | Client IT / Stakeholder | Annual registrar renewal; DNS managed in Cloudflare. |
 | **Server Hosting & OS Maintenance** | Agency / Developer | Managed Node runner or Cloudflare Workers platform. |
-| **Database & Media Backups** | Agency / Developer | Daily automated snapshots per [Node Backup & Recovery](node-backup-restore.md). |
+| **Database & Media Backups** | Agency / Developer | Daily automated snapshots per [Node Backup & Recovery](node-backup-restore.md) or [Cloudflare Backup & Restore](cloudflare-backup-restore.md). |
 | **Daily Content Publishing** | Client Content Team | Self-managed via EmDash Editor login. |
 | **Form Inbox Monitoring** | Client Sales / Support Team | Daily review of form submissions / notification emails. |
 | **Security & Dependency Updates** | Agency / Developer | Quarterly review via Baseline dependency workflow. |
@@ -101,4 +101,4 @@ Baseline's checks run while the site is built. After handoff, editors add pages,
 npm run check:quality -- --base https://<site> --sitemap --only axe,multiple-h1,content-heading-skip,content-image-no-alt
 ```
 
-It is read-only. `content-heading-skip` names a heading more than one level below the one before it, `content-image-no-alt` an image in the content without alt text, and `axe` the serious and critical WCAG findings. Fix them in the admin with the editor, or tell the editor which entries to change. Do not answer findings with an accessibility overlay widget: see [trust pages](../.agents/skills/new-site-workflow/references/trust-and-measurement.md#accessibility-statement-structure).
+It is read-only. `content-heading-skip` names a heading more than one level below the one before it, `content-image-no-alt` an image in the content without alt text, and `axe` the serious and critical WCAG findings. Fix them in the admin with the editor, or tell the editor which entries to change. Do not answer findings with an accessibility overlay widget: see [trust pages](../.agents/skills/new-site-workflow/references/trust-and-measurement.md#accessibility-overlays-do-not-install-one).
