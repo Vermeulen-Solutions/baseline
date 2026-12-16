@@ -253,6 +253,35 @@
       font-size: 11px;
       color: var(--br-ok);
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      margin-left: 4px;
+      background: var(--br-muted);
+      flex: 0 0 auto;
+    }
+    .sse-dot[data-sse="live"] { background: var(--br-ok); box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.22); }
+    .sse-dot[data-sse="reconnecting"] { background: var(--br-accent); }
+    .sse-dot[data-sse="offline"] { background: var(--br-danger); }
+    .is-yielding {
+      opacity: 0.25 !important;
+      pointer-events: none !important;
+      transition: opacity 120ms ease;
+    }
+    .badge--warn {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .badge--ack {
+      background: rgba(56, 189, 248, 0.16);
+      color: #bae6fd;
+      border: 1px solid rgba(56, 189, 248, 0.4);
     }
 
     .pin {
@@ -272,6 +301,11 @@
       cursor: pointer;
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
       padding: 0;
+    }
+    .pin[data-status="acknowledged"] {
+      background: #0284c7;
+      color: #ffffff;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.38), 0 3px 10px rgba(0, 0, 0, 0.35);
     }
     .pin:hover { transform: scale(1.08); }
     .pin[data-active="true"] {
@@ -457,6 +491,10 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+    .drawer[data-side="left"] {
+      left: 12px;
+      right: auto;
     }
     .tuner__body {
       flex: 1;
@@ -920,7 +958,61 @@
     };
   }
 
+  function normalizeClientPath(raw) {
+    const str = String(raw ?? '').trim().replace(/\\/g, '/');
+    if (!str) return '';
+    const marker = /(?:^|\/)((?:profiles\/[^/]+\/project\/)?src\/.+)$/.exec(str);
+    if (marker) return marker[1].slice(0, 260);
+    if (/^[A-Za-z]:\//.test(str) || /^\/(?:Users|home|var|tmp|opt|mnt)\//i.test(str)) {
+      const parts = str.split('/').filter(Boolean);
+      return parts.slice(-3).join('/').slice(0, 260);
+    }
+    return str.slice(0, 260);
+  }
+
+  function sourceFor(el) {
+    if (!el || el.nodeType !== 1) return undefined;
+    const out = {};
+    const host = el.closest?.('[data-astro-source-file]');
+    if (host) {
+      const file = normalizeClientPath(host.getAttribute('data-astro-source-file'));
+      if (file) out.file = file;
+      const loc = host.getAttribute('data-astro-source-loc') || '';
+      const m = /^(\d+):(\d+)$/.exec(loc.trim());
+      if (m) {
+        out.line = Number(m[1]);
+        out.column = Number(m[2]);
+      }
+    }
+    const islandEl = el.closest?.('astro-island');
+    if (islandEl) {
+      const url = normalizeClientPath(islandEl.getAttribute('component-url'));
+      const exp = (islandEl.getAttribute('component-export') || '').trim().slice(0, 80);
+      if (url) out.island = url;
+      if (exp) out.exportName = exp;
+    }
+    return out.file || out.island ? out : undefined;
+  }
+
+  function formatSourceShort(src) {
+    if (!src) return '';
+    if (src.file) {
+      const base = src.file.split('/').pop() || src.file;
+      return src.line ? `${base}:${src.line}` : base;
+    }
+    if (src.island) {
+      const base = src.island.split('/').pop() || src.island;
+      return src.exportName && src.exportName !== 'default' ? `${src.exportName} @ ${base}` : base;
+    }
+    return '';
+  }
+
+  function isActiveStatus(status) {
+    return status !== 'resolved' && status !== 'dismissed';
+  }
+
   const QUICK_TAGS = [
+    { id: 'keep', label: 'Keep / On track' },
     { id: 'too-generic', label: 'Too generic' },
     { id: 'too-busy', label: 'Too busy' },
     { id: 'too-wordy', label: 'Too wordy' },
@@ -942,6 +1034,7 @@
     comment: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5v6A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-6Z"/></svg>',
     tune: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor"/></svg>',
     editText: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3a1.6 1.6 0 0 1 2.3 2.3L6 12.1 2.8 13l.9-3.2 7.5-7.5Z"/></svg>',
+    pause: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 3.5v9M10 3.5v9"/></svg>',
     notes: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>',
     copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5A1 1 0 0 0 9.5 2.5h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>',
     send: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.5 7 9M13.5 2.5l-4 11-2.5-4.5L2.5 6.5l11-4Z"/></svg>',
@@ -984,6 +1077,8 @@
       const styleObj = c.styles || (Array.isArray(c.group) && c.group[0]?.styles);
       const styleStr = styleObj && typeof styleObj === 'object' ? Object.entries(styleObj).map(([k, v]) => `${k}=${v}`).join(', ') : '';
       const styleLine = styleStr ? `\n   styles:  ${styleStr}` : '';
+      const srcLoc = c.source?.file ? `${c.source.file}${c.source.line ? `:${c.source.line}${c.source.column ? `:${c.source.column}` : ''}` : ''}` : (c.source?.island || '');
+      const sourceLine = srcLoc ? `\n   source:  ${srcLoc}` : '';
       const regionLine = c.region ? `\n   region:  ${c.region.width}×${c.region.height} at ${c.region.x},${c.region.y}` : '';
       const nearbyStr = Array.isArray(c.nearby) && c.nearby.length ? c.nearby.map((n) => n.selector || n.label).filter(Boolean).join(', ') : '';
       const nearbyLine = nearbyStr ? `\n   nearby:  ${nearbyStr}` : '';
@@ -998,7 +1093,7 @@
         : '';
       const copyLine = copyStr ? `\n   copy:    ${copyStr}` : '';
       const textLine = c.text ? `\n   ${c.text}` : '';
-      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${styleLine}${regionLine}${nearbyLine}${tagsLine}${tunerLine}${copyLine}${textLine}`;
+      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${sourceLine}${styleLine}${regionLine}${nearbyLine}${tagsLine}${tunerLine}${copyLine}${textLine}`;
     }).join('\n\n');
     return header ? (body ? `${header}\n\n${body}` : header) : body;
   }
@@ -1015,6 +1110,7 @@
       this.state = {
         pickMode: false,
         copyMode: false,
+        motionPaused: false,
         drawerOpen: false,
         tunerOpen: false,
         tunePickMode: false,
@@ -1025,6 +1121,7 @@
         allPages: false,
         revision: -1,
         comments: [],
+        unanchoredIds: new Set(),
         direction: null,
         mark: null,
         sendNote: '',
@@ -1039,6 +1136,12 @@
       this._tunerEdits = new Map();
       this._activeCopyEdit = null;
       this._eventSource = null;
+      this._pauseStyleEl = null;
+      this._pausedAnims = [];
+      this._pausedVideos = [];
+      this._recentErrors = [];
+      this._altHoldPick = false;
+      this._selectYielding = false;
       this._drag = null;
       this._suppressNextClick = false;
 
@@ -1071,12 +1174,15 @@
             <span>Enter saves · Esc cancels</span>
           </div>
           <div class="tag-chips" role="group" aria-label="Quick tags">
-            ${QUICK_TAGS.map((t) => `<button type="button" class="tag-chip" data-tag="${t.id}" aria-pressed="false">${t.label}</button>`).join('')}
+            ${QUICK_TAGS.filter((t) => t.id !== 'keep').map((t) => `<button type="button" class="tag-chip" data-tag="${t.id}" aria-pressed="false">${t.label}</button>`).join('')}
           </div>
-          <textarea placeholder="Write what should change (or just pick tags above)..." aria-label="Comment text"></textarea>
-          <div class="row">
-            <button type="button" class="btn btn--ghost" data-act="cancel-compose">Cancel</button>
-            <button type="submit" class="btn btn--primary">Save comment</button>
+          <textarea placeholder="Write what should change (or pick tags / 👍 Keep)..." aria-label="Comment text"></textarea>
+          <div class="row row--between">
+            <button type="button" class="btn btn--ghost" data-act="quick-keep" title="Mark as good with zero typing">👍 Keep</button>
+            <div class="row">
+              <button type="button" class="btn btn--ghost" data-act="cancel-compose">Cancel</button>
+              <button type="submit" class="btn btn--primary">Save comment</button>
+            </div>
           </div>
         </form>
         <form class="popover send-popover" role="dialog" aria-label="Send review verdict" hidden>
@@ -1106,7 +1212,10 @@
         <aside class="drawer" role="dialog" aria-label="Review comments" hidden>
           <div class="drawer__head">
             <div class="drawer__title">
-              <span>Review comments</span>
+              <div class="row">
+                <span>Review comments</span>
+                <span class="badge badge--warn" data-unanchored hidden>0 unanchored</span>
+              </div>
               <button type="button" class="btn btn--icon" data-act="close-drawer" aria-label="Close comments">×</button>
             </div>
             <div class="row row--between">
@@ -1155,10 +1264,12 @@
           ${ICONS.expand}
         </button>
         <nav class="toolbar" aria-label="Review controls">
+          <span class="sse-dot" data-sse="connecting" title="Live sync status" aria-hidden="true"></span>
           <span class="status" role="status" hidden></span>
-          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element, drag region, or Shift+click multiple (c)">${ICONS.comment}<span>Comment</span></button>
+          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element, drag region, Shift+click multiple, or hold Alt (c)">${ICONS.comment}<span>Comment</span></button>
           <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
           <button type="button" class="btn" data-act="copy-edit" aria-pressed="false" title="Click text to edit copy inline (e)">${ICONS.editText}<span>Edit text</span></button>
+          <button type="button" class="btn" data-act="pause-motion" aria-pressed="false" title="Pause CSS, WAAPI, and video motion (p)">${ICONS.pause}<span>Pause</span></button>
           <div class="nav-group" data-vp ${isFramed ? 'hidden' : ''} role="group" aria-label="Preview width">
             <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
             <button type="button" class="btn" data-act="vp" data-w="768">768</button>
@@ -1194,11 +1305,13 @@
         composer: shadow.querySelector('.composer'),
         composerTarget: shadow.querySelector('[data-composer-target]'),
         textarea: shadow.querySelector('.composer textarea'),
+        quickKeepBtn: shadow.querySelector('[data-act="quick-keep"]'),
         sendPopover: shadow.querySelector('.send-popover'),
         sendMarkInput: shadow.querySelector('[data-send-mark]'),
         sendNoteInput: shadow.querySelector('[data-send-note]'),
         drawer: shadow.querySelector('.drawer'),
         drawerList: shadow.querySelector('.drawer__list'),
+        unanchoredBadge: shadow.querySelector('[data-unanchored]'),
         tuner: shadow.querySelector('.tuner'),
         tunerBody: shadow.querySelector('.tuner__body'),
         tunerNote: shadow.querySelector('.tuner__note'),
@@ -1208,12 +1321,14 @@
         tunerSaveBtn: shadow.querySelector('[data-act="tune-save"]'),
         tunerChangedCount: shadow.querySelector('[data-tuner-changed]'),
         toolbar: shadow.querySelector('.toolbar'),
+        sseDot: shadow.querySelector('.sse-dot'),
         collapsedPill: shadow.querySelector('.collapsed-pill'),
         collapsedCount: shadow.querySelector('[data-collapsed-count]'),
         status: shadow.querySelector('.status'),
         pickBtn: shadow.querySelector('[data-act="pick"]'),
         tuneBtn: shadow.querySelector('[data-act="tune"]'),
         copyEditBtn: shadow.querySelector('[data-act="copy-edit"]'),
+        pauseMotionBtn: shadow.querySelector('[data-act="pause-motion"]'),
         navGroup: shadow.querySelector('[data-nav]'),
         navSelect: shadow.querySelector('.nav-select'),
         drawerBtn: shadow.querySelector('[data-act="drawer"]'),
@@ -1228,12 +1343,13 @@
       this._statusTimer = 0;
       this._pickStyleEl = null;
       this._bindEvents(shadow);
+      this._installRuntimeCapture();
       this._loadPages();
       this._syncToolbarHeight();
-      this._refresh(true);
+      this._refresh(true, 'remote');
       this._connectSse();
       this._pollTimer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') this._refresh(false);
+        if (document.visibilityState === 'visible') this._refresh(false, 'remote');
       }, 5000);
     }
 
@@ -1243,28 +1359,123 @@
         try { this._eventSource.close(); } catch {}
         this._eventSource = null;
       }
+      this._setMotionPaused(false);
       this._cancelActiveCopyEdit(true);
+      this._uninstallRuntimeCapture();
       window.cancelAnimationFrame(this._raf);
       window.cancelAnimationFrame(this._jumpRaf);
       this._setPickStylesheet(false);
       if (this._cleanupGlobal) this._cleanupGlobal();
     }
 
+    _pushRuntimeError(entry) {
+      const msg = String(entry || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!msg) return;
+      if (this._recentErrors[this._recentErrors.length - 1] === msg) return;
+      this._recentErrors.push(msg);
+      if (this._recentErrors.length > 20) this._recentErrors.shift();
+    }
+
+    _installRuntimeCapture() {
+      this._onWinError = (event) => {
+        if (event && event.target && event.target !== window && event.target instanceof Element) {
+          if (this.contains(event.target)) return;
+          const tag = event.target.tagName.toLowerCase();
+          const url = event.target.getAttribute('src') || event.target.getAttribute('href') || '';
+          if (url && !url.includes('/__review/')) this._pushRuntimeError(`resource ${tag} failed: ${url}`);
+          return;
+        }
+        if (event && event.message) {
+          this._pushRuntimeError(`error: ${event.message}`);
+        }
+      };
+      this._onRejection = (event) => {
+        const reason = event?.reason?.message || event?.reason || 'unhandledrejection';
+        this._pushRuntimeError(`rejection: ${reason}`);
+      };
+      window.addEventListener('error', this._onWinError, true);
+      window.addEventListener('unhandledrejection', this._onRejection);
+      if (typeof console !== 'undefined' && typeof console.error === 'function' && !this._origConsoleError) {
+        this._origConsoleError = console.error;
+        console.error = (...args) => {
+          try {
+            const summary = args.map((a) => (typeof a === 'string' ? a : (a?.message || String(a)))).join(' ');
+            if (summary && !summary.includes('/__review/')) this._pushRuntimeError(`console.error: ${summary}`);
+          } catch {}
+          return this._origConsoleError.apply(console, args);
+        };
+      }
+    }
+
+    _uninstallRuntimeCapture() {
+      if (this._onWinError) window.removeEventListener('error', this._onWinError, true);
+      if (this._onRejection) window.removeEventListener('unhandledrejection', this._onRejection);
+      if (this._origConsoleError) {
+        console.error = this._origConsoleError;
+        this._origConsoleError = null;
+      }
+    }
+
+    _runtimeContextFor(el) {
+      if (!el || el.nodeType !== 1) return undefined;
+      const interactionState = [':hover', ':focus', ':focus-visible', ':active'].filter((pseudo) => {
+        try { return el.matches(pseudo); } catch { return false; }
+      });
+      const dark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const mediaState = (dark || reduced)
+        ? { colorScheme: dark ? 'dark' : 'light', reducedMotion: reduced, dpr: window.devicePixelRatio || 1 }
+        : undefined;
+      const role = el.getAttribute('role') || '';
+      const ariaLabel = el.getAttribute('aria-label') || '';
+      const tabindex = el.getAttribute('tabindex');
+      const a11y = (role || ariaLabel || tabindex !== null)
+        ? { ...(role ? { role } : {}), ...(ariaLabel ? { ariaLabel } : {}), ...(tabindex !== null ? { tabindex } : {}) }
+        : undefined;
+      const imgs = el.tagName === 'IMG' ? [el] : Array.from(el.querySelectorAll('img')).slice(0, 10);
+      const brokenImages = imgs
+        .filter((img) => img.complete && img.naturalWidth === 0)
+        .map((img) => (img.getAttribute('alt') || img.getAttribute('src') || 'img').slice(0, 200))
+        .slice(0, 5);
+      const recentErrors = this._recentErrors.slice(-5);
+      const out = {
+        ...(interactionState.length ? { interactionState } : {}),
+        ...(mediaState ? { mediaState } : {}),
+        ...(a11y ? { a11y } : {}),
+        ...(brokenImages.length ? { brokenImages } : {}),
+        ...(recentErrors.length ? { recentErrors } : {}),
+      };
+      return Object.keys(out).length ? out : undefined;
+    }
+
+    _setSseStatus(status) {
+      if (!this.els?.sseDot) return;
+      this.els.sseDot.dataset.sse = status;
+      this.els.sseDot.title = status === 'live' ? 'Live sync connected' : (status === 'reconnecting' ? 'Live sync reconnecting' : 'Live sync offline');
+    }
+
     _connectSse() {
-      if (typeof EventSource !== 'function') return;
+      if (typeof EventSource !== 'function') {
+        this._setSseStatus('offline');
+        return;
+      }
       try {
         const es = new EventSource('/__review/events');
+        es.onopen = () => this._setSseStatus('live');
+        es.onerror = () => this._setSseStatus(es.readyState === 2 ? 'offline' : 'reconnecting');
         es.addEventListener('store', (event) => {
+          this._setSseStatus('live');
           try {
             const store = JSON.parse(event.data);
             if (store && store.revision !== this.state.revision) {
-              this._applyStore(store);
+              this._applyStore(store, 'remote');
             }
           } catch {}
         });
         this._eventSource = es;
       } catch {
         this._eventSource = null;
+        this._setSseStatus('offline');
       }
     }
 
@@ -1303,15 +1514,28 @@
       return el;
     }
 
-    _notify(message) {
+    _notify(message, jumpId = null) {
       clearTimeout(this._statusTimer);
-      this.els.status.textContent = message;
+      this.els.status.innerHTML = '';
+      const span = document.createElement('span');
+      span.textContent = message;
+      this.els.status.appendChild(span);
+      if (jumpId) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill';
+        btn.dataset.act = 'toast-jump';
+        btn.dataset.id = jumpId;
+        btn.textContent = 'Jump';
+        this.els.status.appendChild(btn);
+      }
       this.els.status.hidden = false;
       this._syncToolbarHeight();
       this._statusTimer = window.setTimeout(() => {
         this.els.status.hidden = true;
+        this.els.status.innerHTML = '';
         this._syncToolbarHeight();
-      }, 1800);
+      }, jumpId ? 4500 : 1800);
     }
 
     _scheduleLayout() {
@@ -1346,6 +1570,7 @@
         const act = target.dataset.act;
         if (act === 'pick') return this._setPickMode(!this.state.pickMode);
         if (act === 'copy-edit') return this._setCopyMode(!this.state.copyMode);
+        if (act === 'pause-motion') return this._setMotionPaused(!this.state.motionPaused);
         if (act === 'tune') return this._setTuner(!this.state.tunerOpen);
         if (act === 'close-tuner') return this._setTuner(false);
         if (act === 'tune-pick') return this._setTunePickMode(!this.state.tunePickMode);
@@ -1359,8 +1584,10 @@
         if (act === 'clear-select') return this._clearSelection();
         if (act === 'drawer') return this._setDrawer(!this.state.drawerOpen);
         if (act === 'close-drawer') return this._setDrawer(false);
+        if (act === 'quick-keep') return this._submitQuickKeep();
         if (act === 'cancel-compose') return this._closeComposer();
         if (act === 'cancel-send') return this._setSendPopover(false);
+        if (act === 'toast-jump') return this._jumpTo(target.dataset.id);
         if (act === 'copy') return this._copyOpen();
         if (act === 'send') return this._setSendPopover(!this.state.sendOpen);
         if (act === 'prev') return this._stepPage(-1);
@@ -1421,13 +1648,34 @@
       });
 
       this.els.textarea.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
           event.preventDefault();
           this._submitDraft();
         }
       });
 
+      this.els.textarea.addEventListener('input', () => {
+        this._syncComposerQuickKeep();
+      });
+
       const onPointerMove = (event) => {
+        if (this.state.pickMode && this.state.selected.length > 0 && !this.els.selectBar.hidden) {
+          const rect = this.els.selectBar.getBoundingClientRect();
+          const dist = Math.hypot(
+            Math.max(rect.left - event.clientX, 0, event.clientX - rect.right),
+            Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom)
+          );
+          if (!this._selectYielding && dist <= 80) {
+            this._selectYielding = true;
+            this.els.selectBar.classList.add('is-yielding');
+          } else if (this._selectYielding && dist >= 96) {
+            this._selectYielding = false;
+            this.els.selectBar.classList.remove('is-yielding');
+          }
+        } else if (this._selectYielding) {
+          this._selectYielding = false;
+          this.els.selectBar.classList.remove('is-yielding');
+        }
         if (!this.state.pickMode && !this.state.tunePickMode && !this.state.copyMode) return;
         if (this._activeCopyEdit) return;
         if (this.state.pickMode && this._drag) {
@@ -1573,10 +1821,17 @@
       };
 
       const onKeyDown = (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
         const active = document.activeElement;
         const inShadowInput = this.shadowRoot && this.shadowRoot.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(this.shadowRoot.activeElement.tagName);
         const typing = inShadowInput || (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)));
+        if (event.key === 'Alt' && !event.repeat && !typing && this.els.composer.hidden && this.els.sendPopover.hidden && !this.state.pickMode && !this.state.copyMode && !this.state.tunePickMode) {
+          this._altHoldPick = true;
+          this._setPickMode(true);
+          return;
+        }
         if (event.key === 'Escape') {
+          event.stopPropagation();
           if (this._activeCopyEdit) {
             event.preventDefault();
             return this._cancelActiveCopyEdit(true);
@@ -1620,6 +1875,13 @@
           }
           return;
         }
+        if (!typing && !this.els.composer.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
+          event.preventDefault();
+          this.els.textarea.focus();
+          this.els.textarea.value += event.key;
+          this._syncComposerQuickKeep();
+          return;
+        }
         if (!typing && event.key === 'Enter' && this.state.pickMode && this.state.selected.length && this.els.composer.hidden) {
           event.preventDefault();
           return this._openGroupComposer();
@@ -1635,7 +1897,24 @@
           } else if (lower === 'e') {
             event.preventDefault();
             this._setCopyMode(!this.state.copyMode);
+          } else if (lower === 'p') {
+            event.preventDefault();
+            this._setMotionPaused(!this.state.motionPaused);
           }
+        }
+      };
+
+      const onKeyUp = (event) => {
+        if (event.key === 'Alt' && this._altHoldPick) {
+          this._altHoldPick = false;
+          if (this.state.pickMode) this._setPickMode(false);
+        }
+      };
+
+      const onWinBlur = () => {
+        if (this._altHoldPick) {
+          this._altHoldPick = false;
+          if (this.state.pickMode) this._setPickMode(false);
         }
       };
 
@@ -1656,6 +1935,8 @@
       window.addEventListener('pointercancel', onPointerCancel, true);
       window.addEventListener('click', onClickCapture, true);
       window.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('keyup', onKeyUp, true);
+      window.addEventListener('blur', onWinBlur);
       window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
       window.addEventListener('resize', onScrollOrResize, { passive: true });
       window.addEventListener('popstate', onRouteChange);
@@ -1675,6 +1956,8 @@
         window.removeEventListener('pointercancel', onPointerCancel, true);
         window.removeEventListener('click', onClickCapture, true);
         window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('keyup', onKeyUp, true);
+        window.removeEventListener('blur', onWinBlur);
         window.removeEventListener('scroll', onScrollOrResize, true);
         window.removeEventListener('resize', onScrollOrResize);
         window.removeEventListener('popstate', onRouteChange);
@@ -1782,6 +2065,8 @@
           if (after !== before) el.textContent = before;
           return;
         }
+        const src = sourceFor(el);
+        const rt = this._runtimeContextFor(el);
         const payload = {
           kind: 'copy',
           page: currentRoute(),
@@ -1790,6 +2075,8 @@
           elementText: before.slice(0, 140),
           viewport: { width: window.innerWidth, height: window.innerHeight },
           box: { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) },
+          ...(src ? { source: src } : {}),
+          ...(rt ? { runtime: rt } : {}),
           copyChanges: [{ selector, label, before, after }],
           text: '',
         };
@@ -1833,8 +2120,57 @@
       }
     }
 
+    _setMotionPaused(paused) {
+      const next = Boolean(paused);
+      if (next === this.state.motionPaused && (next ? Boolean(this._pauseStyleEl) : !this._pauseStyleEl)) return;
+      this.state.motionPaused = next;
+      if (next) {
+        this._pausedAnims = [];
+        try {
+          for (const anim of document.getAnimations?.() || []) {
+            const target = anim.effect?.target;
+            if (target instanceof Element && (target === this || this.contains(target))) continue;
+            if (anim.playState === 'running') {
+              try { anim.pause(); this._pausedAnims.push(anim); } catch {}
+            }
+          }
+        } catch {}
+        this._pausedVideos = [];
+        for (const video of document.querySelectorAll('video')) {
+          if (!video.paused && !video.ended) {
+            try { video.pause(); this._pausedVideos.push(video); } catch {}
+          }
+        }
+        if (!this._pauseStyleEl && document.head) {
+          const style = document.createElement('style');
+          style.setAttribute('data-baseline-review-pause', '');
+          style.textContent = '*:not(baseline-review-overlay):not(baseline-review-overlay *), *:not(baseline-review-overlay):not(baseline-review-overlay *)::before, *:not(baseline-review-overlay):not(baseline-review-overlay *)::after { animation-play-state: paused !important; transition: none !important; }';
+          document.head.appendChild(style);
+          this._pauseStyleEl = style;
+        }
+      } else {
+        for (const anim of this._pausedAnims) {
+          try { anim.play(); } catch {}
+        }
+        this._pausedAnims = [];
+        for (const video of this._pausedVideos) {
+          try { video.play()?.catch?.(() => {}); } catch {}
+        }
+        this._pausedVideos = [];
+        if (this._pauseStyleEl) {
+          this._pauseStyleEl.remove();
+          this._pauseStyleEl = null;
+        }
+      }
+      if (this.els.pauseMotionBtn) {
+        this.els.pauseMotionBtn.setAttribute('aria-pressed', String(next));
+        const lbl = this.els.pauseMotionBtn.querySelector('span');
+        if (lbl) lbl.textContent = next ? 'Paused' : 'Pause';
+      }
+    }
+
     _syncSendStyle() {
-      const openCount = this.state.comments.filter((c) => c.status !== 'resolved').length;
+      const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
       const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
       this.els.sendBtn.classList.toggle('btn--primary', (openCount > 0 || hasVerdict) && !this.state.pickMode && !this.state.copyMode);
     }
@@ -2017,6 +2353,7 @@
       this._setSendPopover(false);
       this.els.composerTarget.textContent = `region (${docBox.width}×${docBox.height})`;
       this.els.textarea.value = '';
+      this._syncComposerQuickKeep();
       this._positionPopover(this.els.composer, (clientX ?? rect.left) + 8, (clientY ?? rect.top) + 8);
       this._setPickMode(false);
       this._layoutTargetBoxes();
@@ -2059,6 +2396,8 @@
       this.state.activeId = null;
       this._renderThread();
       if (window.innerWidth < 768) this._setDrawer(false);
+      const src = sourceFor(els[0]);
+      const rt = this._runtimeContextFor(els[0]);
       this.state.draft = {
         kind: 'group',
         page: currentRoute(),
@@ -2069,6 +2408,8 @@
         viewport: { width: window.innerWidth, height: window.innerHeight },
         box: unionBox,
         ...(group[0].styles ? { styles: group[0].styles } : {}),
+        ...(src ? { source: src } : {}),
+        ...(rt ? { runtime: rt } : {}),
         group,
       };
       this.state.draftEls = els;
@@ -2076,6 +2417,7 @@
       this._setSendPopover(false);
       this.els.composerTarget.textContent = `${group[0].selector} (+${group.length - 1} more)`;
       this.els.textarea.value = '';
+      this._syncComposerQuickKeep();
       const firstRect = els[0].getBoundingClientRect();
       this._positionPopover(this.els.composer, (clientX ?? firstRect.left) + 8, (clientY ?? Math.min(firstRect.bottom + 8, window.innerHeight - 240)));
       this._setPickMode(false);
@@ -2092,6 +2434,7 @@
         this.state.activeId = null;
         this._renderThread();
         this._syncToolbarHeight();
+        this._layoutPins();
         this._renderDrawer();
       }
     }
@@ -2337,7 +2680,8 @@
 
       this.els.hoverTip.innerHTML = '';
       const lbl = document.createElement('span');
-      lbl.textContent = labelFor(el);
+      const shortSrc = formatSourceShort(sourceFor(el));
+      lbl.textContent = shortSrc ? `${labelFor(el)} · ${shortSrc}` : labelFor(el);
       const dim = document.createElement('span');
       dim.className = 'hover-tip__dim';
       dim.textContent = `${Math.round(r.width)}×${Math.round(r.height)}`;
@@ -2353,6 +2697,8 @@
       const r = el.getBoundingClientRect();
       const selector = selectorFor(el);
       const styles = stylesFor(el);
+      const src = sourceFor(el);
+      const rt = this._runtimeContextFor(el);
       this.state.activeId = null;
       this._renderThread();
       if (window.innerWidth < 768) this._setDrawer(false);
@@ -2366,16 +2712,42 @@
         viewport: { width: window.innerWidth, height: window.innerHeight },
         box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
         ...(styles ? { styles } : {}),
+        ...(src ? { source: src } : {}),
+        ...(rt ? { runtime: rt } : {}),
       };
       this.state.draftEls = [el];
       this._resetDraftTags();
       this._setSendPopover(false);
-      this.els.composerTarget.textContent = selector;
+      const shortSrc = formatSourceShort(src);
+      this.els.composerTarget.textContent = shortSrc ? `${selector} · ${shortSrc}` : selector;
       this.els.textarea.value = '';
+      this._syncComposerQuickKeep();
       this._positionPopover(this.els.composer, (clientX ?? r.left) + 8, (clientY ?? r.bottom) + 8);
       this._setPickMode(false);
       this._layoutTargetBoxes();
       window.setTimeout(() => this.els.textarea.focus(), 0);
+    }
+
+    _syncComposerQuickKeep() {
+      if (!this.els.quickKeepBtn) return;
+      const busy = Boolean(this.els.textarea.value.trim()) || this.state.draftTags.length > 0;
+      this.els.quickKeepBtn.disabled = busy;
+    }
+
+    async _submitQuickKeep() {
+      if (!this.state.draft) return;
+      const payload = { ...this.state.draft, tags: ['keep'], text: '' };
+      const res = await fetch('/__review/comments', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return this._notify('Save failed');
+      const data = await res.json();
+      this._closeComposer();
+      if (data.store) this._applyStore(data.store, 'local');
+      else await this._refresh(true);
+      this._notify('Marked Keep');
     }
 
     _resetDraftTags() {
@@ -2383,6 +2755,7 @@
       for (const btn of this.els.composer.querySelectorAll('[data-tag]')) {
         btn.setAttribute('aria-pressed', 'false');
       }
+      this._syncComposerQuickKeep();
     }
 
     _toggleDraftTag(tagId) {
@@ -2391,6 +2764,7 @@
       else this.state.draftTags.splice(idx, 1);
       const btn = this.els.composer.querySelector(`[data-tag="${cssEscape(tagId)}"]`);
       if (btn) btn.setAttribute('aria-pressed', String(idx === -1));
+      this._syncComposerQuickKeep();
     }
 
     _closeComposer() {
@@ -2399,6 +2773,7 @@
       this._resetDraftTags();
       this.els.composer.hidden = true;
       this.els.textarea.value = '';
+      this._syncComposerQuickKeep();
       this._layoutTargetBoxes();
     }
 
@@ -2415,7 +2790,7 @@
       if (!res.ok) return this._notify('Save failed');
       const data = await res.json();
       this._closeComposer();
-      if (data.store) this._applyStore(data.store);
+      if (data.store) this._applyStore(data.store, 'local');
       else await this._refresh(true);
       this._notify('Saved');
     }
@@ -2452,7 +2827,7 @@
       });
       if (!res.ok) return this._notify('Update failed');
       const data = await res.json();
-      if (status === 'resolved' && this.state.activeId === id) this.state.activeId = null;
+      if (!isActiveStatus(status) && this.state.activeId === id) this.state.activeId = null;
       if (data.store) this._applyStore(data.store);
       else await this._refresh(true);
     }
@@ -2470,7 +2845,7 @@
     }
 
     async _copyOpen() {
-      const open = this.state.comments.filter((c) => c.status !== 'resolved');
+      const open = this.state.comments.filter((c) => isActiveStatus(c.status));
       if (!open.length && !this.state.direction && (this.state.mark === null || this.state.mark === undefined) && !this.state.sendNote) {
         return this._notify('No open comments');
       }
@@ -2544,23 +2919,45 @@
       window.location.assign(pageHref(next));
     }
 
-    async _refresh(force) {
+    async _refresh(force, origin = 'remote') {
       try {
         const res = await fetch('/__review/comments', { cache: 'no-store' });
         if (!res.ok) return;
         const store = await res.json();
         if (force || store.revision !== this.state.revision) {
-          this._applyStore(store);
+          this._applyStore(store, origin);
         }
       } catch {}
     }
 
-    _applyStore(store) {
+    _applyStore(store, origin = 'local') {
+      const prevById = new Map(this.state.comments.map((c) => [c.id, c]));
+      const hadInitial = this.state.revision >= 0;
       this.state.revision = store.revision ?? 0;
       this.state.direction = store.direction ?? null;
       this.state.mark = store.mark !== undefined ? store.mark : null;
       this.state.sendNote = store.sendNote || '';
       this.state.comments = Array.isArray(store.comments) ? store.comments : [];
+
+      if (hadInitial && origin === 'remote') {
+        const route = currentRoute();
+        let notice = null;
+        for (const next of this.state.comments) {
+          if (normalizeRoute(next.page) !== route) continue;
+          const prev = prevById.get(next.id);
+          if (!prev) continue;
+          if (next.status !== prev.status && (next.status === 'acknowledged' || next.status === 'resolved' || next.status === 'dismissed')) {
+            notice = { text: `Agent ${next.status} ${next.id}`, id: next.id };
+          } else if ((next.replies?.length || 0) > (prev.replies?.length || 0)) {
+            const latestReply = next.replies[next.replies.length - 1];
+            if (latestReply?.author && latestReply.author !== 'owner') {
+              notice = { text: `Agent replied on ${next.id}`, id: next.id };
+            }
+          }
+        }
+        if (notice) this._notify(notice.text, notice.id);
+      }
+
       this._renderAll();
     }
 
@@ -2570,7 +2967,7 @@
     }
 
     _renderAll() {
-      const openCount = this.state.comments.filter((c) => c.status !== 'resolved').length;
+      const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
       this.els.countBadge.textContent = String(openCount);
       this.els.collapsedCount.textContent = String(openCount);
       this.els.collapsedCount.hidden = openCount === 0;
@@ -2582,14 +2979,15 @@
 
     _renderPins() {
       this.els.pins.innerHTML = '';
-      const open = this._routeComments().filter((c) => c.status !== 'resolved');
+      const open = this._routeComments().filter((c) => isActiveStatus(c.status));
       open.forEach((comment, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'pin';
         btn.dataset.id = comment.id;
+        btn.dataset.status = comment.status || 'open';
         btn.textContent = String(idx + 1);
-        btn.setAttribute('aria-label', `Comment ${idx + 1}: ${comment.text}`);
+        btn.setAttribute('aria-label', `Comment ${idx + 1}: ${comment.text || comment.selector}`);
         btn.dataset.active = String(this.state.activeId === comment.id);
         this.els.pins.appendChild(btn);
       });
@@ -2599,6 +2997,7 @@
     _layoutPins() {
       const pins = this.els.pins.querySelectorAll('.pin');
       const placed = [];
+      const unanchored = new Set();
       const maxTop = Math.max(12, window.innerHeight - this._toolbarClearance() - 12);
       for (const pin of pins) {
         const comment = this.state.comments.find((c) => c.id === pin.dataset.id);
@@ -2621,9 +3020,17 @@
           }
           let target = null;
           try { target = document.querySelector(comment.selector); } catch {}
-          if (!target) { pin.hidden = true; continue; }
+          if (!target) {
+            unanchored.add(comment.id);
+            pin.hidden = true;
+            continue;
+          }
           const r = target.getBoundingClientRect();
-          if (r.width === 0 && r.height === 0) { pin.hidden = true; continue; }
+          if (r.width === 0 && r.height === 0) {
+            unanchored.add(comment.id);
+            pin.hidden = true;
+            continue;
+          }
           if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
             pin.hidden = true;
             continue;
@@ -2642,6 +3049,11 @@
         pin.style.left = `${left}px`;
         pin.style.top = `${top}px`;
         pin.dataset.active = String(this.state.activeId === comment.id);
+      }
+      this.state.unanchoredIds = unanchored;
+      if (this.els.unanchoredBadge) {
+        this.els.unanchoredBadge.textContent = `${unanchored.size} unanchored`;
+        this.els.unanchoredBadge.hidden = unanchored.size === 0;
       }
       if (this.state.activeId) this._positionThread();
     }
@@ -2663,7 +3075,8 @@
       const hasNearby = Array.isArray(comment.nearby) && comment.nearby.length > 0;
       const groupNote = hasGroup ? ` (+${comment.group.length - 1} more)` : '';
       const regionNote = comment.region ? ` (${comment.region.width}×${comment.region.height})` : '';
-      sel.textContent = `${comment.id} · ${comment.selector}${regionNote}${groupNote}`;
+      const statusBadge = comment.status === 'acknowledged' ? ' · Working...' : '';
+      sel.textContent = `${comment.id} · ${comment.selector}${regionNote}${groupNote}${statusBadge}`;
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'btn btn--icon';
@@ -2766,9 +3179,9 @@
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'btn btn--primary';
-      toggle.dataset.act = comment.status === 'resolved' ? 'reopen' : 'resolve';
+      toggle.dataset.act = isActiveStatus(comment.status) ? 'resolve' : 'reopen';
       toggle.dataset.id = comment.id;
-      toggle.textContent = comment.status === 'resolved' ? 'Reopen' : 'Resolve';
+      toggle.textContent = isActiveStatus(comment.status) ? 'Resolve' : 'Reopen';
 
       btns.append(del, toggle);
       actions.append(vp, btns);
@@ -2800,10 +3213,15 @@
       const route = currentRoute();
       const filtered = this.state.comments.filter((c) => {
         if (!this.state.allPages && normalizeRoute(c.page) !== route) return false;
-        if (this.state.filter === 'open') return c.status !== 'resolved';
-        if (this.state.filter === 'resolved') return c.status === 'resolved';
+        if (this.state.filter === 'open') return isActiveStatus(c.status);
+        if (this.state.filter === 'resolved') return !isActiveStatus(c.status);
         return true;
       });
+      if (this.els.unanchoredBadge) {
+        const unCount = this.state.unanchoredIds?.size || 0;
+        this.els.unanchoredBadge.textContent = `${unCount} unanchored`;
+        this.els.unanchoredBadge.hidden = unCount === 0;
+      }
       this.els.drawerList.innerHTML = '';
       if (!filtered.length) {
         const empty = document.createElement('div');
@@ -2820,10 +3238,18 @@
         const meta = document.createElement('div');
         meta.className = 'item__meta';
         const left = document.createElement('span');
-        left.textContent = `${comment.id} · ${comment.status}`;
+        const statusText = comment.status === 'acknowledged' ? 'Working...' : comment.status;
+        left.textContent = `${comment.id} · ${statusText}`;
         const right = document.createElement('span');
-        right.textContent = `${comment.page}${comment.viewport ? ` · ${comment.viewport.width}px` : ''}`;
+        const srcShort = formatSourceShort(comment.source);
+        right.textContent = `${comment.page}${comment.viewport ? ` · ${comment.viewport.width}px` : ''}${srcShort ? ` · ${srcShort}` : ''}`;
         meta.append(left, right);
+        if (this.state.unanchoredIds?.has(comment.id)) {
+          const ub = document.createElement('span');
+          ub.className = 'badge badge--warn';
+          ub.textContent = 'unanchored';
+          meta.appendChild(ub);
+        }
 
         const goto = document.createElement('button');
         goto.type = 'button';
@@ -2882,9 +3308,9 @@
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'btn btn--ghost';
-        toggle.dataset.act = comment.status === 'resolved' ? 'reopen' : 'resolve';
+        toggle.dataset.act = isActiveStatus(comment.status) ? 'resolve' : 'reopen';
         toggle.dataset.id = comment.id;
-        toggle.textContent = comment.status === 'resolved' ? 'Reopen' : 'Resolve';
+        toggle.textContent = isActiveStatus(comment.status) ? 'Resolve' : 'Reopen';
 
         actions.append(del, toggle);
         card.appendChild(actions);
@@ -2939,7 +3365,19 @@
       }
       if (window.innerWidth < 768) this._setDrawer(false);
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      this.state.activeId = comment.status === 'resolved' ? null : comment.id;
+      const tRect = target.getBoundingClientRect();
+      if (this.state.drawerOpen && !this.els.drawer.hidden) {
+        const dRect = this.els.drawer.getBoundingClientRect();
+        const overlapsDrawer = tRect.right > dRect.left - 12 && tRect.bottom > dRect.top && tRect.top < dRect.bottom;
+        this.els.drawer.dataset.side = overlapsDrawer ? 'left' : '';
+      } else {
+        this.els.drawer.dataset.side = '';
+      }
+      const clearance = this._toolbarClearance();
+      if (tRect.bottom > window.innerHeight - clearance) {
+        window.scrollBy({ top: Math.round(tRect.bottom - (window.innerHeight - clearance) + 24), behavior: 'smooth' });
+      }
+      this.state.activeId = isActiveStatus(comment.status) ? comment.id : null;
       this._layoutPins();
       if (this.state.activeId) this._renderThread();
 

@@ -64,7 +64,7 @@ export default defineConfig({
       }),
 	],
 
-  devToolbar: { enabled: false },
+  devToolbar: { enabled: process.env.BASELINE_SOURCE_LOC === '1' },
 
   vite: {
     // Preserve entry ownership and dependency initialization. A forced generic

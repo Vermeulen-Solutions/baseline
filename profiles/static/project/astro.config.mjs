@@ -15,6 +15,6 @@ export default defineConfig({
     baselineFeatures(),
     devTools({ platform: 'static', fixtures }),
   ],
-  devToolbar: { enabled: false },
+  devToolbar: { enabled: process.env.BASELINE_SOURCE_LOC === '1' },
   vite: { plugins: [tailwindcss()] },
 });

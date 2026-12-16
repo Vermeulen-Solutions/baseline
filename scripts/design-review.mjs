@@ -4,18 +4,21 @@
 //   npm run design:review -- serve --dir audit/visual-concepts/round-1 [--port 4410] [--store <file>] [--open]
 //   npm run design:review -- serve --proxy http://127.0.0.1:4321 [--port 4410] [--store audit/review-comments.json] [--open]
 //   npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]
+//   npm run design:review -- ack <id...> [--store <file> | --dir <folder>] [--note "<text>"]
 //   npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]
+//   npm run design:review -- dismiss <id...> [--store <file> | --dir <folder>] [--note "<text>"]
 //   npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]
 //   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const QUICK_TAGS = Object.freeze([
+  { id: 'keep', label: 'Keep / On track' },
   { id: 'too-generic', label: 'Too generic' },
   { id: 'too-busy', label: 'Too busy' },
   { id: 'too-wordy', label: 'Too wordy' },
@@ -30,7 +33,12 @@ const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
 const OVERLAY_PATH = fileURLToPath(new URL('./lib/review-overlay.js', import.meta.url));
 const MAX_BODY_BYTES = 256 * 1024;
-const ALLOWED_STATUSES = new Set(['open', 'resolved']);
+const ALLOWED_STATUSES = new Set(['open', 'acknowledged', 'resolved', 'dismissed']);
+const ALLOWED_INTERACTION_STATES = new Set([':hover', ':focus', ':focus-visible', ':active']);
+
+export function isActiveStatus(status) {
+  return status !== 'resolved' && status !== 'dismissed';
+}
 
 export const TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -64,8 +72,8 @@ export function isLoopbackOrigin(originHeader, port) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'resolve', 'reopen', 'reply', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, resolve, reopen, reply or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -99,7 +107,7 @@ export function parseArgs(argv) {
   } else {
     out.store = out.store ?? path.join('audit', 'review-comments.json');
   }
-  if ((command === 'resolve' || command === 'reopen') && out.positional.length === 0) {
+  if ((command === 'resolve' || command === 'reopen' || command === 'ack' || command === 'dismiss') && out.positional.length === 0) {
     throw Error(`${command} requires one or more comment ids.`);
   }
   if (command === 'reply') {
@@ -122,6 +130,12 @@ export function resolveRequest(root, urlPath) {
   const target = path.resolve(base, '.' + path.posix.normalize('/' + decoded.replace(/\\/g, '/')));
   if (target !== base && !target.startsWith(base + path.sep)) return null;
   return target;
+}
+
+export function stripAstroDevToolbar(html) {
+  return String(html)
+    .replace(/<script\b[^>]*\bsrc=["'][^"']*dev-toolbar\/entrypoint\.js[^"']*["'][^>]*>\s*<\/script>/gi, '')
+    .replace(/<astro-dev-toolbar\b[^>]*>[\s\S]*?<\/astro-dev-toolbar>/gi, '');
 }
 
 export function injectOverlay(html) {
@@ -531,6 +545,33 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const tagsList = Array.isArray(comment.tags) && comment.tags.length
       ? comment.tags.join(', ')
       : '';
+    const sourceLine = (() => {
+      const s = comment.source;
+      if (!s || typeof s !== 'object') return null;
+      const loc = s.file ? `${s.file}${s.line ? `:${s.line}${s.column ? `:${s.column}` : ''}` : ''}` : '';
+      const island = s.island ? `${s.exportName ? `${s.exportName} @ ` : ''}${s.island}` : '';
+      if (loc && island) return `  source:  ${loc} (island: ${island})`;
+      if (loc) return `  source:  ${loc}`;
+      if (island) return `  source:  island ${island}`;
+      return null;
+    })();
+    const rt = comment.runtime && typeof comment.runtime === 'object' ? comment.runtime : null;
+    const stateParts = [];
+    if (Array.isArray(rt?.interactionState) && rt.interactionState.length) stateParts.push(rt.interactionState.join(' '));
+    if (rt?.mediaState?.colorScheme) stateParts.push(rt.mediaState.colorScheme);
+    if (rt?.mediaState?.reducedMotion) stateParts.push('reduced-motion');
+    const stateLine = stateParts.length ? `  state:   ${stateParts.join(', ')}` : null;
+    const a11yParts = [];
+    if (rt?.a11y?.role) a11yParts.push(`role=${rt.a11y.role}`);
+    if (rt?.a11y?.ariaLabel) a11yParts.push(`aria-label="${rt.a11y.ariaLabel}"`);
+    if (rt?.a11y?.tabindex !== undefined && rt?.a11y?.tabindex !== '') a11yParts.push(`tabindex=${rt.a11y.tabindex}`);
+    const a11yLine = a11yParts.length ? `  a11y:    ${a11yParts.join(' ')}` : null;
+    const brokenLine = Array.isArray(rt?.brokenImages) && rt.brokenImages.length
+      ? `  broken:  ${rt.brokenImages.join('; ')}`
+      : null;
+    const errorsLine = Array.isArray(rt?.recentErrors) && rt.recentErrors.length
+      ? `  errors:  ${rt.recentErrors.join(' | ')}`
+      : null;
     const tunerLines = Array.isArray(comment.tunerChanges) && comment.tunerChanges.length
       ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after} }`)
       : [];
@@ -540,12 +581,17 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
+      sourceLine,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
       box ? `  box:     ${box}` : null,
       region ? `  region:  ${region}` : null,
       nearbyList ? `  nearby:  ${nearbyList}` : null,
       groupList ? `  group:   ${groupList}` : null,
       stylesList ? `  styles:  ${stylesList}` : null,
+      stateLine,
+      a11yLine,
+      brokenLine,
+      errorsLine,
       tagsList ? `  tags:    ${tagsList}` : null,
       ...tunerLines,
       ...copyLines,
@@ -625,6 +671,77 @@ function sanitizeBox(raw) {
   return { x: Math.round(Number(raw.x)), y: Math.round(Number(raw.y)), width: Math.round(Number(raw.width)), height: Math.round(Number(raw.height)) };
 }
 
+export function normalizeSourcePath(raw) {
+  const str = String(raw ?? '').trim().replace(/\\/g, '/');
+  if (!str) return '';
+  const marker = /(?:^|\/)((?:profiles\/[^/]+\/project\/)?src\/.+)$/.exec(str);
+  if (marker) return marker[1].slice(0, 260);
+  if (/^[A-Za-z]:\//.test(str) || /^\/(?:Users|home|var|tmp|opt|mnt)\//i.test(str)) {
+    const parts = str.split('/').filter(Boolean);
+    return parts.slice(-3).join('/').slice(0, 260);
+  }
+  return str.slice(0, 260);
+}
+
+function sanitizeSource(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const file = normalizeSourcePath(raw.file);
+  const island = normalizeSourcePath(raw.island);
+  const exportName = raw.exportName ? String(raw.exportName).trim().slice(0, 80) : '';
+  const line = Number.isInteger(Number(raw.line)) && Number(raw.line) > 0 ? Number(raw.line) : undefined;
+  const column = Number.isInteger(Number(raw.column)) && Number(raw.column) > 0 ? Number(raw.column) : undefined;
+  if (!file && !island) return undefined;
+  return {
+    ...(file ? { file } : {}),
+    ...(line ? { line } : {}),
+    ...(column ? { column } : {}),
+    ...(island ? { island } : {}),
+    ...(exportName ? { exportName } : {}),
+  };
+}
+
+function sanitizeRuntime(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const interactionState = Array.isArray(raw.interactionState)
+    ? Array.from(new Set(raw.interactionState.map((s) => String(s ?? '').trim()).filter((s) => ALLOWED_INTERACTION_STATES.has(s))))
+    : undefined;
+  let mediaState;
+  if (raw.mediaState && typeof raw.mediaState === 'object' && !Array.isArray(raw.mediaState)) {
+    const scheme = raw.mediaState.colorScheme === 'dark' || raw.mediaState.colorScheme === 'light' ? raw.mediaState.colorScheme : undefined;
+    const reduced = typeof raw.mediaState.reducedMotion === 'boolean' ? raw.mediaState.reducedMotion : undefined;
+    const dprNum = Number(raw.mediaState.dpr);
+    const dpr = Number.isFinite(dprNum) && dprNum >= 0.5 && dprNum <= 6 ? Math.round(dprNum * 100) / 100 : undefined;
+    if (scheme || reduced !== undefined || dpr !== undefined) {
+      mediaState = { ...(scheme ? { colorScheme: scheme } : {}), ...(reduced !== undefined ? { reducedMotion: reduced } : {}), ...(dpr !== undefined ? { dpr } : {}) };
+    }
+  }
+  let a11y;
+  if (raw.a11y && typeof raw.a11y === 'object' && !Array.isArray(raw.a11y)) {
+    const role = raw.a11y.role ? String(raw.a11y.role).trim().slice(0, 60) : '';
+    const ariaLabel = raw.a11y.ariaLabel ? String(raw.a11y.ariaLabel).trim().slice(0, 120) : '';
+    const tabindex = raw.a11y.tabindex !== undefined && raw.a11y.tabindex !== null && String(raw.a11y.tabindex).trim() !== ''
+      ? String(raw.a11y.tabindex).trim().slice(0, 12)
+      : '';
+    if (role || ariaLabel || tabindex) {
+      a11y = { ...(role ? { role } : {}), ...(ariaLabel ? { ariaLabel } : {}), ...(tabindex ? { tabindex } : {}) };
+    }
+  }
+  const brokenImages = Array.isArray(raw.brokenImages)
+    ? raw.brokenImages.slice(0, 5).map((item) => String(item ?? '').trim().slice(0, 200)).filter(Boolean)
+    : undefined;
+  const recentErrors = Array.isArray(raw.recentErrors)
+    ? raw.recentErrors.slice(0, 5).map((item) => String(item ?? '').trim().slice(0, 200)).filter(Boolean)
+    : undefined;
+  const out = {
+    ...(interactionState?.length ? { interactionState } : {}),
+    ...(mediaState ? { mediaState } : {}),
+    ...(a11y ? { a11y } : {}),
+    ...(brokenImages?.length ? { brokenImages } : {}),
+    ...(recentErrors?.length ? { recentErrors } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function sanitizeSendInput(body = {}) {
   const rawDirection = body.direction;
   let direction = null;
@@ -679,6 +796,8 @@ export function sanitizeCommentInput(body) {
       elementText: item?.elementText ? String(item.elementText).trim().slice(0, 200) : '',
     })).filter((item) => item.selector)
     : undefined;
+  const source = sanitizeSource(body.source);
+  const runtime = sanitizeRuntime(body.runtime);
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -714,6 +833,8 @@ export function sanitizeCommentInput(body) {
     viewport,
     box,
     ...(styles ? { styles } : {}),
+    ...(source ? { source } : {}),
+    ...(runtime ? { runtime } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
@@ -746,7 +867,7 @@ function proxyRequest(req, res, targetOrigin) {
     const chunks = [];
     upstreamRes.on('data', (chunk) => chunks.push(chunk));
     upstreamRes.on('end', () => {
-      const injected = injectOverlay(Buffer.concat(chunks).toString('utf8'));
+      const injected = injectOverlay(stripAstroDevToolbar(Buffer.concat(chunks).toString('utf8')));
       delete outHeaders['content-length'];
       delete outHeaders['content-encoding'];
       res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
@@ -770,7 +891,9 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
   const root = dir ? path.resolve(dir) : null;
   const resolvedStore = path.resolve(storePath);
   const sseClients = new Set();
+  let lastBroadcastRevision = readStore(resolvedStore).revision;
   const broadcastStore = (store) => {
+    lastBroadcastRevision = store.revision;
     const payload = `event: store\ndata: ${JSON.stringify(store)}\n\n`;
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
@@ -780,6 +903,27 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       try { client.write(payload); } catch { sseClients.delete(client); }
     }
   };
+  const storeDir = path.dirname(resolvedStore);
+  const storeName = path.basename(resolvedStore);
+  let storeWatcher = null;
+  let watchTimer = null;
+  try {
+    mkdirSync(storeDir, { recursive: true });
+    storeWatcher = watch(storeDir, (_eventType, filename) => {
+      const changed = filename ? String(filename) : '';
+      if (changed && changed !== storeName && !changed.startsWith('.review-comments.')) return;
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        try {
+          const latest = readStore(resolvedStore);
+          if (latest.revision !== lastBroadcastRevision) broadcastStore(latest);
+        } catch {}
+      }, 60);
+    });
+    storeWatcher.unref?.();
+  } catch {
+    storeWatcher = null;
+  }
   const sseKeepalive = setInterval(() => {
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
@@ -822,6 +966,9 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
       return sendJson(res, 200, { pages: root ? listHtmlPages(root) : [] });
+    }
+    if (req.method === 'GET' && pathname === '/__review/status') {
+      return sendJson(res, 200, { sseClients: sseClients.size, revision: readStore(resolvedStore).revision });
     }
     if (req.method === 'GET' && pathname === '/__review/comments') {
       return sendJson(res, 200, readStore(resolvedStore));
@@ -992,6 +1139,8 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
 
   server.on('close', () => {
     clearInterval(sseKeepalive);
+    clearTimeout(watchTimer);
+    try { storeWatcher?.close(); } catch {}
     for (const client of sseClients) {
       try { client.end(); } catch {}
     }
@@ -1035,7 +1184,7 @@ async function waitCommand(options) {
     const hasNewSend = current.lastSentAt !== startSent;
     const hasNewComment = current.comments.length > startCount;
     if (hasNewSend || hasNewComment) {
-      const open = current.comments.filter((c) => c.status !== 'resolved');
+      const open = current.comments.filter((c) => isActiveStatus(c.status));
       console.log(formatText(open, options.store, current));
       return;
     }
@@ -1052,7 +1201,9 @@ async function main() {
       '  npm run design:review -- serve --dir <folder> [--port 4410] [--strict-port] [--store <file>] [--open]',
       '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--strict-port] [--store <file>] [--open]',
       '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
+      '  npm run design:review -- ack <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
+      '  npm run design:review -- dismiss <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
@@ -1091,13 +1242,14 @@ async function main() {
 
   if (options.command === 'list') {
     const store = readStore(options.store);
-    const shown = store.comments.filter((c) => options.all || c.status !== 'resolved');
+    const shown = store.comments.filter((c) => options.all || isActiveStatus(c.status));
     console.log(options.json ? JSON.stringify({ store: options.store, ...store, comments: shown }, null, 2) : formatText(shown, options.store, store));
     return;
   }
 
-  if (options.command === 'resolve' || options.command === 'reopen') {
-    const nextStatus = options.command === 'resolve' ? 'resolved' : 'open';
+  if (options.command === 'resolve' || options.command === 'reopen' || options.command === 'ack' || options.command === 'dismiss') {
+    const statusMap = { resolve: 'resolved', reopen: 'open', ack: 'acknowledged', dismiss: 'dismissed' };
+    const nextStatus = statusMap[options.command];
     const changes = updateComments(options.store, (store) => {
       const updated = [];
       for (const id of options.positional) {
