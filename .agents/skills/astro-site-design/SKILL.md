@@ -66,6 +66,8 @@ const ratio = Math.min(Math.max(image.width / image.height, 1), 1.5);
 
 Only the clamp crops, and only for photographs outside the allowed range. `audit:ui` reports `image-cover-cropped` when a frame hides more than 15% on one side; mark images that are meant to be cropped (backgrounds, textures) with `data-audit-crop-ok`.
 
+**Dynamic image extremes.** Verify every CMS or dynamic image slot against a pure white image, a pure black image, and a missing image, adding a subtle hairline border, scrim, or clean fallback so uploaded media holds up at every extreme.
+
 **Enlarge a picture by its layout, not a transform.** `scale` or `transform` enlarges an image after the browser has chosen a file from its `srcset`, and `ResponsiveImage` gives lazy images `sizes="auto"`, which reads the untransformed width: a static site's product screenshots, zoomed 1.6 times inside their frames, loaded files sized for the frames and looked soft. To show part of an image larger, lay the image out larger inside a window that crops it, so `sizes="auto"` and the `srcset` see the width actually shown; keep transforms for motion (a hover lift, a reveal), not for size. `audit:composition` reports `soft-photo` for a picture a transform shows wider than its file, at any width from 120px.
 
 ```css
@@ -144,6 +146,7 @@ Do not treat the first implementation as finished. For a new design, compare aga
    - **Header and actions:** The header is the one the record names (`Header:`), and on `world` it is built like that thing on every page (`header-world`). Primary and secondary actions are distinct, accessible and functional (`.btn`, `.btn--secondary`, `.btn--ghost`), with keyboard focus and the `.clickable-parent` / `.focus-parent` card treatment verified. One arrow sits on the page's single next step and `↗` on links that leave the site (`arrow-links`).
    - **Signature & Content as Object:** Does the page have one moment only this subject would have (a full-width photograph of the real work or people, one fitted line, an index that previews, a dated programme)? Are lists set as the objects they are (a contents page, a fixtures list, a register) rather than a grid of equal cards?
    - **Motion & Polish:** The world's named motions run (`world-motion`); the shared entrance and the interface easing take the world's (`--reveal-name`, `--ease-world`) where the record names them; the page change is the recorded `transitionStyle`. Exercise `data-reveal`, `data-sticky-header`, `<Card transitionName>` morphing and `[data-surface-toggle]` where adopted, with reduced motion and ordinary-navigation fallbacks. Choose motion for a visitor need, not to complete a quota.
+   - **Single-sentence coherence check:** state the screen's style rule in one sentence (size of primary items, loudest color, spatial generosity), verify every element including completed or inactive states agrees with it rather than mixing two competing size or color systems, and trim redundant per-row labels already stated by the active heading or tab.
 
    Run `npm run audit:composition -- --base <origin> --routes <route>` where installed: its findings, named in parentheses above, are this rubric measured. Resolve them, or record why one stays.
 

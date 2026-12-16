@@ -199,12 +199,13 @@ export function safeShellPath(value) {
   return /^\/(?:index\.html?)?$/i.test(normalized) ? '/' : normalized;
 }
 
-const SHELL_WIDTHS = new Set([1440, 768, 390]);
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
   const targetPath = safeShellPath(rawPath);
-  const w = SHELL_WIDTHS.has(Number(width)) ? Number(width) : 390;
+  const hasWidth = width !== undefined && width !== null && String(width).trim() !== '';
+  const parsedWidth = hasWidth ? Number(width) : NaN;
+  const w = Number.isFinite(parsedWidth) ? Math.min(1600, Math.max(320, Math.round(parsedWidth))) : 390;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -313,6 +314,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       padding: 16px;
       display: block;
     }
+    .frame-wrap {
+      margin-inline: auto;
+      width: max-content;
+      position: relative;
+      display: flex;
+      align-items: stretch;
+    }
     iframe {
       display: block;
       flex: 0 0 auto;
@@ -327,6 +335,31 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       border-radius: 12px;
       background: #ffffff;
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+    }
+    .resize-handle {
+      width: 14px;
+      margin-left: 4px;
+      flex: 0 0 auto;
+      cursor: ew-resize;
+      display: grid;
+      place-items: center;
+      border-radius: 999px;
+      touch-action: none;
+    }
+    .resize-grip {
+      width: 4px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+    }
+    .resize-handle:hover .resize-grip,
+    .resize-handle:focus-visible .resize-grip,
+    .resize-handle[data-dragging="true"] .resize-grip {
+      background: #f59e0b;
+    }
+    .resize-handle:focus-visible {
+      outline: 2px solid #f59e0b;
+      outline-offset: 2px;
     }
   </style>
 </head>
@@ -348,15 +381,22 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
     </div>
   </header>
   <main class="stage">
-    <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+    <div class="frame-wrap">
+      <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+      <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize viewport width" aria-valuemin="320" aria-valuemax="1600" aria-valuenow="${w}" tabindex="0">
+        <span class="resize-grip" aria-hidden="true"></span>
+      </div>
+    </div>
   </main>
   <script>
     (() => {
       const frame = document.getElementById('review-frame');
+      const handle = document.getElementById('resize-handle');
       const label = document.getElementById('route-label');
       const sizeLabel = document.getElementById('size-label');
       const btns = Array.from(document.querySelectorAll('[data-w]'));
       let curWidth = ${w};
+      const clampWidth = (val) => Math.min(1600, Math.max(320, Math.round(val)));
       const currentPath = () => {
         try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
         catch { return ${JSON.stringify(targetPath)}; }
@@ -372,6 +412,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
         syncSize();
         history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth);
       };
+      const applyWidth = (next) => {
+        curWidth = clampWidth(next);
+        frame.style.width = curWidth + 'px';
+        handle.setAttribute('aria-valuenow', String(curWidth));
+        for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
+        syncUrl();
+      };
       frame.addEventListener('load', syncUrl);
       window.addEventListener('resize', syncSize);
       document.querySelector('[data-full]').addEventListener('click', () => {
@@ -379,12 +426,42 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       });
       for (const btn of btns) {
         btn.addEventListener('click', () => {
-          curWidth = Number(btn.dataset.w);
-          frame.style.width = curWidth + 'px';
-          for (const b of btns) b.setAttribute('aria-pressed', String(b === btn));
-          syncUrl();
+          applyWidth(Number(btn.dataset.w));
         });
       }
+      let dragState = null;
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        dragState = { startX: e.clientX, startWidth: curWidth };
+        frame.style.pointerEvents = 'none';
+        handle.dataset.dragging = 'true';
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+      });
+      handle.addEventListener('pointermove', (e) => {
+        if (!dragState) return;
+        const nextWidth = clampWidth(Math.round(dragState.startWidth + (e.clientX - dragState.startX) * 2));
+        applyWidth(nextWidth);
+      });
+      const endDrag = (e) => {
+        if (!dragState) return;
+        dragState = null;
+        frame.style.pointerEvents = '';
+        delete handle.dataset.dragging;
+        try { handle.releasePointerCapture(e.pointerId); } catch {}
+      };
+      handle.addEventListener('pointerup', endDrag);
+      handle.addEventListener('pointercancel', endDrag);
+      handle.addEventListener('keydown', (e) => {
+        const step = e.shiftKey ? 50 : 10;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          applyWidth(curWidth - step);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          applyWidth(curWidth + step);
+        }
+      });
       syncSize();
     })();
   </script>
@@ -397,15 +474,30 @@ export function formatText(comments, label = 'review store') {
   return comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
+    const region = comment.region ? `${comment.region.width}×${comment.region.height} at ${comment.region.x},${comment.region.y}` : null;
+    const nearbyList = Array.isArray(comment.nearby) && comment.nearby.length
+      ? comment.nearby.map((item) => item.selector || item.label).filter(Boolean).join(', ')
+      : '';
     const groupList = Array.isArray(comment.group) && comment.group.length > 1
       ? comment.group.map((item) => item.selector).filter(Boolean).join(', ')
       : '';
+    const styleObj = comment.styles || (Array.isArray(comment.group) ? comment.group[0]?.styles : null);
+    const stylesList = styleObj && typeof styleObj === 'object'
+      ? Object.entries(styleObj).map(([k, v]) => `${k}=${v}`).join(', ')
+      : '';
+    const tunerLines = Array.isArray(comment.tunerChanges) && comment.tunerChanges.length
+      ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after} }`)
+      : [];
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
       box ? `  box:     ${box}` : null,
+      region ? `  region:  ${region}` : null,
+      nearbyList ? `  nearby:  ${nearbyList}` : null,
       groupList ? `  group:   ${groupList}` : null,
+      stylesList ? `  styles:  ${stylesList}` : null,
+      ...tunerLines,
       `  note:    ${comment.text}`,
     ];
     for (const reply of comment.replies ?? []) {
@@ -462,12 +554,26 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune']);
+const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
+
+export function sanitizeStyles(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  for (const key of STYLE_ALLOWLIST) {
+    if (raw[key] === undefined || raw[key] === null) continue;
+    const val = String(raw[key]).trim().slice(0, 80);
+    if (val) out[key] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function sanitizeBox(raw) {
   if (!raw || !['x', 'y', 'width', 'height'].every((k) => Number.isFinite(Number(raw[k])))) return undefined;
   return { x: Math.round(Number(raw.x)), y: Math.round(Number(raw.y)), width: Math.round(Number(raw.width)), height: Math.round(Number(raw.height)) };
 }
 
-function sanitizeCommentInput(body) {
+export function sanitizeCommentInput(body) {
   const text = String(body.text ?? '').trim();
   if (!text) return { error: 'Comment text is required.' };
   const page = normalizeRoute(body.page);
@@ -478,15 +584,53 @@ function sanitizeCommentInput(body) {
     ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
     : undefined;
   const box = sanitizeBox(body.box);
-  const group = Array.isArray(body.group) && body.group.length > 1
-    ? body.group.slice(0, 20).map((item) => ({
-      selector: String(item?.selector ?? '').slice(0, 400),
-      label: item?.label ? String(item.label).slice(0, 120) : '',
-      elementText: item?.elementText ? String(item.elementText).slice(0, 200) : '',
-      box: sanitizeBox(item?.box),
+  const styles = sanitizeStyles(body.styles);
+  const region = sanitizeBox(body.region);
+  const nearby = Array.isArray(body.nearby)
+    ? body.nearby.slice(0, 6).map((item) => ({
+      selector: String(item?.selector ?? '').trim().slice(0, 400),
+      label: item?.label ? String(item.label).trim().slice(0, 120) : '',
+      elementText: item?.elementText ? String(item.elementText).trim().slice(0, 200) : '',
     })).filter((item) => item.selector)
     : undefined;
-  return { page, selector, label, elementText, viewport, box, ...(group?.length > 1 ? { group } : {}), text };
+  const group = Array.isArray(body.group) && body.group.length > 1
+    ? body.group.slice(0, 20).map((item) => {
+      const itemStyles = sanitizeStyles(item?.styles);
+      return {
+        selector: String(item?.selector ?? '').slice(0, 400),
+        label: item?.label ? String(item.label).slice(0, 120) : '',
+        elementText: item?.elementText ? String(item.elementText).slice(0, 200) : '',
+        box: sanitizeBox(item?.box),
+        ...(itemStyles ? { styles: itemStyles } : {}),
+      };
+    }).filter((item) => item.selector)
+    : undefined;
+  const tunerChanges = Array.isArray(body.tunerChanges)
+    ? body.tunerChanges.slice(0, 40).map((item) => ({
+      target: String(item?.target ?? '').trim().slice(0, 200),
+      property: String(item?.property ?? '').trim().slice(0, 120),
+      before: String(item?.before ?? '').trim().slice(0, 120),
+      after: String(item?.after ?? '').trim().slice(0, 120),
+    })).filter((item) => item.target && item.property)
+    : undefined;
+  const kind = ALLOWED_KINDS.has(body.kind)
+    ? body.kind
+    : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')));
+  return {
+    kind,
+    page,
+    selector,
+    label,
+    elementText,
+    viewport,
+    box,
+    ...(styles ? { styles } : {}),
+    ...(region ? { region } : {}),
+    ...(nearby?.length ? { nearby } : {}),
+    ...(group?.length > 1 ? { group } : {}),
+    ...(tunerChanges?.length ? { tunerChanges } : {}),
+    text,
+  };
 }
 
 function proxyRequest(req, res, targetOrigin) {

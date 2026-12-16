@@ -8,6 +8,8 @@ Record source URL/file, date, route/archetype, locale, interaction state, CSS vi
 
 For a migration classify preserve/refine/overhaul using the existing migration audit and content-candidate register. For a flat mockup or generative prototype capture missing responsive/interaction assumptions explicitly. Do not invent factual copy or shrink an editorial heading merely to match a line break. Additional concept work belongs under `audit/visual-concepts/` until the direction is recorded.
 
+**Screenshot estimate honesty:** convert screenshot dimensions to CSS pixels using the assumed device scale factor and state the assumption, and label color or contrast calls read from flat images as visual estimates until verified against computed styles.
+
 ## Translation order
 
 1. Identify actual fonts, legally available files, supported weights, line height and reading measure. Metric trimming is optional progressive enhancement; check clipping and the unsupported fallback.

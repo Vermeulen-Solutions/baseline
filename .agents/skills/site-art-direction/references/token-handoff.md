@@ -55,3 +55,4 @@ npm run design:tokens -- --set "--color-page=<ground>" --set "--color-surface=<r
   /* @contrast-pair --color-on-turf on --color-turf-stripe */
   ```
   Passing 4.5:1 is the floor, not the goal: small text on a saturated brand ground that only just passes still reads as poor to owners. Aim for 7:1 for body-size text on coloured grounds, or switch to light text.
+- **Contrast depth ladder:** for target contrast bands across light text, dark grounds, supporting copy, control borders, and quiet dividers, read [fluid-tokens.md](../../astro-site-design/references/fluid-tokens.md#contrast-depth-ladder).

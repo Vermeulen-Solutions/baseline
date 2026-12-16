@@ -29,6 +29,20 @@ Create a compact type and space scale around the actual site's content and inspe
 
 Use Tailwind's matching `@theme` namespace for values that should create utility classes (`--text-*`, `--spacing-*`, `--color-*`, `--radius-*`, `--shadow-*`, `--ease-*`, `--breakpoint-*`). Keep implementation-only aliases as ordinary custom properties. See the current [Tailwind theme variable documentation](https://tailwindcss.com/docs/theme).
 
+## Contrast depth ladder
+
+Beyond WCAG AA floors, target contrast bands so minor elements stay quiet, hierarchy reads immediately, and dark-mode ink avoids halation and glare:
+
+- `12-21:1` for primary dark text on light grounds.
+- `7-12:1` for primary light text on dark grounds (avoid pure white glare on deep obsidian).
+- `4.5-7:1` for supporting and secondary text.
+- Around `3:1` for functional icons and interactive control borders.
+- `1.1-1.5:1` for hairline dividers, quiet backgrounds, and disabled states.
+
+## Type-size restraint and alignment
+
+Cap each section at three type sizes and use weight, contrast, case, or space before adding another step. Balance size, weight, line height, measure, and alignment together rather than adjusting one parameter in isolation. Anchor centered text with visible left and right layout alignment points so it does not float loose, and use right alignment for line-item values such as prices, quantities, and totals.
+
 ## Pure-CSS scroll-driven entrance recipe
 
 Baseline's shipped `data-reveal` already works this way: `global.css` reveals it with `animation-timeline: view()` where supported and SiteShell's IntersectionObserver is only the fallback. Use `data-reveal` first. For a custom entrance beyond it, use a single parameterized `@keyframes` rule driven by CSS `animation-timeline: view()` (supported behind `@supports (animation-timeline: view())` and disabled automatically under `prefers-reduced-motion: reduce`):
