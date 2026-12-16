@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { inspectProject } from '../scripts/inspect-project.mjs';
+import { buildTree, formatTreeText, inspectProject } from '../scripts/inspect-project.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // The first case inspects the Baseline source repository itself (Node/SQLite, audit:html, Grid gap).
@@ -131,4 +131,47 @@ test('baseline:index --check detects missing or stale index and notes CLAUDE.md 
   assert.equal(fresh.status, 0, fresh.stderr);
   assert.match(fresh.stdout, /Project index up to date/);
   assert.equal(fresh.stderr, '');
+}));
+
+test('buildTree skips ignored dirs/dotfiles, bounds depth, collapses >20 entries, falls back on large subtrees, and refuses symlinks or escapes', () => fixture((directory, write) => {
+  for (const skipped of ['node_modules/pkg/index.js', 'dist/index.html', '.git/HEAD', '.astro/types.d.ts', '.emdash/cache.json', '.env', '.hidden/secret.txt']) {
+    write(skipped, 'skip');
+  }
+  write('src/pages/index.astro', '<h1>Hi</h1>');
+  write('src/components/a/b/c/deep.txt', 'deep');
+  for (let i = 1; i <= 21; i++) write(`src/many/item-${String(i).padStart(2, '0')}.txt`, 'x');
+
+  const outside = path.join(directory, 'outside-target');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside-secret');
+  fs.symlinkSync(outside, path.join(directory, 'src', 'linked-dir'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const report = buildTree(directory, { subpath: 'src' });
+  assert.equal(report.subpath, 'src');
+  assert.equal(report.appliedDepth, 3);
+  assert.deepEqual(report.symlinks, ['src/linked-dir']);
+  const many = report.tree.children.find(c => c.name === 'many');
+  assert.deepEqual([many.collapsed, many.entryCount], [true, 21]);
+  const linked = report.tree.children.find(c => c.name === 'linked-dir');
+  assert.equal(linked.type, 'symlink');
+  const compA = report.tree.children.find(c => c.name === 'components').children.find(c => c.name === 'a');
+  const compB = compA.children.find(c => c.name === 'b');
+  assert.equal(compB.truncated, true);
+
+  const rootReport = buildTree(directory);
+  const rootNames = rootReport.tree.children.map(c => c.name);
+  assert.ok(!rootNames.some(name => ['node_modules', 'dist', '.git', '.astro', '.emdash', '.env', '.hidden'].includes(name)));
+  assert.ok(formatTreeText(report).includes('Symlinks/junctions not followed (1): src/linked-dir'));
+
+  const fallback = buildTree(directory, { subpath: 'src', depth: 3, maxTotalEntries: 15 });
+  assert.equal(fallback.appliedDepth, 1);
+  assert.equal(fallback.depthFallback.requestedDepth, 3);
+
+  assert.throws(() => buildTree(directory, { subpath: '../' }), /escapes project root/);
+  assert.throws(() => buildTree(directory, { subpath: 'src/linked-dir' }), /Linked subpath/);
+
+  const script = path.join(root, 'scripts/inspect-project.mjs');
+  const cli = spawnSync(process.execPath, [script, '--root', directory, '--tree', 'src', '--depth', '2', '--json'], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).appliedDepth, 2);
 }));

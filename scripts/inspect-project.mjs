@@ -110,8 +110,126 @@ function safeRelativeTarget(rootDir, targetRel) {
 
 const commands = ['dev', 'doctor', 'verify:fast', 'verify', 'lint', 'check:css', 'check:art-direction', 'design:tokens', 'design:canvas-kit', 'test', 'typecheck', 'build', 'audit:html', 'test:visual', 'mcp:token', 'media:prepare', 'media:upload', 'migration:wordpress', 'migration:verify', 'test:design', 'check:dev-tools', 'audit:page', 'search:index', 'design:prompt-check', 'sync:baseline', 'site:register', 'baseline:index'];
 const components = ['Section', 'Container', 'Grid', 'Card', 'RichText', 'ResponsiveImage'];
+const TREE_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.astro', '.emdash']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const assert = (condition, message) => { if (!condition) throw Error(message); };
+
+function resolveTreeTarget(rootDir, subpath = '.') {
+  const root = path.resolve(rootDir);
+  assert(fs.existsSync(root) && !fs.lstatSync(root).isSymbolicLink() && fs.statSync(root).isDirectory(), 'Project root must be an existing directory');
+  assert(typeof subpath === 'string' && !subpath.includes('\0'), 'Invalid tree subpath');
+  const resolved = path.resolve(root, subpath || '.');
+  const rel = path.relative(root, resolved);
+  assert(!rel.startsWith('..') && !path.isAbsolute(rel), 'Subpath escapes project root');
+  let current = root;
+  for (const part of rel ? rel.split(path.sep).filter(Boolean) : []) {
+    current = path.join(current, part);
+    assert(fs.existsSync(current), 'Tree subpath does not exist');
+    assert(!fs.lstatSync(current).isSymbolicLink(), 'Linked subpath is unsupported');
+  }
+  assert(fs.statSync(resolved).isDirectory(), 'Tree subpath must be a directory');
+  return { root, target: resolved, subpath: rel ? rel.replace(/\\/g, '/') : '.' };
+}
+
+function visibleEntries(dir) {
+  return fs.readdirSync(dir).filter(name => !TREE_SKIP_DIRS.has(name) && !name.startsWith('.')).sort();
+}
+
+function countSubtreeEntries(startDir, limit) {
+  let count = 0;
+  const stack = [startDir];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const name of visibleEntries(dir)) {
+      count += 1;
+      if (count > limit) return count;
+      const full = path.join(dir, name);
+      const stat = fs.lstatSync(full);
+      if (!stat.isSymbolicLink() && stat.isDirectory()) stack.push(full);
+    }
+  }
+  return count;
+}
+
+/**
+ * Bounded directory tree walk: skips node_modules/dist/.git/.astro/.emdash and dotfiles,
+ * collapses directories with > 20 entries to a count, falls back to depth 1 when the subtree
+ * holds > 10,000 entries, refuses symlinks/junctions (recording them), and rejects root escapes.
+ */
+export function buildTree(rootDir = process.cwd(), { subpath = '.', depth = 3, maxEntriesPerDir = 20, maxTotalEntries = 10000 } = {}) {
+  assert(Number.isInteger(depth) && depth >= 0, 'Depth must be a non-negative integer');
+  const { root, target, subpath: relSubpath } = resolveTreeTarget(rootDir, subpath);
+  const totalCount = countSubtreeEntries(target, maxTotalEntries);
+  const appliedDepth = totalCount > maxTotalEntries && depth > 1 ? 1 : depth;
+  const depthFallback = appliedDepth !== depth ? { requestedDepth: depth, appliedDepth, reason: `subtree holds > ${maxTotalEntries} entries` } : null;
+  const symlinks = [];
+
+  function walk(dir, level) {
+    const relDir = path.relative(root, dir).replace(/\\/g, '/') || '.';
+    const names = visibleEntries(dir);
+    const items = [];
+    for (const name of names) {
+      const full = path.join(dir, name);
+      const stat = fs.lstatSync(full);
+      const itemRel = path.relative(root, full).replace(/\\/g, '/');
+      if (stat.isSymbolicLink()) {
+        symlinks.push(itemRel);
+        items.push({ name, path: itemRel, type: 'symlink', skipped: 'symlink' });
+      } else if (stat.isDirectory()) {
+        items.push({ name, path: itemRel, type: 'directory', full });
+      } else if (stat.isFile()) {
+        items.push({ name, path: itemRel, type: 'file' });
+      }
+    }
+    if (items.length > maxEntriesPerDir) {
+      return { name: relDir === '.' ? '.' : path.basename(dir), path: relDir, type: 'directory', collapsed: true, entryCount: items.length };
+    }
+    if (level >= appliedDepth) {
+      return { name: relDir === '.' ? '.' : path.basename(dir), path: relDir, type: 'directory', truncated: true, entryCount: items.length };
+    }
+    const children = items.map(item => {
+      if (item.type !== 'directory') return item;
+      return walk(item.full, level + 1);
+    });
+    return { name: relDir === '.' ? '.' : path.basename(dir), path: relDir, type: 'directory', children };
+  }
+
+  const tree = walk(target, 0);
+  return {
+    schemaVersion: 1,
+    subpath: relSubpath,
+    requestedDepth: depth,
+    appliedDepth,
+    ...(depthFallback ? { depthFallback } : {}),
+    symlinks,
+    tree,
+  };
+}
+
+export function formatTreeText(report) {
+  const lines = [`${report.subpath === '.' ? '.' : `${report.subpath}/`} (depth ${report.appliedDepth})`];
+  if (report.depthFallback) lines.push(`Note: depth reduced from ${report.depthFallback.requestedDepth} to ${report.depthFallback.appliedDepth} (${report.depthFallback.reason}).`);
+  function renderChildren(children, prefix) {
+    children.forEach((child, index) => {
+      const last = index === children.length - 1;
+      const branch = last ? '└── ' : '├── ';
+      const nextPrefix = prefix + (last ? '    ' : '│   ');
+      if (child.type === 'symlink') lines.push(`${prefix}${branch}${child.name} [symlink skipped]`);
+      else if (child.type === 'file') lines.push(`${prefix}${branch}${child.name}`);
+      else if (child.collapsed) lines.push(`${prefix}${branch}${child.name}/ (${child.entryCount} entries)`);
+      else if (child.truncated) lines.push(`${prefix}${branch}${child.name}/ (${child.entryCount} entries, depth limit)`);
+      else {
+        lines.push(`${prefix}${branch}${child.name}/`);
+        if (child.children?.length) renderChildren(child.children, nextPrefix);
+      }
+    });
+  }
+  if (report.tree.collapsed) lines.push(`└── (${report.tree.entryCount} entries)`);
+  else if (report.tree.truncated) lines.push(`└── (${report.tree.entryCount} entries, depth limit)`);
+  else if (report.tree.children?.length) renderChildren(report.tree.children, '');
+  if (report.symlinks.length) lines.push(`Symlinks/junctions not followed (${report.symlinks.length}): ${report.symlinks.join(', ')}`);
+  return lines.join('\n');
+}
 
 // Never import target configuration, resolve target dependencies or follow links.
 function reader(directory) {
@@ -235,10 +353,10 @@ export function inspectProject(directory = process.cwd(), options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const usage = 'Usage: baseline:inspect -- [--root <project-dir>] [--json] [--structure] [--markdown] [--write-index [relative-path]] [--check [relative-path]]\nRead-only source observations for a Baseline or older site; run from a Baseline checkout with --root to inspect another site.';
+  const usage = 'Usage: baseline:inspect -- [--root <project-dir>] [--json] [--structure] [--markdown] [--write-index [relative-path]] [--check [relative-path]] [--tree [subpath]] [--depth <n>]\nRead-only source observations for a Baseline or older site; run from a Baseline checkout with --root to inspect another site.';
   let argumentError = null;
   try {
-    let root = process.cwd(), json = false, structure = false, markdown = false, writeIndex = null, checkIndex = null; const seen = new Set();
+    let root = process.cwd(), json = false, structure = false, markdown = false, writeIndex = null, checkIndex = null, treeSubpath = null, treeDepth = 3, depthGiven = false; const seen = new Set();
     for (let i = 2; i < process.argv.length; i++) {
       const flag = process.argv[i];
       if (flag === '--help' || flag === '-h') { console.log(usage); process.exit(0); }
@@ -247,6 +365,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       if (flag === '--json') json = true;
       else if (flag === '--structure') structure = true;
       else if (flag === '--markdown') { markdown = true; structure = true; }
+      else if (flag === '--tree') {
+        const next = process.argv[i + 1];
+        if (next && !next.startsWith('--')) { treeSubpath = next; i += 1; }
+        else treeSubpath = '.';
+      }
+      else if (flag === '--depth') {
+        const raw = process.argv[++i];
+        if (!raw || raw.startsWith('--') || !/^\d+$/.test(raw)) { argumentError = 'Invalid value for --depth'; throw Error(argumentError); }
+        treeDepth = Number(raw);
+        depthGiven = true;
+      }
       else if (flag === '--write-index') {
         structure = true;
         const next = process.argv[i + 1];
@@ -262,8 +391,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       else if (flag === '--root') { root = process.argv[++i]; if (!root || root.startsWith('--')) { argumentError = 'Missing value for --root'; throw Error(argumentError); } }
       else { argumentError = `Unknown argument: ${flag}`; throw Error(argumentError); }
     }
+    if (depthGiven && treeSubpath === null) { argumentError = '--depth requires --tree'; throw Error(argumentError); }
+    if (treeSubpath !== null && (structure || markdown || writeIndex !== null || checkIndex !== null)) { argumentError = '--tree cannot be combined with --structure, --markdown, --write-index or --check'; throw Error(argumentError); }
     if (json && (markdown || writeIndex !== null || checkIndex !== null)) { argumentError = '--json cannot be combined with --markdown, --write-index or --check'; throw Error(argumentError); }
     if (writeIndex !== null && checkIndex !== null) { argumentError = '--write-index cannot be combined with --check'; throw Error(argumentError); }
+    if (treeSubpath !== null) {
+      const treeReport = buildTree(root, { subpath: treeSubpath, depth: treeDepth });
+      console.log(json ? JSON.stringify(treeReport, null, 2) : formatTreeText(treeReport));
+      process.exit(0);
+    }
     const report = inspectProject(root, { structure });
     const warnClaudeBridge = () => {
       const claude = reader(root).read('CLAUDE.md');

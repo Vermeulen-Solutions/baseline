@@ -31,7 +31,15 @@
 //   rating or review on the site's own organization (self-serving: Google never shows it);
 // - title / description: a missing title or one over `titleChars` (60), and on indexable pages a
 //   description missing, under `descriptionMinChars` (70) or over `descriptionMaxChars` (160);
+// - title-pixels / description-pixels: SERP pixel width measured via Canvas 2D `measureText`
+//   (`<title>` in `20px Arial` > 600px, meta description in `14px Arial` > 920px);
 // - duplicate-title / duplicate-description: the same text on more than one indexable route;
+// - title-suffix: when most routes share a suffix after ` | `, ` - `, ` — `, or ` · `, flags
+//   routes with a missing or different suffix, and any route with a doubled suffix (`A | B | B`);
+// - canonical-preview-host: canonical or `og:url` pointing at `*.workers.dev` or `*.pages.dev`;
+// - runtime-glitch: visible text, title, meta content, alt, title, aria-label or placeholder
+//   containing `undefined`, `null`, `[object Object]` or `NaN` as whole words;
+// - empty-control: `<a href>` or `<button>` with no visible text and no accessible name;
 // - target-size (WCAG 2.2 SC 2.5.8, phone width): a control smaller than 24 by 24 CSS px whose
 //   24px circle reaches another control. Links inside a sentence are exempt, as in the criterion;
 // - focus-obscured (WCAG 2.2 SC 2.4.11): a control reached with Tab that is entirely covered (by a
@@ -63,6 +71,10 @@
 // --only <kind,kind> reports those kinds and nothing else, for a check that must hold while the rest is
 // not ready: `--only first-viewport-hidden,first-viewport-scroll-motion` on a design that is still moving
 // (three of seven design sprints finished with a scroll-driven entrance caught part-way on the first screen).
+// --only pre-consent (alias --compliance) runs opt-in pre-consent checks on a fresh anonymous context
+// before any interaction (`pre-consent-cookie`, `pre-consent-third-party`, `consent-no-refuse`,
+// `missing-privacy-link`), with repeatable `--allow-origin <origin>` and `--allow-cookie <name>`.
+// Any skipped or unrun checks are listed explicitly in `notChecked` in the JSON and console summary.
 //
 // THE BUDGET FILE. page-budget.json at the site root is the site's own: Baseline never ships or syncs
 // it, and this script works without it on the defaults below. `limits` overrides defaults for every
@@ -104,9 +116,12 @@ const LIMIT_KEYS = Object.keys(DEFAULT_LIMITS);
 export const PHONE = Object.freeze({ width: 390, height: 844 });
 export const DESKTOP = Object.freeze({ width: 1440, height: 900 });
 export const BUDGET_FILE = 'page-budget.json';
+export const SERP_TITLE_MAX_PX = 600;
+export const SERP_DESCRIPTION_MAX_PX = 920;
+export const PRE_CONSENT_KINDS = Object.freeze(['pre-consent-cookie', 'pre-consent-third-party', 'consent-no-refuse', 'missing-privacy-link']);
 
 export function parseArgs(argv) {
-  const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false };
+  const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, allowOrigins: [], allowCookies: [] };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
     if (flag === '--help' || flag === '-h') out.help = true;
@@ -120,12 +135,27 @@ export function parseArgs(argv) {
     else if (flag === '--init') out.init = true;
     else if (flag === '--no-axe') out.axe = false;
     else if (flag === '--only') out.only = value().split(',').map(k => k.trim()).filter(Boolean);
+    else if (flag === '--compliance') out.compliance = true;
+    else if (flag === '--allow-origin') {
+      for (const raw of value().split(',').map(s => s.trim()).filter(Boolean)) {
+        let parsed;
+        try { parsed = new URL(raw); } catch { throw Error(`--allow-origin "${raw}" must be an http(s) origin`); }
+        if (!/^https?:$/.test(parsed.protocol)) throw Error(`--allow-origin "${raw}" must be an http(s) origin`);
+        if (!out.allowOrigins.includes(parsed.origin)) out.allowOrigins.push(parsed.origin);
+      }
+    }
+    else if (flag === '--allow-cookie') {
+      for (const name of value().split(',').map(s => s.trim()).filter(Boolean)) {
+        if (!out.allowCookies.includes(name)) out.allowCookies.push(name);
+      }
+    }
     else if (flag === '--out') out.out = msysToNative(value());
     else throw Error('Unknown option: ' + flag);
   }
   if (out.help) return out;
   if (out.only && (!out.only.length || out.only.some(kind => !/^[a-z][a-z0-9-]*$/.test(kind)))) throw Error('--only takes issue kinds separated by commas, such as first-viewport-hidden,first-viewport-scroll-motion');
   if (out.only && out.init) throw Error('--only reports some kinds only; run --init without it');
+  if (out.compliance && out.init) throw Error('--compliance reports pre-consent checks only; run --init without it');
   if (!out.base || !/^https?:\/\/[^/]+\/?$/.test(out.base)) throw Error('--base must be an http(s) origin, for example http://127.0.0.1:4321');
   if (!out.routes.length && !out.routesFile && !out.sitemap) throw Error('Give --routes, --routes-file or --sitemap');
   out.routes = out.routes.map(r => restoreGitBashRoute(r));
@@ -310,6 +340,207 @@ export function duplicateIssues(measurements) {
   return issues;
 }
 
+// SERP pixel widths measured in 20px Arial (<title>) and 14px Arial (meta description).
+export function serpPixelIssues({ route, title = '', description = '', noindex = false }, measure, { titleMaxPx = SERP_TITLE_MAX_PX, descriptionMaxPx = SERP_DESCRIPTION_MAX_PX } = {}) {
+  const issues = [];
+  const t = String(title ?? '').trim();
+  if (t) {
+    const px = Math.round(measure(t, '20px Arial'));
+    if (px > titleMaxPx) issues.push({ kind: 'title-pixels', route, value: px, limit: titleMaxPx, detail: `20px Arial: "${t.slice(0, 60)}"` });
+  }
+  if (!noindex) {
+    const d = String(description ?? '').trim();
+    if (d) {
+      const px = Math.round(measure(d, '14px Arial'));
+      if (px > descriptionMaxPx) issues.push({ kind: 'description-pixels', route, value: px, limit: descriptionMaxPx, detail: '14px Arial: too wide for search results' });
+    }
+  }
+  return issues;
+}
+
+const TITLE_SEPARATORS = [' | ', ' - ', ' — ', ' · '];
+const TITLE_SPLIT_RE = /(?: \| | - | — | · )/;
+
+function splitTitleSuffix(title) {
+  let bestIdx = -1, bestSep = '';
+  for (const sep of TITLE_SEPARATORS) {
+    const idx = title.lastIndexOf(sep);
+    if (idx > bestIdx) { bestIdx = idx; bestSep = sep; }
+  }
+  if (bestIdx <= 0) return null;
+  const suffix = title.slice(bestIdx + bestSep.length).trim();
+  return suffix ? { sep: bestSep, suffix, full: `${bestSep}${suffix}` } : null;
+}
+
+// Cross-route title suffix consistency: flags doubled suffixes and routes missing or changing
+// the suffix shared by most routes.
+export function titleSuffixIssues(entries) {
+  const valid = entries.filter(e => !e.noindex && String(e.title ?? '').trim());
+  const issues = [];
+  const doubled = new Set();
+  const counts = new Map();
+  const parsedByRoute = new Map();
+
+  for (const entry of valid) {
+    const t = String(entry.title).trim();
+    const segments = t.split(TITLE_SPLIT_RE).map(s => s.trim()).filter(Boolean);
+    if (segments.length >= 2 && segments[segments.length - 1].toLowerCase() === segments[segments.length - 2].toLowerCase()) {
+      issues.push({ kind: 'title-suffix', route: entry.route, value: 'doubled suffix', detail: t });
+      doubled.add(entry.route);
+    }
+    const parsed = splitTitleSuffix(t);
+    parsedByRoute.set(entry, parsed);
+    if (parsed) counts.set(parsed.full, (counts.get(parsed.full) ?? 0) + 1);
+  }
+
+  let dominant = null, dominantCount = 0;
+  for (const [full, count] of counts) {
+    if (count > dominantCount) { dominant = full; dominantCount = count; }
+  }
+  if (!dominant || dominantCount * 2 <= valid.length || dominantCount < 2) return issues;
+
+  for (const entry of valid) {
+    if (doubled.has(entry.route)) continue;
+    const t = String(entry.title).trim();
+    const parsed = parsedByRoute.get(entry);
+    if (!parsed) issues.push({ kind: 'title-suffix', route: entry.route, value: 'missing suffix', detail: `"${t}" (most routes end with "${dominant}")` });
+    else if (parsed.full !== dominant) issues.push({ kind: 'title-suffix', route: entry.route, value: 'different suffix', detail: `"${t}" (most routes end with "${dominant}")` });
+  }
+  return issues;
+}
+
+const PREVIEW_HOST_RE = /\.(?:workers|pages)\.dev$/i;
+
+// Canonical or og:url pointing at a Workers/Pages preview host instead of the site's domain.
+export function previewHostIssues({ route, canonical = '', ogUrl = '' }) {
+  const issues = [];
+  for (const [which, raw] of [['canonical', canonical], ['og:url', ogUrl]]) {
+    const value = String(raw ?? '').trim();
+    if (!value) continue;
+    let host = '';
+    try { host = new URL(value).hostname; } catch { continue; }
+    if (PREVIEW_HOST_RE.test(host)) {
+      issues.push({ kind: 'canonical-preview-host', route, value: `${which} -> ${host}`, detail: value.slice(0, 120) });
+    }
+  }
+  return issues;
+}
+
+const RUNTIME_GLITCH_RE = /(?<![\p{L}\p{N}_])(?:undefined|null|NaN)(?![\p{L}\p{N}_])|\[object Object\]/gu;
+
+export function runtimeGlitchMatches(text) {
+  if (!text) return [];
+  const source = String(text);
+  return [...source.matchAll(RUNTIME_GLITCH_RE)].map(m => ({
+    token: m[0],
+    index: m.index,
+    context: source.slice(Math.max(0, m.index - 25), m.index + m[0].length + 25).replace(/\s+/g, ' ').trim(),
+  }));
+}
+
+export function runtimeGlitchIssues({ route, title = '', text = '', attributes = [] }) {
+  const issues = [];
+  const seen = new Set();
+  const check = (where, value) => {
+    for (const hit of runtimeGlitchMatches(value)) {
+      const key = `${where}\0${hit.token}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      issues.push({ kind: 'runtime-glitch', route, value: `"${hit.token}" in ${where}`, detail: hit.context });
+    }
+  };
+  if (title) check('title', title);
+  if (text) check('text', text);
+  for (const entry of attributes) {
+    if (entry?.value) check(entry.where || entry.attr || 'attribute', entry.value);
+  }
+  return issues;
+}
+
+export function isControlNamed({ text = '', ariaLabel = '', labelledByTexts = [], title = '', imgAlts = [], svgTitles = [] }) {
+  if (String(text ?? '').trim()) return true;
+  if (String(ariaLabel ?? '').trim()) return true;
+  if (labelledByTexts.some(t => String(t ?? '').trim())) return true;
+  if (String(title ?? '').trim()) return true;
+  if (imgAlts.some(a => String(a ?? '').trim())) return true;
+  if (svgTitles.some(t => String(t ?? '').trim())) return true;
+  return false;
+}
+
+export function emptyControlIssues(route, controls) {
+  return controls
+    .filter(c => !isControlNamed(c))
+    .map(c => ({ kind: 'empty-control', route, value: c.sig, detail: `${c.tag} has no visible text or accessible name` }));
+}
+
+// Pre-consent / compliance classification helpers.
+export function preConsentCookieIssues(route, cookies, allowCookies = []) {
+  const allowed = new Set(allowCookies.map(s => String(s ?? '').trim()).filter(Boolean));
+  const flagged = cookies.filter(c => c?.name && !allowed.has(c.name));
+  if (!flagged.length) return [];
+  const names = [...new Set(flagged.map(c => c.name))];
+  return [{ kind: 'pre-consent-cookie', route, value: names.join(', '), detail: `${flagged.length} cookie${flagged.length === 1 ? '' : 's'} set before consent (${names.join(', ')})` }];
+}
+
+export function classifyThirdPartyRequests({ route, siteOrigin, requestUrls = [], allowOrigins = [] }) {
+  let baseOrigin;
+  try { baseOrigin = new URL(siteOrigin).origin; } catch { baseOrigin = siteOrigin; }
+  const allowed = new Set();
+  for (const raw of allowOrigins) {
+    try { allowed.add(new URL(raw).origin); } catch {}
+  }
+  const thirdParty = new Set();
+  const allowedSeen = new Set();
+  for (const raw of requestUrls) {
+    if (!/^https?:\/\//i.test(String(raw ?? ''))) continue;
+    let origin;
+    try { origin = new URL(raw).origin; } catch { continue; }
+    if (origin === baseOrigin) continue;
+    if (allowed.has(origin)) allowedSeen.add(origin);
+    else thirdParty.add(origin);
+  }
+  const thirdPartyOrigins = [...thirdParty].sort();
+  const issues = thirdPartyOrigins.length
+    ? [{ kind: 'pre-consent-third-party', route, value: thirdPartyOrigins.join(', '), detail: `${thirdPartyOrigins.length} third-party origin${thirdPartyOrigins.length === 1 ? '' : 's'} requested before consent` }]
+    : [];
+  return { issues, thirdPartyOrigins, allowedOriginsSeen: [...allowedSeen].sort() };
+}
+
+const CONSENT_CONTEXT_RE = /\b(?:cookie|cookies|consent|consentement|gdpr|rgpd|cmp|privacy|confidentialit|datenschutz|privacidad|témoin|témoins|traceur|traceurs|tracker|trackers)\b/iu;
+const REFUSE_RE = /\b(?:decline|refuse|reject(?:\s+all)?|deny(?:\s+all)?|disagree|opt[\s-]?out|necessary\s+only|essential\s+only|only\s+necessary|only\s+essential|continue\s+without\s+(?:accepting|agreeing|cookies)|tout\s+refuser|refuser(?:\s+tout)?|continuer\s+sans\s+accepter|nécessaires?\s+uniquement|uniquement\s+(?:les\s+)?(?:cookies\s+)?nécessaires|seulement\s+les\s+essentiels|ablehnen|alle\s+ablehnen|nur\s+(?:notwendige|essenzielle)|rechazar(?:\s+todo)?)\b/iu;
+const ACCEPT_RE = /\b(?:accept(?:\s+all)?|allow(?:\s+all)?|agree(?:\s+to\s+all)?|i\s+agree|got\s+it|ok(?:ay)?|tout\s+accepter|accepter(?:\s+tout)?|j['’]accepte|autoriser(?:\s+tout)?|alle\s+akzeptieren|akzeptieren|einverstanden|aceptar(?:\s+todo)?)\b/iu;
+
+export function consentBannerIssues(route, banners = []) {
+  const issues = [];
+  for (const banner of banners) {
+    const contextText = `${banner.hint ?? ''} ${banner.text ?? ''}`;
+    if (!CONSENT_CONTEXT_RE.test(contextText)) continue;
+    const labels = (banner.controls ?? []).map(c => [c.text, c.ariaLabel, c.title].filter(Boolean).join(' '));
+    const hasRefuse = labels.some(label => REFUSE_RE.test(label));
+    const hasAccept = labels.some(label => ACCEPT_RE.test(label) && !REFUSE_RE.test(label));
+    if (hasAccept && !hasRefuse) {
+      issues.push({ kind: 'consent-no-refuse', route, value: banner.sig || 'consent banner', detail: 'visible consent banner has an accept control without a refuse/decline/reject control' });
+    }
+  }
+  return issues;
+}
+
+const ANALYTICS_URL_RE = /(?:google-analytics\.com|googletagmanager\.com|analytics\.google\.com|plausible\.io|umami\.is|usefathom\.com|cloudflareinsights\.com|clarity\.ms|hotjar\.com|matomo|piwik|posthog|mixpanel|amplitude|segment\.(?:io|com)|simpleanalytics|pirsch\.io|goatcounter|heap\.io|heapanalytics|fullstory|rudderstack|snowplow|doubleclick\.net|connect\.facebook\.net|fbevents|bat\.bing\.com|\/gtag\/js|\/gtm\.js|\/api\/event\b|\/api\/send\b|\/beacon\b|\/collect\b|\/telemetry\b|analytics)/i;
+const PRIVACY_LINK_RE = /privacy|confidentialit|datenschutz|privacidad/i;
+
+export function isAnalyticsUrl(url) {
+  return ANALYTICS_URL_RE.test(String(url ?? ''));
+}
+
+export function privacyLinkIssues({ route, hasForm = false, requestUrls = [], analyticsUrls = null, links = [] }) {
+  const analytics = analyticsUrls ?? requestUrls.filter(isAnalyticsUrl);
+  if (!hasForm && !analytics.length) return [];
+  const hasPrivacyLink = links.some(link => PRIVACY_LINK_RE.test(String(link?.href ?? '')) || PRIVACY_LINK_RE.test(String(link?.text ?? '')));
+  if (hasPrivacyLink) return [];
+  const reason = hasForm && analytics.length ? 'a form and analytics requests' : hasForm ? 'a form' : 'analytics requests';
+  return [{ kind: 'missing-privacy-link', route, value: reason, detail: `page has ${reason} but no link matching privacy/confidentialit/datenschutz/privacidad` }];
+}
+
 const kb = bytes => Math.round(bytes / 102.4) / 10;
 const median = values => { const s = [...values].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0; };
 const roundUp = (value, step) => Math.ceil(value / step) * step;
@@ -449,6 +680,123 @@ function copyFrame() {
     .filter(h => !h.closest(skip) && (!h.checkVisibility || h.checkVisibility({ visibilityProperty: true })))
     .map(h => (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   return { copyLang: document.documentElement.lang || '', copyHeadings: headings };
+}
+
+function runtimeGlitchData() {
+  const sig = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
+  const skipText = 'script, style, noscript, template, code, pre, kbd, samp, [hidden], [aria-hidden="true"], [data-quality-ignore]';
+  const lines = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    const text = node.textContent?.replace(/\s+/g, ' ').trim();
+    if (!text || !parent || parent.closest(skipText)) continue;
+    if (parent.checkVisibility && !parent.checkVisibility({ visibilityProperty: true })) continue;
+    lines.push(text);
+  }
+  const attributes = [];
+  for (const meta of document.querySelectorAll('meta[content]')) {
+    const content = meta.getAttribute('content') ?? '';
+    if (!content.trim()) continue;
+    const key = meta.getAttribute('name') || meta.getAttribute('property') || meta.getAttribute('http-equiv') || 'content';
+    attributes.push({ where: `meta[${key}]`, value: content });
+  }
+  const skipAttr = '[hidden], template, [aria-hidden="true"], [data-quality-ignore], dialog:not([open])';
+  for (const attr of ['alt', 'title', 'aria-label', 'placeholder']) {
+    for (const el of document.querySelectorAll(`[${attr}]`)) {
+      if (el.closest(skipAttr)) continue;
+      const value = el.getAttribute(attr) ?? '';
+      if (value.trim()) attributes.push({ where: `${sig(el)}[${attr}]`, value });
+    }
+  }
+  return { text: lines.join('\n'), attributes };
+}
+
+function collectControls() {
+  const sig = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
+  const controls = [];
+  for (const el of document.querySelectorAll('a[href], button')) {
+    if (el.closest('[data-quality-ignore], [hidden], template, [aria-hidden="true"], [inert], dialog:not([open])')) continue;
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden') continue;
+    const textParts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent) continue;
+      const hiddenAncestor = parent.closest('[aria-hidden="true"], [hidden], template, script, style');
+      if (hiddenAncestor && hiddenAncestor !== el && el.contains(hiddenAncestor)) continue;
+      const t = node.textContent?.replace(/\s+/g, ' ').trim();
+      if (t) textParts.push(t);
+    }
+    const labelledBy = (el.getAttribute('aria-labelledby') ?? '').trim().split(/\s+/).filter(Boolean);
+    const labelledByTexts = labelledBy.map(id => document.getElementById(id)?.textContent ?? '');
+    const imgAlts = [...el.querySelectorAll('img')]
+      .filter(img => !img.closest('[aria-hidden="true"], [hidden], template'))
+      .map(img => img.getAttribute('alt') ?? '');
+    const svgTitles = [...el.querySelectorAll('svg')]
+      .filter(svg => !svg.closest('[aria-hidden="true"], [hidden], template'))
+      .flatMap(svg => [svg.getAttribute('aria-label') ?? '', ...[...svg.querySelectorAll('title')].map(t => t.textContent ?? '')]);
+    controls.push({
+      sig: sig(el),
+      tag: el.tagName.toLowerCase(),
+      text: textParts.join(' '),
+      ariaLabel: el.getAttribute('aria-label') ?? '',
+      labelledByTexts,
+      title: el.getAttribute('title') ?? '',
+      imgAlts,
+      svgTitles,
+    });
+  }
+  return controls;
+}
+
+function collectPreConsentDom() {
+  const sig = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
+  const isVisible = el => {
+    if (el.closest('[hidden], template, [aria-hidden="true"], [inert], [data-quality-ignore], dialog:not([open])')) return false;
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 2 && r.height >= 2;
+  };
+  const bannerSelector = [
+    '[data-consent-banner]', 'dialog[open]', '[role="dialog"]', '[role="alertdialog"]',
+    '[id*="cookie" i]', '[id*="consent" i]', '[id*="gdpr" i]', '[id*="rgpd" i]',
+    '[class*="cookie" i]', '[class*="consent" i]', '[class*="gdpr" i]', '[class*="rgpd" i]',
+    '[aria-label*="cookie" i]', '[aria-label*="consent" i]',
+  ].join(', ');
+  const rawCandidates = [...document.querySelectorAll(bannerSelector)].filter(el => {
+    if (/^(HTML|BODY|MAIN|HEADER|NAV)$/.test(el.tagName) && !el.hasAttribute('data-consent-banner') && !/^dialog$/i.test(el.getAttribute('role') ?? '')) return false;
+    if (!isVisible(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 40 && r.height >= 20;
+  });
+  const controlSel = 'button, a[href], [role="button"], input[type="button"], input[type="submit"]';
+  const candidates = rawCandidates.filter(el => {
+    if (!el.querySelector(controlSel)) return false;
+    return !rawCandidates.some(other => other !== el && el.contains(other) && other.querySelector(controlSel));
+  });
+  const banners = candidates.map(el => ({
+    sig: sig(el),
+    hint: `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''} ${el.getAttribute('aria-label') || ''} ${el.hasAttribute('data-consent-banner') ? 'consent-banner' : ''}`,
+    text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 600),
+    controls: [...el.querySelectorAll(controlSel)].filter(isVisible).map(c => ({
+      text: (c.innerText || c.textContent || c.value || '').replace(/\s+/g, ' ').trim(),
+      ariaLabel: (c.getAttribute('aria-label') || '').trim(),
+      title: (c.getAttribute('title') || '').trim(),
+    })),
+  }));
+  const hasForm = [...document.querySelectorAll('form')].some(f => {
+    if ((f.getAttribute('role') || '').toLowerCase() === 'search') return false;
+    return isVisible(f);
+  });
+  const links = [...document.querySelectorAll('a[href]')].filter(isVisible).map(a => ({
+    href: a.getAttribute('href') || '',
+    text: (a.innerText || a.textContent || '').replace(/\s+/g, ' ').trim(),
+  }));
+  return { banners, hasForm, links };
 }
 
 // Launch readiness, read from the page as a visitor gets it. Markers and starter identity are
@@ -635,6 +983,7 @@ function loadAxe() {
 export async function measureRoute(browser, base, route, { tabs = 40, axe = null } = {}) {
   const url = new URL(route, base).href;
   const issues = [];
+  const notChecked = [];
   const measurement = { route };
   for (const viewport of [PHONE, DESKTOP]) {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
@@ -644,8 +993,20 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
     await page.addInitScript(observeLayout);
     let documentResponse;
     try { documentResponse = await page.goto(url, { waitUntil: 'load', timeout: 60000 }); }
-    catch (error) { issues.push({ kind: 'load-failed', route, width: viewport.width, value: String(error.message).split('\n')[0] }); await context.close(); continue; }
-    if (!documentResponse || documentResponse.status() >= 400) { issues.push({ kind: 'http', route, width: viewport.width, value: documentResponse?.status() ?? 'no response' }); await context.close(); continue; }
+    catch (error) {
+      const msg = String(error.message).split('\n')[0];
+      issues.push({ kind: 'load-failed', route, width: viewport.width, value: msg });
+      notChecked.push({ check: `route:${route}`, reason: `failed to load at ${viewport.width}px (${msg})` });
+      await context.close();
+      continue;
+    }
+    if (!documentResponse || documentResponse.status() >= 400) {
+      const status = documentResponse?.status() ?? 'no response';
+      issues.push({ kind: 'http', route, width: viewport.width, value: status });
+      notChecked.push({ check: `route:${route}`, reason: `HTTP ${status} at ${viewport.width}px` });
+      await context.close();
+      continue;
+    }
     for (const hidden of await page.evaluate(firstViewportHidden)) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
     for (const moving of await page.evaluate(firstViewportScrollMotion)) issues.push({ kind: 'first-viewport-scroll-motion', route, width: viewport.width, value: moving.sig, detail: moving.cause });
     await settle(page);
@@ -668,6 +1029,8 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
         description: document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '',
         noindex: /\bnoindex\b/i.test(document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? ''),
         shareImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? '',
+        canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? '',
+        ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') ?? '',
       }));
       const sizeOf = href => ok.find(s => s.url === href)?.bytes ?? 0;
       const lcpUrl = page_.lcp?.url && !page_.lcp.url.startsWith('data:') ? page_.lcp.url : null;
@@ -689,10 +1052,27 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       measurement.jsonLdTypes = [...types].sort();
       const noindexHeader = /\bnoindex\b/i.test(documentResponse.headers()['x-robots-tag'] ?? '');
       Object.assign(measurement, { title: page_.title.trim(), description: page_.description.trim(), noindex: page_.noindex || noindexHeader || documentResponse.status() >= 400 });
+      for (const issue of previewHostIssues({ route, canonical: page_.canonical, ogUrl: page_.ogUrl })) issues.push(issue);
+      const serpWidths = await page.evaluate(({ t, d }) => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) return null;
+        const widthOf = (text, font) => { if (!text) return 0; ctx.font = font; return ctx.measureText(text).width; };
+        return { titlePx: widthOf(t, '20px Arial'), descriptionPx: widthOf(d, '14px Arial') };
+      }, { t: measurement.title, d: measurement.description });
+      if (serpWidths) {
+        measurement.titlePx = Math.round(serpWidths.titlePx);
+        measurement.descriptionPx = Math.round(serpWidths.descriptionPx);
+        for (const issue of serpPixelIssues(measurement, (_text, font) => (font.startsWith('20px') ? serpWidths.titlePx : serpWidths.descriptionPx))) issues.push(issue);
+      } else {
+        notChecked.push({ check: 'serp-pixels', reason: `${route}: Canvas 2D context unavailable` });
+      }
       if (!measurement.noindex) for (const issue of await shareImageIssues(page, url, page_.shareImage)) issues.push({ ...issue, route });
       if (axe) for (const issue of await axeIssues(axe, page)) issues.push({ ...issue, route, width: viewport.width });
       measurement.copyText = await page.evaluate(visibleCopy);
       Object.assign(measurement, await page.evaluate(copyFrame));
+      const glitchData = await page.evaluate(runtimeGlitchData);
+      for (const issue of runtimeGlitchIssues({ route, title: page_.title, text: glitchData.text, attributes: glitchData.attributes })) issues.push(issue);
+      for (const issue of emptyControlIssues(route, await page.evaluate(collectControls))) issues.push(issue);
       for (const f of await page.evaluate(launchFindings, [...STARTER_IDENTITY])) issues.push({ kind: f.kind, route, value: f.value, ...(f.detail ? { detail: f.detail } : {}) });
       for (const f of await page.evaluate(editorialFindings)) issues.push({ kind: f.kind, route, value: f.value, detail: f.detail });
       // Report-only violations fire the same event, so a site can clear them before enforcing.
@@ -707,7 +1087,45 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
     measurement[viewport === PHONE ? 'layoutShiftPhone' : 'layoutShiftDesktop'] = shift;
     await context.close();
   }
-  return { measurement, issues };
+  return { measurement, issues, notChecked };
+}
+
+export async function measurePreConsentRoute(browser, base, route, { allowOrigins = [], allowCookies = [] } = {}) {
+  const url = new URL(route, base).href;
+  const issues = [];
+  const notChecked = [];
+  const context = await browser.newContext({ viewport: DESKTOP, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const requestUrls = [];
+  page.on('request', req => requestUrls.push(req.url()));
+  let documentResponse;
+  try { documentResponse = await page.goto(url, { waitUntil: 'load', timeout: 60000 }); }
+  catch (error) {
+    const msg = String(error.message).split('\n')[0];
+    issues.push({ kind: 'load-failed', route, value: msg });
+    notChecked.push({ check: `pre-consent:${route}`, reason: `failed to load (${msg})` });
+    await context.close();
+    return { issues, notChecked, allowedOriginsSeen: [] };
+  }
+  if (!documentResponse || documentResponse.status() >= 400) {
+    const status = documentResponse?.status() ?? 'no response';
+    issues.push({ kind: 'http', route, value: status });
+    notChecked.push({ check: `pre-consent:${route}`, reason: `HTTP ${status}` });
+    await context.close();
+    return { issues, notChecked, allowedOriginsSeen: [] };
+  }
+  await settle(page, 800);
+  const cookies = await context.cookies();
+  const siteOrigin = new URL(documentResponse.url() || url).origin;
+  const dom = await page.evaluate(collectPreConsentDom);
+  await context.close();
+
+  issues.push(...preConsentCookieIssues(route, cookies, allowCookies));
+  const thirdParty = classifyThirdPartyRequests({ route, siteOrigin, requestUrls, allowOrigins });
+  issues.push(...thirdParty.issues);
+  issues.push(...consentBannerIssues(route, dom.banners));
+  issues.push(...privacyLinkIssues({ route, hasForm: dom.hasForm, requestUrls, links: dom.links }));
+  return { issues, notChecked, allowedOriginsSeen: thirdParty.allowedOriginsSeen };
 }
 
 const TEMPLATE_TOKEN_RE = /\{\{\s*[a-zA-Z_][\w.:/-]*(?:\s+[^}\n]{1,120})?\s*\}\}|%%[a-zA-Z_][\w-]{1,40}%%|%(?:title|sitename|sitedesc|sep|page|excerpt|category|tag|currentyear|date|name)%/g;
@@ -766,36 +1184,88 @@ export async function checkQuality(options, hooks = {}) {
   }
   routes = sampleRoutes(routes, options.samples);
   if (!routes.length) throw Error('No routes to check');
+  const rawOnly = options.only?.length ? new Set(options.only) : options.compliance ? new Set(['pre-consent']) : null;
+  const wantsPreConsent = Boolean(options.compliance || rawOnly?.has('pre-consent') || (rawOnly && PRE_CONSENT_KINDS.some(k => rawOnly.has(k))));
+  const expandedOnly = rawOnly ? new Set([...rawOnly].flatMap(k => k === 'pre-consent' ? PRE_CONSENT_KINDS : [k])) : null;
+  const preConsentOnly = Boolean(wantsPreConsent && (options.compliance || [...(rawOnly ?? [])].every(k => k === 'pre-consent' || PRE_CONSENT_KINDS.includes(k))));
+  const wantsRouteMeasure = !preConsentOnly;
+
   const budgetPath = options.budget ?? BUDGET_FILE;
-  const budget = existsSync(budgetPath) ? parseBudget(readFileSync(budgetPath, 'utf8'), budgetPath) : null;
-  // --only: report these kinds and nothing else (the first-screen checks while a design is still moving).
-  const only = options.only?.length ? new Set(options.only) : null;
-  const wantsAxe = options.axe !== false && (!only || only.has('axe'));
-  const axe = wantsAxe ? loadAxe() : null;
-  if (wantsAxe && !axe) hooks.progress?.('axe skipped: install @axe-core/playwright for the accessibility scan');
+  const budget = wantsRouteMeasure && existsSync(budgetPath) ? parseBudget(readFileSync(budgetPath, 'utf8'), budgetPath) : null;
+  const notChecked = [];
+  const addNotChecked = (check, reason) => {
+    if (!notChecked.some(n => n.check === check && n.reason === reason)) notChecked.push({ check, reason });
+  };
+
+  let axe = null;
+  if (!wantsRouteMeasure) {
+    addNotChecked('route-quality', 'limited to pre-consent mode');
+    addNotChecked('axe', options.axe === false ? 'skipped by --no-axe' : 'skipped in pre-consent mode');
+  } else {
+    if (expandedOnly) addNotChecked('other-checks', `limited by --only (${[...rawOnly].join(', ')})`);
+    const wantsAxe = options.axe !== false && (!expandedOnly || expandedOnly.has('axe'));
+    axe = wantsAxe ? loadAxe() : null;
+    if (options.axe === false) addNotChecked('axe', 'skipped by --no-axe');
+    else if (expandedOnly && !expandedOnly.has('axe')) addNotChecked('axe', `skipped by --only (${[...rawOnly].join(', ')})`);
+    else if (!axe) {
+      addNotChecked('axe', '@axe-core/playwright is not installed');
+      hooks.progress?.('axe skipped: install @axe-core/playwright for the accessibility scan');
+    }
+    if (options.tabs === 0) addNotChecked('focus-obscured', 'skipped by --tabs 0');
+  }
+
   const browser = await chromium.launch();
-  const measurements = [], issues = [];
+  const measurements = [], issues = [], allowedOriginsSeen = new Set();
   try {
     for (const [index, route] of routes.entries()) {
-      const result = await measureRoute(browser, options.base, route, { tabs: options.tabs, axe });
-      measurements.push(result.measurement);
-      issues.push(...result.issues, ...(options.init ? [] : budgetIssues(result.measurement, budget)));
-      delete result.measurement.copyText; // page text stays out of the report
-      delete result.measurement.copyHeadings;
-      delete result.measurement.copyLang;
+      if (wantsRouteMeasure) {
+        const result = await measureRoute(browser, options.base, route, { tabs: options.tabs, axe });
+        measurements.push(result.measurement);
+        issues.push(...result.issues, ...(options.init ? [] : budgetIssues(result.measurement, budget)));
+        for (const item of result.notChecked ?? []) addNotChecked(item.check, item.reason);
+        delete result.measurement.copyText; // page text stays out of the report
+        delete result.measurement.copyHeadings;
+        delete result.measurement.copyLang;
+      }
+      if (wantsPreConsent) {
+        const pre = await measurePreConsentRoute(browser, options.base, route, { allowOrigins: options.allowOrigins ?? [], allowCookies: options.allowCookies ?? [] });
+        issues.push(...pre.issues);
+        for (const origin of pre.allowedOriginsSeen) allowedOriginsSeen.add(origin);
+        for (const item of pre.notChecked ?? []) addNotChecked(item.check, item.reason);
+      }
       hooks.progress?.(`${index + 1}/${routes.length} ${route}`);
     }
   } finally { await browser.close(); }
-  if (!options.init) issues.push(...duplicateIssues(measurements.filter(m => m.htmlKB !== undefined)));
-  const written = options.init ? initBudget(measurements.filter(m => m.htmlKB !== undefined), budget) : null;
-  return { routes, budget: budget ? budgetPath : null, measurements, issues: only ? issues.filter(issue => only.has(issue.kind)) : issues, written, only: only ? [...only] : null };
+
+  if (wantsRouteMeasure && !options.init) {
+    const loaded = measurements.filter(m => m.htmlKB !== undefined);
+    issues.push(...duplicateIssues(loaded), ...titleSuffixIssues(loaded));
+  }
+  const written = wantsRouteMeasure && options.init ? initBudget(measurements.filter(m => m.htmlKB !== undefined), budget) : null;
+  const filteredIssues = expandedOnly ? issues.filter(issue => expandedOnly.has(issue.kind) || issue.kind === 'load-failed' || issue.kind === 'http') : issues;
+  return {
+    routes,
+    budget: budget ? budgetPath : null,
+    measurements,
+    issues: filteredIssues,
+    written,
+    only: rawOnly ? [...rawOnly] : null,
+    notChecked,
+    ...(wantsPreConsent || options.allowOrigins?.length ? { allowedOriginsSeen: [...allowedOriginsSeen].sort() } : {}),
+  };
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options.help && options.base) options.base = await reachableBase(options.base);
   if (options.help) {
-    console.log('Usage: npm run check:quality -- --base http://127.0.0.1:4321 (--sitemap | --routes /,/about | --routes-file routes.txt) [--sample "^/posts/=3"] [--budget page-budget.json] [--tabs 40] [--no-axe] [--only kind,kind] [--init] [--out report.json]');
+    console.log([
+      'Usage: npm run check:quality -- --base http://127.0.0.1:4321 (--sitemap | --routes /,/about | --routes-file routes.txt) [--sample "^/posts/=3"] [--budget page-budget.json] [--tabs 40] [--no-axe] [--only kind,kind] [--compliance] [--allow-origin origin] [--allow-cookie name] [--init] [--out report.json]',
+      'Modes & pre-consent flags:',
+      '  --only pre-consent, --compliance   Run pre-consent checks on a fresh anonymous context (pre-consent-cookie, pre-consent-third-party, consent-no-refuse, missing-privacy-link)',
+      '  --allow-origin <origin>            Repeatable origin exempted from pre-consent-third-party (seen origins are listed in the report)',
+      '  --allow-cookie <name>              Repeatable or comma-separated cookie name exempted from pre-consent-cookie',
+    ].join('\n'));
     return;
   }
   const result = await checkQuality(options, { progress: line => process.stderr.write(line + '\n') });
@@ -808,6 +1278,11 @@ async function main() {
   const unique = [...new Map(result.issues.map(i => [formatIssue(i), i])).values()];
   console.log(`Quality: ${result.routes.length} routes${result.budget ? ` against ${result.budget}` : ' on the default limits'}${result.only ? `, only ${result.only.join(', ')}` : ''}, ${unique.length} issue${unique.length === 1 ? '' : 's'}.`);
   for (const issue of unique) console.log('  ' + formatIssue(issue));
+  if (result.allowedOriginsSeen?.length) console.log(`Allowed third-party origins seen: ${result.allowedOriginsSeen.join(', ')}`);
+  if (result.notChecked?.length) {
+    console.log(`Not checked (${result.notChecked.length}):`);
+    for (const item of result.notChecked) console.log(`  ${item.check}: ${item.reason}`);
+  }
   if (unique.length) process.exitCode = 2;
 }
 

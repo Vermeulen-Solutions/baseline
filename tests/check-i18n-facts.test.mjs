@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { checkI18nFacts, configLocales, factFindings } from '../scripts/check-i18n-facts.mjs';
+import { checkI18nFacts, configI18n, configLocales, factFindings, readStaticTranslationEntries, readTranslationEntries, translationParityFindings } from '../scripts/check-i18n-facts.mjs';
 
 const scratch = () => mkdtempSync(path.join(os.tmpdir(), 'i18n-facts-'));
 
@@ -57,5 +57,85 @@ INSERT INTO _emdash_fields VALUES ('f1', 'c1', 'title', 'string', 1, 0), ('f2', 
     assert.throws(() => checkI18nFacts({ root: dir }), /needs a reason/);
     writeFileSync(path.join(dir, 'audit', 'i18n-facts-exceptions.json'), JSON.stringify({ 'sponsors.url': 'each language links to its own sponsor page' }));
     assert.deepEqual(checkI18nFacts({ root: dir }).failures, []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('i18n parity: pure comparison reports missing-locale-variant and stale-translation', () => {
+  const { sourceLocale, findings } = translationParityFindings([
+    { collection: 'pages', group: 'grp-home', locale: 'fr', slug: 'accueil', updatedAt: '2026-05-10 12:00:00' },
+    { collection: 'pages', group: 'grp-home', locale: 'en', slug: 'home', updatedAt: '2026-05-01 12:00:00' },
+    { collection: 'news', group: 'grp-post', locale: 'fr', slug: 'annonce', updatedAt: '2026-05-10T10:00:00Z' },
+    { collection: 'news', group: 'grp-ok', locale: 'fr', slug: 'ok-fr', updatedAt: '2026-05-01T10:00:00Z' },
+    { collection: 'news', group: 'grp-ok', locale: 'en', slug: 'ok-en', updatedAt: '2026-05-02T10:00:00Z' },
+  ], { locales: ['fr', 'en', 'de'], defaultLocale: 'fr' });
+
+  assert.equal(sourceLocale, 'fr');
+  assert.deepEqual(
+    findings.map(item => `${item.kind}:${item.collection}:${item.group}:${item.locale}`).sort(),
+    [
+      'missing-locale-variant:news:grp-ok:de',
+      'missing-locale-variant:news:grp-post:de',
+      'missing-locale-variant:news:grp-post:en',
+      'missing-locale-variant:pages:grp-home:de',
+      'stale-translation:pages:grp-home:en',
+    ]
+  );
+  const stale = findings.find(item => item.kind === 'stale-translation');
+  assert.equal(stale.sourceLocale, 'fr');
+  assert.equal(stale.slug, 'home');
+});
+
+test('i18n parity: reads EmDash SQLite ec_* tables read-only and skips deleted rows', () => {
+  const dir = scratch();
+  try {
+    writeFileSync(path.join(dir, 'astro.config.mjs'), 'export default { i18n: { defaultLocale: "fr", locales: ["fr", "en"] } }');
+    const db = new DatabaseSync(path.join(dir, 'data.db'));
+    db.exec(`CREATE TABLE _emdash_collections (id TEXT, slug TEXT);
+CREATE TABLE _emdash_fields (id TEXT, collection_id TEXT, slug TEXT, type TEXT, translatable INTEGER, sort_order INTEGER);
+CREATE TABLE ec_pages (id TEXT, slug TEXT, locale TEXT, translation_group TEXT, updated_at TEXT, deleted_at TEXT);
+INSERT INTO _emdash_collections VALUES ('c1', 'pages');
+INSERT INTO _emdash_fields VALUES ('f1', 'c1', 'title', 'string', 1, 0);
+INSERT INTO ec_pages VALUES
+  ('p1', 'accueil', 'fr', 'g-home', '2026-05-05 09:00:00', NULL),
+  ('p2', 'home', 'en', 'g-home', '2026-05-01 09:00:00', NULL),
+  ('p3', 'a-propos', 'fr', NULL, '2026-05-05 09:00:00', NULL),
+  ('p4', 'old-deleted', 'fr', 'g-del', '2026-05-05 09:00:00', '2026-05-06 00:00:00');`);
+    db.close();
+
+    assert.equal(readTranslationEntries(path.join(dir, 'data.db')).length, 3);
+    assert.deepEqual(configI18n('export default { i18n: { defaultLocale: "fr", locales: ["fr", "en"] } }'), { defaultLocale: 'fr', locales: ['fr', 'en'] });
+    const result = checkI18nFacts({ root: dir, parity: true });
+    assert.equal(result.failures.length, 0);
+    assert.deepEqual(
+      result.parity.findings.map(item => `${item.kind}:${item.group}:${item.locale}`).sort(),
+      ['missing-locale-variant:p3:en', 'stale-translation:g-home:en']
+    );
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('i18n parity: compares static profile locale files by frontmatter updated date or file mtime', () => {
+  const dir = scratch();
+  try {
+    writeFileSync(path.join(dir, 'baseline.config.json'), JSON.stringify({ schemaVersion: 1, platformProfile: 'static', foundation: 'static', runtime: 'static' }));
+    writeFileSync(path.join(dir, 'astro.config.mjs'), 'export default { i18n: { defaultLocale: "fr", locales: ["fr", "en"] } }');
+    mkdirSync(path.join(dir, 'src/content/posts/fr'), { recursive: true });
+    mkdirSync(path.join(dir, 'src/content/posts/en'), { recursive: true });
+    writeFileSync(path.join(dir, 'src/content/posts/fr/guide.md'), '---\ntitle: Guide\nupdated: 2026-05-10\n---\n');
+    writeFileSync(path.join(dir, 'src/content/posts/en/guide.md'), '---\ntitle: Guide\nupdated: 2026-05-02\n---\n');
+    const frMtime = path.join(dir, 'src/content/posts/fr/notes.md');
+    const enMtime = path.join(dir, 'src/content/posts/en/notes.md');
+    writeFileSync(frMtime, '---\ntitle: Notes FR\n---\n');
+    writeFileSync(enMtime, '---\ntitle: Notes EN\n---\n');
+    utimesSync(frMtime, new Date('2026-05-01T10:00:00Z'), new Date('2026-05-01T10:00:00Z'));
+    utimesSync(enMtime, new Date('2026-05-03T10:00:00Z'), new Date('2026-05-03T10:00:00Z'));
+    writeFileSync(path.join(dir, 'src/content/posts/fr/solo.md'), '---\ntitle: Solo\n---\n');
+
+    assert.equal(readStaticTranslationEntries(dir, { locales: ['fr', 'en'], defaultLocale: 'fr' }).length, 5);
+    const result = checkI18nFacts({ root: dir, parity: true });
+    assert.equal(result.mode, 'static');
+    assert.deepEqual(
+      result.parity.findings.map(item => `${item.kind}:${item.group}:${item.locale}`).sort(),
+      ['missing-locale-variant:posts/solo:en', 'stale-translation:posts/guide:en']
+    );
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

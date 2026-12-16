@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseArgs, parseCheck, refsFromHtml, pageText, databaseHolds, isImageField } from '../scripts/cms-roundtrip.mjs';
+import { parseArgs, parseCheck, refsFromHtml, pageText, headTargetValue, targetValue, decodeHtmlEntities, databaseHolds, isImageField } from '../scripts/cms-roundtrip.mjs';
 
 // Portable: guards and parsing only; no server, browser or database is touched.
 const project = path.join(os.tmpdir(), 'cms-roundtrip-project');
@@ -30,6 +30,10 @@ test('a check names a collection, slug, field and public route', () => {
   assert.throws(() => parseCheck('pages/home/title'), /<collection>\/<slug>\/<field>@<route>/);
   assert.throws(() => parseCheck('pages/home/title@contact'), /@<route>/);
   assert.throws(() => parseCheck('pages/home/title@/C:/Program Files/Git/'), /MSYS_NO_PATHCONV=1/);
+  assert.deepEqual(parseCheck('pages/home/seo_title@/@head:title'), { collection: 'pages', slug: 'home', field: 'seo_title', route: '/', target: 'head:title' });
+  assert.deepEqual(parseCheck('pages/home/seo_desc@/fr/about/@head:description'), { collection: 'pages', slug: 'home', field: 'seo_desc', route: '/fr/about/', target: 'head:description' });
+  assert.deepEqual(parseCheck('pages/home/og_title@/@head:og:title'), { collection: 'pages', slug: 'home', field: 'og_title', route: '/', target: 'head:og:title' });
+  assert.throws(() => parseCheck('pages/home/seo_title@/@head:keywords'), /Unknown target/);
 });
 
 test('edit targets, visible text and media field names are read from rendered HTML', () => {
@@ -40,6 +44,27 @@ test('edit targets, visible text and media field names are read from rendered HT
   assert.equal(isImageField('photo'), true);
   assert.equal(isImageField('discover_title'), false);
   assert.equal(isImageField(undefined), false);
+});
+
+test('head target assertions parse <title>, description and og:title with decoded entities', () => {
+  const html = [
+    '<!doctype html><html><head>',
+    '<!-- <title>Commented title</title> -->',
+    '<title>Home &amp; Garden &#8212; Atelier</title>',
+    '<META content="Craft &quot;local&quot; goods &apos;26&#x21;" name=\'description\'>',
+    '<meta property="og:title" content="Share &lt;Home&gt; &amp; More">',
+    '</head><body><p>Body</p></body></html>',
+  ].join('');
+  assert.ok(!pageText(html).includes('Craft'));
+  assert.equal(decodeHtmlEntities('A &amp; B &#65; &#x42;'), 'A & B A B');
+  assert.equal(headTargetValue(html, 'head:title'), 'Home & Garden — Atelier');
+  assert.equal(headTargetValue(html, 'head:description'), 'Craft "local" goods \'26!');
+  assert.equal(headTargetValue(html, 'head:og:title'), 'Share <Home> & More');
+  assert.equal(targetValue(html, 'head:description'), 'Craft "local" goods \'26!');
+  assert.equal(targetValue(html, undefined), 'Home &amp; Garden &#8212; Atelier Body');
+  assert.equal(headTargetValue('<html><head></head></html>', 'head:title'), null);
+  assert.equal(headTargetValue('<html><head><meta name="description"></head></html>', 'head:description'), null);
+  assert.throws(() => headTargetValue(html, 'head:other'), /Unknown head target/);
 });
 
 test('the isolation proof finds a marker in a database file or its write-ahead log', () => {

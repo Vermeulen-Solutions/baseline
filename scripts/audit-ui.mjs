@@ -401,12 +401,64 @@ export function aggregate(issues) {
   return [...map.values()];
 }
 
-export function formatReport(entries, audited) {
+export function buildNotChecked(stats = {}) {
+  const out = [];
+  const push = (check, reason, count, selectors) => {
+    const item = { check, reason };
+    if (count !== undefined && count > 0) item.count = count;
+    if (selectors?.length) item.selectors = selectors.slice(0, 5);
+    out.push(item);
+  };
+  if (stats.sampledOutRoutes?.length) push('routes-sampled-out', 'route(s) skipped by --sample', stats.sampledOutRoutes.length, stats.sampledOutRoutes);
+  if (stats.failedLoads?.length) push('routes-load-failed', 'route/width combinations skipped because navigation failed', stats.failedLoads.length, stats.failedLoads);
+  if (stats.redirectedDupes?.length) push('routes-redirected-duplicate', 'route skipped because it redirected to an already-audited path at the same width', stats.redirectedDupes.length, stats.redirectedDupes);
+  if (stats.hasLargeWidth === false) push('empty-band', 'only runs at widths >= 1024px (no audited width >= 1024)');
+  if (stats.textScaleCount === 0) push('large-text', '--text-scale off');
+  else if (stats.hasPhoneWidth === false) push('large-text', 'only runs at given phone widths <= 500px (none audited)');
+  if (stats.nonWidestWidths?.length) push('hover-focus-contrast-widths', `hover, focus, contrast, and dead-arbitrary-class only run at widest width (${stats.widest}px), skipped on narrower/auto width(s)`, stats.nonWidestWidths.length);
+  if (!stats.contrast) {
+    push('low-contrast', '--contrast not enabled');
+    push('hover-low-contrast', '--contrast not enabled');
+  } else {
+    const skip = stats.contrastSkipped ?? {};
+    if (skip.gradient?.count) push('low-contrast', 'text sits over a gradient', skip.gradient.count, skip.gradient.selectors);
+    if (skip.backgroundImage?.count) push('low-contrast', 'text sits over a background image', skip.backgroundImage.count, skip.backgroundImage.selectors);
+    if (skip.video?.count) push('low-contrast', 'text sits over a video', skip.video.count, skip.video.selectors);
+    if (stats.maxHover === 0) push('hover-low-contrast', '--max-hover 0 (hover checks skipped)');
+    else {
+      const hskip = stats.hoverContrastSkipped ?? {};
+      if (stats.hoverTruncated > 0) push('hover-low-contrast', `hover targets beyond --max-hover ${stats.maxHover} skipped`, stats.hoverTruncated);
+      if (hskip.gradient?.count) push('hover-low-contrast', 'hovered text sits over a gradient', hskip.gradient.count, hskip.gradient.selectors);
+      if (hskip.backgroundImage?.count) push('hover-low-contrast', 'hovered text sits over a background image', hskip.backgroundImage.count, hskip.backgroundImage.selectors);
+      if (hskip.video?.count) push('hover-low-contrast', 'hovered text sits over a video', hskip.video.count, hskip.video.selectors);
+    }
+  }
+  if (stats.maxHover === 0) push('edge-on-hover', '--max-hover 0');
+  else {
+    if (stats.hoverTruncated > 0) push('edge-on-hover', `hover targets beyond --max-hover ${stats.maxHover} skipped`, stats.hoverTruncated);
+    if (stats.hoverFailed?.count) push('edge-on-hover', 'hover target could not be hovered or timed out', stats.hoverFailed.count, stats.hoverFailed.selectors);
+  }
+  if (stats.tabs === 0) push('focus-invisible', '--tabs 0');
+  if (!stats.openDetails && stats.closedDetails?.count) push('closed-details', 'content inside closed <details> folds not laid out (pass --open-details to open)', stats.closedDetails.count, stats.closedDetails.selectors);
+  if (stats.deadArbitraryNoSelectors?.count) push('dead-arbitrary-class', 'no readable stylesheet rules (cross-origin stylesheets skipped)', stats.deadArbitraryNoSelectors.count, stats.deadArbitraryNoSelectors.selectors);
+  if (stats.hide?.length) push('hidden-elements', 'elements matched by --hide were hidden during audit', stats.hide.length, stats.hide);
+  return out;
+}
+
+export function formatReport(entries, audited, notChecked = []) {
   const lines = [`UI audit: ${audited} route/width combinations, ${entries.length} distinct issue(s).`];
   const byKind = Object.groupBy ? Object.groupBy(entries, e => e.kind) : entries.reduce((a, e) => ((a[e.kind] ??= []).push(e), a), {});
   for (const [kind, list] of Object.entries(byKind)) {
     lines.push('', `== ${kind}: ${list.length}`);
     for (const e of list) lines.push(`  ${e.sig}${e.gap !== undefined ? ` (text ${e.gap}px from edge: L${e.left} R${e.right} T${e.top})` : ''}${e.text ? ` "${e.text}"` : ''}${e.detail ? ' ' + e.detail : ''}${e.note ? ` [${e.note}]` : ''} — ${e.where.length}×: ${e.where.slice(0, 3).join(', ')}`);
+  }
+  if (notChecked.length) {
+    lines.push('', `== Not checked: ${notChecked.length}`);
+    for (const item of notChecked) {
+      const count = item.count !== undefined ? ` (${item.count})` : '';
+      const selectors = item.selectors?.length ? ` [${item.selectors.join(', ')}]` : '';
+      lines.push(`  ${item.check}: ${item.reason}${count}${selectors}`);
+    }
   }
   return lines.join('\n');
 }
@@ -538,14 +590,28 @@ function applyTextScale({ kind, factor }) {
 }
 
 // Runs in the page. Computed text colour against the solid backgrounds composited behind it.
-// A canvas resolves any colour syntax (oklch, color-mix) to sRGB. Text over an image or gradient
-// is skipped, and grounds painted by pseudo-elements or shadows are not seen: check those by eye.
+// A canvas resolves any colour syntax (oklch, color-mix) to sRGB. Text over an image, gradient
+// or video is skipped (and returned in `skipped`), and grounds painted by pseudo-elements or shadows are not seen.
 function contrastCheck({ scope } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const rgba = c => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
   const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const videos = [...document.querySelectorAll('video')]
+    .map(v => ({ el: v, rect: v.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
+  const skipped = {
+    gradient: { count: 0, selectors: [] },
+    backgroundImage: { count: 0, selectors: [] },
+    video: { count: 0, selectors: [] },
+  };
+  const recordSkip = (kind, sig) => {
+    const bucket = skipped[kind];
+    bucket.count++;
+    if (bucket.selectors.length < 5 && !bucket.selectors.includes(sig)) bucket.selectors.push(sig);
+  };
   const out = [];
   const root = scope ? document.querySelector(scope) : null;
   for (const el of scope ? (root ? [root, ...root.querySelectorAll('*')] : []) : document.querySelectorAll('body *')) {
@@ -554,16 +620,38 @@ function contrastCheck({ scope } = {}) {
     if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
     if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 1)) continue;
     const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
-    const layers = []; let unknown = false;
-    for (let a = el; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.backgroundImage !== 'none') { unknown = true; break; } const c = rgba(s.backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] >= 0.999) break; } }
-    if (unknown) continue;
+    const sig = sigOf(el);
+    const layers = []; let unknown = null; let opaqueEl = null;
+    for (let a = el; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.backgroundImage !== 'none') {
+        unknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+        break;
+      }
+      const c = rgba(s.backgroundColor);
+      if (c[3] > 0) {
+        layers.push(c);
+        if (c[3] >= 0.999) { opaqueEl = a; break; }
+      }
+    }
+    if (!unknown && videos.length) {
+      for (const v of videos) {
+        if (v.el === el || v.el.contains(el)) { unknown = 'video'; break; }
+        const vr = v.rect;
+        if (r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top && (!opaqueEl || opaqueEl.contains(v.el))) {
+          unknown = 'video';
+          break;
+        }
+      }
+    }
+    if (unknown) { recordSkip(unknown, sig); continue; }
     let ground = [255, 255, 255, 1]; for (const layer of layers.reverse()) ground = over(layer, ground);
     const ink = over(rgba(cs.color), ground);
     const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
     const size = parseFloat(cs.fontSize), need = size >= 24 || (parseInt(cs.fontWeight, 10) >= 700 && size >= 18.66) ? 3 : 4.5;
-    if (ratio < need - 0.05) out.push({ sig: el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join(''), text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
+    if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
   }
-  return out.slice(0, 20);
+  return { hits: out.slice(0, 20), skipped };
 }
 
 // Runs in the page. An image larger than the clipping frame around it shows only part of itself.
@@ -888,13 +976,55 @@ export async function audit(options, hooks = {}) {
     const top = await fetchMap('/sitemap.xml');
     if (top.isIndex) for (const child of top.locs) routes.push(...(await fetchMap(child)).locs); else routes.push(...top.locs);
   }
-  routes = sampleRoutes(routes, options.samples);
+  const uniqueRoutes = [...new Set(routes)];
+  routes = sampleRoutes(uniqueRoutes, options.samples);
   if (!routes.length) throw Error('No routes to audit');
+  const sampledOutRoutes = uniqueRoutes.filter(r => !routes.includes(r));
   const browser = await chromium.launch(), issues = []; let audited = 0, step = 0;
   // Hover, focus and contrast run at the widest given width and enlarged text at the given phone
   // widths, so the widths added by --widths auto only add the per-width checks.
   const widest = Math.max(...options.widths), phoneWidths = new Set(options.widths.filter(w => w <= 500));
   let widths = options.widths, breakpoints = [];
+  const emptySkip = () => ({
+    gradient: { count: 0, selectors: [] },
+    backgroundImage: { count: 0, selectors: [] },
+    video: { count: 0, selectors: [] },
+  });
+  const mergeSkip = (target, incoming) => {
+    for (const key of ['gradient', 'backgroundImage', 'video']) {
+      const src = incoming?.[key];
+      if (!src?.count) continue;
+      target[key].count += src.count;
+      for (const sel of src.selectors ?? []) if (target[key].selectors.length < 5 && !target[key].selectors.includes(sel)) target[key].selectors.push(sel);
+    }
+  };
+  const failedLoads = [], redirectedDupes = [];
+  const contrastSkipped = emptySkip(), hoverContrastSkipped = emptySkip();
+  const hoverFailed = { count: 0, selectors: [] };
+  const closedDetails = { count: 0, selectors: [] };
+  const deadArbitraryNoSelectors = { count: 0, selectors: [] };
+  let hoverTruncated = 0;
+  const currentNotChecked = () => buildNotChecked({
+    contrast: options.contrast,
+    maxHover: options.maxHover,
+    tabs: options.tabs,
+    openDetails: options.openDetails,
+    textScaleCount: options.textScale.length,
+    hide: options.hide,
+    widest,
+    hasLargeWidth: widths.some(w => w >= 1024),
+    hasPhoneWidth: widths.some(w => phoneWidths.has(w)),
+    nonWidestWidths: widths.filter(w => w !== widest),
+    sampledOutRoutes,
+    failedLoads,
+    redirectedDupes,
+    contrastSkipped,
+    hoverContrastSkipped,
+    hoverTruncated,
+    hoverFailed,
+    closedDetails,
+    deadArbitraryNoSelectors,
+  });
   try {
     if (options.autoWidths) {
       const page = await browser.newPage({ viewport: { width: options.widths[0], height: 900 } }), texts = [];
@@ -916,17 +1046,30 @@ export async function audit(options, hooks = {}) {
       const done = new Set();
       for (const route of routes) {
         consoleErrors.length = 0; failed.length = 0;
-        const before = issues.length, report = () => hooks.progress?.({ done: ++step, total, width, route, findings: issues.length - before, issues, audited });
+        const before = issues.length, report = () => hooks.progress?.({ done: ++step, total, width, route, findings: issues.length - before, issues, audited, notChecked: currentNotChecked() });
         let response;
         try { response = await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }); }
-        catch (error) { issues.push({ kind: 'load-failed', sig: route, route, width, detail: error.message.split('\n')[0].slice(0, 100) }); report(); continue; }
-        const final = new URL(page.url()).pathname; if (done.has(final)) { report(); continue; } done.add(final); audited++;
+        catch (error) { failedLoads.push(`${width} ${route}`); issues.push({ kind: 'load-failed', sig: route, route, width, detail: error.message.split('\n')[0].slice(0, 100) }); report(); continue; }
+        const final = new URL(page.url()).pathname; if (done.has(final)) { redirectedDupes.push(`${width} ${route} -> ${final}`); report(); continue; } done.add(final); audited++;
         const note = (kind, extra) => issues.push({ kind, route: final, width, ...extra });
         if (response && response.status() >= 400) note('http', { sig: String(response.status()) });
         if (options.hide.length) await page.addStyleTag({ content: `${options.hide.join(',')}{display:none!important}` }).catch(() => {});
         // Content inside a closed <details> is never laid out, so its defects stay hidden until a
         // visitor opens it (found on a real site: a table caption one word wide inside a phone fold).
         if (options.openDetails) await page.evaluate(openFolds).catch(() => {});
+        else if (width === widest) {
+          const folds = await page.evaluate(() => {
+            const closed = [...document.querySelectorAll('details:not([open])')].filter(d => !d.closest('header, nav, [role="banner"], [role="navigation"], [data-audit-ignore]'));
+            return {
+              count: closed.length,
+              selectors: closed.slice(0, 5).map(d => 'details' + [...d.classList].slice(0, 2).map(c => '.' + c).join('')),
+            };
+          }).catch(() => ({ count: 0, selectors: [] }));
+          if (folds.count) {
+            closedDetails.count += folds.count;
+            for (const sel of folds.selectors) if (closedDetails.selectors.length < 5 && !closedDetails.selectors.includes(sel)) closedDetails.selectors.push(sel);
+          }
+        }
         await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } window.scrollTo(0, 0); });
         await page.waitForTimeout(300);
         for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge })) note('edge-at-rest', hit);
@@ -962,6 +1105,10 @@ export async function audit(options, hooks = {}) {
         for (const hit of collapsedFocusLeaks(await page.evaluate(collapsedPanelFocusData))) note('collapsed-focus-leak', hit);
         if (width === widest) {
           const arbData = await page.evaluate(deadArbitraryClassData);
+          if (!arbData.selectors.length && arbData.usages.length) {
+            deadArbitraryNoSelectors.count += arbData.usages.length;
+            for (const u of arbData.usages) if (deadArbitraryNoSelectors.selectors.length < 5 && !deadArbitraryNoSelectors.selectors.includes(u.sig)) deadArbitraryNoSelectors.selectors.push(u.sig);
+          }
           for (const hit of findDeadArbitraryClasses(arbData.usages, arbData.selectors)) note('dead-arbitrary-class', hit);
         }
         // Enlarged text on phone widths: reload for each case so the cases do not compound.
@@ -980,7 +1127,11 @@ export async function audit(options, hooks = {}) {
           if (width === widest) { await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {}); await walkPage(); }
         }
         const lowAtRest = new Set();
-        if (options.contrast && width === widest) for (const hit of await page.evaluate(contrastCheck)) { lowAtRest.add(hit.sig + '|' + hit.text); note('low-contrast', hit); }
+        if (options.contrast && width === widest) {
+          const res = await page.evaluate(contrastCheck);
+          mergeSkip(contrastSkipped, res.skipped);
+          for (const hit of res.hits) { lowAtRest.add(hit.sig + '|' + hit.text); note('low-contrast', hit); }
+        }
         if (width !== widest) { report(); continue; }
         // Hover: every element matched by a :hover rule, hovered in turn.
         const hoverSelectors = await page.evaluate(() => {
@@ -989,18 +1140,35 @@ export async function audit(options, hooks = {}) {
           for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch {} }
           return found;
         });
-        const count = await page.evaluate(({ bases, max }) => {
+        const hoverInfo = await page.evaluate(({ bases, max }) => {
           const els = new Set();
           for (const b of bases) { try { document.querySelectorAll(b).forEach(e => { if (e.getBoundingClientRect().width > 30 && !e.closest('[data-audit-ignore]')) els.add(e); }); } catch {} }
-          return [...els].slice(0, max).map((e, i) => (e.setAttribute('data-audit-hover', String(i)), i)).length;
+          const selected = [...els].slice(0, max);
+          selected.forEach((e, i) => e.setAttribute('data-audit-hover', String(i)));
+          return { count: selected.length, total: els.size };
         }, { bases: hoverBases(hoverSelectors), max: options.maxHover });
-        for (let i = 0; i < count; i++) {
+        hoverTruncated += Math.max(0, hoverInfo.total - hoverInfo.count);
+        for (let i = 0; i < hoverInfo.count; i++) {
           const target = page.locator(`[data-audit-hover="${i}"]`);
-          try { await target.scrollIntoViewIfNeeded({ timeout: 2000 }); await target.hover({ timeout: 2000, force: true }); } catch { continue; }
+          try { await target.scrollIntoViewIfNeeded({ timeout: 2000 }); await target.hover({ timeout: 2000, force: true }); } catch {
+            hoverFailed.count++;
+            if (hoverFailed.selectors.length < 5) {
+              const sig = await page.evaluate(idx => {
+                const el = document.querySelector(`[data-audit-hover="${idx}"]`);
+                return el ? el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('') : null;
+              }, i).catch(() => null);
+              if (sig && !hoverFailed.selectors.includes(sig)) hoverFailed.selectors.push(sig);
+            }
+            continue;
+          }
           await page.waitForTimeout(260);
           for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge, scope: `[data-audit-hover="${i}"]` })) note('edge-on-hover', hit);
           // Text that was readable at rest and is not while hovered (a hover colour on the wrong ground).
-          if (options.contrast) for (const hit of await page.evaluate(contrastCheck, { scope: `[data-audit-hover="${i}"]` })) if (!lowAtRest.has(hit.sig + '|' + hit.text)) note('hover-low-contrast', hit);
+          if (options.contrast) {
+            const res = await page.evaluate(contrastCheck, { scope: `[data-audit-hover="${i}"]` });
+            mergeSkip(hoverContrastSkipped, res.skipped);
+            for (const hit of res.hits) if (!lowAtRest.has(hit.sig + '|' + hit.text)) note('hover-low-contrast', hit);
+          }
         }
         await page.mouse.move(0, 0);
         // Keyboard focus: Tab through, wait for transitions, require a visible indicator.
@@ -1022,7 +1190,7 @@ export async function audit(options, hooks = {}) {
       await context.close();
     }
   } finally { await browser.close(); }
-  return { audited, widths, breakpoints, entries: aggregate(issues) };
+  return { audited, widths, breakpoints, entries: aggregate(issues), notChecked: currentNotChecked() };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -1032,15 +1200,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     if (options.help) console.log('Usage: audit:ui -- --base <origin> (--routes /,/contact | --routes-file <file> | --sitemap) [--widths 390,768,1440|auto|auto,320,390,1440] [--sample "^/news/.+=3"] [--hide "#dev-panel"] [--open-details] [--edge 8] [--badge 3] [--max-hover 80] [--tabs 45] [--text-scale root:1.6,root:2,text:1.5,text:2|off] [--contrast] [--crop 15] [--band <px>] [--out report.json]\n"auto" adds one width on each side of the site\'s own breakpoints to the given (or default) widths. Enlarged-text checks run at the given widths up to 500px; hover, focus and contrast at the widest given width. Mark images meant to be cropped with data-audit-crop-ok. --contrast also measures hovered elements. Progress is printed to stderr and --out is rewritten after every route, so an interrupted run keeps its findings; allow about half a minute per route and phone width. Mark deliberate exceptions in markup with data-audit-ignore. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
     else {
       let chosen = options.widths;
-      const { audited, widths, breakpoints, entries } = await audit(options, {
+      const { audited, widths, breakpoints, entries, notChecked } = await audit(options, {
         widths: ({ widths, breakpoints }) => { chosen = widths; console.error(`Widths: ${widths.join(', ')} (breakpoints ${breakpoints.length ? breakpoints.join(', ') : 'none found'})`); },
-        progress: ({ done, total, width, route, findings, issues, audited: sofar }) => {
+        progress: ({ done, total, width, route, findings, issues, audited: sofar, notChecked: partialNotChecked }) => {
           console.error(progressLine(done, total, width, route, findings));
-          if (options.out) writeFileSync(options.out, JSON.stringify({ base: options.base, widths: chosen, audited: sofar, partial: true, entries: aggregate(issues) }, null, 1) + '\n');
+          if (options.out) writeFileSync(options.out, JSON.stringify({ base: options.base, widths: chosen, audited: sofar, partial: true, entries: aggregate(issues), notChecked: partialNotChecked }, null, 1) + '\n');
         },
       });
-      if (options.out) writeFileSync(options.out, JSON.stringify({ base: options.base, widths, breakpoints, audited, entries }, null, 1) + '\n');
-      console.log(formatReport(entries, audited));
+      if (options.out) writeFileSync(options.out, JSON.stringify({ base: options.base, widths, breakpoints, audited, entries, notChecked }, null, 1) + '\n');
+      console.log(formatReport(entries, audited, notChecked));
       if (entries.length) process.exitCode = 2;
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }

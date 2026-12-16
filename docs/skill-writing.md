@@ -105,6 +105,16 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Type-size restraint and alignment | `.agents/skills/astro-site-design/references/fluid-tokens.md` › "Type-size restraint and alignment" | review only |
 | Small-scale optical adjustment and light direction | `.agents/skills/site-art-direction/references/brand-assets.md` › "Small-scale optical adjustment and light direction" | review only |
 | Screenshot estimate honesty | `.agents/skills/astro-site-design/references/visual-mockup-workflow.md` › "Screenshot estimate honesty" | review only |
+| First-HTML rendering and incremental cache keys | `.agents/skills/astro-site-design/references/native-platform.md` › "Rendering and build choices" | review only |
+| Internal links in editorial content are root-relative | `.agents/skills/new-site-workflow/references/content-patterns.md` › "Internal links are root-relative" | `audit:html` `migration:check-editorial` `editorial-absolute-link` |
+| Pre-consent browser behaviour | `.agents/skills/new-site-workflow/references/trust-and-measurement.md` › "Check what a visitor's browser does before they choose." | `check:quality` `pre-consent-cookie` `pre-consent-third-party` `consent-no-refuse` `missing-privacy-link` |
+| Preview crawlability uses X-Robots-Tag, not Disallow | `docs/site-working-rules.md` › "Keep a preview out of search with `X-Robots-Tag: noindex`, not with `robots.txt`." | `check:live` `robots-disallow-all` |
+| Deployed link graph, pixel widths, runtime glitches and empty controls | `.agents/skills/astro-site-design/references/rollout-verification.md` › "Route quality gates." | `check:live` `internal-redirect-link` `deep-page` `orphan-page` `sitemap-missing` `expect-text-missing` `expect-header-mismatch`; `check:quality` `title-pixels` `description-pixels` `title-suffix` `canonical-preview-host` `runtime-glitch` `empty-control` |
+| Linear-time form regexes and multipart uploads | `.agents/skills/emdash-production-cutover/references/contact-forms.md` › "Request and validation contract" | review only |
+| Multi-reference illustration anchoring, real-subject ban and visual inspection | `.agents/skills/site-art-direction/references/editorial-illustration.md` › "Plan what the pictures explain" | review only |
+| Swap-before-delete media replacement | `docs/media-preparation.md` › "Normal agent workflow" | review only |
+| Dual-purpose field descriptions and grouping restraint | `docs/editor-experience.md` › "Dual-purpose field descriptions." | review only |
+| Screenshot callout measurement and PII scrubbing | `.agents/skills/astro-site-design/references/rollout-verification.md` › "Callout annotations and screenshot privacy." | review only |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 
