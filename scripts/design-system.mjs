@@ -106,18 +106,20 @@ export function hasStrictTheme(css) {
 /** Prepends the namespace reset to the @theme block; a stylesheet that has it is returned unchanged. */
 export function applyStrictTheme(css) {
   if (hasStrictTheme(css)) return css;
+  const eol = css.includes('\r\n') ? '\r\n' : '\n';
   const { ast, scopes } = tokenScopes(css);
   const theme = scopes.theme[0];
   if (!theme) throw new Error('Cannot apply the strict theme: the stylesheet has no @theme block.');
-  const before = theme.first?.raws?.before ?? '\n\t';
+  const before = theme.first?.raws?.before ?? `${eol}\t`;
   const nodes = [
     postcss.comment({ text: 'Strict theme: Tailwind\'s default colours, type sizes, radii and shadows are cleared, so only the tokens below compile. Remove a line to restore that namespace.', raws: { before, left: ' ', right: ' ' } }),
-    ...STRICT_THEME_NAMESPACES.filter(name => !theme.nodes.some(node => node.type === 'decl' && node.prop === name)).map(name => postcss.decl({ prop: name, value: 'initial', raws: { before: before.replace(/^\n*/, '\n'), between: ': ' } })),
+    ...STRICT_THEME_NAMESPACES.filter(name => !theme.nodes.some(node => node.type === 'decl' && node.prop === name)).map(name => postcss.decl({ prop: name, value: 'initial', raws: { before: before.replace(/^(?:\r?\n)*/, eol), between: ': ' } })),
   ];
   theme.prepend(...nodes);
   const next = theme.nodes[nodes.length];
-  if (next) next.raws.before = '\n' + before.replace(/^\n*/, '\n');
-  const result = ast.toString();
+  if (next) next.raws.before = eol + before.replace(/^(?:\r?\n)*/, eol);
+  let result = ast.toString();
+  if (eol === '\r\n') result = result.replace(/\r?\n/g, '\r\n');
   tokenScopes(result);
   return result;
 }
@@ -630,7 +632,11 @@ export function groundScopes(css) {
     const name = node.selector.trim().match(/^\[data-ground=(["'])([\w-]+)\1\]$/)?.[2];
     if (!name) return;
     grounds[name] ??= {};
-    for (const decl of node.nodes || []) if (decl.type === 'decl' && decl.prop.startsWith('--ground-')) grounds[name][decl.prop] = decl.value;
+    for (const decl of node.nodes || []) {
+      if (decl.type === 'decl' && (decl.prop.startsWith('--ground-') || decl.prop === '--color-action' || decl.prop === '--color-on-action')) {
+        grounds[name][decl.prop] = decl.value;
+      }
+    }
   });
   return grounds;
 }
@@ -651,6 +657,8 @@ export function groundContrastPairs(css, defaults) {
       '--color-muted': values['--ground-muted'] ?? text ?? '',
       '--color-link': values['--ground-link'] ?? text ?? '',
       '--color-focus': values['--ground-focus'] ?? text ?? '',
+      '--color-action': values['--ground-action'] ?? values['--color-action'] ?? defaults['--color-action'] ?? '',
+      '--color-on-action': values['--ground-on-action'] ?? values['--color-on-action'] ?? defaults['--color-on-action'] ?? '',
     };
     pairs.push(
       { id: `ground ${name}:text-on-ground`, fg: '--color-text', bg: '--color-surface', scope, min: 4.5 },

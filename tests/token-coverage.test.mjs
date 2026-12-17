@@ -122,7 +122,7 @@ test('every authored token in global.css is either consumed in src/ or part of t
   const combinedSource = sourceFiles.map(file => readFileSync(file, 'utf8')).join('\n');
 
   for (const token of allAuthored) {
-    if (PUBLIC_CONTRACT_TOKENS.has(token)) continue;
+    if (PUBLIC_CONTRACT_TOKENS.has(token) || token.endsWith('-*')) continue;
     const varUsage = new RegExp(`var\\(\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
     const dynamicUsage = token.startsWith('--color-') && combinedSource.includes('--color-${');
     const stepUsage = token.startsWith('--text-step-') && combinedSource.includes('--text-step-${');

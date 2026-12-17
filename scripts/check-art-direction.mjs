@@ -7,6 +7,8 @@ import { join } from 'node:path';
 // Template markers ([...], <...>) and undecided values. A real decision may still mention
 // the word "placeholder", for example a ban on placeholder imagery.
 const UNDECIDED = /\[[^\]]*\]|<[^<>]+>|\b(?:TBD|TODO|to be decided)\b|^\s*placeholder\s*$/i;
+// Backticked CSS attribute selectors such as `[data-ground="gunmetal-plate"]` are concrete selectors, not placeholders.
+const isUndecided = value => UNDECIDED.test(String(value ?? '').replace(/`\[[^`\]]+\]`/g, 'selector'));
 
 export function validateRecord(markdown) {
   // A schema example inside a fenced block does not count as a decision.
@@ -36,7 +38,7 @@ export function validateRecord(markdown) {
   const field = name => {
     const matches = [...section.matchAll(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \t]*(.*)$`, 'gm'))];
     const value = matches[0]?.[1]?.trim() ?? '';
-    if (matches.length !== 1 || !value || UNDECIDED.test(value)) {
+    if (matches.length !== 1 || !value || isUndecided(value)) {
       errors.push(`${name} must have one concrete, non-placeholder value.`);
     }
     return value;
@@ -55,7 +57,7 @@ export function validateRecord(markdown) {
   const physicsBlock = physics.length === 1 ? section.slice(physics[0].index + physics[0][0].length).split(/^\s*- \*\*/m)[0] : '';
   for (const name of ['Canvas', 'Action/Accent', 'Borders', 'Spatial Density']) {
     const matches = [...physicsBlock.matchAll(new RegExp(`^ +[-] ${name}:[ \\t]*(.*)$`, 'gm'))];
-    if (matches.length !== 1 || !matches[0][1].trim() || UNDECIDED.test(matches[0][1])) errors.push(`Token Physics needs a concrete ${name}.`);
+    if (matches.length !== 1 || !matches[0][1].trim() || isUndecided(matches[0][1])) errors.push(`Token Physics needs a concrete ${name}.`);
   }
   const anti = field('Site Anti-Patterns').split(';').map(value => value.trim()).filter(Boolean);
   if (anti.length < 2 || anti.length > 3) errors.push('Site Anti-Patterns needs two or three concrete items separated by semicolons.');
@@ -200,6 +202,7 @@ export function worldSources(markdown) {
 
 /** With required: a new direction names its sources. A Sources line that is present is always checked. */
 export function validateSources(markdown, { required = false, exists = () => true } = {}) {
+  const line = recordSection(markdown).find(entry => /^\s+- Sources:/.test(entry));
   const sources = worldSources(markdown);
   const form = '"  - Sources: `<file>`: <what the picture shows> → <what the site builds from it>; …" in the World block';
   if (!sources) return required ? [`World: add ${form} (site-art-direction/references/world-building.md, step 1). Name at least ${SOURCE_BAR.client} of the client's photographs and at least ${SOURCE_BAR.world} pictures saved by "npm run design:world -- get" under ${WORLD_SOURCES_DIR}.`] : [];
@@ -209,8 +212,13 @@ export function validateSources(markdown, { required = false, exists = () => tru
   const found = sources.filter(file => exists(file));
   const world = found.filter(file => file.startsWith(WORLD_SOURCES_DIR));
   const client = found.filter(file => !file.startsWith(WORLD_SOURCES_DIR));
-  if (found.length < SOURCE_BAR.total || world.length < SOURCE_BAR.world || client.length < SOURCE_BAR.client) {
-    errors.push(`World: Sources names ${client.length} of the client's photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; name at least ${SOURCE_BAR.client} and ${SOURCE_BAR.world}, each as a file in backticks. Find and save pictures of the trade's real things with "npm run design:world -- search" and "-- get".`);
+  const noClientPhotos = /\bno\s+client\s+photo(?:graph)?s?\b/i.test(line ?? '');
+  if (noClientPhotos) {
+    if (found.length < SOURCE_BAR.total || world.length < SOURCE_BAR.total) {
+      errors.push(`World: Sources records no client photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; save and name at least ${SOURCE_BAR.total} pictures under ${WORLD_SOURCES_DIR}.`);
+    }
+  } else if (found.length < SOURCE_BAR.total || world.length < SOURCE_BAR.world || client.length < SOURCE_BAR.client) {
+    errors.push(`World: Sources names ${client.length} of the client's photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; name at least ${SOURCE_BAR.client} and ${SOURCE_BAR.world}, each as a file in backticks. Find and save pictures of the trade's real things with "npm run design:world -- search" and "-- get", or state "no client photographs" if none were supplied.`);
   }
   return errors;
 }
@@ -285,7 +293,7 @@ export function validateWorld(markdown) {
     for (const part of WORLD_PARTS) {
       const item = world.find(entry => entry.toLowerCase().startsWith(part.toLowerCase() + ':'));
       const value = item?.slice(part.length + 1).trim() ?? '';
-      if (!value || UNDECIDED.test(value)) errors.push(`World: "${part}" needs a concrete value.`);
+      if (!value || isUndecided(value)) errors.push(`World: "${part}" needs a concrete value.`);
       else if (part === 'Inventory') {
         const count = value.split(';').map(v => v.trim()).filter(Boolean).length;
         if (count < WORLD_BAR.inventory) errors.push(`World: the inventory lists ${count} things; list at least ${WORLD_BAR.inventory}, separated by semicolons.`);
@@ -298,7 +306,7 @@ export function validateWorld(markdown) {
   const decisions = block('Decisions');
   if (!decisions) errors.push('Decisions: add the "- **Decisions:**" block with the easy version and ours for the look, the feature and the content.');
   else {
-    const valid = decisions.filter(entry => /\bEasy:\s*\S.+\bOurs:\s*\S/.test(entry) && !UNDECIDED.test(entry));
+    const valid = decisions.filter(entry => /\bEasy:\s*\S.+\bOurs:\s*\S/.test(entry) && !isUndecided(entry));
     if (valid.length < WORLD_BAR.decisions) errors.push(`Decisions: ${valid.length} entr${valid.length === 1 ? 'y' : 'ies'} with "Easy: … Ours: …"; write at least ${WORLD_BAR.decisions} (the look, the feature, the content).`);
   }
   return errors;
@@ -367,7 +375,7 @@ export function validateReferences(markdown, io = {}) {
   const field = name => (text.match(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
   for (const name of ['Brief', 'Judged by']) {
     const value = field(name);
-    if (!value || UNDECIDED.test(value)) errors.push(`${name} needs a concrete value.`);
+    if (!value || isUndecided(value)) errors.push(`${name} needs a concrete value.`);
   }
   const searches = [...field('Searches').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
   if (searches.length < REFERENCE_BAR.searches) errors.push(`Searches needs at least ${REFERENCE_BAR.searches} quoted queries actually run.`);
@@ -408,7 +416,7 @@ export function validateReferences(markdown, io = {}) {
     const section = text.match(new RegExp(`^####\\s+${c.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^\\n]*\\n([\\s\\S]*?)(?=^#{2,4}\\s|(?![\\s\\S]))`, 'm'))?.[1] ?? '';
     const sub = name => (section.match(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
     if (!section) { errors.push(`Selected ${c.id} needs its own #### ${c.id} section.`); continue; }
-    for (const name of ['Idea we take', 'What we refuse']) if (!sub(name) || UNDECIDED.test(sub(name))) errors.push(`Selected ${c.id}: ${name} needs a concrete value.`);
+    for (const name of ['Idea we take', 'What we refuse']) if (!sub(name) || isUndecided(sub(name))) errors.push(`Selected ${c.id}: ${name} needs a concrete value.`);
     const captured = sub('Captured').replace(/`/g, '');
     if (!captured) errors.push(`Selected ${c.id}: Captured needs the folder of its screenshots.`);
     else if (io.capturedImages && io.capturedImages(captured) < 2) errors.push(`Selected ${c.id}: ${captured} needs at least two screenshots (wide and phone).`);
@@ -481,14 +489,15 @@ export function validateComparison(markdown, io = {}) {
   const errors = [];
   const rounds = new Map();
   for (const [page, round, sheet, theyDo, weBuilt] of rows) {
-    const label = `Comparison ${page || '?'} round ${round || '?'}`;
-    if (!page || !page.startsWith('/')) { errors.push(`${label}: page must be a route such as /.`); continue; }
+    const cleanPage = (page ?? '').replace(/`/g, '').trim();
+    const label = `Comparison ${cleanPage || '?'} round ${round || '?'}`;
+    if (!cleanPage || !cleanPage.startsWith('/')) { errors.push(`${label}: page must be a route such as /.`); continue; }
     if (!/^[12]$/.test(round ?? '')) errors.push(`${label}: round must be 1 or 2.`);
     const sheetPath = (sheet ?? '').replace(/`/g, '');
     if (!sheetPath) errors.push(`${label}: name the comparison sheet.`);
     else if (io.exists && !io.exists(sheetPath)) errors.push(`${label}: the sheet ${sheetPath} does not exist.`);
-    for (const [name, value] of [['the references do', theyDo], ['we built', weBuilt]]) if (!value || UNDECIDED.test(value) || value.length < 12) errors.push(`${label}: "${name}" needs a concrete description.`);
-    const key = `${page}|${round}`;
+    for (const [name, value] of [['the references do', theyDo], ['we built', weBuilt]]) if (!value || isUndecided(value) || value.length < 12) errors.push(`${label}: "${name}" needs a concrete description.`);
+    const key = `${cleanPage}|${round}`;
     rounds.set(key, (rounds.get(key) ?? 0) + 1);
   }
   const pages = new Set([...rounds.keys()].map(key => key.split('|')[0]));
@@ -503,7 +512,7 @@ export function validateComparison(markdown, io = {}) {
 /** The routes the comparison table names: the site's representative pages. */
 export function comparisonPages(markdown) {
   const rows = tableRows(String(markdown ?? ''), 'Built against the references') ?? [];
-  return [...new Set(rows.map(([page]) => page).filter(page => page?.startsWith('/')))];
+  return [...new Set(rows.map(([page]) => (page ?? '').replace(/`/g, '').trim()).filter(page => page?.startsWith('/')))];
 }
 
 // Stage 5, before a page's markup (new-site-workflow/references/build-verify-launch.md): what each text
@@ -521,10 +530,11 @@ export function validateTextOutcomes(markdown, io = {}) {
   const errors = [];
   const listed = new Set();
   for (const [page, text, source, outcome] of rows) {
-    const label = `Text ${page || '?'} "${text || '?'}"`;
-    if (!page || !page.startsWith('/')) { errors.push(`${label}: page must be a route such as /.`); continue; }
-    listed.add(page);
-    for (const [name, value] of [['text', text], ['comes from', source]]) if (!value || UNDECIDED.test(value)) errors.push(`${label}: "${name}" needs a concrete value.`);
+    const cleanPage = (page ?? '').replace(/`/g, '').trim();
+    const label = `Text ${cleanPage || '?'} "${text || '?'}"`;
+    if (!cleanPage || !cleanPage.startsWith('/')) { errors.push(`${label}: page must be a route such as /.`); continue; }
+    listed.add(cleanPage);
+    for (const [name, value] of [['text', text], ['comes from', source]]) if (!value || isUndecided(value)) errors.push(`${label}: "${name}" needs a concrete value.`);
     const choice = (outcome ?? '').replace(/`/g, '').trim();
     if (/^cut to \d+ lines?\b/i.test(choice)) {
       if (!/\s\/\S*/.test(choice)) errors.push(`${label}: a text that is cut names the route of the page that shows it in full; when the item has no page of its own, it wraps.`);

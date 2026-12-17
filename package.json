@@ -39,6 +39,7 @@
     "verify:fast": "npm run lint && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm run test:unit",
     "check:ci-fast": "node scripts/check-ci-fast.mjs",
     "verify": "npm run lint && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm test && npm run typecheck",
+    "verify:site": "npm run lint:scripts && npm run lint:templates && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm run typecheck",
     "design:tokens": "node scripts/design-system.mjs",
     "test:design": "node --test tests/design-workflow.test.mjs tests/token-coverage.test.mjs tests/fluid-tokens.test.mjs tests/token-contract.test.mjs tests/art-direction.test.mjs",
     "test:visual": "node scripts/test-visual.mjs",

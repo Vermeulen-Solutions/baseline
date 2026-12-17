@@ -283,3 +283,26 @@ test('explicit control border tokens enforce WCAG 1.4.11 >= 3.0:1 against surfac
   assert.equal(passing.valid, true, passing.errors.join('\n'));
   assert.equal(passing.contrast.find(p => p.id === 'default:border-control-on-surface')?.status, 'pass');
 });
+
+test('applyStrictTheme preserves CRLF endings and groundContrastPairs respects ground action overrides', async () => {
+  const { applyStrictTheme } = await import('../scripts/design-system.mjs');
+  const crlfCss = '@theme {\r\n\t--color-page: oklch(99% 0 0);\r\n\t--radius-card: 0.75rem;\r\n}\r\n';
+  const strictCrlf = applyStrictTheme(crlfCss);
+  assert.equal(strictCrlf.includes('\r\n'), true);
+  assert.equal(/(?<!\r)\n/.test(strictCrlf), false, 'must not insert bare LF lines into CRLF CSS');
+
+  const groundCss = `${addMissingContractTokens(olderSite)}
+[data-ground="dark-band"] {
+  --ground-bg: #141219;
+  --ground-text: #f5f2ec;
+  --ground-muted: #b9a792;
+  --ground-link: #f28a72;
+  --ground-focus: #f28a72;
+  --color-action: #e36c55;
+  --color-on-action: #141219;
+}
+`;
+  const report = auditDesignTokens(groundCss);
+  const actionPair = report.contrast.find(p => p.id === 'ground dark-band:action-on-ground');
+  assert.equal(actionPair?.status, 'pass', JSON.stringify(actionPair));
+});

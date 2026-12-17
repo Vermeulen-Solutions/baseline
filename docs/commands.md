@@ -13,6 +13,7 @@ Run npm commands from the project that owns the work. This reference distinguish
 | `npm run build` | All profiles | Build production output for the configured runtime |
 | `npm run preview` | All profiles | Serve the built output locally; run `check:quality` and `audit:ui` against it, never against the dev server |
 | `npm run verify:fast` | Root EmDash | Lint, CSS/art-direction/token checks and the unit test tier |
+| `npm run verify:site` | EmDash client sites | Downstream site checks (lint scripts/templates, CSS/art-direction, `check:i18n-facts`, `design:tokens`, typecheck) without Baseline maintainer tests |
 | `npm run design:tokens` | All profiles | Audit colors (WCAG 2.1, APCA `Lc` readout, dark elevation monotonicity, WCAG 1.4.11 control borders), typography, fonts, fluid values and applicable editing bindings |
 | `npm run design:canvas-kit` | All profiles | Extract source tokens and semantic previews for OpenDesign, OpenPencil, or Penpot ([canvas kit](canvas-kit.md)) |
 | `npm run design:artifact-check` | All profiles, when installed | Opt-in source preflight for current HTML concepts/exports, without OpenDesign ([artifact lint](artifact-lint.md)) |

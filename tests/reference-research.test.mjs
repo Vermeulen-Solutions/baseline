@@ -199,3 +199,15 @@ test('a candidate above the bar may be left out with "not selected: <reason>"', 
   const list = file().replace('rejected: stock photographs', 'not selected: the same lesson as a, a second time');
   assert.deepEqual(validateReferences(list, images(2)), []);
 });
+
+test('backticked route paths in comparison and text-outcome tables pass column 1 route checks', () => {
+  const exists = { exists: (f) => f === 'audit/compare/home-1440.jpg' };
+  const cmp = comparison([1, 2, 3, 4, 5].map((n) => addition('`/`', 1, n)).concat([1, 2, 3, 4, 5].map((n) => addition('`/about/`', 1, n))));
+  assert.deepEqual(validateComparison(cmp, exists), []);
+  assert.deepEqual(comparisonPages(cmp), ['/', '/about/']);
+  const txt = texts([
+    '| `/` | fixture title | `fixtures` collection, `title` | wraps |',
+    '| `/about/` | intro summary | `about` data | wraps |',
+  ]);
+  assert.deepEqual(validateTextOutcomes(txt, { pages: comparisonPages(cmp) }), []);
+});

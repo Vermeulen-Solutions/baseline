@@ -182,3 +182,25 @@ test('a third voice is chosen from a specimen sheet too, or left out', async () 
   assert.equal(errors.length, 1);
   assert.match(errors[0], /the third voice "IBM Plex Mono" is on no specimen sheet.*Name that picture.*remove the third voice and set the labels in the reading face/);
 });
+
+test('backticked CSS selectors are not treated as placeholders and greenfield sites with no client photos may cite 4 audit/world pictures', async () => {
+  const { validateRecord, validateSources, validateWorld } = await import('../scripts/check-art-direction.mjs');
+  const fullRecord = record({
+    motion: '`stamp-lands`: the batch stamp; `route-draws`: the flight path; `lid-twists`: the jar lid',
+  })
+    .replace('- **Aesthetic Lane:**', '- **Narrative Metaphor:** Stamped harvest board\n- **Typography Pairing:** Display: Georgia, Body: Georgia\n- **Token Physics:**\n  - Canvas: brushed steel (`[data-ground="dark-plate"]`)\n  - Action/Accent: vermilion\n  - Borders: crisp 1px lines\n  - Spatial Density: compact\n- **Site Anti-Patterns:** pale cream clutter; generic shadows\n- **Aesthetic Lane:**')
+    .replace('  - Surfaces: kraft paper with grain; wax with a hexagon edge', '  - Surfaces: kraft paper with grain; `[data-ground="dark-plate"]` slate bands');
+  assert.deepEqual(validateRecord(fullRecord), []);
+  assert.deepEqual(validateWorld(fullRecord), []);
+
+  const worldOnlySources = record().replace(
+    '  - Inventory:',
+    '  - Sources: no client photographs; `audit/world/a.jpg`: x → y; `audit/world/b.jpg`: p → q; `audit/world/c.jpg`: r → s; `audit/world/d.jpg`: t → u\n  - Inventory:',
+  );
+  assert.deepEqual(validateSources(worldOnlySources, { required: true, exists: () => true }), []);
+  const tooFewWorld = record().replace(
+    '  - Inventory:',
+    '  - Sources: no client photographs; `audit/world/a.jpg`: x → y; `audit/world/b.jpg`: p → q\n  - Inventory:',
+  );
+  assert.match(validateSources(tooFewWorld, { required: true, exists: () => true }).join('\n'), /save and name at least 4 pictures under audit\/world\//);
+});

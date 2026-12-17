@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -23,8 +23,31 @@ const SHIPPED_PATH_PATTERNS = [
   /^\.emdash\/(upstream-skills|impeccable-source|site-skills)\.json$/,
 ];
 
+function isClientSiteCheckout(cwd) {
+  if (existsSync(path.join(cwd, 'PRODUCT.md'))) return true;
+  const agentsPath = path.join(cwd, 'AGENTS.md');
+  if (!existsSync(agentsPath)) return false;
+  try {
+    const raw = readFileSync(agentsPath, 'utf8');
+    let fence = null;
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.match(/^\s*(`{3,}|~{3,})/);
+      if (m) {
+        if (!fence) fence = m[1];
+        else if (m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+        continue;
+      }
+      if (!fence && /^## Art Direction Record\s*$/i.test(line)) return true;
+    }
+  } catch {}
+  return false;
+}
+
 const isShippedPath = file => SHIPPED_PATH_PATTERNS.some(rule => rule.test(file));
-const isAccidentalArtifact = file => ARTIFACT_PATH_PATTERNS.some(rule => rule.test(file));
+const isAccidentalArtifact = (file, { clientSite = false } = {}) => {
+  if (clientSite && /^audit\/visual-concepts\//.test(file)) return false;
+  return ARTIFACT_PATH_PATTERNS.some(rule => rule.test(file));
+};
 
 function runGit(cwd, args) {
   return execFileSync('git', args, {
@@ -174,9 +197,10 @@ export function assessMergeReadiness({ cwd = process.cwd(), base = null, checkGh
   });
 
   // 2. Diff & accidental scratch/artifact paths
+  const clientSite = isClientSiteCheckout(cwd);
   const diffRaw = runGit(cwd, ['diff', '--name-only', `${resolvedBase}...HEAD`]);
   const diffFiles = diffRaw ? diffRaw.split(/\r?\n/).filter(Boolean).map(p => p.replace(/\\/g, '/')) : [];
-  const artifactHits = [...new Set([...diffFiles, ...dirtyFiles])].filter(isAccidentalArtifact);
+  const artifactHits = [...new Set([...diffFiles, ...dirtyFiles])].filter(file => isAccidentalArtifact(file, { clientSite }));
   checks.push({
     id: 'artifact-paths',
     label: 'No accidental scratch or audit artifact paths',
@@ -210,9 +234,16 @@ export function assessMergeReadiness({ cwd = process.cwd(), base = null, checkGh
     behindCount,
   });
 
-  // 4. Standards change note when shipped files changed
+  // 4. Standards change note when shipped files changed in Baseline itself
   const hasStandardsRepo = existsSync(path.join(cwd, 'scripts', 'standards-changes.mjs'));
-  if (hasStandardsRepo) {
+  if (clientSite) {
+    checks.push({
+      id: 'standards-change-note',
+      label: 'Standards change note for shipped files',
+      status: 'Pass',
+      detail: 'Not applicable (downstream client site checkout)',
+    });
+  } else if (hasStandardsRepo) {
     const shippedChanges = diffFiles.filter(isShippedPath);
     const noteFiles = diffFiles.filter(f => /^standards\/changes\/[^/]+\.md$/.test(f));
     const diskNotes = existsSync(path.join(cwd, 'standards', 'changes'))
