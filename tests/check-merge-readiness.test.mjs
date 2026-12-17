@@ -105,3 +105,25 @@ test('assessMergeReadiness treats downstream client checkouts cleanly without st
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('assessMergeReadiness skips standards-change-note for maintainer-only baseline-review-loop edits', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'baseline-pr-maintainer-'));
+  try {
+    initRepo(dir);
+    await writeFile(path.join(dir, 'README.md'), 'init\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-m', 'base');
+
+    git(dir, 'checkout', '-b', 'feat/maintainer-skill');
+    await mkdir(path.join(dir, '.agents', 'skills', 'baseline-review-loop'), { recursive: true });
+    await writeFile(path.join(dir, '.agents', 'skills', 'baseline-review-loop', 'SKILL.md'), '# Maintainer harness\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-m', 'edit maintainer skill only');
+
+    const report = assessMergeReadiness({ cwd: dir, base: 'main', checkGh: false });
+    assert.equal(report.status, 'Pass', JSON.stringify(report.checks));
+    assert.equal(report.checks.find(c => c.id === 'standards-change-note').status, 'Pass');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

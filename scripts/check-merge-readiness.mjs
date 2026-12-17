@@ -10,7 +10,7 @@ const ARTIFACT_PATH_PATTERNS = [
 ];
 
 const SHIPPED_PATH_PATTERNS = [
-  /^\.agents\/skills\//,
+  /^\.agents\/skills\/(?!baseline-review-loop\/)/,
   /^src\//,
   /^scripts\//,
   /^profiles\//,
