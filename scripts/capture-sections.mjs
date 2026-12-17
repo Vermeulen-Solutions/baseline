@@ -85,6 +85,7 @@ export function evaluateSectionMetrics(item) {
   const headingHeightPx = Math.max(0, Number(item.headingHeightPx) || 0);
   const imageFallbackCount = Math.max(0, Number(item.imageFallbackCount) || 0);
   const headerRowCount = item.headerRowCount === null || item.headerRowCount === undefined ? null : Number(item.headerRowCount);
+  const overlayOverlapCount = Math.max(0, Number(item.overlayOverlapCount) || 0);
   const textChars = Math.max(0, Number(item.textChars) || 0);
   const mediaCount = Math.max(0, Number(item.mediaCount) || 0);
 
@@ -93,6 +94,7 @@ export function evaluateSectionMetrics(item) {
   if (horizontalOverflowPx > 1) flags.push('horizontal-overflow');
   if (imageFallbackCount > 0) flags.push('broken-image');
   if (tag === 'header' && headerRowCount !== null && headerRowCount > 1) flags.push('wrapped-header');
+  if (tag === 'header' && overlayOverlapCount > 0) flags.push('overlay-occlusion');
   if (gapAbovePx !== null && gapAbovePx > 180) flags.push('large-gap-above');
   if (tag === 'section' && box.height > 320 && textChars < 20 && mediaCount === 0) flags.push('empty-band');
 
@@ -105,6 +107,7 @@ export function evaluateSectionMetrics(item) {
     headingHeightPx,
     imageFallbackCount,
     headerRowCount,
+    overlayOverlapCount,
     textChars,
     mediaCount,
     flags,
@@ -163,6 +166,7 @@ export async function captureSections(options) {
       try {
         for (const route of options.routes) {
           await page.goto(`${base}${route}`, { waitUntil: 'load', timeout: 30000 });
+          await page.addStyleTag({ content: 'astro-dev-toolbar { display: none !important; }' }).catch(() => {});
           await page.evaluate(async () => {
             if (document.fonts?.ready) await document.fonts.ready;
             const totalH = document.documentElement.scrollHeight;
@@ -219,6 +223,7 @@ export async function captureSections(options) {
               const textChars = (el.textContent || '').trim().replace(/\s+/g, ' ').length;
 
               let headerRowCount = null;
+              let overlayOverlapCount = 0;
               if (tag === 'header') {
                 const items = [...el.querySelectorAll('a, button')].filter((ctrl) => {
                   const cs = getComputedStyle(ctrl);
@@ -232,6 +237,25 @@ export async function captureSections(options) {
                   if (!rows.some((existing) => Math.abs(existing - c) <= 10)) rows.push(c);
                 }
                 headerRowCount = rows.length;
+
+                const overlayBar = document.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('.top-vp-bar');
+                if (overlayBar && !overlayBar.hidden && getComputedStyle(overlayBar).display !== 'none') {
+                  const barRect = overlayBar.getBoundingClientRect();
+                  if (barRect.width >= 4 && barRect.height >= 4) {
+                    const controls = [...el.querySelectorAll('a, button, select, summary')].filter((ctrl) => {
+                      const cs = getComputedStyle(ctrl);
+                      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+                      const r = ctrl.getBoundingClientRect();
+                      return r.width >= 4 && r.height >= 4 && !ctrl.classList.contains('skip-link');
+                    });
+                    for (const ctrl of controls) {
+                      const r = ctrl.getBoundingClientRect();
+                      if (!(barRect.right <= r.left || barRect.left >= r.right || barRect.bottom <= r.top || barRect.top >= r.bottom)) {
+                        overlayOverlapCount += 1;
+                      }
+                    }
+                  }
+                }
               }
 
               return {
@@ -251,6 +275,7 @@ export async function captureSections(options) {
                 headingHeightPx,
                 imageFallbackCount: brokenImgs + fallbacks,
                 headerRowCount,
+                overlayOverlapCount,
                 textChars,
                 mediaCount,
               };

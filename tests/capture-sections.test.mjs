@@ -59,10 +59,39 @@ test('evaluateSectionMetrics flags layout, header wrapping, tall headings, gaps,
     headingHeightPx: 0,
     imageFallbackCount: 0,
     headerRowCount: 2,
+    overlayOverlapCount: 0,
     textChars: 64,
     mediaCount: 0,
   });
   assert.deepEqual(wrappedHeader.flags, ['horizontal-overflow', 'wrapped-header']);
+
+  const occludedHeader = evaluateSectionMetrics({
+    tag: 'header',
+    box: { x: 0, y: 0, width: 1280, height: 66 },
+    horizontalOverflowPx: 0,
+    gapAbovePx: null,
+    headingHeightPx: 0,
+    imageFallbackCount: 0,
+    headerRowCount: 1,
+    overlayOverlapCount: 2,
+    textChars: 48,
+    mediaCount: 0,
+  });
+  assert.deepEqual(occludedHeader.flags, ['overlay-occlusion']);
+
+  const sectionNonHeader = evaluateSectionMetrics({
+    tag: 'section',
+    box: { x: 0, y: 66, width: 1280, height: 420 },
+    horizontalOverflowPx: 0,
+    gapAbovePx: 0,
+    headingHeightPx: 48,
+    imageFallbackCount: 0,
+    headerRowCount: null,
+    overlayOverlapCount: 1,
+    textChars: 80,
+    mediaCount: 1,
+  });
+  assert.deepEqual(sectionNonHeader.flags, []);
 
   const brokenHero = evaluateSectionMetrics({
     tag: 'section',
