@@ -108,7 +108,7 @@ function safeRelativeTarget(rootDir, targetRel) {
   return resolved;
 }
 
-const commands = ['dev', 'doctor', 'verify:fast', 'verify', 'lint', 'check:css', 'check:art-direction', 'design:tokens', 'design:canvas-kit', 'test', 'typecheck', 'build', 'audit:html', 'test:visual', 'mcp:token', 'media:prepare', 'media:upload', 'migration:wordpress', 'migration:verify', 'test:design', 'check:dev-tools', 'audit:page', 'search:index', 'design:prompt-check', 'sync:baseline', 'site:register', 'baseline:index'];
+const commands = ['dev', 'doctor', 'verify:fast', 'verify:site', 'verify', 'lint', 'check:css', 'check:art-direction', 'design:tokens', 'design:review', 'test', 'typecheck', 'build', 'audit:html', 'test:visual', 'mcp:token', 'media:prepare', 'media:upload', 'migration:wordpress', 'migration:verify', 'test:design', 'check:dev-tools', 'audit:page', 'search:index', 'design:prompt-check', 'sync:baseline', 'site:register', 'baseline:index'];
 const components = ['Section', 'Container', 'Grid', 'Card', 'RichText', 'ResponsiveImage'];
 const TREE_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.astro', '.emdash']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);

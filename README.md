@@ -234,7 +234,7 @@ For manual scripting and troubleshooting, see the [command reference](docs/comma
 | Area | Guides |
 | --- | --- |
 | Setup, project files & tools | [Getting started](docs/getting-started.md) · [Command reference](docs/commands.md) · [Agent & MCP setup](docs/agent-documentation.md) |
-| Art direction, tokens & design review | [Art direction](docs/art-direction-workflow.md) · [Design framework](docs/design-framework.md) · [OpenDesign](docs/opendesign-onboarding.md) · [OpenPencil](docs/openpencil-onboarding.md) · [Brilliant](docs/brilliant-onboarding.md) · [Penpot](docs/penpot-onboarding.md) |
+| Art direction, tokens & design review | [Art direction](docs/art-direction-workflow.md) · [Design framework](docs/design-framework.md) |
 | Components & expressive patterns | [Reusable public patterns](docs/reusable-public-patterns.md) · [Native composition](docs/native-composition.md) |
 | CMS editing & WordPress migration | [Editorial canvas](docs/emdash-editorial-canvas.md) · [WordPress migration](docs/wordpress-migration.md) · [Editor experience](docs/editor-experience.md) |
 | Deployment & recovery | [Production deployment](docs/production-deployment.md) · [Platform profiles](docs/platform-profiles.md) · [Support boundaries](docs/support-boundaries.md) |

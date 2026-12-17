@@ -22,7 +22,7 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 - [Surgical Polish, Performance & Review Prompts](#surgical-polish-performance--review-prompts)
 - [8. Production Cutover & Corporate Email Safety (Stage 7)](#8-production-cutover--corporate-email-safety)
 - [9. Brownfield Site Maintenance & Upgrades](#9-brownfield-site-maintenance--upgrades)
-- [10. Design Iteration: HTML, Brilliant, OpenPencil or Penpot](#10-design-iteration-opendesign-openpencil-penpot-or-astro)
+- [10. Design Iteration: Browser Review and Astro Rollout](#10-design-iteration-html-or-astro)
 - [11. Maintaining Baseline: Change Notes & Standards Releases](#11-maintaining-baseline-change-notes--standards-releases)
 
 ### Quick Lookup by Symptom
@@ -680,7 +680,7 @@ Once the diagnosis completes:
 
 Use this for a substantial visual overhaul of an existing Baseline or other site. The concept pass defines the new composition before broad implementation. Specify fixed identity elements independently of the permitted visual change; use a local-only release unless broader actions are authorized.
 
-This remains the right recipe when revisiting an already completed redesign: reopen its visual direction while preserving the working site's content and functionality. Resume at art direction rather than repeating the initial migration. Reuse the selected design surface, or resolve a new preference if the user wants to change it. Reference research stays shared across surfaces; an optional canvas choice can use the [optional canvas recipe](#optional-canvas-design) for tool-specific execution, and does not replace the preservation and release scope below.
+This remains the right recipe when revisiting an already completed redesign: reopen its visual direction while preserving the working site's content and functionality. Resume at art direction rather than repeating the initial migration. Reference research runs across `site-art-direction` and uses [Section 10](#10-design-iteration-html-or-astro) (`npm run design:review`) for browser concept and live-route review without altering the preservation and release scope below.
 
 ```text
 Significantly redesign this existing site using new-site-workflow,
@@ -942,45 +942,18 @@ Please:
 
 ---
 
-<a id="10-design-iteration-opendesign-openpencil-penpot-or-astro"></a>
+<a id="10-design-iteration-html-or-astro"></a>
 
-## 10. Design Iteration: HTML, OpenDesign, OpenPencil, Brilliant or Penpot
+## 10. Design Iteration: Browser Review and Astro Rollout
 
-For a new site or substantial overhaul, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign (desktop HTML/CSS), OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Use the shared `site-art-direction/references/design-iteration.md` for HTML side-by-side review, tool capability boundaries and settled-choice reuse. See [Art Direction Workflow](art-direction-workflow.md), [OpenDesign onboarding](opendesign-onboarding.md), [OpenPencil onboarding](openpencil-onboarding.md), [Brilliant onboarding](brilliant-onboarding.md) and [Penpot onboarding](penpot-onboarding.md).
+For a new site or substantial overhaul, serve HTML/browser concepts and live local Astro routes with `npm run design:review` (supporting element-pinned, region-drag and copy-diff comments, live tuning sliders, responsive resizing across `320-1600px`, Pause/Replay controls, an unsent-changes badge and Send verdicts). Use `site-art-direction/references/design-iteration.md` for HTML side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
 
-### Canvas-led kickoff, one agent
-
-```markdown
-Follow new-site-workflow and site-art-direction/references/design-iteration.md. I want to review the concepts by leaving comments on them before broad implementation (use `npm run design:review` in the browser by default, or my settled canvas tool). Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot as optional canvas alternatives if requested. Reuse settled choices and onboard me only for a missing connection step. Preserve [fixed brand/content/features]; explore [changeable scope] using a representative real route. For a new direction, compare two or three structurally distinct concepts side by side with desktop/mobile intent and full-size links. Show the render and recommend a meaningful next change; incorporate feedback in focused batches without recreating every route or the component library. Resolve direction selection, then calibrate native primitives, prove one real Astro route and roll out with browser acceptance. Keep one agent unless I request a handoff. Finish [authorized commit/push/applicable deployment, or local-only].
-```
-
-### Browser-native or direct Astro iteration, one agent
+### Browser-native concept and Astro iteration, one agent
 
 ```markdown
 Follow new-site-workflow, site-art-direction (`references/reference-research.md`, `references/design-iteration.md`) and astro-site-design. Keep this work in one agent unless I request a handoff.
 Preserve [fixed branding/content/features], and explore [changeable scope] for [representative route].
-Compare two or three structurally distinct native HTML/Astro concepts under audit/visual-concepts/ with real copy or labeled drafts at 1440×900 and 390×844, served with `npm run design:review` so I can pin comments directly on elements. Present the shortlisted references, recommended direction and open choices before broad implementation; after selection, calibrate primitives on /_styleguide, roll out routes with browser checks at 390/768/1440 and finish [authorized commit/push/deploy targets, or local-only].
-```
-
-<a id="optional-canvas-design"></a>
-
-### Optional canvas design & implementation ([OpenDesign / OpenPencil / Brilliant / Penpot]), one agent
-
-```markdown
-Follow new-site-workflow, site-art-direction (`references/design-iteration.md`) and my settled canvas skill (`opendesign-site-design`, `openpencil-site-design`, `brilliant-site-design`, or `penpot-site-design` matching the installed app/MCP release). Keep this task in one agent.
-Confirm connection/file identity first; onboard me only for a missing step. Preserve [fixed branding/content/features] and explore [changeable scope] for [representative route] with two or three distinct concepts at 1440×900 and 390×844 intent. Use the shared reference-research and adaptation pass, inspect renders, check long-copy/mobile constraints, and iterate feedback in focused batches. Once a direction is chosen, save the Art Direction Record in AGENTS.md, calibrate /_styleguide, translate to native Astro primitives (exported markup/JSX is never pasted into public routes), browser-test at 390/768/1440, run installed checks and finish [authorized release endpoint].
-```
-
-### Optional design-agent handoff
-
-```markdown
-Prepare a portable design brief for another agent to iterate in [OpenDesign / OpenPencil / Penpot] using Baseline's design framework. Include the actual direction, source token expressions/components, fixed/changeable commitments, representative real content/assets, 1440×900 and 390×844 intent, important states, the Art Direction Record and the Visual Self-Critique Rubric (`astro-site-design/SKILL.md`) with accepted exceptions. Attach the relevant skill/reference files without credentials. Do not message or launch another agent; I will transfer the brief. That agent should save selected/draft board IDs, dated evidence, approval status, native mapping and open questions in a portable handoff.
-```
-
-### Implement a reviewed canvas design
-
-```markdown
-Read the attached Baseline handoff and relevant installed tool skill/API. Reconnect privately and inspect the saved file/page/board IDs and current state against dated evidence. Reuse [approved choice and scope]; resolve any material newer-draft difference. Translate through actual Section/Container/Grid/Sidebar/Card APIs, source fluid tokens and the installed profile's real content bindings. Never paste absolute canvas markup into public routes. Calibrate on /_styleguide, implement one representative route, compare/fix browser output before rollout, then verify every affected route and relevant state. Finish [authorized commit/push/deploy endpoint]. Report any concrete acceptance limits rather than treating canvas exports or a successful build as browser proof.
+Compare two or three structurally distinct native HTML/Astro concepts under audit/visual-concepts/ with real copy or labeled drafts at 1440×900 and 390×844, served with `npm run design:review -- serve --dir audit/visual-concepts/<round> --open` so I can pin comments directly on elements. Present the shortlisted references, recommended direction and open choices before broad implementation; after selection, calibrate primitives on /_styleguide, settle one section at a time with `--proxy`, roll out routes with browser checks at 390/768/1440 and finish [authorized commit/push/deploy targets, or local-only].
 ```
 
 ---

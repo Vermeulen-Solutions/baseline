@@ -1392,31 +1392,7 @@
       "disposition": "shared",
       "static": "copy"
     },
-    "docs/penpot-onboarding.md": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "docs/openpencil-onboarding.md": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "docs/opendesign-onboarding.md": {
-      "disposition": "shared",
-      "static": "copy"
-    },
     "scripts/audit-actionability.mjs": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "scripts/canvas-kit.mjs": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "docs/canvas-kit.md": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "tests/canvas-kit.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1425,14 +1401,6 @@
       "static": "copy"
     },
     "tests/design-artifact-watch.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "scripts/opendesign-comments.mjs": {
-      "disposition": "shared",
-      "static": "copy"
-    },
-    "tests/opendesign-comments.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1818,18 +1786,6 @@
     "tests/cms-roundtrip.test.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
-    },
-    "scripts/canvas-board-check.mjs": {
-      "disposition": "maintainer-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
-    "tests/canvas-board-check.test.mjs": {
-      "disposition": "maintainer-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
-    "docs/brilliant-onboarding.md": {
-      "disposition": "shared",
-      "static": "copy"
     },
     "src/components/SearchDialog.astro": {
       "disposition": "shared",

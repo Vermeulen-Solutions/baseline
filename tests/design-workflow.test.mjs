@@ -367,8 +367,6 @@ test('the self-critique rubric checks the record, has one canonical copy, and no
   // The old five points rewarded glass surfaces, bento rhythm and telemetry voices on every site.
   const copies = ['.agents/skills/astro-site-design/SKILL.md', '.agents/skills/astro-site-design/references/migration-visual-audit.md',
     '.agents/skills/new-site-workflow/references/decisions-and-release.md', '.agents/skills/new-site-workflow/references/site-maintenance.md',
-    '.agents/skills/opendesign-site-design/SKILL.md', '.agents/skills/openpencil-site-design/references/baseline-jsx-recipe.md',
-    '.agents/skills/penpot-site-design/SKILL.md', '.agents/skills/penpot-site-design/references/baseline-recipes.md',
     '.agents/skills/site-art-direction/references/design-iteration.md', 'docs/prompt-library.md', 'scripts/design-system.mjs'];
   for (const file of copies) {
     const text = readFileSync(file, 'utf8');
@@ -376,16 +374,7 @@ test('the self-critique rubric checks the record, has one canonical copy, and no
   }
 });
 
-test('migrations and OpenDesign concepts start from the record, not from the SaaS recipes', () => {
-  const design = readFileSync('.agents/skills/opendesign-site-design/assets/plugins/baseline-design-system/DESIGN.md', 'utf8');
-  assert.match(design, /### The 7 Aesthetic Lanes/);
-  for (const lane of ['Atelier & Craft', 'Civic & Community', 'Club & Fixture']) assert.ok(design.includes(`**${lane}:**`), `${lane} is in the concept system`);
-  assert.doesNotMatch(design, /mandatory `letter-spacing`|4-Voice|3-Tier/, 'no voice or surface quota');
-  assert.match(design, /\[data-ground="<material>"\]/);
-  assert.match(design, /Never add glass, telemetry labels, a bento grid or a UI specimen window unless the record selects that recipe/);
-  const recipe = readFileSync('.agents/skills/opendesign-site-design/references/baseline-html-recipe.md', 'utf8');
-  assert.doesNotMatch(recipe, /Instrument Serif|bento-grid|badge-pill/, 'the example is not the generic cream, serif and bento look');
-  assert.match(recipe, /class="column-grid"/);
+test('migrations start from the record, not from the SaaS recipes', () => {
   const matrix = readFileSync('.agents/skills/astro-site-design/references/migration-visual-audit.md', 'utf8');
   const rows = matrix.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| ---') && !line.startsWith('| Observed'));
   assert.ok(rows.length >= 10);

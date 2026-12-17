@@ -99,16 +99,7 @@ test('profile allowlists contain only explicit existing sources and correctly de
   assert.throws(() => profilePackages('static', { dependencies: {} }), /Missing canonical/);
 });
 
-test('editable canvas guidance ships complete on every profile without a runtime dependency', () => {
-  const penpotDir = '.agents/skills/penpot-site-design';
-  const openpencilDir = '.agents/skills/openpencil-site-design';
-  const opendesignDir = '.agents/skills/opendesign-site-design';
-  const brilliantDir = '.agents/skills/brilliant-site-design';
-  const collect = dir => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? collect(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`]);
-  const expectedPenpot = collect(penpotDir).sort();
-  const expectedOpenpencil = collect(openpencilDir).sort();
-  const expectedOpendesign = collect(opendesignDir).sort();
-  const expectedBrilliant = collect(brilliantDir).sort();
+test('browser review guidance ships complete on every profile without a runtime dependency', () => {
   const iterationReference = '.agents/skills/site-art-direction/references/design-iteration.md';
   const capabilityReference = '.agents/skills/site-art-direction/references/capability-routing.md';
   const focusedReferences = [
@@ -129,29 +120,14 @@ test('editable canvas guidance ships complete on every profile without a runtime
     '.agents/skills/new-site-workflow/references/build-verify-launch.md',
     '.agents/skills/new-site-workflow/SKILL.md',
   ];
-  const onboardingDocs = ['docs/penpot-onboarding.md', 'docs/openpencil-onboarding.md', 'docs/opendesign-onboarding.md', 'docs/brilliant-onboarding.md'];
-  assert.ok(expectedPenpot.includes(`${penpotDir}/assets/design-brief.md`));
-  assert.ok(expectedPenpot.includes(`${penpotDir}/assets/design-handoff.md`));
-  assert.ok(expectedOpenpencil.includes(`${openpencilDir}/SKILL.md`));
-  assert.ok(expectedOpenpencil.includes(`${openpencilDir}/references/connection-and-api.md`));
   for (const profile of PROFILE_IDS) {
     const manifest = profileManifest(profile);
-    assert.ok(manifest.skills.includes('penpot-site-design'), profile);
-    assert.ok(manifest.skills.includes('openpencil-site-design'), profile);
-    assert.ok(manifest.skills.includes('opendesign-site-design'), profile);
-    assert.ok(manifest.skills.includes('brilliant-site-design'), profile);
-    assert.deepEqual(manifest.skillFiles.filter(file => file.startsWith(`${brilliantDir}/`)).sort(), expectedBrilliant, profile);
-    assert.deepEqual(manifest.skillFiles.filter(file => file.startsWith(`${opendesignDir}/`)).sort(), expectedOpendesign, profile);
-    assert.deepEqual(manifest.skillFiles.filter(file => file.startsWith(`${penpotDir}/`)).sort(), expectedPenpot, profile);
-    assert.deepEqual(manifest.skillFiles.filter(file => file.startsWith(`${openpencilDir}/`)).sort(), expectedOpenpencil, profile);
     assert.ok(manifest.skillFiles.includes(iterationReference), profile);
     assert.ok(manifest.skillFiles.includes(capabilityReference), profile);
     for (const file of focusedReferences) assert.ok(manifest.skillFiles.includes(file), `${profile}: missing ${file}`);
-    for (const doc of onboardingDocs) assert.ok(manifest.files.includes(doc), `${profile}: missing ${doc}`);
     const packages = profilePackages(profile, pkg);
     assert.ok(!Object.keys({ ...packages.dependencies, ...packages.devDependencies }).some(name => /penpot|open-pencil|brilliant/.test(name)), profile);
-    // Upstream mirrors under references/upstream/ are byte-for-byte copies; their example links are upstream's.
-    for (const file of [...expectedPenpot.filter(file => file.endsWith('.md')), ...expectedOpenpencil.filter(file => file.endsWith('.md') && !file.includes('/references/upstream/')), ...expectedOpendesign.filter(file => file.endsWith('.md')), ...expectedBrilliant.filter(file => file.endsWith('.md')), iterationReference, capabilityReference, ...focusedReferences, ...onboardingDocs]) {
+    for (const file of [iterationReference, capabilityReference, ...focusedReferences]) {
       for (const [, href] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\(([^)]+)\)/g)) {
         if (/^https?:/.test(href) || href.startsWith('#')) continue;
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), href.split('#')[0]));
@@ -175,29 +151,16 @@ test('every Impeccable file ships on profiles that carry the skill', () => {
   }
 });
 
-test('bundled OpenPencil mechanics retain reviewed upstream bytes and license on every profile', () => {
-  const dir = '.agents/skills/openpencil-site-design/references/upstream';
-  const provenance = json(`${dir}/PROVENANCE.json`);
-  assert.equal(provenance.repository, 'https://github.com/open-pencil/open-pencil');
-  assert.match(provenance.commit, /^[a-f0-9]{40}$/);
-  assert.deepEqual(provenance.files.map(file => file.path).sort(), ['LICENSE.txt', 'SKILL.md', 'references/design-authoring.md']);
-  for (const record of provenance.files) {
-    assert.ok(safe(record.path));
-    assert.equal(record.sourcePath, `skills/open-pencil/${record.path}`);
-    const text = fs.readFileSync(path.join(root, dir, record.path), 'utf8').replaceAll('\r\n', '\n');
-    assert.equal(createHash('sha256').update(text).digest('hex'), record.sha256, `${record.path}: upstream drift needs explicit review`);
-    for (const profile of PROFILE_IDS) assert.ok(profileManifest(profile).skillFiles.includes(`${dir}/${record.path}`), profile);
-  }
-});
-
-test('source canvas bootstrap ships across profiles as an optional command outside verification/build', () => {
+test('browser design review helper ships across profiles outside verification/build', () => {
   for (const profile of PROFILE_IDS) {
-    const manifest=profileManifest(profile);
-    for(const file of ['scripts/canvas-kit.mjs','scripts/audit-actionability.mjs','scripts/inspect-project.mjs','docs/canvas-kit.md']) assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
-    assert.ok(manifest.scripts.includes('design:canvas-kit'),profile);
+    const manifest = profileManifest(profile);
+    for (const file of ['scripts/design-review.mjs', 'scripts/lib/review-overlay.js', 'scripts/audit-actionability.mjs', 'scripts/inspect-project.mjs', 'tests/design-review.test.mjs']) {
+      assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
+    }
+    assert.ok(manifest.scripts.includes('design:review'), profile);
   }
-  assert.equal(pkg.scripts['design:canvas-kit'],'node scripts/canvas-kit.mjs');
-  for(const name of ['verify:fast','verify','build','prebuild','test','test:unit']) assert.ok(!pkg.scripts[name].includes('canvas-kit'),name);
+  assert.equal(pkg.scripts['design:review'], 'node scripts/design-review.mjs');
+  for (const name of ['verify:fast', 'verify', 'build', 'prebuild', 'test', 'test:unit']) assert.ok(!pkg.scripts[name].includes('design-review'), name);
 });
 
 test('portable artifact lint ships without an OpenDesign runtime or automatic archive scanning', () => {

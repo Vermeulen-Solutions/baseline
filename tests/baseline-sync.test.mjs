@@ -75,28 +75,34 @@ test('older installed inventory preserves legacy primitives, calibrated tokens a
   assert.equal(await fs.readFile(cssPath,'utf8'),css);assert.equal(await fs.readFile(basePath,'utf8'),base);assert.deepEqual(await fs.readFile(packagePath),originalPackage);
   assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(managedPath,'utf8')).files).sort(),beforeMembership);
 }));
-test('historical four-skill sites remain valid and cannot acquire Penpot or OpenPencil through bounded sync', () => fixture(async root => {
+test('historical four-skill sites remain valid and cannot acquire uninstalled skills through bounded sync', () => fixture(async root => {
   const configPath = path.join(root, 'baseline.config.json');
   const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
-  config.skills = config.skills.filter(skill => !['penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design', 'site-migration'].includes(skill));
+  config.skills = config.skills.filter(skill => skill !== 'site-migration');
+  assert.equal(config.skills.length, 4);
   await fs.writeFile(configPath, JSON.stringify(config));
   const originalConfig = await fs.readFile(configPath);
   const managedPath = path.join(root, '.baseline/managed-files.json');
+  const managed = JSON.parse(await fs.readFile(managedPath, 'utf8'));
+  // Even a mistakenly retained managed record (synthetic historical canvas or excluded skill) must not widen installed skills.
+  const syntheticTarget = '.agents/skills/penpot-site-design/SKILL.md';
+  const migrationTarget = '.agents/skills/site-migration/SKILL.md';
+  await fs.mkdir(path.dirname(path.join(root, syntheticTarget)), { recursive: true });
+  await fs.writeFile(path.join(root, syntheticTarget), '# historical canvas skill\n');
+  managed.files[syntheticTarget] = { source: syntheticTarget, ownership: 'shared', sha256: createHash('sha256').update('# historical canvas skill\n').digest('hex') };
+  await fs.writeFile(managedPath, JSON.stringify(managed));
   const originalManaged = await fs.readFile(managedPath);
-  // Even a mistakenly retained managed record must not widen installed skills.
-  const target = '.agents/skills/penpot-site-design/SKILL.md';
-  const openpencilTarget = '.agents/skills/openpencil-site-design/SKILL.md';
-  const originalSkill = await fs.readFile(path.join(root, target));
-  const originalOpenpencilSkill = await fs.readFile(path.join(root, openpencilTarget));
+  const originalSynthetic = await fs.readFile(path.join(root, syntheticTarget));
+  const originalMigration = await fs.readFile(path.join(root, migrationTarget));
   const commit = '2'.repeat(40);
   const stage = await stageBaseline({ root, commit, readSource: async relative => {
     assert.ok(!relative.startsWith('.agents/skills/penpot-site-design/'));
-    assert.ok(!relative.startsWith('.agents/skills/openpencil-site-design/'));
+    assert.ok(!relative.startsWith('.agents/skills/site-migration/'), 'uninstalled skill must never be fetched');
     return fs.readFile(new URL(relative, source));
   } });
   assert.equal(stage.entries.length, 0);
   assert.deepEqual(await fs.readFile(managedPath), originalManaged);
-  for (const extraTarget of [target, openpencilTarget]) {
+  for (const extraTarget of [syntheticTarget, migrationTarget]) {
     stage.entries.push({ target: extraTarget });
     await fs.writeFile(path.join(root, `.baseline/updates/${commit}/stage.json`), JSON.stringify(stage));
     await assert.rejects(applyBaseline({ root, commit }), /membership/);
@@ -106,34 +112,8 @@ test('historical four-skill sites remain valid and cannot acquire Penpot or Open
   await applyBaseline({ root, commit });
   assert.deepEqual(await fs.readFile(configPath), originalConfig);
   assert.deepEqual(JSON.parse(await fs.readFile(managedPath, 'utf8')).files, JSON.parse(originalManaged).files);
-  assert.deepEqual(await fs.readFile(path.join(root, target)), originalSkill);
-  assert.deepEqual(await fs.readFile(path.join(root, openpencilTarget)), originalOpenpencilSkill);
-}));
-test('seven-skill sites cannot acquire Brilliant through retained records or a forged stage', () => fixture(async root => {
-  const configPath = path.join(root, 'baseline.config.json');
-  const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
-  config.skills = config.skills.filter(skill => !['brilliant-site-design', 'site-migration'].includes(skill));
-  assert.equal(config.skills.length, 7);
-  await fs.writeFile(configPath, JSON.stringify(config));
-  const originalConfig = await fs.readFile(configPath);
-  const managedPath = path.join(root, '.baseline/managed-files.json');
-  const originalManaged = JSON.parse(await fs.readFile(managedPath, 'utf8'));
-  const target = '.agents/skills/brilliant-site-design/SKILL.md';
-  const originalSkill = await fs.readFile(path.join(root, target));
-  const commit = '3'.repeat(40);
-  const stage = await stageBaseline({ root, commit, readSource: async relative => {
-    assert.ok(!relative.startsWith('.agents/skills/brilliant-site-design/'), 'uninstalled skill must never be fetched');
-    return fs.readFile(new URL(relative, source));
-  } });
-  assert.equal(stage.entries.length, 0);
-  const stagePath = path.join(root, `.baseline/updates/${commit}/stage.json`);
-  await fs.writeFile(stagePath, JSON.stringify({ ...stage, entries: [{ target }] }));
-  await assert.rejects(applyBaseline({ root, commit }), /membership/);
-  await fs.writeFile(stagePath, JSON.stringify(stage));
-  await applyBaseline({ root, commit });
-  assert.deepEqual(await fs.readFile(configPath), originalConfig);
-  assert.deepEqual(JSON.parse(await fs.readFile(managedPath, 'utf8')).files, originalManaged.files);
-  assert.deepEqual(await fs.readFile(path.join(root, target)), originalSkill);
+  assert.deepEqual(await fs.readFile(path.join(root, syntheticTarget)), originalSynthetic);
+  assert.deepEqual(await fs.readFile(path.join(root, migrationTarget)), originalMigration);
 }));
 
 test('profile sync stages shared changes and skills, preserves calibrated tokens and excludes client files and packages', () => fixture(async root => {

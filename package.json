@@ -113,9 +113,7 @@
     "baseline:inspect": "node scripts/inspect-project.mjs",
     "baseline:index": "node scripts/inspect-project.mjs --write-index",
     "workflow:replay": "node scripts/workflow-replay.mjs",
-    "design:canvas-kit": "node scripts/canvas-kit.mjs",
     "design:watch": "node scripts/watch-design-artifacts.mjs",
-    "design:comments": "node scripts/opendesign-comments.mjs",
     "design:review": "node scripts/design-review.mjs",
     "design:prompt-check": "node scripts/check-design-prompt.mjs",
     "design:artifact-check": "node scripts/check-artifact.mjs",
@@ -142,8 +140,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "parity:html": "node scripts/html-parity.mjs",
     "audit:cms-roundtrip": "node scripts/cms-roundtrip.mjs",
-    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs",
-    "design:canvas-check": "node scripts/canvas-board-check.mjs"
+    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs"
   },
   "dependencies": {
     "@astrojs/node": "11.2.0",
