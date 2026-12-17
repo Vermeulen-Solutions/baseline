@@ -871,3 +871,69 @@ test('ack/dismiss CLI, fs.watch SSE push, /__review/status, stripAstroDevToolbar
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('wait ignores unsent comments and wakes strictly on Send; approve direction, top bar, unsent badge and tuner warning work', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-wait-send-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const htmlDir = path.join(dir, 'public');
+  mkdirSync(htmlDir, { recursive: true });
+  writeFileSync(path.join(htmlDir, 'index.html'), '<!doctype html><html><body><h1>Concept</h1></body></html>');
+
+  assert.equal(sanitizeSendInput({ direction: 'approve', mark: 8.5, note: 'Settled' }).direction, 'approve');
+  const formattedApprove = formatText([], 'store', { direction: 'approve', mark: 8.5, sendNote: 'Settled' });
+  assert.match(formattedApprove, /direction approve \(approved \/ settled: lock this direction and carry it forward\)/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  assert.match(shellHtml, /\.bar\s*\{[\s\S]*position:\s*sticky;[\s\S]*top:\s*0;/);
+
+  const server = createReviewServer({ dir: htmlDir, port: 0, store: storePath });
+  const { spawn } = await import('node:child_process');
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const overlayText = await (await fetch(`${base}/__review/overlay.js`)).text();
+    assert.match(overlayText, /class="top-vp-bar"/);
+    assert.match(overlayText, /data-act="vp-full"/);
+    assert.match(overlayText, /data-unsent-count/);
+    assert.match(overlayText, /#review-tuner control ignored: missing valid "var"/);
+
+    // Spawn `design:review wait` and confirm posting a comment alone does NOT wake it
+    let waiterExited = false;
+    let waiterOut = '';
+    const waiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
+    waiter.on('exit', () => { waiterExited = true; });
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const cRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Draft note before send' }),
+    });
+    assert.equal(cRes.status, 201);
+
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(waiterExited, false, 'wait must not exit on comment save alone before Send');
+
+    const sRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', direction: 'approve', mark: 8 }),
+    });
+    assert.equal(sRes.status, 200);
+
+    const exitCode = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('wait did not exit after Send')), 4000);
+      waiter.on('exit', (code) => { clearTimeout(t); resolve(code); });
+    });
+    assert.equal(exitCode, 0);
+    assert.match(waiterOut, /direction approve/);
+    assert.match(waiterOut, /Draft note before send/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

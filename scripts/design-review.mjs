@@ -28,7 +28,7 @@ export const QUICK_TAGS = Object.freeze([
   { id: 'spacing-off', label: 'Spacing off' },
 ]);
 const ALLOWED_TAGS = new Set(QUICK_TAGS.map((item) => item.id));
-const ALLOWED_DIRECTIONS = new Set(['on_track', 'refine', 'rethink']);
+const ALLOWED_DIRECTIONS = new Set(['approve', 'on_track', 'refine', 'rethink']);
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
 const OVERLAY_PATH = fileURLToPath(new URL('./lib/review-overlay.js', import.meta.url));
@@ -261,6 +261,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       flex-direction: column;
     }
     .bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
       min-height: 48px;
       height: auto;
       padding: 8px 16px;
@@ -517,7 +520,11 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const verdictParts = [];
     if (storeMeta.mark !== null && storeMeta.mark !== undefined) verdictParts.push(`mark ${storeMeta.mark}/10`);
     if (storeMeta.direction) {
-      const hint = storeMeta.direction === 'rethink' ? ' (rethink from scratch: do not polish current layout)' : '';
+      const hint = storeMeta.direction === 'rethink'
+        ? ' (rethink from scratch: do not polish current layout)'
+        : storeMeta.direction === 'approve'
+          ? ' (approved / settled: lock this direction and carry it forward)'
+          : '';
       verdictParts.push(`direction ${storeMeta.direction}${hint}`);
     }
     if (verdictParts.length) headerLines.push(`Verdict: ${verdictParts.join(' | ')}`);
@@ -1176,14 +1183,12 @@ function updateComments(storePath, updater) {
 async function waitCommand(options) {
   const start = readStore(options.store);
   const startSent = start.lastSentAt;
-  const startCount = start.comments.length;
   const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
 
   while (Date.now() <= deadline) {
     const current = readStore(options.store);
     const hasNewSend = current.lastSentAt !== startSent;
-    const hasNewComment = current.comments.length > startCount;
-    if (hasNewSend || hasNewComment) {
+    if (hasNewSend) {
       const open = current.comments.filter((c) => isActiveStatus(c.status));
       console.log(formatText(open, options.store, current));
       return;
