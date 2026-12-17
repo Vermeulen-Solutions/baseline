@@ -1,0 +1,4 @@
+interface:
+  display_name: "Baseline Review Loop"
+  short_description: "Autonomous Phase A workflow and Phase B design evaluation loop"
+  default_prompt: "Use $baseline-review-loop to run one isolated Phase A or Phase B evaluation iteration with separate Orchestrator, Implementer, and Owner Persona browser agents."

@@ -140,7 +140,8 @@
     "icons": "node scripts/generate-icons.mjs",
     "parity:html": "node scripts/html-parity.mjs",
     "audit:cms-roundtrip": "node scripts/cms-roundtrip.mjs",
-    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs"
+    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs",
+    "review:capture-sections": "node scripts/capture-sections.mjs"
   },
   "dependencies": {
     "@astrojs/node": "11.2.0",

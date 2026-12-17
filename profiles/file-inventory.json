@@ -1815,6 +1815,14 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
+    "scripts/capture-sections.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/capture-sections.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
     "src/lib/derived-order.ts": {
       "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
