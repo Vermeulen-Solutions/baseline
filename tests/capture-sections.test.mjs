@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   DEFAULT_MAX_CROPS,
   DEFAULT_SELECTORS,
   DEFAULT_WIDTHS,
+  buildComparisonReport,
   evaluateSectionMetrics,
   formatSummaryMarkdown,
   parseArgs,
+  renderComparisonHtml,
   slugForElement,
   slugForRoute,
 } from '../scripts/capture-sections.mjs';
@@ -138,4 +143,76 @@ test('formatSummaryMarkdown lists every crop and its flags clearly', () => {
   assert.match(md, /Flagged crops: 1/);
   assert.match(md, /wrapped-header/);
   assert.match(md, /home-1440-01-header-site-header\.png/);
+});
+
+test('parseArgs and buildComparisonReport generate self-contained Before/After HTML with change detection', () => {
+  const compareOpts = parseArgs([
+    '--compare', 'run/crops-before', 'run/crops-after',
+    '--comments', 'run/audit/review-comments.json',
+    '--title', 'Trial Compare',
+    '--out', 'run/compare.html',
+  ]);
+  assert.deepEqual(compareOpts.compare, { before: 'run/crops-before', after: 'run/crops-after' });
+  assert.equal(compareOpts.comments, 'run/audit/review-comments.json');
+  assert.equal(compareOpts.title, 'Trial Compare');
+  assert.equal(compareOpts.out, 'run/compare.html');
+  assert.throws(() => parseArgs(['--compare', 'before', 'after']), /--out <file\.html> is required/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'capture-compare-'));
+  try {
+    const beforeDir = path.join(dir, 'crops-before');
+    const afterDir = path.join(dir, 'crops-after');
+    mkdirSync(beforeDir, { recursive: true });
+    mkdirSync(afterDir, { recursive: true });
+
+    writeFileSync(path.join(beforeDir, 'same.png'), Buffer.from('same-bytes'));
+    writeFileSync(path.join(afterDir, 'same.png'), Buffer.from('same-bytes'));
+    writeFileSync(path.join(beforeDir, 'hero.png'), Buffer.from('before-hero'));
+    writeFileSync(path.join(afterDir, 'hero.png'), Buffer.from('after-hero-updated'));
+
+    writeFileSync(path.join(beforeDir, 'manifest.json'), JSON.stringify({
+      version: 1,
+      routes: ['/'],
+      widths: [1440],
+      crops: [
+        { route: '/', width: 1440, label: '01-header', file: 'same.png', box: { x: 0, y: 0, width: 1440, height: 66 }, flags: [] },
+        { route: '/', width: 1440, label: '02-hero', file: 'hero.png', box: { x: 0, y: 66, width: 1312, height: 600 }, flags: ['broken-image'] },
+      ],
+    }));
+    writeFileSync(path.join(afterDir, 'manifest.json'), JSON.stringify({
+      version: 1,
+      routes: ['/'],
+      widths: [1440],
+      crops: [
+        { route: '/', width: 1440, label: '01-header', file: 'same.png', box: { x: 0, y: 0, width: 1440, height: 66 }, flags: [] },
+        { route: '/', width: 1440, label: '02-hero', file: 'hero.png', box: { x: 0, y: 66, width: 1312, height: 440 }, flags: [] },
+      ],
+    }));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(storePath, JSON.stringify({
+      mark: 8.5,
+      direction: 'approve',
+      sendNote: 'Verified <clean>',
+      comments: [{ id: 'c-1', status: 'resolved', kind: 'copy', tags: [], text: 'Shorten heading', replies: [{ author: 'agent', text: 'Done' }] }],
+    }));
+
+    const outFile = path.join(dir, 'compare.html');
+    const summary = buildComparisonReport({ beforeDir, afterDir, outFile, commentsPath: storePath, title: 'Phase A Compare' });
+    assert.equal(summary.totalPairs, 2);
+    assert.equal(summary.changedCount, 1);
+    assert.equal(summary.beforeFlagged, 1);
+    assert.equal(summary.afterFlagged, 0);
+
+    const html = readFileSync(outFile, 'utf8');
+    assert.match(html, /Phase A Compare/);
+    assert.match(html, /crops-before\/hero\.png/);
+    assert.match(html, /crops-after\/hero\.png/);
+    assert.match(html, /Verified &lt;clean&gt;/);
+    assert.match(html, /id="changed-only"/);
+    assert.match(html, /data-view-mode="flip"/);
+    assert.match(html, /id="zoom-dialog"/);
+    assert.equal(typeof renderComparisonHtml, 'function');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
