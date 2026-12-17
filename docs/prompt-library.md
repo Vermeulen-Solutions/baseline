@@ -273,7 +273,7 @@ palette: a lane is a starting point for tokens, not a direction.
 
 Brand goals and personality: [E.g., Editorial craftsmanship, technical precision, high-contrast typography, restrained color palette].
 
-Before choosing the direction, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Follow `site-art-direction/references/design-iteration.md` for side-by-side comparison and capability boundaries; reuse a settled choice. Use the selected tool’s specialist skill when supplied.
+Before choosing the direction, serve HTML/browser concepts with `npm run design:review` so I can pin comments directly on elements without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` for side-by-side comparison of two or three structurally distinct directions before proving the selected direction in Astro.
 
 The stage has five parts, each with its own reference under
 .agents/skills/site-art-direction/references/:
@@ -720,7 +720,7 @@ fit, identity continuity, readability, function and maintainability. Resolve the
 direction decision before broad implementation; ask only consequential questions
 not already answered. Record which previous visual decisions are superseded.
 
-At the concept checkpoint, reuse our selected design surface. If unresolved, default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments without a separate desktop app). Explicitly offer OpenDesign, OpenPencil (vector canvas, also reviewed by comments), Brilliant (for an owner who edits the canvas by hand) and Penpot (shared cloud review) as optional alternatives. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before proving the selected direction in Astro. Use the selected tool’s specialist skill when supplied.
+At the concept checkpoint, serve HTML/browser concepts with `npm run design:review` so I can pin element, region, and copy-diff comments directly in the browser without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before proving the selected direction in Astro.
 
 Calibrate the selected system on the installed styleguide, implement one real
 page per archetype and critique it in the browser before rolling it out. Keep
