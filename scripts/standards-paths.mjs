@@ -7,5 +7,5 @@ export const CHANGES_DIR = 'standards/changes';
 
 // Paths whose changes reach sites: distributed source, skills, tools, profiles, dependencies and
 // guidance. Tests, audit evidence, plans, CI and the notes themselves do not.
-const SHIPPED = [/^\.agents\/skills\//, /^src\//, /^scripts\//, /^profiles\//, /^seed\//, /^public\//, /^docs\/(?!plans\/)/, /^package(-lock)?\.json$/, /^astro\.config\.mjs$/, /^AGENTS\.md$/, /^\.emdash\/(upstream-skills|impeccable-source|site-skills)\.json$/];
+const SHIPPED = [/^\.agents\/skills\/(?!baseline-review-loop\/)/, /^src\//, /^scripts\//, /^profiles\//, /^seed\//, /^public\//, /^docs\/(?!plans\/)/, /^package(-lock)?\.json$/, /^astro\.config\.mjs$/, /^AGENTS\.md$/, /^\.emdash\/(upstream-skills|impeccable-source|site-skills)\.json$/];
 export const isShipped = file => SHIPPED.some(rule => rule.test(file));

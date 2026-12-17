@@ -343,8 +343,8 @@ export async function runSync(root, kind, args = process.argv.slice(2), request 
   for (const name of added) if (!SKILL_NAME.test(name)) throw Error('Invalid skill name: ' + name);
   config.skills = [...new Set([...config.skills, ...added])];
   const candidate = await download(config, ref, request), report = await review(root, config, candidate, request);
-  // Mirrored EmDash skills live in the site repository too but belong to the other source.
-  const foreign = kind === 'site' ? sources.emdash.skills : [];
+  // Mirrored EmDash skills and maintainer-only skills live in the site repository too but are never distributed to client sites.
+  const foreign = kind === 'site' ? [...sources.emdash.skills, 'baseline-review-loop'] : ['baseline-review-loop'];
   const notInstalled = (candidate.available ?? []).filter(name => !config.skills.includes(name) && !foreign.includes(name));
   const helper = kind === 'site' ? await helperDrift(root, candidate.helperBlobSha) : undefined;
   const extras = { notInstalled, ...(notInstalled.length ? { addHint: `Upstream skills not in this site's list: ${notInstalled.join(', ')}. Stage one with --add-skill <name> after deciding it is relevant.` } : {}), ...(helper ? { helper } : {}) };

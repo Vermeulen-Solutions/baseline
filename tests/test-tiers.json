@@ -419,6 +419,10 @@
     "tier": "unit",
     "reason": "Links in Baseline-owned skills stay inside what every receiving site installs, and Baseline repository URLs on main name files that exist; reads tracked files only"
   },
+  "capture-sections.test.mjs": {
+    "tier": "unit",
+    "reason": "Argument validation, route/element slugs, per-section metric flags and summary Markdown formatting; no browser launched"
+  },
   "sveltia-pin.test.mjs": {
     "tier": "unit",
     "reason": "Sveltia CMS pin parsing, version comparison, SRI and gate-hash rewriting against a fixture page with injected lookups; no network"

@@ -23,6 +23,7 @@ export const PINNED_TOOLS = Object.freeze([
   'scripts/capture-routes.mjs',
 ]);
 export const OPTIONAL_SKILLS = Object.freeze([]);
+export const MAINTAINER_ONLY_SKILLS = Object.freeze(['baseline-review-loop']);
 export const EMDASH_ONLY_SKILLS = Object.freeze(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash', 'emdash-site-setup', 'emdash-content-modeling', 'wordpress-to-emdash-content', 'emdash-production-cutover']);
 // Local caches inside a skill folder that are never distributed (Impeccable's downloaded engine).
 const IGNORED = [/^impeccable\/scripts\/bin\//, /(^|\/)node_modules\//, /(^|\/)\.DS_Store$/];
@@ -54,6 +55,7 @@ export function distributionOf(baselineRoot) {
   const skillsRoot = path.join(baselineRoot, '.agents/skills');
   const skills = {};
   for (const name of fs.readdirSync(skillsRoot).sort()) {
+    if (MAINTAINER_ONLY_SKILLS.includes(name)) continue;
     if (fs.statSync(path.join(skillsRoot, name)).isDirectory()) skills[name] = skillTreeHash(skillsRoot, name);
   }
   const tools = {};

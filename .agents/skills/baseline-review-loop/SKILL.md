@@ -1,0 +1,47 @@
+---
+name: baseline-review-loop
+description: Maintainer-only evaluation harness for Baseline's browser review workflow (Phase A) and design output plus feedback fidelity (Phase B) using three isolated agents, cropped section screenshots, automated audits, and Impeccable critiques. Exclude from client sites.
+---
+
+# Baseline review loop (maintainer-only)
+
+Run autonomous, bounded evaluation iterations against `npm run design:review` and Baseline's design skills without paying the cost of a full end-to-end site build on every pass. This skill stays maintainer-only inside the Baseline repository ([CONTRIBUTING.md](https://github.com/Vermeulen-Solutions/baseline/blob/main/CONTRIBUTING.md), `CONTRIBUTING.md` in a Baseline checkout) and is never distributed to client sites.
+
+## When to read which reference
+
+| Read when | Reference |
+| --- | --- |
+| Running Phase A: `design:review` UI controls, SSE sync, `#review-tuner`, and `wait` protocol verification | [references/phase-a-workflow-script.md](references/phase-a-workflow-script.md) |
+| Running Phase B: design quality, per-section screenshots, Impeccable critiques, and Owner feedback fidelity | [references/phase-b-design-evaluation.md](references/phase-b-design-evaluation.md) |
+| Compiling the end-of-iteration findings report before opening a fix pull request | [references/report-template.md](references/report-template.md) |
+
+Also read [design iteration](../site-art-direction/references/design-iteration.md) for the canonical `npm run design:review` workflow and [Impeccable passes](../new-site-workflow/references/impeccable-passes.md) for running `critique` cleanly without degrading into `detect` alone.
+
+## Safety boundaries and iteration gate
+
+- **Workspace isolation:** Never edit `C:\dev\emdash-baseline` directly during a trial run. Copy frozen trial fixtures into fresh directories under `C:\dev\baseline-trials\` and apply resulting Baseline fixes only inside an isolated Git worktree created from `main` on its own branch.
+- **No `node_modules` junctions:** Install dependencies cleanly or copy a non-junctioned baseline trial fixture when spinning up an iteration folder.
+- **Human gate per iteration:** Stop after every single iteration with the structured report and open pull request for owner review and merge before launching the next round. Never chain multiple unmerged fix iterations together automatically.
+- **Public repo hygiene:** Keep client site names, private domains, routes, and outside studio references completely out of Baseline commits, skills, fixtures, and reports.
+
+## Three-agent separation and Antigravity Orchestrator setup
+
+Keep the three roles strictly isolated across separate agent contexts so the Implementer cannot read the Owner Persona script and the Owner Persona evaluates only rendered browser output. When running under Antigravity Orchestrator, assign **Gemini Neon 4 high** to Orchestrator and **Gemini Hydrogen 4 high** to Implementer:
+
+| Role | Model / Tooling | What it sees | Owns |
+| --- | --- | --- | --- |
+| **Orchestrator** | Antigravity Orchestrator (**Gemini Neon 4 high**) | Baseline repo worktree, trial folder, metrics scripts, screenshots | Cloning frozen checkpoint fixtures, starting/stopping `BASELINE_SOURCE_LOC=1` Astro + `design:review` servers cleanly by PID, dispatching turns, capturing per-section screenshots and metrics, enforcing round caps, compiling the iteration report, and opening the fix PR in a worktree |
+| **Implementer** | Isolated subagent (**Gemini Hydrogen 4 high**) with shell and file tools | Only the active trial site folder and Baseline's checked-in `.agents/skills/` (never the Owner Persona card or rubric) | Writing or revising concepts/sections, waiting on `npm run design:review -- wait`, processing pinned comments (`list`, `ack`, code edits, `resolve`, `reply`), and logging skill or CLI friction |
+| **Owner Persona** | Built-in `browser` subagent | Only `http://127.0.0.1:<port>` and the Phase A script or Phase B persona card | Operating the live `npm run design:review` UI across `Full`, `1440`, `768`, `390`, drag resizing, Tune sliders, inline copy edits, region drag pins, Pause/Replay, and Send verdicts |
+
+Owner Persona runs inside the built-in browser subagent with zero filesystem, terminal, or code access.
+
+## Checkpoint workflow (skip full Stage 1–7 setup)
+
+Do not replay Stages 1 through 7 from scratch unless the iteration goal explicitly calls for a greenfield rehearsal. Instead start each run from a fast frozen checkpoint:
+
+1. **Choose Phase A or Phase B.** Phase A targets `design:review` mechanics and takes roughly 5–10 minutes per iteration against a frozen post-Stage-4.5 checkpoint. Phase B evaluates visual quality, responsiveness, and feedback fidelity starting from Stage 4 concepts or a Stage 5 seed section using rotating compact briefs.
+2. **Provision a clean run directory.** Pick an unused local port (for example `4327` for Astro and `4527` for `design:review`), record PIDs (`Start-Process` on Windows), and confirm the preview serves cleanly before spawning the Owner Persona or Implementer.
+3. **Run before-metrics on Phase B (and sanity checks on Phase A).** Capture cropped screenshots of individual headers, sections, footers, and cards at 1440px and 390px using `npm run review:capture-sections`, alongside `npm run audit:ui -- --base <origin> --routes <routes> --widths auto`, `npm run audit:composition`, `npm run check:quality`, and Impeccable `critique` snapshots.
+4. **Execute bounded review turns.** Let the Implementer enter `npm run design:review -- wait`, dispatch the Owner Persona to inspect and click **Send**, wake the Implementer to address and resolve every pin, then send the Owner Persona back to grade fixes live (`Round 2`, max 2 review rounds per iteration unless an explicit blocker calls for 1 extra verify pass).
+5. **Run after-metrics, close processes, and deliver gate outputs.** Re-run `npm run review:capture-sections` and the automated metrics to compare before/after crops and scores, kill tracked server PIDs cleanly, compile [the iteration report](references/report-template.md), implement agreed Baseline fixes in a dedicated worktree PR, verify cleanly, and stop for owner review.

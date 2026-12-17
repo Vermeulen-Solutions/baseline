@@ -181,7 +181,7 @@ test('stage offers uninstalled upstream skills, explicit adoption persists and h
     const upstreamHelper = Buffer.from('// upstream helper\n');
     const files = Object.fromEntries([...sources.site.skills, 'optional-extra-skill'].map(name => [`.agents/skills/${name}/SKILL.md`, Buffer.from(`# ${name}\n`)]));
     files['scripts/skill-sync.mjs'] = upstreamHelper;
-    const tree = [...[...sources.site.skills, 'optional-extra-skill', 'building-emdash-site'].map(name => ({ path: `.agents/skills/${name}`, type: 'tree' })),
+    const tree = [...[...sources.site.skills, 'optional-extra-skill', 'building-emdash-site', 'baseline-review-loop'].map(name => ({ path: `.agents/skills/${name}`, type: 'tree' })),
       ...Object.entries(files).map(([p, bytes]) => ({ path: p, type: 'blob', mode: '100644', sha: blob(bytes) }))];
     const request = async url => {
       if (url.includes('/commits/')) return new Response(JSON.stringify({ sha }));
@@ -193,7 +193,7 @@ test('stage offers uninstalled upstream skills, explicit adoption persists and h
     await fs.mkdir(path.join(root, '.agents', 'skills'), { recursive: true });
     await fs.writeFile(path.join(root, 'scripts', 'skill-sync.mjs'), '// older local helper\r\n');
     const check = await runSync(root, 'site', ['--check', '--ref', sha], request);
-    assert.deepEqual(check.notInstalled, ['optional-extra-skill'], 'mirrored EmDash skills are not offered as site skills');
+    assert.deepEqual(check.notInstalled, ['optional-extra-skill'], 'mirrored EmDash and maintainer-only skills are not offered as site skills');
     assert.equal(check.helper.status, 'differs');
     await assert.rejects(runSync(root, 'site', ['--stage', '--stage'], request), /repeated option/);
     await assert.rejects(runSync(root, 'site', ['--apply', 'x', '--add-skill', 'optional-extra-skill'], request), /only valid with --stage/);
