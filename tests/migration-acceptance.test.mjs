@@ -341,3 +341,25 @@ test('unresolved owner visibility requires non-empty message and suggestedAction
   ]);
   assert.equal(unresolvedItemsPass([{ message: 'x', suggestedAction: '' }]), false);
 });
+
+test('migration:verify --dimensions emits Per-dimension coverage table in Markdown output', () => scratch(directory => {
+  fs.cpSync(fixture, path.join(directory, 'fixture'), { recursive: true });
+  const local = path.join(directory, 'fixture');
+  const dimsFile = path.join(local, 'dimensions.json');
+  fs.writeFileSync(dimsFile, JSON.stringify({
+    routes: [{ status: 'verified' }, { status: 'verified' }],
+    entries: [{ status: 'verified' }, { status: 'unresolved' }],
+  }));
+  const res = invoke(directory, [
+    '--manifest', path.join(local, 'manifest.json'),
+    '--observations', path.join(local, 'observations.json'),
+    '--dimensions', dimsFile,
+    '--scope', 'url',
+    '--format', 'markdown',
+    '--out', path.join(directory, 'dim-out'),
+  ]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /Per-dimension coverage:/);
+  assert.match(res.stdout, /\| routes \| blocking \| 2 \| 0 \| 2 \| 2 \| pass \|/);
+  assert.match(res.stdout, /\| entries \| blocking \| 2 \| 0 \| 2 \| 1 \| fail \|/);
+}));

@@ -1,9 +1,17 @@
 ---
 import { Image } from "emdash/ui";
-import type { Post } from "../../emdash-env";
+
+type EmDashImageValue = Parameters<typeof Image>[0]["image"];
+
+interface PostItemData {
+	title: string;
+	featured_image?: EmDashImageValue;
+	excerpt?: string | null;
+	publishedAt?: Date | null;
+}
 
 interface Props {
-	post: { id: string; data: Post };
+	post: { id: string; data: PostItemData };
 	showDate?: boolean;
 }
 

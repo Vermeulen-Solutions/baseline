@@ -14,6 +14,7 @@ export const HELP = `Usage: npm run migration:verify -- --manifest <file> [optio
 
   --manifest <file>       Required version-1, version-2 or version-3 manifest (strict JSON)
   --observations <file>   Replay local evidence offline; omit to collect live HTTP
+  --dimensions <file>     Optional strict JSON dimension arrays for Per-dimension coverage
   --scope url|full       Default: full. URL-only never certifies content/editor parity
   --format json|markdown|both  Default: both. Files in --out; stdout JSON unless markdown
   --out <new-directory>  Default: .emdash/migration-acceptance/<unique-run-id>/
@@ -30,7 +31,7 @@ No --target override or --strict switch: origins and requirements live in the ma
 
 export function parseMigrationArgs(argv) {
   if (argv.length === 1 && argv[0] === '--help') return { help: true };
-  const options = argumentsOf(argv, ['--manifest', '--observations', '--scope', '--format', '--out']);
+  const options = argumentsOf(argv, ['--manifest', '--observations', '--dimensions', '--scope', '--format', '--out']);
   if (!options.manifest || !['url', 'full'].includes(options.scope ?? 'full') || !['json', 'markdown', 'both'].includes(options.format ?? 'both')) throw Error('Use --help for the required manifest, scope and output options');
   return { ...options, scope: options.scope ?? 'full', format: options.format ?? 'both' };
 }
@@ -125,12 +126,13 @@ export async function runMigration(options, { signal } = {}) {
     fs.writeFileSync(path.join(out, 'observations.json'), combined, { flag: options.observations ? 'wx' : 'w', mode: 0o600 });
     verifyArtifact = localEvidenceVerifier(out);
   }
+  const dimensionInputs = options.dimensions ? readContractJSON(options.dimensions) : null;
   const report = migrationReport(manifest, observations, {
     scope: options.scope, runId, generatedAt,
     collected: !options.observations,
     verifyArtifact,
   });
-  const json = JSON.stringify(report, null, 2) + '\n', markdown = migrationMarkdown(report);
+  const json = JSON.stringify(report, null, 2) + '\n', markdown = migrationMarkdown(report, dimensionInputs ? { inputs: dimensionInputs } : {});
   if (options.format !== 'markdown') fs.writeFileSync(path.join(out, 'report.json'), json, { flag: 'wx', mode: 0o600 });
   if (options.format !== 'json') fs.writeFileSync(path.join(out, 'report.md'), markdown, { flag: 'wx', mode: 0o600 });
   return { report, out, stdout: options.format === 'markdown' ? markdown : json };

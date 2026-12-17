@@ -103,8 +103,10 @@ export async function diagnose({ cwd = process.cwd(), env = process.env, platfor
   try { const check = retiredCheck(cwd, retired); if (check) checks.push(check); }
   catch { add('retired', 'warn', 'The retired-file check could not read the workspace.'); }
 
-  // Avoid optional index writes and bound Git's share of the 500ms preflight budget.
-  const remaining = Math.min(200, Math.floor(400 - (performance.now() - started)));
+  // Avoid optional index writes; allow more time for cold Windows Git status on ~1.3k tracked files.
+  const gitCapMs = platform === 'win32' ? 1200 : 200;
+  const budgetMs = platform === 'win32' ? 1500 : 400;
+  const remaining = Math.min(gitCapMs, Math.floor(budgetMs - (performance.now() - started)));
   if (remaining <= 0) add('git', 'warn', 'Git status skipped because the preflight time budget was exhausted.');
   else {
     const git = gitStatus('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal'], {

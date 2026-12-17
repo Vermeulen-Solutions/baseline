@@ -25,6 +25,11 @@ test('native image metadata bounds responsive candidates and preserves authored 
   assert.deepEqual(responsiveImageInput({ ...metadata, width: 480, height: 240 }).widths, [80, 160, 320, 480]);
   assert.deepEqual(responsiveImageInput({ ...metadata, width: 640, height: 480 }).widths, [80, 160, 320, 480, 640]);
   assert.deepEqual(responsiveImageInput({ src: '/_astro/logo.svg', width: 240, height: 120, format: 'svg' }).widths, []);
+  const inlineSvg = responsiveImageInput({ src: 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22/%3E', width: 120, height: 80, format: 'svg' });
+  assert.match(inlineSvg.original, /^data:image\/svg\+xml/);
+  assert.deepEqual(inlineSvg.widths, []);
+  assert.equal(inlineSvg.width, 120);
+  assert.equal(responsiveImageInput('data:text/html,<script>alert(1)</script>').original, '');
   assert.deepEqual(responsiveImageInput('/logo.svg', 400, 200).widths, []);
   assert.deepEqual(responsiveImageInput('/photo.jpg').widths, []);
   assert.deepEqual(responsiveImageInput('/photo.jpg', 1800, 1200).widths, [480, 800, 1400, 1800]);

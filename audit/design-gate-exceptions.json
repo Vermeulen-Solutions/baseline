@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Existing pages are unchanged.",
-    "sha256": "8802d15164310009552ad0aab13746277c19a0881736222c720716c8eba20069"
+    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Moves horizontal container gutters inside automatic-v2 main when direct [data-ground] or [data-surface] sections opt into full-bleed bands; pages without those sections are unchanged.",
+    "sha256": "8e24396ed7adc2175483b99a325e45b8ea3c22b6057e1010a0aebcdf3bfad7c6"
   },
   {
     "path": "src/styles/registry-aliases.css",
@@ -387,8 +387,8 @@
   },
   {
     "path": "src/lib/responsive-image.ts",
-    "reason": "Responsive candidates up to 2800px within the file width (including small 160-799px raster logo/badge widths while keeping SVGs unrasterized), so wide photographs and crisp small marks are not stretched or oversized; no layout change. Exact LF-normalized source hash.",
-    "sha256": "7d6525cc952faf191ade03b3da9237237b26ce5356cca834e022fe9bf5b0522d"
+    "reason": "Responsive candidates up to 2800px within the file width (including small 160-799px raster logo/badge widths while keeping SVGs unrasterized and accepting Vite-inlined data:image/svg+xml URIs), so wide photographs and crisp small marks are not stretched or dropped; no layout change. Exact LF-normalized source hash.",
+    "sha256": "5db384707c57f1ea2dcf52c086b7bfa94e657a14482b263558d9bd3805865093"
   },
   {
     "path": "src/components/dev/EmDashStyleguide.astro",
@@ -628,8 +628,8 @@
   },
   {
     "path": "src/components/PostListItem.astro",
-    "reason": "Neutral starter native component extraction: unchanged semantic post-list markup and image rendering shared by home/category/tag loops, with the existing home-only date made explicit. No client-specific visual styling.",
-    "sha256": "c8bee99f7eb593849994af184cfe403eae7e1d1fc3c8a36cc8711e7dfc7de211"
+    "reason": "Neutral starter native component extraction: unchanged semantic post-list markup and image rendering shared by home/category/tag loops, typed against a structural interface so downstream sites without a posts collection still typecheck cleanly. No client-specific visual styling.",
+    "sha256": "8bef8dd8ab11bf0217260b25a2bf51c344ba110f1573994234c027e4c63ed22e"
   },
   {
     "path": "public/favicon.svg",

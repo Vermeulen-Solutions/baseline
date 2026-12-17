@@ -30,20 +30,21 @@ const configSiteOrigins = dir => {
   }
   return found;
 };
-const isEditorialAbsoluteLink = (href, origins, hosts, canonicalOrigin = null, fallbackProtocol = 'https:') => {
+const isEditorialAbsoluteLink = (href, origins, hosts, canonicalOrigin = null, fallbackProtocol = 'https:', snapshotOrigin = null) => {
   if (!/^(?:https?:)?\/\//i.test(href)) return null;
   try {
     const abs = new URL(href.startsWith('//') ? `${fallbackProtocol}${href}` : href);
     if (!['http:', 'https:'].includes(abs.protocol) || abs.username || abs.password || /\s/.test(href)) return null;
     const host = abs.hostname.toLowerCase();
     const hostPort = abs.host.toLowerCase();
-    const isPreview = host === 'localhost' || PREVIEW_HOST_SUFFIXES.some(suffix => host.endsWith(suffix));
+    const isPreview = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || PREVIEW_HOST_SUFFIXES.some(suffix => host.endsWith(suffix));
     const matchesCanonical = canonicalOrigin && (
       abs.origin === canonicalOrigin.origin ||
       hostPort === canonicalOrigin.host.toLowerCase() ||
       host === canonicalOrigin.hostname.toLowerCase()
     );
     const isOwnSite = matchesCanonical || origins.has(abs.origin) || hosts.has(hostPort) || hosts.has(host);
+    if (snapshotOrigin && abs.origin === snapshotOrigin && !isOwnSite) return null;
     return isPreview || isOwnSite ? abs : null;
   } catch {
     return null;
@@ -155,7 +156,7 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot, siteUrl, ori
     for (const { name, attrs, body } of tags) {
       if (name === 'a' && attrs.href !== undefined) {
         const href = attrs.href.trim();
-        const absoluteInternal = isEditorialAbsoluteLink(href, configuredOrigins, configuredHosts, canonicalOrigin, base.protocol);
+        const absoluteInternal = isEditorialAbsoluteLink(href, configuredOrigins, configuredHosts, canonicalOrigin, base.protocol, snapshot?.origin ?? null);
         if (absoluteInternal) {
           const relativePath = (absoluteInternal.pathname || '/') + absoluteInternal.search + absoluteInternal.hash;
           fail(file, 'editorial-absolute-link', `Internal link uses an absolute URL (${href}); use root-relative ${relativePath}`);
