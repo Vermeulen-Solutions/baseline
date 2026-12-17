@@ -6,7 +6,8 @@
 // Designed for maintainer review loops: produces crisp per-element PNGs at desktop and mobile widths
 // along with objective layout/health metrics (overflow, tall headings, wrapped headers, gaps, broken images).
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,6 +42,10 @@ export function parseArgs(argv) {
     selectors: [...DEFAULT_SELECTORS],
     maxCrops: DEFAULT_MAX_CROPS,
     motion: false,
+    serve: false,
+    serveFile: null,
+    port: 4412,
+    strictPort: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
@@ -53,6 +58,13 @@ export function parseArgs(argv) {
     else if (flag === '--compare') out.compare = { before: msysToNative(value()), after: msysToNative(value()) };
     else if (flag === '--comments') out.comments = msysToNative(value());
     else if (flag === '--title') out.title = value();
+    else if (flag === '--serve') {
+      out.serve = true;
+      const peek = argv[i + 1];
+      if (peek !== undefined && !peek.startsWith('--')) out.serveFile = msysToNative(argv[++i]);
+    }
+    else if (flag === '--port') out.port = Number(value());
+    else if (flag === '--strict-port') out.strictPort = true;
     else if (flag === '--base') out.base = value().replace(/\/+$/, '');
     else if (flag === '--routes') out.routes = value().split(',').map((r) => r.trim()).filter(Boolean);
     else if (flag === '--widths') out.widths = value().split(',').map((w) => Number(w.trim()));
@@ -63,9 +75,16 @@ export function parseArgs(argv) {
     else throw Error(`Unknown option: ${flag}`);
   }
   if (out.help) return out;
+  if (!Number.isInteger(out.port) || out.port < 0 || out.port > 65535) {
+    throw Error('--port must be an integer between 0 and 65535');
+  }
   if (out.compare) {
     if (!out.compare.before || !out.compare.after) throw Error('--compare requires <beforeDir> <afterDir>');
     if (!out.out) throw Error('--out <file.html> is required with --compare');
+    return out;
+  }
+  if (out.serve) {
+    if (!(out.serveFile || out.out)) throw Error('--serve requires <file.html> or --out <file.html>');
     return out;
   }
   if (!out.base || !/^https?:\/\//.test(out.base)) throw Error('--base must be an http(s) origin, for example http://127.0.0.1:4321');
@@ -759,6 +778,109 @@ export function buildComparisonReport({ beforeDir, afterDir, outFile, commentsPa
   };
 }
 
+const COMPARE_TYPES = Object.freeze({
+  '.html': 'text/html; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+});
+
+export function createComparisonServer({ htmlFile, port = 4412, fallbackPort = true, maxPortOffset = 20 }) {
+  const resolvedHtml = path.resolve(htmlFile);
+  if (!existsSync(resolvedHtml) || !statSync(resolvedHtml).isFile()) {
+    throw Error(`Comparison file not found: ${resolvedHtml}`);
+  }
+  const rootDir = path.dirname(resolvedHtml);
+  const entryName = path.basename(resolvedHtml);
+
+  const server = createServer((req, res) => {
+    const boundPort = server.address()?.port ?? port;
+    const hostHeader = String(req.headers.host ?? '').trim().toLowerCase();
+    const validHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]);
+    if (!validHosts.has(hostHeader)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden host');
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
+      res.end('Method not allowed');
+      return;
+    }
+
+    const rawPath = String(req.url || '/').split('?')[0].split('#')[0];
+    let decoded;
+    try {
+      decoded = decodeURIComponent(rawPath);
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Bad URL');
+      return;
+    }
+    if (decoded.includes('\0')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Bad URL');
+      return;
+    }
+
+    const normalizedSlashes = decoded.replace(/\\/g, '/');
+    const segments = normalizedSlashes.split('/').filter(Boolean);
+    if (segments.includes('..')) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden path');
+      return;
+    }
+
+    const relativeTarget = normalizedSlashes === '/' ? entryName : normalizedSlashes.replace(/^\/+/, '');
+    const candidate = path.resolve(rootDir, relativeTarget);
+    const rel = path.relative(rootDir, candidate);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden path');
+      return;
+    }
+
+    if (!existsSync(candidate) || !statSync(candidate).isFile()) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
+
+    const contentType = COMPARE_TYPES[path.extname(candidate).toLowerCase()] ?? 'application/octet-stream';
+    res.writeHead(200, {
+      'content-type': contentType,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    createReadStream(candidate).pipe(res);
+  });
+
+  let attemptPort = port;
+  const maxPort = Math.min(65535, port + Math.max(0, maxPortOffset));
+  const rawEmit = server.emit.bind(server);
+  server.emit = function emitWithPortFallback(event, ...args) {
+    if (event === 'error' && fallbackPort && port > 0 && args[0]?.code === 'EADDRINUSE' && attemptPort < maxPort) {
+      attemptPort += 1;
+      server.listen(attemptPort, '127.0.0.1');
+      return true;
+    }
+    return rawEmit(event, ...args);
+  };
+
+  server.listen(attemptPort, '127.0.0.1');
+  return server;
+}
+
 export async function main(argv = process.argv.slice(2)) {
   let options;
   try {
@@ -772,20 +894,49 @@ export async function main(argv = process.argv.slice(2)) {
     console.log([
       'Usage:',
       '  node scripts/capture-sections.mjs --base <url> --routes /,/contact --out <dir> [--widths 1440,390] [--selectors "header,main > section,footer,.card"] [--max-crops 24] [--motion]',
-      '  node scripts/capture-sections.mjs --compare <beforeDir> <afterDir> --out <file.html> [--comments <store.json>] [--title "<heading>"]',
+      '  node scripts/capture-sections.mjs --compare <beforeDir> <afterDir> --out <file.html> [--comments <store.json>] [--title "<heading>"] [--serve [--port 4412] [--strict-port]]',
+      '  node scripts/capture-sections.mjs --serve <file.html> [--port 4412] [--strict-port]',
     ].join('\n'));
     return null;
   }
+  let servedHtml = null;
+  let compareResult = null;
   if (options.compare) {
-    const result = buildComparisonReport({
+    compareResult = buildComparisonReport({
       beforeDir: options.compare.before,
       afterDir: options.compare.after,
       outFile: options.out,
       commentsPath: options.comments ?? null,
       title: options.title,
     });
-    console.log(`Wrote comparison report (${result.totalPairs} pair(s), ${result.changedCount} changed) to ${result.outFile}`);
-    return result;
+    console.log(`Wrote comparison report (${compareResult.totalPairs} pair(s), ${compareResult.changedCount} changed) to ${compareResult.outFile}`);
+    if (!options.serve) return compareResult;
+    servedHtml = compareResult.outFile;
+  } else if (options.serve) {
+    servedHtml = options.serveFile || options.out;
+  }
+  if (servedHtml) {
+    const server = createComparisonServer({
+      htmlFile: servedHtml,
+      port: options.port,
+      fallbackPort: !options.strictPort,
+    });
+    const entryName = path.basename(path.resolve(servedHtml));
+    const shutdown = () => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1500).unref();
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    server.on('listening', () => {
+      const boundPort = server.address()?.port ?? options.port;
+      console.log(`Serving visual comparison at http://127.0.0.1:${boundPort}/${entryName} (pid: ${process.pid})`);
+    });
+    server.on('error', (error) => {
+      console.error(error.code === 'EADDRINUSE' ? `Port ${options.port} is in use: pick another with --port.` : error.message);
+      process.exitCode = 1;
+    });
+    return compareResult ?? server;
   }
   const manifest = await captureSections(options);
   const flagged = manifest.crops.filter((c) => c.flags.length > 0).length;

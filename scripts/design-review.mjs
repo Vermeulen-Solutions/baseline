@@ -386,12 +386,16 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       padding: 16px;
       display: block;
     }
-    .frame-wrap {
+    .stage-fit {
       margin-inline: auto;
+      width: max-content;
+    }
+    .frame-wrap {
       width: max-content;
       position: relative;
       display: flex;
       align-items: stretch;
+      transform-origin: top left;
     }
     iframe {
       display: block;
@@ -454,30 +458,54 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
     </div>
   </header>
   <main class="stage">
-    <div class="frame-wrap">
-      <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
-      <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize viewport width" aria-valuemin="320" aria-valuemax="1600" aria-valuenow="${w}" tabindex="0">
-        <span class="resize-grip" aria-hidden="true"></span>
+    <div class="stage-fit" id="stage-fit">
+      <div class="frame-wrap" id="frame-wrap">
+        <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+        <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize viewport width" aria-valuemin="320" aria-valuemax="1600" aria-valuenow="${w}" tabindex="0">
+          <span class="resize-grip" aria-hidden="true"></span>
+        </div>
       </div>
     </div>
   </main>
   <script>
     (() => {
+      const stage = document.querySelector('.stage');
+      const stageFit = document.getElementById('stage-fit');
+      const frameWrap = document.getElementById('frame-wrap');
       const frame = document.getElementById('review-frame');
       const handle = document.getElementById('resize-handle');
       const label = document.getElementById('route-label');
       const sizeLabel = document.getElementById('size-label');
       const btns = Array.from(document.querySelectorAll('[data-w]'));
       let curWidth = ${w};
+      let curScale = 1;
       const clampWidth = (val) => Math.min(1600, Math.max(320, Math.round(val)));
       const currentPath = () => {
         try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
         catch { return ${JSON.stringify(targetPath)}; }
       };
+      const syncFit = () => {
+        const availWidth = Math.max(320, (stage ? stage.clientWidth : window.innerWidth) - 32);
+        const availHeight = Math.max(460, (stage ? stage.clientHeight : window.innerHeight - 64) - 32);
+        const naturalWidth = curWidth + 18;
+        curScale = naturalWidth > availWidth ? Math.max(0.25, availWidth / naturalWidth) : 1;
+        if (curScale < 1) {
+          frame.style.height = Math.round(availHeight / curScale) + 'px';
+          frameWrap.style.transform = 'scale(' + curScale.toFixed(4) + ')';
+          stageFit.style.width = Math.round(naturalWidth * curScale) + 'px';
+          stageFit.style.height = Math.round(availHeight) + 'px';
+        } else {
+          frame.style.height = '';
+          frameWrap.style.transform = '';
+          stageFit.style.width = '';
+          stageFit.style.height = '';
+        }
+      };
       const syncSize = () => {
-        let h = Math.round(frame.getBoundingClientRect().height);
+        let h = Math.round(frame.getBoundingClientRect().height / curScale);
         try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
-        sizeLabel.textContent = curWidth + ' × ' + h;
+        const pct = curScale < 1 ? ' (' + Math.round(curScale * 100) + '%)' : '';
+        sizeLabel.textContent = curWidth + ' × ' + h + pct;
       };
       const syncUrl = () => {
         const p = currentPath();
@@ -490,10 +518,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
         frame.style.width = curWidth + 'px';
         handle.setAttribute('aria-valuenow', String(curWidth));
         for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
+        syncFit();
         syncUrl();
       };
       frame.addEventListener('load', syncUrl);
-      window.addEventListener('resize', syncSize);
+      window.addEventListener('resize', () => { syncFit(); syncSize(); });
       document.getElementById('replay-btn').addEventListener('click', () => {
         try { frame.contentWindow.location.reload(); }
         catch { frame.src = frame.src; }
@@ -510,14 +539,14 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       handle.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        dragState = { startX: e.clientX, startWidth: curWidth };
+        dragState = { startX: e.clientX, startWidth: curWidth, startScale: curScale };
         frame.style.pointerEvents = 'none';
         handle.dataset.dragging = 'true';
         try { handle.setPointerCapture(e.pointerId); } catch {}
       });
       handle.addEventListener('pointermove', (e) => {
         if (!dragState) return;
-        const nextWidth = clampWidth(Math.round(dragState.startWidth + (e.clientX - dragState.startX) * 2));
+        const nextWidth = clampWidth(Math.round(dragState.startWidth + ((e.clientX - dragState.startX) * 2) / dragState.startScale));
         applyWidth(nextWidth);
       });
       const endDrag = (e) => {
@@ -539,6 +568,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
           applyWidth(curWidth + step);
         }
       });
+      syncFit();
       syncSize();
     })();
   </script>
@@ -564,7 +594,16 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
   }
   const header = headerLines.join('\n');
 
+  const hiddenCount = Array.isArray(storeMeta?.comments)
+    ? storeMeta.comments.filter((c) => !isActiveStatus(c.status)).length
+    : 0;
   if (!comments.length) {
+    if (hiddenCount > 0) {
+      const hint = `${hiddenCount} resolved/dismissed; pass --all to view`;
+      return header
+        ? `${header}\n\n(No open comments; ${hint}.)`
+        : `No comments to act on in ${label} (${hint}).`;
+    }
     return header ? `${header}\n\n(No element comments.)` : `No comments to act on in ${label}.`;
   }
   const body = comments.map((comment, index) => {
