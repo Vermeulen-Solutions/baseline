@@ -875,34 +875,44 @@
     return { min: 0, max: Math.max(96, Math.ceil(abs * 3)), step: 1 };
   }
 
+  let lastWarnedTunerRaw = null;
+
   function readTunerManifest() {
     const script = document.getElementById('review-tuner');
     if (!script) return [];
+    const rawText = script.textContent || '';
+    const shouldWarn = rawText !== lastWarnedTunerRaw;
+    lastWarnedTunerRaw = rawText;
     let parsed;
-    try { parsed = JSON.parse(script.textContent || ''); }
+    try { parsed = JSON.parse(rawText); }
     catch (err) {
-      console.warn('[baseline-review] Invalid JSON in #review-tuner script tag:', err?.message || err);
+      if (shouldWarn) console.warn('[baseline-review] Invalid JSON in #review-tuner script tag:', err?.message || err);
       return [];
     }
     if (!Array.isArray(parsed) && !(parsed && Array.isArray(parsed.controls))) {
-      console.warn('[baseline-review] #review-tuner must be a JSON array or { controls: [...] } object.');
+      if (shouldWarn) console.warn('[baseline-review] #review-tuner must be a JSON array or { controls: [...] } object.');
       return [];
     }
     const list = Array.isArray(parsed) ? parsed : parsed.controls;
     const out = [];
     for (const item of list.slice(0, 40)) {
       if (!item || typeof item !== 'object') {
-        console.warn('[baseline-review] #review-tuner control ignored: expected object, got', item);
+        if (shouldWarn) console.warn('[baseline-review] #review-tuner control ignored: expected object, got', item);
         continue;
       }
-      const varName = typeof item.var === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(item.var.trim()) ? item.var.trim() : null;
+      const rawVar = typeof item.var === 'string'
+        ? item.var
+        : (typeof item.variable === 'string' ? item.variable : null);
+      const varName = rawVar && /^--[a-zA-Z0-9_-]{1,64}$/.test(rawVar.trim()) ? rawVar.trim() : null;
       const propName = typeof item.property === 'string' && /^[a-zA-Z-]{1,64}$/.test(item.property.trim()) ? item.property.trim().toLowerCase() : null;
       const property = varName || propName;
       if (!property) {
-        const wrongKey = ['prop', 'name', 'token', 'cssVar'].find((k) => typeof item[k] === 'string' && item[k].trim());
-        console.warn(
-          `[baseline-review] #review-tuner control ignored: missing valid "var" (e.g. "--radius-card") or "property" key${wrongKey ? ` (found "${wrongKey}": "${item[wrongKey]}")` : ''}.`,
-        );
+        if (shouldWarn) {
+          const wrongKey = ['prop', 'name', 'token', 'cssVar'].find((k) => typeof item[k] === 'string' && item[k].trim());
+          console.warn(
+            `[baseline-review] #review-tuner control ignored: missing valid "var" / "variable" (e.g. "--radius-card") or "property" key${wrongKey ? ` (found "${wrongKey}": "${item[wrongKey]}")` : ''}.`,
+          );
+        }
         continue;
       }
       const selector = typeof item.selector === 'string' && item.selector.trim() ? item.selector.trim().slice(0, 200) : (varName ? ':root' : 'body');
@@ -918,7 +928,12 @@
       const rawMax = Number.isFinite(Number(item.max)) ? Number(item.max) : Math.max(min + 1, 100);
       const max = rawMax > min ? rawMax : min + 1;
       const step = Number.isFinite(Number(item.step)) && Number(item.step) > 0 ? Number(item.step) : (effectiveUnit === 'rem' || effectiveUnit === 'em' || effectiveUnit === 's' || effectiveUnit === '' ? 0.05 : 1);
-      const value = parsedVal ? Math.min(max, Math.max(min, parsedVal.num)) : min;
+      const rawDefault = item.default;
+      const parsedDefault = rawDefault !== undefined && rawDefault !== null && String(rawDefault).trim() !== ''
+        ? Number(rawDefault)
+        : NaN;
+      const fallbackValue = Number.isFinite(parsedDefault) ? Math.min(max, Math.max(min, parsedDefault)) : min;
+      const value = parsedVal ? Math.min(max, Math.max(min, parsedVal.num)) : fallbackValue;
       out.push({
         targetEl,
         targetSelector: selector,
@@ -1417,6 +1432,8 @@
       this._installRuntimeCapture();
       this._loadPages();
       this._syncToolbarHeight();
+      this._syncTopBarOffset();
+      if (document.getElementById('review-tuner')) readTunerManifest();
       this._refresh(true, 'remote');
       this._connectSse();
       this._pollTimer = window.setInterval(() => {
@@ -1557,6 +1574,26 @@
       return h;
     }
 
+    _syncTopBarOffset() {
+      if (!this.els?.topVpBar || this._isFramed || this.state?.collapsed) return;
+      const vpW = window.innerWidth || 1280;
+      const barRect = this.els.topVpBar.getBoundingClientRect();
+      const barW = barRect.width || 250;
+      const barLeft = vpW - barW - 12;
+      let clearance = 10;
+      for (const el of document.querySelectorAll('header, [data-sticky-header], nav')) {
+        if (el.closest('baseline-review-overlay')) continue;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.height < 16 || r.height > 180 || r.width < 40) continue;
+        if (r.top <= 48 && r.bottom > 10 && r.right > barLeft && r.left < vpW) {
+          clearance = Math.max(clearance, Math.min(140, Math.ceil(r.bottom) + 8));
+        }
+      }
+      this.els.topVpBar.style.top = `${clearance}px`;
+    }
+
     _toolbarClearance() {
       return this._syncToolbarHeight() + 20;
     }
@@ -1614,6 +1651,7 @@
       this._raf = window.requestAnimationFrame(() => {
         this._raf = 0;
         this._syncToolbarHeight();
+        this._syncTopBarOffset();
         this._layoutPins();
         this._layoutSelections();
         this._layoutTargetBoxes();
@@ -1633,6 +1671,7 @@
       if (this.state.collapsed && this.state.copyMode) this._setCopyMode(false);
       if (this.state.collapsed && this.state.sendOpen) this._setSendPopover(false);
       this._syncToolbarHeight();
+      if (!this.state.collapsed) this._syncTopBarOffset();
     }
 
     _bindEvents(shadow) {

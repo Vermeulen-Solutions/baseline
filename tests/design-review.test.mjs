@@ -895,9 +895,13 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
 
     const overlayText = await (await fetch(`${base}/__review/overlay.js`)).text();
     assert.match(overlayText, /class="top-vp-bar"/);
+    assert.match(overlayText, /_syncTopBarOffset\s*\(/);
     assert.match(overlayText, /data-act="vp-full"/);
     assert.match(overlayText, /data-unsent-count/);
     assert.match(overlayText, /#review-tuner control ignored: missing valid "var"/);
+    assert.match(overlayText, /typeof item\.variable === 'string'/);
+    assert.match(overlayText, /const rawDefault = item\.default;/);
+    assert.match(overlayText, /if \(document\.getElementById\('review-tuner'\)\) readTunerManifest\(\);/);
 
     // Spawn `design:review wait` and confirm posting a comment alone does NOT wake it
     let waiterExited = false;
