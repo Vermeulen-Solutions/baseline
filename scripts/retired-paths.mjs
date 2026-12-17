@@ -94,7 +94,7 @@ export const RETIRED = Object.freeze([
     removal: 'Delete scripts/organize-media.mjs and remove the "media:organize" script from package.json. Use the WordPress importer or npm run media:migrate-wp instead.',
   },
   {
-    commit: '7a6a684',
+    commit: '8cfb3cc',
     date: '2026-12-17',
     title: 'External design canvas skills and helpers (OpenDesign, OpenPencil, Penpot, Brilliant)',
     paths: [
