@@ -44,4 +44,19 @@ Do not replay Stages 1 through 7 from scratch unless the iteration goal explicit
 2. **Provision a clean run directory.** Pick an unused local port (for example `4327` for Astro and `4527` for `design:review`), record PIDs (`Start-Process` on Windows), and confirm the preview serves cleanly before spawning the Owner Persona or Implementer.
 3. **Run before-metrics on Phase B (and sanity checks on Phase A).** Capture cropped screenshots of individual headers, sections, footers, and cards at 1440px and 390px using `npm run review:capture-sections`, alongside `npm run audit:ui -- --base <origin> --routes <routes> --widths auto`, `npm run audit:composition`, `npm run check:quality`, and Impeccable `critique` snapshots.
 4. **Execute bounded review turns.** Let the Implementer enter `npm run design:review -- wait`, dispatch the Owner Persona to inspect and click **Send**, wake the Implementer to address and resolve every pin, then send the Owner Persona back to grade fixes live (`Round 2`, max 2 review rounds per iteration unless an explicit blocker calls for 1 extra verify pass).
-5. **Run after-metrics, close processes, and deliver gate outputs.** Re-run `npm run review:capture-sections` and the automated metrics to compare before/after crops and scores, kill tracked server PIDs cleanly, compile [the iteration report](references/report-template.md), implement agreed Baseline fixes in a dedicated worktree PR, verify cleanly, and stop for owner review.
+5. **Run after-metrics, close processes, and deliver gate outputs.** Re-run `npm run review:capture-sections` and the automated metrics to compare before/after crops and scores, kill tracked server PIDs cleanly, run the post-run meta-audit below, compile [the iteration report](references/report-template.md), implement agreed Baseline fixes in a dedicated worktree PR, verify cleanly, and stop for owner review.
+
+## Post-run meta-audit and owner input gate
+
+At the end of every iteration, before finishing the report and opening the PR gate, the Orchestrator audits the harness itself across four areas without modifying `baseline-review-loop` automatically (harness updates stay proposed in the report so the rubric never silently weakens itself):
+
+1. **Owner Persona recall vs. objective audits:** compare what the browser Owner Persona pinned against what `npm run review:capture-sections`, `audit:ui`, `audit:composition`, `check:quality`, and Impeccable `critique` caught, noting both missed defects (false negatives) and low-value churn (false positives).
+2. **Metric gaps in `capture-sections.mjs`:** record any visual or structural defect noticed in crops or Impeccable review that `evaluateSectionMetrics()` inside `scripts/capture-sections.mjs` does not measure yet.
+3. **Orchestrator and fixture friction:** record server startup/shutdown snags, Windows PID cleanup issues, port collisions, slow fixture copies, or `design:review -- wait` timing hiccups.
+4. **Role-isolation integrity:** confirm the Implementer saw only the trial directory and checked-in skills and that the Owner Persona operated strictly through the browser UI.
+
+Close every iteration handoff by linking `crops-before/` and `crops-after/` and asking the owner these three questions:
+
+1. **Calibration:** Looking at `crops-before/` and `crops-after/`, what did the Owner Persona miss or over-flag compared to what you would have pinned yourself?
+2. **Harness tweaks:** Which of the proposed rubric, metric, or skill changes do you want folded into the fix PR before merging?
+3. **Next run:** After merge, repeat the current phase, move to the next phase or brief, or change a fixture or model?

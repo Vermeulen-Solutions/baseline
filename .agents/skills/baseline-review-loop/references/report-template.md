@@ -37,4 +37,17 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 
 ## 6. Proposed PR fix plan (awaiting owner merge before Iteration <N+1>)
 - Worktree branch: `fix/<slug>` (tests updated: ..., standards note: `standards/changes/<slug>.md`)
+
+## 7. Harness meta-audit (proposed, awaiting owner approval)
+- **Owner Persona recall vs. objective audits:** <defects caught by `review:capture-sections` / `audit:ui` / Impeccable that Owner Persona missed, or noisy low-value pins>
+- **Metric gaps in `scripts/capture-sections.mjs`:** <missing automated flags worth adding to `evaluateSectionMetrics()`>
+- **Orchestrator & fixture friction:** <server PID, port, fixture setup, or `wait` timing snags>
+- **Role-isolation integrity:** <verified blind Implementer + browser-only Owner Persona>
+- **Proposed harness updates (not applied until approved):** <specific edits to `baseline-review-loop` or `capture-sections.mjs`>
+
+## 8. Questions for the owner at this gate
+- Evidence paths: `<run>/crops-before/` and `<run>/crops-after/`
+1. **Calibration:** Looking at `crops-before/` and `crops-after/`, what did the Owner Persona miss or over-flag compared to what you would have pinned yourself?
+2. **Harness tweaks:** Which proposed rubric, metric, or skill changes should be folded into the fix PR before merging?
+3. **Next run:** After merge, repeat the current phase, move to the next phase or brief, or adjust a fixture or model?
 ```
