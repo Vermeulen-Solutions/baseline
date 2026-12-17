@@ -968,3 +968,33 @@ test('writeStore and readStore handle rapid back-to-back writes cleanly without 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('formatText prints resolved/dismissed count hint when no open comments remain and shell includes fit-to-stage wrappers', () => {
+  const withHeader = formatText([], 'store', {
+    mark: 9,
+    direction: 'approve',
+    comments: [
+      { id: 'c-1', status: 'resolved' },
+      { id: 'c-2', status: 'dismissed' },
+    ],
+  });
+  assert.match(withHeader, /\(No open comments; 2 resolved\/dismissed; pass --all to view\.\)/);
+
+  const withoutHeader = formatText([], 'store', {
+    comments: [{ id: 'c-1', status: 'resolved' }],
+  });
+  assert.match(withoutHeader, /No comments to act on in store \(1 resolved\/dismissed; pass --all to view\)\./);
+
+  const noCommentsWithHeader = formatText([], 'store', { mark: 6, direction: 'refine', comments: [] });
+  assert.match(noCommentsWithHeader, /\(No element comments\.\)/);
+
+  const noCommentsPlain = formatText([], 'store', { comments: [] });
+  assert.match(noCommentsPlain, /^No comments to act on in store\.$/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  assert.match(shellHtml, /id="stage-fit"/);
+  assert.match(shellHtml, /id="frame-wrap"/);
+  assert.match(shellHtml, /transform-origin: top left;/);
+  assert.match(shellHtml, /const syncFit = \(\) =>/);
+  assert.doesNotMatch(shellHtml, /justify-content: center;/);
+});

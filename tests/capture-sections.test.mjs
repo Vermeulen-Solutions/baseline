@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { request as httpRequest } from 'node:http';
 import {
   DEFAULT_MAX_CROPS,
   DEFAULT_SELECTORS,
   DEFAULT_WIDTHS,
   buildComparisonReport,
+  createComparisonServer,
   evaluateSectionMetrics,
   formatSummaryMarkdown,
   parseArgs,
@@ -213,6 +215,98 @@ test('parseArgs and buildComparisonReport generate self-contained Before/After H
     assert.match(html, /id="zoom-dialog"/);
     assert.equal(typeof renderComparisonHtml, 'function');
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('parseArgs and createComparisonServer serve comparison HTML and assets over loopback safely', async () => {
+  const serveDirect = parseArgs(['--serve', 'run/compare.html']);
+  assert.equal(serveDirect.serve, true);
+  assert.equal(serveDirect.serveFile, 'run/compare.html');
+  assert.equal(serveDirect.port, 4412);
+
+  const serveOut = parseArgs(['--serve', '--out', 'run/compare.html']);
+  assert.equal(serveOut.serve, true);
+  assert.equal(serveOut.out, 'run/compare.html');
+
+  const compareServe = parseArgs([
+    '--compare', 'run/crops-before', 'run/crops-after',
+    '--out', 'run/compare.html',
+    '--serve',
+    '--port', '4455',
+  ]);
+  assert.deepEqual(compareServe.compare, { before: 'run/crops-before', after: 'run/crops-after' });
+  assert.equal(compareServe.serve, true);
+  assert.equal(compareServe.port, 4455);
+
+  assert.throws(() => parseArgs(['--serve']), /--serve requires <file\.html> or --out <file\.html>/);
+  assert.throws(() => parseArgs(['--serve', 'compare.html', '--port', '99999']), /--port must be an integer between 0 and 65535/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'capture-serve-'));
+  let server;
+  try {
+    const beforeDir = path.join(dir, 'crops-before');
+    const afterDir = path.join(dir, 'crops-after');
+    mkdirSync(beforeDir, { recursive: true });
+    mkdirSync(afterDir, { recursive: true });
+    writeFileSync(path.join(beforeDir, 'shot.png'), Buffer.from('before-png'));
+    writeFileSync(path.join(afterDir, 'shot.png'), Buffer.from('after-png'));
+    writeFileSync(path.join(beforeDir, 'manifest.json'), JSON.stringify({
+      version: 1,
+      routes: ['/'],
+      widths: [1440],
+      crops: [{ route: '/', width: 1440, label: '01-hero', file: 'shot.png', box: { x: 0, y: 0, width: 1200, height: 400 }, flags: [] }],
+    }));
+    writeFileSync(path.join(afterDir, 'manifest.json'), JSON.stringify({
+      version: 1,
+      routes: ['/'],
+      widths: [1440],
+      crops: [{ route: '/', width: 1440, label: '01-hero', file: 'shot.png', box: { x: 0, y: 0, width: 1200, height: 400 }, flags: [] }],
+    }));
+
+    const outFile = path.join(dir, 'compare.html');
+    buildComparisonReport({ beforeDir, afterDir, outFile });
+
+    server = createComparisonServer({ htmlFile: outFile, port: 0, fallbackPort: false });
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const rootRes = await fetch(`${base}/`);
+    assert.equal(rootRes.status, 200);
+    assert.match(rootRes.headers.get('content-type') || '', /^text\/html/);
+    assert.match(await rootRes.text(), /Before \/ After Visual Comparison/);
+
+    const fileRes = await fetch(`${base}/compare.html`);
+    assert.equal(fileRes.status, 200);
+    assert.match(fileRes.headers.get('content-type') || '', /^text\/html/);
+
+    const beforeImgRes = await fetch(`${base}/crops-before/shot.png`);
+    assert.equal(beforeImgRes.status, 200);
+    assert.equal(beforeImgRes.headers.get('content-type'), 'image/png');
+    assert.equal(await beforeImgRes.text(), 'before-png');
+
+    const afterImgRes = await fetch(`${base}/crops-after/shot.png`);
+    assert.equal(afterImgRes.status, 200);
+    assert.equal(afterImgRes.headers.get('content-type'), 'image/png');
+    assert.equal(await afterImgRes.text(), 'after-png');
+
+    const rawReq = (reqPath, { method = 'GET', host = `127.0.0.1:${port}` } = {}) => new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: '127.0.0.1', port, path: reqPath, method, headers: { Host: host } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+    assert.equal(await rawReq('/../outside.png'), 403);
+    assert.equal(await rawReq('/crops-before/../../outside.png'), 403);
+    assert.equal(await rawReq('/compare.html', { host: `evil.example:${port}` }), 403);
+    assert.equal(await rawReq('/compare.html', { method: 'POST' }), 405);
+  } finally {
+    server?.closeAllConnections?.();
+    server?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -46,7 +46,7 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 - **Proposed harness updates (not applied until approved):** <specific edits to `baseline-review-loop` or `capture-sections.mjs`>
 
 ## 8. Questions for the owner at this gate
-- Visual comparison page: `<run>/compare.html` (backed by `<run>/crops-before/` and `<run>/crops-after/`)
+- Visual comparison page: `<run>/compare.html` (backed by `<run>/crops-before/` and `<run>/crops-after/`; serve over loopback HTTP with `npm run review:capture-sections -- --serve <run>/compare.html` or open in external Chrome)
 1. **Calibration:** Looking at `<run>/compare.html`, what did the Owner Persona miss or over-flag compared to what you would have pinned yourself?
 2. **Harness tweaks:** Which proposed rubric, metric, or skill changes should be folded into the fix PR before merging?
 3. **Next run:** After merge, repeat the current phase, move to the next phase or brief, or adjust a fixture or model?
