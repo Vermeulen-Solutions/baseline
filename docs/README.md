@@ -56,7 +56,7 @@ Agent instructions require saving the art-direction record before visual impleme
 - **[Design Framework & Token Physics](design-framework.md)**  
 Bounded fluid scales, `npm run design:tokens` lane presets and WCAG contrast checks, reading measures (`68ch`), structural layout primitives, and why editor-built landing pages use predefined sections rather than a page builder plugin.
 - **[HTML Artifact Preflight](artifact-lint.md)** `design:artifact-check` for HTML concepts and exports, without external apps or a browser.
-- **Concept review (`npm run design:review`):** browser-native review shell for HTML concepts and live local routes with element-pinned comments, drag regions, inline copy diffs, responsive resizing, and live token tuning.
+- **Concept review (`npm run design:review`):** browser-native review shell for HTML concepts and live local routes with element-pinned and drag-region comments, one-click Keep marks, inline copy diffs, responsive `320-1600px` width resizing (auto-scaling wide previews to fit narrow host windows), live `#review-tuner` token tuning, and SSE sync.
 - **[Native Composition](native-composition.md)** Open-slot Disclosure, Cluster and Sidebar contracts, intrinsic wrapping, CMS/static content ownership and manual acceptance limits.
 - **[Reusable Public Patterns & Primitives](reusable-public-patterns.md)**  
 An index of every shipped component with its props: SiteShell, Section/Container/Grid with token `gap`, Cards/media and galleries, ClientRouter lifecycle, warming and speculation-rules prefetch, progressive forms with inline field errors, skeleton geometry, directional transitions and persistent swaps, accessible Tabs/CopyButton/theme controls, BeforeAfter, Stars and quote helpers, Hours, consent-aware Analytics, ConsentBanner, click-to-load VideoEmbed/MapEmbed, heading/TOC/Callout/Steps primitives, and platform capabilities.
@@ -95,6 +95,7 @@ How `/_styleguide` renders components and responsive stress cases in isolation b
 - **[Font Source Preflight](font-preflight.md)** Exact-case local font references, format/header and descriptor checks, typography roles, unresolved-source advice and the browser acceptance boundary.
 - **[Local Visual Regression Testing](visual-regression.md)**  
 Local-first Chromium screenshot regression testing harness for Windows, macOS and Linux, with per-system references (`npm run test:visual`). Catch unintended layout reflows without Docker or consuming GitHub Actions runner quotas.
+- **Section Captures & Visual Comparison (`npm run review:capture-sections`):** maintainer-only cropped section captures (`--base <origin>`) and interactive Before / After HTML comparison reports (`--compare ... --out <file.html>` with `--serve` loopback viewing).
 
 ---
 
