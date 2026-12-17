@@ -31,7 +31,7 @@ test('evals/skills/README.md exists and documents the fast eval suite', () => {
 
 test('every Vermeulen-maintained Baseline skill has a valid, discriminative turn-1 eval case', () => {
   const expected = maintainedSkills();
-  assert.ok(expected.length >= 10);
+  assert.ok(expected.length >= 8);
 
   for (const skill of expected) {
     const caseDir = join(EVALS_DIR, skill);

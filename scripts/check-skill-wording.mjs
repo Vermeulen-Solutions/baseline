@@ -57,7 +57,6 @@ const JUDGMENT = new RegExp([
 ].join('|'), 'giu');
 const SHOUTING = /\b(?:MUST(?: NOT)?|NEVER|ALWAYS|CRITICAL|IMPORTANT|REQUIRED|DO NOT|DON'T)\b/gu;
 const ALLOW = /<!--\s*wording-ok:\s*\S[^>]*-->/u;
-const CANVAS_SKILLS = new Set(['brilliant-site-design', 'opendesign-site-design', 'openpencil-site-design', 'penpot-site-design']);
 const HIDDEN_UNICODE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u061C\uFEFF]/u;
 const PIPED_REMOTE_SHELL = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|fish|python3?|node|perl|ruby|iex|Invoke-Expression|pwsh|powershell)\b/iu;
 const BINARY_EXT = /\.(?:png|jpe?g|gif|webp|avif|woff2?|ttf|otf|ico|pdf|zip|gz|tar|wasm)$/iu;
@@ -139,14 +138,6 @@ export function checkMarkdown(file, markdown) {
       if (!description) findings.push({ file, line: 1, rule: 'description', match: 'missing', key: 'description' });
       else if (description.length > 1024) findings.push({ file, line: 1, rule: 'description', match: `${description.length} characters`, key: 'description' });
       else if (/^(?:I|I'm|I'll|We|You|Your)\b/u.test(description)) findings.push({ file, line: 1, rule: 'description', match: description.split(/\s+/u).slice(0, 3).join(' '), key: 'description' });
-      if (folder && CANVAS_SKILLS.has(folder)) {
-        if (!markdown.includes('site-art-direction/references/design-iteration.md')) {
-          findings.push({ file, line: 1, rule: 'canvas-contract', match: 'missing link to site-art-direction/references/design-iteration.md', key: 'canvas-contract' });
-        }
-        if (description && !/\bHTML\/browser\b/iu.test(description)) {
-          findings.push({ file, line: 1, rule: 'canvas-contract', match: 'description does not state the HTML/browser default', key: 'canvas-contract' });
-        }
-      }
     }
   }
   return findings;

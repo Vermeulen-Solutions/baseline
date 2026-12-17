@@ -283,6 +283,45 @@
       color: #bae6fd;
       border: 1px solid rgba(56, 189, 248, 0.4);
     }
+    .badge--unsent {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fde68a;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      font-weight: 600;
+    }
+    .btn--primary .badge--unsent {
+      background: rgba(24, 24, 27, 0.22);
+      color: var(--br-accent-ink);
+      border-color: rgba(24, 24, 27, 0.28);
+    }
+    .top-vp-bar {
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 2;
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 4px;
+      border-radius: 999px;
+      background: var(--br-bg);
+      backdrop-filter: blur(14px) saturate(160%);
+      border: 1px solid var(--br-border);
+      box-shadow: var(--br-shadow);
+    }
+    .top-vp-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding-left: 4px;
+      border-left: 1px solid var(--br-border);
+    }
+    .top-vp-bar .btn {
+      height: 26px;
+      padding: 0 9px;
+      font-size: 12px;
+    }
 
     .pin {
       position: fixed;
@@ -445,6 +484,12 @@
       font-size: 12px;
       cursor: pointer;
     }
+    .direction-pill[aria-pressed="true"][data-direction="approve"] {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.22);
+      color: #a7f3d0;
+      font-weight: 600;
+    }
     .direction-pill[aria-pressed="true"][data-direction="on_track"] {
       border-color: var(--br-ok);
       background: rgba(74, 222, 128, 0.16);
@@ -484,7 +529,7 @@
 
     .drawer, .tuner {
       position: fixed;
-      top: 14px;
+      top: 50px;
       right: 12px;
       bottom: calc(var(--br-toolbar-h, 42px) + 22px);
       width: min(364px, calc(100vw - 24px));
@@ -834,15 +879,32 @@
     const script = document.getElementById('review-tuner');
     if (!script) return [];
     let parsed;
-    try { parsed = JSON.parse(script.textContent || ''); } catch { return []; }
-    const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.controls) ? parsed.controls : []);
+    try { parsed = JSON.parse(script.textContent || ''); }
+    catch (err) {
+      console.warn('[baseline-review] Invalid JSON in #review-tuner script tag:', err?.message || err);
+      return [];
+    }
+    if (!Array.isArray(parsed) && !(parsed && Array.isArray(parsed.controls))) {
+      console.warn('[baseline-review] #review-tuner must be a JSON array or { controls: [...] } object.');
+      return [];
+    }
+    const list = Array.isArray(parsed) ? parsed : parsed.controls;
     const out = [];
     for (const item of list.slice(0, 40)) {
-      if (!item || typeof item !== 'object') continue;
+      if (!item || typeof item !== 'object') {
+        console.warn('[baseline-review] #review-tuner control ignored: expected object, got', item);
+        continue;
+      }
       const varName = typeof item.var === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(item.var.trim()) ? item.var.trim() : null;
       const propName = typeof item.property === 'string' && /^[a-zA-Z-]{1,64}$/.test(item.property.trim()) ? item.property.trim().toLowerCase() : null;
       const property = varName || propName;
-      if (!property) continue;
+      if (!property) {
+        const wrongKey = ['prop', 'name', 'token', 'cssVar'].find((k) => typeof item[k] === 'string' && item[k].trim());
+        console.warn(
+          `[baseline-review] #review-tuner control ignored: missing valid "var" (e.g. "--radius-card") or "property" key${wrongKey ? ` (found "${wrongKey}": "${item[wrongKey]}")` : ''}.`,
+        );
+        continue;
+      }
       const selector = typeof item.selector === 'string' && item.selector.trim() ? item.selector.trim().slice(0, 200) : (varName ? ':root' : 'body');
       let targetEl = null;
       try { targetEl = document.querySelector(selector); } catch { targetEl = null; }
@@ -1023,6 +1085,7 @@
   ];
 
   const DIRECTIONS = [
+    { id: 'approve', label: 'Approve / Settled' },
     { id: 'on_track', label: 'On track' },
     { id: 'refine', label: 'Close, refine' },
     { id: 'rethink', label: 'Rethink from scratch' },
@@ -1106,6 +1169,7 @@
       const isFramed = (() => {
         try { return window.self !== window.top; } catch { return true; }
       })();
+      this._isFramed = isFramed;
 
       this.state = {
         pickMode: false,
@@ -1120,6 +1184,7 @@
         filter: 'open',
         allPages: false,
         revision: -1,
+        lastSentAt: null,
         comments: [],
         unanchoredIds: new Set(),
         direction: null,
@@ -1257,6 +1322,15 @@
           <button type="button" class="btn btn--primary" data-act="comment-group">Comment</button>
           <button type="button" class="btn btn--ghost" data-act="clear-select">Clear</button>
         </div>
+        <div class="top-vp-bar" role="region" aria-label="Viewport controls" ${isFramed ? 'hidden' : ''}>
+          <button type="button" class="btn" data-act="replay" title="Reload preview to replay motion">Replay</button>
+          <div class="top-vp-group" data-vp role="group" aria-label="Preview width">
+            <button type="button" class="btn" data-act="vp-full" aria-pressed="true">Full</button>
+            <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
+            <button type="button" class="btn" data-act="vp" data-w="768">768</button>
+            <button type="button" class="btn" data-act="vp" data-w="390">390</button>
+          </div>
+        </div>
         <button type="button" class="collapsed-pill" data-act="expand" aria-label="Expand review bar" hidden>
           ${ICONS.comment}
           <span>Review</span>
@@ -1270,11 +1344,6 @@
           <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
           <button type="button" class="btn" data-act="copy-edit" aria-pressed="false" title="Click text to edit copy inline (e)">${ICONS.editText}<span>Edit text</span></button>
           <button type="button" class="btn" data-act="pause-motion" aria-pressed="false" title="Pause CSS, WAAPI, and video motion (p)">${ICONS.pause}<span>Pause</span></button>
-          <div class="nav-group" data-vp ${isFramed ? 'hidden' : ''} role="group" aria-label="Preview width">
-            <button type="button" class="btn" data-act="vp" data-w="1440">1440</button>
-            <button type="button" class="btn" data-act="vp" data-w="768">768</button>
-            <button type="button" class="btn" data-act="vp" data-w="390">390</button>
-          </div>
           <div class="nav-group" data-nav hidden>
             <button type="button" class="btn btn--icon" data-act="prev" aria-label="Previous page">‹</button>
             <select class="nav-select" aria-label="Select page or version"></select>
@@ -1284,7 +1353,7 @@
             ${ICONS.notes}<span>Notes</span> <span class="badge" data-count>0</span>
           </button>
           <button type="button" class="btn" data-act="copy">${ICONS.copy}<span>Copy</span></button>
-          <button type="button" class="btn" data-act="send">${ICONS.send}<span>Send</span></button>
+          <button type="button" class="btn" data-act="send">${ICONS.send}<span>Send</span> <span class="badge badge--unsent" data-unsent-count hidden>0 unsent</span></button>
           <button type="button" class="btn btn--icon" data-act="collapse" aria-label="Collapse review bar" title="Collapse review bar">${ICONS.collapse}</button>
         </nav>
       `;
@@ -1321,6 +1390,7 @@
         tunerSaveBtn: shadow.querySelector('[data-act="tune-save"]'),
         tunerChangedCount: shadow.querySelector('[data-tuner-changed]'),
         toolbar: shadow.querySelector('.toolbar'),
+        topVpBar: shadow.querySelector('.top-vp-bar'),
         sseDot: shadow.querySelector('.sse-dot'),
         collapsedPill: shadow.querySelector('.collapsed-pill'),
         collapsedCount: shadow.querySelector('[data-collapsed-count]'),
@@ -1333,6 +1403,7 @@
         navSelect: shadow.querySelector('.nav-select'),
         drawerBtn: shadow.querySelector('[data-act="drawer"]'),
         sendBtn: shadow.querySelector('[data-act="send"]'),
+        unsentCountBadge: shadow.querySelector('[data-unsent-count]'),
         countBadge: shadow.querySelector('[data-count]'),
         scopeBtn: shadow.querySelector('[data-act="toggle-scope"]'),
       };
@@ -1555,6 +1626,7 @@
     _setCollapsed(collapsed) {
       this.state.collapsed = Boolean(collapsed);
       this.els.toolbar.hidden = this.state.collapsed;
+      if (this.els.topVpBar && !this._isFramed) this.els.topVpBar.hidden = this.state.collapsed;
       this.els.collapsedPill.hidden = !this.state.collapsed;
       if (this.state.collapsed && this.state.pickMode) this._setPickMode(false);
       if (this.state.collapsed && this.state.tunePickMode) this._setTunePickMode(false);
@@ -1579,6 +1651,8 @@
         if (act === 'tune-save') return this._saveTunerComment();
         if (act === 'collapse') return this._setCollapsed(true);
         if (act === 'expand') return this._setCollapsed(false);
+        if (act === 'replay') return window.location.reload();
+        if (act === 'vp-full') return this._notify('Full width');
         if (act === 'vp') return window.location.assign(`/__review/shell?path=${encodeURIComponent(currentRoute())}&w=${encodeURIComponent(target.dataset.w)}`);
         if (act === 'comment-group') return this._openGroupComposer();
         if (act === 'clear-select') return this._clearSelection();
@@ -2171,8 +2245,16 @@
 
     _syncSendStyle() {
       const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
+      const unsentCount = this.state.comments.filter(
+        (c) => isActiveStatus(c.status) && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
+      ).length;
       const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
-      this.els.sendBtn.classList.toggle('btn--primary', (openCount > 0 || hasVerdict) && !this.state.pickMode && !this.state.copyMode);
+      if (this.els.unsentCountBadge) {
+        this.els.unsentCountBadge.textContent = `${unsentCount} unsent`;
+        this.els.unsentCountBadge.hidden = unsentCount === 0;
+      }
+      this.els.sendBtn.dataset.hasUnsent = String(unsentCount > 0);
+      this.els.sendBtn.classList.toggle('btn--primary', (unsentCount > 0 || openCount > 0 || hasVerdict) && !this.state.pickMode && !this.state.copyMode);
     }
 
     _toggleSelection(el) {
@@ -2934,6 +3016,7 @@
       const prevById = new Map(this.state.comments.map((c) => [c.id, c]));
       const hadInitial = this.state.revision >= 0;
       this.state.revision = store.revision ?? 0;
+      this.state.lastSentAt = store.lastSentAt ?? null;
       this.state.direction = store.direction ?? null;
       this.state.mark = store.mark !== undefined ? store.mark : null;
       this.state.sendNote = store.sendNote || '';

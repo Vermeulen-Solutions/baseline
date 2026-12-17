@@ -21,11 +21,16 @@ export function responsiveImageInput(src: unknown, width?: number, height?: numb
   const source = typeof src === 'string' ? src : candidate?.src;
   let original = '';
   if (typeof source === 'string' && source && !/[\s\\\u0000-\u001f]/.test(source) && !source.startsWith('//')) {
-    try { if (['http:', 'https:'].includes(new URL(source, 'https://image.invalid/').protocol)) original = source; }
-    catch { /* Malformed sources render reserved fallback space. */ }
+    // Vite inlines imported SVGs smaller than assetsInlineLimit (~4KB) as data:image/svg+xml URIs.
+    if (/^data:image\/svg\+xml(?:;[a-z0-9=+-]+)*(?:;base64)?,/i.test(source)) {
+      original = source;
+    } else {
+      try { if (['http:', 'https:'].includes(new URL(source, 'https://image.invalid/').protocol)) original = source; }
+      catch { /* Malformed sources render reserved fallback space. */ }
+    }
   }
   const metadata = original && candidate && dimension(candidate.width) && dimension(candidate.height) && typeof candidate.format === 'string' ? candidate as ImageMetadata : undefined;
-  const isSvg = metadata?.format === 'svg' || /\.svg(?:$|[?#])/i.test(original);
+  const isSvg = metadata?.format === 'svg' || /^data:image\/svg\+xml/i.test(original) || /\.svg(?:$|[?#])/i.test(original);
   // Imported assets carry native bounds. Preserve their ratio when a display
   // width is authored, and never generate a candidate beyond the native width.
   const nativeWidth = dimension(metadata?.width) ?? dimension(width);

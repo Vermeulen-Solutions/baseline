@@ -81,15 +81,14 @@ test('distribution pins skills and helpers by normalized content and compares a 
     put(baseline, '.agents/skills/site-art-direction/SKILL.md', 'new\n');
     put(site, '.agents/skills/site-art-direction/SKILL.md', 'old\n');
     put(baseline, '.agents/skills/emdash-cli/SKILL.md', 'cli\n');
-    put(baseline, '.agents/skills/penpot-site-design/SKILL.md', 'optional\n');
     writeFileSync(path.join(site, '.agents/skills/impeccable/SKILL.md'), 'one\r\ntwo\r\n');
     put(site, '.agents/skills/impeccable/scripts/bin/linux-x64/impeccable', 'cached engine');
     put(site, 'scripts/audit-ui.mjs', 'site copy\n');
     const pins = distributionOf(baseline);
-    assert.deepEqual(Object.keys(pins.skills), ['emdash-cli', 'impeccable', 'penpot-site-design', 'site-art-direction']);
+    assert.deepEqual(Object.keys(pins.skills), ['emdash-cli', 'impeccable', 'site-art-direction']);
     assert.equal(skillTreeHash(path.join(site, '.agents/skills'), 'impeccable').sha256, pins.skills.impeccable.sha256, 'CRLF and the engine cache do not count');
-    const emdash = compareDistribution(site, pins, 'emdash');
-    assert.deepEqual(emdash.skills, { current: ['impeccable'], differs: ['site-art-direction'], missing: ['emdash-cli'], optionalAbsent: ['penpot-site-design'] });
+    const emdash = compareDistribution(site, { ...pins, skills: { ...pins.skills, 'optional-skill': { sha256: '0'.repeat(64) } }, optionalSkills: ['optional-skill'] }, 'emdash');
+    assert.deepEqual(emdash.skills, { current: ['impeccable'], differs: ['site-art-direction'], missing: ['emdash-cli'], optionalAbsent: ['optional-skill'] });
     assert.deepEqual(emdash.tools, { current: ['scripts/skill-sync.mjs'], differs: [] }, 'helpers the release does not ship are ignored');
     assert.deepEqual(compareDistribution(site, pins, 'static').skills.missing, [], 'static sites are not asked for EmDash skills');
     assert.deepEqual(distributionLags(emdash), ['skills not installed: emdash-cli', 'skills differ from the release: site-art-direction', 'Impeccable 4.8.1 (release has 4.9.2)']);

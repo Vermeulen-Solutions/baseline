@@ -176,12 +176,7 @@ test('the paragraphs this repository\'s instruction files share read the same in
   assert.deepEqual(checkInstructionCopies(process.cwd()), []);
 });
 
-test('canvas contract and static security checks catch drift, YAML bugs, hidden unicode, and piped shell execution', () => {
-  const missingDefault = '---\nname: penpot-site-design\ndescription: Design in Penpot.\n---\nSee [design-iteration](../site-art-direction/references/design-iteration.md).\n';
-  assert.deepEqual(rules(checkMarkdown('.agents/skills/penpot-site-design/SKILL.md', missingDefault)), ['canvas-contract:description does not state the html/browser default']);
-  const missingLink = '---\nname: penpot-site-design\ndescription: Design in Penpot. HTML/browser is the default.\n---\nNo link.\n';
-  assert.deepEqual(rules(checkMarkdown('.agents/skills/penpot-site-design/SKILL.md', missingLink)), ['canvas-contract:missing link to site-art-direction/references/design-iteration.md']);
-
+test('static security checks catch YAML bugs, hidden unicode, and piped shell execution', () => {
   const root = mkdtempSync(join(tmpdir(), 'skill-security-'));
   try {
     const write = (file, text) => { mkdirSync(join(root, file, '..'), { recursive: true }); writeFileSync(join(root, file), text); };

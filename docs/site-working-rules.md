@@ -22,11 +22,7 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 ## Skills and documentation
 
 - `new-site-workflow`: required sequencing and handoffs for a complete new site or rebuild.
-- `site-art-direction`: brief-led visual direction before frontend implementation. Default to HTML/browser concepts served with `npm run design:review` when no canvas is requested (it already supports element-pinned comments). Explicitly offer OpenDesign, OpenPencil, Brilliant and Penpot as optional alternatives. Compare two or three distinct directions side by side on every surface. Consult `references/design-iteration.md` for review mechanics and `references/aesthetic-lanes.md` for lane/metaphor selection.
-- `brilliant-site-design`: editable local concepts with native token mapping, live-state checks and verified fixed-width-to-Astro translation ([Brilliant onboarding](brilliant-onboarding.md)).
-- `opendesign-site-design`: local HTML/CSS canvas with 154 bundled design systems, 188 examples, and `od lint` validation ([OpenDesign onboarding](opendesign-onboarding.md)).
-- `openpencil-site-design`: local desktop canvas for vector nodes, variable bindings, and `.fig` files ([OpenPencil onboarding](openpencil-onboarding.md)).
-- `penpot-site-design`: shared cloud design canvas for team collaboration and browser review ([Penpot onboarding](penpot-onboarding.md)).
+- `site-art-direction`: brief-led visual direction before frontend implementation using HTML/browser concepts and live Astro previews served with `npm run design:review`. Compare two or three distinct directions side by side. Consult `references/design-iteration.md` for review mechanics and `references/aesthetic-lanes.md` for lane/metaphor selection.
 - `impeccable`: bounded visual critique and UI refinement after rendered pages are available.
 - `building-emdash-site`: content queries, schema, Portable Text, site features.
 - `emdash-cli`: current CLI operations and editing flow.
@@ -76,7 +72,7 @@ When modifying an existing, deployed site in response to client change requests,
 - **Navigation & menu sync**: When adding, renaming, or removing routes, update site navigation links in `Base.astro`, shared navigation configs, or EmDash CMS menus and `seed/seed.json`.
 - **Asset preparation and placement**: During new builds and day-2 maintenance, run `media:prepare` on incoming imagery, inspect the manifest and representative results, then add eligible copies to `src/assets/` using native Astro images or upload them into the selected EmDash Media Library. Keep full-size handoff originals outside the library and Git. Use `media:upload` for prepared EmDash batches with destination-bound receipts and stored-byte readback. See [media preparation](media-preparation.md). Never place site content imagery directly into `public/`.
 - **Renaming or removing routes**: Always preserve SEO and existing links with 301 redirects, each source path in exactly one place. Static sites use `redirects` in `astro.config.mjs`. On EmDash sites, content URLs belong to EmDash's **Redirects** screen, which the site owner manages: changing a published entry's slug creates the 301 automatically, a removed page gets a redirect or a `410 Gone` rule there, and the **404 Errors** tab lists missed URLs to fix. Use `redirects` in `astro.config.mjs` on an EmDash site only for paths the code owns (a route the code renamed, `/pages/home` to `/`). Never define the same source path in both: EmDash does not document which one wins, and a config entry an editor cannot see would keep overriding the rule they changed.
-- **Verification:** Always run `npm run verify` (lint, art direction, token audits, typecheck, tests) before submitting changes.
+- **Verification:** Always run `npm run verify` (full root or static verification) or `npm run verify:site` on EmDash client sites before submitting changes. On EmDash dev servers (`npm run dev`), inline ProseMirror editing (`?_edit=1`) is also toggled on real routes through `#emdash-edit-toggle`, which sets the `emdash-edit-mode=true` cookie cleanly without altering route URLs.
 
 ## Production runtime hardening
 

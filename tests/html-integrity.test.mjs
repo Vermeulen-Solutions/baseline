@@ -293,6 +293,7 @@ test('HTML auditor flags editorial-absolute-link on own origin and preview hosts
     <a href="https://example.org/about/">Own HTTPS</a>
     <a href="http://example.org/about/">Own HTTP</a>
     <a href="http://localhost:4321/about/">Localhost</a>
+    <a href="http://127.0.0.1:4321/about/">Loopback IPv4</a>
     <a href="https://preview.example.workers.dev/about/">Workers preview</a>
     <a href="https://branch.example.pages.dev/about/">Pages preview</a>
   </body></html>`,
@@ -300,10 +301,11 @@ test('HTML auditor flags editorial-absolute-link on own origin and preview hosts
 }, root => {
   const errors = auditHTMLIntegrity(path.join(root, 'dist'), { cwd: root }).errors;
   const absoluteErrors = errors.filter(e => e.rule === 'editorial-absolute-link');
-  assert.equal(absoluteErrors.length, 5, JSON.stringify(errors));
+  assert.equal(absoluteErrors.length, 6, JSON.stringify(errors));
   assert.ok(absoluteErrors.some(e => e.message.includes('https://example.org/about/')));
   assert.ok(absoluteErrors.some(e => e.message.includes('http://example.org/about/')));
   assert.ok(absoluteErrors.some(e => e.message.includes('localhost:4321')));
+  assert.ok(absoluteErrors.some(e => e.message.includes('127.0.0.1:4321')));
   assert.ok(absoluteErrors.some(e => e.message.includes('workers.dev')));
   assert.ok(absoluteErrors.some(e => e.message.includes('pages.dev')));
   // Head tags, external links, mailto, code snippets, and root-relative links are never flagged.

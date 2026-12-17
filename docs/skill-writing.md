@@ -63,7 +63,6 @@ A change to what agents are told reaches them by more than one path, and a path 
 - root `AGENTS.md` (the Baseline checkout and EmDash sites) and `profiles/static/project/AGENTS.md` (static sites). They are two files edited by hand, and a site gets only one of them. The root file gained the sentence on settling one section with the owner and the static file did not, so static sites started without it; `check:skills` now reports a paragraph that both files hold and that no longer matches (`copy-drift`). A paragraph one file states in its own words is not found.
 - the stage references of the Standard track and `new-site-workflow/references/express-track.md`, which takes a small site through the same stages in fewer words;
 - `new-site-workflow/references/start-and-build-out.md`: the session that builds from `audit/blueprint.md` opens the Stage 5 reference only after its pages are built, so a rule for the moment of writing goes into what the blueprint must say;
-- the four design-surface skills (`opendesign-site-design`, `openpencil-site-design`, `penpot-site-design`, `brilliant-site-design`) and the design-system files they write;
 - `docs/prompt-library.md`, whose prompts owners paste into a session, and `docs/agent-documentation.md`;
 - the schema a skill shows for a record and the script that reads the record (the Art Direction Record schema listed four lanes where `check:art-direction` accepted seven), and the message a check prints when it fails.
 
@@ -89,7 +88,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | What each text does when it is longer, decided before its markup | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Decide what each text does when it is longer, before writing its markup" | `check:art-direction`; `audit:composition` `text-cut` `text-squeezed` `text-covered`; `audit:ui` `large-text-squeezed` |
 | Nothing stands in for a fact the client has not given | `.agents/skills/site-art-direction/references/world-building.md` › "Nothing on the page stands in for a fact the client has not given" | `audit:composition` `placeholder-text` |
 | The patterns that read as a generated page | `.agents/skills/astro-site-design/SKILL.md` › "generic-fingerprint check" | `audit:composition` |
-| Which design surface is offered, and that it is offered once | `.agents/skills/site-art-direction/references/design-iteration.md` › "Recommend a surface once" | review only |
+| Browser design review surface (`npm run design:review`) | `.agents/skills/site-art-direction/references/design-iteration.md` › "Review surface" | review only |
 | Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | review only |
 | Interaction CSS: hover, focus, reduced motion, tokens | `AGENTS.md` › "Interaction CSS stays zero-JS and token-bound" | `check:css` |
 | Motion properties, easing and durations | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Properties, easing and duration" | `check:css` `transition-all` |
@@ -97,7 +96,8 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Copy devices and their budget | `.agents/skills/new-site-workflow/references/copy-voice.md` › "The device budget, per page" | `check:quality` `copy-tell` |
 | Non-breaking spaces in French copy | `.agents/skills/new-site-workflow/references/copy-voice.md` › "French spacing" | `audit:composition` `text-stranded` |
 | Two-stage HTML component lab | `.agents/skills/site-art-direction/references/design-iteration.md` › "Two-stage HTML component lab" | review only |
-| Live browser tuning for final proportions | `.agents/skills/site-art-direction/references/design-iteration.md` › "Live browser tuning for final proportions" | review only |
+| Live browser tuning and `wait` semantics | `.agents/skills/site-art-direction/references/design-iteration.md` › "Live browser tuning" | review only |
+| Pre-review spacing, alignment and asset check | `.agents/skills/site-art-direction/references/design-iteration.md` › "Pre-review spacing, alignment and asset check" | review only |
 | Break out when iteration stalls | `.agents/skills/site-art-direction/references/design-iteration.md` › "Break out when iteration stalls" | review only |
 | Structural vs. interactive color separation | `.agents/skills/site-art-direction/SKILL.md` › "Structural vs. interactive color separation" | review only |
 | Purpose reads before style | `.agents/skills/site-art-direction/SKILL.md` › "Purpose reads before style" | review only |

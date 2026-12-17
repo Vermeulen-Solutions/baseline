@@ -273,7 +273,7 @@ export function findBrokenLinks(targets = ['docs'], { skip = [] } = {}) {
 export const LINK_TARGETS = ['docs', 'AGENTS.md', 'CONTRIBUTING.md', 'README.md', 'PRODUCT.example.md', '.agents/skills'];
 export const LINK_SKIP = [
   '.agents/skills/impeccable/', '.agents/skills/building-emdash-site/', '.agents/skills/creating-plugins/',
-  '.agents/skills/emdash-cli/', '.agents/skills/upgrading-emdash/', '.agents/skills/openpencil-site-design/references/upstream/',
+  '.agents/skills/emdash-cli/', '.agents/skills/upgrading-emdash/',
 ];
 
 if (process.argv[1] && process.argv[1].endsWith('check-docs-format.mjs')) {

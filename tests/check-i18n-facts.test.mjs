@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { checkI18nFacts, configI18n, configLocales, factFindings, readStaticTranslationEntries, readTranslationEntries, translationParityFindings } from '../scripts/check-i18n-facts.mjs';
 
@@ -110,6 +112,19 @@ INSERT INTO ec_pages VALUES
       result.parity.findings.map(item => `${item.kind}:${item.group}:${item.locale}`).sort(),
       ['missing-locale-variant:p3:en', 'stale-translation:g-home:en']
     );
+
+    // Closed WAL database must leave no -wal/-shm sidecars after check:i18n-facts, and CLI output includes slug.
+    const walDb = new DatabaseSync(path.join(dir, 'data.db'));
+    walDb.exec('PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;');
+    walDb.close();
+    assert.equal(existsSync(path.join(dir, 'data.db-shm')), false);
+    assert.equal(existsSync(path.join(dir, 'data.db-wal')), false);
+    const cliRun = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/check-i18n-facts.mjs', import.meta.url)), '--parity'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(cliRun.status, 0, cliRun.stderr);
+    assert.match(cliRun.stdout, /a-propos \/ p3/);
+    assert.match(cliRun.stdout, /home \/ g-home/);
+    assert.equal(existsSync(path.join(dir, 'data.db-shm')), false);
+    assert.equal(existsSync(path.join(dir, 'data.db-wal')), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

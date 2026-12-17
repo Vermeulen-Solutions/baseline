@@ -67,10 +67,10 @@ test('a killed skill apply leaves a recoverable journal and binary corruption is
   } finally { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('emdash-sync-test-')); await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('added Penpot and OpenPencil membership stages without replacing existing local site guidance', async () => {
-  assert.ok(sources.site.skills.includes('penpot-site-design'));
-  assert.ok(sources.site.skills.includes('openpencil-site-design'));
-  assert.ok(sources.site.skills.includes('opendesign-site-design'));
+test('site skill inventory stages references without replacing existing local site guidance', async () => {
+  assert.ok(sources.site.skills.includes('site-migration'));
+  assert.ok(sources.site.skills.includes('astro-site-design'));
+  assert.ok(sources.site.skills.includes('site-art-direction'));
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-sync-test-'));
   try {
     const config = sources.site;
@@ -79,15 +79,15 @@ test('added Penpot and OpenPencil membership stages without replacing existing l
     await fs.writeFile(path.join(root, existing), '# Locally calibrated direction\n');
     const before = await inventory(path.join(root, '.agents', 'skills'), config.skills);
     const files = Object.fromEntries(config.skills.map(name => [name + '/SKILL.md', { bytes: Buffer.from('# Incoming\n'), mode: '100644' }]));
-    files['penpot-site-design/assets/design-handoff.md'] = { bytes: Buffer.from('# Portable handoff\n'), mode: '100644' };
-    files['openpencil-site-design/references/connection-and-api.md'] = { bytes: Buffer.from('# OpenPencil API\n'), mode: '100644' };
+    files['site-art-direction/references/design-iteration.md'] = { bytes: Buffer.from('# Design iteration\n'), mode: '100644' };
+    files['astro-site-design/references/native-platform.md'] = { bytes: Buffer.from('# Native platform\n'), mode: '100644' };
     const candidate = { commitSha: 'c'.repeat(40), files };
     const report = await review(root, config, candidate);
     assert.deepEqual(report.conflicts, ['site-art-direction/SKILL.md']);
     const id = await stageSync(root, 'site', config, candidate, report);
     assert.deepEqual(await inventory(path.join(root, '.agents', 'skills'), config.skills), before);
-    assert.equal(await fs.readFile(path.join(root, '.emdash/skill-sync', id, 'incoming/penpot-site-design/assets/design-handoff.md'), 'utf8'), '# Portable handoff\n');
-    assert.equal(await fs.readFile(path.join(root, '.emdash/skill-sync', id, 'incoming/openpencil-site-design/references/connection-and-api.md'), 'utf8'), '# OpenPencil API\n');
+    assert.equal(await fs.readFile(path.join(root, '.emdash/skill-sync', id, 'incoming/site-art-direction/references/design-iteration.md'), 'utf8'), '# Design iteration\n');
+    assert.equal(await fs.readFile(path.join(root, '.emdash/skill-sync', id, 'incoming/astro-site-design/references/native-platform.md'), 'utf8'), '# Native platform\n');
     await assert.rejects(applySync(root, 'site', id), /conflict|resolution/i);
     assert.deepEqual(await inventory(path.join(root, '.agents', 'skills'), config.skills), before);
   } finally { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('emdash-sync-test-')); await fs.rm(root, { recursive: true, force: true }); }
@@ -150,33 +150,38 @@ test('a locked skill directory is retried, then rolled back with a clear cause, 
 test('optional bundled skills bootstrap fresh checkouts without widening an existing ownership receipt', async () => {
   const { memberSkills } = await import('../scripts/skill-sync.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-sync-test-'));
+  sources.site.bundledOptionalSkills.push('optional-extra-skill');
   try {
-    assert.ok(!(await memberSkills(root, 'site')).includes('brilliant-site-design'));
-    const skill = path.join(root, '.agents/skills/brilliant-site-design');
+    assert.ok(!(await memberSkills(root, 'site')).includes('optional-extra-skill'));
+    const skill = path.join(root, '.agents/skills/optional-extra-skill');
     await fs.mkdir(skill, { recursive: true });
     await fs.writeFile(path.join(skill, 'SKILL.md'), '# Local bundled guidance\n');
-    assert.ok((await memberSkills(root, 'site')).includes('brilliant-site-design'), 'fresh checkout discovers its bundled skill');
+    assert.ok((await memberSkills(root, 'site')).includes('optional-extra-skill'), 'fresh checkout discovers its bundled skill');
     await fs.mkdir(path.join(root, '.emdash'));
     const receipt = path.join(root, '.emdash/site-skills.json');
     await fs.writeFile(receipt, JSON.stringify({ skills: sources.site.skills }));
-    assert.ok(!(await memberSkills(root, 'site')).includes('brilliant-site-design'), 'an old receipt wins over an unrecorded local folder');
+    assert.ok(!(await memberSkills(root, 'site')).includes('optional-extra-skill'), 'an old receipt wins over an unrecorded local folder');
     await fs.writeFile(receipt, JSON.stringify({ files: {} }));
-    assert.ok(!(await memberSkills(root, 'site')).includes('brilliant-site-design'), 'a receipt without a skill array is not a fresh checkout');
-    await fs.writeFile(receipt, JSON.stringify({ skills: [...sources.site.skills, 'brilliant-site-design'] }));
-    assert.ok((await memberSkills(root, 'site')).includes('brilliant-site-design'), 'explicit recorded adoption remains managed');
-  } finally { assert.ok(path.basename(root).startsWith('emdash-sync-test-')); await fs.rm(root, { recursive: true, force: true }); }
+    assert.ok(!(await memberSkills(root, 'site')).includes('optional-extra-skill'), 'a receipt without a skill array is not a fresh checkout');
+    await fs.writeFile(receipt, JSON.stringify({ skills: [...sources.site.skills, 'optional-extra-skill'] }));
+    assert.ok((await memberSkills(root, 'site')).includes('optional-extra-skill'), 'explicit recorded adoption remains managed');
+  } finally {
+    sources.site.bundledOptionalSkills.pop();
+    assert.ok(path.basename(root).startsWith('emdash-sync-test-'));
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
-test('stage offers uninstalled Brilliant, explicit adoption persists and helper drift is reported', async () => {
+test('stage offers uninstalled upstream skills, explicit adoption persists and helper drift is reported', async () => {
   const { runSync, memberSkills } = await import('../scripts/skill-sync.mjs');
   const { createHash } = await import('node:crypto');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-sync-test-'));
   try {
     const sha = 'd'.repeat(40), blob = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     const upstreamHelper = Buffer.from('// upstream helper\n');
-    const files = Object.fromEntries([...sources.site.skills, 'brilliant-site-design'].map(name => [`.agents/skills/${name}/SKILL.md`, Buffer.from(`# ${name}\n`)]));
+    const files = Object.fromEntries([...sources.site.skills, 'optional-extra-skill'].map(name => [`.agents/skills/${name}/SKILL.md`, Buffer.from(`# ${name}\n`)]));
     files['scripts/skill-sync.mjs'] = upstreamHelper;
-    const tree = [...[...sources.site.skills, 'brilliant-site-design', 'building-emdash-site'].map(name => ({ path: `.agents/skills/${name}`, type: 'tree' })),
+    const tree = [...[...sources.site.skills, 'optional-extra-skill', 'building-emdash-site'].map(name => ({ path: `.agents/skills/${name}`, type: 'tree' })),
       ...Object.entries(files).map(([p, bytes]) => ({ path: p, type: 'blob', mode: '100644', sha: blob(bytes) }))];
     const request = async url => {
       if (url.includes('/commits/')) return new Response(JSON.stringify({ sha }));
@@ -188,16 +193,16 @@ test('stage offers uninstalled Brilliant, explicit adoption persists and helper 
     await fs.mkdir(path.join(root, '.agents', 'skills'), { recursive: true });
     await fs.writeFile(path.join(root, 'scripts', 'skill-sync.mjs'), '// older local helper\r\n');
     const check = await runSync(root, 'site', ['--check', '--ref', sha], request);
-    assert.deepEqual(check.notInstalled, ['brilliant-site-design'], 'mirrored EmDash skills are not offered as site skills');
+    assert.deepEqual(check.notInstalled, ['optional-extra-skill'], 'mirrored EmDash skills are not offered as site skills');
     assert.equal(check.helper.status, 'differs');
     await assert.rejects(runSync(root, 'site', ['--stage', '--stage'], request), /repeated option/);
-    await assert.rejects(runSync(root, 'site', ['--apply', 'x', '--add-skill', 'brilliant-site-design'], request), /only valid with --stage/);
+    await assert.rejects(runSync(root, 'site', ['--apply', 'x', '--add-skill', 'optional-extra-skill'], request), /only valid with --stage/);
     await assert.rejects(runSync(root, 'site', ['--stage', '--add-skill', '../escape'], request), /Invalid skill name/);
-    const staged = await runSync(root, 'site', ['--stage', '--ref', sha, '--add-skill', 'brilliant-site-design'], request);
-    assert.deepEqual(staged.added, ['brilliant-site-design']);
+    const staged = await runSync(root, 'site', ['--stage', '--ref', sha, '--add-skill', 'optional-extra-skill'], request);
+    assert.deepEqual(staged.added, ['optional-extra-skill']);
     await applySync(root, 'site', staged.stageId);
-    assert.equal(await fs.readFile(path.join(root, '.agents', 'skills', 'brilliant-site-design', 'SKILL.md'), 'utf8'), '# brilliant-site-design\n');
-    assert.ok((await memberSkills(root, 'site')).includes('brilliant-site-design'), 'added skill stays managed for later syncs');
+    assert.equal(await fs.readFile(path.join(root, '.agents', 'skills', 'optional-extra-skill', 'SKILL.md'), 'utf8'), '# optional-extra-skill\n');
+    assert.ok((await memberSkills(root, 'site')).includes('optional-extra-skill'), 'added skill stays managed for later syncs');
     await fs.writeFile(path.join(root, 'scripts', 'skill-sync.mjs'), upstreamHelper.toString().replace('\n', '\r\n'));
     const again = await runSync(root, 'site', ['--check', '--ref', sha], request);
     assert.equal(again.status, 'current'); assert.equal(again.helper.status, 'current', 'CRLF checkout of the same helper counts as current');

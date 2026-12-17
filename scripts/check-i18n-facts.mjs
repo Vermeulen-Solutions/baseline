@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { argumentsOf, isMain } from './infrastructure-io.mjs';
 
 export const FACT_TYPES = new Set(['number', 'integer', 'boolean', 'datetime', 'date', 'image', 'file', 'reference', 'select', 'multiSelect']);
@@ -59,8 +60,15 @@ export function factFindings(fields, exceptions = {}) {
   return { failures, advice };
 }
 
+function openReadOnlyDb(dbFile) {
+  const abs = path.resolve(dbFile);
+  const hasSidecar = fs.existsSync(`${abs}-wal`) || fs.existsSync(`${abs}-shm`);
+  const target = hasSidecar ? abs : `${pathToFileURL(abs).href}?immutable=1`;
+  return new DatabaseSync(target, { readOnly: true });
+}
+
 export function readFields(dbFile) {
-  const db = new DatabaseSync(dbFile, { readOnly: true });
+  const db = openReadOnlyDb(dbFile);
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_emdash_fields'").get()) return [];
     return db.prepare('SELECT c.slug AS collection, f.slug AS field, f.type AS type, f.translatable AS translatable FROM _emdash_fields f JOIN _emdash_collections c ON c.id = f.collection_id ORDER BY c.slug, f.sort_order').all().map(row => ({ ...row }));
@@ -134,7 +142,7 @@ export function translationParityFindings(entries, { locales = [], defaultLocale
 
 /** Read translation entries from EmDash SQLite `ec_*` tables (read-only). */
 export function readTranslationEntries(dbFile) {
-  const db = new DatabaseSync(dbFile, { readOnly: true });
+  const db = openReadOnlyDb(dbFile);
   try {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'ec_%' ORDER BY name").all().map(row => row.name);
     const entries = [];
@@ -276,8 +284,9 @@ if (isMain(import.meta.url)) {
       for (const collection of result.advice) console.log(`[i18n-facts] Advice: ${collection} translates only its title; enter its entries once, in the default locale, and list them on other locales as a fallback.`);
       if (result.parity) {
         for (const item of result.parity.findings) {
-          if (item.kind === 'missing-locale-variant') console.log(`[i18n-facts] Parity [missing-locale-variant] ${item.collection} (${item.group}): missing ${item.locale} (has ${item.presentLocales.join(', ')})`);
-          else console.log(`[i18n-facts] Parity [stale-translation] ${item.collection} (${item.group}): ${item.locale} (${item.targetUpdatedAt}) older than ${item.sourceLocale} (${item.sourceUpdatedAt})`);
+          const idLabel = item.slug ? `${item.slug} / ${item.group}` : item.group;
+          if (item.kind === 'missing-locale-variant') console.log(`[i18n-facts] Parity [missing-locale-variant] ${item.collection} (${idLabel}): missing ${item.locale} (has ${item.presentLocales.join(', ')})`);
+          else console.log(`[i18n-facts] Parity [stale-translation] ${item.collection} (${idLabel}): ${item.locale} (${item.targetUpdatedAt}) older than ${item.sourceLocale} (${item.sourceUpdatedAt})`);
         }
         console.log(`[i18n-facts] Parity: ${result.parity.findings.length} finding(s) across ${result.locales.join(', ')}.`);
       }

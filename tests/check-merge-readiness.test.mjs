@@ -77,3 +77,31 @@ test('assessMergeReadiness fails on dirty tree, scratch paths, conflicts and mis
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('assessMergeReadiness treats downstream client checkouts cleanly without standards-change-note or visual-concepts failure', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'baseline-pr-client-'));
+  try {
+    initRepo(dir);
+    await mkdir(path.join(dir, 'scripts'), { recursive: true });
+    await writeFile(path.join(dir, 'scripts', 'standards-changes.mjs'), '// shipped\n');
+    await writeFile(path.join(dir, 'README.md'), 'init\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-m', 'base');
+
+    git(dir, 'checkout', '-b', 'feat/client-site');
+    await mkdir(path.join(dir, 'src'), { recursive: true });
+    await mkdir(path.join(dir, 'audit', 'visual-concepts', 'round-1'), { recursive: true });
+    await writeFile(path.join(dir, 'PRODUCT.md'), '# Client Brief\n');
+    await writeFile(path.join(dir, 'src', 'index.astro'), '<h1>Hello</h1>\n');
+    await writeFile(path.join(dir, 'audit', 'visual-concepts', 'round-1', 'index.html'), '<h1>Concept</h1>\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-m', 'client site');
+
+    const report = assessMergeReadiness({ cwd: dir, base: 'main', checkGh: false });
+    assert.equal(report.status, 'Pass', JSON.stringify(report.checks));
+    assert.equal(report.checks.find(c => c.id === 'artifact-paths').status, 'Pass');
+    assert.equal(report.checks.find(c => c.id === 'standards-change-note').status, 'Pass');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -118,14 +118,10 @@ It prints the results as JSON and writes no file; `npm run check:docs-mcp -- --o
 
 ## 2. Optional Design & UI Superpowers via MCP
 
-During **Stage 4 (Art Direction)**, [shared reference research](../.agents/skills/site-art-direction/references/reference-research.md) supplies the same websites, prompt libraries, community systems and OpenDesign system/template files to HTML/browser, Brilliant and other selected surfaces. Reading public/local references needs no OpenDesign app, MCP connection or surface skill. Selected sources use the existing adaptation pass and concept comparison. During **Stage 4.5 (Component Quarantine)** and selected canvas work, the optional tools below support specific operations while preserving native CSS tokens and real browser verification:
+During **Stage 4 (Art Direction)**, [shared reference research](../.agents/skills/site-art-direction/references/reference-research.md) supplies websites, prompt libraries, and community systems directly to browser concept work (`npm run design:review`). During **Stage 4.5 (Component Quarantine)**, the optional tools below support reference lookup and component sourcing while preserving native CSS tokens and real browser verification:
 
 | MCP / Reference Tool | Role in Baseline Workflow | Tier / Access |
 | :--- | :--- | :--- |
-| **[OpenDesign MCP](opendesign-onboarding.md)** (`opendesign-site-design`) | Optional local HTML/CSS canvas and comment/export workflow. Its reference files are also readable through shared research without MCP. | Free / Local Desktop |
-| **[OpenPencil Desktop MCP](openpencil-onboarding.md)** (`openpencil-site-design`) | Optional local desktop canvas (`open-pencil/open-pencil`) and `.fig` file iteration via declarative scene JSX. | Free / Local Desktop |
-| **[Brilliant MCP](brilliant-onboarding.md)** (`brilliant-site-design`) | Optional editable local canvas (`http://127.0.0.1:3333/mcp`) for hand editing by the site owner. | Local Desktop |
-| **[Penpot MCP](penpot-onboarding.md)** (`penpot-site-design`) | Optional shared cloud design canvas for browser review and team collaboration. | Free / Cloud or Self-Hosted |
 | **[designmd.ai MCP](https://designmd.ai/mcp)** (`designmd-mcp`) | Optional shared-research access to community `DESIGN.md` systems ([designmd.ai/explore](https://designmd.ai/explore)); inspect and adapt selected systems rather than copying them. Public references can be read without a key. | Free (Search requires no key; free key for download) |
 | **[Inspicado MCP](https://inspicado.com/mcp)** (`https://inspicado.com/api/mcp`) | Optional shared-research access to real product websites, sections and UX flows (`search_sites` + `capture:routes` for whole-site candidates; `search_sections` / `search_pages` / `get_resource` for UX anatomy via `site-art-direction/references/inspicado-mcp.md`). | Free with an Inspicado OAuth account (no API key; occasional browser check at `https://inspicado.com/verify`) |
 | **21st.dev MCP** (`@21st-dev/magic`) | Optional component-blueprint source after direction selection; a candidate pattern is recorded, licensed, inspected and transmuted through component quarantine on `/_styleguide`. | Free / Open Registry |
@@ -214,8 +210,8 @@ Configure client tool-approval rules by action risk so an agent never triggers a
 
 | Action tier | Examples | Recommended client approval setting |
 | --- | --- | --- |
-| `reads-only` | Docs MCP lookup (`astro`, `emdash`), `content:read`, `media:read`, `schema:read`, `design:comments` list, git status/diff reads | Allow automatically within session scope |
-| `writes-draft-or-local` | Saving draft EmDash entries, uploading staged media to a local/disposable instance, resolving local review comments, creating draft canvas boards | Prompt on first write or restrict to explicitly authorized local/disposable target |
+| `reads-only` | Docs MCP lookup (`astro`, `emdash`), `content:read`, `media:read`, `schema:read`, `design:review -- list`, git status/diff reads | Allow automatically within session scope |
+| `writes-draft-or-local` | Saving draft EmDash entries, uploading staged media to a local/disposable instance, resolving local `design:review` comments, writing concept HTML under `audit/visual-concepts/` | Prompt on first write or restrict to explicitly authorized local/disposable target |
 | `publishes-or-mutates-live` | EmDash publish, delete, schema/menu write or media overwrite tools on a live site (`content:write`, `media:write`, `schema:write`, `settings:write`, `publish`), external issue-tracker create/update calls, remote deploy or DNS mutations | Pin to `"ask"` in client settings so every live mutation requires explicit user confirmation |
 
 ---

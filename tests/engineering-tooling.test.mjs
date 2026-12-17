@@ -148,6 +148,11 @@ test('doctor probes SQLite and workspace without residue, bounds Git and reports
     assert.deepEqual(readdirSync(path.join(directory, '.emdash')), []);
     const dirty = await diagnose({ ...options, gitStatus: () => ({ status: 0, stdout: ' M example.txt\n' }) });
     assert.equal(dirty.status, 'warn'); assert.match(dirty.checks.find(check => check.id === 'git').message, /dirty/);
+    const winGit = await diagnose({ ...options, platform: 'win32', gitStatus: (_cmd, _args, gitOpts) => {
+      assert.ok(gitOpts.timeout > 200 && gitOpts.timeout <= 1200);
+      return { status: 0, stdout: '' };
+    } });
+    assert.equal(winGit.checks.find(check => check.id === 'git').status, 'pass');
     const missingGit = await diagnose({ ...options, gitStatus: () => ({ status: null, error: { code: 'ENOENT' } }) });
     assert.equal(missingGit.status, 'warn');
     const failed = await diagnose({ ...options, version: '25.0.0', loadSQLite: () => { throw Error('Unavailable SQLite'); } });

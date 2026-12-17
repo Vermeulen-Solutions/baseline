@@ -39,6 +39,7 @@
     "verify:fast": "npm run lint && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm run test:unit",
     "check:ci-fast": "node scripts/check-ci-fast.mjs",
     "verify": "npm run lint && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm test && npm run typecheck",
+    "verify:site": "npm run lint:scripts && npm run lint:templates && npm run check:css && npm run check:art-direction && npm run check:i18n-facts && npm run design:tokens && npm run typecheck",
     "design:tokens": "node scripts/design-system.mjs",
     "test:design": "node --test tests/design-workflow.test.mjs tests/token-coverage.test.mjs tests/fluid-tokens.test.mjs tests/token-contract.test.mjs tests/art-direction.test.mjs",
     "test:visual": "node scripts/test-visual.mjs",
@@ -112,9 +113,7 @@
     "baseline:inspect": "node scripts/inspect-project.mjs",
     "baseline:index": "node scripts/inspect-project.mjs --write-index",
     "workflow:replay": "node scripts/workflow-replay.mjs",
-    "design:canvas-kit": "node scripts/canvas-kit.mjs",
     "design:watch": "node scripts/watch-design-artifacts.mjs",
-    "design:comments": "node scripts/opendesign-comments.mjs",
     "design:review": "node scripts/design-review.mjs",
     "design:prompt-check": "node scripts/check-design-prompt.mjs",
     "design:artifact-check": "node scripts/check-artifact.mjs",
@@ -141,8 +140,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "parity:html": "node scripts/html-parity.mjs",
     "audit:cms-roundtrip": "node scripts/cms-roundtrip.mjs",
-    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs",
-    "design:canvas-check": "node scripts/canvas-board-check.mjs"
+    "cms:admin-metadata": "node scripts/cms-admin-metadata.mjs"
   },
   "dependencies": {
     "@astrojs/node": "11.2.0",

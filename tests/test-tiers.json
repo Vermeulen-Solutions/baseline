@@ -243,10 +243,6 @@
     "tier": "unit",
     "reason": "Read-only project facts, source parsing and input boundaries"
   },
-  "canvas-kit.test.mjs": {
-    "tier": "unit",
-    "reason": "Source binding, refusal and actionability contracts with injected sampler; no browser launched in CI"
-  },
   "wordpress-migration.test.mjs": {
     "tier": "unit",
     "reason": "Bounded exporter/WXR capture, credential isolation, static conversion and conflict-preserving apply with synthetic sources"
@@ -379,17 +375,9 @@
     "tier": "unit",
     "reason": "CMS save-and-reload guards (loopback origin, copy outside the project), check parsing, edit-target and text extraction, isolation proof on throwaway files; no server or database opened"
   },
-  "canvas-board-check.test.mjs": {
-    "tier": "unit",
-    "reason": "Design canvas board parsing, asset localisation and frame comparison; no browser launched"
-  },
   "design-artifact-watch.test.mjs": {
     "tier": "unit",
     "reason": "Watcher change detection, project resolution, platform paths and opener selection"
-  },
-  "opendesign-comments.test.mjs": {
-    "tier": "unit",
-    "reason": "Comment reader arguments, daemon port discovery parsing and comment summaries; no daemon contacted"
   },
   "design-prompt-check.test.mjs": {
     "tier": "unit",

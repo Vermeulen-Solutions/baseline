@@ -93,6 +93,31 @@ export const RETIRED = Object.freeze([
     dependencies: [],
     removal: 'Delete scripts/organize-media.mjs and remove the "media:organize" script from package.json. Use the WordPress importer or npm run media:migrate-wp instead.',
   },
+  {
+    commit: '8cfb3cc',
+    date: '2026-12-17',
+    title: 'External design canvas skills and helpers (OpenDesign, OpenPencil, Penpot, Brilliant)',
+    paths: [
+      'scripts/canvas-kit.mjs',
+      'scripts/opendesign-comments.mjs',
+      'scripts/canvas-board-check.mjs',
+      'docs/canvas-kit.md',
+      'docs/opendesign-onboarding.md',
+      'docs/openpencil-onboarding.md',
+      'docs/penpot-onboarding.md',
+      'docs/brilliant-onboarding.md',
+      'tests/canvas-kit.test.mjs',
+      'tests/opendesign-comments.test.mjs',
+      'tests/canvas-board-check.test.mjs',
+      '.agents/skills/opendesign-site-design/SKILL.md',
+      '.agents/skills/openpencil-site-design/SKILL.md',
+      '.agents/skills/penpot-site-design/SKILL.md',
+      '.agents/skills/brilliant-site-design/SKILL.md',
+    ],
+    mounts: [],
+    dependencies: [],
+    removal: 'Delete the retired external canvas skills, onboarding docs, canvas scripts/tests and their package.json scripts ("design:canvas-kit", "design:comments", "design:canvas-check"); use npm run design:review for browser-native design review instead.',
+  },
 ]);
 
 const readText = file => { try { return statSync(file).isFile() ? readFileSync(file, 'utf8') : null; } catch { return null; } };

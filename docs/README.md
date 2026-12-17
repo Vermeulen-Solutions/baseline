@@ -55,10 +55,8 @@ Agent instructions require saving the art-direction record before visual impleme
 
 - **[Design Framework & Token Physics](design-framework.md)**  
 Bounded fluid scales, `npm run design:tokens` lane presets and WCAG contrast checks, reading measures (`68ch`), structural layout primitives, and why editor-built landing pages use predefined sections rather than a page builder plugin.
-- **[Brilliant Onboarding](brilliant-onboarding.md)** Editable canvas for an owner who edits by hand, with tested native components/modes, export/undo limits and native Astro proof.
-- **[Canvas Kit](canvas-kit.md)** Source-derived tokens and semantic previews for an external design canvas.
-- **[HTML Artifact Preflight](artifact-lint.md)** `design:artifact-check` for HTML concepts and exports, without OpenDesign or a browser.
-- **Concept review & canvas onboarding:** browser-native concepts via `npm run design:review` (default for element-pinned comments), plus optional [OpenDesign](opendesign-onboarding.md), [OpenPencil](openpencil-onboarding.md), [Brilliant](brilliant-onboarding.md) and [Penpot](penpot-onboarding.md).
+- **[HTML Artifact Preflight](artifact-lint.md)** `design:artifact-check` for HTML concepts and exports, without external apps or a browser.
+- **Concept review (`npm run design:review`):** browser-native review shell for HTML concepts and live local routes with element-pinned comments, drag regions, inline copy diffs, responsive resizing, and live token tuning.
 - **[Native Composition](native-composition.md)** Open-slot Disclosure, Cluster and Sidebar contracts, intrinsic wrapping, CMS/static content ownership and manual acceptance limits.
 - **[Reusable Public Patterns & Primitives](reusable-public-patterns.md)**  
 An index of every shipped component with its props: SiteShell, Section/Container/Grid with token `gap`, Cards/media and galleries, ClientRouter lifecycle, warming and speculation-rules prefetch, progressive forms with inline field errors, skeleton geometry, directional transitions and persistent swaps, accessible Tabs/CopyButton/theme controls, BeforeAfter, Stars and quote helpers, Hours, consent-aware Analytics, ConsentBanner, click-to-load VideoEmbed/MapEmbed, heading/TOC/Callout/Steps primitives, and platform capabilities.
