@@ -529,7 +529,7 @@
 
     .drawer, .tuner {
       position: fixed;
-      top: 50px;
+      top: var(--br-drawer-top, 50px);
       right: 12px;
       bottom: calc(var(--br-toolbar-h, 42px) + 22px);
       width: min(364px, calc(100vw - 24px));
@@ -1575,7 +1575,10 @@
     }
 
     _syncTopBarOffset() {
-      if (!this.els?.topVpBar || this._isFramed || this.state?.collapsed) return;
+      if (this._isFramed || !this.els?.topVpBar || this.state?.collapsed) {
+        this.style.setProperty('--br-drawer-top', '12px');
+        return;
+      }
       const vpW = window.innerWidth || 1280;
       const barRect = this.els.topVpBar.getBoundingClientRect();
       const barW = barRect.width || 250;
@@ -1592,6 +1595,8 @@
         }
       }
       this.els.topVpBar.style.top = `${clearance}px`;
+      const barH = Math.ceil(barRect.height || 34);
+      this.style.setProperty('--br-drawer-top', `${clearance + barH + 8}px`);
     }
 
     _toolbarClearance() {
@@ -1671,7 +1676,7 @@
       if (this.state.collapsed && this.state.copyMode) this._setCopyMode(false);
       if (this.state.collapsed && this.state.sendOpen) this._setSendPopover(false);
       this._syncToolbarHeight();
-      if (!this.state.collapsed) this._syncTopBarOffset();
+      this._syncTopBarOffset();
     }
 
     _bindEvents(shadow) {
