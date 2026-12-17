@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import {
   normalizeSourcePath,
   relaxLoopbackCsp,
   readStore,
+  writeStore,
   formatText,
   listHtmlPages,
   openBrowserCommand,
@@ -896,6 +897,7 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
     const overlayText = await (await fetch(`${base}/__review/overlay.js`)).text();
     assert.match(overlayText, /class="top-vp-bar"/);
     assert.match(overlayText, /_syncTopBarOffset\s*\(/);
+    assert.match(overlayText, /--br-drawer-top/);
     assert.match(overlayText, /data-act="vp-full"/);
     assert.match(overlayText, /data-unsent-count/);
     assert.match(overlayText, /#review-tuner control ignored: missing valid "var"/);
@@ -938,6 +940,31 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
   } finally {
     server.closeAllConnections?.();
     server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeStore and readStore handle rapid back-to-back writes cleanly without leftover temp files', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-store-io-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  try {
+    for (let i = 1; i <= 25; i++) {
+      writeStore(storePath, {
+        version: 1,
+        nextId: i + 1,
+        revision: i,
+        lastSentAt: null,
+        direction: null,
+        mark: null,
+        sendNote: '',
+        comments: [],
+      });
+      const read = readStore(storePath);
+      assert.equal(read.revision, i);
+    }
+    const leftovers = readdirSync(dir).filter((name) => name.endsWith('.tmp'));
+    assert.deepEqual(leftovers, []);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -11,7 +11,7 @@
 //   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
@@ -183,29 +183,61 @@ function normalizeMarkValue(raw) {
   return Math.round(num * 10) / 10;
 }
 
+const RETRYABLE_FS_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  try { Atomics.wait(SLEEP_BUF, 0, 0, ms); } catch {}
+}
+
 export function readStore(storePath) {
   if (!existsSync(storePath)) return emptyStore();
-  const raw = readFileSync(storePath, 'utf8');
-  if (!raw.trim()) return emptyStore();
-  const parsed = JSON.parse(raw);
-  return {
-    version: 1,
-    nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
-    revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
-    lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
-    direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
-    mark: normalizeMarkValue(parsed.mark),
-    sendNote: typeof parsed.sendNote === 'string' ? parsed.sendNote : '',
-    comments: Array.isArray(parsed.comments) ? parsed.comments : [],
-  };
+  const delays = [15, 30, 60, 100];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      if (!existsSync(storePath)) return emptyStore();
+      const raw = readFileSync(storePath, 'utf8');
+      if (!raw.trim()) return emptyStore();
+      const parsed = JSON.parse(raw);
+      return {
+        version: 1,
+        nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+        revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
+        lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
+        direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
+        mark: normalizeMarkValue(parsed.mark),
+        sendNote: typeof parsed.sendNote === 'string' ? parsed.sendNote : '',
+        comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+      };
+    } catch (error) {
+      if (error?.code === 'ENOENT') return emptyStore();
+      const retryable = RETRYABLE_FS_CODES.has(error?.code) || error?.name === 'SyntaxError';
+      if (!retryable || attempt === delays.length) throw error;
+      sleepSync(delays[attempt]);
+    }
+  }
+  return emptyStore();
 }
 
 export function writeStore(storePath, store) {
   const dir = path.dirname(path.resolve(storePath));
   mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.review-comments.${process.pid}.${Date.now()}.tmp`);
+  const tmp = path.join(dir, `.review-comments.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`);
   writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
-  renameSync(tmp, storePath);
+  const delays = [15, 30, 60, 100, 150];
+  try {
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        renameSync(tmp, storePath);
+        return;
+      } catch (error) {
+        if (!RETRYABLE_FS_CODES.has(error?.code) || attempt === delays.length) throw error;
+        sleepSync(delays[attempt]);
+      }
+    }
+  } catch (error) {
+    try { unlinkSync(tmp); } catch {}
+    throw error;
+  }
 }
 
 export function listHtmlPages(dir) {
