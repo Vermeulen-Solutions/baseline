@@ -26,12 +26,13 @@ test('rows give every weekday in the locale, split days and closed days', () => 
   // Time formats are the locale's (and ICU's) business; check the shape, not the digits.
   assert.equal(en[0].day, 'Monday');
   assert.equal(en[0].times.length, 1);
-  assert.match(en[0].times[0], /8:30 – 18:00$/);
+  assert.match(en[0].times[0], /08:30–18:00$/);
   assert.equal(en[5].times.length, 2, 'a split day keeps both ranges');
-  assert.match(en[5].times[1], /14:00 – 16:30$/);
+  assert.match(en[5].times[1], /14:00–16:30$/);
   assert.deepEqual(en[6], { day: 'Sunday', times: [] });
   const fr = openingHoursRows(hours, 'fr-CH');
   assert.equal(fr[0].day, 'lundi');
+  assert.match(fr[0].times[0], /08:30–18:00$/);
   assert.equal(fr[6].day, 'dimanche');
 });
 

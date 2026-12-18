@@ -121,7 +121,7 @@ test('arguments: layers takes a page address, a region and a Markdown file', asy
   assert.throws(() => parseArgs(['layers', 'https://example.org/', '--out', 'audit/references/a']), /names a Markdown file/);
   // The region flag belongs to layers only, and the other commands keep their defaults.
   assert.throws(() => parseArgs(['search', 'enamel sign', '--at', '.hero']), /Unknown option/);
-  assert.equal(parseArgs(['get', '12']).width, 1280);
+  assert.equal(parseArgs(['get', '12']).width, 1600);
 });
 
 test('a computed value is cut to what names it', async () => {

@@ -1,18 +1,18 @@
 ---
 bump: patch
 platforms: [emdash, static]
-areas: [tooling, skills]
+areas: [tooling, skills, components, styles]
 adoption: sync
 visible: no
 database: no
 ---
 
-# Isolate custom fonts in init-client test and clarify :where(:root) in world-building
+# Sync desktop menu disclosure accessibility, world/hours defaults, and Phase B review fixes
 
-Updates `tests/spacing-tokens.test.mjs` so the `--init-client` record-guard test uses `plain` (`withSystemFaces(css)`) like its sibling tests, preventing downstream sites with custom Fontsource families in `@theme` from failing isolated temp-directory font preflight during `npm test`.
+Synchronizes `details.site-menu` `open` state across desktop viewports (`>=48rem` when `::details-content` is supported) plus `Escape` dismissal on mobile in `src/layouts/SiteShell.astro`, scoping the mobile panel entrance animation in `src/styles/global.css` below `48rem` so desktop sync never flashes.
 
-Clarifies `.agents/skills/site-art-direction/references/world-building.md` so `--reveal-name` is set in the existing `:root` block or inside `:where(:root)` in `@layer components` rather than adding a second bare `:root` block that triggers `Ambiguous token scope: root` in `npm run design:tokens`.
+Updates `src/lib/opening-hours.ts` (`hour: '2-digit'` and compact `HH:MM–HH:MM` ranges), `scripts/design-world.mjs` (`get --width 1600` default so downloaded archive photos stay above the composition `soft-photo` floor), `scripts/capture-sections.mjs` (hiding sticky headers during non-header crops so sticky navigation never occludes section tops), `tests/spacing-tokens.test.mjs` (`--init-client` font isolation via `withSystemFaces`), `.agents/skills/site-art-direction/references/world-building.md` (`:where(:root)` placement for `--reveal-name`), and `.agents/skills/baseline-review-loop/references/phase-b-design-evaluation.md` (clean `dist/` preview gates and stricter anti-template grading).
 
 ## For sites
 
-Run `npm run sync:baseline` to update `tests/spacing-tokens.test.mjs` and `.agents/skills/site-art-direction/references/world-building.md`.
+Run `npm run sync:baseline` to update `src/layouts/SiteShell.astro`, `src/styles/global.css`, `src/lib/opening-hours.ts`, `scripts/design-world.mjs`, `scripts/capture-sections.mjs`, `tests/spacing-tokens.test.mjs`, and the skills references.
