@@ -22,7 +22,8 @@ Before asking the Owner Persona to inspect and again after the Implementer finis
    `npm run review:capture-sections -- --base http://127.0.0.1:<port> --routes /,/detail/ --out <run>/crops-before` (and `crops-after`).
    Inspect individual `<header>`, `<section>`, `<footer>`, and `.card` PNGs directly at `1440px` and `390px` so small layout defects, broken edges, or vertical emptiness are never masked by scaled-down full-page thumbnails.
 2. **Check `manifest.json` flags:** record counts of `tall-heading` (`>500px`), `horizontal-overflow`, `broken-image`, `wrapped-header` (`>1` row), `large-gap-above` (`>180px`), and `empty-band`.
-3. **Run Baseline UI/quality gates (on built preview or running route):**
+3. **Run Baseline UI/quality gates (prefer built `dist/` preview for clean final verification):**
+   Run `audit:ui` and `check:quality` against a local `npm run build` + `astro preview` server when confirming clean final gates so `astro-dev-toolbar` never injects false `focus-invisible`/`focus-obscured` or dev-bundle noise, while keeping `BASELINE_SOURCE_LOC=1` dev + `design:review` for interactive pin review and `review:capture-sections`:
    - `npm run audit:ui -- --base <origin> --routes <routes> --widths auto` (includes `dead-arbitrary-class`, `nav-weight-mismatch`, `control-misaligned`, `collapsed-focus-leak`, enlarged phone text, and explicit `notChecked`)
    - `npm run audit:composition -- --base <origin> --routes <routes>` (checks `hero-copy`, `closing-band`, `layout-grid`, `even-rhythm`, `text-cut`, `text-squeezed`, `placeholder-text`)
    - `npm run check:quality -- --base <origin> --routes <routes>` (weights, CLS, SERP meta, runtime glitch, pre-consent cleanliness)
@@ -35,14 +36,14 @@ Give the `browser` subagent the review URL plus the cropped section defects flag
 - Flag **spacing and vertical rhythm** faults: dead vertical space, sections touching viewport edges (`padding-inline` missing on full-bleed grounds), inconsistent sibling gaps, or cramped headings.
 - Flag **alignment and header defects**: wrapped navigation rows (`headerRowCount > 1`), misaligned toggle/CTA baselines, off-grid captions or labels.
 - Flag **typography & copy issues**: oversize hero `<h1>` wrapping across too many lines, orphaned single-word last lines, stiff template wording, missing non-breaking thin spaces before French `:`, `;`, `?`, `!`, or untruthful filler claims.
-- Flag **template clichés & weak media**: identical 3-column card grids repeated down the page, `.image-fallback` placeholders, crude geometric placeholders instead of real photography/material textures, or decorative index numbers without sequence meaning.
-- Leave **4 to 6 specific, actionable pins** (including at least 1 drag-region pin on a gap/alignment flaw, 1 Tune slider nudge saved as comment, and 1 inline copy edit at `390px` or `1440px`), then send verdict `refine` (or `rethink` on structural templates).
+- Flag **template clichés & generic sameness**: uniform stacked bands (generic hero + 3-column card grid + symmetrical sections repeated down the page that could belong to any business), `.image-fallback` placeholders, crude geometric placeholders instead of real photography/material textures, or decorative index numbers without sequence meaning. When a concept or built page reads as templated rather than built from the subject's world, send verdict `rethink` instead of only polishing copy or padding.
+- Leave **4 to 6 specific, actionable pins** (including at least 1 drag-region pin on a gap/alignment flaw, 1 Tune slider nudge saved as comment, and 1 inline copy edit at `390px` or `1440px`), then send verdict `refine` (or `rethink` when structural layout or templated aesthetic needs a redesign).
 
 ## 4. Implementer response & pin-by-pin fidelity grading
 
 After the Implementer finishes its `design:review -- wait` -> edit -> `resolve` cycle:
 
-1. Run **After** `review:capture-sections`, `audit:ui`, `audit:composition`, and `impeccable critique`.
+1. **Run After `review:capture-sections`, `audit:ui`, `audit:composition`, and `impeccable critique`.** Wait for every background review or critique browser subagent to finish before stopping the Astro dev/preview server so late probes never hit `ERR_CONNECTION_REFUSED`.
 2. Send the Owner Persona back into the live `design:review` browser session (Round 2) to inspect every resolved pin alongside adjacent sections at both `1440px` and `390px`.
 3. Grade each original pin in the report using exact statuses:
    - `fixed-cleanly`: requested change verified in before/after crops and metrics with zero side regressions.

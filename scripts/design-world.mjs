@@ -3,7 +3,7 @@
 // open archive (Wikimedia Commons), and the colours of the client's own photographs.
 //
 //   npm run design:world -- search "enamel sign" [--limit 12]
-//   npm run design:world -- get 12345,67890 [--out audit/world] [--width 1280]
+//   npm run design:world -- get 12345,67890 [--out audit/world] [--width 1600]
 //   npm run design:world -- palette src/assets/photos [--colours 6]
 //   npm run design:world -- faces stencil --text "<the site's display line>" [--count 8] [--include "<family>"]
 //   npm run design:world -- layers https://example.org/ [--at ".hero"] [--width 1440] [--limit 24] [--out audit/references/a/layers.md]
@@ -29,7 +29,7 @@ export function parseArgs(argv) {
   // layers reads a page, not the archive: a wider default, more rows, and no file unless --out names one.
   const out = command === 'layers'
     ? { command, subject, limit: 24, out: null, width: 1440, colours: 6, count: 8, line: null, include: [], at: null }
-    : { command, subject, limit: 12, out: 'audit/world', width: 1280, colours: 6, count: 8, line: null, include: [] };
+    : { command, subject, limit: 12, out: 'audit/world', width: 1600, colours: 6, count: 8, line: null, include: [] };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => { const v = rest[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
@@ -625,7 +625,7 @@ async function layers(url, { at, width, limit, out }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    if (options.help) console.log('Usage: npm run design:world -- search "<the thing>" [--limit 12]\n       npm run design:world -- get <number>[,<number>] [--out audit/world] [--width 1280]\n       npm run design:world -- palette <folder or photographs> [--colours 6]\n       npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n       npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\nFinds pictures of the subject\'s own things on Wikimedia Commons, saves the chosen ones with their source and licence, reads the colours of the client\'s photographs, shows a shortlist of open typefaces with the site\'s own display line, and reads how one region of a reference page is painted: its layers in order, with the values doing the work.');
+    if (options.help) console.log('Usage: npm run design:world -- search "<the thing>" [--limit 12]\n       npm run design:world -- get <number>[,<number>] [--out audit/world] [--width 1600]\n       npm run design:world -- palette <folder or photographs> [--colours 6]\n       npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n       npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\nFinds pictures of the subject\'s own things on Wikimedia Commons, saves the chosen ones with their source and licence, reads the colours of the client\'s photographs, shows a shortlist of open typefaces with the site\'s own display line, and reads how one region of a reference page is painted: its layers in order, with the values doing the work.');
     else if (options.command === 'search') await search(options.subject, options.limit);
     else if (options.command === 'get') await get(options.ids, options.out, options.width);
     else if (options.command === 'faces') await faces(options.subject, options);

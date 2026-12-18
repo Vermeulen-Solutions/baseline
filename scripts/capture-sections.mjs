@@ -194,7 +194,7 @@ export async function captureSections(options) {
       try {
         for (const route of options.routes) {
           await page.goto(`${base}${route}`, { waitUntil: 'load', timeout: 30000 });
-          await page.addStyleTag({ content: 'astro-dev-toolbar { display: none !important; }' }).catch(() => {});
+          await page.addStyleTag({ content: 'astro-dev-toolbar { display: none !important; } [data-baseline-crop-hidden] { visibility: hidden !important; pointer-events: none !important; }' }).catch(() => {});
           await page.evaluate(async () => {
             if (document.fonts?.ready) await document.fonts.ready;
             const totalH = document.documentElement.scrollHeight;
@@ -339,6 +339,18 @@ export async function captureSections(options) {
             if (locatorIndex) {
               const locator = page.locator(`[data-baseline-crop-target="${item.order}"]`).first();
               try {
+                if (item.tag !== 'header') {
+                  await page.evaluate((ord) => {
+                    const target = document.querySelector(`[data-baseline-crop-target="${ord}"]`);
+                    for (const hdr of document.querySelectorAll('header[data-sticky-header], header')) {
+                      if (target && hdr.contains(target)) continue;
+                      const pos = getComputedStyle(hdr).position;
+                      if (hdr.hasAttribute('data-sticky-header') || pos === 'sticky' || pos === 'fixed') {
+                        hdr.setAttribute('data-baseline-crop-hidden', '');
+                      }
+                    }
+                  }, item.order);
+                }
                 await locator.screenshot({
                   path: targetPath,
                   animations: options.motion ? 'allow' : 'disabled',
@@ -350,6 +362,9 @@ export async function captureSections(options) {
               } finally {
                 await page.evaluate((ord) => {
                   document.querySelector(`[data-baseline-crop-target="${ord}"]`)?.removeAttribute('data-baseline-crop-target');
+                  for (const hidden of document.querySelectorAll('[data-baseline-crop-hidden]')) {
+                    hidden.removeAttribute('data-baseline-crop-hidden');
+                  }
                 }, item.order).catch(() => {});
               }
             }

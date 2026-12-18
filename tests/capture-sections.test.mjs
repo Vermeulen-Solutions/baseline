@@ -34,6 +34,11 @@ test('parseArgs validates required options, defaults and bounds', () => {
   assert.deepEqual(parsed.selectors, DEFAULT_SELECTORS);
   assert.equal(parsed.maxCrops, DEFAULT_MAX_CROPS);
   assert.equal(parsed.motion, false);
+
+  const scriptSource = readFileSync(new URL('../scripts/capture-sections.mjs', import.meta.url), 'utf8');
+  assert.match(scriptSource, /\[data-baseline-crop-hidden\] \{ visibility: hidden !important; pointer-events: none !important; \}/);
+  assert.match(scriptSource, /if \(item\.tag !== 'header'\)/);
+  assert.match(scriptSource, /removeAttribute\('data-baseline-crop-hidden'\)/);
 });
 
 test('slugForRoute and slugForElement emit deterministic filesystem-safe names', () => {

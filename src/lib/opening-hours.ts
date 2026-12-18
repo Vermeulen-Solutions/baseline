@@ -32,11 +32,11 @@ export function openingHoursRows(hours: OpeningHours[] = [], locale = 'en') {
   const dayName = (index: number) => new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + index)));
   const time = (value: string) => {
     const [h, m] = value.split(':').map(Number);
-    return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1, h, m)));
+    return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1, h, m)));
   };
   const valid = validOpeningHours(hours);
   return WEEKDAYS.map((day, index) => ({
     day: dayName(index),
-    times: valid.filter(entry => entry.days.includes(day)).map(entry => `${time(entry.opens)} – ${time(entry.closes)}`),
+    times: valid.filter(entry => entry.days.includes(day)).map(entry => `${time(entry.opens)}–${time(entry.closes)}`),
   }));
 }

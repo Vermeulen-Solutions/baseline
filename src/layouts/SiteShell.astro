@@ -197,15 +197,50 @@ const routerSupport = pageTransitions !== 'cross-document';
         };
         window.addEventListener('scroll', syncStickyHeader, { passive: true });
 
+        // Keep desktop inline navigation backed by an open <details class="site-menu"> so assistive
+        // tech and webviews without ::details-content focus-through never treat inline links as collapsed.
+        const siteMenuMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 48rem)') : null;
+        const supportsDetailsContent = () => typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('selector(::details-content)');
+        const syncSiteMenu = () => {
+          if (!siteMenuMedia || !supportsDetailsContent()) return;
+          const inline = siteMenuMedia.matches;
+          document.querySelectorAll('details.site-menu').forEach((menu) => {
+            if (!(menu instanceof HTMLDetailsElement)) return;
+            if (inline) {
+              if (!menu.open) {
+                menu.open = true;
+                menu.setAttribute('data-menu-auto-open', '');
+              }
+            } else if (menu.hasAttribute('data-menu-auto-open')) {
+              menu.open = false;
+              menu.removeAttribute('data-menu-auto-open');
+            }
+          });
+        };
+        siteMenuMedia?.addEventListener?.('change', syncSiteMenu);
+        document.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape' || (siteMenuMedia?.matches && supportsDetailsContent())) return;
+          document.querySelectorAll('details.site-menu[open]').forEach((menu) => {
+            if (!(menu instanceof HTMLDetailsElement)) return;
+            const toggle = menu.querySelector(':scope > summary');
+            const active = document.activeElement;
+            menu.open = false;
+            menu.removeAttribute('data-menu-auto-open');
+            if (toggle instanceof HTMLElement && (!active || menu.contains(active))) toggle.focus();
+          });
+        });
+
         window.addEventListener('pageshow', (event) => {
           if (event.persisted) {
             applySurface(document.documentElement);
             syncStickyHeader();
+            syncSiteMenu();
           }
         });
 
         const initPage = () => {
           syncStickyHeader();
+          syncSiteMenu();
           const currentSurface = document.documentElement.getAttribute('data-surface');
           document.querySelectorAll('[data-surface-toggle]').forEach((btn) => {
             if (currentSurface) btn.setAttribute('aria-pressed', String(currentSurface === 'dark'));
