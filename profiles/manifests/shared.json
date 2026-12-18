@@ -175,6 +175,7 @@
     "scripts/watch-design-artifacts.mjs",
     "tests/design-artifact-watch.test.mjs",
     "scripts/design-review.mjs",
+    "scripts/lib/review-capture.mjs",
     "scripts/lib/review-overlay.js",
     "tests/design-review.test.mjs",
     "scripts/check-design-prompt.mjs",
