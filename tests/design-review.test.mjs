@@ -92,6 +92,10 @@ test('injectOverlay appends overlay script once and relaxLoopbackCsp keeps self 
   const csp = relaxLoopbackCsp("default-src 'none'; script-src 'sha256-abc'; style-src 'self'");
   assert.match(csp, /script-src 'self' 'sha256-abc'/);
   assert.match(csp, /connect-src 'self'/);
+
+  // Upstream CSP without script-src/default-src must not gain a restricting script-src 'self'.
+  const frameOnly = relaxLoopbackCsp("frame-ancestors 'self'");
+  assert.equal(frameOnly, "frame-ancestors 'self'");
 });
 
 test('static review server injects overlay, blocks Host/Origin forgery, and supports full comment CRUD + CLI', async () => {

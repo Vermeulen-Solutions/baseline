@@ -728,3 +728,28 @@ test('structuralDivergence detects skin-only swaps vs real structural divergence
   assert.deepEqual(partial.distinctDimensions, ['opening-format']);
   assert.equal(partial.score, 0.25);
 });
+
+test('narrow checks catch clipped display wordmarks over 72px and non-photo hero dead top space', async () => {
+  const { assessComposition, cutText } = await import('../scripts/audit-composition.mjs');
+  const wordmark = [{ text: 'SUBTON', size: 110, alpha: 1, lost: 0.2, x: 20, y: 500, w: 390, h: 90, clipped: 'right', edge: true }];
+  assert.equal(cutText(wordmark).length, 0);
+  assert.equal(cutText(wordmark, { maxSize: 200 }).length, 1);
+
+  const deadTop = assessComposition({
+    width: 1440,
+    narrow: { width: 390, viewportHeight: 844, h1Top: 390, h1Bottom: 430, hasHeroPhoto: false },
+  });
+  assert.ok(deadTop.some((f) => f.code === 'hero-dead-top'));
+
+  const fullBleedCover = assessComposition({
+    width: 1440,
+    narrow: { width: 390, viewportHeight: 844, h1Top: 520, h1Bottom: 560, hasHeroPhoto: true },
+  });
+  assert.equal(fullBleedCover.some((f) => f.code === 'hero-dead-top'), false);
+
+  const balanced = assessComposition({
+    width: 1440,
+    narrow: { width: 390, viewportHeight: 844, h1Top: 135, h1Bottom: 175, hasHeroPhoto: false },
+  });
+  assert.equal(balanced.some((f) => f.code === 'hero-dead-top'), false);
+});

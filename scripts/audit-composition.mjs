@@ -283,6 +283,10 @@ export function assessComposition(model) {
   }
   if (model.narrow && model.narrow.h1Bottom !== null && model.narrow.h1Bottom > model.narrow.viewportHeight) add('first-screen-heading', `At ${model.narrow.width}px the page heading starts below the first screen. Shorten the picture above it or move the heading onto it.`);
   else if (model.laptop && model.laptop.h1Bottom !== null && model.laptop.h1Bottom > model.laptop.viewportHeight) add('first-screen-heading', `At ${model.laptop.width}x${model.laptop.viewportHeight} the page heading starts below the first screen. Shorten the media above it or tighten the opening block height.`);
+  if (model.narrow && typeof model.narrow.h1Top === 'number' && !model.narrow.hasHeroPhoto && model.narrow.h1Top >= Math.round(model.narrow.viewportHeight * 0.42)) {
+    const share = Math.round((model.narrow.h1Top / model.narrow.viewportHeight) * 100);
+    add('hero-dead-top', `At ${model.narrow.width}px the page heading sits ${model.narrow.h1Top}px down (${share}% of the screen), leaving empty space above it. Let the hero fit its content on narrow viewports instead of aligning copy to the bottom of 100svh.`);
+  }
   return findings;
 }
 
@@ -1411,7 +1415,7 @@ const UNPAINT_TEXT = '*, *::before, *::after { color: transparent !important; -w
  * runs squeezed into a few letters' width, text painted too small, and (from a screenshot taken with the
  * text unpainted) lines that cannot be told from the picture behind them.
  */
-export async function readLegibility(browser, page) {
+export async function readLegibility(browser, page, { maxCutSize = 72 } = {}) {
   const boxes = await page.evaluate(textBoxes, { letters: true });
   const lines = linesToSample(boxes);
   let unreadable = [];
@@ -1441,7 +1445,7 @@ export async function readLegibility(browser, page) {
     if (hidden.length) { const shown = await page.evaluate(coveringShown, hidden); covered = hidden.filter((_, i) => shown[i]).map(({ text, hidden: share, letters, y }) => ({ text, hidden: share, ...(letters ? { letters } : {}), y })); }
   }
   const stranded = await page.evaluate(strandedMarks).catch(() => []);
-  return { collisions: collidingText(boxes), legibility: { cut: cutText(boxes), squeezed: squeezedText(boxes), tiny: tinyText(boxes), unreadable, covered, edge, placeholder: placeholderText(boxes), stranded } };
+  return { collisions: collidingText(boxes), legibility: { cut: cutText(boxes, { maxSize: maxCutSize }), squeezed: squeezedText(boxes), tiny: tinyText(boxes), unreadable, covered, edge, placeholder: placeholderText(boxes), stranded } };
 }
 
 /** Loads a page at the wide width, scrolls it with motion allowed, then measures it with motion reduced. */
@@ -1604,12 +1608,24 @@ async function main() {
       if (narrow !== wide) {
         const phone = await browser.newPage({ viewport: { width: narrow, height: 844 } });
         await phone.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => phone.waitForTimeout(3000));
-        model.narrow = await phone.evaluate(() => { const h1 = document.querySelector('h1'); return { width: innerWidth, viewportHeight: innerHeight, h1Bottom: h1 ? Math.round(h1.getBoundingClientRect().top + Math.min(h1.getBoundingClientRect().height, 40)) : null }; });
+        model.narrow = await phone.evaluate(() => {
+          const h1 = document.querySelector('h1');
+          const r = h1?.getBoundingClientRect();
+          const hero = h1?.closest('section') ?? document.querySelector('main section');
+          const hasHeroPhoto = Boolean(hero && [...hero.querySelectorAll('img')].some((img) => img.getBoundingClientRect().height >= innerHeight * 0.5));
+          return {
+            width: innerWidth,
+            viewportHeight: innerHeight,
+            h1Top: r ? Math.round(r.top) : null,
+            h1Bottom: r ? Math.round(r.top + Math.min(r.height, 40)) : null,
+            hasHeroPhoto,
+          };
+        });
         await phone.emulateMedia({ reducedMotion: 'reduce' });
         await phone.evaluate(loadPendingImages);
         await phone.evaluate(() => scrollTo(0, 0));
         await phone.waitForTimeout(150);
-        Object.assign(model.narrow, await readLegibility(browser, phone));
+        Object.assign(model.narrow, await readLegibility(browser, phone, { maxCutSize: 200 }));
         await phone.close();
       }
       const findings = assessComposition(model);

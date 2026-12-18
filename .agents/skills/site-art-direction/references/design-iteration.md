@@ -4,7 +4,7 @@ Read at the new-site or significant-redesign concept checkpoint. This is the sha
 
 ## Review surface (`npm run design:review`)
 
-Baseline uses browser-native HTML concepts and live local Astro routes served through `npm run design:review` as its design review surface. The concepts stay plain HTML and CSS (or live SSR/static routes), the owner clicks any element or drags a region directly in the browser to leave a pinned note, dials Tune sliders, or edits copy inline, and the agent reads each note with its selector, `.astro` source path (`BASELINE_SOURCE_LOC=1`), and viewport via `npm run design:review -- list`, then acknowledges (`ack`), replies (`reply`), dismisses (`dismiss`), or resolves (`resolve`) handled items. No external canvas app is required.
+Baseline uses browser-native HTML concepts and live local Astro/Worker routes served through `npm run design:review` as its **default, preferred design review surface** (ahead of static screenshots, which hide scroll, hover, and resize behavior). Whenever showing visual work to the owner, wrap the local preview in `npm run design:review` and actively tell the owner they can switch viewports (`Full | 1440 | 768 | 390`), click an element or drag a region to pin a comment, dial Tune sliders, edit copy inline, pause motion, and hit `Send`. The agent then reads each note with its selector, `.astro` source path (`BASELINE_SOURCE_LOC=1`), and viewport via `npm run design:review -- list`, then acknowledges (`ack`), replies (`reply`), dismisses (`dismiss`), or resolves (`resolve`) handled items. No external canvas app is required.
 
 | Mode | Use when | Setup and implementation boundary |
 | --- | --- | --- |

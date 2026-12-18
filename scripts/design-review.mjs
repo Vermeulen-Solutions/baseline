@@ -167,8 +167,8 @@ export function relaxLoopbackCsp(cspHeader) {
     }
     directives.set(name, next);
   };
-  ensureSelf('script-src');
-  ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*']);
+  if (directives.has('script-src') || directives.has('default-src')) ensureSelf('script-src');
+  if (directives.has('connect-src') || directives.has('default-src')) ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*']);
   return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
