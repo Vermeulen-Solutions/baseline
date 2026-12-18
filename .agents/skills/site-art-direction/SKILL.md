@@ -21,6 +21,7 @@ Define what the site should look and feel like, and why, before applying the dir
 | Scoring screen-by-screen `audit/look/look.md` after building | [references/scorecard.md](references/scorecard.md) |
 | Adapting prompt libraries, `DESIGN.md` systems, or external HTML templates (`design:prompt-check`) | [references/external-prompt-adaptation.md](references/external-prompt-adaptation.md) |
 | Inspecting UX flow teardowns via Inspicado MCP | [references/inspicado-mcp.md](references/inspicado-mcp.md) |
+| Building or replacing a non-trivial interactive widget or flow (search, filter, booking, inline edit, lightbox, undo) | [references/interaction-research.md](references/interaction-research.md) |
 | Requests for bespoke motion, illustration, charts, editable vectors, 3D, or video | [references/capability-routing.md](references/capability-routing.md) |
 | Logos, marks, favicons, brand assets, or original editorial illustrations | [references/brand-assets.md](references/brand-assets.md), [references/editorial-illustration.md](references/editorial-illustration.md) |
 
@@ -46,6 +47,7 @@ When a site includes non-trivial interactive flows, directories, schedules, pric
 
 - **Conversion & Funnel Qualification:** When designing marketing, product, or landing pages, anchor intake in the four core vectors (purpose & single primary action, target ICP objections, verifiable proof inventory, and indexing intent) detailed in `astro-site-design/references/landing-page-archetypes.md`.
 - **UX Flow Teardowns:** When `Inspicado MCP` ([inspicado-mcp.md](references/inspicado-mcp.md)), `Nicelydone MCP`, `Refero.design`, or `Kombai Gallery` is connected or targeted via web reference lookup, inspect real production web screens for the target archetype through the shared [reference research](references/reference-research.md) step. Inspect actual responsive states and carry the structural lesson, not the brand styling, into the brief-led shortlist and concepts.
+- **Interactive Widget Behavior:** When a page adds or replaces a non-trivial interactive control or flow (search or command menu, filterable index, booking or RSVP step, inline edit, carousel or lightbox, undo, or multi-step form), run [interaction research](references/interaction-research.md) to settle states, keyboard/focus behavior, motion, exact copy, and what to skip before writing code; keep [reference research](references/reference-research.md) primary for whole-site direction.
 - **Extract Structural Anatomy, Not Branding:** Note what secondary metadata (timestamps, status badges, tabular counts, hairline dividers), filter controls, empty states, and disclosure patterns make the interface credible and scannable.
 - **Plan Section Pacing Variance:** Map how consecutive sections on a primary route will vary in geometry and density (e.g., alternating an asymmetric split hero with a compact tabular index, a dark-surface editorial spotlight, and a variable-span bento grid) rather than repeating identical 3-column card rows.
 
