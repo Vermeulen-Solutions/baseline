@@ -1007,4 +1007,7 @@ test('review overlay layers popovers above drawers and tuners so Send/Composer n
   assert.ok(Number.isFinite(vpZ) && Number.isFinite(drawerZ) && Number.isFinite(popoverZ));
   assert.ok(drawerZ > vpZ, `drawer z-index (${drawerZ}) should exceed top-vp-bar (${vpZ})`);
   assert.ok(popoverZ > drawerZ, `popover z-index (${popoverZ}) should exceed drawer/tuner (${drawerZ})`);
+  assert.match(overlaySrc, /data-act="pick"\s+aria-label="Comment tool"/);
+  assert.match(overlaySrc, /btn\.setAttribute\('aria-label', `Pin \$\{idx \+ 1\}:/);
+  assert.match(overlaySrc, /this\.els\.topVpBar\.classList\.add\('is-yielding'\)/);
 });

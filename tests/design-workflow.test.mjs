@@ -231,13 +231,16 @@ test('starter header keeps brand and one Menu disclosure on a single row in both
   assert.match(css, /@media not \(min-width: 48rem\) \{ :where\(\.site-nav:has\(> \.site-menu\)\) > \.site-brand:where\(:not\(:has\(> \*\)\)\) \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden;/);
   assert.doesNotMatch(css, /\.site-brand:not\(:has\(> \.site-logo\)\) \{[^}]*-webkit-box/, 'the clamp no longer outweighs a site brand class');
   assert.match(rule('.site-menu:where(:not([open])) > .site-menu__panel'), /display: none;/);
+  // Floating panel slides in solidly without opacity transparency bleeding hero text behind links.
+  assert.doesNotMatch(css, /\.site-menu\[open\] > \.site-menu__panel \{[^}]*\bopacity:\s*0/);
+  assert.match(css, /:where\(:root:has\(\[data-sticky-header\]\)\) \{ --header-height: 4\.5rem; \}/);
   // Inline links from 48rem need ::details-content; without it the disclosure stays at every width.
   assert.match(css, /@media \(min-width: 48rem\) \{ @supports selector\(::details-content\) \{ \.site-menu \{[^}]*\} \.site-menu::details-content \{ content-visibility: visible; \} \.site-menu__toggle \{ display: none; \}/);
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{ @media not \(min-width: 48rem\) \{ \.site-menu\[open\] > \.site-menu__panel \{/);
 
   const shell = readFileSync('src/layouts/SiteShell.astro', 'utf8');
-  for (const snippet of ['syncSiteMenu', "matchMedia('(min-width: 48rem)')", "CSS.supports('selector(::details-content)')", 'data-menu-auto-open', "event.key !== 'Escape'"]) {
-    assert.ok(shell.includes(snippet), `SiteShell must include desktop/Escape site-menu helper (${snippet})`);
+  for (const snippet of ['syncSiteMenu', 'syncStickyHeaderHeight', "matchMedia('(min-width: 48rem)')", "CSS.supports('selector(::details-content)')", 'data-menu-auto-open', "event.key !== 'Escape'"]) {
+    assert.ok(shell.includes(snippet), `SiteShell must include desktop/Escape/sticky site helper (${snippet})`);
   }
 });
 

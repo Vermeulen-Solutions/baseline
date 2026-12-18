@@ -10,6 +10,7 @@ import {
   DEFAULT_WIDTHS,
   buildComparisonReport,
   createComparisonServer,
+  describePairChanges,
   evaluateSectionMetrics,
   formatSummaryMarkdown,
   parseArgs,
@@ -39,6 +40,8 @@ test('parseArgs validates required options, defaults and bounds', () => {
   assert.match(scriptSource, /\[data-baseline-crop-hidden\] \{ visibility: hidden !important; pointer-events: none !important; \}/);
   assert.match(scriptSource, /if \(item\.tag !== 'header'\)/);
   assert.match(scriptSource, /removeAttribute\('data-baseline-crop-hidden'\)/);
+  assert.match(scriptSource, /hasBleedDescendant/);
+  assert.match(scriptSource, /fullPage: true,\s*clip: \{ x: 0,/);
 });
 
 test('slugForRoute and slugForElement emit deterministic filesystem-safe names', () => {
@@ -130,6 +133,20 @@ test('evaluateSectionMetrics flags layout, header wrapping, tall headings, gaps,
     mediaCount: 0,
   });
   assert.deepEqual(emptySection.flags, ['empty-band']);
+
+  const clippedAnchorSection = evaluateSectionMetrics({
+    tag: 'section',
+    box: { x: 0, y: 300, width: 1440, height: 320 },
+    anchorClippedCount: 2,
+  });
+  assert.deepEqual(clippedAnchorSection.flags, ['anchor-clipped-by-header']);
+
+  const clippedAnchorHeader = evaluateSectionMetrics({
+    tag: 'header',
+    box: { x: 0, y: 0, width: 1440, height: 65 },
+    anchorClippedCount: 1,
+  });
+  assert.deepEqual(clippedAnchorHeader.flags, []);
 });
 
 test('formatSummaryMarkdown lists every crop and its flags clearly', () => {
@@ -215,10 +232,31 @@ test('parseArgs and buildComparisonReport generate self-contained Before/After H
     assert.match(html, /crops-before\/hero\.png/);
     assert.match(html, /crops-after\/hero\.png/);
     assert.match(html, /Verified &lt;clean&gt;/);
-    assert.match(html, /id="changed-only"/);
+    assert.match(html, /id="changed-only" checked/);
+    assert.match(html, /What changed/);
+    assert.match(html, /Height -160px/);
     assert.match(html, /data-view-mode="flip"/);
-    assert.match(html, /id="zoom-dialog"/);
+    assert.match(html, /data-view-mode="diff"/);
+    assert.match(html, /data-diff-pct=/);
     assert.equal(typeof renderComparisonHtml, 'function');
+
+    const described = describePairChanges({
+      route: '/',
+      width: 1440,
+      label: '02-hero',
+      changed: true,
+      before: { tag: 'section', box: { x: 0, y: 66, width: 1312, height: 600 }, textChars: 120, mediaCount: 1, flags: ['broken-image'] },
+      after: { tag: 'section', box: { x: 0, y: 66, width: 1312, height: 440 }, textChars: 96, mediaCount: 1, flags: [] },
+    }, {
+      comments: [
+        { id: 'c-1', page: '/', kind: 'copy', box: { x: 10, y: 120, width: 200, height: 40 }, copyChanges: [{ before: 'Old', after: 'New' }], replies: [{ author: 'agent', text: 'Updated copy' }] },
+        { id: 'c-2', page: '/other/', kind: 'element', box: { x: 10, y: 120, width: 200, height: 40 }, text: 'Wrong page' },
+      ],
+    });
+    assert.deepEqual(described.matchedComments.map((c) => c.id), ['c-1']);
+    assert.ok(described.metricDeltas.includes('Height -160px'));
+    assert.ok(described.metricDeltas.includes('Text -24 chars'));
+    assert.ok(described.metricDeltas.includes('Fixed flags: broken-image'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
