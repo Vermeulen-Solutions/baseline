@@ -35,8 +35,8 @@ npm install --save-exact lenis@1.3.28
   const covered = () => { const layer = document.querySelector<HTMLElement>('[data-interlude]'); return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle'); };
 
   function start() {
-    // The visual editor scrolls natively.
-    if (document.getElementById('emdash-toolbar')) return;
+    // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
+    if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
     w.smoothScroll = new Lenis({
       autoRaf: true,
       anchors: true, // in-page links glide too

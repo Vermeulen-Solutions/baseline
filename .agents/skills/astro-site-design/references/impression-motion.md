@@ -54,18 +54,22 @@ Interlude is a set of files copied into the site, not a package. Use `node scrip
    ```
 
 
-4. Make two edits to the copied files:
+4. Make three edits to the copied files (`setup:impression` applies all three automatically):
    - In `src/interlude.config.ts`, set `defaultTransition: 'curtain'`. (The file's own default, `peel`, is a transition this recipe does not copy.)
-   - In `src/components/Interlude.astro`, put the styles in Baseline's components layer: directly after the line `<style is:global>` add the line `@layer components {`, and directly before the line `</style>` add the line `}`. Without this, `check:css` (part of `verify`) fails with "Author selector must belong to base or components: .interlude".
+   - In `src/components/Interlude.astro`, wrap `<style is:global>` in `@layer components { ... }` (without this, `check:css` fails with "Author selector must belong to base or components: .interlude") and guard `startInterlude()` client-side with `new URLSearchParams(location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'))` so cached HTML on `/?_edit=1` never mounts the transition layer over the EmDash editor.
+   - For Cloudflare Workers sites (`@cloudflare/workers-types` redefines `Element.append()` for `HTMLRewriter`), replace `.append(` with `.appendChild(` in `src/lib/interlude/helpers.ts` and `old-page.ts`, and widen `scope: ParentNode` to `scope: HTMLElement | Document` in `media.ts`.
 5. In `src/layouts/Base.astro`, make four changes:
    - add the imports `import { ClientRouter } from 'astro:transitions';` and `import Interlude from '../components/Interlude.astro';`;
    - on `<SiteShell …>`, set `pageTransitions="none"` and `prefetch="off"` (the client router replaces both);
    - inside `<Fragment slot="head">`, add `<ClientRouter />` as its first child;
    - directly inside `<SiteShell>`, before the header, add `<Interlude slot="body-start" />`.
-6. In the site's direction stylesheet, inside `@layer components`, add:
+6. Add `--interlude-color` inside the site's **existing** `:root` block in `src/styles/global.css` (adding a second `:root` block makes `design:tokens` fail with `Ambiguous token scope: root`), and add the two layout rules inside `@layer components`:
 
    ```css
-   :root { --interlude-color: var(--color-text); } /* the colour of the cover: one of the world's colours */
+   /* inside existing :root { ... } */
+   --interlude-color: var(--color-text); /* the colour of the cover: one of the world's colours */
+
+   /* inside @layer components { ... } */
    body { overflow-x: clip; }                      /* a page moved sideways must not show a scrollbar */
    main:focus:not(:focus-visible) { outline: none; } /* programmatic route-swap focus moves to <main> without failing check:css */
    ```

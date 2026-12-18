@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   patchInterludeComponent,
   patchInterludeConfig,
+  patchInterludeForWorkers,
   setupImpression,
 } from '../scripts/setup-impression.mjs';
 
@@ -20,9 +21,12 @@ function makeInterludeFixture(root) {
   fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT', 'utf8');
   fs.writeFileSync(path.join(root, 'src/lib/interlude/core.ts'), 'export const core = true;\n', 'utf8');
   fs.writeFileSync(path.join(root, 'src/lib/interlude/webgl.ts'), 'export const webgl = true;\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'src/lib/interlude/helpers.ts'), 'context.root.append(el);\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'src/lib/interlude/old-page.ts'), 'kept.append(x);\ncopy.append(y);\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'src/lib/interlude/media.ts'), 'export function mediaReady(scope: ParentNode = document) {}\n', 'utf8');
   fs.writeFileSync(
     path.join(root, 'src/components/Interlude.astro'),
-    '<div data-interlude></div>\n<style is:global>\n.interlude { position: fixed; }\n</style>\n',
+    '<div data-interlude></div>\n<style is:global>\n.interlude { position: fixed; }\n</style>\n<script>\n  startInterlude();\n</script>\n',
     'utf8',
   );
   fs.writeFileSync(
@@ -58,6 +62,7 @@ test('apply writes SmoothScroll and CSS-only PinnedScene safely and skips existi
 
     const smooth = fs.readFileSync(path.join(target, 'src/components/SmoothScroll.astro'), 'utf8');
     assert.match(smooth, /emdash-toolbar/);
+    assert.match(smooth, /has\('_edit'\)/);
     assert.match(smooth, /interlude:idle/);
 
     const scene = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
@@ -103,7 +108,16 @@ test('interlude copy excludes webgl.ts, copies selected transition, and patches 
 
     const comp = fs.readFileSync(path.join(target, 'src/components/Interlude.astro'), 'utf8');
     assert.match(comp, /<style is:global>\s*@layer components\s*\{/);
+    assert.match(comp, /has\('_edit'\)/);
+    assert.match(comp, /emdash-toolbar/);
     assert.equal(patchInterludeComponent(comp), comp);
+
+    assert.match(fs.readFileSync(path.join(target, 'src/lib/interlude/helpers.ts'), 'utf8'), /context\.root\.appendChild\(el\)/);
+    const oldPage = fs.readFileSync(path.join(target, 'src/lib/interlude/old-page.ts'), 'utf8');
+    assert.match(oldPage, /kept\.appendChild\(x\)/);
+    assert.match(oldPage, /copy\.appendChild\(y\)/);
+    assert.match(fs.readFileSync(path.join(target, 'src/lib/interlude/media.ts'), 'utf8'), /HTMLElement \| Document/);
+    assert.equal(patchInterludeForWorkers('other.ts', 'x.append(y)'), 'x.append(y)');
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
     fs.rmSync(src, { recursive: true, force: true });

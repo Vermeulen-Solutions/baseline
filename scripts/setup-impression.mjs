@@ -32,8 +32,8 @@ const SMOOTH_SCROLL_ASTRO = `---
   };
 
   function start() {
-    // The visual editor scrolls natively.
-    if (document.getElementById('emdash-toolbar')) return;
+    // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
+    if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
     w.smoothScroll = new Lenis({
       autoRaf: true,
       anchors: true,
@@ -189,11 +189,38 @@ export function patchInterludeConfig(source, transition) {
 }
 
 export function patchInterludeComponent(source) {
-  if (source.includes('@layer components')) return source;
-  return source.replace(
-    /(<style\s+is:global[^>]*>)([\s\S]*?)(<\/style>)/,
-    (_, open, body, close) => `${open}\n@layer components {\n${body.trim()}\n}\n${close}`,
-  );
+  let out = source;
+  if (!out.includes('@layer components')) {
+    out = out.replace(
+      /(<style\s+is:global[^>]*>)([\s\S]*?)(<\/style>)/,
+      (_, open, body, close) => `${open}\n@layer components {\n${body.trim()}\n}\n${close}`,
+    );
+  }
+  // Guard client-side against EmDash visual editor (Astro.cache can serve cached HTML on ?_edit=1).
+  if (!out.includes('emdash-toolbar') && /^\s*startInterlude\(\);/m.test(out)) {
+    out = out.replace(
+      /^(\s*)startInterlude\(\);/m,
+      "$1const inEditMode = () => new URLSearchParams(location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));\n$1if (!inEditMode()) startInterlude();",
+    );
+  }
+  return out;
+}
+
+/**
+ * Avoid DOM ParentNode.append() collisions with @cloudflare/workers-types' HTMLRewriter Element type
+ * on EmDash Cloudflare Workers sites.
+ */
+export function patchInterludeForWorkers(fileName, source) {
+  if (fileName === 'helpers.ts') {
+    return source.replace(/\bcontext\.root\.append\(/g, 'context.root.appendChild(');
+  }
+  if (fileName === 'old-page.ts') {
+    return source.replace(/\b(kept|copy)\.append\(/g, '$1.appendChild(');
+  }
+  if (fileName === 'media.ts') {
+    return source.replace(/\bscope:\s*ParentNode\b/g, 'scope: HTMLElement | Document');
+  }
+  return source;
 }
 
 function writeOrPlan(actions, targetRoot, relPath, content, { apply, force }) {
@@ -251,7 +278,7 @@ export function setupImpression(options = {}) {
 
     const libFiles = fs.readdirSync(libDir).filter((f) => f.endsWith('.ts') && f !== 'webgl.ts').sort();
     for (const f of libFiles) {
-      const content = fs.readFileSync(path.join(libDir, f), 'utf8');
+      const content = patchInterludeForWorkers(f, fs.readFileSync(path.join(libDir, f), 'utf8'));
       writeOrPlan(actions, target, `src/lib/interlude/${f}`, content, { apply, force });
     }
     if (fs.existsSync(licenseFile)) {
@@ -286,7 +313,7 @@ export function setupImpression(options = {}) {
     `npm install --save-exact ${PINNED_LENIS} ${PINNED_GSAP}`,
     'In src/layouts/Base.astro: import ClientRouter from "astro:transitions", Interlude from "../components/Interlude.astro", and SmoothScroll from "../components/SmoothScroll.astro".',
     'Set pageTransitions="none" and prefetch="off" on <SiteShell>, place <ClientRouter /> first inside slot="head", <Interlude slot="body-start" /> before header, and <SmoothScroll slot="body-end" />.',
-    'In your direction stylesheet (@layer components): set --interlude-color, body { overflow-x: clip; }, and main:focus:not(:focus-visible) { outline: none; }.',
+    'In src/styles/global.css: add --interlude-color inside the existing :root block (avoid a second :root block, which trips design:tokens), keep body { overflow-x: clip; }, and add main:focus:not(:focus-visible) { outline: none; } inside @layer components.',
     'Wrap per-page script setup in document.addEventListener("astro:page-load", ...), and verify with npm run audit:composition.',
   ];
 
