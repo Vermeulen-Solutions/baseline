@@ -498,6 +498,7 @@ test('reveal is CSS scroll-driven by default with the observer as fallback; regi
   assert.ok(!/#[0-9a-f]{3,8}\b|oklch\(\d/i.test(aliases), 'aliases point at Baseline tokens only');
   assert.match(css, /^\/\* Opt-in aliases for registry components in quarantine: @import "\.\/registry-aliases\.css"; \*\/$/m, 'the import ships commented out');
   assert.ok(css.includes('Optional recipe: bento grid.'), 'decorative families are marked optional');
+  assert.match(css, /:where\(\[data-spacing-policy="automatic-v2"\]\) \.site-main:where\(:has\(/, 'full-bleed grounded .site-main override must retain class specificity to win over .site-main');
 });
 
 test('a redesign keeps the direction it replaces under a Superseded heading; a second live record still fails', () => {

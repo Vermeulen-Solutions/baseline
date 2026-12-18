@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clusterColours, hex, licenceUse, oklabToRgb, oklchText, parseArgs, pictureFrom, plain, rgbToOklab, slug, sourceLine, vividColours } from '../scripts/design-world.mjs';
+import { USER_AGENT, clusterColours, hex, licenceUse, oklabToRgb, oklchText, parseArgs, pictureFrom, plain, rgbToOklab, slug, sourceLine, vividColours } from '../scripts/design-world.mjs';
+
+test('USER_AGENT complies with Wikimedia User-Agent policy by naming tool and repository URL', () => {
+  assert.match(USER_AGENT, /^BaselineDesignWorld\/\d+\.\d+ \(https:\/\/github\.com\/Vermeulen-Solutions\/baseline\)$/);
+});
 
 test('arguments: search takes words, get takes numbers, palette takes photographs', () => {
   assert.equal(parseArgs(['search', 'enamel sign']).subject, 'enamel sign');

@@ -515,14 +515,25 @@ function edgeCheck({ min, badge, scope }) {
   let candidates;
   if (scope) { const el = document.querySelector(scope); if (!el) return out; const up = []; let p = el.parentElement; for (let i = 0; i < 3 && p; i++, p = p.parentElement) up.push(p); candidates = [el, ...el.querySelectorAll('*'), ...up]; }
   else candidates = [...document.querySelectorAll('body *')];
+  const srClipped = node => {
+    const el = node?.nodeType === 3 ? node.parentElement : node;
+    if (!el) return false;
+    if (el.closest?.('.sr-only')) return true;
+    for (let a = el; a && a.nodeType === 1 && a.tagName !== 'BODY'; a = a.parentElement) {
+      const cs = getComputedStyle(a), ar = a.getBoundingClientRect();
+      if (cs.clipPath === 'inset(50%)' || (cs.overflow === 'hidden' && ar.width <= 2 && ar.height <= 2)) return true;
+    }
+    return false;
+  };
   for (const el of candidates) {
     const r = el.getBoundingClientRect();
     if (r.width < 40 || r.height < 20 || (skip.test(el.tagName) && !(el.tagName === 'A' && boxed(el)))) continue;
-    if (el.closest('[data-audit-ignore]') || getComputedStyle(el).visibility === 'hidden') continue;
+    if (el.closest('[data-audit-ignore]') || getComputedStyle(el).visibility === 'hidden' || srClipped(el)) continue;
     if (!boxed(el)) continue;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
     let minL = 1e9, minR = 1e9, minT = 1e9, n, texts = 0;
     while ((n = walker.nextNode()) && texts < 40) {
+      if (srClipped(n)) continue;
       let p = n.parentElement, nested = false; while (p && p !== el) { if (boxed(p)) { nested = true; break; } p = p.parentElement; } if (nested) continue;
       const range = document.createRange(); range.selectNodeContents(n);
       for (const t of range.getClientRects()) { if (!t.width) continue; texts++; minL = Math.min(minL, t.left - r.left); minR = Math.min(minR, r.right - t.right); minT = Math.min(minT, t.top - r.top); }
@@ -738,7 +749,9 @@ function decorationObstacles(decos) {
   const all = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
   for (let n; (n = walker.nextNode());) {
-    const parent = n.parentElement; if (!parent || parent.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+    const parent = n.parentElement; if (!parent || parent.closest('[data-audit-ignore], [aria-hidden="true"], .sr-only')) continue;
+    const pcs = getComputedStyle(parent), pr = parent.getBoundingClientRect();
+    if (pcs.clipPath === 'inset(50%)' || (pcs.overflow === 'hidden' && pr.width <= 2 && pr.height <= 2)) continue;
     const range = document.createRange(); range.selectNodeContents(n);
     for (const r of range.getClientRects()) if (r.width >= 2 && r.height >= 2) all.push({ node: n, sig: sig(parent), text: n.textContent.trim().replace(/\s+/g, ' ').slice(0, 30), rect: box(r) });
   }

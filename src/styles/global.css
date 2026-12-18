@@ -1755,16 +1755,17 @@
 	/* The shell has already paid the horizontal gutter inside public main. */
 	:where([data-spacing-policy="automatic-v2"]) :where(.site-main .content-grid) { --_gutter: 0px; }
 	:where([data-spacing-policy="automatic-v2"]) :where(.site-main .content-grid .content--full-safe) { padding-inline: 0; }
-	/* Grounded or explicit-surface sections can span full bleed without leaving pale side strips or flush-to-edge headings. */
-	:where([data-spacing-policy="automatic-v2"]) :where(.site-main:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface]))) {
+	/* Grounded or explicit-surface sections can span full bleed without leaving pale side strips or flush-to-edge headings.
+	   Keep .site-main class specificity (0,1,0) outside :where() so it wins over .site-main above. */
+	:where([data-spacing-policy="automatic-v2"]) .site-main:where(:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface]))) {
 		width: 100%;
 		max-width: none;
 		padding-inline: 0;
 	}
-	:where([data-spacing-policy="automatic-v2"]) :where(.site-main:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface])) .container-shell) {
+	:where([data-spacing-policy="automatic-v2"]) .site-main:where(:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface]))) :where(.container-shell) {
 		padding-inline: var(--spacing-container);
 	}
-	:where([data-spacing-policy="automatic-v2"]) :where(.site-main:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface])) .content-grid) {
+	:where([data-spacing-policy="automatic-v2"]) .site-main:where(:has(> :where(section[data-ground], .section[data-ground], section[data-surface], .section[data-surface]))) :where(.content-grid) {
 		--_gutter: var(--spacing-container);
 	}
 	:where([data-spacing-policy="automatic-v2"]) :where(.section, .container-shell, .grid-auto) > :where(*) { min-inline-size: 0; }

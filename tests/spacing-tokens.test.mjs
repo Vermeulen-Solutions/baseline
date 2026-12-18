@@ -15,7 +15,10 @@ const copyStyles=dir=>fs.cpSync('src/styles',dir,{recursive:true});
 const SYSTEM_FACES={'--font-body':'ui-sans-serif, system-ui, sans-serif','--font-display':'ui-sans-serif, system-ui, sans-serif','--font-mono':'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace','--font-accent':'Georgia, Cambria, "Times New Roman", Times, serif'};
 const declares=(sheet,name)=>sheet.split('\n').some(line=>line.trim().startsWith(name+':'));
 const withSystemFaces=sheet=>applyTokenOverrides(sheet,{theme:Object.fromEntries(Object.entries(SYSTEM_FACES).filter(([name])=>declares(sheet,name)))});
-const plain=withSystemFaces(css);
+// Strip site-specific [data-ground] blocks when unit-testing --lane neutral so dark-ground contrast
+// pairs calibrated against a site's custom palette do not fail against the neutral fallback.
+const stripSiteGrounds=sheet=>sheet.replace(/\[data-ground=[^\]]+\][^{]*\{[^}]*\}/g,'');
+const plain=stripSiteGrounds(withSystemFaces(css));
 // A card radius the site's stylesheet does not already use, so a preview always has a change to report
 // (a site that calibrated --radius-card to 1rem would otherwise see a no-op).
 const otherRadius=/--radius-card:\s*1rem\s*;/.test(css)?'1.25rem':'1rem';
@@ -155,16 +158,16 @@ test('a dark ground: the seed refuses it and says how, the surface values can be
   assert.throws(() => applyTokenOverrides(plain, { root: { '--surface-light-glow': '#fff' } }), /Unknown token in root/);
 });
 
-test('withSystemFaces neutralizes custom Fontsource families so isolated temp-dir token runs pass preflight', () => {
+test('withSystemFaces and stripSiteGrounds isolate custom Fontsource families and site grounds in temp-dir runs', () => {
   const customFontsCss = applyTokenOverrides(css, {
     theme: {
       '--font-display': '"Lora Variable", serif',
       '--font-body': '"Work Sans Variable", sans-serif',
       '--font-mono': '"Fira Mono", monospace',
     },
-  });
-  const neutralized = withSystemFaces(customFontsCss);
-  assert.doesNotMatch(neutralized, /Lora Variable|Work Sans Variable|Fira Mono/);
+  }) + '\n@layer components {\n  [data-ground="vault-concrete"] {\n    --ground-bg: oklch(14% 0.008 317);\n    --ground-text: oklch(91% 0.014 68);\n    --ground-muted: oklch(72% 0.018 55);\n    --ground-border: oklch(28% 0.012 317);\n    --ground-link: oklch(76% 0.125 53);\n    --ground-focus: oklch(79% 0.120 55);\n    --ground-scheme: dark;\n  }\n}\n';
+  const neutralized = stripSiteGrounds(withSystemFaces(customFontsCss));
+  assert.doesNotMatch(neutralized, /Lora Variable|Work Sans Variable|Fira Mono|vault-concrete/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'custom-font-guard-'));
   const script = path.resolve('scripts/design-system.mjs');
   try {
