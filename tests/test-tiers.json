@@ -530,5 +530,9 @@
   "check-branch-scope.test.mjs": {
     "tier": "unit",
     "reason": "Validates git diff --name-only <base>..<head> against --allow globs in temporary Git repositories"
+  },
+  "setup-impression.test.mjs": {
+    "tier": "unit",
+    "reason": "Dry-run, apply, idempotency, Interlude fixture patching (excluding webgl.ts), and input validation for scripts/setup-impression.mjs"
   }
 }
