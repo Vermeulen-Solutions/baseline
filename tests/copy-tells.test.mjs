@@ -80,6 +80,7 @@ test('contrast frames count together, whatever their form', () => {
 
 test('virtue words, negation runs, em dashes and exclamations are reported as habits', () => {
   assert.deepEqual(tells({ lang: 'en', text: 'An honest bakery. Truly good bread. Carefully made.' }), ['virtue word 3 on the page']);
+  assert.deepEqual(tells({ lang: 'en', text: 'A quiet room. Quietly roasted. An unhurried morning.' }), ['virtue word 3 on the page']);
   const runs = 'Pas de formulaire. Pas d’attente. Sans frais. Un atelier. Pas de devis, pas de file. Ni contrat. Ni engagement. Le bois. Pas de vernis. Pas de colle.';
   assert.deepEqual(tells({ lang: 'fr', text: runs }).filter((t) => t.startsWith('negation')), ['negation run 3 on the page'], 'items that follow one another are one run');
   assert.deepEqual(tells({ lang: 'en', text: 'No forms. No waiting. No fees.' }), [], 'one run is a device, not a habit');

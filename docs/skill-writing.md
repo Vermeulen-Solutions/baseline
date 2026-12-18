@@ -127,6 +127,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Rendered migration guardrails and cited sources | `.agents/skills/site-migration/references/rendered-guardrails.md` › "1. Write the cited inventory" | `migration:guardrails` |
 | Exact-value motion extraction for faithful parity | `.agents/skills/site-migration/references/motion-extraction.md` › "1. Extract literal source values" | `migration:extract-motion` |
 | Content-delivery transport parity on migrations | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Content-delivery transport parity (migrations)" | review only |
+| Pixel-level contrast pockets, last-line horizon crossings and 1366x768 clearance | `scripts/audit-composition.mjs` › "unreadableText" | `audit:composition` `text-unreadable` `first-screen-heading` |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

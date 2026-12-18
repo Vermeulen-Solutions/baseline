@@ -59,6 +59,8 @@ A visitor asks roughly: what is this, is it for me, why believe you, how does it
 - **One admission a page**, said plainly, from the brief.
 - **Numbers in sentences with their unit**, uneven where real.
 - **Buttons:** a verb and the real object (*Demander un devis*, *Réserver une table*).
+- **Benefit-led headings:** lead `<h1>` to `<h3>` with what the visitor gets, not a raw specification (`"Lightweight shell"`, not `"2.6 kg Cabin Mass"`).
+- **Middle-dot cap:** keep at most one middle-dot (`·`) separator per line so metadata does not read as a template strip.
 - **Microcopy carries the voice too:** form labels and errors, the sent message, the 404 page. This is where a dry line is welcome.
 - **Repeat the name** instead of cycling through "the studio, the team, the house".
 
@@ -72,7 +74,7 @@ None of these is banned; each works once.
 | Pair of counts « Quatre projets, quatre problèmes » | 0 to 1 | 2 on a page |
 | Contrast frame: not X but Y, rather than, instead of, without the, more than just; *ne … pas … mais*, *plutôt que*, *au lieu de*, *pas seulement*, *non pas* (they count together) | 2 | 5 on a page |
 | Run of refusals « Pas de X. Pas de Y. » | 1 | 3 runs |
-| Virtue words about ourselves | 0 | 3 on a page |
+| Virtue words and soft mood clichés (`quiet`, `quietly`, `unhurried`, `whisper`; *feutré*, *murmure*) about ourselves | 0 | 3 on a page |
 | Em dashes | a few | 6 on a page |
 | Exclamation marks in body copy | 0 | 3 on a page |
 | Dry closing line on a paragraph | 2, never in a row | (read for it) |

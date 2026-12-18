@@ -54,11 +54,11 @@ const RESIDUE = [/lorem ipsum/giu, /\[(?:company|client|business|your) name\]/gi
   /\bcertainly!/giu, /i hope this helps/giu, /\bas an ai\b/giu, /\[NEED[^\]]*\]/gu, /\*\*[^*\n]{1,60}\*\*/gu, /^#{1,4} /gmu,
   any(['coming soon', 'under construction', 'bientôt disponible', 'en construction'])];
 
-// Sincerity said instead of shown: counted, reported only as a habit.
+// Sincerity and soft mood words said instead of shown: counted, reported only as a habit.
 const VIRTUE = {
-  en: ['honest', 'honestly', 'genuinely', 'truly', 'thoughtful', 'thoughtfully', 'carefully', 'intentional', 'intentionally', 'authentic', 'passionate'],
+  en: ['honest', 'honestly', 'genuinely', 'truly', 'thoughtful', 'thoughtfully', 'carefully', 'intentional', 'intentionally', 'authentic', 'passionate', 'quiet', 'quietly', 'unhurried', 'whisper', 'whispers'],
   fr: ['authentique', 'authenticité', 'sincère', 'sincèrement', 'véritablement', 'soigneusement', 'passionné', 'passionnée', 'passion', 'bienveillant',
-    'bienveillante', 'bienveillance', 'minutieux', 'minutieuse', 'avec soin'],
+    'bienveillante', 'bienveillance', 'minutieux', 'minutieuse', 'avec soin', 'feutré', 'feutrée', 'murmure', 'murmures'],
 };
 
 // Contrast frames: suppress "not X but Y" and it comes back as "rather than", so they count together.

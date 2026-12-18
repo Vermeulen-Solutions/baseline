@@ -137,13 +137,14 @@ export const TRAILING_ARROW = /[→⟶➔➜➝➞⇢»›]\s*$/u;
 export const HERO_BUDGET = Object.freeze({ words: 25, filled: 2, actions: 3 });
 
 export function parseArgs(argv) {
-  const out = { routes: [], widths: [1440, 390], json: false, strict: false, out: null, base: null, record: null };
+  const out = { routes: [], widths: [1440, 390], laptop: true, json: false, strict: false, out: null, base: null, record: null };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
     if (flag === '--base') out.base = value().replace(/\/+$/, '');
     else if (flag === '--routes') out.routes = value().split(',').map((r) => restoreGitBashRoute(r.trim())).filter(Boolean);
     else if (flag === '--widths') out.widths = value().split(',').map(Number);
+    else if (flag === '--no-laptop') out.laptop = false;
     else if (flag === '--json') out.json = true;
     else if (flag === '--strict') out.strict = true;
     else if (flag === '--out') out.out = msysToNative(value());
@@ -262,16 +263,25 @@ export function assessComposition(model) {
   }
   const places = [
     ...(model.collisions ?? []).map((p) => ({ ...p, where: `at ${model.width ?? 'the wide'}${model.width ? 'px' : ' width'}` })),
+    ...(model.laptop?.collisions ?? []).filter((p) => !(model.collisions ?? []).some((q) => q.over === p.over && q.under === p.under)).map((p) => ({ ...p, where: `at ${model.laptop.width}x${model.laptop.viewportHeight}` })),
     ...(model.narrow?.collisions ?? []).map((p) => ({ ...p, where: `at ${model.narrow.width}px` })),
     ...(model.impression?.sceneCollisions ?? []).filter((p) => !(model.collisions ?? []).some((q) => q.over === p.over && q.under === p.under)).map((p) => ({ ...p, where: 'in the pinned scene' })),
   ];
   if (places.length) add('text-collision', `${places.length} place${places.length === 1 ? '' : 's'} where one line of text lies over another: ${places.slice(0, 4).map((p) => `"${p.over}" over "${p.under}" ${p.where}`).join('; ')}${places.length > 4 ? '; and more' : ''}. Give each line its own space: make the object larger, shorten the words or move one line. In a pinned scene, one step's words are gone before the next step's arrive.`, { count: places.length, places: places.slice(0, 12) });
   for (const [code, key, say] of LEGIBILITY) {
-    const at = [[model.legibility?.[key], model.width], [model.narrow?.legibility?.[key], model.narrow?.width]].filter(([list]) => list?.length);
+    const wideList = model.legibility?.[key] ?? [];
+    const wideTexts = new Set(wideList.map((p) => p.text));
+    const laptopOnly = (model.laptop?.legibility?.[key] ?? []).filter((p) => !wideTexts.has(p.text));
+    const at = [
+      [wideList, model.width],
+      [laptopOnly, model.laptop ? `${model.laptop.width}x${model.laptop.viewportHeight}` : null],
+      [model.narrow?.legibility?.[key], model.narrow?.width],
+    ].filter(([list]) => list?.length);
     const count = at.reduce((sum, [list]) => sum + list.length, 0);
-    if (count) add(code, say(count, at.map(([list, width]) => `at ${width}px ${list.slice(0, 3).map(LEGIBILITY_EXAMPLE[key]).join(', ')}${list.length > 3 ? ' and more' : ''}`).join('; ')), { count, places: at.flatMap(([list, width]) => list.slice(0, 8).map((p) => ({ ...p, width }))) });
+    if (count) add(code, say(count, at.map(([list, width]) => `at ${typeof width === 'number' ? `${width}px` : width} ${list.slice(0, 3).map(LEGIBILITY_EXAMPLE[key]).join(', ')}${list.length > 3 ? ' and more' : ''}`).join('; ')), { count, places: at.flatMap(([list, width]) => list.slice(0, 8).map((p) => ({ ...p, width }))) });
   }
   if (model.narrow && model.narrow.h1Bottom !== null && model.narrow.h1Bottom > model.narrow.viewportHeight) add('first-screen-heading', `At ${model.narrow.width}px the page heading starts below the first screen. Shorten the picture above it or move the heading onto it.`);
+  else if (model.laptop && model.laptop.h1Bottom !== null && model.laptop.h1Bottom > model.laptop.viewportHeight) add('first-screen-heading', `At ${model.laptop.width}x${model.laptop.viewportHeight} the page heading starts below the first screen. Shorten the media above it or tighten the opening block height.`);
   return findings;
 }
 
@@ -279,7 +289,7 @@ const LEGIBILITY_EXAMPLE = {
   cut: (p) => `"${p.text}" (${Math.round(p.lost * 100)}% cut off)`,
   squeezed: (p) => `"${p.text}" (${p.lines} lines of ${p.perLine} characters)`,
   tiny: (p) => `"${p.text}" (${p.size}px)`,
-  unreadable: (p) => `"${p.text}"`,
+  unreadable: (p) => p.reason === 'pocket' ? `"${p.text}" (pocket ${p.worstCellMed}:1)` : p.reason === 'last-line' ? `"${p.text}" (last line ${p.lastLineP20}:1, busy ground)` : `"${p.text}"`,
   covered: (p) => `"${p.text}" (${p.hidden === 1 ? 'all of it' : p.letters ? `${p.letters} ${p.letters === 1 ? 'letter' : 'letters'} inside the line` : `${Math.round(p.hidden * 100)}% of the line`})`,
   edge: (p) => `"${p.text}" (${p.edge} edge)`,
   placeholder: (p) => `"${p.text}"`,
@@ -615,7 +625,19 @@ export async function groundsBehind([src, lines, plain = null]) {
     const data = context.getImageData(line.x, line.y, line.w, line.h).data;
     const lettered = shown ? shown.getImageData(line.x, line.y, line.w, line.h).data : null;
     const step = Math.max(1, Math.floor(Math.sqrt((line.w * line.h) / 1500)));
-    let count = 0, low = 0, sum = 0, squares = 0, painted = 0;
+    const pct = (values, p) => {
+      if (!values.length) return undefined;
+      const sorted = [...values].sort((a, b) => a - b);
+      const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * (p / 100))));
+      return Math.round(sorted[idx] * 100) / 100;
+    };
+    const ratios = [];
+    const botRatios = [];
+    const botStart = Math.floor(line.h * 0.7);
+    const cols = line.w >= 90 && line.h >= 24 ? 3 : line.w >= 60 && line.h >= 24 ? 2 : 0;
+    const rows = line.w >= 90 && line.h >= 24 ? 2 : cols ? 1 : 0;
+    const cells = cols ? Array.from({ length: cols * rows }, () => []) : [];
+    let count = 0, low = 0, sum = 0, squares = 0, lumaSum = 0, lumaSq = 0, painted = 0;
     // The line in sixteen parts from left to right: how many samples each has, and how many the letters change.
     const parts = Array.from({ length: 16 }, () => [0, 0]);
     for (let y = 0; y < line.h; y += step) {
@@ -625,7 +647,16 @@ export async function groundsBehind([src, lines, plain = null]) {
         // Letters painted partly see-through take some of the ground's colour.
         const ink = luminance(...line.rgb.map((v, k) => line.alpha * v + (1 - line.alpha) * [r, g, b][k]));
         const ground = luminance(r, g, b);
-        if ((Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05) < line.need) low += 1;
+        const ratio = (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+        ratios.push(ratio);
+        if (y >= botStart) botRatios.push(ratio);
+        if (cols) {
+          const cx = Math.min(cols - 1, Math.floor((cols * x) / line.w));
+          const cy = Math.min(rows - 1, Math.floor((rows * y) / line.h));
+          cells[cy * cols + cx].push(ratio);
+        }
+        if (ratio < line.need) low += 1;
+        lumaSum += ground; lumaSq += ground * ground;
         const grey = 0.299 * r + 0.587 * g + 0.114 * b;
         sum += grey; squares += grey * grey; count += 1;
         const part = parts[Math.min(15, Math.floor(16 * x / line.w))];
@@ -634,6 +665,12 @@ export async function groundsBehind([src, lines, plain = null]) {
       }
     }
     const mean = sum / count;
+    const lumaMean = lumaSum / count;
+    const bgStd = Math.round(Math.sqrt(Math.max(0, lumaSq / count - lumaMean * lumaMean)) * 1000) / 1000;
+    const worstP15 = pct(ratios, 15);
+    const lastLineP20 = line.h >= 28 && botRatios.length >= 12 ? pct(botRatios, 20) : undefined;
+    const cellMeds = cells.filter((c) => c.length >= 4).map((c) => pct(c, 50));
+    const worstCellMed = cellMeds.length ? Math.min(...cellMeds) : undefined;
     // How far in from one end the letters change nothing: that end is behind something, or lost in what is behind it.
     const run = (list) => { const at = list.findIndex(([samples, changed]) => !samples || changed); return at === -1 ? list.length : at; };
     const [fromLeft, fromRight] = [run(parts), run([...parts].reverse())];
@@ -661,14 +698,32 @@ export async function groundsBehind([src, lines, plain = null]) {
       const faint = (letter) => letter && share >= 0.5 && letter[0] < 0.3;
       hidden.struck = read.map((letter, index) => (gone(letter) || (faint(letter) && (faint(read[index - 1]) || faint(read[index + 1]))) ? index : -1)).filter((index) => index >= 0);
     }
-    return { low: Math.round(100 * low / count) / 100, spread: Math.round(Math.sqrt(Math.max(0, squares / count - mean * mean))), ...(lettered ? { painted: Math.round(100 * painted / count) / 100 } : {}), ...hidden };
+    return {
+      low: Math.round(100 * low / count) / 100,
+      spread: Math.round(Math.sqrt(Math.max(0, squares / count - mean * mean))),
+      bgStd,
+      ...(worstP15 !== undefined ? { worstP15 } : {}),
+      ...(lastLineP20 !== undefined ? { lastLineP20 } : {}),
+      ...(worstCellMed !== undefined ? { worstCellMed } : {}),
+      ...(lettered ? { painted: Math.round(100 * painted / count) / 100 } : {}),
+      ...hidden,
+    };
   });
 }
 
 /** Lines that cannot be told from the picture behind them: `grounds` is what groundsBehind returned for `lines`. */
-export function unreadableText(lines = [], grounds = [], { minLow = 0.3, minSpread = 8 } = {}) {
-  return lines.map((line, i) => ({ line, ground: grounds[i] })).filter(({ ground }) => ground && ground.low >= minLow && ground.spread >= minSpread && (ground.painted === undefined || ground.painted >= 0.02))
-    .map(({ line, ground }) => ({ text: line.text, low: ground.low, y: line.y }));
+export function unreadableText(lines = [], grounds = [], { minLow = 0.3, minSpread = 8, worstFactor = 0.85, maxLumaStd = 0.12 } = {}) {
+  return lines.map((line, i) => ({ line, ground: grounds[i] })).map(({ line, ground }) => {
+    if (!ground || ground.spread < minSpread || (ground.painted !== undefined && ground.painted < 0.02)) return null;
+    if (ground.low >= minLow) return { text: line.text, low: ground.low, y: line.y };
+    if (ground.worstCellMed !== undefined && ground.worstCellMed < line.need * worstFactor) {
+      return { text: line.text, low: ground.low, y: line.y, reason: 'pocket', worstCellMed: ground.worstCellMed, ...(ground.worstP15 !== undefined ? { worstP15: ground.worstP15 } : {}) };
+    }
+    if (line.h >= 28 && ground.lastLineP20 !== undefined && ground.bgStd !== undefined && ground.bgStd >= maxLumaStd && ground.lastLineP20 < line.need * worstFactor) {
+      return { text: line.text, low: ground.low, y: line.y, reason: 'last-line', lastLineP20: ground.lastLineP20, bgStd: ground.bgStd };
+    }
+    return null;
+  }).filter(Boolean);
 }
 
 /**
@@ -1490,7 +1545,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options.help && options.base) options.base = await reachableBase(options.base);
-  if (options.help) { console.log('Usage: npm run audit:composition -- --base <origin> --routes /,/about [--widths 1440,390] [--record AGENTS.md] [--references audit/references/references.md] [--refresh-references] [--json] [--out file] [--strict]'); return; }
+  if (options.help) { console.log('Usage: npm run audit:composition -- --base <origin> --routes /,/about [--widths 1440,390] [--no-laptop] [--record AGENTS.md] [--references audit/references/references.md] [--refresh-references] [--json] [--out file] [--strict]'); return; }
   const recordFile = options.record ?? (existsSync('AGENTS.md') ? 'AGENTS.md' : null);
   if (options.record && !existsSync(options.record)) throw Error(`--record file not found: ${options.record}`);
   if (options.references && !existsSync(options.references)) throw Error(`--references file not found: ${options.references}`);
@@ -1534,6 +1589,17 @@ async function main() {
     for (const route of options.routes) {
       const model = await measureWide(browser, options.base + route, wide, { scene: tier === 'impression', legibility: true });
       for (const name of model.craft.motionNames) ran.add(name);
+      if (options.laptop && wide >= 1366) {
+        const laptop = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+        await laptop.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => laptop.waitForTimeout(3000));
+        model.laptop = await laptop.evaluate(() => { const h1 = document.querySelector('h1'); return { width: innerWidth, viewportHeight: innerHeight, h1Bottom: h1 ? Math.round(h1.getBoundingClientRect().top + Math.min(h1.getBoundingClientRect().height, 40)) : null }; });
+        await laptop.emulateMedia({ reducedMotion: 'reduce' });
+        await laptop.evaluate(loadPendingImages);
+        await laptop.evaluate(() => scrollTo(0, 0));
+        await laptop.waitForTimeout(150);
+        Object.assign(model.laptop, await readLegibility(browser, laptop));
+        await laptop.close();
+      }
       if (narrow !== wide) {
         const phone = await browser.newPage({ viewport: { width: narrow, height: 844 } });
         await phone.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => phone.waitForTimeout(3000));
