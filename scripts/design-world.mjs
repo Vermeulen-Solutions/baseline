@@ -18,7 +18,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const API = 'https://commons.wikimedia.org/w/api.php';
-const HEADERS = Object.freeze({ 'user-agent': 'baseline-design-world/1 (site design research tool)', accept: 'application/json' });
+export const USER_AGENT = 'BaselineDesignWorld/1.0 (https://github.com/Vermeulen-Solutions/baseline)';
+const HEADERS = Object.freeze({ 'user-agent': USER_AGENT, accept: 'application/json' });
 const FIELDS = 'LicenseShortName|Artist|DateTimeOriginal|ImageDescription';
 const PHOTO = /\.(jpe?g|png|webp|avif)$/i;
 

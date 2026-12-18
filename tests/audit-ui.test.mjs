@@ -498,3 +498,11 @@ test('notChecked summarizes skipped contrast, widths, routes, hover and folds in
   assert.match(text, /low-contrast: text sits over a gradient \(2\) \[div\.hero, h1\.title\]/);
   assert.match(text, /low-contrast: text sits over a video \(1\) \[p\.caption\]/);
 });
+
+test('edgeCheck and decorationObstacles skip visually clipped .sr-only text inside boxed elements', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../scripts/audit-ui.mjs', import.meta.url), 'utf8');
+  assert.match(source, /const srClipped = node => \{[\s\S]*?\.sr-only[\s\S]*?clipPath === 'inset\(50%\)'[\s\S]*?overflow === 'hidden'/);
+  assert.match(source, /if \(srClipped\(n\)\) continue;/);
+  assert.match(source, /\[data-audit-ignore\], \[aria-hidden="true"\], \.sr-only/);
+});
