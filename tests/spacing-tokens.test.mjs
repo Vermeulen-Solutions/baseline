@@ -122,7 +122,7 @@ test('--init-client keeps a record that holds the site World; --write-record sti
   try {
     fs.writeFileSync(path.join(dir, 'baseline.config.json'), JSON.stringify({ foundation: 'static' }));
     copyStyles(dir);
-    fs.writeFileSync(path.join(dir, 'global.css'), css);
+    fs.writeFileSync(path.join(dir, 'global.css'), plain);
     fs.mkdirSync(path.join(dir, 'audit')); fs.writeFileSync(path.join(dir, 'audit/design-gate-exceptions.json'), '[]\n');
     const record = '# Site\n\n## Art Direction Record\n- **Aesthetic Lane:** Custom\n- **World:**\n  - Objects: the service sticker\n\n## Implementation rules\n';
     fs.writeFileSync(path.join(dir, 'AGENTS.md'), record);
@@ -153,4 +153,29 @@ test('a dark ground: the seed refuses it and says how, the surface values can be
   assert.equal(applyTokenOverrides(saved, { root: { '--surface-light-link': '#8a2415' } }).match(/--surface-light-link:/g).length, 1);
   // Any other unknown name in :root is still refused.
   assert.throws(() => applyTokenOverrides(plain, { root: { '--surface-light-glow': '#fff' } }), /Unknown token in root/);
+});
+
+test('withSystemFaces neutralizes custom Fontsource families so isolated temp-dir token runs pass preflight', () => {
+  const customFontsCss = applyTokenOverrides(css, {
+    theme: {
+      '--font-display': '"Lora Variable", serif',
+      '--font-body': '"Work Sans Variable", sans-serif',
+      '--font-mono': '"Fira Mono", monospace',
+    },
+  });
+  const neutralized = withSystemFaces(customFontsCss);
+  assert.doesNotMatch(neutralized, /Lora Variable|Work Sans Variable|Fira Mono/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'custom-font-guard-'));
+  const script = path.resolve('scripts/design-system.mjs');
+  try {
+    fs.writeFileSync(path.join(dir, 'baseline.config.json'), JSON.stringify({ foundation: 'static' }));
+    copyStyles(dir);
+    fs.writeFileSync(path.join(dir, 'global.css'), neutralized);
+    fs.mkdirSync(path.join(dir, 'audit'));
+    fs.writeFileSync(path.join(dir, 'audit/design-gate-exceptions.json'), '[]\n');
+    const res = spawnSync(process.execPath, [script, '--css', 'global.css', '--lane', 'neutral', '--init-client'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
