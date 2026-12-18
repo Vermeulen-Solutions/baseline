@@ -112,7 +112,7 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
 
   @container index-list (min-width: 40rem) {
     .index-list__row {
-      grid-template-columns: minmax(3ch, max-content) minmax(0, 1fr) minmax(0, 14rem);
+      grid-template-columns: minmax(var(--index-lead-size, 3ch), max-content) minmax(0, 1fr) minmax(0, 14rem);
     }
 
     .index-list__row:not(:has(.index-list__lead)) .index-list__main { grid-column: 1 / 3; }
@@ -123,7 +123,7 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: 0;
-    inline-size: 14rem;
+    inline-size: var(--index-preview-size, 14rem);
     aspect-ratio: 4 / 3;
     overflow: clip;
     border-radius: var(--radius-card);
@@ -144,6 +144,12 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
   /* Hover and focus: the preview appears beside the row and the title is underlined. */
   @media (hover: hover) and (pointer: fine) {
     .index-list__preview { display: block; }
+
+    @container index-list (min-width: 54rem) {
+      .index-list[data-preview] .index-list__row:has(.index-list__preview) {
+        padding-inline-end: calc(var(--index-preview-size, 14rem) + var(--spacing-grid));
+      }
+    }
 
     .index-list__row:hover .index-list__preview,
     .index-list__row:focus-within .index-list__preview {

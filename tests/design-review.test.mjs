@@ -998,3 +998,13 @@ test('formatText prints resolved/dismissed count hint when no open comments rema
   assert.match(shellHtml, /const syncFit = \(\) =>/);
   assert.doesNotMatch(shellHtml, /justify-content: center;/);
 });
+
+test('review overlay layers popovers above drawers and tuners so Send/Composer never hide behind open Notes', () => {
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const vpZ = Number(overlaySrc.match(/(?:^|\n)\s*\.top-vp-bar\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const drawerZ = Number(overlaySrc.match(/(?:^|\n)\s*\.drawer,\s*\.tuner\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const popoverZ = Number(overlaySrc.match(/(?:^|\n)\s*\.popover\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  assert.ok(Number.isFinite(vpZ) && Number.isFinite(drawerZ) && Number.isFinite(popoverZ));
+  assert.ok(drawerZ > vpZ, `drawer z-index (${drawerZ}) should exceed top-vp-bar (${vpZ})`);
+  assert.ok(popoverZ > drawerZ, `popover z-index (${popoverZ}) should exceed drawer/tuner (${drawerZ})`);
+});

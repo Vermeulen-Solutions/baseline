@@ -858,8 +858,8 @@
   },
   {
     "path": "src/components/IndexList.astro",
-    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row and an optional decorative hover preview for fine pointers; token colours, focus on the row. Exact LF-normalized source hash.",
-    "sha256": "b51204ea95215f6b7d70c5436ffc52f9a5f198c56e642d95279d471359585170"
+    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row, optional lead/preview custom properties, and an optional decorative hover preview for fine pointers that reserves inline-end clearance on wide lists so row metadata is never occluded; token colours, focus on the row. Exact LF-normalized source hash.",
+    "sha256": "c3cf79e2d0f8a06fb5a704f0fd69dd77699c6c892f70430d6a12bfc4e1be289f"
   },
   {
     "path": "src/components/dev/ExpressiveDemo.astro",

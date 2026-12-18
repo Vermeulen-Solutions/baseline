@@ -362,6 +362,7 @@
     }
     .popover {
       position: fixed;
+      z-index: 5;
       width: min(332px, calc(100vw - 24px));
       padding: 12px;
       display: flex;
@@ -529,6 +530,7 @@
 
     .drawer, .tuner {
       position: fixed;
+      z-index: 3;
       top: var(--br-drawer-top, 50px);
       right: 12px;
       bottom: calc(var(--br-toolbar-h, 42px) + 22px);

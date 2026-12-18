@@ -317,6 +317,7 @@ test('dead arbitrary classes, nav weight mismatches, control alignment and colla
       {
         sig: 'ul.uniform',
         links: [
+          { text: 'Site Brand', weight: '700', top: 10, bottom: 30, isButton: false, isBrand: true },
           { text: 'Work', weight: 'normal', top: 10, bottom: 30, isButton: false },
           { text: 'Notes', weight: '400', top: 10, bottom: 30, isButton: false },
           { text: 'CTA', weight: 'bold', top: 8, bottom: 34, isButton: true },
@@ -596,4 +597,46 @@ test('buildNotChecked and formatReport include sweep, reduced-motion and noscrip
   assert.match(text, /== sweep-overflow: 1/);
   assert.match(text, /== reduced-motion-running: 1/);
   assert.match(text, /== noscript-blank: 1/);
+});
+
+test('headerNavGroups ignores site-brand and rel="home" anchors when collecting nav links for weight comparison', async () => {
+  const { headerNavGroups, navWeightMismatch } = await import('../scripts/audit-ui.mjs');
+  const prevDoc = globalThis.document;
+  const prevStyle = globalThis.getComputedStyle;
+  const mkLink = (text, classes, attrs, weight) => ({
+    tagName: 'A',
+    textContent: text,
+    classList: { contains: c => classes.includes(c), [Symbol.iterator]: () => classes.values() },
+    getAttribute: k => attrs[k] ?? null,
+    closest: sel => (sel === 'ul, ol, nav' ? nav : null),
+    getBoundingClientRect: () => ({ width: 80, height: 24, top: 10, bottom: 34 }),
+    __weight: weight,
+  });
+  const links = [
+    mkLink('Atelier', ['site-brand'], {}, '700'),
+    mkLink('HomeIcon', ['brand'], {}, '700'),
+    mkLink('Wordmark', [], { rel: 'home' }, '700'),
+    mkLink('Schedule', [], {}, '400'),
+    mkLink('Workshops', [], {}, '400'),
+  ];
+  const nav = {
+    tagName: 'NAV',
+    classList: { contains: () => false, [Symbol.iterator]: () => ['site-nav'].values() },
+    closest: sel => (sel === 'header, [role="banner"]' ? header : null),
+    querySelectorAll: () => links,
+  };
+  const header = { __bg: 'rgb(255, 255, 255)' };
+  globalThis.document = { querySelectorAll: () => [nav] };
+  globalThis.getComputedStyle = el => (el === header
+    ? { backgroundColor: header.__bg }
+    : { display: 'inline-block', visibility: 'visible', backgroundColor: 'rgba(0, 0, 0, 0)', paddingInlineStart: '0px', fontWeight: el.__weight });
+  try {
+    const groups = headerNavGroups();
+    assert.equal(groups.length, 1);
+    assert.deepEqual(groups[0].links.map(l => l.text), ['Schedule', 'Workshops']);
+    assert.deepEqual(navWeightMismatch(groups), []);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.getComputedStyle = prevStyle;
+  }
 });
