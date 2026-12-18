@@ -31,3 +31,36 @@ Each family in full, with its selectors, attributes and timings:
 - **Zero-framework micro-islands & declarative shell choreography:** Use `.stack-cards` + `.stack-card` (`--stack-index`) for zero-JS sticky physical card stacking; `data-reveal` for scroll reveals (CSS scroll-driven by default through `animation-timeline: view()`, with `--reveal-range` and `--reveal-distance`; SiteShell's IntersectionObserver path, which also honours `data-reveal-delay`, runs only where the browser lacks scroll-driven animations); `data-filter-root` / `data-filter-btn` / `data-filter-item` for instant client-side category filtering with `.animate-card-in` reflow replay; `<SiteShell surface="dark|light|system">` + `data-surface-toggle` (with `[data-surface-icon="light"]` and `[data-surface-icon="dark"]` children) for FOUC-free persisted Daylight/Dark surface switching (`baseline:surface`) that preserves 3-tier `--color-page` / `--color-surface` / `--color-elevated` depth in both modes; and `<script define:vars={{ ... }}>` bound on `astro:page-load` for interactive ROI/pricing calculators or DAG/console node inspectors with 0 KB of client framework runtime.
 - **Instant page transitions, hover image pre-decoding, shared-element morphing & Speculation Rules (`<ClientRouter fallback="swap" />`):** On `static` and `static-sveltia` sites (and public `emdash` routes where `src/layouts/Base.astro` sets `editMode = getRequestContext()?.editMode === true` to disable transitions/prefetch, and `src/layouts/SiteShell.astro` skips `/_emdash`, `?_edit`, and `#emdash-toolbar` inside `warmPage` to keep editor navigation native), slot `<ClientRouter fallback="swap" slot="head" />` from `astro:transitions` into `<SiteShell>` inside `Base.astro`. This pairs with `SiteShell.astro`'s 20ms `pointerover` HTML + `img.decode()` pre-warming (`warmPage`) and `astro:before-preparation` `80ms` image decode gate so incoming WebP images are already decoded in browser RAM before `startViewTransition()` captures the snapshot, `<head>` stylesheet deduplication, and `250ms var(--ease-smooth)` root View Transitions (with `data-vt-loading` delayed to `600ms` so fast navigations never flash a loading bar). Pass `loading="eager"` on primary card grids so card images paint in the initial transition snapshot rather than popping in after swap. Pass `transitionName={`post-${slug}`}` to `<Card>` on index pages and apply `.vt-morph` (`style={`--vt-name: post-${slug}-title`}`) on the detail route's `<h1>`/hero media to morph cards into full articles; for lists that render their own rows instead of `<Card>`, put `style={mediaTransition('post', slug)}` from `src/lib/view-transition.ts` on the list photo and the detail photo (ident-safe name plus the `vt-media` clip/cover class), and add `data-vt-header` to the sticky header so it does not ghost; use `transition:persist` on stateful header or media elements; and pass `pageTransitions="none" prefetch="off"` to `<SiteShell>` so the router alone owns navigation and warming. Without ClientRouter, the starter Base layouts already prefetch through `SiteShell prefetch="moderate"` (static speculation rules, no script).
 - **Native Astro 5/6/7 fonts, SVG components, Server Islands & Form Actions:** Configure custom Google, Fontshare, Bunny, Fontsource, or local fonts via Astro's built-in `fonts` API (`fontProviders` in `astro.config.mjs` + `<Font cssVariable="--font-display" preload />` from `astro:assets`) for self-hosted `.woff2` files and metric-matched zero-CLS fallback `@font-face` generation; import `.svg` files from `src/assets/` directly as inline Astro components with `.svg-icon`; use `server:defer` Server Islands with `<div slot="fallback" class="skeleton-shimmer">` for personalized/dynamic blocks on cached EmDash SSR pages; and use `astro:actions` (`defineAction({ accept: 'form' })`) for progressive-enhancement validated forms.
+
+### Framed photographs (shape follows the image)
+
+Set a frame's `aspect-ratio` from stored image dimensions, clamped to the range the design allows; cap height and narrow the frame rather than cropping. Keep rounded corners well under half the frame height (about a quarter at most, never `999px`) so corners stay visible. `audit:ui` reports `image-cover-cropped` when a frame hides more than 15% on one side; mark intentional background/texture crops with `data-audit-crop-ok`.
+
+```astro
+---
+// image: ImageMetadata or a stored field with width and height.
+const ratio = Math.min(Math.max(image.width / image.height, 1), 1.5);
+---
+<figure class="photo-frame" style={`--ratio: ${ratio}`}>
+  <ResponsiveImage src={image} alt={alt} />
+</figure>
+```
+
+```css
+@layer components {
+  .photo-frame { --frame-max-h: 32rem; aspect-ratio: var(--ratio); inline-size: min(100%, calc(var(--frame-max-h) * var(--ratio))); overflow: hidden; }
+  .photo-frame img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+}
+```
+
+### Enlarge a picture by layout, not a transform
+
+`scale` or `transform` enlarges an image after `srcset` and `sizes="auto"` pick a file for the untransformed width. Lay the image out larger inside an `overflow: hidden` window so `srcset` picks the real displayed width; keep transforms for motion only. Capture interface screenshots at 2x (device scale factor 2) and crop to the part that matters.
+
+```css
+@layer components {
+  .shot-window { aspect-ratio: 16 / 10; overflow: hidden; }
+  /* Width above 100% enlarges; margins place the focal region inside the window. */
+  .shot-window img { inline-size: 160%; max-inline-size: none; block-size: auto; margin-inline-start: -30%; margin-block-start: -12%; }
+}
+```
