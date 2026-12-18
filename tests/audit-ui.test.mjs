@@ -506,3 +506,94 @@ test('edgeCheck and decorationObstacles skip visually clipped .sr-only text insi
   assert.match(source, /if \(srClipped\(n\)\) continue;/);
   assert.match(source, /\[data-audit-ignore\], \[aria-hidden="true"\], \.sr-only/);
 });
+
+test('parseSweep validates min-max:step bounds and parseArgs handles --sweep, --reduced-motion and --noscript', async () => {
+  const { parseSweep, DEFAULT_SWEEP } = await import('../scripts/audit-ui.mjs');
+  assert.equal(DEFAULT_SWEEP, '320-1440:16');
+  assert.deepEqual(parseSweep('320-1440:16'), { min: 320, max: 1440, step: 16 });
+  assert.deepEqual(parseSweep('280-3840:4'), { min: 280, max: 3840, step: 4 });
+  assert.deepEqual(parseSweep(' 360-900:200 '), { min: 360, max: 900, step: 200 });
+
+  for (const bad of ['279-1440:16', '500-500:16', '900-500:16', '320-3841:16', '320-1440:3', '320-1440:201', '320-1440', '320-1440:16.5', 'nope', '']) {
+    assert.throws(() => parseSweep(bad), /--sweep/, `expected error for "${bad}"`);
+  }
+
+  const base = ['--base', 'http://127.0.0.1:4321', '--routes', '/'];
+  const defaults = parseArgs(base);
+  assert.equal(defaults.sweep, null);
+  assert.equal(defaults.reducedMotion, false);
+  assert.equal(defaults.noscript, false);
+
+  assert.deepEqual(parseArgs([...base, '--sweep']).sweep, { min: 320, max: 1440, step: 16 });
+  const bareBeforeFlag = parseArgs([...base, '--sweep', '--contrast']);
+  assert.deepEqual(bareBeforeFlag.sweep, { min: 320, max: 1440, step: 16 });
+  assert.equal(bareBeforeFlag.contrast, true);
+
+  const explicit = parseArgs([...base, '--sweep', '360-900:60', '--reduced-motion', '--noscript']);
+  assert.deepEqual(explicit.sweep, { min: 360, max: 900, step: 60 });
+  assert.equal(explicit.reducedMotion, true);
+  assert.equal(explicit.noscript, true);
+
+  assert.throws(() => parseArgs([...base, '--sweep', 'bad']), /--sweep/);
+});
+
+test('mergeWidthRanges collapses contiguous step multiples into compact range labels', async () => {
+  const { mergeWidthRanges } = await import('../scripts/audit-ui.mjs');
+  assert.deepEqual(mergeWidthRanges([], 16), []);
+  assert.deepEqual(mergeWidthRanges([912], 16), ['912px']);
+  assert.deepEqual(mergeWidthRanges([624, 640, 656, 912], 16), ['624-656px', '912px']);
+  assert.deepEqual(mergeWidthRanges([320, 336, 512, 528, 544, 912], 16), ['320-336px', '512-544px', '912px']);
+  assert.deepEqual(mergeWidthRanges([656, 624, 640, 640], 16), ['624-656px']);
+});
+
+test('findRunningReducedMotion keeps only running animations that are infinite or exceed 100ms', async () => {
+  const { findRunningReducedMotion } = await import('../scripts/audit-ui.mjs');
+  const anims = [
+    { name: 'spin', playState: 'running', iterations: Infinity, duration: 1000 },
+    { name: 'pulse', playState: 'running', iterations: 'Infinity', duration: 0 },
+    { name: 'slide-in', playState: 'running', iterations: 1, duration: 250 },
+    { name: 'micro-fade', playState: 'running', iterations: 1, duration: 100 },
+    { name: 'paused-spin', playState: 'paused', iterations: Infinity, duration: 1000 },
+    { name: 'done-slide', playState: 'finished', iterations: 1, duration: 400 },
+  ];
+  assert.deepEqual(
+    findRunningReducedMotion(anims).map(a => a.name),
+    ['spin', 'pulse', 'slide-in'],
+  );
+  assert.deepEqual(findRunningReducedMotion(null), []);
+});
+
+test('isClippedByScrollAncestor ignores children inside intentional horizontal scroll or clip wrappers', async () => {
+  const { isClippedByScrollAncestor } = await import('../scripts/audit-ui.mjs');
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'auto', scrollWidth: 800, clientWidth: 360 }]), true);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'scroll', scrollWidth: 800, clientWidth: 360 }]), true);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'clip', scrollWidth: 360, clientWidth: 360 }]), true);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'hidden', scrollWidth: 360, clientWidth: 360 }]), true);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'auto', scrollWidth: 360, clientWidth: 360 }]), false);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'visible', scrollWidth: 800, clientWidth: 360 }]), false);
+  assert.equal(isClippedByScrollAncestor([{ overflowX: 'hidden', scrollWidth: 800, clientWidth: 360, isRoot: true }]), false);
+  assert.equal(isClippedByScrollAncestor([
+    { overflowX: 'visible', scrollWidth: 800, clientWidth: 360 },
+    { overflowX: 'auto', scrollWidth: 800, clientWidth: 360 },
+  ]), true);
+});
+
+test('buildNotChecked and formatReport include sweep, reduced-motion and noscript entries cleanly', async () => {
+  const { buildNotChecked } = await import('../scripts/audit-ui.mjs');
+  const flagsOff = buildNotChecked({
+    contrast: true, maxHover: 80, tabs: 45, openDetails: true, textScaleCount: 4,
+    widest: 1440, hasLargeWidth: true, hasPhoneWidth: true, nonWidestWidths: [],
+    sweep: false, reducedMotion: false, noscript: false,
+  });
+  assert.deepEqual(flagsOff.map(i => i.check), ['sweep-overflow', 'reduced-motion-running', 'noscript']);
+
+  const entries = aggregate([
+    { kind: 'sweep-overflow', sig: 'div.wide-band', detail: '540-600px', note: '2 width(s) overflowed in 360-900:60px sweep', route: '/broken', width: '540-600px' },
+    { kind: 'reduced-motion-running', sig: 'div.spinner', detail: 'spin', note: 'still running under prefers-reduced-motion: reduce (infinite)', route: '/broken', width: 1440 },
+    { kind: 'noscript-blank', sig: 'main', detail: 'opacity: 0', note: 'main at opacity: 0 with JavaScript disabled', route: '/broken', width: 1440 },
+  ]);
+  const text = formatReport(entries, 1);
+  assert.match(text, /== sweep-overflow: 1/);
+  assert.match(text, /== reduced-motion-running: 1/);
+  assert.match(text, /== noscript-blank: 1/);
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessAgainst, assessComposition, assessWorldMotion, FLOOR, HERO_BUDGET, itemLayoutKey, longestItemRun, formatAgainst, GAP_MEASURES, parseArgs, sectionSignature, selectedSources, formatRoute, photoCandidates, softPhotos, STUDIO_LEVEL } from '../scripts/audit-composition.mjs';
+import { assessAgainst, assessComposition, assessWorldMotion, FLOOR, HERO_BUDGET, itemLayoutKey, longestItemRun, formatAgainst, GAP_MEASURES, parseArgs, sectionSignature, selectedSources, formatRoute, photoCandidates, softPhotos, STUDIO_LEVEL, summarizeDensity, structuralDivergence } from '../scripts/audit-composition.mjs';
 
 const section = (overrides = {}) => ({ tag: 'section', heading: 'A heading', kicker: false, split: false, centered: false, ground: false, action: false, cardGrid: false, list: false, mediaCount: 0, fullBleedMedia: false, width: 1376, ...overrides });
 const page = (sections, overrides = {}) => ({ width: 1440, bodySize: 16, h1Size: 72, h2Max: 36, imageCover: 0.2, fullWidthMedia: 0, signature: false, sections, ...overrides });
@@ -641,4 +641,61 @@ test('the legibility findings name the lines, the width they were seen at and wh
   assert.equal(found['text-tiny'].count, 2);
   const clean = { cut: [], squeezed: [], tiny: [], unreadable: [] };
   assert.equal(codes(page([section()], { width: 1440, legibility: clean, narrow: { width: 390, viewportHeight: 844, h1Bottom: 200, collisions: [], legibility: clean } })).some((code) => code.startsWith('text-')), false);
+});
+
+test('summarizeDensity normalizes per 900px viewport and formatRoute only appends density when present', () => {
+  assert.deepEqual(
+    summarizeDensity({ chars: 1800, actions: 6, scrollHeight: 1800, sectionGaps: [48, 96, 120], mediaArea: 648000, width: 1440 }),
+    { charsPerViewport: 900, actionsPerViewport: 3, medianGapPx: 96, mediaShare: 0.25 },
+  );
+  assert.deepEqual(
+    summarizeDensity({ chars: 450, actions: 2, scrollHeight: 450, sectionGaps: [40, 80], mediaArea: 1e9, width: 1440 }),
+    { charsPerViewport: 450, actionsPerViewport: 2, medianGapPx: 60, mediaShare: 1 },
+  );
+  assert.deepEqual(summarizeDensity({}), { charsPerViewport: 0, actionsPerViewport: 0, medianGapPx: 0, mediaShare: 0 });
+
+  const withoutDensity = page([section()], { signature: true });
+  assert.equal(formatRoute('/', withoutDensity, []), '/: h1 72px, largest h2 36px, body 16px, image cover 0.2, full-width media 0, 1 sections\n  no template signs found');
+
+  const withDensity = page([section()], { signature: true, density: { charsPerViewport: 520, actionsPerViewport: 2.5, medianGapPx: 96, mediaShare: 0.28 } });
+  assert.match(formatRoute('/', withDensity, []), /; density 520 chars\/vp, 2\.5 actions\/vp, gap 96px, media 28%/);
+});
+
+test('structuralDivergence detects skin-only swaps vs real structural divergence across 4 dimensions', () => {
+  const baseA = page([
+    section({ heading: 'Alpha', fullBleedMedia: true, mediaCount: 1, ground: true }),
+    section({ heading: 'Work', cardGrid: true, mediaCount: 3 }),
+  ], { hero: { words: 12, actions: 1, filled: 1, strip: 0 }, splitHero: false, h1Size: 72, gridPlacements: 0 });
+
+  const skinSwapB = page([
+    section({ heading: 'Beta', fullBleedMedia: true, mediaCount: 1, ground: true }),
+    section({ heading: 'Projects', cardGrid: true, mediaCount: 3 }),
+  ], { hero: { words: 18, actions: 1, filled: 1, strip: 0 }, splitHero: false, h1Size: 76, gridPlacements: 0 });
+
+  const same = structuralDivergence(baseA, skinSwapB);
+  assert.equal(same.identicalStructure, true);
+  assert.equal(same.score, 0);
+  assert.deepEqual(same.distinctDimensions, []);
+  assert.equal(same.sharedDimensions.length, 4);
+
+  const distinctB = page([
+    section({ heading: 'Index', list: true, kicker: true, ground: true }),
+    section({ heading: 'Notes', split: true, mediaCount: 1 }),
+  ], { hero: null, splitHero: true, h1Size: 40, gridPlacements: 2 });
+
+  const diff = structuralDivergence(baseA, distinctB);
+  assert.equal(diff.identicalStructure, false);
+  assert.equal(diff.score, 1);
+  assert.deepEqual(diff.sharedDimensions, []);
+  assert.deepEqual(diff.distinctDimensions, ['opening-format', 'section-composition', 'full-bleed-stage', 'grid-placement']);
+  assert.match(diff.summary, /Structural divergence 1\.00 \(4\/4 differ/);
+
+  // Partial divergence: only opening-format differs via h1Size ratio >= 1.4.
+  const partial = structuralDivergence(
+    page([section()], { h1Size: 40 }),
+    page([section()], { h1Size: 60 }),
+  );
+  assert.equal(partial.identicalStructure, false);
+  assert.deepEqual(partial.distinctDimensions, ['opening-format']);
+  assert.equal(partial.score, 0.25);
 });

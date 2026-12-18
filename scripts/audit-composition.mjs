@@ -892,6 +892,83 @@ export function formatAgainst(gap, count) {
   return [head, ...rows].join('\n');
 }
 
+/** Summarizes rendered page density normalized to a 900px viewport height. */
+export function summarizeDensity(raw = {}) {
+  const height = Math.max(0, Number(raw?.scrollHeight ?? raw?.pageHeight ?? raw?.height ?? 0) || 0);
+  const viewports = Number(raw?.viewports) > 0 ? Number(raw.viewports) : Math.max(1, height / 900);
+  const chars = Math.max(0, Number(raw?.chars ?? raw?.textChars ?? raw?.nonNavChars ?? 0) || 0);
+  const actions = Math.max(0, Number(raw?.actions ?? raw?.actionCount ?? 0) || 0);
+  const gaps = Array.isArray(raw?.sectionGaps ?? raw?.gaps)
+    ? (raw.sectionGaps ?? raw.gaps).filter((g) => Number.isFinite(g))
+    : [];
+  const medianGapPx = gaps.length ? Math.round(median(gaps)) : 0;
+  let mediaShare = 0;
+  if (Number.isFinite(raw?.mediaShare)) {
+    mediaShare = Math.max(0, Math.min(1, +Number(raw.mediaShare).toFixed(3)));
+  } else {
+    const width = Math.max(1, Number(raw?.width ?? raw?.viewportWidth ?? 1440) || 1440);
+    const pageArea = Math.max(1, Number(raw?.pageArea) || width * Math.max(1, height || 900));
+    const mediaArea = Math.max(0, Number(raw?.mediaArea ?? 0) || 0);
+    mediaShare = Math.max(0, Math.min(1, +(mediaArea / pageArea).toFixed(3)));
+  }
+  return {
+    charsPerViewport: Math.round(chars / viewports),
+    actionsPerViewport: +(actions / viewports).toFixed(2),
+    medianGapPx,
+    mediaShare,
+  };
+}
+
+/**
+ * Compares two route or concept models across structural dimensions to detect
+ * structurally identical layouts that only swap skin or copy.
+ */
+export function structuralDivergence(modelA = {}, modelB = {}) {
+  const sharedDimensions = [];
+  const distinctDimensions = [];
+  const record = (name, differs) => {
+    if (differs) distinctDimensions.push(name);
+    else sharedDimensions.push(name);
+  };
+
+  const h1A = Number(modelA?.h1Size ?? 0) || 0;
+  const h1B = Number(modelB?.h1Size ?? 0) || 0;
+  const h1Differs = (h1A > 0 && h1B > 0)
+    ? (Math.max(h1A, h1B) / Math.min(h1A, h1B) >= 1.4 || Math.abs(h1A - h1B) >= 16)
+    : (h1A > 0) !== (h1B > 0);
+  const openingDiffers = Boolean(modelA?.hero) !== Boolean(modelB?.hero)
+    || Boolean(modelA?.splitHero) !== Boolean(modelB?.splitHero)
+    || h1Differs;
+  record('opening-format', openingDiffers);
+
+  const sigsA = new Set((modelA?.sections ?? []).map(sectionSignature));
+  const sigsB = new Set((modelB?.sections ?? []).map(sectionSignature));
+  const unionSize = new Set([...sigsA, ...sigsB]).size;
+  const intersectionSize = [...sigsA].filter((s) => sigsB.has(s)).length;
+  const jaccardDiff = unionSize === 0 ? 0 : 1 - intersectionSize / unionSize;
+  record('section-composition', jaccardDiff >= 0.4);
+
+  const hasFullBleed = (m) => Boolean(m?.fullBleedMedia || m?.sections?.some((s) => s.fullBleedMedia) || (m?.fullWidthMedia ?? 0) > 0);
+  record('full-bleed-stage', hasFullBleed(modelA) !== hasFullBleed(modelB));
+
+  const hasGrid = (m) => (m?.gridPlacements ?? 0) > 0;
+  const hasCardGrid = (m) => Boolean(m?.sections?.some((s) => s.cardGrid));
+  const hasList = (m) => Boolean(m?.sections?.some((s) => s.list));
+  const gridDiffers = hasGrid(modelA) !== hasGrid(modelB)
+    || hasCardGrid(modelA) !== hasCardGrid(modelB)
+    || hasList(modelA) !== hasList(modelB);
+  record('grid-placement', gridDiffers);
+
+  const total = sharedDimensions.length + distinctDimensions.length;
+  const score = total ? +(distinctDimensions.length / total).toFixed(2) : 0;
+  const identicalStructure = distinctDimensions.length === 0;
+  const summary = identicalStructure
+    ? `Identical structure across all ${total} dimensions (${sharedDimensions.join(', ')}).`
+    : `Structural divergence ${score.toFixed(2)} (${distinctDimensions.length}/${total} differ: ${distinctDimensions.join(', ')}; shared: ${sharedDimensions.join(', ') || 'none'}).`;
+
+  return { score, identicalStructure, sharedDimensions, distinctDimensions, summary };
+}
+
 /** Runs in the page: reads the top-level sections of <main>. */
 export function measurePage() {
   const vw = document.documentElement.clientWidth;
@@ -1090,6 +1167,44 @@ export function measurePage() {
     .map((img) => ({ shown: Math.round(img.getBoundingClientRect().width), laid: img.offsetWidth, url: img.currentSrc || (img.srcset ? '' : img.src) || '' }))
     .filter((p) => p.url && !/\.svg(\?|$)/i.test(p.url) && p.shown >= 120);
   const h2Sizes = sizes('h2').sort((a, b) => a - b);
+  const sectionGaps = (() => {
+    const edges = sections.map((section) => {
+      const boxes = [...section.querySelectorAll('*')].filter(visible).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+      return boxes.length ? { top: Math.min(...boxes.map((r) => r.top)), bottom: Math.max(...boxes.map((r) => r.bottom)) } : null;
+    });
+    const gaps = [];
+    for (let i = 1; i < edges.length; i++) if (edges[i] && edges[i - 1]) gaps.push(Math.round(edges[i].top - edges[i - 1].bottom));
+    return gaps;
+  })();
+  let nonNavChars = 0;
+  const textWalker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  for (let node = textWalker.nextNode(); node; node = textWalker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || el.closest('nav, script, style, noscript, template, [aria-hidden="true"]')) continue;
+    if (!visible(el)) continue;
+    const text = node.textContent.replace(/\s+/g, ' ').trim();
+    if (text) nonNavChars += text.length;
+  }
+  const actionsCount = [...main.querySelectorAll('a[href], button, [role="button"], input[type="submit"], input[type="button"]')].filter(visible).length;
+  let densityMediaArea = 0;
+  for (const m of main.querySelectorAll('img, svg, video, canvas')) {
+    if (m.tagName.toLowerCase() === 'svg' && m.parentElement?.closest('svg')) continue;
+    const r = m.getBoundingClientRect();
+    if (r.width < 16 || r.height < 16 || !visible(m)) continue;
+    densityMediaArea += r.width * r.height;
+  }
+  const scrollHeight = Math.max(1, document.documentElement.scrollHeight);
+  const viewports = Math.max(1, scrollHeight / 900);
+  const sortedGaps = [...sectionGaps].sort((a, b) => a - b);
+  const medianGapPx = sortedGaps.length
+    ? Math.round(sortedGaps.length % 2 ? sortedGaps[(sortedGaps.length - 1) / 2] : (sortedGaps[sortedGaps.length / 2 - 1] + sortedGaps[sortedGaps.length / 2]) / 2)
+    : 0;
+  const density = {
+    charsPerViewport: Math.round(nonNavChars / viewports),
+    actionsPerViewport: +(actionsCount / viewports).toFixed(2),
+    medianGapPx,
+    mediaShare: Math.min(1, +(densityMediaArea / Math.max(1, vw * scrollHeight)).toFixed(3)),
+  };
   return {
     pictures,
     splitHero,
@@ -1188,21 +1303,15 @@ export function measurePage() {
     })(),
     sections: records,
     // The space between one section's last content and the next one's first, in page order (read by even-rhythm).
-    sectionGaps: (() => {
-      const edges = sections.map((section) => {
-        const boxes = [...section.querySelectorAll('*')].filter(visible).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-        return boxes.length ? { top: Math.min(...boxes.map((r) => r.top)), bottom: Math.max(...boxes.map((r) => r.bottom)) } : null;
-      });
-      const gaps = [];
-      for (let i = 1; i < edges.length; i++) if (edges[i] && edges[i - 1]) gaps.push(Math.round(edges[i].top - edges[i - 1].bottom));
-      return gaps;
-    })(),
+    sectionGaps,
+    density,
   };
 }
 
 export function formatRoute(route, model, findings) {
   const head = `${route}: h1 ${Math.round(model.h1Size)}px, largest h2 ${Math.round(model.h2Max)}px, body ${Math.round(model.bodySize)}px, image cover ${model.imageCover}, full-width media ${model.fullWidthMedia}, ${model.sections.length} sections`
-    + (model.craft ? `; ${model.craft.elements} elements, ${model.craft.voices} type voices, ${model.craft.surfaces} surfaces, ${model.craft.drawn} drawings, ${model.craft.rotated + model.craft.masked} rotated or masked, ${model.craft.motion} animations` : '');
+    + (model.craft ? `; ${model.craft.elements} elements, ${model.craft.voices} type voices, ${model.craft.surfaces} surfaces, ${model.craft.drawn} drawings, ${model.craft.rotated + model.craft.masked} rotated or masked, ${model.craft.motion} animations` : '')
+    + (model.density ? `; density ${model.density.charsPerViewport} chars/vp, ${model.density.actionsPerViewport} actions/vp, gap ${model.density.medianGapPx}px, media ${Math.round(model.density.mediaShare * 100)}%` : '');
   if (!findings.length) return `${head}\n  no template signs found`;
   return [head, ...findings.map((f) => `  [${f.code}] ${f.message}`)].join('\n');
 }

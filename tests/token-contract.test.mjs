@@ -9,6 +9,7 @@ import {
   REQUIRED_THEME_TOKENS, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, CONTRACT_STARTER_VALUES,
   contractGap, addMissingContractTokens, auditDesignTokens, applyTokenOverrides, parseDesignTokens,
   parseTokenCliArguments, colorLuminance, parseToOklch, apcaContrast,
+  solveContrastLightness, checkActionStatusHueCollision,
 } from '../scripts/design-system.mjs';
 
 // Portable: synthetic stylesheets only, so installed sites can run this suite.
@@ -305,4 +306,83 @@ test('applyStrictTheme preserves CRLF endings and groundContrastPairs respects g
   const report = auditDesignTokens(groundCss);
   const actionPair = report.contrast.find(p => p.id === 'ground dark-band:action-on-ground');
   assert.equal(actionPair?.status, 'pass', JSON.stringify(actionPair));
+});
+
+test('solveContrastLightness preserves C/H, picks minimal |deltaL|, and returns null when unreachable', () => {
+  const darkened = solveContrastLightness('oklch(68% 0.14 250)', '#ffffff', 4.5);
+  assert.ok(darkened);
+  assert.ok(darkened.ratio >= 4.5);
+  const parsedDark = parseToOklch(darkened.oklch);
+  assert.equal(parsedDark.C, 0.14);
+  assert.equal(parsedDark.H, 250);
+  assert.ok(parsedDark.L < 68);
+  assert.ok(darkened.deltaL > 0 && darkened.deltaL < 0.5);
+
+  const lightened = solveContrastLightness('oklch(30% 0.12 200)', '#101010', 4.5);
+  assert.ok(lightened);
+  assert.ok(lightened.ratio >= 4.5);
+  assert.ok(parseToOklch(lightened.oklch).L > 30);
+
+  // Mid-tone background where both dark and light pass 4.5:1: picks the closer lightness side.
+  const closerLight = solveContrastLightness('oklch(75% 0 0)', '#767676', 4.5);
+  assert.ok(closerLight);
+  assert.ok(parseToOklch(closerLight.oklch).L > 75);
+
+  // Already passing returns deltaL === 0; unreachable mid-gray at 7:1 or unsupported syntax returns null.
+  const already = solveContrastLightness('oklch(20% 0.05 250)', '#ffffff', 4.5);
+  assert.equal(already?.deltaL, 0);
+  assert.equal(solveContrastLightness('oklch(50% 0.02 250)', '#808080', 7.0), null);
+  assert.equal(solveContrastLightness('rgb(0 0 0)', '#ffffff', 4.5), null);
+});
+
+test('auditDesignTokens appends lightness-only fix hints to failing normal and ground pairs', () => {
+  const base = addMissingContractTokens(olderSite);
+  const failingMuted = applyTokenOverrides(base, { theme: { '--color-page': '#ffffff', '--color-surface': '#ffffff', '--color-text': '#111111', '--color-muted': 'oklch(72% 0.02 260)', '--color-action': 'oklch(43% 0.14 250)', '--color-on-action': '#ffffff', '--color-focus': 'oklch(45% 0.14 250)' } });
+  const report = auditDesignTokens(failingMuted);
+  assert.equal(report.valid, false);
+  const mutedError = report.errors.find(e => e.startsWith('Contrast failure (default:muted-on-page):'));
+  assert.match(mutedError, /\(suggested lightness-only fix: oklch\([^)]+\), \d+\.\d{2}:1\)$/);
+
+  const groundFailCss = `${base}
+[data-ground="sand"] {
+  --ground-bg: #f4efe6;
+  --ground-text: oklch(70% 0.03 70);
+}
+`;
+  const groundReport = auditDesignTokens(groundFailCss);
+  const groundError = groundReport.errors.find(e => e.startsWith('Contrast failure (ground sand:text-on-ground):'));
+  assert.match(groundError, /data-ground="sand".*\(suggested lightness-only fix: oklch\([^)]+\), \d+\.\d{2}:1\)$/);
+
+  // Unreachable 7:1 on mid-gray still reports Contrast failure without a fix hint.
+  const unreachableCss = `${base}\n/* @contrast-pair --color-muted on #808080 min 7 */\n`;
+  const unreachableErr = auditDesignTokens(unreachableCss).errors.find(e => e.startsWith('Contrast failure (site:muted-on-#808080):'));
+  assert.ok(unreachableErr);
+  assert.doesNotMatch(unreachableErr, /suggested lightness-only fix/);
+});
+
+test('checkActionStatusHueCollision emits advisory-only warnings for red/green action hues', () => {
+  assert.equal(checkActionStatusHueCollision({ theme: { '--color-action': 'oklch(48% 0.16 20)' } }).length, 1);
+  assert.match(checkActionStatusHueCollision({ '--color-action': 'oklch(50% 0.16 140)' })[0], /green\/success/);
+  // Wraps across 360/0 boundary when within thresholdDeg.
+  assert.equal(checkActionStatusHueCollision({ theme: { '--color-action': 'oklch(48% 0.16 359)' } }, { thresholdDeg: 30 }).length, 1);
+  // Neutral low-chroma or distant cobalt hue produces no advisories.
+  assert.deepEqual(checkActionStatusHueCollision({ theme: { '--color-action': 'oklch(45% 0.03 25)' } }), []);
+  assert.deepEqual(checkActionStatusHueCollision({ theme: { '--color-action': 'oklch(43% 0.14 250)' } }), []);
+
+  const base = addMissingContractTokens(olderSite);
+  const greenAction = applyTokenOverrides(base, {
+    theme: {
+      '--color-page': '#ffffff',
+      '--color-surface': '#ffffff',
+      '--color-text': '#111111',
+      '--color-muted': '#444444',
+      '--color-action': 'oklch(40% 0.14 145)',
+      '--color-on-action': '#ffffff',
+      '--color-focus': 'oklch(45% 0.14 145)',
+    },
+  });
+  const report = auditDesignTokens(greenAction);
+  assert.equal(report.valid, true, report.errors.join('\n'));
+  assert.equal(report.advisories.length, 1);
+  assert.match(report.advisories[0], /green\/success/);
 });

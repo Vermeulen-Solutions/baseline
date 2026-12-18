@@ -54,7 +54,17 @@
 // - collapsed-focus-leak: collapsed panels ([data-open="false"], [data-state="closed"], or
 //   [aria-hidden="true"]) that still expose tabbable descendants instead of hiding them with
 //   display: none, visibility: hidden, or inert;
-// - overflow-x, broken-image, http, console-error and failed-request.
+// - overflow-x, broken-image, http, console-error and failed-request (overflow-x ignores children
+//   clipped inside an intentional horizontal scroll or non-visible overflow wrapper while still
+//   checking document root scrollWidth > clientWidth).
+// - sweep-overflow (only with --sweep [min-max:step], default 320-1440:16): reuses one loaded page
+//   per route, steps through the width range in 50ms increments, and reports one issue per route
+//   with merged overflowing width ranges and offending child selectors.
+// - reduced-motion-running (only with --reduced-motion): emulates prefers-reduced-motion: reduce
+//   at the widest width and reports animations that remain running with infinite iterations or
+//   durations over 100ms.
+// - noscript-blank / noscript-overflow-x (only with --noscript): loads each route at the widest
+//   width with JavaScript disabled and flags blank/zero-opacity primary content or horizontal overflow.
 // --open-details opens every closed <details> outside the header and navigation before measuring, so
 // folded content (accordions, phone folds) is checked too. Run one pass with it at phone widths.
 // --widths auto adds one width on each side of the breakpoints in the site's stylesheets (read
@@ -75,6 +85,61 @@ import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-rout
 export const DEFAULT_WIDTHS = [390, 768, 1440];
 
 export const DEFAULT_TEXT_SCALE = 'root:1.6,root:2,text:1.5,text:2';
+
+export const DEFAULT_SWEEP = '320-1440:16';
+
+// "320-1440:16" -> { min: 320, max: 1440, step: 16 }.
+export function parseSweep(value) {
+  const raw = String(value ?? '').trim();
+  const match = raw.match(/^(\d+)-(\d+):(\d+)$/);
+  if (!match) throw Error(`--sweep takes min-max:step (such as ${DEFAULT_SWEEP}); got "${value}"`);
+  const min = Number(match[1]), max = Number(match[2]), step = Number(match[3]);
+  if (!Number.isInteger(min) || !Number.isInteger(max) || !Number.isInteger(step) || min < 280 || min >= max || max > 3840 || step < 4 || step > 200) {
+    throw Error(`--sweep requires 280 <= min < max <= 3840 and 4 <= step <= 200; got "${value}"`);
+  }
+  return { min, max, step };
+}
+
+// Collapses sorted integer widths into contiguous step-aligned range labels (e.g. ["624-656px", "912px"]).
+export function mergeWidthRanges(widths, step) {
+  const sorted = [...new Set((widths ?? []).filter(Number.isInteger))].sort((a, b) => a - b);
+  if (!sorted.length) return [];
+  const ranges = [];
+  let start = sorted[0], prev = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    const w = sorted[i];
+    if (w - prev === step) prev = w;
+    else {
+      ranges.push(start === prev ? `${start}px` : `${start}-${prev}px`);
+      start = prev = w;
+    }
+  }
+  ranges.push(start === prev ? `${start}px` : `${start}-${prev}px`);
+  return ranges;
+}
+
+// Animations that remain running under prefers-reduced-motion: reduce (infinite or > 100ms).
+export function findRunningReducedMotion(animations) {
+  const out = [];
+  for (const a of animations ?? []) {
+    if (!a || a.playState !== 'running') continue;
+    const isInfinite = a.iterations === Infinity || a.iterations === 'Infinity';
+    const dur = Number(a.duration) || 0;
+    if (isInfinite || dur > 100) out.push(a);
+  }
+  return out;
+}
+
+// True when an ancestor (between the element and body) horizontally scrolls or clips its children.
+export function isClippedByScrollAncestor(ancestors) {
+  for (const a of ancestors ?? []) {
+    if (!a || a.isRoot) continue;
+    const ox = String(a.overflowX ?? 'visible').toLowerCase();
+    if ((ox === 'auto' || ox === 'scroll') && a.scrollWidth > a.clientWidth) return true;
+    if (ox === 'clip' || ox === 'hidden') return true;
+  }
+  return false;
+}
 
 // "root:1.6,text:2" -> [{ kind: 'root', factor: 1.6 }, { kind: 'text', factor: 2 }]; "off" -> [].
 export function parseTextScale(value) {
@@ -330,7 +395,7 @@ export function collapsedFocusLeaks(panels) {
 }
 
 export function parseArgs(argv) {
-  const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null };
+  const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
     if (flag === '--help' || flag === '-h') out.help = true;
@@ -355,6 +420,12 @@ export function parseArgs(argv) {
     else if (flag === '--tabs') out.tabs = Number(value());
     else if (flag === '--text-scale') out.textScale = parseTextScale(value());
     else if (flag === '--contrast') out.contrast = true;
+    else if (flag === '--sweep') {
+      const next = argv[i + 1];
+      out.sweep = next === undefined || next.startsWith('--') ? parseSweep(DEFAULT_SWEEP) : parseSweep(argv[++i]);
+    }
+    else if (flag === '--reduced-motion') out.reducedMotion = true;
+    else if (flag === '--noscript') out.noscript = true;
     else if (flag === '--out') out.out = msysToNative(value());
     else throw Error('Unknown option: ' + flag);
   }
@@ -441,6 +512,9 @@ export function buildNotChecked(stats = {}) {
   if (stats.tabs === 0) push('focus-invisible', '--tabs 0');
   if (!stats.openDetails && stats.closedDetails?.count) push('closed-details', 'content inside closed <details> folds not laid out (pass --open-details to open)', stats.closedDetails.count, stats.closedDetails.selectors);
   if (stats.deadArbitraryNoSelectors?.count) push('dead-arbitrary-class', 'no readable stylesheet rules (cross-origin stylesheets skipped)', stats.deadArbitraryNoSelectors.count, stats.deadArbitraryNoSelectors.selectors);
+  if (stats.sweep === false) push('sweep-overflow', '--sweep not enabled');
+  if (stats.reducedMotion === false) push('reduced-motion-running', '--reduced-motion not enabled');
+  if (stats.noscript === false) push('noscript', '--noscript not enabled');
   if (stats.hide?.length) push('hidden-elements', 'elements matched by --hide were hidden during audit', stats.hide.length, stats.hide);
   return out;
 }
@@ -663,6 +737,35 @@ function contrastCheck({ scope } = {}) {
     if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
   }
   return { hits: out.slice(0, 20), skipped };
+}
+
+// Runs in the page. Returns null if the document fits horizontally, or { scrollWidth, clientWidth, selectors }
+// excluding fixed elements, aria-hidden subtrees, [data-audit-ignore], and children clipped inside an
+// intentional horizontal scroll container or non-visible overflow wrapper.
+function overflowCheck() {
+  const w = document.documentElement.clientWidth;
+  const sw = document.documentElement.scrollWidth;
+  if (sw <= w) return null;
+  const hasClipAncestor = el => {
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const ox = getComputedStyle(a).overflowX;
+      if ((ox === 'auto' || ox === 'scroll') && a.scrollWidth > a.clientWidth) return true;
+      if (ox === 'clip' || ox === 'hidden') return true;
+    }
+    return false;
+  };
+  const selectors = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.getBoundingClientRect().right <= w + 1) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position === 'fixed') continue;
+    if (el.closest('[aria-hidden="true"], [data-audit-ignore]')) continue;
+    if (hasClipAncestor(el)) continue;
+    const sig = el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+    if (!selectors.includes(sig)) selectors.push(sig);
+    if (selectors.length >= 5) break;
+  }
+  return { scrollWidth: sw, clientWidth: w, selectors };
 }
 
 // Runs in the page. An image larger than the clipping frame around it shows only part of itself.
@@ -1023,6 +1126,9 @@ export async function audit(options, hooks = {}) {
     tabs: options.tabs,
     openDetails: options.openDetails,
     textScaleCount: options.textScale.length,
+    sweep: Boolean(options.sweep),
+    reducedMotion: options.reducedMotion,
+    noscript: options.noscript,
     hide: options.hide,
     widest,
     hasLargeWidth: widths.some(w => w >= 1024),
@@ -1086,8 +1192,8 @@ export async function audit(options, hooks = {}) {
         await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } window.scrollTo(0, 0); });
         await page.waitForTimeout(300);
         for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge })) note('edge-at-rest', hit);
-        const overflow = await page.evaluate(() => { const w = document.documentElement.clientWidth; return document.documentElement.scrollWidth > w ? [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > w + 1 && getComputedStyle(el).position !== 'fixed' && !el.closest('[aria-hidden="true"]')).slice(0, 3).map(el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('')) : null; });
-        if (overflow) note('overflow-x', { sig: overflow.join(' ') || 'document' });
+        const overflow = await page.evaluate(overflowCheck);
+        if (overflow) note('overflow-x', { sig: overflow.selectors.slice(0, 3).join(' ') || 'document' });
         for (const src of await page.evaluate(() => [...document.images].filter(i => i.complete && i.naturalWidth === 0 && i.getBoundingClientRect().width > 0).map(i => i.currentSrc || i.src).slice(0, 5))) note('broken-image', { sig: src.slice(-80) });
         for (const hit of await page.evaluate(imageClipCheck)) note('image-clipped', hit);
         for (const img of await page.evaluate(coverImages)) {
@@ -1144,6 +1250,43 @@ export async function audit(options, hooks = {}) {
           const res = await page.evaluate(contrastCheck);
           mergeSkip(contrastSkipped, res.skipped);
           for (const hit of res.hits) { lowAtRest.add(hit.sig + '|' + hit.text); note('low-contrast', hit); }
+        }
+        if (options.reducedMotion && width === widest) {
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          try {
+            await page.waitForTimeout(100);
+            const anims = await page.evaluate(() => document.getAnimations().map(a => {
+              const target = a.effect?.target?.element ?? a.effect?.target;
+              if (target?.closest?.('[data-audit-ignore]')) return null;
+              const timing = a.effect?.getComputedTiming?.() ?? {};
+              const rawIter = timing.iterations;
+              const sig = target?.tagName
+                ? target.tagName.toLowerCase() + [...target.classList].slice(0, 2).map(c => '.' + c).join('')
+                : null;
+              return {
+                name: a.animationName || a.id || a.constructor?.name || 'animation',
+                playState: a.playState,
+                iterations: rawIter === Infinity ? 'Infinity' : (rawIter ?? 1),
+                duration: Number(timing.duration) || 0,
+                sig,
+              };
+            }).filter(Boolean));
+            const seen = new Set();
+            for (const anim of findRunningReducedMotion(anims)) {
+              const sig = anim.sig || anim.name;
+              const key = `${sig}|${anim.name}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              const isInf = anim.iterations === Infinity || anim.iterations === 'Infinity';
+              note('reduced-motion-running', {
+                sig,
+                detail: anim.name,
+                note: `still running under prefers-reduced-motion: reduce (${isInf ? 'infinite' : `${Math.round(anim.duration)}ms`})`,
+              });
+            }
+          } finally {
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+          }
         }
         if (width !== widest) { report(); continue; }
         // Hover: every element matched by a :hover rule, hovered in turn.
@@ -1202,6 +1345,112 @@ export async function audit(options, hooks = {}) {
       }
       await context.close();
     }
+    if (options.sweep) {
+      const sweepContext = await browser.newContext({ viewport: { width: options.sweep.min, height: 900 } });
+      try {
+        const sweepPage = await sweepContext.newPage();
+        const sweepDone = new Set();
+        for (const route of routes) {
+          try {
+            await sweepPage.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 });
+          } catch (error) {
+            failedLoads.push(`sweep ${route}`);
+            issues.push({ kind: 'load-failed', sig: route, route, width: `${options.sweep.min}-${options.sweep.max}`, detail: error.message.split('\n')[0].slice(0, 100) });
+            continue;
+          }
+          const final = new URL(sweepPage.url()).pathname;
+          if (sweepDone.has(final)) continue;
+          sweepDone.add(final);
+          if (options.hide.length) await sweepPage.addStyleTag({ content: `${options.hide.join(',')}{display:none!important}` }).catch(() => {});
+          if (options.openDetails) await sweepPage.evaluate(openFolds).catch(() => {});
+          const overflowWidths = [];
+          const offendingSelectors = new Set();
+          for (let w = options.sweep.min; w <= options.sweep.max; w += options.sweep.step) {
+            await sweepPage.setViewportSize({ width: w, height: 900 });
+            await sweepPage.waitForTimeout(50);
+            const hit = await sweepPage.evaluate(overflowCheck);
+            if (hit) {
+              overflowWidths.push(w);
+              for (const sel of hit.selectors) if (offendingSelectors.size < 5) offendingSelectors.add(sel);
+            }
+          }
+          if (overflowWidths.length) {
+            const ranges = mergeWidthRanges(overflowWidths, options.sweep.step);
+            const selectors = [...offendingSelectors];
+            issues.push({
+              kind: 'sweep-overflow',
+              route: final,
+              width: ranges.join(', '),
+              sig: selectors.join(' ') || 'document',
+              detail: ranges.join(', '),
+              note: `${overflowWidths.length} width(s) overflowed in ${options.sweep.min}-${options.sweep.max}:${options.sweep.step}px sweep`,
+            });
+          }
+        }
+      } finally {
+        await sweepContext.close();
+      }
+    }
+    if (options.noscript) {
+      const noscriptContext = await browser.newContext({ viewport: { width: widest, height: 900 }, javaScriptEnabled: false });
+      try {
+        const noscriptPage = await noscriptContext.newPage();
+        const noscriptDone = new Set();
+        for (const route of routes) {
+          try {
+            await noscriptPage.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 });
+          } catch (error) {
+            failedLoads.push(`noscript ${route}`);
+            issues.push({ kind: 'load-failed', sig: route, route, width: widest, detail: error.message.split('\n')[0].slice(0, 100) });
+            continue;
+          }
+          const final = new URL(noscriptPage.url()).pathname;
+          if (noscriptDone.has(final)) continue;
+          noscriptDone.add(final);
+          if (options.hide.length) await noscriptPage.addStyleTag({ content: `${options.hide.join(',')}{display:none!important}` }).catch(() => {});
+          const check = await noscriptPage.evaluate(() => {
+            const textLen = (document.body?.innerText ?? '').trim().length;
+            const hiddenPrimary = [];
+            for (const sel of ['main', 'h1']) {
+              for (const el of document.querySelectorAll(sel)) {
+                if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+                const cs = getComputedStyle(el);
+                if (cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity === '0') {
+                  hiddenPrimary.push(sel + [...el.classList].slice(0, 2).map(c => '.' + c).join(''));
+                }
+              }
+            }
+            return { textLen, hiddenPrimary };
+          });
+          if (check.textLen < 40 || check.hiddenPrimary.length) {
+            const blankDetail = check.textLen < 40 ? `${check.textLen} chars` : 'opacity: 0';
+            const blankNote = check.textLen < 40
+              ? `only ${check.textLen} visible character(s) with JavaScript disabled (minimum 40)`
+              : `${check.hiddenPrimary.join(', ')} at opacity: 0 with JavaScript disabled`;
+            issues.push({
+              kind: 'noscript-blank',
+              route: final,
+              width: widest,
+              sig: check.hiddenPrimary[0] || 'body',
+              detail: blankDetail,
+              note: blankNote,
+            });
+          }
+          const nsOverflow = await noscriptPage.evaluate(overflowCheck);
+          if (nsOverflow) {
+            issues.push({
+              kind: 'noscript-overflow-x',
+              route: final,
+              width: widest,
+              sig: nsOverflow.selectors.slice(0, 3).join(' ') || 'document',
+              note: `${nsOverflow.scrollWidth}px > ${nsOverflow.clientWidth}px with JavaScript disabled`,
+            });
+          }
+        }
+      } finally {
+        await noscriptContext.close();
+      }
+    }
   } finally { await browser.close(); }
   return { audited, widths, breakpoints, entries: aggregate(issues), notChecked: currentNotChecked() };
 }
@@ -1210,7 +1459,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
-    if (options.help) console.log('Usage: audit:ui -- --base <origin> (--routes /,/contact | --routes-file <file> | --sitemap) [--widths 390,768,1440|auto|auto,320,390,1440] [--sample "^/news/.+=3"] [--hide "#dev-panel"] [--open-details] [--edge 8] [--badge 3] [--max-hover 80] [--tabs 45] [--text-scale root:1.6,root:2,text:1.5,text:2|off] [--contrast] [--crop 15] [--band <px>] [--out report.json]\n"auto" adds one width on each side of the site\'s own breakpoints to the given (or default) widths. Enlarged-text checks run at the given widths up to 500px; hover, focus and contrast at the widest given width. Mark images meant to be cropped with data-audit-crop-ok. --contrast also measures hovered elements. Progress is printed to stderr and --out is rewritten after every route, so an interrupted run keeps its findings; allow about half a minute per route and phone width. Mark deliberate exceptions in markup with data-audit-ignore. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
+    if (options.help) console.log('Usage: audit:ui -- --base <origin> (--routes /,/contact | --routes-file <file> | --sitemap) [--widths 390,768,1440|auto|auto,320,390,1440] [--sample "^/news/.+=3"] [--hide "#dev-panel"] [--open-details] [--edge 8] [--badge 3] [--max-hover 80] [--tabs 45] [--text-scale root:1.6,root:2,text:1.5,text:2|off] [--contrast] [--sweep [min-max:step]] [--reduced-motion] [--noscript] [--crop 15] [--band <px>] [--out report.json]\n"auto" adds one width on each side of the site\'s own breakpoints to the given (or default) widths. Enlarged-text checks run at the given widths up to 500px; hover, focus, contrast, --reduced-motion and --noscript run at the widest given width. --sweep steps one loaded page per route across a width range (default 320-1440:16) to catch intermediate horizontal overflow. Mark images meant to be cropped with data-audit-crop-ok. --contrast also measures hovered elements. Progress is printed to stderr and --out is rewritten after every route, so an interrupted run keeps its findings; allow about half a minute per route and phone width. Mark deliberate exceptions in markup with data-audit-ignore. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
     else {
       let chosen = options.widths;
       const { audited, widths, breakpoints, entries, notChecked } = await audit(options, {
