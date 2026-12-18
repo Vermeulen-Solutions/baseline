@@ -529,6 +529,35 @@ test('a line that cannot be told from the picture behind it is found from its gr
   // Mostly clear of the picture's light parts, a flat ground, and a line the screenshot did not reach.
   assert.deepEqual(unreadableText(lines, [{ low: 0.14, spread: 49 }, { low: 0.9, spread: 2 }]), []);
   assert.deepEqual(unreadableText(lines, [null, null]), []);
+  // A low-contrast spatial pocket (3x2 sub-cell) and a busy-horizon last-line crossing both fail on textured grounds, never on flat grounds.
+  assert.deepEqual(unreadableText(lines, [{ low: 0.18, spread: 34, worstCellMed: 1.4, worstP15: 1.2 }, { low: 0.1, spread: 2, worstCellMed: 1.1 }]), [
+    { text: 'La terrasse, sous la glycine', low: 0.18, y: 2244, reason: 'pocket', worstCellMed: 1.4, worstP15: 1.2 },
+  ]);
+  assert.deepEqual(unreadableText(lines, [{ low: 0.12, spread: 40, lastLineP20: 1.5, bgStd: 0.18 }, { low: 0.12, spread: 40, lastLineP20: 1.5, bgStd: 0.18 }]), [
+    { text: 'La terrasse, sous la glycine', low: 0.12, y: 2244, reason: 'last-line', lastLineP20: 1.5, bgStd: 0.18 },
+  ]);
+});
+
+test('short-height laptop (1366x768) legibility and heading clearance findings are merged without double-counting wide failures', async () => {
+  const { assessComposition, parseArgs } = await import('../scripts/audit-composition.mjs');
+  assert.equal(parseArgs(['--base', 'http://localhost:4321', '--routes', '/']).laptop, true);
+  assert.equal(parseArgs(['--base', 'http://localhost:4321', '--routes', '/', '--no-laptop']).laptop, false);
+  const findings = assessComposition({
+    width: 1440,
+    legibility: { unreadable: [{ text: 'Shared bad line', low: 0.6, y: 100 }] },
+    laptop: {
+      width: 1366,
+      viewportHeight: 768,
+      h1Bottom: 810,
+      collisions: [{ over: 'Nav', under: 'Hero', where: '' }],
+      legibility: { unreadable: [{ text: 'Shared bad line', low: 0.6, y: 100 }, { text: 'Laptop treeline line', low: 0.14, y: 690, reason: 'last-line', lastLineP20: 1.5, bgStd: 0.2 }] },
+    },
+  });
+  const unreadable = findings.find((f) => f.code === 'text-unreadable');
+  assert.equal(unreadable.count, 2);
+  assert.match(unreadable.message, /1366x768.*last line 1\.5:1, busy ground/);
+  assert.ok(findings.some((f) => f.code === 'first-screen-heading' && /1366x768/.test(f.message)));
+  assert.ok(findings.some((f) => f.code === 'text-collision' && /1366x768/.test(f.message)));
 });
 
 test('a letter gone from inside a line that otherwise shows is a candidate for being covered, at that letter', async () => {
