@@ -1024,7 +1024,9 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
       status,
     });
     if (status === 'fail') {
-      errors.push(`Contrast failure (${pair.id}): ${pair.fg} (${fgValue}) on ${pair.bg} (${bgValue}) is ${ratio}:1 (minimum ${pair.min}:1).${contrastHint(pair, allDefaults)}`);
+      const fix = solveContrastLightness(fgValue, bgValue, pair.min);
+      const fixNote = fix ? ` (suggested lightness-only fix: ${fix.oklch}, ${fix.ratio.toFixed(2)}:1)` : '';
+      errors.push(`Contrast failure (${pair.id}): ${pair.fg} (${fgValue}) on ${pair.bg} (${bgValue}) is ${ratio}:1 (minimum ${pair.min}:1).${contrastHint(pair, allDefaults)}${fixNote}`);
     } else if (status === 'unverified') {
       // A token that is simply absent is a contract gap, not a syntax problem (found in a real-site rehearsal).
       const absent = [[pair.fg, fgValue], [pair.bg, bgValue]].filter(([, value]) => !String(value ?? '').trim()).map(([name]) => name);
@@ -1055,10 +1057,13 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     });
   }
 
+  const advisories = [...checkActionStatusHueCollision(tokens)];
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
+    advisories,
     tokens,
     contrast,
     elevation,
@@ -1199,6 +1204,84 @@ function parseToOklchOrNull(value) {
 
 function formatOklch(L, C, H) {
   return `oklch(${round4(L)}% ${round4(C)} ${round4(H)})`;
+}
+
+/**
+ * Finds the nearest OKLCH lightness-only adjustment of `fgValue` (preserving C and H)
+ * that reaches at least `minRatio` against `bgValue`, or null if unreachable.
+ */
+export function solveContrastLightness(fgValue, bgValue, minRatio = 4.5) {
+  if (!Number.isFinite(minRatio) || minRatio < 1 || colorLuminance(bgValue) === null) return null;
+  let fg;
+  try { fg = parseToOklch(fgValue); } catch { return null; }
+  const fgL = Math.min(1, Math.max(0, fg.L / 100));
+  const at = (L) => {
+    const oklch = formatOklch(L * 100, fg.C, fg.H);
+    const ratio = contrastRatio(oklch, bgValue);
+    return ratio === null ? null : { oklch, ratio, deltaL: round4(Math.abs(L - fgL)) };
+  };
+  const initial = at(fgL);
+  if (initial && initial.ratio >= minRatio) return initial;
+
+  const candidates = [];
+  const darkExtreme = at(0);
+  if (darkExtreme && darkExtreme.ratio >= minRatio) {
+    let lo = 0;
+    let hi = fgL;
+    for (let i = 0; i < 36; i++) {
+      const mid = (lo + hi) / 2;
+      const probe = at(mid);
+      if (probe && probe.ratio >= minRatio) lo = mid;
+      else hi = mid;
+    }
+    const hit = at(lo);
+    if (hit && hit.ratio >= minRatio) candidates.push(hit);
+  }
+
+  const lightExtreme = at(1);
+  if (lightExtreme && lightExtreme.ratio >= minRatio) {
+    let lo = fgL;
+    let hi = 1;
+    for (let i = 0; i < 36; i++) {
+      const mid = (lo + hi) / 2;
+      const probe = at(mid);
+      if (probe && probe.ratio >= minRatio) hi = mid;
+      else lo = mid;
+    }
+    const hit = at(hi);
+    if (hit && hit.ratio >= minRatio) candidates.push(hit);
+  }
+
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => a.deltaL - b.deltaL);
+  return candidates[0];
+}
+
+/**
+ * Checks whether `--color-action` sits close to danger red (~25 deg) or success green (~145 deg)
+ * at noticeable chroma, returning advisory strings (never blocking errors).
+ */
+export function checkActionStatusHueCollision(tokens, { thresholdDeg = 25, minChroma = 0.06 } = {}) {
+  const scope = tokens?.theme ? { ...tokens.theme, ...(tokens.root ?? {}) } : (tokens ?? {});
+  const rawAction = tokens?.theme?.['--color-action'] ?? tokens?.root?.['--color-action'] ?? tokens?.['--color-action'];
+  if (!rawAction) return [];
+  const resolved = resolveColorVar(rawAction, scope, scope);
+  const parsed = parseToOklchOrNull(resolved);
+  if (!parsed || parsed.C < minChroma) return [];
+  const targets = [
+    { hue: 25, label: 'red/danger' },
+    { hue: 145, label: 'green/success' },
+  ];
+  const advisories = [];
+  for (const { hue, label } of targets) {
+    const distance = Math.abs((((parsed.H - hue) % 360) + 540) % 360 - 180);
+    if (distance <= thresholdDeg) {
+      advisories.push(
+        `Action color --color-action (${resolved}, hue ${round4(parsed.H)}deg) is within ${thresholdDeg}deg of ${label} (${hue}deg, distance ${Number(distance.toFixed(1))}deg); verify error/success status cues stay distinct from primary actions.`,
+      );
+    }
+  }
+  return advisories;
 }
 
 /**
@@ -2065,6 +2148,10 @@ function main() {
     }
     const advisoryCount = report.fluid.tokens.filter(token => token.advisories.length).length;
     if (advisoryCount) console.log(`- Fluid advisories: ${advisoryCount} tokens; inspect --json fluid.tokens (advisory only, rendered acceptance required)`);
+    if (report.advisories?.length) {
+      console.log(`- Color advisories: ${report.advisories.length} (advisory only)`);
+      for (const advisory of report.advisories) console.log(`  [ADVISORY] ${advisory}`);
+    }
     console.log('- Spacing contexts (bounded reference values; starter consumers, not a downstream site inventory):');
     for(const c of report.spacing)console.log('  ['+c.status.toUpperCase()+'] '+c.name+' -> '+c.consumer+' ('+(c.samples?.find(x=>x.viewportSizePx===1280 && x.rootFontPx===16)?.px ?? c.error)+'px at 1280/16)');
     console.log('- WCAG Relative Luminance Contrast Pairs:');
