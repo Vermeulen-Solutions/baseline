@@ -92,12 +92,21 @@ test('a real site at craft 3 sets the level, whether or not it is a studio case 
   assert.deepEqual(validateReferences(file().replace('| c | https://studio.test/work/market-bakery |', '| c | https://studio.test/work/market-bakery (case study by a small studio) |'), images(2)), []);
 });
 
-test('one selected real site shows a made world: craft 3, not only quiet well-set sites', () => {
-  const quietA = [3, 3, 2, 3, 3, 2, 2, 3]; // 21, craft 2
-  const quiet = file()
-    .replace(/\| a \| https:\/\/maker-one\.test \| site \|[^\n]+/, row('a', 'https://maker-one.test', 'site', quietA, 'selected'))
+test('at least one selected real site sets an exemplar bar (3 on first screen, type, composition, or craft)', () => {
+  // Pure typographic excellence passes even when craft/visual decoration is restrained.
+  const typoLeader = [2, 2, 3, 2, 2, 2, 2, 2]; // 17, type 3
+  const typographic = file()
+    .replace(/\| a \| https:\/\/maker-one\.test \| site \|[^\n]+/, row('a', 'https://maker-one.test', 'site', typoLeader, 'selected'))
     .replace(/\| c \| https:\/\/studio\.test\/work\/market-bakery \| study \|[^\n]+/, row('c', 'https://studio.test/work/market-bakery', 'study', good, 'selected'));
-  assert.match(validateReferences(quiet, images(2)).join('\n'), new RegExp(`at least one real site that scores ${REFERENCE_BAR.studyCraft} on craft`));
+  assert.deepEqual(validateReferences(typographic, images(2)), []);
+
+  // All selected real sites capped at 2 across first screen, type, composition, and craft fail to set an exemplar bar.
+  const middling = [2, 3, 2, 3, 2, 2, 3, 2]; // 19 total, but max 2 across exemplar axes
+  const allMiddling = file()
+    .replace(/\| a \| https:\/\/maker-one\.test \| site \|[^\n]+/, row('a', 'https://maker-one.test', 'site', middling, 'selected'))
+    .replace(/\| b \| https:\/\/maker-two\.test \| site \|[^\n]+/, row('b', 'https://maker-two.test', 'site', middling, 'selected'))
+    .replace(/\| c \| https:\/\/studio\.test\/work\/market-bakery \| study \|[^\n]+/, row('c', 'https://studio.test/work/market-bakery', 'study', middling, 'selected'));
+  assert.match(validateReferences(allMiddling, images(2)).join('\n'), new RegExp(`at least one real site that scores ${REFERENCE_BAR.studyCraft} on first screen, type, composition, or craft`));
 });
 
 const comparison = (rows) => `### Built against the references\n| page | round | sheet | the references do | we built |\n|---|---|---|---|---|\n${rows.join('\n')}\n`;

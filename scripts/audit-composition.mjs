@@ -38,14 +38,14 @@
 //   index with previews, and no heading markedly larger than the page's other headings, such as
 //   an opening line at least twice their size);
 // - first-screen-heading (narrowest width): the page's h1 is not on the first screen;
-// - bare-page: the page is made only of type, photographs and rules. Three or more of four things
+// - bare-page (advisory): the page is made only of type, photographs and rules. Three or more of four things
 //   from a made world are missing: a surface (a textured or patterned ground, an edge), drawn objects
 //   (three or more SVG or canvas drawings at least 32px), depth (a rotated or masked object) and motion
-//   (an animation running after a scroll). The number of type voices was a fifth and is no longer
-//   counted: on 95 public pages ranked by professional designers it did not move with their votes, and
-//   four of six designer-made pages had fewer than three.
+//   (an animation running after a scroll). Advisory for briefs aiming at a layered visual world; expected
+//   on deliberately stark, utilitarian, or purely typographic sites. The number of type voices is not
+//   counted: designer-made pages use two as often as three.
 // - kicker-openings and accent-word are floor findings for a direction made with sources (a record
-//   with a World › Sources line) and advisories for older sites: on the same 95 pages no designer-made
+//   with a World › Sources line) and advisories elsewhere: on the same 95 pages no designer-made
 //   page had a small label above three section headings or one italic word in its headline, every one
 //   of the best-ranked generated pages had the first and a third had the second. Both are counted only
 //   when unearned: a label that carries a fact is kept, and an accented phrase is kept once, in the page
@@ -53,13 +53,13 @@
 //   A label counts in capitals or tracked small type, and also as a line of a few words under half the
 //   heading's size in lower case or a handwritten face (found on a trial site: five chalk labels above
 //   five headings passed the first rule). The wider rule gives the same shares on the 95 pages.
-// - text-collision (floor under the same rule): one line of text lies over another, at the wide width,
+// - text-collision (floor on every site): one line of text lies over another, at the wide width,
 //   at the narrow width or at three depths of the first pinned scene. Lines are read from the page's
 //   text nodes, trimmed to their letters and cut to the frames that clip them; faint text (under 0.6),
 //   text in a fixed layer, in a turned object, on a path, or printed twice in one place is left out.
 //   Found on trial sites: a dial's caption printed across its number, a scene's two steps on screen at
 //   once. On 43 earlier trial sites it reports five places.
-// - text-cut, text-squeezed, text-tiny, text-unreadable (floor under the same rule), at the wide and the
+// - text-cut, text-squeezed, text-tiny, text-unreadable (floor on every site), at the wide and the
 //   narrow width: a line cut off by a frame or the edge of the screen (a tenth of its width or more; not a
 //   strip made to move, an ellipsis, or a word over 72px); one run of text wrapped onto three lines or
 //   more of under eight characters; text painted under 9px; a line that would stand out from the picture
@@ -67,45 +67,44 @@
 //   with the text unpainted, with and without its shadows. Found on scored trial sites: date cards a few
 //   letters wide on a phone, a ticket wider than the phone, a plan's labels at 5px, a caption in white
 //   script over white flowers. Scored by eye, craft was the lowest of six questions in every round.
-// - text-covered (floor under the same rule): a line whose letters change nothing in the picture at one end
+// - text-covered (floor on every site): a line whose letters change nothing in the picture at one end
 //   (or anywhere) while something else than its own element lies on top there. Two of four trial sites of one
 //   round shipped a caption running under the photograph laid over its neighbour, on the phone only.
 //   It also reads each letter of a line: one that changes nothing while its neighbours show is behind a
 //   drawn part. One trial site of the next round struck each of five labels through with a valve's stem.
-// - text-against-edge (floor under the same rule): a line of up to 72px that begins or ends within 4px of
+// - text-against-edge (floor on every site): a line of up to 72px that begins or ends within 4px of
 //   the side of the ground it stands on (a block in another colour than what it stands on, or with a border
 //   on that side) or of the screen, where the picture shows the ground changing colour beside the line.
 //   Found on scored trial sites: a heading flush with the side of the phone, a closing block without
 //   padding, a date against the side of its row. Eight scored sites give twenty places.
-// - placeholder-text (floor under the same rule): "à confirmer", a "bientôt" tag on its own, digits
+// - placeholder-text (floor on every site): "à confirmer", a "bientôt" tag on its own, digits
 //   followed by a row of dashes. One trial site printed its call plate as "079 __ __ __".
 // - text-stranded (advisory), at the wide and the narrow width: a ? ! : ; % or » on the line below the word
 //   before it, or a « on the line above its word. French sets a space there, and an ordinary space lets the
 //   line break at it. Not taken from a trial: no Baseline site or trial was measured for it before it was added.
-// - soft-photo: a photograph at least 40% of the screen wide, or a smaller picture a transform enlarges
+// - soft-photo (floor on every site): a photograph at least 40% of the screen wide, or a smaller picture a transform enlarges
 //   (its srcset file was chosen for the width before the transform), is shown wider than its pixels (a phone
 //   photograph stretched across a desktop). Owners' photographs are often 600 to 1,500px wide; a
 //   trial home page opened on one at 1,440px and every reviewer named it as the design's ceiling;
-// - world-motion (once per run): an animation the Art Direction Record names in World › Motion
+// - world-motion (advisory, once per run): an animation the Art Direction Record names in World › Motion
 //   (its @keyframes name) never ran on the audited routes while scrolling. Read from AGENTS.md in the
 //   working directory, or --record <file>.
-// - header-world (once per run): the record says Header: world, and on no audited route does the header carry a
+// - header-world (advisory, once per run): the record says Header: world, and on no audited route does the header carry a
 //   surface, a drawn object of 32px or more outside the logo link, depth (turned or masked) or a fact (a time, an
-//   hour, a date range): it is still the starter's bar. The organisation lanes default to a world header.
-// - layout-grid (once per run): the record says Layout Grid: columns, and no audited route places a piece
+//   hour, a date range): it is still the starter's bar.
+// - layout-grid (advisory, once per run): the record says Layout Grid: columns, and no audited route places a piece
 //   on a page grid (eight or more column tracks, at least half the screen wide, a child starting after the
-//   first track, children of unequal widths). The column grid was in the starter and sites still came out
-//   stacked, because nothing held the decision; the record now does, and this checks it was built.
+//   first track, children of unequal widths).
 // - with --references <references.md>: each selected reference's live page is measured the same way
 //   (at the wide width, consent declined) and every route is printed beside the references' median on
 //   drawn objects, running animations, rotated or masked objects, surfaces, colours, type sizes and
 //   elements, and the studio level (STUDIO_LEVEL), with an arrow where the page has under half of the
 //   higher. Advisory: the Stage 5 comparison reads it.
 // It also prints the measurements behind them: largest h1 and h2, body size, image cover and
-// full-width media count. bare-page, soft-photo, world-motion, layout-grid and header-world are the floor: each says the
-// recorded world is missing from the built page, so the command exits 1 on them. The other
-// findings are advisory prompts for the site-art-direction skill's distinctive-direction steps,
-// not a design verdict, and fail only with --strict.
+// full-width media count. soft-photo and the legibility findings (LEGIBILITY_FLOOR) are the floor on every site:
+// broken text legibility or stretched photography fails the run (exits 1). Stylistic and structural findings
+// (including bare-page, world-motion, impression-motion, layout-grid, header-world, and layout/rhythm prompts) are
+// advisory prompts (failing only with --strict), except kicker-openings and accent-word when a record cites World › Sources.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -113,10 +112,12 @@ import { pathToFileURL } from 'node:url';
 import { DECLINE, isBotWall, msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { headerKind, layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
 
-/** Findings that fail the run: the recorded world is missing from the built page. */
-export const FLOOR = Object.freeze(['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid', 'header-world']);
-/** Floor findings for a direction made with sources (its record has a World › Sources line); advisories on older sites. */
-export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word', 'text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
+/** Text legibility failures that always fail the audit regardless of art direction. */
+export const LEGIBILITY_FLOOR = Object.freeze(['text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
+/** Findings that fail the run on every site: stretched photography and text legibility failures. */
+export const FLOOR = Object.freeze(['soft-photo', ...LEGIBILITY_FLOOR]);
+/** Stylistic template-tell findings enforced on records that cite World › Sources; advisories elsewhere. */
+export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word']);
 export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
 /**
  * Five or more sections whose gaps all lie within the larger of 16px and a tenth of the middle gap: an even beat.
@@ -253,7 +254,7 @@ export function assessComposition(model) {
   if (!model.signature && !statement && !sections.some((s) => s.fullBleedMedia)) add('no-signature', 'Nothing on the page is larger or different in kind from the rest. Give the page one signature moment: a stage, a fitted line, an index that previews what it lists, a programme with dates set very large.');
   if (model.craft) {
     const missing = bareIngredients(model.craft);
-    if (missing.length >= 3) add('bare-page', `The page is made only of type, photographs and rules: no ${missing.join(', no ')}. Build each section as an object from the site's world, on a surface from its materials, with its type treatment and named motions (site-art-direction/references/world-building.md).`, { missing });
+    if (missing.length >= 3) add('bare-page', `The page uses type, photographs and rules without ${missing.join(', or ')}. Advisory for briefs aiming at a layered visual world (site-art-direction/references/world-building.md); expected on deliberately stark, utilitarian, or purely typographic sites.`, { missing });
   }
   for (const photo of model.softPhotos ?? []) {
     if (photo.zoom) add('soft-photo', `A picture enlarged ${photo.zoom} times by a transform is shown ${photo.shown}px wide from ${photo.natural}px (${photo.src}): the browser chose its file for the width before the transform. Lay it out at the size it is shown (a width above 100% inside an \`overflow: hidden\` frame) so the srcset sees that width (astro-site-design SKILL.md, "Enlarge a picture by its layout").`, photo);
@@ -801,7 +802,7 @@ export function assessImpression(tier, routes) {
     if (longest !== null && longest < SCENE_HOLD) missing.push(`a pinned scene that holds its last step (impression-motion.md, "A pinned scene": the scene is complete only ${longest.toFixed(2)} of a screen before its stage scrolls away; end the last step's animation-range earlier, by contain 70% on a 300svh track, so that at least ${SCENE_HOLD} of a screen shows the finished scene)`);
   }
   if (!missing.length) return null;
-  return { code: 'impression-motion', missing, message: `The record says Motion Tier: impression, and the built pages lack ${missing.join('; ')}. Build them, or correct the tier in the record with the client's words that decide it.` };
+  return { code: 'impression-motion', missing, message: `The record says Motion Tier: impression, and the built pages lack the default recipe (${missing.join('; ')}). Build those pieces if using astro-site-design/references/impression-motion.md, or record Motion Tier: custom when using another expressive architecture such as fixed-stage 2.5D parallax, WebGL/Three.js, or View Transitions.` };
 }
 
 /** The record's named motions that never ran on any audited route (null when all ran or none are named). */
@@ -1465,7 +1466,7 @@ async function main() {
     if (headerFinding) console.log(`[header-world] ${headerFinding.message}`);
     if (layout) console.log(`[layout-grid] ${layout.message}`);
     else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);
-    console.log(`Composition audit: ${floor} floor finding${floor === 1 ? '' : 's'} (${floorList.join(', ')}: fix them), ${advisory} advisory, on ${results.length} route${results.length === 1 ? '' : 's'}. See site-art-direction/references/world-building.md and distinctive-direction.md.`);
+    console.log(`Composition audit: ${floor} floor finding${floor === 1 ? '' : 's'} (${floorList.join(', ')}: fix them), ${advisory} advisory, on ${results.length} route${results.length === 1 ? '' : 's'}. See site-art-direction/SKILL.md and site-art-direction/references/distinctive-direction.md.`);
     if (references.length) console.log('The measures against the references are what the page still has to build to reach their level; they go to the Stage 5 comparison (new-site-workflow/references/impeccable-passes.md).');
   }
   if (floor || (options.strict && advisory)) process.exitCode = 1;

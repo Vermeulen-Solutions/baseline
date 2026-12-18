@@ -28,20 +28,22 @@ test('a complete world and three decisions pass', () => {
   assert.deepEqual(validateWorld(record()), []);
 });
 
-test('a missing world block or decisions block is named', () => {
-  assert.match(validateWorld(record({ world: false })).join('\n'), /add the "- \*\*World:\*\*" block/);
+test('decisions are required while an omitted world block passes cleanly for stark utility or bespoke sites', () => {
+  assert.deepEqual(validateWorld(record({ world: false })), []);
   assert.match(validateWorld(record({ decisions: 1 })).join('\n'), /Decisions: 1 entry with "Easy: … Ours: …"; write at least 3/);
 });
 
-test('a short inventory, too few motions or a placeholder part fails', () => {
-  assert.match(validateWorld(record({ inventoryList: 'jar; smoker; veil' })).join('\n'), new RegExp(`lists 3 things; list at least ${WORLD_BAR.inventory}`));
-  assert.match(validateWorld(record({ motion: 'stamp lands; route draws; lid twists' })).join('\n'), /Motion names 0 animations in backticks; name at least three/);
+test('a world block under 3 inventory items or with a placeholder part fails; descriptive motion with zero CSS keyframes passes', () => {
+  assert.match(validateWorld(record({ inventoryList: 'jar; smoker' })).join('\n'), new RegExp(`lists 2 things; list at least ${WORLD_BAR.inventory}`));
+  assert.deepEqual(validateWorld(record({ inventoryList: 'jar; smoker; veil' })), []);
+  assert.deepEqual(validateWorld(record({ motion: 'none — static utilitarian directory' })), []);
   assert.match(validateWorld(record().replace('in jar-label windows, warm tone', '<the frames>')).join('\n'), /"Photographs" needs a concrete value/);
 });
 
 test('the world block is read only inside the record section', () => {
   const outside = record({ world: false }).replace('## Next section', '## Next section\n- **World:**\n  - Source object: elsewhere');
-  assert.match(validateWorld(outside).join('\n'), /add the "- \*\*World:\*\*" block/);
+  assert.deepEqual(validateWorld(outside), []);
+  assert.deepEqual(worldMotionNames(record().replace('## Next section', '## Next section\n- **World:**\n  - Motion: `outside-anim`: ignored')), ['stamp-lands', 'route-draws', 'lid-twists']);
 });
 
 test('the motion names are read from the record for the composition audit', () => {
@@ -56,36 +58,39 @@ test('only the motions the line describes are promised; the starter\'s own words
   assert.deepEqual(validateWorld(record({ motion: mixed })), []);
   // Names followed by a bracket are the same form.
   assert.deepEqual(worldMotionNames(record({ motion: '`needle-settles` (the gauge needle), `pipe-draws` (the copper run), `stamp-lands` (the Saturday stamp). Native scroll, no `Lenis`, transition `lift`' })), ['needle-settles', 'pipe-draws', 'stamp-lands']);
-  // A starter word is not a world motion even when it is written like one.
+  // Any described animations are extracted while plain/scripted motion descriptions also validate cleanly.
   assert.deepEqual(worldMotionNames(record({ motion: '`lift`: between pages; `stamp-lands`: the stamp; `route-draws`: the path; `lid-twists`: the lid' })), ['stamp-lands', 'route-draws', 'lid-twists']);
-  assert.match(validateWorld(record({ motion: '`lift`: between pages; `wipe`: back; `stamp-lands`: the stamp' })).join('\n'), /Motion names 1 animation in backticks/);
+  assert.deepEqual(validateWorld(record({ motion: 'WebGL shader scene plus native scroll navigation' })), []);
   // An older record that only lists names keeps every one of them.
   assert.deepEqual(worldMotionNames(record({ motion: '`stamp-lands`, `route-draws` and `lid-twists`' })), ['stamp-lands', 'route-draws', 'lid-twists']);
 });
 
-test('the motion tier is a recorded decision with the client\'s words', async () => {
+test('the motion tier is a recorded decision including custom motion architectures', async () => {
   const { motionTier, validateMotionTier, MOTION_TIERS } = await import('../scripts/check-art-direction.mjs');
-  assert.deepEqual([...MOTION_TIERS], ['task', 'editorial', 'impression']);
+  assert.deepEqual([...MOTION_TIERS], ['task', 'editorial', 'impression', 'custom']);
   const withTier = (line) => record().replace('- **World:**', `${line}\n- **World:**`);
   const impression = withTier('- **Motion Tier:** impression — "We want a site that strikes from the first second"');
   assert.equal(motionTier(impression), 'impression');
   assert.deepEqual(validateMotionTier(impression, { required: true }), []);
-  // A new direction must record it; an older record without the line stays valid.
+  const custom = withTier('- **Motion Tier:** custom — "Fixed 2.5D multi-plane viewport stage with clip-path scene wipes"');
+  assert.equal(motionTier(custom), 'custom');
+  assert.deepEqual(validateMotionTier(custom, { required: true }), []);
+  // A new direction must record it when required; omitting the line stays valid when optional.
   assert.equal(motionTier(record()), null);
   assert.match(validateMotionTier(record(), { required: true }).join('\n'), /Motion Tier: add the line/);
   assert.deepEqual(validateMotionTier(record()), []);
   // Another word, or no reason, fails whenever the line is there.
   assert.equal(motionTier(withTier('- **Motion Tier:** lively')), 'invalid');
-  assert.match(validateMotionTier(withTier('- **Motion Tier:** lively')).join('\n'), /first word must be task, editorial or impression/);
-  assert.match(validateMotionTier(withTier('- **Motion Tier:** task')).join('\n'), /quote the client's words/);
-  assert.match(validateMotionTier(withTier('- **Motion Tier:** task — <the client\'s words>')).join('\n'), /quote the client's words/);
+  assert.match(validateMotionTier(withTier('- **Motion Tier:** lively')).join('\n'), /first word must be task, editorial, impression or custom/);
+  assert.match(validateMotionTier(withTier('- **Motion Tier:** task')).join('\n'), /quote the client's words or rationale/);
+  assert.match(validateMotionTier(withTier('- **Motion Tier:** task — <the client\'s words>')).join('\n'), /quote the client's words or rationale/);
   // The line is read only inside the record section.
   assert.equal(motionTier(record().replace('## Next section', '## Next section\n- **Motion Tier:** impression — outside the record')), null);
 });
 
-test('the layout grid is a recorded decision that says where pieces start', async () => {
+test('the layout grid accepts columns, intrinsic, and freeform arrangements', async () => {
   const { layoutGrid, validateLayoutGrid, LAYOUT_GRIDS } = await import('../scripts/check-art-direction.mjs');
-  assert.deepEqual([...LAYOUT_GRIDS], ['columns', 'intrinsic']);
+  assert.deepEqual([...LAYOUT_GRIDS], ['columns', 'intrinsic', 'freeform']);
   const withGrid = (line) => record().replace('- **World:**', `${line}\n- **World:**`);
   const columns = withGrid('- **Layout Grid:** columns — batch labels in 1–3, text from line 4, jars from line 8');
   assert.equal(layoutGrid(columns), 'columns');
@@ -93,35 +98,42 @@ test('the layout grid is a recorded decision that says where pieces start', asyn
   const intrinsic = withGrid('- **Layout Grid:** intrinsic — every page is the price list or one reading column');
   assert.equal(layoutGrid(intrinsic), 'intrinsic');
   assert.deepEqual(validateLayoutGrid(intrinsic, { required: true }), []);
-  // A new direction must record it; an older record without the line stays valid.
+  const freeform = withGrid('- **Layout Grid:** freeform — full-bleed fixed 16:9 parallax viewport with Z-sandwiched title');
+  assert.equal(layoutGrid(freeform), 'freeform');
+  assert.deepEqual(validateLayoutGrid(freeform, { required: true }), []);
+  // Omitting the line stays valid when optional.
   assert.equal(layoutGrid(record()), null);
   assert.match(validateLayoutGrid(record(), { required: true }).join('\n'), /Layout Grid: add the line/);
   assert.deepEqual(validateLayoutGrid(record()), []);
   // Another word, no detail, a placeholder, or columns without a column number fails whenever the line is there.
   assert.equal(layoutGrid(withGrid('- **Layout Grid:** bento')), 'invalid');
-  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** bento')).join('\n'), /first word must be columns or intrinsic/);
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** bento')).join('\n'), /first word must be columns, intrinsic or freeform/);
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns')).join('\n'), /where the pieces start, by column/);
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** intrinsic — <why>')).join('\n'), /why the pages need no column grid/);
+  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** freeform — <how>')).join('\n'), /how the freeform layout is structured/);
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns — labels on the left, text beside them')).join('\n'), /by column number/);
   // The line is read only inside the record section.
   assert.equal(layoutGrid(record().replace('## Next section', '## Next section\n- **Layout Grid:** columns — outside the record 1–3')), null);
 });
 
-test('the header is a recorded decision: an archetype with its reason, or the world thing it is built like', async () => {
+test('the header accepts archetypes, world, minimal, overlay, and none', async () => {
   const { headerKind, validateHeader, HEADER_KINDS } = await import('../scripts/check-art-direction.mjs');
-  assert.deepEqual([...HEADER_KINDS], ['capsule', 'hairline', 'bar', 'world']);
+  assert.deepEqual([...HEADER_KINDS], ['capsule', 'hairline', 'bar', 'world', 'minimal', 'overlay', 'none']);
   const withHeader = (line) => record().replace('- **World:**', `${line}\n- **World:**`);
   const world = withHeader('- **Header:** world — the market price board, chalk on slate, with the stall\'s opening days');
   assert.equal(headerKind(world), 'world');
   assert.deepEqual(validateHeader(world, { required: true }), []);
   assert.deepEqual(validateHeader(withHeader('- **Header:** hairline — the label is printed matter, so the masthead is a ruled line'), { required: true }), []);
-  // A new direction must record it; an older record without the line stays valid.
+  assert.deepEqual(validateHeader(withHeader('- **Header:** minimal — plain single-line text links above the index table'), { required: true }), []);
+  assert.deepEqual(validateHeader(withHeader('- **Header:** overlay — hidden at scroll zero, reveals corner actions after scroll'), { required: true }), []);
+  assert.deepEqual(validateHeader(withHeader('- **Header:** none — frameless poster cover opening into direct schedule'), { required: true }), []);
+  // Omitting the line stays valid when optional.
   assert.equal(headerKind(record()), null);
   assert.match(validateHeader(record(), { required: true }).join('\n'), /Header: add the line/);
   assert.deepEqual(validateHeader(record()), []);
   // Another word, or no detail, fails whenever the line is there.
   assert.equal(headerKind(withHeader('- **Header:** glass')), 'invalid');
-  assert.match(validateHeader(withHeader('- **Header:** glass')).join('\n'), /first word must be capsule, hairline, bar or world/);
+  assert.match(validateHeader(withHeader('- **Header:** glass')).join('\n'), /first word must be capsule, hairline, bar, world, minimal, overlay or none/);
   assert.match(validateHeader(withHeader('- **Header:** world')).join('\n'), /name the thing from the inventory/);
   assert.match(validateHeader(withHeader('- **Header:** bar — <why>')).join('\n'), /say why this archetype fits/);
 });

@@ -78,10 +78,11 @@ export function validateRecordDecided(markdown) {
   return marked ? ['The Art Direction Record still holds the lane\'s defaults written by design:tokens (the marker comment under its heading). Replace every line with this site\'s decisions (site-art-direction/references/world-building.md), then delete the comment.'] : [];
 }
 
-// The site's world and its decisions (site-art-direction/references/world-building.md), required
-// with the reference research for a new direction.
+// The site's world and its decisions (site-art-direction/references/world-building.md). Decisions are
+// required for a new direction; the World block itself is optional so stark utility, typographic,
+// software, or bespoke WebGL/2.5D briefs are never forced to invent physical-world checklists.
 export const WORLD_PARTS = Object.freeze(['Source object', 'Inventory', 'Objects', 'Surfaces', 'Type', 'Motion', 'Photographs', 'Feature']);
-export const WORLD_BAR = Object.freeze({ inventory: 12, decisions: 3 });
+export const WORLD_BAR = Object.freeze({ inventory: 3, decisions: 3 });
 
 // Words the starter and the platform own. A record often mentions them in backticks beside its world
 // motions (the page-transition style, the arrival attribute, the smooth-scroll library, the motion
@@ -99,11 +100,10 @@ const motionNamesIn = value => {
   return [...new Set((described.length ? described : found).map(match => match[1]))];
 };
 
-// How much motion the site carries, decided from the client's own words and recorded with them.
-// task: the visitor came to do one thing fast. editorial: the world's CSS motions. impression: the
-// site's job is how it feels, and scripted motion (smoothed scroll, page transitions, pinned scenes)
-// is expected; audit:composition checks that an impression site has them.
-export const MOTION_TIERS = Object.freeze(['task', 'editorial', 'impression']);
+// How much motion the site carries, decided from the client's own words and recorded when relevant.
+// task: quiet CSS only. editorial: refined entrances & transitions. impression: Lenis + Interlude + sticky scene.
+// custom: bespoke expressive motion (2.5D fixed-stage parallax, WebGL/Three.js, View Transitions, or CSS timelines).
+export const MOTION_TIERS = Object.freeze(['task', 'editorial', 'impression', 'custom']);
 
 const recordSection = markdown => {
   const lines = String(markdown ?? '').split(/\r?\n/);
@@ -124,22 +124,21 @@ export function motionTier(markdown) {
 /** With required: a new direction records its tier and the client's words that decide it. A tier that is present is always checked. */
 export function validateMotionTier(markdown, { required = false } = {}) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Motion Tier:\*\*/.test(entry));
-  const form = '- **Motion Tier:** task | editorial | impression — "<the client\'s words that decide it>"';
-  if (!line) return required ? [`Motion Tier: add the line ${form} to the record (site-art-direction, "Set the expressive range").`] : [];
+  const form = '- **Motion Tier:** task | editorial | impression | custom — "<the client\'s words or architectural rationale>"';
+  if (!line) return required ? [`Motion Tier: add the line ${form} to the record (site-art-direction, "Record the motion tier").`] : [];
   const tier = motionTier(markdown);
-  if (tier === 'invalid') return [`Motion Tier: the first word must be task, editorial or impression (${form}).`];
+  if (tier === 'invalid') return [`Motion Tier: the first word must be task, editorial, impression or custom (${form}).`];
   const reason = line.replace(/^\s*- \*\*Motion Tier:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
-  if (reason.length < 12 || /^[<\[]/.test(reason)) return [`Motion Tier: after "${tier}", quote the client's words that decide it (${form}).`];
+  if (reason.length < 12 || /^[<\[]/.test(reason)) return [`Motion Tier: after "${tier}", quote the client's words or rationale that decide it (${form}).`];
   return [];
 }
 
-// How the pages are laid out. Sections built with Grid, Container and stacked blocks read as a
-// template even when every piece is good: a heading, a paragraph and a photograph one under the
-// other. The column grid places a few unequal pieces on shared lines instead; it was in the starter
-// and went unused, because nothing asked for the decision. The record now takes it.
-export const LAYOUT_GRIDS = Object.freeze(['columns', 'intrinsic']);
+// How the pages are laid out. `columns` uses .column-grid with 12-column start lines, `intrinsic` uses
+// Grid/Container/lists for uniform or reading pages, and `freeform` fits fixed stages, posters, shaders,
+// diagonal compositions, or raw utilitarian layouts.
+export const LAYOUT_GRIDS = Object.freeze(['columns', 'intrinsic', 'freeform']);
 
-/** The record's Layout Grid: 'columns' or 'intrinsic'; null when the record has no such line; 'invalid' for another word. */
+/** The record's Layout Grid: 'columns', 'intrinsic' or 'freeform'; null when absent; 'invalid' for another word. */
 export function layoutGrid(markdown) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Layout Grid:\*\*/.test(entry));
   if (!line) return null;
@@ -147,26 +146,25 @@ export function layoutGrid(markdown) {
   return LAYOUT_GRIDS.includes(word) ? word : 'invalid';
 }
 
-/** With required: a new direction records its layout grid. A Layout Grid line that is present is always checked. */
+/** With required: records its layout grid. A Layout Grid line that is present is always checked. */
 export function validateLayoutGrid(markdown, { required = false } = {}) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Layout Grid:\*\*/.test(entry));
-  const form = '- **Layout Grid:** columns — <where pieces start, by column: labels in 1–3, text from line 4, pictures from line 7> | intrinsic — <why the pages are equal items or one reading column>';
+  const form = '- **Layout Grid:** columns — <where pieces start, by column: labels in 1–3, text from line 4, pictures from line 7> | intrinsic — <why the pages are equal items or one reading column> | freeform — <how the stage, poster, or utility layout is structured>';
   if (!line) return required ? [`Layout Grid: add the line ${form} to the record (site-art-direction, "Record the layout grid").`] : [];
   const grid = layoutGrid(markdown);
-  if (grid === 'invalid') return [`Layout Grid: the first word must be columns or intrinsic (${form}).`];
+  if (grid === 'invalid') return [`Layout Grid: the first word must be columns, intrinsic or freeform (${form}).`];
   const detail = line.replace(/^\s*- \*\*Layout Grid:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
-  if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Layout Grid: after "${grid}", say ${grid === 'columns' ? 'where the pieces start, by column' : 'why the pages need no column grid'} (${form}).`];
+  if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Layout Grid: after "${grid}", say ${grid === 'columns' ? 'where the pieces start, by column' : grid === 'freeform' ? 'how the freeform layout is structured' : 'why the pages need no column grid'} (${form}).`];
   // A columns decision names lines, or every section ends up wherever the first page put it.
   if (grid === 'columns' && !/\d/.test(detail)) return [`Layout Grid: say where the pieces start by column number, such as "labels in 1–3, text from line 4" (${form}).`];
   return [];
 }
 
-// The header every page shares. Three archetypes were paired with the four software lanes, and the
-// organisation lanes had none, so a club or a workshop got a software header or the starter's bar
-// (logo left, links right, a Menu button on phones). The record now names it.
-export const HEADER_KINDS = Object.freeze(['capsule', 'hairline', 'bar', 'world']);
+// The header every page shares: capsule, hairline, bar, world, minimal (plain single-line links),
+// overlay (bar-free transparent corner anchors over full-bleed stages), or none (frameless cover).
+export const HEADER_KINDS = Object.freeze(['capsule', 'hairline', 'bar', 'world', 'minimal', 'overlay', 'none']);
 
-/** The record's Header: 'capsule', 'hairline', 'bar' or 'world'; null when the record has no such line; 'invalid' for another word. */
+/** The record's Header kind; null when the record has no such line; 'invalid' for another word. */
 export function headerKind(markdown) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Header:\*\*/.test(entry));
   if (!line) return null;
@@ -174,13 +172,13 @@ export function headerKind(markdown) {
   return HEADER_KINDS.includes(word) ? word : 'invalid';
 }
 
-/** With required: a new direction records its header. A Header line that is present is always checked. */
+/** With required: records its header. A Header line that is present is always checked. */
 export function validateHeader(markdown, { required = false } = {}) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Header:\*\*/.test(entry));
-  const form = '- **Header:** capsule | hairline | bar | world — <for world, the thing from the inventory the header is built like (a fixture board, the shop sign); otherwise why this archetype>';
+  const form = '- **Header:** capsule | hairline | bar | world | minimal | overlay | none — <for world, the thing from the inventory the header is built like; otherwise why this treatment fits>';
   if (!line) return required ? [`Header: add the line ${form} to the record (site-art-direction, "Signature header & navigation archetype").`] : [];
   const kind = headerKind(markdown);
-  if (kind === 'invalid') return [`Header: the first word must be capsule, hairline, bar or world (${form}).`];
+  if (kind === 'invalid') return [`Header: the first word must be capsule, hairline, bar, world, minimal, overlay or none (${form}).`];
   const detail = line.replace(/^\s*- \*\*Header:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
   if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Header: after "${kind}", ${kind === 'world' ? 'name the thing from the inventory the header is built like' : 'say why this archetype fits'} (${form}).`];
   return [];
@@ -288,8 +286,7 @@ export function validateWorld(markdown) {
   };
   const errors = [];
   const world = block('World');
-  if (!world) errors.push('World: add the "- **World:**" block (site-art-direction/references/world-building.md).');
-  else {
+  if (world) {
     for (const part of WORLD_PARTS) {
       const item = world.find(entry => entry.toLowerCase().startsWith(part.toLowerCase() + ':'));
       const value = item?.slice(part.length + 1).trim() ?? '';
@@ -297,9 +294,6 @@ export function validateWorld(markdown) {
       else if (part === 'Inventory') {
         const count = value.split(';').map(v => v.trim()).filter(Boolean).length;
         if (count < WORLD_BAR.inventory) errors.push(`World: the inventory lists ${count} things; list at least ${WORLD_BAR.inventory}, separated by semicolons.`);
-      } else if (part === 'Motion') {
-        const names = motionNamesIn(value);
-        if (names.length < 3) errors.push(`World: Motion names ${names.length} animation${names.length === 1 ? '' : 's'} in backticks; name at least three by their @keyframes names, each in backticks and followed by a colon and the object it belongs to, so audit:composition can check they run. The starter's own words (a transitionStyle value, \`data-arrive\`, \`Lenis\`) are not counted.`);
       }
     }
   }
@@ -334,6 +328,7 @@ export const REFERENCE_DIMENSIONS = Object.freeze(['first screen', 'specificity'
 export const DESIGN_DIMENSIONS = Object.freeze(REFERENCE_DIMENSIONS.filter(d => d !== 'photographs'));
 const designTotal = score => DESIGN_DIMENSIONS.reduce((sum, d) => sum + score.scores[d], 0);
 export const REFERENCE_BAR = Object.freeze({ total: 17, specificity: 2, fit: 2, candidates: 8, sites: 5, selected: 3, searches: 3, studyCraft: 3, conceptGap: 2, conceptRounds: 3 });
+export const EXCELLENCE_DIMENSIONS = Object.freeze(['first screen', 'type', 'composition', 'craft']);
 export const REFERENCES_FILE = 'audit/references/references.md';
 
 function tableRows(markdown, heading) {
@@ -402,12 +397,10 @@ export function validateReferences(markdown, io = {}) {
   const selected = parsed.filter(c => c.verdict === 'selected');
   if (selected.length < REFERENCE_BAR.selected) errors.push(`Selected ${selected.length}; select at least ${REFERENCE_BAR.selected} above the bar, searching again if too few pass.`);
   if (selected.filter(realSite).length < 2) errors.push('At least two selected references must be real sites.');
-  // One selected real site must show a made world, or the level the design aims at is a quiet site (a
-  // trial's only case study was one face in four sizes). Proving that a site is a studio's case study cost
-  // two trials half their research time, so any real site at craft 3 sets the level; studio case studies
-  // (kind study) are where one is usually found.
-  const madeWorld = selected.filter(realSite).filter(c => c.score?.scores.craft >= REFERENCE_BAR.studyCraft);
-  if (!madeWorld.length) errors.push(`Select at least one real site that scores ${REFERENCE_BAR.studyCraft} on craft, a made world (surfaces, drawn objects, type treatments and motion): it sets the level the design aims at. The selected sites score craft ${selected.filter(realSite).map(c => `${c.id} ${c.score?.scores.craft ?? '?'}`).join(', ') || 'nothing'}. Studios that build illustrated, layered sites for small clients show them on their work pages (kind study).`);
+  // One selected real site should set an unmistakable benchmark (3/3 on first screen, type, composition, or craft)
+  // suited to the brief's genre — from stark typographic utility to rich layered visuals.
+  const exemplar = selected.filter(realSite).filter(c => EXCELLENCE_DIMENSIONS.some(d => (c.score?.scores?.[d] ?? 0) >= REFERENCE_BAR.studyCraft));
+  if (!exemplar.length) errors.push(`Select at least one real site that scores ${REFERENCE_BAR.studyCraft} on first screen, type, composition, or craft: it sets the level the design aims at for this genre.`);
   for (const c of selected) {
     if (!c.score) continue;
     if (c.score.total < REFERENCE_BAR.total) errors.push(`Candidate ${c.id} is selected with ${c.score.total}/24; the bar is ${REFERENCE_BAR.total}.`);
@@ -571,9 +564,9 @@ export function formatRecordDiagnostics(markdown, errors) {
     '  - Borders: <concrete border treatment>',
     '  - Spatial Density: <concrete spacing approach>',
     '- **Site Anti-Patterns:** <first ban>; <second ban>; <optional third ban>',
-    '- **Motion Tier:** <task | editorial | impression> — "<the client\'s words that decide it>"',
-    '- **Layout Grid:** <columns — where pieces start, by column | intrinsic — why the pages need no column grid>',
-    '- **Header:** <capsule | hairline | bar | world — the thing it is built like, or why this archetype>',
+    '- **Motion Tier:** [optional] <task | editorial | impression | custom — rationale>',
+    '- **Layout Grid:** [optional] <columns — lines | intrinsic — why | freeform — structure>',
+    '- **Header:** [optional] <capsule | hairline | bar | world | minimal | overlay | none — rationale>',
   ];
   let fence = null, inRecord = false;
   const received = [];
@@ -665,16 +658,13 @@ function main() {
     // The same new direction builds its world and writes its decisions down.
     errors.push(...validateWorld(agentsMd).map(error => `AGENTS.md: ${error}`));
   }
-  // A new direction (the flag is passed at Stage 4) records its motion tier; a tier that is written is always checked.
-  errors.push(...validateMotionTier(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
-  // And its layout grid; a Layout Grid line that is written is always checked.
-  errors.push(...validateLayoutGrid(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
-  // And its header; a Header line that is written is always checked.
-  errors.push(...validateHeader(agentsMd, { required: args.includes('--require-references') }).map(error => `AGENTS.md: ${error}`));
-  // The same new direction names the photographs and saved pictures its world is taken from.
-  errors.push(...validateSources(agentsMd, { required: args.includes('--require-references'), exists: existsSync }).map(error => `AGENTS.md: ${error}`));
-  // And it chose its display face from a specimen sheet; a site that has sheets keeps its face on one.
-  errors.push(...validateFaces(agentsMd, { required: args.includes('--require-references'), facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
+  // When written or present, Motion Tier, Layout Grid, Header, World > Sources, and faces.md are validated,
+  // while stark utility, typographic, software, or 3D/shader briefs may omit them.
+  errors.push(...validateMotionTier(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateLayoutGrid(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateSources(agentsMd, { required: false, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateFaces(agentsMd, { required: false, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
   // Stage 5: the built pages compared with the references; a file that has the table keeps it valid.
   const referencesText = existsSync(REFERENCES_FILE) ? readFileSync(REFERENCES_FILE, 'utf8') : '';
   if (args.includes('--require-comparison') || /^###\s+Built against the references\s*$/m.test(referencesText)) {

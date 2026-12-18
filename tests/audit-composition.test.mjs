@@ -182,14 +182,20 @@ test('a smaller picture enlarged by a transform is measured too: its srcset file
   assert.deepEqual(softPhotos([{ ...pictures[2], natural: 960 }]), []);
 });
 
-test('motions named in the record must run; the floor findings are the built world', () => {
+test('motions named in the record still report when missing; FLOOR holds soft-photo and legibility checks only', async () => {
+  const { LEGIBILITY_FLOOR, floorCodes } = await import('../scripts/audit-composition.mjs');
   assert.equal(assessWorldMotion([], ['baseline-reveal']), null);
   assert.equal(assessWorldMotion(['stamp-lands', 'route-draws'], ['route-draws', 'stamp-lands', 'baseline-reveal']), null);
   const missing = assessWorldMotion(['stamp-lands', 'route-draws', 'lid-twists'], ['stamp-lands']);
   assert.equal(missing.code, 'world-motion');
   assert.deepEqual(missing.missing, ['route-draws', 'lid-twists']);
   assert.match(missing.message, /`route-draws`, `lid-twists` in World › Motion, and none of them ran/);
-  assert.deepEqual([...FLOOR], ['bare-page', 'soft-photo', 'world-motion', 'impression-motion', 'layout-grid', 'header-world']);
+  assert.deepEqual([...FLOOR], ['soft-photo', ...LEGIBILITY_FLOOR]);
+  // A stark utilitarian page (zero surfaces, drawings, depth, or motion) produces only advisory bare-page, zero floor findings.
+  const stark = page([section()], { signature: true, craft: { elements: 90, voices: 1, surfaces: 0, drawn: 0, rotated: 0, masked: 0, motion: 0 } });
+  const starkFindings = assessComposition(stark).map((f) => f.code);
+  assert.ok(starkFindings.includes('bare-page'));
+  assert.equal(starkFindings.filter((c) => floorCodes(true).includes(c)).length, 0);
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--record', 'site/AGENTS.md']).record, 'site/AGENTS.md');
 });
 
@@ -334,14 +340,15 @@ test('a lazy picture that has not loaded is brought into view and waited for, ne
   assert.doesNotMatch(source, /url: img\.currentSrc \|\| img\.src \|\| ''/);
 });
 
-test('an impression site must carry a smoothed scroll, moving page changes and a pinned scene', async () => {
-  const { assessImpression, FLOOR: floor } = await import('../scripts/audit-composition.mjs');
-  assert.ok(floor.includes('impression-motion'));
+test('an impression site reports missing default recipe pieces as advisory, while custom expressive architectures pass clean', async () => {
+  const { assessImpression, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
+  assert.ok(!floor.includes('impression-motion') && !SOURCED_FLOOR.includes('impression-motion'));
   const built = { smoothScroll: true, pageTransitions: true, pinnedScenes: 1 };
   const bare = { smoothScroll: false, pageTransitions: false, pinnedScenes: 0 };
-  // Other tiers, and an audit with no measured route, are never judged.
+  // Other tiers (including custom Three.js/2.5D stages), and an audit with no measured route, pass without Lenis/Interlude.
   assert.equal(assessImpression('task', [bare]), null);
   assert.equal(assessImpression('editorial', [bare]), null);
+  assert.equal(assessImpression('custom', [bare]), null);
   assert.equal(assessImpression(null, [bare]), null);
   assert.equal(assessImpression('impression', []), null);
   assert.equal(assessImpression('impression', [built]), null);
@@ -352,6 +359,7 @@ test('an impression site must carry a smoothed scroll, moving page changes and a
   assert.equal(missing.missing.length, 2);
   assert.match(missing.message, /page changes that move/);
   assert.match(missing.message, /a pinned scene/);
+  assert.match(missing.message, /Motion Tier: custom/);
   assert.doesNotMatch(missing.message, /a smoothed scroll/);
   assert.equal(assessImpression('impression', [bare]).missing.length, 3);
 });
@@ -404,12 +412,13 @@ test('an impression scene must hold its finished last step before the stage scro
   assert.doesNotMatch(guide, /contain \d+% contain (?:9\d|100)%/);
 });
 
-test('a label above three headings and an italic word in the page heading are floor findings for a sourced direction only', async () => {
-  const { SOURCED_FLOOR, floorCodes } = await import('../scripts/audit-composition.mjs');
+test('legibility defects always fail on every site; kicker-openings and accent-word fail only for sourced worlds', async () => {
+  const { LEGIBILITY_FLOOR, SOURCED_FLOOR, floorCodes } = await import('../scripts/audit-composition.mjs');
   const legibility = ['text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text'];
-  assert.deepEqual([...SOURCED_FLOOR], ['kicker-openings', 'accent-word', ...legibility]);
-  assert.deepEqual(floorCodes(false), [...FLOOR]);
-  assert.deepEqual(floorCodes(true), [...FLOOR, 'kicker-openings', 'accent-word', ...legibility]);
+  assert.deepEqual([...LEGIBILITY_FLOOR], legibility);
+  assert.deepEqual([...SOURCED_FLOOR], ['kicker-openings', 'accent-word']);
+  assert.deepEqual(floorCodes(false), ['soft-photo', ...legibility]);
+  assert.deepEqual(floorCodes(true), ['soft-photo', ...legibility, 'kicker-openings', 'accent-word']);
   // An accented phrase in some headings and not others is the reflex.
   const accented = page([section()], { accentWord: 'Glycine', accentHeadings: 2, headings: 6 });
   const finding = assessComposition(accented).find((f) => f.code === 'accent-word');
