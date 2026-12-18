@@ -119,6 +119,10 @@ export function mergeWidthRanges(widths, step) {
 }
 
 // Animations that remain running under prefers-reduced-motion: reduce (infinite or > 100ms).
+export function shouldFlushBeforeReducedMotion(iterations) {
+  return iterations !== Infinity && iterations !== 'Infinity';
+}
+
 export function findRunningReducedMotion(animations) {
   const out = [];
   for (const a of animations ?? []) {
@@ -1253,6 +1257,16 @@ export async function audit(options, hooks = {}) {
           for (const hit of res.hits) { lowAtRest.add(hit.sig + '|' + hit.text); note('low-contrast', hit); }
         }
         if (options.reducedMotion && width === widest) {
+          // Finish finite pre-emulation transitions so a scroll transition begun before
+          // emulateMedia does not race the 100ms reduced-motion check; infinite loops stay intact.
+          await page.evaluate(() => {
+            for (const a of document.getAnimations()) {
+              const iter = a.effect?.getComputedTiming?.().iterations;
+              if (iter !== Infinity) {
+                try { a.finish(); } catch {}
+              }
+            }
+          });
           await page.emulateMedia({ reducedMotion: 'reduce' });
           try {
             await page.waitForTimeout(100);

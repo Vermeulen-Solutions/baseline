@@ -548,7 +548,11 @@ test('mergeWidthRanges collapses contiguous step multiples into compact range la
 });
 
 test('findRunningReducedMotion keeps only running animations that are infinite or exceed 100ms', async () => {
-  const { findRunningReducedMotion } = await import('../scripts/audit-ui.mjs');
+  const { findRunningReducedMotion, shouldFlushBeforeReducedMotion } = await import('../scripts/audit-ui.mjs');
+  assert.equal(shouldFlushBeforeReducedMotion(Infinity), false);
+  assert.equal(shouldFlushBeforeReducedMotion('Infinity'), false);
+  assert.equal(shouldFlushBeforeReducedMotion(1), true);
+  assert.equal(shouldFlushBeforeReducedMotion(undefined), true);
   const anims = [
     { name: 'spin', playState: 'running', iterations: Infinity, duration: 1000 },
     { name: 'pulse', playState: 'running', iterations: 'Infinity', duration: 0 },

@@ -1280,7 +1280,7 @@
           </div>
           <label class="send-field">
             <span>Mark (0-10, optional)</span>
-            <input type="number" class="send-input" data-send-mark min="0" max="10" step="0.5" placeholder="e.g. 7.5">
+            <input type="number" class="send-input" data-send-mark min="0" max="10" step="0.1" placeholder="e.g. 7.5">
           </label>
           <label class="send-field">
             <span>Overall note (optional)</span>
