@@ -1,8 +1,23 @@
 # Impression tier: scripted motion
 
-Read this when the Art Direction Record says `Motion Tier: impression`. On that tier the site's job is how it feels, and three things are built on every such site: a smoothed scroll, page changes that move, and at least one pinned scene. `audit:composition` reports `impression-motion` (a floor finding) until all three are on the built pages. On the `task` and `editorial` tiers, build none of this.
+Read this when the Art Direction Record says `Motion Tier: impression`. On that tier the site's job is how it feels, and three things are built on every such site: a smoothed scroll, page changes that move, and at least one pinned scene. `audit:composition` reports `impression-motion` (a floor finding) until all three are on the built pages.
+
+The tiers are distinct:
+
+- **`task`:** keep the page still and direct. Omit Lenis, Interlude, and pinned scroll scenes.
+- **`editorial`:** pure-CSS boldness by default without heavy JS dependencies. Use stronger display-to-body scale contrast, full-bleed tonal flips, and CSS-only scroll-driven staging (section 3 below, `@supports (animation-timeline: view())`), scroll-linked scale/translate reveals, or masked entrances whenever a page has sequential photography or distinct visual chapters. Omit Lenis and Interlude unless the record documents a scroll-smoothing dependency decision.
+- **`impression`:** build all three pieces below (`SmoothScroll`, `Interlude`, and at least one pinned scene). Run `npm run setup:impression -- --target . --apply` (add `--interlude-src ../interlude-src` once cloned) to scaffold `SmoothScroll.astro`, `PinnedScene.astro`, and the patched Interlude files without manual copy-paste.
 
 Scripts are allowed here. The rule that interaction stays without JavaScript does not apply to these three pieces on an impression site; it still applies to everything else (menus, disclosures, forms), and every piece below stands still under `prefers-reduced-motion: reduce`.
+
+## Choreography patterns for `loud` + `impression`
+
+When the brief calls for a showcase-level `loud` direction alongside `Motion Tier: impression`, avoid softening the first screen into an agency template:
+
+- **Unobstructed cover:** let the hero visual fill the viewport with floating corner coordinates/links and zero boxed bottom toolbar or duplicate filled button strip.
+- **Type interacting with hero pixels:** bleed display type edge to edge (splitting or shifting on scroll, or pairing a live accent element directly with a strong horizon/subject line in the photograph) rather than parking a small headline inside a polite lower-left card.
+- **Kinetic seams and transitions:** separate contrasting tonal bands with an outlined/solid marquee seam or directional/diagonal `clip-path` shutter wipes between pinned plates, backed by subtle ghost backdrop numerals/words drifting at a slower scroll rate.
+- **Poster closing:** end on a high-contrast statement paired with a full-width action strip or stamped price/date anchor instead of a centered button box.
 
 Build the three pieces in this order. Each has a check; run it before the next piece.
 
@@ -16,7 +31,7 @@ Follow [smooth scroll](smooth-scroll.md) exactly: install `lenis@1.3.28`, add `s
 
 The starter's `transitionStyle` crossfades and curtains are CSS on the browser's own page change. An impression site uses Interlude, a transition engine for Astro's client router (MIT, `github.com/codrops/interlude`), where each transition is a small script that covers the old page and reveals the new one. It was tested inside Baseline's shell at commit `9754ce545a1528fdb73f7e10fdcceb29527d094f` with `gsap@3.15.1`, on the static profile: the cover and reveal play, focus moves to the new page's `<main>`, reduced motion swaps the pages at once, and the page's scripts stay under the default 120 KB script budget (118.6 KB measured with two transitions and the smoothed scroll). It has not been tested in the EmDash visual editor: on an EmDash site, render the two additions below only when the page is not in edit mode.
 
-Interlude is a set of files copied into the site, not a package.
+Interlude is a set of files copied into the site, not a package. Use `node scripts/setup-impression.mjs --target . --interlude-src ../interlude-src --transition curtain --apply` (dry-run by default without `--apply`) to automate steps 3 and 4, or follow them manually:
 
 1. Install the animation library: `npm install --save-exact gsap@3.15.1`.
 2. Fetch Interlude's source into a folder **outside** the site, at the tested commit:

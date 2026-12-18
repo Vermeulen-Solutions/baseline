@@ -1,0 +1,335 @@
+#!/usr/bin/env node
+/**
+ * Opt-in scaffold for Motion Tier: impression (and pure-CSS PinnedScene for editorial).
+ * Dry-run by default; pass --apply to write files. Never modifies package.json or runs npm install.
+ *
+ * Usage:
+ *   node scripts/setup-impression.mjs --target . [--interlude-src ../interlude-src] [--transition curtain] [--no-scene] [--force] [--apply] [--json]
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const PINNED_LENIS = 'lenis@1.3.28';
+export const PINNED_GSAP = 'gsap@3.15.1';
+export const TESTED_INTERLUDE_COMMIT = '9754ce545a1528fdb73f7e10fdcceb29527d094f';
+
+const VALID_TRANSITION_RE = /^[a-z0-9-]+$/;
+
+const SMOOTH_SCROLL_ASTRO = `---
+/** Smoothed wheel scrolling for an impression-led site (recorded in the Art Direction Record). */
+---
+<script>
+  import Lenis from 'lenis';
+  import 'lenis/dist/lenis.css';
+
+  const w = window as typeof window & { smoothScroll?: Lenis };
+  // With Interlude page transitions: is the transition layer covering the page?
+  const covered = () => {
+    const layer = document.querySelector<HTMLElement>('[data-interlude]');
+    return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle');
+  };
+
+  function start() {
+    // The visual editor scrolls natively.
+    if (document.getElementById('emdash-toolbar')) return;
+    w.smoothScroll = new Lenis({
+      autoRaf: true,
+      anchors: true,
+      allowNestedScroll: true,
+      stopInertiaOnNavigate: true,
+    });
+    if (covered()) w.smoothScroll.stop();
+  }
+
+  start();
+  document.addEventListener('astro:before-preparation', () => w.smoothScroll?.stop());
+  document.addEventListener('astro:after-swap', () => {
+    w.smoothScroll?.destroy();
+    start();
+  });
+  document.addEventListener('interlude:idle', () => w.smoothScroll?.start());
+</script>
+`;
+
+const PINNED_SCENE_ASTRO = `---
+/**
+ * Progressive-enhancement CSS sticky pinned scene (no JS required).
+ * Works on both Motion Tier: editorial (CSS-only) and Motion Tier: impression.
+ * Pass 3+ slots: slot="plate-1", slot="plate-2", slot="plate-3" (plus optional title).
+ */
+interface Props {
+  id?: string;
+  title?: string;
+}
+
+const { id = 'pinned-scene', title = '' } = Astro.props;
+const titleId = \`\${id}-title\`;
+---
+<section class="impression-scene bleed" id={id} aria-labelledby={title ? titleId : undefined}>
+  <div class="impression-scene__stage">
+    {title && <h2 class="impression-scene__title" id={titleId}>{title}</h2>}
+    <div class="impression-scene__plate" data-plate="1">
+      <slot name="plate-1" />
+    </div>
+    <div class="impression-scene__plate" data-plate="2">
+      <slot name="plate-2" />
+    </div>
+    <div class="impression-scene__plate" data-plate="3">
+      <slot name="plate-3" />
+    </div>
+  </div>
+</section>
+
+<style>
+  @layer components {
+    /* Stacked readable fallback when scroll-driven animations are unsupported or reduced motion is on. */
+    .impression-scene__stage {
+      display: grid;
+      gap: var(--spacing-content, 2rem);
+      padding: var(--spacing-section, 4rem) var(--spacing-container, 1.5rem);
+      background: var(--color-background, #0b0b0d);
+    }
+
+    .impression-scene__title {
+      margin: 0;
+    }
+
+    .impression-scene__plate {
+      position: relative;
+      background: var(--color-background, #0b0b0d);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      @supports (animation-timeline: view()) {
+        .impression-scene {
+          block-size: 300svh;
+          view-timeline-name: --impression-scene;
+          view-timeline-axis: block;
+        }
+
+        .impression-scene__stage {
+          position: sticky;
+          inset-block-start: 0;
+          block-size: 100svh;
+          overflow: clip;
+          padding: 0;
+          gap: 0;
+        }
+
+        .impression-scene__title {
+          position: absolute;
+          inset-block-start: var(--spacing-content, 2rem);
+          inset-inline-start: var(--spacing-container, 1.5rem);
+          z-index: 4;
+        }
+
+        .impression-scene__plate {
+          grid-area: 1 / 1;
+          inline-size: 100%;
+          block-size: 100%;
+          display: grid;
+          align-content: end;
+          animation-timing-function: linear;
+          animation-fill-mode: both;
+          animation-timeline: --impression-scene;
+        }
+
+        .impression-scene__plate[data-plate="1"] {
+          z-index: 1;
+          animation-name: impression-plate-first;
+          animation-range: contain 0% contain 32%;
+        }
+
+        .impression-scene__plate[data-plate="2"] {
+          z-index: 2;
+          animation-name: impression-plate-mid;
+          animation-range: contain 26% contain 60%;
+        }
+
+        /* Last step finishes by contain 70% so the finished frame holds for at least 0.6 screens. */
+        .impression-scene__plate[data-plate="3"] {
+          z-index: 3;
+          animation-name: impression-plate-last;
+          animation-range: contain 52% contain 70%;
+        }
+      }
+    }
+
+    @keyframes impression-plate-first {
+      0% { opacity: 1; transform: scale(1); }
+      75% { opacity: 1; transform: scale(1.03); }
+      100% { opacity: 0; transform: scale(1.05); }
+    }
+
+    @keyframes impression-plate-mid {
+      0% { opacity: 0; transform: translateY(3rem); }
+      18% { opacity: 1; transform: translateY(0); }
+      82% { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-2rem); }
+    }
+
+    @keyframes impression-plate-last {
+      0% { opacity: 0; transform: translateY(3rem); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+  }
+</style>
+`;
+
+export function patchInterludeConfig(source, transition) {
+  if (!VALID_TRANSITION_RE.test(transition)) {
+    throw new Error(`Invalid transition name: ${transition}`);
+  }
+  if (/defaultTransition\s*:\s*['"][^'"]+['"]/.test(source)) {
+    return source.replace(/defaultTransition\s*:\s*['"][^'"]+['"]/, `defaultTransition: '${transition}'`);
+  }
+  return source;
+}
+
+export function patchInterludeComponent(source) {
+  if (source.includes('@layer components')) return source;
+  return source.replace(
+    /(<style\s+is:global[^>]*>)([\s\S]*?)(<\/style>)/,
+    (_, open, body, close) => `${open}\n@layer components {\n${body.trim()}\n}\n${close}`,
+  );
+}
+
+function writeOrPlan(actions, targetRoot, relPath, content, { apply, force }) {
+  const dest = path.resolve(targetRoot, relPath);
+  if (!dest.startsWith(path.resolve(targetRoot) + path.sep)) {
+    throw new Error(`Refusing to write outside target directory: ${relPath}`);
+  }
+  const exists = fs.existsSync(dest);
+  if (exists && !force) {
+    actions.push({ path: relPath, action: 'skip-existing' });
+    return;
+  }
+  actions.push({ path: relPath, action: exists ? 'overwrite' : 'write' });
+  if (apply) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content, 'utf8');
+  }
+}
+
+export function setupImpression(options = {}) {
+  const target = path.resolve(options.target || process.cwd());
+  const apply = Boolean(options.apply);
+  const force = Boolean(options.force);
+  const withScene = options.withScene !== false;
+  const transition = String(options.transition || 'curtain');
+  const interludeSrc = options.interludeSrc ? path.resolve(options.interludeSrc) : null;
+
+  if (!VALID_TRANSITION_RE.test(transition)) {
+    throw new Error(`Invalid transition name "${transition}". Use lowercase letters, digits, and hyphens only.`);
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+    throw new Error(`Target directory does not exist: ${target}`);
+  }
+
+  const actions = [];
+  const warnings = [];
+
+  writeOrPlan(actions, target, 'src/components/SmoothScroll.astro', SMOOTH_SCROLL_ASTRO, { apply, force });
+  if (withScene) {
+    writeOrPlan(actions, target, 'src/components/PinnedScene.astro', PINNED_SCENE_ASTRO, { apply, force });
+  }
+
+  if (interludeSrc) {
+    const libDir = path.join(interludeSrc, 'src/lib/interlude');
+    const compFile = path.join(interludeSrc, 'src/components/Interlude.astro');
+    const cfgFile = path.join(interludeSrc, 'src/interlude.config.ts');
+    const transDir = path.join(interludeSrc, 'src/transitions');
+    const licenseFile = path.join(interludeSrc, 'LICENSE');
+
+    for (const req of [libDir, compFile, cfgFile, transDir]) {
+      if (!fs.existsSync(req)) {
+        throw new Error(`Interlude source is missing required path: ${req}`);
+      }
+    }
+
+    const libFiles = fs.readdirSync(libDir).filter((f) => f.endsWith('.ts') && f !== 'webgl.ts').sort();
+    for (const f of libFiles) {
+      const content = fs.readFileSync(path.join(libDir, f), 'utf8');
+      writeOrPlan(actions, target, `src/lib/interlude/${f}`, content, { apply, force });
+    }
+    if (fs.existsSync(licenseFile)) {
+      writeOrPlan(actions, target, 'src/lib/interlude/LICENSE', fs.readFileSync(licenseFile, 'utf8'), { apply, force });
+    }
+
+    const patchedComp = patchInterludeComponent(fs.readFileSync(compFile, 'utf8'));
+    writeOrPlan(actions, target, 'src/components/Interlude.astro', patchedComp, { apply, force });
+
+    const wantedTransitions = [...new Set(['curtain', 'wipe', transition])];
+    for (const name of wantedTransitions) {
+      const srcTrans = path.join(transDir, `${name}.ts`);
+      if (!fs.existsSync(srcTrans)) {
+        if (name === transition) {
+          throw new Error(`Requested transition not found in Interlude source: ${srcTrans}`);
+        }
+        warnings.push(`Optional transition not found: ${name}.ts`);
+        continue;
+      }
+      writeOrPlan(actions, target, `src/transitions/${name}.ts`, fs.readFileSync(srcTrans, 'utf8'), { apply, force });
+    }
+
+    const patchedCfg = patchInterludeConfig(fs.readFileSync(cfgFile, 'utf8'), transition);
+    writeOrPlan(actions, target, 'src/interlude.config.ts', patchedCfg, { apply, force });
+  } else {
+    warnings.push(
+      `Interlude source not passed; clone ${TESTED_INTERLUDE_COMMIT} outside the site and re-run with --interlude-src ../interlude-src --apply to copy and patch Interlude.`,
+    );
+  }
+
+  const nextSteps = [
+    `npm install --save-exact ${PINNED_LENIS} ${PINNED_GSAP}`,
+    'In src/layouts/Base.astro: import ClientRouter from "astro:transitions", Interlude from "../components/Interlude.astro", and SmoothScroll from "../components/SmoothScroll.astro".',
+    'Set pageTransitions="none" and prefetch="off" on <SiteShell>, place <ClientRouter /> first inside slot="head", <Interlude slot="body-start" /> before header, and <SmoothScroll slot="body-end" />.',
+    'In your direction stylesheet (@layer components): set --interlude-color, body { overflow-x: clip; }, and main:focus:not(:focus-visible) { outline: none; }.',
+    'Wrap per-page script setup in document.addEventListener("astro:page-load", ...), and verify with npm run audit:composition.',
+  ];
+
+  return { target, apply, transition, withScene, actions, warnings, nextSteps };
+}
+
+function parseArgs(argv) {
+  const opts = { apply: false, force: false, withScene: true, json: false, transition: 'curtain' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--apply') opts.apply = true;
+    else if (arg === '--force') opts.force = true;
+    else if (arg === '--no-scene') opts.withScene = false;
+    else if (arg === '--json') opts.json = true;
+    else if (arg === '--target') opts.target = argv[++i];
+    else if (arg === '--interlude-src') opts.interludeSrc = argv[++i];
+    else if (arg === '--transition') opts.transition = argv[++i];
+    else if (arg === '--help' || arg === '-h') opts.help = true;
+    else throw new Error(`Unknown flag: ${arg}`);
+  }
+  return opts;
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  try {
+    const opts = parseArgs(process.argv.slice(2));
+    if (opts.help) {
+      console.log('Usage: node scripts/setup-impression.mjs --target <dir> [--interlude-src <dir>] [--transition curtain] [--no-scene] [--force] [--apply] [--json]');
+      process.exit(0);
+    }
+    const result = setupImpression(opts);
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(`${result.apply ? 'Applied' : 'Dry run'} for ${result.target}`);
+      for (const a of result.actions) console.log(`  [${a.action}] ${a.path}`);
+      for (const w of result.warnings) console.log(`  [note] ${w}`);
+      console.log('\nNext steps:');
+      for (const step of result.nextSteps) console.log(`  - ${step}`);
+    }
+  } catch (err) {
+    console.error(`setup-impression failed: ${err.message}`);
+    process.exit(1);
+  }
+}
