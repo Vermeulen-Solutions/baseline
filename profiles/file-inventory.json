@@ -1408,6 +1408,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-capture.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-overlay.js": {
       "disposition": "shared",
       "static": "copy"

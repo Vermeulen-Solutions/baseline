@@ -48,6 +48,8 @@ test-results/
 audit/**/trials/
 audit/**/trace.jsonl
 audit/**/*.log
+audit/review-captures/
+audit/review-variants/
 
 # Impeccable local state: live-server sessions/annotations and machine-local config.
 .impeccable/live/

@@ -9,6 +9,7 @@
 //   npm run design:review -- dismiss <id...> [--store <file> | --dir <folder>] [--note "<text>"]
 //   npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]
 //   npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]
+//   npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CAPTURE_DIR_NAME, captureCommentCrop, sanitizeCapturePath } from './lib/review-capture.mjs';
 
 export const QUICK_TAGS = Object.freeze([
   { id: 'keep', label: 'Keep / On track' },
@@ -72,10 +74,10 @@ export function isLoopbackOrigin(originHeader, port) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot or wait.`);
   }
-  const out = { command, port: 4410, strictPort: false, all: false, json: false, open: false, positional: [] };
+  const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => {
@@ -88,6 +90,9 @@ export function parseArgs(argv) {
     else if (flag === '--compare-url') out.compareUrl = value();
     else if (flag === '--port') out.port = Number(value());
     else if (flag === '--strict-port') out.strictPort = true;
+    else if (flag === '--no-capture') out.noCapture = true;
+    else if (flag === '--id') out.id = value();
+    else if (flag === '--url') out.url = value();
     else if (flag === '--store') out.store = value();
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
@@ -117,6 +122,11 @@ export function parseArgs(argv) {
     out.id = out.positional[0];
     out.text = out.positional.slice(1).join(' ').trim();
     if (!out.text) throw Error('reply text cannot be empty.');
+  }
+  if (command === 'snapshot') {
+    if (!out.id && out.positional.length > 0) out.id = out.positional[0];
+    if (!out.id) throw Error('snapshot requires --id <comment-id>.');
+    if (out.url && !isLoopbackProxyUrl(out.url)) throw Error('--url must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
   }
   if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
     throw Error('--timeout must be a positive number of seconds.');
@@ -256,6 +266,126 @@ export function listHtmlPages(dir) {
   return pages;
 }
 
+const SKIP_ROUTE_PREFIX_RE = /^\/(?:_emdash|_astro|_image|api|__review)\b/i;
+const SKIP_ROUTE_EXT_RE = /\.(?:png|jpe?g|webp|avif|gif|svg|ico|css|js|mjs|json|xml|pdf|txt|woff2?|ttf|map|mp4|webm)$/i;
+const MAX_ROUTE_FETCH_BYTES = 256 * 1024;
+const MAX_DISCOVERED_ROUTES = 60;
+
+function normalizeDiscoveredPath(raw, allowedOrigin) {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#') || /^(?:mailto|tel|javascript|data|blob):/i.test(trimmed)) return null;
+  try {
+    const u = new URL(trimmed, allowedOrigin);
+    if (u.origin !== new URL(allowedOrigin).origin) return null;
+    const pathname = u.pathname || '/';
+    if (SKIP_ROUTE_PREFIX_RE.test(pathname) || SKIP_ROUTE_EXT_RE.test(pathname)) return null;
+    return /^\/(?:index\.html?)?$/i.test(pathname) ? '/' : pathname;
+  } catch {
+    return null;
+  }
+}
+
+export function extractSitemapPaths(xml, allowedOrigin = 'http://127.0.0.1') {
+  const out = [];
+  const seen = new Set();
+  const re = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
+  let m;
+  while ((m = re.exec(String(xml || ''))) !== null) {
+    const loc = m[1].replace(/&amp;/g, '&').trim();
+    try {
+      const u = new URL(loc);
+      const pathname = u.pathname || '/';
+      if (SKIP_ROUTE_PREFIX_RE.test(pathname) || SKIP_ROUTE_EXT_RE.test(pathname)) continue;
+      const norm = /^\/(?:index\.html?)?$/i.test(pathname) ? '/' : pathname;
+      if (!seen.has(norm)) { seen.add(norm); out.push(norm); }
+    } catch {
+      const norm = normalizeDiscoveredPath(loc, allowedOrigin);
+      if (norm && !seen.has(norm)) { seen.add(norm); out.push(norm); }
+    }
+    if (out.length >= MAX_DISCOVERED_ROUTES) break;
+  }
+  return out;
+}
+
+export function extractNavPaths(html, allowedOrigin = 'http://127.0.0.1') {
+  const out = [];
+  const seen = new Set();
+  const re = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+  let m;
+  while ((m = re.exec(String(html || ''))) !== null) {
+    const href = (m[1] ?? m[2] ?? m[3] ?? '').replace(/&amp;/g, '&');
+    const norm = normalizeDiscoveredPath(href, allowedOrigin);
+    if (norm && !seen.has(norm)) { seen.add(norm); out.push(norm); }
+    if (out.length >= MAX_DISCOVERED_ROUTES) break;
+  }
+  return out;
+}
+
+function fetchLoopbackText(targetOrigin, reqPath, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const target = new URL(reqPath, targetOrigin);
+    const req = httpRequest(target, { method: 'GET', timeout: timeoutMs, headers: { host: target.host } }, (res) => {
+      if ((res.statusCode ?? 500) < 200 || (res.statusCode ?? 500) >= 300) {
+        res.resume();
+        resolve({ status: res.statusCode ?? 500, body: '' });
+        return;
+      }
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total <= MAX_ROUTE_FETCH_BYTES) chunks.push(chunk);
+      });
+      res.on('end', () => resolve({ status: res.statusCode ?? 200, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('timeout', () => { req.destroy(); resolve({ status: 0, body: '' }); });
+    req.on('error', () => resolve({ status: 0, body: '' }));
+    req.end();
+  });
+}
+
+function sortRoutes(routes) {
+  const unique = Array.from(new Set(routes)).slice(0, MAX_DISCOVERED_ROUTES);
+  unique.sort((a, b) => a.localeCompare(b));
+  const idx = unique.indexOf('/');
+  if (idx > 0) { unique.splice(idx, 1); unique.unshift('/'); }
+  return unique;
+}
+
+export async function discoverProxyPages(targetOrigin) {
+  const found = ['/'];
+  const [sm, smIdx, home, sg] = await Promise.all([
+    fetchLoopbackText(targetOrigin, '/sitemap.xml'),
+    fetchLoopbackText(targetOrigin, '/sitemap-index.xml'),
+    fetchLoopbackText(targetOrigin, '/'),
+    fetchLoopbackText(targetOrigin, '/_styleguide'),
+  ]);
+  if (sm.status === 200 && sm.body) found.push(...extractSitemapPaths(sm.body, targetOrigin));
+  if (smIdx.status === 200 && smIdx.body) {
+    const childRe = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
+    const children = [];
+    let cm;
+    while ((cm = childRe.exec(smIdx.body)) !== null && children.length < 3) {
+      try {
+        const u = new URL(cm[1].trim());
+        if (u.origin === new URL(targetOrigin).origin || /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(u.origin)) {
+          children.push(u.pathname + u.search);
+        } else {
+          children.push(u.pathname);
+        }
+      } catch {}
+    }
+    const childRes = await Promise.all(children.map((cp) => fetchLoopbackText(targetOrigin, cp)));
+    for (const cr of childRes) {
+      if (cr.status === 200 && cr.body) found.push(...extractSitemapPaths(cr.body, targetOrigin));
+    }
+  }
+  if (home.status === 200 && home.body) found.push(...extractNavPaths(home.body, targetOrigin));
+  if (sg.status === 200) found.push('/_styleguide');
+  return sortRoutes(found);
+}
+
 export function openBrowserCommand(url, platform = process.platform) {
   if (platform === 'win32') return { command: 'cmd.exe', args: ['/c', 'start', '', url] };
   if (platform === 'darwin') return { command: 'open', args: [url] };
@@ -331,16 +461,72 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .route {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12px;
-      color: #a1a1aa;
+      color: #d4d4d8;
       background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 2px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 3px 10px;
       border-radius: 999px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       max-width: min(36vw, 340px);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
+    .route:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .route:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+    .route-pop {
+      position: fixed;
+      top: 56px;
+      left: 16px;
+      z-index: 45;
+      width: min(340px, calc(100vw - 32px));
+      max-height: min(420px, calc(100dvh - 120px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #18181b;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 10px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    }
+    .route-pop[hidden] { display: none; }
+    .route-search {
+      width: 100%;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f4f5;
+      font: inherit;
+      font-size: 12px;
+    }
+    .route-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      display: grid;
+      gap: 2px;
+    }
+    .route-item {
+      width: 100%;
+      text-align: left;
+      padding: 6px 9px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: #e4e4e7;
+      font: 400 12px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+    }
+    .route-item:hover { background: rgba(255, 255, 255, 0.1); }
+    .route-item[aria-current="page"] { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .route-custom { display: flex; gap: 6px; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 8px; }
     .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .size {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -577,7 +763,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     <div class="brand">
       <span class="dot" aria-hidden="true"></span>
       <span class="brand-title">Baseline Review</span>
-      <span class="route" id="route-label">${escHtml(targetPath)}</span>
+      <button type="button" class="route" id="route-label" aria-expanded="false" aria-controls="route-pop" title="Switch route">${escHtml(targetPath)}</button>
       <button type="button" class="wbtn diag-pill" id="diag-btn" data-level="ok" aria-expanded="false" title="Live viewport diagnostics">Checks OK</button>
     </div>
     <div class="controls">
@@ -593,6 +779,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       </div>
     </div>
   </header>
+
+  <div class="route-pop" id="route-pop" hidden>
+    <input type="search" class="route-search" id="route-search" placeholder="Filter routes…" aria-label="Filter routes" hidden>
+    <ul class="route-list" id="route-list"><li><span class="size">Loading routes…</span></li></ul>
+    <form class="route-custom" id="route-form">
+      <input type="text" class="route-search" id="route-input" placeholder="/custom-path" aria-label="Custom route path">
+      <button type="submit" class="wbtn">Go</button>
+    </form>
+  </div>
 
   <div class="diag-pop" id="diag-pop" hidden>
     <h3>Live checks</h3>
@@ -646,6 +841,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       <button type="button" class="dbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
       <button type="button" class="dbtn" data-cmd="pause-motion" aria-pressed="false" title="Pause motion (p)">Pause</button>
       <button type="button" class="dbtn" data-cmd="reduced-motion" aria-pressed="false" title="Emulate prefers-reduced-motion">Reduced</button>
+      <button type="button" class="dbtn" data-cmd="guides" aria-pressed="false" title="Show read-only section and container guides">Guides</button>
     </div>
     <div class="dock-group">
       <button type="button" class="dbtn" data-cmd="drawer" aria-pressed="false">Notes <span class="dbadge" id="dock-count">0</span></button>
@@ -662,6 +858,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const frame = document.getElementById('review-frame');
       const handle = document.getElementById('resize-handle');
       const label = document.getElementById('route-label');
+      const routePop = document.getElementById('route-pop');
+      const routeSearch = document.getElementById('route-search');
+      const routeList = document.getElementById('route-list');
+      const routeForm = document.getElementById('route-form');
+      const routeInput = document.getElementById('route-input');
       const sizeLabel = document.getElementById('size-label');
       const dualStage = document.getElementById('dual-stage');
       const dualBtn = document.getElementById('dual-btn');
@@ -840,11 +1041,70 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         diagMeta.textContent = 'Loaded font faces: ' + fontsTotal;
       };
 
+      const normalizePagePath = (raw) => {
+        const s = String(raw || '/').trim();
+        if (!s || s.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(s)) return '/';
+        return s.startsWith('/') ? s : '/' + s;
+      };
+      let knownPages = [];
+      const renderRouteList = (filter = '') => {
+        const q = filter.trim().toLowerCase();
+        const shown = knownPages.filter((p) => !q || p.toLowerCase().includes(q));
+        routeList.innerHTML = '';
+        if (!shown.length) {
+          const li = document.createElement('li');
+          li.className = 'size';
+          li.textContent = 'No matching routes.';
+          routeList.appendChild(li);
+          return;
+        }
+        for (const p of shown) {
+          const li = document.createElement('li');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'route-item';
+          b.textContent = p;
+          if (p === lastPath) b.setAttribute('aria-current', 'page');
+          b.addEventListener('click', () => navigateRoute(p));
+          li.appendChild(b);
+          routeList.appendChild(li);
+        }
+      };
+      const loadRoutes = async () => {
+        try {
+          const res = await fetch('/__review/pages', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          knownPages = (Array.isArray(data.pages) ? data.pages : []).map((p) => {
+            const norm = normalizePagePath(p);
+            return /^\\/(?:index\\.html?)?$/i.test(norm) ? '/' : norm;
+          });
+          routeSearch.hidden = knownPages.length <= 8;
+          renderRouteList(routeSearch.value);
+        } catch {}
+      };
+      const navigateRoute = (nextPath) => {
+        const p = normalizePagePath(nextPath);
+        lastPath = p;
+        label.textContent = p;
+        routePop.hidden = true;
+        label.setAttribute('aria-expanded', 'false');
+        if (dualMode) {
+          dualDeskFrame.src = p;
+          dualPhoneFrame.src = p;
+        } else if (compareMode && compareStage && compareUrl) {
+          compareLeft.src = p;
+          compareRight.src = compareUrl.replace(/\\/$/, '') + p;
+        } else {
+          frame.src = p;
+        }
+        syncUrl();
+      };
       const applyDockState = (s) => {
         if (!s || typeof s !== 'object') return;
         const sseDot = document.getElementById('sse-dot');
         if (sseDot && s.sseStatus) sseDot.dataset.sse = s.sseStatus;
-        for (const [cmd, key] of [['pick', 'pickMode'], ['tune', 'tunerOpen'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['drawer', 'drawerOpen']]) {
+        for (const [cmd, key] of [['pick', 'pickMode'], ['tune', 'tunerOpen'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['guides', 'guidesOn'], ['drawer', 'drawerOpen']]) {
           const btn = document.querySelector('[data-cmd="' + cmd + '"]');
           if (btn && key in s) btn.setAttribute('aria-pressed', String(Boolean(s[key])));
         }
@@ -866,7 +1126,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
         const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
         if (data.type === 'baseline-review:overlay-ready') {
-          postToFrame(srcFrame, { type: 'baseline-review:shell-ready' });
+          postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
           if (data.route) { lastPath = data.route; label.textContent = data.route; }
           return;
         }
@@ -887,10 +1147,34 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
       for (const f of allPreviewFrames()) {
         f.addEventListener('load', () => {
-          postToFrame(f, { type: 'baseline-review:shell-ready' });
+          const paneName = f === dualPhoneFrame ? 'phone' : (f === dualDeskFrame ? 'desktop' : 'single');
+          postToFrame(f, { type: 'baseline-review:shell-ready', pane: paneName });
           syncUrl();
         });
       }
+
+      label.addEventListener('click', () => {
+        const open = routePop.hidden;
+        routePop.hidden = !open;
+        label.setAttribute('aria-expanded', String(open));
+        if (open) {
+          diagPop.hidden = true;
+          diagBtn.setAttribute('aria-expanded', 'false');
+          routeInput.value = lastPath;
+          loadRoutes();
+        }
+      });
+      routeSearch.addEventListener('input', () => renderRouteList(routeSearch.value));
+      routeForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        navigateRoute(routeInput.value || '/');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (!routePop.hidden) { routePop.hidden = true; label.setAttribute('aria-expanded', 'false'); }
+          if (!diagPop.hidden) { diagPop.hidden = true; diagBtn.setAttribute('aria-expanded', 'false'); }
+        }
+      });
 
       paneDesktop.addEventListener('pointerdown', () => setActivePane('desktop'));
       panePhone.addEventListener('pointerdown', () => setActivePane('phone'));
@@ -904,12 +1188,24 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const open = diagPop.hidden;
         diagPop.hidden = !open;
         diagBtn.setAttribute('aria-expanded', String(open));
-        if (open) postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+        if (open) {
+          routePop.hidden = true;
+          label.setAttribute('aria-expanded', 'false');
+          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+        }
       });
 
       for (const btn of document.querySelectorAll('[data-cmd]')) {
         btn.addEventListener('click', () => {
-          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: btn.dataset.cmd });
+          const cmd = btn.dataset.cmd;
+          if (dualMode && (cmd === 'guides' || cmd === 'reduced-motion')) {
+            const nextOn = btn.getAttribute('aria-pressed') !== 'true';
+            for (const f of [dualDeskFrame, dualPhoneFrame]) {
+              postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: nextOn });
+            }
+            return;
+          }
+          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: cmd });
         });
       }
 
@@ -1012,6 +1308,8 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
   }
   const body = comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
+    const paneTag = comment.pane ? ` [${comment.pane}]` : '';
+    const scrollTag = Number.isFinite(comment.scrollY) && comment.scrollY > 0 ? ` scrollY=${comment.scrollY}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
     const region = comment.region ? `${comment.region.width}×${comment.region.height} at ${comment.region.x},${comment.region.y}` : null;
     const nearbyList = Array.isArray(comment.nearby) && comment.nearby.length
@@ -1061,8 +1359,10 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
       : [];
     const lines = [
-      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}`,
+      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scrollTag}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
+      comment.sectionSelector ? `  section: ${comment.sectionSelector}${comment.sectionLabel ? ` (${comment.sectionLabel})` : ''}` : null,
+      comment.capture ? `  capture: ${comment.capture}` : null,
       sourceLine,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
       box ? `  box:     ${box}` : null,
@@ -1280,6 +1580,17 @@ export function sanitizeCommentInput(body) {
     : undefined;
   const source = sanitizeSource(body.source);
   const runtime = sanitizeRuntime(body.runtime);
+  const pane = ['desktop', 'phone', 'single'].includes(body.pane) ? body.pane : undefined;
+  const sectionSelector = typeof body.sectionSelector === 'string' && body.sectionSelector.trim()
+    ? body.sectionSelector.trim().slice(0, 260)
+    : undefined;
+  const sectionLabel = typeof body.sectionLabel === 'string' && body.sectionLabel.trim()
+    ? body.sectionLabel.trim().slice(0, 80)
+    : undefined;
+  const scrollY = body.scrollY !== undefined && Number.isFinite(Number(body.scrollY)) && Number(body.scrollY) >= 0
+    ? Math.min(200000, Math.round(Number(body.scrollY)))
+    : undefined;
+  const capture = sanitizeCapturePath(body.capture);
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -1317,6 +1628,11 @@ export function sanitizeCommentInput(body) {
     ...(styles ? { styles } : {}),
     ...(source ? { source } : {}),
     ...(runtime ? { runtime } : {}),
+    ...(pane ? { pane } : {}),
+    ...(sectionSelector ? { sectionSelector } : {}),
+    ...(sectionLabel ? { sectionLabel } : {}),
+    ...(scrollY !== undefined ? { scrollY } : {}),
+    ...(capture ? { capture } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
@@ -1367,12 +1683,31 @@ function proxyRequest(req, res, targetOrigin) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, compareUrl = '', port = 4410, store: storePath, fallbackPort = false, maxPortOffset = 20 }) {
+export function createReviewServer({ dir = null, proxy = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20 }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const root = dir ? path.resolve(dir) : null;
   const resolvedStore = path.resolve(storePath);
+  const storeDir = path.dirname(resolvedStore);
   const sseClients = new Set();
+  let pageCache = { at: 0, pages: [] };
+  let captureQueue = Promise.resolve();
+  const scheduleCapture = (comment, boundPort) => {
+    if (noCapture || !comment || !['element', 'group', 'region'].includes(comment.kind)) return;
+    const baseUrl = `http://127.0.0.1:${boundPort}`;
+    captureQueue = captureQueue.then(async () => {
+      const result = await captureCommentCrop({ baseUrl, comment, storeDir });
+      if (!result?.ok || !result.capture) return;
+      const latest = readStore(resolvedStore);
+      const target = latest.comments.find((item) => item.id === comment.id);
+      if (!target) return;
+      target.capture = result.capture;
+      target.updatedAt = new Date().toISOString();
+      latest.revision += 1;
+      writeStore(resolvedStore, latest);
+      broadcastStore(latest);
+    }).catch(() => {});
+  };
   let lastBroadcastRevision = readStore(resolvedStore).revision;
   const broadcastStore = (store) => {
     lastBroadcastRevision = store.revision;
@@ -1385,7 +1720,6 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       try { client.write(payload); } catch { sseClients.delete(client); }
     }
   };
-  const storeDir = path.dirname(resolvedStore);
   const storeName = path.basename(resolvedStore);
   let storeWatcher = null;
   let watchTimer = null;
@@ -1452,7 +1786,21 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
-      return sendJson(res, 200, { pages: root ? listHtmlPages(root) : [] });
+      if (root) return sendJson(res, 200, { pages: listHtmlPages(root), source: 'dir' });
+      const now = Date.now();
+      if (now - pageCache.at > 10000 || !pageCache.pages.length) {
+        pageCache = { at: now, pages: await discoverProxyPages(proxy) };
+      }
+      return sendJson(res, 200, { pages: pageCache.pages, source: 'proxy' });
+    }
+    if (req.method === 'GET' && pathname.startsWith('/__review/captures/')) {
+      const file = path.basename(pathname);
+      if (!/^[a-zA-Z0-9_-]{1,64}\.png$/.test(file)) return sendJson(res, 400, { error: 'Invalid capture name' });
+      const fullPath = path.join(storeDir, CAPTURE_DIR_NAME, file);
+      if (!existsSync(fullPath)) return sendJson(res, 404, { error: 'Capture not found' });
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      createReadStream(fullPath).pipe(res);
+      return;
     }
     if (req.method === 'GET' && pathname === '/__review/status') {
       return sendJson(res, 200, { sseClients: sseClients.size, revision: readStore(resolvedStore).revision });
@@ -1491,6 +1839,7 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       store.comments.push(comment);
       writeStore(resolvedStore, store);
       broadcastStore(store);
+      scheduleCapture(comment, boundPort);
       return sendJson(res, 201, { comment, store });
     }
 
@@ -1691,6 +2040,7 @@ async function main() {
       '  npm run design:review -- dismiss <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
+      '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
     ].join('\n'));
     return;
@@ -1765,6 +2115,24 @@ async function main() {
       comment.updatedAt = now;
     });
     console.log(`${options.id}: reply added`);
+    return;
+  }
+
+  if (options.command === 'snapshot') {
+    const store = readStore(options.store);
+    const comment = store.comments.find((item) => item.id === options.id);
+    if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
+    const baseUrl = options.url || `http://127.0.0.1:${options.port}`;
+    const result = await captureCommentCrop({ baseUrl, comment, storeDir: path.dirname(path.resolve(options.store)) });
+    if (!result.ok) throw Error(`Snapshot failed (${result.reason}).`);
+    updateComments(options.store, (latest) => {
+      const target = latest.comments.find((item) => item.id === options.id);
+      if (target) {
+        target.capture = result.capture;
+        target.updatedAt = new Date().toISOString();
+      }
+    });
+    console.log(`${options.id}: saved ${result.capture}`);
     return;
   }
 

@@ -27,8 +27,11 @@ import {
   sanitizeStyles,
   sanitizeCommentInput,
   sanitizeSendInput,
+  extractSitemapPaths,
+  extractNavPaths,
   createReviewServer,
 } from '../scripts/design-review.mjs';
+import { computeCropRect, sanitizeCapturePath } from '../scripts/lib/review-capture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/design-review.mjs', import.meta.url));
 
@@ -124,7 +127,7 @@ test('static review server injects overlay, blocks Host/Origin forgery, and supp
     assert.match(await overlayRes.text(), /baseline-review-overlay/);
 
     const pagesRes = await fetch(`${base}/__review/pages`);
-    assert.deepEqual(await pagesRes.json(), { pages: ['index.html', 'direction-b.html'] });
+    assert.deepEqual(await pagesRes.json(), { pages: ['index.html', 'direction-b.html'], source: 'dir' });
 
     // Security gates: wrong Host, missing Origin, wrong Content-Type, oversized body
     const badHostStatus = await new Promise((resolve, reject) => {
@@ -258,7 +261,9 @@ test('proxy review server injects overlay into upstream HTML, relaxes CSP, and p
     assert.equal(await cssRes.text(), 'main { display: grid; }');
 
     const pagesRes = await fetch(`${proxyOrigin}/__review/pages`);
-    assert.deepEqual(await pagesRes.json(), { pages: [] });
+    const pagesBody = await pagesRes.json();
+    assert.equal(pagesBody.source, 'proxy');
+    assert.ok(Array.isArray(pagesBody.pages) && pagesBody.pages.includes('/'));
   } finally {
     proxyServer.closeAllConnections?.();
     upstream.closeAllConnections?.();
@@ -1047,4 +1052,133 @@ test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostic
   assert.match(overlaySrc, /baseline-review:scroll/);
   assert.match(overlaySrc, /_setReducedMotion/);
   assert.match(overlaySrc, /if \(vw < 100 \|\| vh < 100\) return;/);
+});
+
+test('phase 1 route discovery extracts same-origin sitemap and nav paths and skips internals/assets', async () => {
+  const xml = `<?xml version="1.0"?><urlset>
+    <url><loc>https://site.example/</loc></url>
+    <url><loc>https://site.example/about</loc></url>
+    <url><loc>https://site.example/media/hero.webp</loc></url>
+    <url><loc>https://site.example/_emdash/admin</loc></url>
+    <url><loc>https://site.example/index.html</loc></url>
+    <url><loc>https://site.example/contact/</loc></url>
+  </urlset>`;
+  assert.deepEqual(extractSitemapPaths(xml, 'http://127.0.0.1:4321'), ['/', '/about', '/contact/']);
+
+  const html = `<nav>
+    <a href="/">Home</a>
+    <a href="/work?ref=1#top">Work</a>
+    <a href="https://other.example/evil">External</a>
+    <a href="mailto:a@b.com">Mail</a>
+    <a href="/_astro/app.js">Asset</a>
+    <a href="/api/submit">API</a>
+    <a href="/pricing">Pricing</a>
+  </nav>`;
+  assert.deepEqual(extractNavPaths(html, 'http://127.0.0.1:4321'), ['/', '/work', '/pricing']);
+
+  const upstream = createServer((req, res) => {
+    if (req.url === '/sitemap.xml') {
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      res.end('<urlset><url><loc>http://127.0.0.1/services</loc></url></urlset>');
+      return;
+    }
+    if (req.url === '/_styleguide') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<h1>Styleguide</h1>');
+      return;
+    }
+    if (req.url === '/') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<nav><a href="/about">About</a><a href="/work">Work</a></nav>');
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-p1-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  let proxySrv = null;
+  try {
+    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const uPort = upstream.address().port;
+    proxySrv = createReviewServer({ proxy: `http://127.0.0.1:${uPort}`, port: 0, store: storePath, noCapture: true });
+    await new Promise((resolve) => proxySrv.on('listening', resolve));
+    const pPort = proxySrv.address().port;
+
+    const pagesRes = await fetch(`http://127.0.0.1:${pPort}/__review/pages`);
+    assert.equal(pagesRes.status, 200);
+    const payload = await pagesRes.json();
+    assert.equal(payload.source, 'proxy');
+    assert.deepEqual(payload.pages, ['/', '/_styleguide', '/about', '/services', '/work']);
+
+    const badCap = await fetch(`http://127.0.0.1:${pPort}/__review/captures/..secret.png`);
+    assert.equal(badCap.status, 400);
+
+    mkdirSync(path.join(dir, 'review-captures'), { recursive: true });
+    writeFileSync(path.join(dir, 'review-captures', 'c-1.png'), Buffer.from([137, 80, 78, 71]));
+    const goodCap = await fetch(`http://127.0.0.1:${pPort}/__review/captures/c-1.png`);
+    assert.equal(goodCap.status, 200);
+    assert.equal(goodCap.headers.get('content-type'), 'image/png');
+    assert.equal(goodCap.headers.get('x-content-type-options'), 'nosniff');
+  } finally {
+    proxySrv?.closeAllConnections?.();
+    proxySrv?.close();
+    upstream.closeAllConnections?.();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, capture sanitization, and snapshot CLI', () => {
+  const html = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'shell should emit inline script');
+  assert.doesNotThrow(() => new Function(scriptMatch[1]), 'inline shell script must parse cleanly');
+  assert.match(html, /id="route-pop"/);
+  assert.match(html, /id="route-list"/);
+  assert.match(html, /id="route-form"/);
+  assert.match(html, /data-cmd="guides"/);
+  assert.match(html, /type: 'baseline-review:shell-ready', pane:/);
+
+  const clean = sanitizeCommentInput({
+    page: '/',
+    selector: 'h2.title',
+    text: 'Tighten gap',
+    pane: 'phone',
+    sectionSelector: 'main > section:nth-of-type(2)',
+    sectionLabel: 'Services',
+    scrollY: 420.6,
+    capture: 'review-captures/c-1.png',
+  });
+  assert.equal(clean.pane, 'phone');
+  assert.equal(clean.sectionSelector, 'main > section:nth-of-type(2)');
+  assert.equal(clean.sectionLabel, 'Services');
+  assert.equal(clean.scrollY, 421);
+  assert.equal(clean.capture, 'review-captures/c-1.png');
+
+  assert.equal(sanitizeCapturePath('review-captures/../secret.png'), undefined);
+  assert.equal(sanitizeCapturePath('https://evil.example/a.png'), undefined);
+  assert.equal(sanitizeCapturePath('review-captures/c-42.png'), 'review-captures/c-42.png');
+
+  const formatted = formatText([{ id: 'c-1', status: 'open', viewport: { width: 390, height: 844 }, ...clean }]);
+  assert.match(formatted, /\[phone\] scrollY=421/);
+  assert.match(formatted, /section:\s+main > section:nth-of-type\(2\) \(Services\)/);
+  assert.match(formatted, /capture:\s+review-captures\/c-1\.png/);
+
+  assert.deepEqual(
+    computeCropRect({ viewport: { width: 390, height: 800 }, scrollY: 100, region: { x: 10, y: 200, width: 100, height: 60 }, padding: 20 }),
+    { x: 0, y: 80, width: 130, height: 100 },
+  );
+
+  const snapArgs = parseArgs(['snapshot', '--id', 'c-3', '--url', 'http://127.0.0.1:4410']);
+  assert.equal(snapArgs.command, 'snapshot');
+  assert.equal(snapArgs.id, 'c-3');
+  assert.throws(() => parseArgs(['snapshot', '--id', 'c-3', '--url', 'https://example.com']), /loopback/);
+  assert.equal(parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--no-capture']).noCapture, true);
+
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  assert.match(overlaySrc, /function sectionContextFor\(/);
+  assert.match(overlaySrc, /_setGuides\(/);
+  assert.match(overlaySrc, /guidesOn:/);
+  assert.match(overlaySrc, /this\._paneName/);
 });

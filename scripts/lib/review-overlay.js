@@ -815,6 +815,24 @@
     return parts.join(' > ') || el.tagName.toLowerCase();
   }
 
+  function sectionContextFor(el) {
+    if (!el || el.nodeType !== 1) return {};
+    const sec = el.closest('main > section, section, header, footer');
+    if (!sec) return {};
+    const sectionSelector = selectorFor(sec).slice(0, 260);
+    let sectionLabel = '';
+    if (sec.id) sectionLabel = `#${sec.id}`;
+    else {
+      const h = sec.querySelector('h1, h2, h3');
+      if (h) sectionLabel = textFor(h).slice(0, 48);
+      else sectionLabel = labelFor(sec);
+    }
+    return {
+      sectionSelector,
+      ...(sectionLabel ? { sectionLabel: sectionLabel.slice(0, 80) } : {}),
+    };
+  }
+
   function labelFor(el) {
     if (!el) return '';
     const aria = el.getAttribute('aria-label');
@@ -1552,6 +1570,9 @@
     _installShellBridge() {
       this._shellHosted = false;
       this._reducedMotion = false;
+      this._guidesOn = false;
+      this._paneName = 'single';
+      this._guidesEl = null;
       this._suppressScrollEcho = false;
       this._lastDiagnosticsKey = '';
       if (!this._isFramed) return;
@@ -1562,6 +1583,9 @@
         if (!data || typeof data !== 'object') return;
         if (data.type === 'baseline-review:shell-ready') {
           this._shellHosted = true;
+          if (data.pane === 'desktop' || data.pane === 'phone' || data.pane === 'single') {
+            this._paneName = data.pane;
+          }
           this.els.toolbar.hidden = true;
           this.els.collapsedPill.hidden = true;
           this.style.setProperty('--br-toolbar-h', '0px');
@@ -1574,7 +1598,8 @@
         if (act === 'pick') this._setPickMode(!this.state.pickMode);
         else if (act === 'copy-edit') this._setCopyMode(!this.state.copyMode);
         else if (act === 'pause-motion') this._setMotionPaused(!this.state.motionPaused);
-        else if (act === 'reduced-motion') this._setReducedMotion(!this._reducedMotion);
+        else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
+        else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
         else if (act === 'tune') this._setTuner(!this.state.tunerOpen);
         else if (act === 'drawer') this._setDrawer(!this.state.drawerOpen);
         else if (act === 'copy') this._copyOpen();
@@ -1594,6 +1619,18 @@
 
       let scrollRaf = 0;
       const onScroll = () => {
+        if (this._guidesOn && !scrollRaf) {
+          scrollRaf = window.requestAnimationFrame(() => {
+            scrollRaf = 0;
+            this._renderGuides();
+            if (this._shellHosted && !this._suppressScrollEcho) {
+              const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+              const ratio = max > 0 ? window.scrollY / max : 0;
+              try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
+            }
+          });
+          return;
+        }
         if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) return;
         scrollRaf = window.requestAnimationFrame(() => {
           scrollRaf = 0;
@@ -1605,6 +1642,7 @@
 
       let diagTimer = 0;
       const onResize = () => {
+        if (this._guidesOn) this._renderGuides();
         clearTimeout(diagTimer);
         diagTimer = window.setTimeout(() => this._runDiagnostics(), 200);
       };
@@ -1617,9 +1655,81 @@
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
         clearTimeout(diagTimer);
+        this._setGuides(false);
       };
 
       try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
+    }
+
+    _setGuides(on) {
+      this._guidesOn = Boolean(on);
+      if (!this._guidesOn) {
+        if (this._guidesEl) { this._guidesEl.remove(); this._guidesEl = null; }
+        this._postShellState();
+        return;
+      }
+      if (!this._guidesEl && this.shadowRoot) {
+        const layer = document.createElement('div');
+        layer.setAttribute('data-br-guides', 'true');
+        layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147482000;overflow:hidden;';
+        this.shadowRoot.appendChild(layer);
+        this._guidesEl = layer;
+      }
+      this._renderGuides();
+      this._postShellState();
+    }
+
+    _renderGuides() {
+      const layer = this._guidesEl;
+      if (!layer || !this._guidesOn) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const frag = document.createDocumentFragment();
+      const addBox = (rect, border, labelText, labelBg, corner = 'top-left') => {
+        if (rect.width < 12 || rect.height < 8 || rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) return;
+        const box = document.createElement('div');
+        box.style.cssText = `position:fixed;left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;outline:1px dashed ${border};outline-offset:-1px;box-sizing:border-box;`;
+        if (labelText) {
+          const tag = document.createElement('span');
+          tag.textContent = labelText;
+          const pos = corner === 'bottom-right' ? 'right:4px;bottom:4px;' : 'left:4px;top:4px;';
+          tag.style.cssText = `position:absolute;${pos}font:600 10px/1.2 ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:${labelBg};color:#18181b;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+          box.appendChild(tag);
+        }
+        frag.appendChild(box);
+      };
+
+      const sections = Array.from(document.querySelectorAll('header, main > section, section, footer'))
+        .filter((el) => !el.closest('baseline-review-overlay') && el.getBoundingClientRect().height >= 24);
+      const topSections = sections.filter((el) => !sections.some((other) => other !== el && other.contains(el)));
+
+      let prevBottom = null;
+      for (const sec of topSections) {
+        const r = sec.getBoundingClientRect();
+        const tag = sec.tagName.toLowerCase();
+        const heading = sec.querySelector('h1, h2, h3');
+        const name = sec.id ? `${tag}#${sec.id}` : (heading ? `${tag} · ${textFor(heading).slice(0, 26)}` : tag);
+        const corner = tag === 'header' ? 'bottom-right' : 'top-left';
+        addBox(r, 'rgba(245, 158, 11, 0.72)', `${name} (${Math.round(r.height)}px)`, 'rgba(245, 158, 11, 0.92)', corner);
+        if (prevBottom !== null) {
+          const gap = Math.round(r.top - prevBottom);
+          if (gap > 1 && r.top > 0 && prevBottom < vh) {
+            const gapTag = document.createElement('div');
+            gapTag.textContent = `${gap}px`;
+            gapTag.style.cssText = `position:fixed;right:8px;top:${Math.round(prevBottom + gap / 2 - 8)}px;font:600 10px/1 ui-monospace,monospace;padding:2px 5px;border-radius:999px;background:rgba(56,189,248,0.9);color:#0f172a;`;
+            frag.appendChild(gapTag);
+          }
+        }
+        prevBottom = Math.max(prevBottom ?? r.bottom, r.bottom);
+      }
+
+      for (const cont of document.querySelectorAll('.container, [data-slot]')) {
+        if (cont.closest('baseline-review-overlay')) continue;
+        addBox(cont.getBoundingClientRect(), 'rgba(56, 189, 248, 0.55)', '', '');
+      }
+
+      layer.textContent = '';
+      layer.appendChild(frag);
     }
 
     _setReducedMotion(on) {
@@ -1716,6 +1826,7 @@
           copyMode: Boolean(this.state?.copyMode),
           motionPaused: Boolean(this.state?.motionPaused),
           reducedMotion: Boolean(this._reducedMotion),
+          guidesOn: Boolean(this._guidesOn),
           drawerOpen: Boolean(this.state?.drawerOpen),
           tunerOpen: Boolean(this.state?.tunerOpen),
           sendOpen: Boolean(this.state?.sendOpen),
@@ -2398,6 +2509,9 @@
           label,
           elementText: before.slice(0, 140),
           viewport: { width: window.innerWidth, height: window.innerHeight },
+          pane: this._paneName || 'single',
+          scrollY: Math.round(window.scrollY),
+          ...sectionContextFor(el),
           box: { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) },
           ...(src ? { source: src } : {}),
           ...(rt ? { runtime: rt } : {}),
@@ -2669,6 +2783,9 @@
       this.state.activeId = null;
       this._renderThread();
       if (window.innerWidth < 768) this._setDrawer(false);
+      const centerEl = typeof document.elementFromPoint === 'function'
+        ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        : null;
       this.state.draft = {
         kind: 'region',
         page: currentRoute(),
@@ -2676,6 +2793,9 @@
         label: 'region',
         elementText: nearby.map((n) => n.label || n.selector).filter(Boolean).join(', ').slice(0, 140),
         viewport: { width: window.innerWidth, height: window.innerHeight },
+        pane: this._paneName || 'single',
+        scrollY: Math.round(window.scrollY),
+        ...(centerEl && !centerEl.closest?.('baseline-review-overlay') ? sectionContextFor(centerEl) : {}),
         box: docBox,
         region: docBox,
         ...(nearby.length ? { nearby } : {}),
@@ -2738,6 +2858,9 @@
         label: `${group.length} elements`,
         elementText: group.map((g) => g.label).join(', ').slice(0, 140),
         viewport: { width: window.innerWidth, height: window.innerHeight },
+        pane: this._paneName || 'single',
+        scrollY: Math.round(window.scrollY),
+        ...sectionContextFor(els[0]),
         box: unionBox,
         ...(group[0].styles ? { styles: group[0].styles } : {}),
         ...(src ? { source: src } : {}),
@@ -3042,6 +3165,9 @@
         label: labelFor(el),
         elementText: textFor(el),
         viewport: { width: window.innerWidth, height: window.innerHeight },
+        pane: this._paneName || 'single',
+        scrollY: Math.round(window.scrollY),
+        ...sectionContextFor(el),
         box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
         ...(styles ? { styles } : {}),
         ...(src ? { source: src } : {}),
