@@ -5,18 +5,12 @@ description: Turn a site brief, content structure, brand assets, and visual evid
 
 # Site art direction
 
-Define what the site should look and feel like before applying the direction across Astro templates. Explore freely first, then translate the accepted concept into Baseline tokens and components. Let the brief take the site anywhere its subject earns, from stark utility to editorial print to tactile craft worlds or interactive 2.5D/WebGL scenes.
-
-## Two-phase flow
-
-1. **Phase A (free exploration):** follow [free concept exploration](references/free-concept-exploration.md) before loading `world-building.md`, `astro-site-design`, or `component-quarantine.md`. Use only the brief, real copy/photos, [reference research](references/reference-research.md), a one-sentence `Style Anchor`, `Density/Variance/Motion` dials, and the mechanical legibility floor. Use `npm run design:review` for the side-by-side comparison of two or three structurally distinct directions in `audit/visual-concepts/<round>/`.
-2. **Phase B (engineer into Baseline):** once the owner selects a direction, save the Art Direction Record in `AGENTS.md`, run `npm run check:art-direction -- --require-record`, seed tokens, calibrate `/_styleguide`, and roll out section by section via `astro-site-design`.
+Define what the site should look and feel like before applying the direction across Astro templates. Let the brief take the site anywhere its subject earns, from stark utility to editorial print to tactile craft worlds or interactive 2.5D/WebGL scenes.
 
 ## When to read which reference
 
 | Read when | Reference |
 | --- | --- |
-| Starting Phase A concept exploration before loading framework rules | [references/free-concept-exploration.md](references/free-concept-exploration.md) |
 | Every new site, direction, or substantial overhaul (8+ candidates, 3+ above the bar) | [references/reference-research.md](references/reference-research.md) |
 | Choosing the governing idea, object-as-content rules, signature moments, pacing | [references/distinctive-direction.md](references/distinctive-direction.md) |
 | `Atelier & Craft`, `Civic & Community`, or `Club & Fixture` briefs building a tactile world (`npm run design:world`) | [references/world-building.md](references/world-building.md) |
@@ -36,7 +30,7 @@ Define what the site should look and feel like before applying the direction acr
 
 Read the brief (`PRODUCT.md` when present), audience/task evidence, route inventory, real copy, imagery, brand assets, and visual references. Reuse `new-site-workflow` outputs instead of repeating settled discovery. Do not invent facts, testimonials, clients, metrics, team members, or pseudo-real stock content: missing proof calls for an honest alternative or omitted section.
 
-For every new site, new direction, or overhaul, complete [reference research](references/reference-research.md) before concepts: find at least eight candidates, capture them, score each on one card, and select at least three above the bar (`npm run check:art-direction -- --require-record --require-references`). Then read [distinctive direction](references/distinctive-direction.md) to name the **governing idea** and record at least three `Decisions` (`Easy: ... Ours: ...`).
+For every new site, new direction, or overhaul, complete [reference research](references/reference-research.md) before concepts: find at least eight candidates, capture them, score each on one card, and select at least three above the bar (`npm run check:art-direction -- --require-record --require-references`). Use `npm run design:review` for the side-by-side comparison of two or three structurally distinct directions before Astro implementation. Then read [distinctive direction](references/distinctive-direction.md) to name the **governing idea** and record at least three `Decisions` (`Easy: ... Ours: ...`).
 
 Scope `world-building.md` strictly to tactile, hospitality, craft, venue, heritage, or club briefs (`Atelier & Craft`, `Civic & Community`, `Club & Fixture`). Software, utility, documentation, editorial-minimal, brutalist, and bespoke 2.5D/WebGL briefs omit the `World` block cleanly and let typography, proportion, color, and the chosen runtime carry the design.
 
