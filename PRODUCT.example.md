@@ -69,6 +69,7 @@ web
 [Name, voice, assets and identity constraints the owner made binding. Omit when none exist.]
 
 - Voice: [tone, who speaks (I or we, formal or informal address), audience vocabulary]
+- Structural posture: [quiet (utility/service: plain nav, photo, ruled rows, native scroll) | editorial (reading/story rhythm, tonal flips) | loud (showcase/launch/event: full-bleed stage at y=0, forbids default split-hero, 3-column step cards, and boxed pricing)]
 - Words, claims and imagery to avoid: [list; wording a machine can check also goes in page-budget.json `copy` rules]
 
 ## Evidence on Hand
