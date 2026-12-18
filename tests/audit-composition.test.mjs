@@ -412,13 +412,13 @@ test('an impression scene must hold its finished last step before the stage scro
   assert.doesNotMatch(guide, /contain \d+% contain (?:9\d|100)%/);
 });
 
-test('legibility defects always fail on every site; kicker-openings and accent-word fail only for sourced worlds', async () => {
+test('legibility defects always fail on every site; kicker-openings and accent-word stay advisory even for sourced worlds', async () => {
   const { LEGIBILITY_FLOOR, SOURCED_FLOOR, floorCodes } = await import('../scripts/audit-composition.mjs');
   const legibility = ['text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text'];
   assert.deepEqual([...LEGIBILITY_FLOOR], legibility);
-  assert.deepEqual([...SOURCED_FLOOR], ['kicker-openings', 'accent-word']);
+  assert.deepEqual([...SOURCED_FLOOR], []);
   assert.deepEqual(floorCodes(false), ['soft-photo', ...legibility]);
-  assert.deepEqual(floorCodes(true), ['soft-photo', ...legibility, 'kicker-openings', 'accent-word']);
+  assert.deepEqual(floorCodes(true), ['soft-photo', ...legibility]);
   // An accented phrase in some headings and not others is the reflex.
   const accented = page([section()], { accentWord: 'Glycine', accentHeadings: 2, headings: 6 });
   const finding = assessComposition(accented).find((f) => f.code === 'accent-word');

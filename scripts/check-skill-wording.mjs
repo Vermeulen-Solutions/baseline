@@ -110,6 +110,10 @@ function skillFolderOf(file) {
 
 const isTopLevelSkill = (file) => !file.includes('/references/') && !file.includes('/assets/');
 
+export const SKILL_WORD_ADVISORY = 3500;
+export const SKILL_WORD_MAX = 5600;
+const countWords = (text) => text.trim().split(/\s+/u).filter(Boolean).length;
+
 export function checkMarkdown(file, markdown) {
   const findings = [];
   for (const { number, text, raw } of proseLines(markdown)) {
@@ -123,6 +127,8 @@ export function checkMarkdown(file, markdown) {
   if (/(^|\/)SKILL\.md$/u.test(file) && isTopLevelSkill(file)) {
     const count = markdown.replaceAll('\r\n', '\n').replace(/\n$/u, '').split('\n').length;
     if (count > 500) findings.push({ file, line: 1, rule: 'skill-length', match: `${count} lines`, key: 'length' });
+    const words = countWords(markdown);
+    if (words > SKILL_WORD_MAX) findings.push({ file, line: 1, rule: 'skill-words', match: `${words} words`, key: 'words' });
     const meta = frontmatterOf(markdown);
     const folder = skillFolderOf(file);
     if (!meta) {
@@ -385,6 +391,7 @@ const ADVICE = {
   'judgment-branch': 'name the fact that decides it, make the step required, or drop it',
   shouting: 'say it plainly and give the reason',
   'skill-length': 'move detail into references/ and keep SKILL.md under 500 lines',
+  'skill-words': `move detail into references/ and keep SKILL.md under ${SKILL_WORD_MAX} words (target under ${SKILL_WORD_ADVISORY})`,
   description: 'write a third-person description of up to 1024 characters: what the skill does and when to use it',
 };
 
@@ -411,6 +418,12 @@ function main() {
   if (result.fresh.length) console.log(`Skill wording: ${result.fresh.length} new finding(s):\n${result.fresh.map(show).join('\n')}\nSee docs/skill-writing.md. A line that must keep the phrase carries <!-- wording-ok: <reason> -->.`);
   if (result.stale.length) console.log(`Skill wording: ${result.stale.length} debt entr(y/ies) no longer match; remove them from ${DEBT_FILE}:\n${result.stale.map((id) => '  ' + id).join('\n')}`);
   if (result.fresh.length || result.stale.length) { process.exitCode = 1; return; }
+  const wordy = [];
+  for (const rel of skillFiles(root).filter((f) => /(^|\/)SKILL\.md$/u.test(f) && isTopLevelSkill(f))) {
+    const words = countWords(readFileSync(join(root, rel), 'utf8'));
+    if (words > SKILL_WORD_ADVISORY) wordy.push(`${rel} (${words} words)`);
+  }
+  if (wordy.length) console.log(`Skill word budget (advisory > ${SKILL_WORD_ADVISORY} words): ${wordy.join(', ')}`);
   console.log(`Skill wording: no new findings (${result.known.length} known debt in ${DEBT_FILE}).`);
 }
 
