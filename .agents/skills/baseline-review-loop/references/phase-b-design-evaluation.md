@@ -21,7 +21,7 @@ Before asking the Owner Persona to inspect and again after the Implementer finis
 1. **Cropped screenshots per section/component (plus live-motion scroll probes on `impression`):**
    `npm run review:capture-sections -- --base http://127.0.0.1:<port> --routes /,/detail/ --out <run>/crops-before` (or `node C:\dev\emdash-baseline\scripts\capture-sections.mjs ...` on static trial fixtures), and repeat into `crops-after`.
    Inspect individual `<header>`, `<section>`, `<footer>`, and `.card` PNGs directly at `1440px` and `390px` so small layout defects, broken edges, or vertical emptiness are never masked by scaled-down full-page thumbnails. Because `capture-sections.mjs` captures reduced-motion static fallbacks by default, supplement it on `Motion Tier: impression` builds with a Playwright live-scroll probe sampling every ~5% across pinned scene tracks so brief mid-crossfade caption collisions cannot hide between settled plateaus.
-2. **Check `manifest.json` flags:** record counts of `tall-heading` (`>500px`), `horizontal-overflow`, `broken-image`, `wrapped-header` (`>1` row), `large-gap-above` (`>180px`), and `empty-band`.
+2. **Check `manifest.json` flags:** record counts of `tall-heading` (`>500px`), `horizontal-overflow`, `broken-image`, `wrapped-header` (`>1` row), `overlay-occlusion`, `anchor-clipped-by-header`, `large-gap-above` (`>180px`), and `empty-band`.
 3. **Run Baseline UI/quality gates (prefer built `dist/` preview for clean final verification):**
    Run `audit:ui` and `check:quality` against a local `npm run build` + `astro preview` server when confirming clean final gates so `astro-dev-toolbar` never injects false `focus-invisible`/`focus-obscured` or dev-bundle noise, while keeping `BASELINE_SOURCE_LOC=1` dev + `design:review` for interactive pin review and `review:capture-sections`:
    - `npm run audit:ui -- --base <origin> --routes <routes> --widths auto` (includes `dead-arbitrary-class`, `nav-weight-mismatch`, `control-misaligned`, `collapsed-focus-leak`, enlarged phone text, and explicit `notChecked`)
@@ -41,7 +41,7 @@ Give the `browser` subagent the review URL plus the cropped section defects flag
 
 ## 4. Implementer response & pin-by-pin fidelity grading
 
-After the Implementer finishes its `design:review -- wait` -> edit -> `resolve` cycle:
+After the Implementer finishes its `design:review -- wait`, `ack <id> --note "..."`, edit, and `resolve <id> --note "..."` cycle:
 
 1. **Run After `review:capture-sections`, `audit:ui`, `audit:composition`, and `impeccable critique`.** Wait for every background review or critique browser subagent to finish before stopping the Astro dev/preview server so late probes never hit `ERR_CONNECTION_REFUSED`.
 2. Send the Owner Persona back into the live `design:review` browser session (Round 2) to inspect every resolved pin alongside adjacent sections at both `1440px` and `390px`.

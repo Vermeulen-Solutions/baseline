@@ -208,6 +208,10 @@
 		scroll-margin-block-start: calc(var(--header-height, 0px) + var(--scroll-offset, 1.5rem));
 	}
 
+	:where(:root:has([data-sticky-header])) {
+		--header-height: 4.5rem;
+	}
+
 	body {
 		min-block-size: 100vh;
 		margin: 0;
@@ -742,20 +746,17 @@
 		display: none;
 	}
 
-	/* The open panel settles in from just above the header edge: opacity and translate only, so
-	   nothing is laid out twice. Closing is instant, as a native disclosure is. Scoped below 48rem
-	   so desktop syncSiteMenu() setting [open] never flashes an entrance transition. */
+	/* The open panel settles in from just above the header edge: translate only so the solid
+	   panel never turns translucent over underlying hero type. Closing is instant, as a native
+	   disclosure is. Scoped below 48rem so desktop syncSiteMenu() setting [open] never flashes. */
 	@media (prefers-reduced-motion: no-preference) {
 		@media not (min-width: 48rem) { /* --breakpoint-md */
 			.site-menu[open] > .site-menu__panel {
-				transition:
-					opacity var(--duration-base) var(--ease-smooth),
-					translate var(--duration-base) var(--ease-smooth);
+				transition: translate var(--duration-fast) var(--ease-smooth);
 			}
 
 			@starting-style {
 				.site-menu[open] > .site-menu__panel {
-					opacity: 0;
 					translate: 0 -0.5rem;
 				}
 			}

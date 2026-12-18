@@ -195,7 +195,20 @@ const routerSupport = pageTransitions !== 'cross-document';
             }
           });
         };
+        const syncStickyHeaderHeight = () => {
+          const headers = [...document.querySelectorAll('[data-sticky-header]')];
+          const active = headers.find((header) => {
+            const cs = getComputedStyle(header);
+            return cs.display !== 'none' && cs.visibility !== 'hidden' && header.getBoundingClientRect().height > 0;
+          });
+          if (active) {
+            document.documentElement.style.setProperty('--header-height', `${Math.ceil(active.getBoundingClientRect().height)}px`);
+          } else if (headers.length === 0) {
+            document.documentElement.style.removeProperty('--header-height');
+          }
+        };
         window.addEventListener('scroll', syncStickyHeader, { passive: true });
+        window.addEventListener('resize', syncStickyHeaderHeight, { passive: true });
 
         // Keep desktop inline navigation backed by an open <details class="site-menu"> so assistive
         // tech and webviews without ::details-content focus-through never treat inline links as collapsed.
@@ -234,12 +247,14 @@ const routerSupport = pageTransitions !== 'cross-document';
           if (event.persisted) {
             applySurface(document.documentElement);
             syncStickyHeader();
+            syncStickyHeaderHeight();
             syncSiteMenu();
           }
         });
 
         const initPage = () => {
           syncStickyHeader();
+          syncStickyHeaderHeight();
           syncSiteMenu();
           const currentSurface = document.documentElement.getAttribute('data-surface');
           document.querySelectorAll('[data-surface-toggle]').forEach((btn) => {

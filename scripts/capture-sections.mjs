@@ -114,6 +114,7 @@ export function evaluateSectionMetrics(item) {
   const imageFallbackCount = Math.max(0, Number(item.imageFallbackCount) || 0);
   const headerRowCount = item.headerRowCount === null || item.headerRowCount === undefined ? null : Number(item.headerRowCount);
   const overlayOverlapCount = Math.max(0, Number(item.overlayOverlapCount) || 0);
+  const anchorClippedCount = Math.max(0, Number(item.anchorClippedCount) || 0);
   const textChars = Math.max(0, Number(item.textChars) || 0);
   const mediaCount = Math.max(0, Number(item.mediaCount) || 0);
 
@@ -123,6 +124,7 @@ export function evaluateSectionMetrics(item) {
   if (imageFallbackCount > 0) flags.push('broken-image');
   if (tag === 'header' && headerRowCount !== null && headerRowCount > 1) flags.push('wrapped-header');
   if (tag === 'header' && overlayOverlapCount > 0) flags.push('overlay-occlusion');
+  if (tag !== 'header' && anchorClippedCount > 0) flags.push('anchor-clipped-by-header');
   if (gapAbovePx !== null && gapAbovePx > 180) flags.push('large-gap-above');
   if (tag === 'section' && box.height > 320 && textChars < 20 && mediaCount === 0) flags.push('empty-band');
 
@@ -136,6 +138,7 @@ export function evaluateSectionMetrics(item) {
     imageFallbackCount,
     headerRowCount,
     overlayOverlapCount,
+    anchorClippedCount,
     textChars,
     mediaCount,
     flags,
@@ -231,6 +234,17 @@ export async function captureSections(options) {
             matched.sort((a, b) => (a.rect.top + window.scrollY) - (b.rect.top + window.scrollY));
             const picked = matched.slice(0, maxCrops);
 
+            const stickyHeaderHeightPx = (() => {
+              let h = 0;
+              for (const hdr of document.querySelectorAll('header[data-sticky-header], header')) {
+                const cs = getComputedStyle(hdr);
+                if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+                if (!hdr.hasAttribute('data-sticky-header') && cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+                h = Math.max(h, Math.ceil(hdr.getBoundingClientRect().height));
+              }
+              return h;
+            })();
+
             let prevSectionBottom = null;
             return picked.map(({ el, selector, rect }, idx) => {
               const absTop = rect.top + window.scrollY;
@@ -248,7 +262,32 @@ export async function captureSections(options) {
               const brokenImgs = imgs.filter((img) => img.complete && img.naturalWidth === 0).length;
               const fallbacks = el.querySelectorAll('.image-fallback').length;
               const mediaCount = imgs.length + el.querySelectorAll('svg, video, canvas').length;
-              const textChars = (el.textContent || '').trim().replace(/\s+/g, ' ').length;
+              const normalizedText = (el.textContent || '').trim().replace(/\s+/g, ' ');
+              const textChars = normalizedText.length;
+              const textSnippet = normalizedText.slice(0, 800);
+
+              const hasBleedDescendant = el.querySelector('.bleed') !== null;
+              let horizontalOverflowPx = Math.max(0, Math.round(el.scrollWidth - el.clientWidth));
+              if (horizontalOverflowPx > 1 && hasBleedDescendant && document.documentElement.scrollWidth <= window.innerWidth + 1) {
+                const elRect = el.getBoundingClientRect();
+                const nonBleedOverflow = [...el.querySelectorAll('*')].some((node) => {
+                  if (node.closest('.bleed')) return false;
+                  const nr = node.getBoundingClientRect();
+                  return nr.width > 0 && nr.height > 0 && (nr.left < elRect.left - 1.5 || nr.right > elRect.right + 1.5);
+                });
+                if (!nonBleedOverflow) horizontalOverflowPx = 0;
+              }
+
+              let anchorClippedCount = 0;
+              if (tag !== 'header' && stickyHeaderHeightPx > 0) {
+                const anchored = el.matches('[id]') ? [el, ...el.querySelectorAll('[id]')] : [...el.querySelectorAll('[id]')];
+                for (const node of anchored) {
+                  const nr = node.getBoundingClientRect();
+                  if (nr.width < 1 || nr.height < 1) continue;
+                  const smt = parseFloat(getComputedStyle(node).scrollMarginTop) || 0;
+                  if (smt < stickyHeaderHeightPx - 1) anchorClippedCount += 1;
+                }
+              }
 
               let headerRowCount = null;
               let overlayOverlapCount = 0;
@@ -298,13 +337,16 @@ export async function captureSections(options) {
                   width: Math.round(rect.width),
                   height: Math.round(rect.height),
                 },
-                horizontalOverflowPx: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
+                horizontalOverflowPx,
+                hasBleedDescendant,
                 gapAbovePx,
                 headingHeightPx,
                 imageFallbackCount: brokenImgs + fallbacks,
                 headerRowCount,
                 overlayOverlapCount,
+                anchorClippedCount,
                 textChars,
+                textSnippet,
                 mediaCount,
               };
             });
@@ -351,11 +393,24 @@ export async function captureSections(options) {
                     }
                   }, item.order);
                 }
-                await locator.screenshot({
-                  path: targetPath,
-                  animations: options.motion ? 'allow' : 'disabled',
-                  timeout: 15000,
-                });
+                if (item.hasBleedDescendant) {
+                  const clipY = Math.max(0, item.box.y);
+                  const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+                  const clipH = Math.max(1, Math.min(item.box.height, docHeight - clipY));
+                  await page.screenshot({
+                    path: targetPath,
+                    fullPage: true,
+                    clip: { x: 0, y: clipY, width, height: clipH },
+                    animations: options.motion ? 'allow' : 'disabled',
+                    timeout: 15000,
+                  });
+                } else {
+                  await locator.screenshot({
+                    path: targetPath,
+                    animations: options.motion ? 'allow' : 'disabled',
+                    timeout: 15000,
+                  });
+                }
                 captured = true;
               } catch {
                 captured = false;
@@ -425,12 +480,91 @@ function relPosix(fromDir, targetPath) {
   return path.relative(fromDir, targetPath).split(path.sep).join('/');
 }
 
+function normalizeCompareRoute(route) {
+  const s = String(route || '/').split('?')[0].split('#')[0].trim() || '/';
+  if (s === '/') return '/';
+  return s.endsWith('/') ? s : `${s}/`;
+}
+
+export function describePairChanges(pair, store = null) {
+  const b = pair.before;
+  const a = pair.after;
+  const metricDeltas = [];
+  if (!b && a) metricDeltas.push('New element captured in After');
+  else if (b && !a) metricDeltas.push('Element removed in After');
+  else if (b && a) {
+    const dH = Math.round(a.box?.height ?? 0) - Math.round(b.box?.height ?? 0);
+    const dW = Math.round(a.box?.width ?? 0) - Math.round(b.box?.width ?? 0);
+    const bText = Number(b.textChars);
+    const aText = Number(a.textChars);
+    const dT = Number.isFinite(bText) && Number.isFinite(aText) ? aText - bText : 0;
+    const bMedia = Number(b.mediaCount);
+    const aMedia = Number(a.mediaCount);
+    const dM = Number.isFinite(bMedia) && Number.isFinite(aMedia) ? aMedia - bMedia : 0;
+    if (Math.abs(dH) >= 2) metricDeltas.push(`Height ${dH > 0 ? `+${dH}` : dH}px`);
+    if (Math.abs(dW) >= 2) metricDeltas.push(`Width ${dW > 0 ? `+${dW}` : dW}px`);
+    if (dT !== 0) metricDeltas.push(`Text ${dT > 0 ? `+${dT}` : dT} chars`);
+    if (dM !== 0) metricDeltas.push(`Media ${dM > 0 ? `+${dM}` : dM}`);
+    const bFlags = new Set(b.flags ?? []);
+    const aFlags = new Set(a.flags ?? []);
+    const fixedFlags = [...bFlags].filter((f) => !aFlags.has(f));
+    const addedFlags = [...aFlags].filter((f) => !bFlags.has(f));
+    if (fixedFlags.length) metricDeltas.push(`Fixed flags: ${fixedFlags.join(', ')}`);
+    if (addedFlags.length) metricDeltas.push(`New flags: ${addedFlags.join(', ')}`);
+  }
+
+  const matchedComments = [];
+  const comments = Array.isArray(store?.comments) ? store.comments : [];
+  if (comments.length > 0) {
+    const routeKey = normalizeCompareRoute(pair.route);
+    const tag = String(b?.tag || a?.tag || '').toLowerCase();
+    const labelToken = String(pair.label || '').replace(/^\d+-[a-z0-9]+-/i, '').trim().toLowerCase();
+    const refBox = b?.box || a?.box;
+    const snippetLower = String(b?.textSnippet || a?.textSnippet || '').toLowerCase();
+    for (const c of comments) {
+      if (normalizeCompareRoute(c.page || c.route || '/') !== routeKey) continue;
+      if (c.kind === 'tune' || c.selector === ':root') {
+        if (pair.changed && tag !== 'footer') matchedComments.push(c);
+        continue;
+      }
+      const cBox = c.region || c.box;
+      let yMatch = false;
+      if (refBox && cBox && Number.isFinite(cBox.y) && Number.isFinite(cBox.height)) {
+        const y0 = refBox.y - 48;
+        const y1 = refBox.y + refBox.height + 48;
+        const cy0 = cBox.y;
+        const cy1 = cBox.y + cBox.height;
+        const looksHeader = tag === 'header';
+        if (!looksHeader || cy0 < 120 || String(c.selector || '').includes('header')) {
+          yMatch = cy1 >= y0 && cy0 <= y1;
+        }
+      }
+      const hay = [
+        c.selector,
+        c.label,
+        ...(Array.isArray(c.nearby) ? c.nearby.map((n) => `${n.selector || ''} ${n.label || ''}`) : []),
+      ].join(' ').toLowerCase();
+      const idMatch = Boolean(labelToken && labelToken !== 'section' && labelToken.length >= 3 && hay.includes(labelToken));
+      const textClue = String(c.elementText || '').trim().toLowerCase();
+      const textMatch = Boolean(snippetLower && textClue.length >= 6 && snippetLower.includes(textClue.slice(0, 40)));
+      if (yMatch || idMatch || textMatch) matchedComments.push(c);
+    }
+  }
+
+  const notes = [];
+  if (matchedComments.length === 0 && pair.changed && metricDeltas.length === 0) {
+    notes.push('Visual pixels updated without bounding-box shift (use Diff overlay or Flip to spot the exact area)');
+  }
+  return { metricDeltas, matchedComments, notes };
+}
+
 export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, store = null, title = 'Before / After Visual Comparison' }) {
   const routes = [...new Set(pairs.map((p) => p.route))];
   const widths = [...new Set(pairs.map((p) => p.width))].sort((a, b) => b - a);
   const changedCount = pairs.filter((p) => p.changed).length;
   const beforeFlagged = pairs.filter((p) => (p.before?.flags?.length ?? 0) > 0).length;
   const afterFlagged = pairs.filter((p) => (p.after?.flags?.length ?? 0) > 0).length;
+  const defaultChangedOnly = changedCount > 0 && changedCount < pairs.length;
 
   const commentsHtml = (() => {
     if (!store || typeof store !== 'object') return '';
@@ -472,12 +606,44 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
       ...aFlags.map((f) => `<span class="flag flag--after">after: ${escHtml(f)}</span>`),
     ].join('');
 
+    const { metricDeltas, matchedComments, notes } = describePairChanges(pair, store);
+    const changesParts = [];
+    if (metricDeltas.length) {
+      changesParts.push(`<div class="delta-pills">${metricDeltas.map((d) => `<span class="delta-pill">${escHtml(d)}</span>`).join('')}</div>`);
+    }
+    if (matchedComments.length) {
+      changesParts.push(`<ul class="pair__pin-list">${matchedComments.map((c) => {
+        const latestAgentReply = Array.isArray(c.replies) ? [...c.replies].reverse().find((r) => !String(r.text || '').startsWith('Acknowledged')) : null;
+        const copyDiff = Array.isArray(c.copyChanges) && c.copyChanges.length
+          ? ` Copy edit: "${c.copyChanges[0].before}" -> "${c.copyChanges[0].after}".`
+          : '';
+        const tuneDiff = Array.isArray(c.tunerChanges) && c.tunerChanges.length
+          ? ` Tokens: ${c.tunerChanges.map((t) => `${t.property} -> ${t.after}`).join(', ')}.`
+          : '';
+        const askText = c.text ? c.text : (Array.isArray(c.tags) && c.tags.includes('keep') ? 'Keep intact' : (c.elementText || c.label || c.selector));
+        const replyText = latestAgentReply ? ` Fix: ${latestAgentReply.text}` : '';
+        return `<li><strong>${escHtml(c.id)}</strong> <span class="pill">${escHtml(c.kind || 'element')}</span> ${escHtml(askText)}${escHtml(copyDiff)}${escHtml(tuneDiff)}${replyText ? `<span class="pair__fix">${escHtml(replyText)}</span>` : ''}</li>`;
+      }).join('')}</ul>`);
+    }
+    for (const n of notes) {
+      changesParts.push(`<p class="muted" style="margin:0">${escHtml(n)}</p>`);
+    }
+    const changesHtml = (pair.changed || changesParts.length > 0) && changesParts.length > 0
+      ? `<div class="pair__changes"><span class="pair__changes-label">What changed</span><div class="pair__changes-body">${changesParts.join('')}</div></div>`
+      : '';
+
     const beforeMedia = pair.beforeSrc
       ? `<button type="button" class="shot-btn" data-zoom data-side="before" data-idx="${idx}" aria-label="Zoom before capture for ${escHtml(pair.label)}"><img src="${escHtml(pair.beforeSrc)}" alt="Before ${escHtml(pair.route)} ${pair.width}px ${escHtml(pair.label)}" loading="lazy"></button>`
       : `<div class="missing">No before capture</div>`;
     const afterMedia = pair.afterSrc
       ? `<button type="button" class="shot-btn" data-zoom data-side="after" data-idx="${idx}" aria-label="Zoom after capture for ${escHtml(pair.label)}"><img src="${escHtml(pair.afterSrc)}" alt="After ${escHtml(pair.route)} ${pair.width}px ${escHtml(pair.label)}" loading="lazy"></button>`
       : `<div class="missing">No after capture</div>`;
+    const diffMedia = (pair.beforeSrc && pair.afterSrc)
+      ? `<figure class="shot shot--diff" data-pane="diff">
+          <figcaption>Diff overlay (bright highlights = changed pixels)</figcaption>
+          <div class="diff-wrap"><img class="diff-base" src="${escHtml(pair.beforeSrc)}" alt="" loading="lazy"><img class="diff-over" src="${escHtml(pair.afterSrc)}" alt="Pixel diff ${escHtml(pair.route)} ${pair.width}px ${escHtml(pair.label)}" loading="lazy"></div>
+        </figure>`
+      : '';
 
     return `<article class="pair" data-idx="${idx}" data-route="${escHtml(pair.route)}" data-width="${pair.width}" data-changed="${pair.changed ? '1' : '0'}">
       <header class="pair__head">
@@ -489,10 +655,12 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
           ${flagBadges}
         </div>
         <div class="pair__meta">
+          ${pair.changed && pair.beforeSrc && pair.afterSrc ? `<span class="diff-pct" data-diff-pct="${idx}" hidden></span>` : ''}
           <span class="muted">${escHtml(bBox)} &rarr; ${escHtml(aBox)}</span>
           <button type="button" class="btn btn--sm flip-btn" data-flip="${idx}" hidden>Showing: After (click to flip)</button>
         </div>
       </header>
+      ${changesHtml}
       <div class="pair__grid" data-pair-grid="${idx}">
         <figure class="shot shot--before" data-pane="before">
           <figcaption>Before</figcaption>
@@ -502,6 +670,7 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
           <figcaption>After</figcaption>
           ${afterMedia}
         </figure>
+        ${diffMedia}
       </div>
     </article>`;
   }).join('\n');
@@ -555,10 +724,26 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
     .status--added { background: rgba(74, 222, 128, 0.16); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.4); }
     .status--removed { background: rgba(248, 113, 113, 0.16); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4); }
     .flag { display: inline-flex; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .pair__changes { padding: 9px 14px; background: #141419; border-bottom: 1px solid #27272f; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; font-size: 12px; }
+    .pair__changes-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #fbbf24; font-weight: 600; padding-top: 2px; }
+    .pair__changes-body { flex: 1 1 320px; display: flex; flex-direction: column; gap: 6px; }
+    .delta-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .delta-pill { display: inline-flex; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(56, 189, 248, 0.14); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .diff-pct { display: inline-flex; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(245, 158, 11, 0.14); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.35); font-variant-numeric: tabular-nums; }
+    .pair__pin-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; color: #e4e4e7; }
+    .pair__fix { display: block; color: #86efac; margin-top: 1px; }
     .pair__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px 14px; background: #141418; }
+    .shot--diff { display: none; }
     body[data-mode="flip"] .pair__grid { grid-template-columns: minmax(0, 1fr); }
     body[data-mode="flip"] .pair[data-showing="after"] .shot--before { display: none; }
     body[data-mode="flip"] .pair[data-showing="before"] .shot--after { display: none; }
+    body[data-mode="diff"] .pair__grid { grid-template-columns: minmax(0, 1fr); }
+    body[data-mode="diff"] .shot--before,
+    body[data-mode="diff"] .shot--after { display: none; }
+    body[data-mode="diff"] .shot--diff { display: flex; }
+    .diff-wrap { position: relative; border: 1px solid #2e2e36; border-radius: 8px; background: #000000; overflow: hidden; }
+    .diff-base { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+    .diff-over { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; mix-blend-mode: difference; filter: contrast(2.2) saturate(2); }
     .shot { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .shot figcaption { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; }
     .shot-btn { padding: 0; border: 1px solid #2e2e36; border-radius: 8px; background: #ffffff; cursor: zoom-in; overflow: hidden; display: block; width: 100%; text-align: left; }
@@ -592,10 +777,11 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
         <button type="button" class="btn" data-width-filter="all" aria-pressed="true">All widths</button>
         ${widths.map((w) => `<button type="button" class="btn" data-width-filter="${w}" aria-pressed="false">${w}px</button>`).join('')}
       </div>
-      <label class="check"><input type="checkbox" id="changed-only"> Changed only (${changedCount})</label>
+      <label class="check"><input type="checkbox" id="changed-only" ${defaultChangedOnly ? 'checked' : ''}> Changed only (${changedCount})</label>
       <div class="group" role="group" aria-label="View mode">
         <button type="button" class="btn" data-view-mode="side" aria-pressed="true">Side by side</button>
         <button type="button" class="btn" data-view-mode="flip" aria-pressed="false">Flip Before/After</button>
+        <button type="button" class="btn" data-view-mode="diff" aria-pressed="false">Diff overlay</button>
       </div>
     </div>
   </header>
@@ -702,6 +888,49 @@ export function renderComparisonHtml({ beforeManifest, afterManifest, pairs, sto
       });
 
       changedBox.addEventListener('change', applyFilters);
+      applyFilters();
+
+      const computeDiffBadges = () => {
+        if (window.location.protocol === 'file:') return;
+        document.querySelectorAll('[data-diff-pct]').forEach((badge) => {
+          const idx = Number(badge.dataset.diffPct);
+          const pairEl = badge.closest('.pair');
+          const bImg = pairEl?.querySelector('.shot--before img');
+          const aImg = pairEl?.querySelector('.shot--after img');
+          if (!bImg || !aImg || !DATA.pairs[idx]) return;
+          const measure = () => {
+            if (!bImg.complete || !aImg.complete || !bImg.naturalWidth || !aImg.naturalWidth) return;
+            try {
+              const w = Math.min(360, Math.max(bImg.naturalWidth, aImg.naturalWidth));
+              const h = Math.min(480, Math.max(bImg.naturalHeight, aImg.naturalHeight));
+              const c1 = document.createElement('canvas');
+              const c2 = document.createElement('canvas');
+              c1.width = c2.width = w;
+              c1.height = c2.height = h;
+              const ctx1 = c1.getContext('2d', { willReadFrequently: true });
+              const ctx2 = c2.getContext('2d', { willReadFrequently: true });
+              ctx1.drawImage(bImg, 0, 0, w, h);
+              ctx2.drawImage(aImg, 0, 0, w, h);
+              const d1 = ctx1.getImageData(0, 0, w, h).data;
+              const d2 = ctx2.getImageData(0, 0, w, h).data;
+              let diff = 0;
+              const total = w * h;
+              for (let i = 0; i < d1.length; i += 4) {
+                if (Math.abs(d1[i] - d2[i]) > 12 || Math.abs(d1[i + 1] - d2[i + 1]) > 12 || Math.abs(d1[i + 2] - d2[i + 2]) > 12) diff += 1;
+              }
+              const pct = ((diff / total) * 100).toFixed(1);
+              badge.textContent = pct + '% pixels shifted';
+              badge.hidden = false;
+            } catch {}
+          };
+          if (bImg.complete && aImg.complete) measure();
+          else {
+            bImg.addEventListener('load', measure, { once: true });
+            aImg.addEventListener('load', measure, { once: true });
+          }
+        });
+      };
+      computeDiffBadges();
       zoomFlip.addEventListener('click', () => {
         zoomSide = zoomSide === 'before' ? 'after' : 'before';
         syncZoom();
@@ -925,7 +1154,13 @@ export async function main(argv = process.argv.slice(2)) {
       title: options.title,
     });
     console.log(`Wrote comparison report (${compareResult.totalPairs} pair(s), ${compareResult.changedCount} changed) to ${compareResult.outFile}`);
-    if (!options.serve) return compareResult;
+    if (!options.serve) {
+      const outDir = path.dirname(compareResult.outFile);
+      console.log(`Serve over loopback HTTP (renders directly in built-in viewers):`);
+      console.log(`  node scripts/capture-sections.mjs --serve "${compareResult.outFile}" --port 4412`);
+      console.log(`  npx --yes serve "${outDir}" -l 4412`);
+      return compareResult;
+    }
     servedHtml = compareResult.outFile;
   } else if (options.serve) {
     servedHtml = options.serveFile || options.out;

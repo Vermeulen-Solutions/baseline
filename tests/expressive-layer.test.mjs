@@ -310,7 +310,10 @@ test('IndexList rows are a real list with one stretched link, and the preview is
   assert.match(index, /<a class="clickable-parent" href=\{item\.href\}>\{item\.title\}<\/a>/);
   assert.match(index, /<span class="index-list__preview" aria-hidden="true" data-vt-media>/);
   assert.match(index, /<ResponsiveImage src=\{item\.image\} alt=""/);
+  assert.match(index, /grid-template-columns: minmax\(var\(--index-lead-size, 3ch\), max-content\) minmax\(0, 1fr\) minmax\(0, 14rem\);/);
+  assert.match(index, /inline-size: var\(--index-preview-size, 14rem\);/);
   assert.match(index, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\.index-list__preview \{ display: block; \}/);
+  assert.match(index, /\.index-list\[data-preview\] \.index-list__row:has\(\.index-list__preview\) \{\s*padding-inline-end: calc\(var\(--index-preview-size, 14rem\) \+ var\(--spacing-grid\)\);/);
   assert.doesNotMatch(index, /\.index-list__title \{[^}]*translate/, 'the title never moves under the pointer');
 });
 

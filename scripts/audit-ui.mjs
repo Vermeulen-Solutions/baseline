@@ -318,7 +318,7 @@ function parseFontWeightNumber(value) {
 export function navWeightMismatch(groups) {
   const out = [];
   for (const group of groups ?? []) {
-    const links = (group.links ?? []).filter(l => !l.isButton && Number.isFinite(l.top) && Number.isFinite(l.bottom) && parseFontWeightNumber(l.weight) !== null);
+    const links = (group.links ?? []).filter(l => !l.isButton && !l.isBrand && Number.isFinite(l.top) && Number.isFinite(l.bottom) && parseFontWeightNumber(l.weight) !== null);
     if (links.length < 2) continue;
     // Cluster links into horizontal rows by vertical overlap or center proximity (<= 12px).
     const rows = [];
@@ -946,7 +946,7 @@ function deadArbitraryClassData() {
 }
 
 // Runs in the page. Groups visible header navigation links by their list/nav container.
-function headerNavGroups() {
+export function headerNavGroups() {
   const alpha = c => { const m = String(c).match(/rgba?\(([^)]+)\)|oklab\(([^)]+)\)|oklch\(([^)]+)\)/); if (!m) return c === 'transparent' ? 0 : 1; const parts = (m[1] || m[2] || m[3]).split(/[ ,/]+/).filter(Boolean); return parts.length > 3 ? parseFloat(parts[parts.length - 1]) : 1; };
   const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
   const groups = new Map();
@@ -956,6 +956,7 @@ function headerNavGroups() {
     const headerBg = header ? getComputedStyle(header).backgroundColor : '';
     for (const link of nav.querySelectorAll('a[href]')) {
       if (link.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+      if (link.classList.contains('site-brand') || link.classList.contains('brand') || link.getAttribute('rel') === 'home') continue;
       const closedDetails = link.closest('details:not([open])');
       if (closedDetails && !link.closest('summary')) continue;
       const cs = getComputedStyle(link), r = link.getBoundingClientRect();

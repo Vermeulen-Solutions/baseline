@@ -362,6 +362,7 @@
     }
     .popover {
       position: fixed;
+      z-index: 5;
       width: min(332px, calc(100vw - 24px));
       padding: 12px;
       display: flex;
@@ -529,6 +530,7 @@
 
     .drawer, .tuner {
       position: fixed;
+      z-index: 3;
       top: var(--br-drawer-top, 50px);
       right: 12px;
       bottom: calc(var(--br-toolbar-h, 42px) + 22px);
@@ -1355,7 +1357,7 @@
         <nav class="toolbar" aria-label="Review controls">
           <span class="sse-dot" data-sse="connecting" title="Live sync status" aria-hidden="true"></span>
           <span class="status" role="status" hidden></span>
-          <button type="button" class="btn" data-act="pick" aria-pressed="false" title="Click element, drag region, Shift+click multiple, or hold Alt (c)">${ICONS.comment}<span>Comment</span></button>
+          <button type="button" class="btn" data-act="pick" aria-label="Comment tool" aria-pressed="false" title="Click element, drag region, Shift+click multiple, or hold Alt (c)">${ICONS.comment}<span>Comment</span></button>
           <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
           <button type="button" class="btn" data-act="copy-edit" aria-pressed="false" title="Click text to edit copy inline (e)">${ICONS.editText}<span>Edit text</span></button>
           <button type="button" class="btn" data-act="pause-motion" aria-pressed="false" title="Pause CSS, WAAPI, and video motion (p)">${ICONS.pause}<span>Pause</span></button>
@@ -1794,7 +1796,25 @@
           this._selectYielding = false;
           this.els.selectBar.classList.remove('is-yielding');
         }
-        if (!this.state.pickMode && !this.state.tunePickMode && !this.state.copyMode) return;
+        const activePickTool = this.state.pickMode || this.state.tunePickMode || this.state.copyMode;
+        if (activePickTool && !this._activeCopyEdit && this.els.topVpBar && !this.els.topVpBar.hidden) {
+          const vpRect = this.els.topVpBar.getBoundingClientRect();
+          const vpDist = Math.hypot(
+            Math.max(vpRect.left - event.clientX, 0, event.clientX - vpRect.right),
+            Math.max(vpRect.top - event.clientY, 0, event.clientY - vpRect.bottom)
+          );
+          if (!this._topVpYielding && vpDist <= 72) {
+            this._topVpYielding = true;
+            this.els.topVpBar.classList.add('is-yielding');
+          } else if (this._topVpYielding && vpDist >= 88) {
+            this._topVpYielding = false;
+            this.els.topVpBar.classList.remove('is-yielding');
+          }
+        } else if (this._topVpYielding) {
+          this._topVpYielding = false;
+          this.els.topVpBar?.classList.remove('is-yielding');
+        }
+        if (!activePickTool) return;
         if (this._activeCopyEdit) return;
         if (this.state.pickMode && this._drag) {
           this._drag.curX = event.clientX;
@@ -3114,7 +3134,7 @@
         btn.dataset.id = comment.id;
         btn.dataset.status = comment.status || 'open';
         btn.textContent = String(idx + 1);
-        btn.setAttribute('aria-label', `Comment ${idx + 1}: ${comment.text || comment.selector}`);
+        btn.setAttribute('aria-label', `Pin ${idx + 1}: ${comment.text || comment.selector}`);
         btn.dataset.active = String(this.state.activeId === comment.id);
         this.els.pins.appendChild(btn);
       });
