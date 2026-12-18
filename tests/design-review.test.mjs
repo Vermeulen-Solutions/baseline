@@ -1016,3 +1016,35 @@ test('review overlay layers popovers above drawers and tuners so Send/Composer n
   assert.match(overlaySrc, /this\.els\.topVpBar\.classList\.add\('is-yielding'\)/);
   assert.match(overlaySrc, /data-send-mark\s+min="0"\s+max="10"\s+step="0\.1"/);
 });
+
+test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostics, reduced motion, and validates --compare-url', () => {
+  const html = renderReviewShell({ path: '/', width: 390, dual: true, compareUrl: 'https://example.com' });
+  assert.match(html, /class="dock"/);
+  assert.match(html, /id="dual-stage"/);
+  assert.match(html, /id="diag-btn"/);
+  assert.match(html, /data-cmd="reduced-motion"/);
+  assert.match(html, /id="compare-btn"/);
+  assert.match(html, /id="compare-stage"/);
+  assert.match(html, /id="review-frame" title="Review viewport" src="about:blank"/);
+  assert.match(html, /id="pane-chip"\s+>Desktop 1440<\/span>/);
+  assert.match(html, /id="sync-btn" aria-pressed="true"\s+>Sync scroll<\/button>/);
+
+  const single = renderReviewShell({ path: '/', width: 390, dual: false });
+  assert.match(single, /id="review-frame" title="Review viewport" src="\/"/);
+  assert.match(single, /id="pane-chip" hidden>/);
+  assert.match(single, /id="sync-btn" aria-pressed="true" hidden>/);
+
+  const parsed = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--compare-url', 'https://example.com']);
+  assert.equal(parsed.compareUrl, 'https://example.com');
+  assert.throws(
+    () => parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--compare-url', 'javascript:alert(1)']),
+    /--compare-url/,
+  );
+
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  assert.match(overlaySrc, /baseline-review:shell-ready/);
+  assert.match(overlaySrc, /baseline-review:diagnostics/);
+  assert.match(overlaySrc, /baseline-review:scroll/);
+  assert.match(overlaySrc, /_setReducedMotion/);
+  assert.match(overlaySrc, /if \(vw < 100 \|\| vh < 100\) return;/);
+});

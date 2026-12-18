@@ -85,6 +85,7 @@ export function parseArgs(argv) {
     };
     if (flag === '--dir') out.dir = value();
     else if (flag === '--proxy') out.proxy = value();
+    else if (flag === '--compare-url') out.compareUrl = value();
     else if (flag === '--port') out.port = Number(value());
     else if (flag === '--strict-port') out.strictPort = true;
     else if (flag === '--store') out.store = value();
@@ -102,6 +103,7 @@ export function parseArgs(argv) {
   if (command === 'serve') {
     if (Boolean(out.dir) === Boolean(out.proxy)) throw Error('serve requires exactly one of --dir <folder> or --proxy <loopback-url>.');
     if (out.proxy && !isLoopbackProxyUrl(out.proxy)) throw Error('--proxy must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
+    if (out.compareUrl && !/^https?:\/\//i.test(out.compareUrl)) throw Error('--compare-url must be an http:// or https:// URL.');
     if (!Number.isInteger(out.port) || out.port < 1024 || out.port > 65535) throw Error('--port must be an integer between 1024 and 65535.');
     out.store = out.store ?? (out.dir ? path.join(out.dir, 'review-comments.json') : path.join('audit', 'review-comments.json'));
   } else {
@@ -270,11 +272,13 @@ export function safeShellPath(value) {
 
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
+export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, compareUrl = '' } = {}) {
   const targetPath = safeShellPath(rawPath);
   const hasWidth = width !== undefined && width !== null && String(width).trim() !== '';
   const parsedWidth = hasWidth ? Number(width) : NaN;
   const w = Number.isFinite(parsedWidth) ? Math.min(1600, Math.max(320, Math.round(parsedWidth))) : 390;
+  const safeCompare = compareUrl && /^https?:\/\//i.test(String(compareUrl)) ? String(compareUrl).trim() : '';
+  const isDual = Boolean(dual);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -285,12 +289,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      min-height: 100vh;
+      height: 100dvh;
       background: #111113;
       color: #f4f4f5;
       font: 400 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       display: flex;
       flex-direction: column;
+      overflow: hidden;
     }
     .bar {
       position: sticky;
@@ -322,11 +327,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
       flex: 0 0 auto;
     }
-    .brand-title {
-      font-weight: 600;
-      color: #e4e4e7;
-      white-space: nowrap;
-    }
+    .brand-title { font-weight: 600; color: #e4e4e7; white-space: nowrap; }
     .route {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12px;
@@ -338,14 +339,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: min(46vw, 420px);
+      max-width: min(36vw, 340px);
     }
-    .controls {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
+    .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .size {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-variant-numeric: tabular-nums;
@@ -372,24 +368,43 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       font-size: 12px;
       cursor: pointer;
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
     .wbtn:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
     .wbtn:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
-    .wbtn[aria-pressed="true"] {
-      background: #f59e0b;
-      color: #18181b;
-      font-weight: 600;
+    .wbtn[aria-pressed="true"] { background: #f59e0b; color: #18181b; font-weight: 600; }
+    .diag-pill { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); }
+    .diag-pill[data-level="ok"] { color: #86efac; border-color: rgba(74, 222, 128, 0.35); }
+    .diag-pill[data-level="warn"] { color: #fde68a; border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.12); }
+    .diag-pop {
+      position: fixed;
+      top: 56px;
+      right: 16px;
+      z-index: 40;
+      width: min(360px, calc(100vw - 32px));
+      background: #18181b;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
     }
+    .diag-pop[hidden] { display: none; }
+    .diag-pop h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; }
+    .diag-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+    .diag-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 7px; background: rgba(255, 255, 255, 0.05); }
+    .diag-list .ok { color: #86efac; }
+    .diag-meta { margin-top: 8px; font-size: 11px; color: #a1a1aa; font-family: ui-monospace, monospace; }
     .stage {
       flex: 1;
       overflow: auto;
       padding: 16px;
       display: block;
+      position: relative;
     }
-    .stage-fit {
-      margin-inline: auto;
-      width: max-content;
-    }
+    .stage-fit { margin-inline: auto; width: max-content; }
+    .stage-fit[hidden] { display: none; }
     .frame-wrap {
       width: max-content;
       position: relative;
@@ -404,14 +419,98 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       box-sizing: content-box;
       width: ${w}px;
       max-width: none;
-      height: calc(100dvh - 80px);
-      min-height: 460px;
+      height: calc(100dvh - 140px);
+      min-height: 360px;
       border: 0;
       outline: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 12px;
-      background: #ffffff;
+      background: #111113;
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
     }
+    .dual-stage {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 20px;
+      align-items: start;
+      width: 100%;
+      height: 100%;
+    }
+    .dual-stage[hidden] { display: none; }
+    .dual-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .dual-pane__head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #a1a1aa; font-family: ui-monospace, monospace; padding: 0 4px; }
+    .dual-pane[data-active="true"] .dual-pane__head { color: #f59e0b; }
+    .dual-pane[data-active="true"] iframe { outline: 2px solid #f59e0b; }
+    .dual-desktop-fit { width: 100%; overflow: hidden; }
+    .dual-desktop-inner { width: 1440px; transform-origin: top left; }
+    .dual-desktop-inner iframe { width: 1440px; }
+    .dual-phone iframe { width: 390px; }
+    .compare-stage {
+      position: relative;
+      width: 100%;
+      height: calc(100dvh - 140px);
+      min-height: 360px;
+      border-radius: 12px;
+      overflow: hidden;
+      outline: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .compare-stage[hidden] { display: none; }
+    .compare-stage iframe {
+      position: absolute;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      border-radius: 0;
+      outline: 0;
+      box-shadow: none;
+    }
+    .compare-top {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 50% 0 0);
+      z-index: 2;
+    }
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 4px;
+      margin-left: -2px;
+      background: #f59e0b;
+      z-index: 5;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+    .compare-divider::after {
+      content: "⇄";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: #f59e0b;
+      color: #18181b;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+    .compare-badge {
+      position: absolute;
+      top: 10px;
+      z-index: 6;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(24, 24, 27, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      pointer-events: none;
+    }
+    .compare-badge--left { left: 10px; color: #f59e0b; }
+    .compare-badge--right { right: 10px; color: #d4d4d8; }
     .resize-handle {
       width: 14px;
       margin-left: 4px;
@@ -422,21 +521,55 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       border-radius: 999px;
       touch-action: none;
     }
-    .resize-grip {
-      width: 4px;
-      height: 44px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.24);
-    }
+    .resize-grip { width: 4px; height: 44px; border-radius: 999px; background: rgba(255, 255, 255, 0.24); }
     .resize-handle:hover .resize-grip,
     .resize-handle:focus-visible .resize-grip,
-    .resize-handle[data-dragging="true"] .resize-grip {
-      background: #f59e0b;
+    .resize-handle[data-dragging="true"] .resize-grip { background: #f59e0b; }
+    .resize-handle:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+    /* Outer full-size review dock: never shrinks or wraps with the mobile iframe! */
+    .dock {
+      flex: 0 0 auto;
+      z-index: 30;
+      padding: 8px 16px;
+      background: rgba(24, 24, 27, 0.98);
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-    .resize-handle:focus-visible {
-      outline: 2px solid #f59e0b;
-      outline-offset: 2px;
+    .dock-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sse-dot { width: 8px; height: 8px; border-radius: 999px; background: #71717a; flex: 0 0 auto; }
+    .sse-dot[data-sse="live"] { background: #4ade80; }
+    .sse-dot[data-sse="reconnecting"] { background: #f59e0b; }
+    .sse-dot[data-sse="offline"] { background: #f87171; }
+    .pane-chip { font-size: 11px; color: #fcd34d; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 999px; padding: 2px 8px; font-family: ui-monospace, monospace; }
+    .pane-chip[hidden] { display: none; }
+    .dbtn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: #e4e4e7;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
+    .dbtn:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+    .dbtn[hidden] { display: none; }
+    .dbtn:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+    .dbtn[aria-pressed="true"] { background: #f59e0b; color: #18181b; border-color: #f59e0b; font-weight: 600; }
+    .dbtn--send[data-has-unsent="true"] { background: #f59e0b; color: #18181b; border-color: #f59e0b; font-weight: 600; }
+    .dbadge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-size: 11px; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+    .dbtn[aria-pressed="true"] .dbadge, .dbtn--send[data-has-unsent="true"] .dbadge { background: rgba(24, 24, 27, 0.25); color: #18181b; }
+    .dbadge[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -445,48 +578,152 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       <span class="dot" aria-hidden="true"></span>
       <span class="brand-title">Baseline Review</span>
       <span class="route" id="route-label">${escHtml(targetPath)}</span>
+      <button type="button" class="wbtn diag-pill" id="diag-btn" data-level="ok" aria-expanded="false" title="Live viewport diagnostics">Checks OK</button>
     </div>
     <div class="controls">
       <span class="size" id="size-label">${w}px</span>
       <button type="button" class="wbtn" id="replay-btn" title="Reload preview to replay motion">Replay</button>
+      <button type="button" class="wbtn" id="dual-btn" aria-pressed="${isDual}" title="Show 1440px Desktop and 390px Phone side by side">Dual</button>
+      ${safeCompare ? `<button type="button" class="wbtn" id="compare-btn" aria-pressed="false" title="Compare local branch against ${escHtml(safeCompare)}">Compare</button>` : ''}
       <div class="widths" role="group" aria-label="Viewport width">
         <button type="button" class="wbtn" data-full="1">Full</button>
-        <button type="button" class="wbtn" data-w="1440" aria-pressed="${w === 1440}">1440</button>
-        <button type="button" class="wbtn" data-w="768" aria-pressed="${w === 768}">768</button>
-        <button type="button" class="wbtn" data-w="390" aria-pressed="${w === 390}">390</button>
+        <button type="button" class="wbtn" data-w="1440" aria-pressed="${!isDual && w === 1440}">1440</button>
+        <button type="button" class="wbtn" data-w="768" aria-pressed="${!isDual && w === 768}">768</button>
+        <button type="button" class="wbtn" data-w="390" aria-pressed="${!isDual && w === 390}">390</button>
       </div>
     </div>
   </header>
-  <main class="stage">
-    <div class="stage-fit" id="stage-fit">
+
+  <div class="diag-pop" id="diag-pop" hidden>
+    <h3>Live checks</h3>
+    <ul class="diag-list" id="diag-list"><li><span class="ok">Waiting for preview…</span></li></ul>
+    <p class="diag-meta" id="diag-meta"></p>
+  </div>
+
+  <main class="stage" id="stage">
+    <div class="stage-fit" id="stage-fit" ${isDual ? 'hidden' : ''}>
       <div class="frame-wrap" id="frame-wrap">
-        <iframe id="review-frame" title="Review viewport" src="${escHtml(targetPath)}"></iframe>
+        <iframe id="review-frame" title="Review viewport" src="${isDual ? 'about:blank' : escHtml(targetPath)}"></iframe>
         <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize viewport width" aria-valuemin="320" aria-valuemax="1600" aria-valuenow="${w}" tabindex="0">
           <span class="resize-grip" aria-hidden="true"></span>
         </div>
       </div>
     </div>
+
+    <div class="dual-stage" id="dual-stage" ${isDual ? '' : 'hidden'}>
+      <div class="dual-pane" id="pane-desktop" data-active="true">
+        <div class="dual-pane__head"><span>Desktop · 1440px</span><span id="dual-desk-scale"></span></div>
+        <div class="dual-desktop-fit" id="dual-desktop-fit">
+          <div class="dual-desktop-inner" id="dual-desktop-inner">
+            <iframe id="dual-frame-desktop" title="Desktop preview 1440px" src="${isDual ? escHtml(targetPath) : 'about:blank'}"></iframe>
+          </div>
+        </div>
+      </div>
+      <div class="dual-pane dual-phone" id="pane-phone" data-active="false">
+        <div class="dual-pane__head"><span>Phone · 390px</span></div>
+        <iframe id="dual-frame-phone" title="Phone preview 390px" src="${isDual ? escHtml(targetPath) : 'about:blank'}"></iframe>
+      </div>
+    </div>
+
+    ${safeCompare ? `<div class="compare-stage" id="compare-stage" hidden>
+      <span class="compare-badge compare-badge--left">Local branch</span>
+      <span class="compare-badge compare-badge--right">Compare</span>
+      <iframe id="compare-frame-right" title="Compare target" src="about:blank"></iframe>
+      <div class="compare-top" id="compare-top">
+        <iframe id="compare-frame-left" title="Local branch preview" src="about:blank"></iframe>
+      </div>
+      <div class="compare-divider" id="compare-divider" role="separator" aria-orientation="vertical" aria-label="Drag to compare" tabindex="0"></div>
+    </div>` : ''}
   </main>
+
+  <footer class="dock" role="region" aria-label="Review controls">
+    <div class="dock-group">
+      <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
+      <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>Desktop 1440</span>
+      <button type="button" class="dbtn" id="sync-btn" aria-pressed="true" ${isDual ? '' : 'hidden'}>Sync scroll</button>
+      <button type="button" class="dbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
+      <button type="button" class="dbtn" data-cmd="tune" aria-pressed="false" title="Live tuner (t)">Tune</button>
+      <button type="button" class="dbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
+      <button type="button" class="dbtn" data-cmd="pause-motion" aria-pressed="false" title="Pause motion (p)">Pause</button>
+      <button type="button" class="dbtn" data-cmd="reduced-motion" aria-pressed="false" title="Emulate prefers-reduced-motion">Reduced</button>
+    </div>
+    <div class="dock-group">
+      <button type="button" class="dbtn" data-cmd="drawer" aria-pressed="false">Notes <span class="dbadge" id="dock-count">0</span></button>
+      <button type="button" class="dbtn" data-cmd="copy">Copy</button>
+      <button type="button" class="dbtn dbtn--send" data-cmd="send" id="dock-send" data-has-unsent="false">Send <span class="dbadge" id="dock-unsent" hidden>0</span></button>
+    </div>
+  </footer>
+
   <script>
     (() => {
-      const stage = document.querySelector('.stage');
+      const stage = document.getElementById('stage');
       const stageFit = document.getElementById('stage-fit');
       const frameWrap = document.getElementById('frame-wrap');
       const frame = document.getElementById('review-frame');
       const handle = document.getElementById('resize-handle');
       const label = document.getElementById('route-label');
       const sizeLabel = document.getElementById('size-label');
+      const dualStage = document.getElementById('dual-stage');
+      const dualBtn = document.getElementById('dual-btn');
+      const dualDeskFit = document.getElementById('dual-desktop-fit');
+      const dualDeskInner = document.getElementById('dual-desktop-inner');
+      const dualDeskScale = document.getElementById('dual-desk-scale');
+      const dualDeskFrame = document.getElementById('dual-frame-desktop');
+      const dualPhoneFrame = document.getElementById('dual-frame-phone');
+      const paneDesktop = document.getElementById('pane-desktop');
+      const panePhone = document.getElementById('pane-phone');
+      const paneChip = document.getElementById('pane-chip');
+      const syncBtn = document.getElementById('sync-btn');
+      const diagBtn = document.getElementById('diag-btn');
+      const diagPop = document.getElementById('diag-pop');
+      const diagList = document.getElementById('diag-list');
+      const diagMeta = document.getElementById('diag-meta');
+      const compareStage = document.getElementById('compare-stage');
+      const compareBtn = document.getElementById('compare-btn');
+      const compareLeft = document.getElementById('compare-frame-left');
+      const compareRight = document.getElementById('compare-frame-right');
+      const compareTop = document.getElementById('compare-top');
+      const compareDivider = document.getElementById('compare-divider');
+      const compareUrl = ${JSON.stringify(safeCompare)};
       const btns = Array.from(document.querySelectorAll('[data-w]'));
+
       let curWidth = ${w};
       let curScale = 1;
+      let dualMode = ${isDual};
+      let compareMode = false;
+      let activePane = 'desktop';
+      let syncScroll = true;
+      let lastPath = ${JSON.stringify(targetPath)};
+      const diagByFrame = new Map();
+
       const clampWidth = (val) => Math.min(1600, Math.max(320, Math.round(val)));
-      const currentPath = () => {
-        try { return frame.contentWindow.location.pathname || ${JSON.stringify(targetPath)}; }
-        catch { return ${JSON.stringify(targetPath)}; }
+      const activeFrame = () => dualMode ? (activePane === 'phone' ? dualPhoneFrame : dualDeskFrame) : frame;
+      const allPreviewFrames = () => [frame, dualDeskFrame, dualPhoneFrame].filter(Boolean);
+
+      const postToFrame = (f, msg) => {
+        try { if (f && f.contentWindow) f.contentWindow.postMessage(msg, window.location.origin); } catch {}
       };
+
+      const currentPath = () => {
+        try { return activeFrame().contentWindow.location.pathname || lastPath; }
+        catch { return lastPath; }
+      };
+
       const syncFit = () => {
         const availWidth = Math.max(320, (stage ? stage.clientWidth : window.innerWidth) - 32);
-        const availHeight = Math.max(460, (stage ? stage.clientHeight : window.innerHeight - 64) - 32);
+        const availHeight = Math.max(360, (stage ? stage.clientHeight : window.innerHeight - 120) - 32);
+        if (dualMode) {
+          const phoneW = 390;
+          const deskAvail = Math.max(360, availWidth - phoneW - 28);
+          const dScale = Math.min(1, deskAvail / 1440);
+          dualDeskInner.style.transform = 'scale(' + dScale.toFixed(4) + ')';
+          dualDeskFrame.style.height = Math.round(availHeight / dScale) + 'px';
+          dualDeskFit.style.height = availHeight + 'px';
+          dualPhoneFrame.style.height = availHeight + 'px';
+          dualDeskScale.textContent = Math.round(dScale * 100) + '%';
+          sizeLabel.textContent = 'Dual · 1440 + 390';
+          return;
+        }
         const naturalWidth = curWidth + 18;
         curScale = naturalWidth > availWidth ? Math.max(0.25, availWidth / naturalWidth) : 1;
         if (curScale < 1) {
@@ -501,40 +738,211 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
           stageFit.style.height = '';
         }
       };
+
       const syncSize = () => {
+        if (dualMode) { sizeLabel.textContent = 'Dual · 1440 + 390'; return; }
         let h = Math.round(frame.getBoundingClientRect().height / curScale);
         try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
         const pct = curScale < 1 ? ' (' + Math.round(curScale * 100) + '%)' : '';
         sizeLabel.textContent = curWidth + ' × ' + h + pct;
       };
+
       const syncUrl = () => {
         const p = currentPath();
+        lastPath = p;
         label.textContent = p;
         syncSize();
-        history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth);
+        const extra = dualMode ? '&dual=1' : '';
+        history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth + extra);
       };
+
+      const setMode = ({ dual = false, compare = false } = {}) => {
+        dualMode = dual;
+        compareMode = compare;
+        stageFit.hidden = dualMode || compareMode;
+        dualStage.hidden = !dualMode;
+        if (compareStage) compareStage.hidden = !compareMode;
+        dualBtn.setAttribute('aria-pressed', String(dualMode));
+        if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode));
+        paneChip.hidden = !dualMode;
+        syncBtn.hidden = !dualMode;
+        for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && Number(b.dataset.w) === curWidth));
+        if (!dualMode && !compareMode) {
+          const p = lastPath || '/';
+          if (frame.getAttribute('src') === 'about:blank') frame.src = p;
+        }
+        if (dualMode) {
+          const p = lastPath || '/';
+          if (dualDeskFrame.getAttribute('src') === 'about:blank') dualDeskFrame.src = p;
+          if (dualPhoneFrame.getAttribute('src') === 'about:blank') dualPhoneFrame.src = p;
+        }
+        if (compareMode && compareStage && compareUrl) {
+          const p = lastPath || '/';
+          compareLeft.src = p;
+          compareRight.src = compareUrl.replace(/\\/$/, '') + p;
+        }
+        syncFit();
+        syncUrl();
+        renderDiagnostics();
+      };
+
+      const setActivePane = (pane) => {
+        activePane = pane;
+        paneDesktop.dataset.active = String(pane === 'desktop');
+        panePhone.dataset.active = String(pane === 'phone');
+        paneChip.textContent = pane === 'phone' ? 'Phone 390' : 'Desktop 1440';
+        postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+      };
+
       const applyWidth = (next) => {
         curWidth = clampWidth(next);
         frame.style.width = curWidth + 'px';
         handle.setAttribute('aria-valuenow', String(curWidth));
-        for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
+        if (dualMode || compareMode) setMode({ dual: false, compare: false });
+        else for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
         syncFit();
         syncUrl();
       };
-      frame.addEventListener('load', syncUrl);
+
+      const renderDiagnostics = () => {
+        const allIssues = [];
+        let fontsTotal = 0;
+        const visibleKeys = dualMode ? new Set(['desktop', 'phone']) : (compareMode ? new Set() : new Set(['single']));
+        for (const [key, info] of diagByFrame.entries()) {
+          if (!visibleKeys.has(key)) continue;
+          if (info.loadedFonts > fontsTotal) fontsTotal = info.loadedFonts;
+          for (const iss of info.issues || []) allIssues.push({ ...iss, from: info.frameName });
+        }
+        if (!allIssues.length) {
+          diagBtn.dataset.level = 'ok';
+          diagBtn.textContent = 'Checks OK';
+          diagList.innerHTML = '<li><span class="ok">No overflow, clip, dead hero gap, or font errors.</span></li>';
+        } else {
+          diagBtn.dataset.level = 'warn';
+          diagBtn.textContent = allIssues.length + (allIssues.length === 1 ? ' hint' : ' hints');
+          diagList.innerHTML = '';
+          for (const iss of allIssues) {
+            const li = document.createElement('li');
+            const span = document.createElement('span');
+            span.textContent = iss.label;
+            li.appendChild(span);
+            if (iss.action) {
+              const act = document.createElement('button');
+              act.type = 'button';
+              act.className = 'wbtn';
+              act.textContent = 'Highlight';
+              act.addEventListener('click', () => postToFrame(iss.from === 'phone' ? dualPhoneFrame : (iss.from === 'desktop' ? dualDeskFrame : frame), { type: 'baseline-review:cmd', action: iss.action }));
+              li.appendChild(act);
+            }
+            diagList.appendChild(li);
+          }
+        }
+        diagMeta.textContent = 'Loaded font faces: ' + fontsTotal;
+      };
+
+      const applyDockState = (s) => {
+        if (!s || typeof s !== 'object') return;
+        const sseDot = document.getElementById('sse-dot');
+        if (sseDot && s.sseStatus) sseDot.dataset.sse = s.sseStatus;
+        for (const [cmd, key] of [['pick', 'pickMode'], ['tune', 'tunerOpen'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['drawer', 'drawerOpen']]) {
+          const btn = document.querySelector('[data-cmd="' + cmd + '"]');
+          if (btn && key in s) btn.setAttribute('aria-pressed', String(Boolean(s[key])));
+        }
+        const countEl = document.getElementById('dock-count');
+        if (countEl && typeof s.openCount === 'number') countEl.textContent = String(s.openCount);
+        const unsentEl = document.getElementById('dock-unsent');
+        const sendBtn = document.getElementById('dock-send');
+        if (unsentEl && sendBtn && typeof s.unsent === 'number') {
+          unsentEl.textContent = s.unsent + ' unsent';
+          unsentEl.hidden = s.unsent === 0;
+          sendBtn.dataset.hasUnsent = String(s.unsent > 0);
+        }
+      };
+
+      window.addEventListener('message', (event) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data;
+        if (!data || typeof data !== 'object') return;
+        const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
+        const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
+        if (data.type === 'baseline-review:overlay-ready') {
+          postToFrame(srcFrame, { type: 'baseline-review:shell-ready' });
+          if (data.route) { lastPath = data.route; label.textContent = data.route; }
+          return;
+        }
+        if (data.type === 'baseline-review:state') {
+          if (srcFrame === activeFrame()) applyDockState(data);
+          return;
+        }
+        if (data.type === 'baseline-review:diagnostics') {
+          diagByFrame.set(frameName, { ...data, frameName });
+          renderDiagnostics();
+          return;
+        }
+        if (data.type === 'baseline-review:scroll' && dualMode && syncScroll && typeof data.ratio === 'number') {
+          const peer = srcFrame === dualDeskFrame ? dualPhoneFrame : (srcFrame === dualPhoneFrame ? dualDeskFrame : null);
+          if (peer) postToFrame(peer, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio: data.ratio });
+        }
+      });
+
+      for (const f of allPreviewFrames()) {
+        f.addEventListener('load', () => {
+          postToFrame(f, { type: 'baseline-review:shell-ready' });
+          syncUrl();
+        });
+      }
+
+      paneDesktop.addEventListener('pointerdown', () => setActivePane('desktop'));
+      panePhone.addEventListener('pointerdown', () => setActivePane('phone'));
+      syncBtn.addEventListener('click', () => {
+        syncScroll = !syncScroll;
+        syncBtn.setAttribute('aria-pressed', String(syncScroll));
+      });
+      dualBtn.addEventListener('click', () => setMode({ dual: !dualMode, compare: false }));
+      if (compareBtn) compareBtn.addEventListener('click', () => setMode({ dual: false, compare: !compareMode }));
+      diagBtn.addEventListener('click', () => {
+        const open = diagPop.hidden;
+        diagPop.hidden = !open;
+        diagBtn.setAttribute('aria-expanded', String(open));
+        if (open) postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+      });
+
+      for (const btn of document.querySelectorAll('[data-cmd]')) {
+        btn.addEventListener('click', () => {
+          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: btn.dataset.cmd });
+        });
+      }
+
       window.addEventListener('resize', () => { syncFit(); syncSize(); });
       document.getElementById('replay-btn').addEventListener('click', () => {
-        try { frame.contentWindow.location.reload(); }
-        catch { frame.src = frame.src; }
+        const f = activeFrame();
+        try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
       });
       document.querySelector('[data-full]').addEventListener('click', () => {
         window.location.assign(currentPath());
       });
       for (const btn of btns) {
-        btn.addEventListener('click', () => {
-          applyWidth(Number(btn.dataset.w));
-        });
+        btn.addEventListener('click', () => applyWidth(Number(btn.dataset.w)));
       }
+
+      // Compare split curtain drag
+      if (compareDivider && compareStage) {
+        let cmpDrag = false;
+        const setSplit = (pct) => {
+          const clamped = Math.max(5, Math.min(95, pct));
+          compareTop.style.clipPath = 'inset(0 ' + (100 - clamped).toFixed(2) + '% 0 0)';
+          compareDivider.style.left = clamped.toFixed(2) + '%';
+        };
+        compareDivider.addEventListener('pointerdown', (e) => { cmpDrag = true; try { compareDivider.setPointerCapture(e.pointerId); } catch {} });
+        compareDivider.addEventListener('pointermove', (e) => {
+          if (!cmpDrag) return;
+          const r = compareStage.getBoundingClientRect();
+          setSplit(((e.clientX - r.left) / Math.max(1, r.width)) * 100);
+        });
+        compareDivider.addEventListener('pointerup', () => { cmpDrag = false; });
+      }
+
+      // Single-frame width resize handle
       let dragState = null;
       handle.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -560,14 +968,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390 } = {}) {
       handle.addEventListener('pointercancel', endDrag);
       handle.addEventListener('keydown', (e) => {
         const step = e.shiftKey ? 50 : 10;
-        if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          applyWidth(curWidth - step);
-        } else if (e.key === 'ArrowRight') {
-          e.preventDefault();
-          applyWidth(curWidth + step);
-        }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); applyWidth(curWidth - step); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); applyWidth(curWidth + step); }
       });
+
       syncFit();
       syncSize();
     })();
@@ -963,7 +1367,7 @@ function proxyRequest(req, res, targetOrigin) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, port = 4410, store: storePath, fallbackPort = false, maxPortOffset = 20 }) {
+export function createReviewServer({ dir = null, proxy = null, compareUrl = '', port = 4410, store: storePath, fallbackPort = false, maxPortOffset = 20 }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const root = dir ? path.resolve(dir) : null;
@@ -1031,7 +1435,12 @@ export function createReviewServer({ dir = null, proxy = null, port = 4410, stor
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/shell') {
-      const html = renderReviewShell({ path: url.searchParams.get('path') ?? '/', width: url.searchParams.get('w') ?? 390 });
+      const html = renderReviewShell({
+        path: url.searchParams.get('path') ?? '/',
+        width: url.searchParams.get('w') ?? 390,
+        dual: url.searchParams.get('dual') === '1',
+        compareUrl,
+      });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(html);
       return;
