@@ -103,6 +103,7 @@ test('browser review guidance ships complete on every profile without a runtime 
   const iterationReference = '.agents/skills/site-art-direction/references/design-iteration.md';
   const capabilityReference = '.agents/skills/site-art-direction/references/capability-routing.md';
   const focusedReferences = [
+    '.agents/skills/site-art-direction/references/free-concept-exploration.md',
     '.agents/skills/site-art-direction/references/reference-research.md',
     '.agents/skills/site-art-direction/references/inspicado-mcp.md',
     '.agents/skills/site-art-direction/references/brand-assets.md',

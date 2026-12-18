@@ -117,8 +117,9 @@ export const LEGIBILITY_FLOOR = Object.freeze(['text-collision', 'text-cut', 'te
 /** Findings that fail the run on every site: stretched photography and text legibility failures. */
 export const FLOOR = Object.freeze(['soft-photo', ...LEGIBILITY_FLOOR]);
 /** Stylistic template-tell findings enforced on records that cite World › Sources; advisories elsewhere. */
-export const SOURCED_FLOOR = Object.freeze(['kicker-openings', 'accent-word']);
-export const floorCodes = (sourced) => (sourced ? [...FLOOR, ...SOURCED_FLOOR] : [...FLOOR]);
+/** Style signals that stay advisory even when World › Sources is recorded: the brief and Art Direction Record decide them. */
+export const SOURCED_FLOOR = Object.freeze([]);
+export const floorCodes = () => [...FLOOR];
 /**
  * Five or more sections whose gaps all lie within the larger of 16px and a tenth of the middle gap: an even beat.
  * A page with a pause (data-pause gives three steps) or a tight join (half a step) breaks it.

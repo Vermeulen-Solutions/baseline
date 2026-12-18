@@ -47,6 +47,7 @@ test('a SKILL.md is held to its length and a third-person description', () => {
   assert.deepEqual(rules(checkMarkdown('a/SKILL.md', '# No frontmatter\n')), ['frontmatter-yaml:missing yaml frontmatter', 'description:missing']);
   assert.deepEqual(rules(checkMarkdown('a/SKILL.md', body('Design: build: things.', 520)).filter((f) => f.rule === 'frontmatter-yaml')), ['frontmatter-yaml:nested mappings are not allowed in compact mappings at line 2, column 14:']);
   assert.deepEqual(rules(checkMarkdown('a/SKILL.md', body('Builds things.', 520))), ['skill-length:524 lines']);
+  assert.deepEqual(rules(checkMarkdown('a/SKILL.md', body('Builds things.', 10) + 'word '.repeat(5610))), ['skill-words:5627 words']);
   assert.deepEqual(checkMarkdown('a/references/long.md', body('Builds things.', 520)), [], 'the length rule is for SKILL.md');
 });
 

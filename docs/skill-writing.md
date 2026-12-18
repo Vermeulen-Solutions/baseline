@@ -139,6 +139,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | `judgment-branch` | "when possible", "where practical", "if needed", "as appropriate", "ideally", "optionally", "feel free" and similar | name the fact that decides it, make the step required, or drop it |
 | `shouting` | MUST, NEVER, ALWAYS, CRITICAL, IMPORTANT, REQUIRED, DO NOT in capitals | say it plainly and give the reason |
 | `skill-length` | a `SKILL.md` over 500 lines | move detail into references |
+| `skill-words` | a `SKILL.md` over 5,600 words (advisory above 3,500) | move detail into references so always-loaded context stays lean |
 | `frontmatter-yaml` | a `SKILL.md` whose YAML frontmatter is missing, invalid, or sets a `name` different from its skill folder (never debt-exempted) | quote scalars containing colons and match `name` to the folder |
 | `description` | a `SKILL.md` description that is missing, over 1024 characters, or in the first or second person | describe in the third person what the skill does, when to use it, and when a sibling skill fits instead (`do not use for...`) |
 | `canvas-contract` | one of the four canvas skills missing a link to `site-art-direction/references/design-iteration.md` or omitting the HTML/browser default from `description` | link `design-iteration.md` and state the HTML/browser default in `description` |
