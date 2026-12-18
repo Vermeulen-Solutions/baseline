@@ -1432,6 +1432,7 @@
       this._pickStyleEl = null;
       this._bindEvents(shadow);
       this._installRuntimeCapture();
+      this._installShellBridge();
       this._loadPages();
       this._syncToolbarHeight();
       this._syncTopBarOffset();
@@ -1450,8 +1451,10 @@
         this._eventSource = null;
       }
       this._setMotionPaused(false);
+      this._setReducedMotion(false);
       this._cancelActiveCopyEdit(true);
       this._uninstallRuntimeCapture();
+      if (this._uninstallShellBridge) this._uninstallShellBridge();
       window.cancelAnimationFrame(this._raf);
       window.cancelAnimationFrame(this._jumpRaf);
       this._setPickStylesheet(false);
@@ -1539,9 +1542,187 @@
     }
 
     _setSseStatus(status) {
+      this._sseStatus = status;
       if (!this.els?.sseDot) return;
       this.els.sseDot.dataset.sse = status;
       this.els.sseDot.title = status === 'live' ? 'Live sync connected' : (status === 'reconnecting' ? 'Live sync reconnecting' : 'Live sync offline');
+      this._postShellState();
+    }
+
+    _installShellBridge() {
+      this._shellHosted = false;
+      this._reducedMotion = false;
+      this._suppressScrollEcho = false;
+      this._lastDiagnosticsKey = '';
+      if (!this._isFramed) return;
+
+      const onMessage = (event) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'baseline-review:shell-ready') {
+          this._shellHosted = true;
+          this.els.toolbar.hidden = true;
+          this.els.collapsedPill.hidden = true;
+          this.style.setProperty('--br-toolbar-h', '0px');
+          this._postShellState();
+          this._runDiagnostics();
+          return;
+        }
+        if (data.type !== 'baseline-review:cmd') return;
+        const act = data.action;
+        if (act === 'pick') this._setPickMode(!this.state.pickMode);
+        else if (act === 'copy-edit') this._setCopyMode(!this.state.copyMode);
+        else if (act === 'pause-motion') this._setMotionPaused(!this.state.motionPaused);
+        else if (act === 'reduced-motion') this._setReducedMotion(!this._reducedMotion);
+        else if (act === 'tune') this._setTuner(!this.state.tunerOpen);
+        else if (act === 'drawer') this._setDrawer(!this.state.drawerOpen);
+        else if (act === 'copy') this._copyOpen();
+        else if (act === 'send') this._setSendPopover(!this.state.sendOpen);
+        else if (act === 'prev') this._stepPage(-1);
+        else if (act === 'next') this._stepPage(1);
+        else if (act === 'run-diagnostics') this._runDiagnostics(true);
+        else if (act === 'highlight-overflow') this._highlightOverflow();
+        else if (act === 'scroll-ratio' && typeof data.ratio === 'number') {
+          const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          this._suppressScrollEcho = true;
+          window.scrollTo({ top: Math.max(0, Math.min(1, data.ratio)) * max, behavior: 'instant' });
+          window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
+        }
+        this._postShellState();
+      };
+
+      let scrollRaf = 0;
+      const onScroll = () => {
+        if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) return;
+        scrollRaf = window.requestAnimationFrame(() => {
+          scrollRaf = 0;
+          const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const ratio = max > 0 ? window.scrollY / max : 0;
+          try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
+        });
+      };
+
+      let diagTimer = 0;
+      const onResize = () => {
+        clearTimeout(diagTimer);
+        diagTimer = window.setTimeout(() => this._runDiagnostics(), 200);
+      };
+
+      window.addEventListener('message', onMessage);
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onResize, { passive: true });
+      this._uninstallShellBridge = () => {
+        window.removeEventListener('message', onMessage);
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', onResize);
+        clearTimeout(diagTimer);
+      };
+
+      try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
+    }
+
+    _setReducedMotion(on) {
+      this._reducedMotion = Boolean(on);
+      const id = '__br-reduced-motion';
+      let style = document.getElementById(id);
+      if (this._reducedMotion) {
+        if (!style && document.head) {
+          style = document.createElement('style');
+          style.id = id;
+          style.textContent = '*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }';
+          document.head.appendChild(style);
+        }
+      } else if (style) {
+        style.remove();
+      }
+      this._postShellState();
+    }
+
+    _highlightOverflow() {
+      const vw = window.innerWidth;
+      const bad = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('baseline-review-overlay')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.right > vw + 1) bad.push(el);
+      }
+      const target = bad.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
+      if (!target) return this._notify('No horizontal overflow detected');
+      const prev = target.style.outline;
+      target.style.outline = '3px solid #ef4444';
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => { target.style.outline = prev; }, 2800);
+      this._notify(`Overflow: ${target.tagName.toLowerCase()}${target.className ? '.' + String(target.className).trim().split(/\s+/)[0] : ''}`);
+    }
+
+    _runDiagnostics(force = false) {
+      if (!this._shellHosted) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (vw < 100 || vh < 100) return;
+      const issues = [];
+      const overflowPx = Math.round(document.documentElement.scrollWidth - vw);
+      if (overflowPx > 1) {
+        issues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px @ ${vw}px`, action: 'highlight-overflow' });
+      }
+      const h1 = document.querySelector('h1');
+      if (h1) {
+        const hr = h1.getBoundingClientRect();
+        const hero = h1.closest('section') || document.querySelector('main section');
+        const hasPhoto = Boolean(hero && [...hero.querySelectorAll('img')].some((img) => img.getBoundingClientRect().height >= vh * 0.5));
+        if (!hasPhoto && vw <= 640 && window.scrollY < 40 && hr.top >= Math.max(120, vh * 0.42)) {
+          issues.push({ code: 'hero-dead-top', label: `Hero heading ${Math.round(hr.top)}px down (${Math.round((hr.top / vh) * 100)}%) @ ${vw}px` });
+        }
+        if (vw <= 500 && hr.right > vw + 2) {
+          issues.push({ code: 'text-cut', label: `Heading clips right edge (+${Math.round(hr.right - vw)}px) @ ${vw}px` });
+        }
+      }
+      let loadedFonts = 0;
+      const failedFonts = [];
+      if (document.fonts) {
+        for (const f of document.fonts) {
+          if (f.status === 'loaded') loadedFonts += 1;
+          else if (f.status === 'error') failedFonts.push(f.family);
+        }
+      }
+      if (failedFonts.length) {
+        issues.push({ code: 'fonts', label: `Font error: ${[...new Set(failedFonts)].join(', ')}` });
+      }
+      const key = `${vw}x${vh}:${loadedFonts}:${issues.map((i) => i.code + i.label).join('|')}`;
+      if (!force && key === this._lastDiagnosticsKey) return;
+      this._lastDiagnosticsKey = key;
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:diagnostics',
+          width: vw,
+          height: vh,
+          loadedFonts,
+          issues,
+        }, window.location.origin);
+      } catch {}
+    }
+
+    _postShellState() {
+      if (!this._shellHosted) return;
+      const openCount = this.state?.comments ? this.state.comments.filter((c) => isActiveStatus(c.status)).length : 0;
+      const unsent = this.els?.unsentCountBadge && !this.els.unsentCountBadge.hidden ? (parseInt(this.els.unsentCountBadge.textContent, 10) || 0) : 0;
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:state',
+          route: currentRoute(),
+          sseStatus: this._sseStatus || 'live',
+          pickMode: Boolean(this.state?.pickMode),
+          copyMode: Boolean(this.state?.copyMode),
+          motionPaused: Boolean(this.state?.motionPaused),
+          reducedMotion: Boolean(this._reducedMotion),
+          drawerOpen: Boolean(this.state?.drawerOpen),
+          tunerOpen: Boolean(this.state?.tunerOpen),
+          sendOpen: Boolean(this.state?.sendOpen),
+          openCount,
+          unsent,
+        }, window.location.origin);
+      } catch {}
     }
 
     _connectSse() {
@@ -1570,6 +1751,11 @@
     }
 
     _syncToolbarHeight() {
+      if (this._shellHosted) {
+        this.style.setProperty('--br-toolbar-h', '0px');
+        this._postShellState();
+        return 0;
+      }
       const activeBar = this.state?.collapsed ? this.els?.collapsedPill : this.els?.toolbar;
       const h = activeBar ? Math.max(34, Math.round(activeBar.getBoundingClientRect().height)) : 42;
       this.style.setProperty('--br-toolbar-h', `${h}px`);
@@ -1670,9 +1856,9 @@
 
     _setCollapsed(collapsed) {
       this.state.collapsed = Boolean(collapsed);
-      this.els.toolbar.hidden = this.state.collapsed;
+      this.els.toolbar.hidden = this._shellHosted || this.state.collapsed;
       if (this.els.topVpBar && !this._isFramed) this.els.topVpBar.hidden = this.state.collapsed;
-      this.els.collapsedPill.hidden = !this.state.collapsed;
+      this.els.collapsedPill.hidden = this._shellHosted || !this.state.collapsed;
       if (this.state.collapsed && this.state.pickMode) this._setPickMode(false);
       if (this.state.collapsed && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.collapsed && this.state.copyMode) this._setCopyMode(false);
@@ -3118,6 +3304,7 @@
       this.els.countBadge.textContent = String(openCount);
       this.els.collapsedCount.textContent = String(openCount);
       this.els.collapsedCount.hidden = openCount === 0;
+      this._postShellState();
       this._syncSendStyle();
       this._renderPins();
       this._renderThread();
