@@ -21,6 +21,7 @@ Define what the site should look and feel like before applying the direction acr
 | Scoring screen-by-screen `audit/look/look.md` after building | [references/scorecard.md](references/scorecard.md) |
 | Adapting prompt libraries, `DESIGN.md` systems, or HTML templates (`design:prompt-check`) | [references/external-prompt-adaptation.md](references/external-prompt-adaptation.md) |
 | Inspecting UX flow teardowns via Inspicado MCP | [references/inspicado-mcp.md](references/inspicado-mcp.md) |
+| Building or replacing a non-trivial interactive widget or flow (search, filter, booking, inline edit, lightbox, undo) | [references/interaction-research.md](references/interaction-research.md) |
 | Bespoke motion, illustration, charts, editable vectors, 3D, or video | [references/capability-routing.md](references/capability-routing.md) |
 | Logos, marks, favicons, brand assets, or original editorial illustrations | [references/brand-assets.md](references/brand-assets.md), [references/editorial-illustration.md](references/editorial-illustration.md) |
 
@@ -38,8 +39,7 @@ Scope `world-building.md` strictly to tactile, hospitality, craft, venue, herita
 
 Write `Opening: content` or `Opening: hero` in each page brief (`new-site-workflow/references/discovery-and-content.md`):
 
-- **Content-first (`Opening: content`):** news front pages, blogs, directories, dashboards, docs, schedules, price lists, utility tools, and minimalist CVs open directly into the masthead, live index, or workspace without pushing primary content below a banner.
-- **Hero-led (`Opening: hero`):** brands, products, storefronts, events, portfolios, and stories let `<h1>` and the lead visual command full width, center, or depth (centered monumental headline + wide stage, full-bleed photographic/canvas takeover, layered Z-sandwiched depth, wall-to-wall poster choreography, or stark typographic statement) instead of defaulting to a `50/50` split hero with bottom KPI strips. Keep supporting copy concise (`<= 25` words when a bold display line leads).
+
 
 ## Define the visual system
 
