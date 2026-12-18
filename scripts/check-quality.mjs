@@ -40,6 +40,8 @@
 // - runtime-glitch: visible text, title, meta content, alt, title, aria-label or placeholder
 //   containing `undefined`, `null`, `[object Object]` or `NaN` as whole words;
 // - empty-control: `<a href>` or `<button>` with no visible text and no accessible name;
+// - empty-heading: `<h1>`-`<h6>` with no visible text or accessible name (including unguarded empty headings left in the DOM);
+// - heading-skip: visible heading outside `[data-editorial-content]` more than one level below the one before it (such as `h1` then `h3`);
 // - target-size (WCAG 2.2 SC 2.5.8, phone width): a control smaller than 24 by 24 CSS px whose
 //   24px circle reaches another control. Links inside a sentence are exempt, as in the criterion;
 // - focus-obscured (WCAG 2.2 SC 2.4.11): a control reached with Tab that is entirely covered (by a
@@ -473,6 +475,31 @@ export function emptyControlIssues(route, controls) {
     .map(c => ({ kind: 'empty-control', route, value: c.sig, detail: `${c.tag} has no visible text or accessible name` }));
 }
 
+export function headingOutlineIssues(route, headings) {
+  const found = [];
+  let previous = 0;
+  for (const h of headings ?? []) {
+    const level = Number(h?.level);
+    if (!Number.isInteger(level) || level < 1 || level > 6) continue;
+    const name = String(h.name ?? '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      found.push({ kind: 'empty-heading', route, value: h.sig, detail: `<h${level}> has no visible text or accessible name` });
+      continue;
+    }
+    if (h.visible === false) continue;
+    if (previous && level > previous + 1 && !h.inEditorial) {
+      found.push({
+        kind: 'heading-skip',
+        route,
+        value: `h${previous} → h${level}${name ? ` "${name}"` : ''}`,
+        detail: `heading outline jumps from level ${previous} to ${level}; keep levels sequential (use h${previous + 1})`,
+      });
+    }
+    previous = level;
+  }
+  return found;
+}
+
 // Pre-consent / compliance classification helpers.
 export function preConsentCookieIssues(route, cookies, allowCookies = []) {
   const allowed = new Set(allowCookies.map(s => String(s ?? '').trim()).filter(Boolean));
@@ -749,6 +776,44 @@ function collectControls() {
     });
   }
   return controls;
+}
+
+function collectHeadings() {
+  const sig = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
+  const headings = [];
+  for (const el of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (el.closest('[hidden], template, [aria-hidden="true"], [data-quality-ignore]')) continue;
+    const textParts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent) continue;
+      const hiddenAncestor = parent.closest('[aria-hidden="true"], [hidden], template, script, style');
+      if (hiddenAncestor && hiddenAncestor !== el && el.contains(hiddenAncestor)) continue;
+      const t = node.textContent?.replace(/\s+/g, ' ').trim();
+      if (t) textParts.push(t);
+    }
+    const labelledBy = (el.getAttribute('aria-labelledby') ?? '').trim().split(/\s+/).filter(Boolean);
+    const labelledByText = labelledBy.map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    const imgAlt = [...el.querySelectorAll('img')]
+      .filter(img => !img.closest('[aria-hidden="true"], [hidden], template'))
+      .map(img => img.getAttribute('alt') ?? '')
+      .find(a => a.trim()) ?? '';
+    const svgTitle = [...el.querySelectorAll('svg')]
+      .filter(svg => !svg.closest('[aria-hidden="true"], [hidden], template'))
+      .flatMap(svg => [svg.getAttribute('aria-label') ?? '', ...[...svg.querySelectorAll('title')].map(t => t.textContent ?? '')])
+      .find(t => t.trim()) ?? '';
+    const rawName = textParts.join(' ') || el.getAttribute('aria-label') || labelledByText || imgAlt || svgTitle;
+    const name = rawName.replace(/\s+/g, ' ').trim().slice(0, 50);
+    headings.push({
+      level: Number(el.tagName.slice(1)),
+      sig: sig(el),
+      name,
+      visible: !(el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })),
+      inEditorial: Boolean(el.closest('[data-editorial-content]')),
+    });
+  }
+  return headings;
 }
 
 function collectPreConsentDom() {
@@ -1073,6 +1138,7 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       const glitchData = await page.evaluate(runtimeGlitchData);
       for (const issue of runtimeGlitchIssues({ route, title: page_.title, text: glitchData.text, attributes: glitchData.attributes })) issues.push(issue);
       for (const issue of emptyControlIssues(route, await page.evaluate(collectControls))) issues.push(issue);
+      for (const issue of headingOutlineIssues(route, await page.evaluate(collectHeadings))) issues.push(issue);
       for (const f of await page.evaluate(launchFindings, [...STARTER_IDENTITY])) issues.push({ kind: f.kind, route, value: f.value, ...(f.detail ? { detail: f.detail } : {}) });
       for (const f of await page.evaluate(editorialFindings)) issues.push({ kind: f.kind, route, value: f.value, detail: f.detail });
       // Report-only violations fire the same event, so a site can clear them before enforcing.

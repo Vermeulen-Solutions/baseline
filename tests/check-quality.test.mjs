@@ -7,7 +7,7 @@ import {
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
   formatIssue, parseCopyRules, copyMatches, jsonLdGraphIssues, metadataIssues, duplicateIssues,
   artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, runtimeGlitchMatches,
-  runtimeGlitchIssues, isControlNamed, emptyControlIssues,
+  runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues,
 } from '../scripts/check-quality.mjs';
 
 test('JSON-LD graphs: ids defined once, references resolved, no rating on the site\'s own organization', () => {
@@ -316,6 +316,35 @@ test('emptyControlIssues flags links and buttons with no visible text or accessi
   ]);
 });
 
+test('headingOutlineIssues flags empty headings and non-editorial skipped heading levels', () => {
+  assert.deepEqual(headingOutlineIssues('/', [
+    { level: 1, sig: 'h1', name: 'Home', visible: true, inEditorial: false },
+    { level: 2, sig: 'h2', name: 'Brand logo', visible: true, inEditorial: false },
+    { level: 3, sig: 'h3', name: 'Details', visible: true, inEditorial: false },
+    { level: 2, sig: 'h2', name: 'Next', visible: true, inEditorial: false },
+  ]), []);
+
+  const issues = headingOutlineIssues('/installations/', [
+    { level: 1, sig: 'h1', name: 'Installations', visible: true, inEditorial: false },
+    { level: 2, sig: 'h2.empty', name: '   ', visible: true, inEditorial: false },
+    { level: 2, sig: 'h2.hidden-empty', name: '', visible: false, inEditorial: false },
+    { level: 3, sig: 'h3', name: 'Vault', visible: true, inEditorial: false },
+  ]);
+  assert.deepEqual(issues.map(i => [i.kind, i.value]), [
+    ['empty-heading', 'h2.empty'],
+    ['empty-heading', 'h2.hidden-empty'],
+    ['heading-skip', 'h1 → h3 "Vault"'],
+  ]);
+
+  const editorialAndHidden = headingOutlineIssues('/post', [
+    { level: 1, sig: 'h1', name: 'Post', visible: true, inEditorial: false },
+    { level: 2, sig: 'h2.sr-hidden', name: 'Hidden label', visible: false, inEditorial: false },
+    { level: 4, sig: 'h4', name: 'In body', visible: true, inEditorial: true },
+    { level: 2, sig: 'h2', name: 'After body', visible: true, inEditorial: false },
+  ]);
+  assert.deepEqual(editorialAndHidden, [], 'editorial skips belong to content-heading-skip and hidden named headings do not skew outline');
+});
+
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   test('a real browser run finds each defect class on a fixture site', { timeout: 300000 }, async () => {
     const { createServer } = await import('node:http');
@@ -398,7 +427,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         'Wide Title That Exceeds Six Hundred Pixels In Twenty Pixel Arial | Studio | Studio',
         wideDesc,
         `<link rel="canonical" href="https://demo.workers.dev/glitches"><meta property="og:url" content="https://demo.pages.dev/glitches">`,
-        '<h1>Glitches</h1><p>Result is undefined and [object Object] for Nancy financial.</p><img src="/og.png" alt="Photo of null" width="1" height="1"><button class="bare"><svg aria-hidden="true"><path d="M0 0h10v10z"/></svg></button><a href="/empty"></a>',
+        '<h1>Glitches</h1><h2></h2><h4>Skipped heading</h4><p>Result is undefined and [object Object] for Nancy financial.</p><img src="/og.png" alt="Photo of null" width="1" height="1"><button class="bare"><svg aria-hidden="true"><path d="M0 0h10v10z"/></svg></button><a href="/empty"></a>',
       ),
     };
     const server = createServer((req, res) => {
@@ -415,7 +444,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(kindsOn('/'), []);
       assert.deepEqual(kindsOn('/a'), []);
       assert.deepEqual(kindsOn('/b'), []);
-      for (const expected of ['canonical-preview-host', 'description-pixels', 'empty-control', 'runtime-glitch', 'title-pixels', 'title-suffix']) {
+      for (const expected of ['canonical-preview-host', 'description-pixels', 'empty-control', 'empty-heading', 'heading-skip', 'runtime-glitch', 'title-pixels', 'title-suffix']) {
         assert.ok(kindsOn('/glitches').includes(expected), `expected ${expected} on /glitches, got ${kindsOn('/glitches')}`);
       }
       assert.ok(result.notChecked.some(n => n.check === 'axe' && /--no-axe/.test(n.reason)));

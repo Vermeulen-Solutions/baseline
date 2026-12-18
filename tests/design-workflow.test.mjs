@@ -516,6 +516,8 @@ test('Stage 5 Interactive Pre-Flight and Assessment A cover live state checks be
   assert.match(buildGuide, /\*\*Interactive Pre-Flight\*\*/);
   assert.match(buildGuide, /--sweep 320-1440:16 --reduced-motion --noscript --contrast/);
   assert.match(buildGuide, /mobile `Menu` drawer/);
+  assert.match(buildGuide, /dead vertical ghost gaps/);
+  assert.match(buildGuide, /stacked mobile tables keep column labels readable/);
   assert.match(buildGuide, /sticky-header clearance/);
 
   const impeccableGuide = readFileSync('.agents/skills/new-site-workflow/references/impeccable-passes.md', 'utf8');
