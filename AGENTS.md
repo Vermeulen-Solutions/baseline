@@ -69,7 +69,7 @@ specialists and never add CMS dependencies to satisfy an inapplicable check.
 
 ## Design iteration surface
 
-Reference discovery and adaptation belong to `site-art-direction`, independently of the review surface. Read `site-art-direction/references/reference-research.md` before concepts for every new site or direction: it is required, and the agent finds, captures and judges at least eight candidates (real sites, prompt libraries, community systems) itself, selects at least three above the bar, builds the site's world from the subject (`site-art-direction/references/world-building.md`: one object per section, surfaces, type treatment, named motions, one working feature) and holds the chosen concept to their level, checked by `check:art-direction -- --require-record --require-references`. Owner references join the candidates. Read public or local reference files directly without adding a provider-selection or template-approval checkpoint. The site's material (its ground, lettering, objects and colours) never comes from the references or from a list: gather it first with `npm run design:world` as `site-art-direction/references/world-building.md` step 1 sets out, and name the files on the record's `Sources` line.
+Reference discovery and adaptation belong to `site-art-direction`, independently of the review surface. Read `site-art-direction/references/reference-research.md` before concepts for every new site or direction: find, capture and judge at least eight candidates (real sites, prompt libraries, community systems), select at least three above the bar, record the anti-template `Decisions` in `AGENTS.md`, and hold the chosen concept to their level, checked by `check:art-direction -- --require-record --require-references`. Owner references join the candidates. Read public or local reference files directly without adding a provider-selection or template-approval checkpoint. Material world-building (`site-art-direction/references/world-building.md` and `npm run design:world`) is a toolkit for tactile, venue, club, or craft briefs rather than a requirement for stark utility, software, pure typographic, or 2.5D/WebGL briefs; when `Sources` or `World` is recorded, gather real imagery first and name those files explicitly.
 
 For a new site or significant redesign, serve concepts and live local Astro routes with `npm run design:review`, where the owner inspects responsive widths (`320-1600px`), tunes live controls, edits copy inline, and pins element or region comments directly in the browser (`list`, `ack`, `resolve`, `dismiss`, `reply`, `wait`); see `site-art-direction/references/design-iteration.md` for the full comparison and review recipe. Always compare two or three structurally distinct directions side by side, with desktop/mobile views and full-size inspection, and select one before broad implementation. Retain explicitly preferred `Claude Design` and `designmd-mcp` references when requested. Same-agent design/implementation is complete; another agent or portable handoff is optional. Small refinements reuse the accepted world. Roll out and redesign by settling one section with the owner first (its facts checked, one considered pass, the owner's marks), recording its treatments under `Settled Treatments` in the Art Direction Record, then carrying them to every page type one section at a time, single templates included, and closing each pass with `audit:ui`; whole screens are not designed in one go, and no autonomous critique rounds replace the owner's marks (`design-iteration.md`, "Settle one section"). Preserve native calibration, actual route/browser acceptance and the agreed release endpoint.
 
@@ -80,10 +80,9 @@ For motion, illustration, charts, editable vectors, 3D, video or another request
 Save one complete Art Direction Record section in this file before site-specific
 visual work (replace it by its heading line), including Aesthetic Lane, Narrative Metaphor, Typography Pairing,
 Token Physics (Canvas, Action/Accent, Borders, Spatial Density), and two or three
-semicolon-separated Site Anti-Patterns, and for a new direction the Motion Tier (task,
-editorial or impression, with the client's words that decide it), the Layout Grid (columns with
-the lines where pieces start, or intrinsic with the reason) and the Header (capsule, hairline, bar,
-or world with the thing it is built like). Saving does not require a Git commit.
+semicolon-separated Site Anti-Patterns, plus optional brief-driven lines when they govern the design:
+Motion Tier (`task`, `editorial`, `impression`, or `custom`), Layout Grid (`columns`, `intrinsic`, or `freeform`),
+Header (`capsule`, `hairline`, `bar`, `world`, `minimal`, `overlay`, or `none`), and a `World` block for tactile craft worlds. Saving does not require a Git commit.
 Run `npm run check:art-direction -- --require-record` before implementation.
 
 The gate applies to visual work regardless of extension or directory. Route
@@ -120,10 +119,11 @@ commands as new-site-workflow's impeccable-passes.md sets out.
   sticky-split image swaps, pointer spotlights and scroll choreography — are encouraged on every
   motion tier when content remains visible and usable without JavaScript, adds zero layout shift,
   uses defined scale tokens (`--duration-fast` through `--duration-dramatic`) and stands still under
-  `prefers-reduced-motion: reduce`. One exception, decided in the record: when it says
-  `Motion Tier: impression`, the smoothed scroll, the Interlude page transitions and the pinned
-  scene are required and may use scripts, built exactly as
-  `astro-site-design/references/impression-motion.md` sets out; everything else stays as above.
+  `prefers-reduced-motion: reduce`. For expressive scroll or stage choreography, `Motion Tier: impression`
+  uses the smoothed scroll, Interlude page transitions and pinned scene in
+  `astro-site-design/references/impression-motion.md`, or `Motion Tier: custom` pairs bespoke 2.5D parallax,
+  WebGL/Three.js, or View Transitions with `site-art-direction/references/capability-routing.md` cleanup
+  and reduced-motion fallbacks. Everything else stays as above.
 - A missing CMS entry returns `Astro.rewrite("/404")`, never a redirect. Keep the
   middleware's security headers, `/llms.txt` sections and RichText block renderers in
   step with new routes, collections and Portable Text types.
