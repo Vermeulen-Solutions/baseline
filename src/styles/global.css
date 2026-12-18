@@ -1430,8 +1430,13 @@
 		position: sticky;
 		inset-block-start: 0;
 		z-index: var(--z-sticky);
-		transition: background-color var(--duration-base) var(--ease-smooth), border-color var(--duration-base) var(--ease-smooth), box-shadow var(--duration-base) var(--ease-smooth), padding-block var(--duration-base) var(--ease-smooth);
 		border-block-end: 1px solid transparent;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		:where([data-sticky-header]) {
+			transition: background-color var(--duration-base) var(--ease-smooth), border-color var(--duration-base) var(--ease-smooth), box-shadow var(--duration-base) var(--ease-smooth), padding-block var(--duration-base) var(--ease-smooth);
+		}
 	}
 
 	/* data-scrolled is paint-only (one 16px threshold). Size changes go on [data-compact], which the

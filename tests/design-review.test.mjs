@@ -1010,4 +1010,5 @@ test('review overlay layers popovers above drawers and tuners so Send/Composer n
   assert.match(overlaySrc, /data-act="pick"\s+aria-label="Comment tool"/);
   assert.match(overlaySrc, /btn\.setAttribute\('aria-label', `Pin \$\{idx \+ 1\}:/);
   assert.match(overlaySrc, /this\.els\.topVpBar\.classList\.add\('is-yielding'\)/);
+  assert.match(overlaySrc, /data-send-mark\s+min="0"\s+max="10"\s+step="0\.1"/);
 });
