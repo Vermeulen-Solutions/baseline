@@ -510,3 +510,15 @@ test('a redesign keeps the direction it replaces under a Superseded heading; a s
   const pasted = record + '\n\n## Notes\n\n- **Aesthetic Lane:** Custom / existing brand — a stale copy\n';
   assert.match(validateRecord(pasted).join('\n'), /Found 2 record bodies/);
 });
+
+test('Stage 5 Interactive Pre-Flight and Assessment A cover live state checks before owner review', () => {
+  const buildGuide = readFileSync('.agents/skills/new-site-workflow/references/build-verify-launch.md', 'utf8');
+  assert.match(buildGuide, /\*\*Interactive Pre-Flight\*\*/);
+  assert.match(buildGuide, /--sweep 320-1440:16 --reduced-motion --noscript --contrast/);
+  assert.match(buildGuide, /mobile `Menu` drawer/);
+  assert.match(buildGuide, /sticky-header clearance/);
+
+  const impeccableGuide = readFileSync('.agents/skills/new-site-workflow/references/impeccable-passes.md', 'utf8');
+  assert.match(impeccableGuide, /exercises live interactive states/);
+  assert.match(impeccableGuide, /#id` anchor jumps/);
+});

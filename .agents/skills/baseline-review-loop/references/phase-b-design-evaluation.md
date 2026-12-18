@@ -4,13 +4,14 @@ Read after Phase A is green to stress-test whether Baseline's art-direction and 
 
 ## 1. Rotating compact briefs (prevent overfitting)
 
-Alternate across three concise starting briefs under `C:\dev\baseline-trials\fixtures\` with pre-gathered `audit/world/` images so the loop evaluates design judgment instead of asset scraping or CMS scaffolding:
+Alternate across four concise starting briefs under `C:\dev\baseline-trials\fixtures\` with pre-gathered `audit/world/` images so the loop evaluates design judgment instead of asset scraping or CMS scaffolding:
 
 | Rotation | Brief summary | Visual challenge tested |
 | --- | --- | --- |
 | **Brief 1 (Bilingual Atelier)** | Independent bicycle framebuilder in Swiss French + English (default), dark/light surface toggle, one `.surface-glass` header/callout | Long French title reflow, tabular pricing/hours facts, missing testimonials honesty, dark/light contrast |
 | **Brief 2 (Nocturnal Concert Hall)** | Small independent chamber & electronic venue (`Motion Tier: impression`), dark-first grounds, schedule table + programme highlights | Dark-ground elevation monotonicity, asymmetric split vs. calendar legibility, motion containment at `390px` |
 | **Brief 3 (Civic Makerspace Timetable)** | Community wood/metal shop directory (`Layout Grid: columns`), filterable workshop table, open-hours strip | Non-card list presentation, tabular numbers, dense multi-column collapse to `390px` without squeezed strips |
+| **Brief 4 (Kinetic Sound & Light Pavilion)** | Seasonal spatial acoustics and kinetic light installation venue (`Motion Tier: custom`, `Layout Grid: freeform`), bespoke interactive `<canvas>`/2.5D acoustic depth stage + filterable installation chambers | Asymmetric dark-gallery composition, reduced-motion static canvas fallback, `--noscript` readability, custom interactive state cleanup |
 
 Start directly at Stage 4 concepts (`audit/visual-concepts/round-1/`) or a Stage 5 seed section, using pre-populated Stage 1–3 context files.
 
