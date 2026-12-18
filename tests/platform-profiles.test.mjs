@@ -105,6 +105,7 @@ test('browser review guidance ships complete on every profile without a runtime 
   const focusedReferences = [
     '.agents/skills/site-art-direction/references/reference-research.md',
     '.agents/skills/site-art-direction/references/inspicado-mcp.md',
+    '.agents/skills/site-art-direction/references/interaction-research.md',
     '.agents/skills/site-art-direction/references/brand-assets.md',
     '.agents/skills/site-art-direction/references/editorial-illustration.md',
     '.agents/skills/astro-site-design/references/screen-reader-checks.md',
