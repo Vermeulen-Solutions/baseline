@@ -2072,10 +2072,11 @@
       const existingStyle = document.getElementById(styleId);
       const record = this._variantOriginals.get(remixId);
 
-      // Restore original section DOM node cleanly on Current
+      // Restore original section DOM node (or remove inserted preview) cleanly
       if (!key) {
-        if (record && record.hostNode?.isConnected && record.origNode) {
-          record.hostNode.replaceWith(record.origNode);
+        if (record && record.hostNode?.isConnected) {
+          if (record.mode === 'insert') record.hostNode.remove();
+          else if (record.origNode) record.hostNode.replaceWith(record.origNode);
           record.hostNode = null;
         }
         if (existingStyle) existingStyle.remove();
@@ -2096,7 +2097,40 @@
         }
       }
 
+      const isInsert = bundle?.manifest?.mode === 'insert';
+      const insertPos = bundle?.manifest?.insertPosition === 'before' ? 'before' : 'after';
       const sel = bundle?.manifest?.sectionSelector || record?.selector || '';
+
+      if (isInsert) {
+        let anchor = record?.origNode?.isConnected ? record.origNode : null;
+        if (!anchor && sel) {
+          try { anchor = document.querySelector(sel); } catch { anchor = null; }
+        }
+        if (!anchor || !anchor.parentElement) {
+          try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
+          return;
+        }
+        if (record?.hostNode?.isConnected) record.hostNode.remove();
+        const host = document.createElement('div');
+        host.setAttribute('data-br-variant', `${remixId}:${key}`);
+        host.style.display = 'block';
+        host.innerHTML = bundle.html;
+        if (insertPos === 'before') anchor.parentElement.insertBefore(host, anchor);
+        else anchor.parentElement.insertBefore(host, anchor.nextSibling);
+        this._variantOriginals.set(remixId, { origNode: anchor, hostNode: host, selector: sel, mode: 'insert' });
+        let styleEl = existingStyle;
+        if (!styleEl && document.head) {
+          styleEl = document.createElement('style');
+          styleEl.id = styleId;
+          document.head.appendChild(styleEl);
+        }
+        if (styleEl) styleEl.textContent = bundle.scopedCss || '';
+        try { host.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+        try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
+        if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+        return;
+      }
+
       let currentTarget = record?.hostNode?.isConnected ? record.hostNode : (record?.origNode?.isConnected ? record.origNode : null);
       if (!currentTarget && sel) {
         try { currentTarget = document.querySelector(sel); } catch { currentTarget = null; }
@@ -2106,7 +2140,7 @@
         return;
       }
 
-      const saved = record || { origNode: currentTarget, hostNode: null, selector: sel };
+      const saved = record || { origNode: currentTarget, hostNode: null, selector: sel, mode: 'replace' };
       if (!saved.hostNode) saved.origNode = currentTarget;
 
       const host = document.createElement('div');

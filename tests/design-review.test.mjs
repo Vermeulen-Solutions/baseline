@@ -1421,3 +1421,64 @@ test('phase 4 fast-loop polish: hoisted Remix, Order, State, no-capture URL, and
   assert.throws(() => applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#fff; color: red' }), /Invalid CSS value/);
   rmSync(tmp, { recursive: true, force: true });
 });
+
+test('insert section flow: kind:insert sanitization, formatText, CLI flags, and mode:insert manifest', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="add-section-btn"/);
+  assert.match(shellHtml, /id="insert-composer"/);
+  assert.match(shellHtml, /id="insert-types"/);
+  assert.match(shellHtml, /id="insert-submit"/);
+
+  const ins = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    selector: '#hero',
+    variantCount: 2,
+    insertSpec: {
+      position: 'after',
+      anchorSelector: '#hero',
+      anchorLabel: 'Hero',
+      sectionType: 'Testimonials',
+    },
+    text: '',
+  });
+  assert.equal(ins.kind, 'insert');
+  assert.equal(ins.insertSpec.position, 'after');
+  assert.equal(ins.insertSpec.sectionType, 'Testimonials');
+  const txt = formatText([{ id: 'c-11', status: 'open', ...ins }]);
+  assert.match(txt, /insert:\s+Testimonials \(2 variants\) after #hero \(Hero\)/);
+  assert.match(txt, /--mode insert --position after --section "#hero"/);
+
+  const fallback = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    insertSpec: { position: 'sideways', anchorSelector: '#work', sectionType: 'NotAType' },
+  });
+  assert.equal(fallback.insertSpec.position, 'after');
+  assert.equal(fallback.insertSpec.sectionType, 'Custom');
+
+  const pub = parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--mode', 'insert', '--position', 'before']);
+  assert.equal(pub.mode, 'insert');
+  assert.equal(pub.position, 'before');
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--mode', 'append']), /--mode/);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--position', 'inside']), /--position/);
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'br-ins-'));
+  const m = publishVariant({
+    storeDir: tmp,
+    id: 'ins-1',
+    key: 'a',
+    label: 'A',
+    route: '/',
+    mode: 'insert',
+    insertPosition: 'before',
+    sectionSelector: '#contact',
+    html: '<section><p>New</p></section>',
+    css: 'p { margin: 0; }',
+  });
+  assert.equal(m.mode, 'insert');
+  assert.equal(m.insertPosition, 'before');
+  rmSync(tmp, { recursive: true, force: true });
+});

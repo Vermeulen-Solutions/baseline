@@ -484,6 +484,14 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .order-item:hover { border-color: var(--line-strong); }
     .order-item__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex: 1 1 auto; }
     .order-item__btns { display: flex; gap: 3px; flex: 0 0 auto; }
+    .insert-slot {
+      width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
+      height: 14px; border: 0; background: transparent; color: var(--text-faint);
+      font: 600 10px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity 120ms ease;
+    }
+    .insert-slot::before, .insert-slot::after { content: ""; flex: 1; height: 1px; background: rgba(167, 139, 250, 0.35); }
+    .order-list:hover .insert-slot, .insert-slot:focus-visible, .insert-slot:hover { opacity: 1; }
+    .insert-slot:hover { color: #ddd6fe; }
 
     /* Remix tab */
     .card {
@@ -729,12 +737,39 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         </div>
       </section>
 
-      <!-- LAYERS TAB: Section Order -->
+      <!-- LAYERS TAB: Section Order + Add section -->
       <section class="rail-pane" id="pane-layers" role="tabpanel" aria-labelledby="tab-layers" hidden>
         <div class="rail-scroll">
           <div class="sec">
-            <div class="sec-head"><h3 class="sec-title">Section order</h3><span class="size">Hover to highlight</span></div>
+            <div class="sec-head">
+              <h3 class="sec-title">Section order</h3>
+              <button type="button" class="btn btn--sm btn--ghost" id="add-section-btn">+ Add section</button>
+            </div>
             <ul class="order-list" id="order-list"><li><span class="size">Loading sections…</span></li></ul>
+          </div>
+
+          <div class="card card--remix" id="insert-composer" role="region" aria-label="Request new section" hidden>
+            <div class="row-between" style="flex-wrap:nowrap;">
+              <strong id="insert-title" style="min-width:0;flex:1 1 auto;font-size:12px;color:#ede9fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Add section</strong>
+              <button type="button" class="btn btn--sm btn--ghost" id="insert-close" style="flex:0 0 auto;">Close</button>
+            </div>
+            <div class="row-between">
+              <span class="size" id="insert-slot-label">After section</span>
+              <div class="row">
+                <button type="button" class="vbtn" id="insert-pos-before" aria-pressed="false">Before</button>
+                <button type="button" class="vbtn" id="insert-pos-after" aria-pressed="true">After</button>
+              </div>
+            </div>
+            <div class="pill-grid" id="insert-types"></div>
+            <textarea class="input" id="insert-note" rows="2" placeholder="Optional direction (e.g. 3-column quotes, cardless)…"></textarea>
+            <div class="row-between">
+              <div class="row">
+                <span class="size">Variants:</span>
+                <button type="button" class="vbtn" id="insert-n2" aria-pressed="false">2</button>
+                <button type="button" class="vbtn" id="insert-n3" aria-pressed="true">3</button>
+              </div>
+              <button type="button" class="btn btn--remix btn--sm" id="insert-submit">Request section</button>
+            </div>
           </div>
         </div>
         <div class="rail-foot">
@@ -1365,12 +1400,110 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
       });
 
-      // Layers tab: Section order
+      // Layers tab: Section order + Add section
       const orderList = document.getElementById('order-list');
       const orderReset = document.getElementById('order-reset');
       const orderSend = document.getElementById('order-send');
+      const addSectionBtn = document.getElementById('add-section-btn');
+      const insertComposer = document.getElementById('insert-composer');
+      const insertClose = document.getElementById('insert-close');
+      const insertSlotLabel = document.getElementById('insert-slot-label');
+      const insertPosBefore = document.getElementById('insert-pos-before');
+      const insertPosAfter = document.getElementById('insert-pos-after');
+      const insertTypesEl = document.getElementById('insert-types');
+      const insertNote = document.getElementById('insert-note');
+      const insertN2 = document.getElementById('insert-n2');
+      const insertN3 = document.getElementById('insert-n3');
+      const insertSubmit = document.getElementById('insert-submit');
+      const SECTION_TYPES = ['Testimonials', 'Pricing', 'FAQ', 'Proof / Stats', 'Feature split', 'Process', 'Team', 'Gallery', 'CTA', 'Logo strip', 'Contact', 'Custom'];
       let orderBaseline = [];
       let orderCurrent = [];
+      let insertAnchor = null;
+      let insertPosition = 'after';
+      let insertType = 'Testimonials';
+      let insertCount = 3;
+
+      const syncInsertPos = () => {
+        insertPosBefore.setAttribute('aria-pressed', String(insertPosition === 'before'));
+        insertPosAfter.setAttribute('aria-pressed', String(insertPosition === 'after'));
+        if (insertAnchor) insertSlotLabel.textContent = (insertPosition === 'before' ? 'Before: ' : 'After: ') + insertAnchor.label;
+      };
+      const syncInsertCount = () => {
+        insertN2.setAttribute('aria-pressed', String(insertCount === 2));
+        insertN3.setAttribute('aria-pressed', String(insertCount === 3));
+      };
+      for (const name of SECTION_TYPES) {
+        const chip = document.createElement('button');
+        chip.type = 'button'; chip.className = 'chip'; chip.textContent = name;
+        chip.setAttribute('aria-pressed', String(name === insertType));
+        chip.addEventListener('click', () => {
+          insertType = name;
+          for (const c of insertTypesEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c.textContent === name));
+        });
+        insertTypesEl.appendChild(chip);
+      }
+      const openInsertComposer = (anchor, position = 'after') => {
+        if (!anchor) return;
+        insertAnchor = anchor;
+        insertPosition = position === 'before' ? 'before' : 'after';
+        syncInsertPos();
+        insertComposer.hidden = false;
+        insertComposer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+      addSectionBtn.addEventListener('click', () => {
+        const fallback = orderCurrent.length > 1 ? orderCurrent[orderCurrent.length - 2] : orderCurrent[0];
+        if (fallback) openInsertComposer(fallback, 'after');
+      });
+      insertClose.addEventListener('click', () => { insertComposer.hidden = true; });
+      insertPosBefore.addEventListener('click', () => { insertPosition = 'before'; syncInsertPos(); });
+      insertPosAfter.addEventListener('click', () => { insertPosition = 'after'; syncInsertPos(); });
+      insertN2.addEventListener('click', () => { insertCount = 2; syncInsertCount(); });
+      insertN3.addEventListener('click', () => { insertCount = 3; syncInsertCount(); });
+      insertSubmit.addEventListener('click', async () => {
+        if (!insertAnchor) return;
+        insertSubmit.disabled = true; insertSubmit.textContent = 'Sending…';
+        try {
+          const dir = insertNote.value.trim();
+          const res = await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'insert',
+              page: lastPath || '/',
+              selector: insertAnchor.selector,
+              label: 'New ' + insertType + ' section',
+              sectionSelector: insertAnchor.selector,
+              sectionLabel: insertAnchor.label,
+              variantCount: insertCount,
+              insertSpec: {
+                position: insertPosition,
+                anchorSelector: insertAnchor.selector,
+                anchorLabel: insertAnchor.label,
+                sectionType: insertType,
+              },
+              text: dir || ('Add ' + insertType + ' section ' + insertPosition + ' ' + insertAnchor.label),
+            }),
+          });
+          if (res.ok) {
+            await fetch('/__review/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'Add ' + insertType + ' section requested' }) });
+            insertNote.value = '';
+            insertComposer.hidden = true;
+            loadNotes();
+          }
+        } finally {
+          insertSubmit.disabled = false; insertSubmit.textContent = 'Request section';
+        }
+      });
+
+      const makeInsertSlot = (anchor, pos, title) => {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'insert-slot'; b.textContent = '+';
+        b.title = title; b.setAttribute('aria-label', title);
+        b.addEventListener('click', () => openInsertComposer(anchor, pos));
+        li.appendChild(b);
+        return li;
+      };
       const broadcastOrder = () => {
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
         const selectors = orderCurrent.map((s) => s.selector);
@@ -1382,6 +1515,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           orderList.innerHTML = '<li><span class="size">No sections found on this route.</span></li>';
           return;
         }
+        orderList.appendChild(makeInsertSlot(orderCurrent[0], 'before', 'Insert section before ' + orderCurrent[0].label));
         orderCurrent.forEach((item, idx) => {
           const li = document.createElement('li');
           li.className = 'order-item';
@@ -1412,6 +1546,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           bw.append(up, down);
           li.append(lbl, bw);
           orderList.appendChild(li);
+          orderList.appendChild(makeInsertSlot(item, 'after', 'Insert section after ' + item.label));
         });
       };
       orderReset.addEventListener('click', () => {
@@ -1625,10 +1760,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           });
           variantPills.appendChild(b);
         };
-        makePill('Current', null);
+        makePill(m.mode === 'insert' ? 'None' : 'Current', null);
         for (const v of m.variants) makePill(v.label || v.key.toUpperCase(), v.key);
         const sel = m.variants.find((v) => v.key === activeVariantKey);
-        variantSummary.textContent = sel?.summary || 'Comparing original section';
+        variantSummary.textContent = sel?.summary || (m.mode === 'insert' ? 'Hidden (comparing without new section)' : 'Comparing original section');
         variantKeep.disabled = !activeVariantKey;
         syncRemixEmpty();
       };
@@ -1814,7 +1949,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           sel.className = 'note-sel';
           sel.textContent = (c.sectionLabel || c.label || c.selector || 'element');
           const st = document.createElement('span');
-          st.textContent = c.kind === 'remix' ? 'remix' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : c.status));
+          st.textContent = c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : c.status)));
           meta.append(sel, st);
           const body = document.createElement('div');
           body.className = 'note-text';
@@ -1844,19 +1979,20 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
       const updatePendingIndicator = (store) => {
         const list = Array.isArray(store?.comments) ? store.comments : [];
-        const pending = list.find((c) => c.kind === 'remix' && (c.status === 'open' || c.status === 'acknowledged'));
+        const pending = list.find((c) => (c.kind === 'remix' || c.kind === 'insert') && (c.status === 'open' || c.status === 'acknowledged'));
         if (!pending) {
           remixPendingEl.hidden = true;
           if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; }
           return;
         }
-        const labelTxt = pending.sectionLabel || pending.label || 'section';
+        const labelTxt = pending.kind === 'insert' ? (pending.insertSpec?.sectionType || 'section') : (pending.sectionLabel || pending.label || 'section');
+        const prefix = pending.kind === 'insert' ? 'Adding ' : 'Working on ';
         const started = Date.parse(pending.createdAt || '') || Date.now();
         const tick = () => {
           const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
           const m = Math.floor(sec / 60);
           const s = String(sec % 60).padStart(2, '0');
-          remixPendingText.textContent = 'Working on ' + labelTxt + ' · ' + m + ':' + s;
+          remixPendingText.textContent = prefix + labelTxt + ' · ' + m + ':' + s;
         };
         tick();
         remixPendingEl.hidden = false;
@@ -2059,6 +2195,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (e.key === 'Escape') {
           closePops();
           if (!remixComposer.hidden) closeRemixShell(true);
+          if (!insertComposer.hidden) insertComposer.hidden = true;
           if (currentDraft) clearCommentDraft();
         }
       });

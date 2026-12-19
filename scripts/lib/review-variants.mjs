@@ -215,9 +215,13 @@ export function publishVariant({
   route = '/',
   sectionSelector = '',
   sectionLabel = '',
+  mode = 'replace',
+  insertPosition = 'after',
 }) {
   if (!isValidRemixId(id)) throw Error('Invalid remix --id (use letters, digits, hyphens; max 64 chars).');
   if (!isValidVariantKey(key)) throw Error('Invalid variant --key (use a single lowercase letter a-z).');
+  const cleanMode = mode === 'insert' ? 'insert' : 'replace';
+  const cleanPos = insertPosition === 'before' ? 'before' : 'after';
   const cleanHtml = sanitizeVariantHtml(html);
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
@@ -233,6 +237,8 @@ export function publishVariant({
   let manifest = {
     id,
     route: route || '/',
+    mode: cleanMode,
+    ...(cleanMode === 'insert' ? { insertPosition: cleanPos } : {}),
     sectionSelector: String(sectionSelector || '').trim().slice(0, 260),
     sectionLabel: String(sectionLabel || '').trim().slice(0, 80),
     status: 'ready',
@@ -250,6 +256,8 @@ export function publishVariant({
           ...manifest,
           ...existing,
           route: route || existing.route || '/',
+          mode: mode === 'insert' || existing.mode === 'insert' ? 'insert' : 'replace',
+          ...((mode === 'insert' || existing.mode === 'insert') ? { insertPosition: insertPosition === 'before' ? 'before' : (existing.insertPosition === 'before' ? 'before' : 'after') } : {}),
           sectionSelector: sectionSelector ? String(sectionSelector).trim().slice(0, 260) : (existing.sectionSelector || ''),
           sectionLabel: sectionLabel ? String(sectionLabel).trim().slice(0, 80) : (existing.sectionLabel || ''),
           status: 'ready',
