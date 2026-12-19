@@ -37,6 +37,7 @@ import {
 } from '../scripts/design-review.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
 import {
+  checkVariantResponsiveness,
   cleanVariants,
   listVariantManifests,
   publishVariant,
@@ -1707,4 +1708,23 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(shellHtml, /baseline-review:variant-rects/);
   assert.match(overlaySrc, /_postVariantRects/);
   assert.match(overlaySrc, /act === 'set-variant-targets'/);
+  // Round 3 audit fixes: execute emitted truncatePreview to guarantee \s survives template literals!
+  const tpMatch = shellHtml.match(/const truncatePreview = \(raw, maxLen = 120\) => \{([\s\S]*?)\n      \};/);
+  assert.ok(tpMatch, 'truncatePreview should exist in emitted shell script');
+  const truncatePreviewFn = new Function('raw', 'maxLen = 120', tpMatch[1]);
+  assert.equal(truncatePreviewFn('Workshop & Press Notes'), 'Workshop & Press Notes');
+  assert.equal(truncatePreviewFn('  Workshop   & Press  Notes  '), 'Workshop & Press Notes');
+  assert.match(shellHtml, /1 \? ' applies' : 's apply'/);
+  assert.match(shellHtml, /const totalUnsent = unsent \+ designPending\.length/);
+  assert.match(shellHtml, /stickyHeaderBottom/);
+  assert.match(shellHtml, /max-width: 1180px/);
+  assert.match(shellHtml, /availStripW = Math\.max\(120, visRight - visLeft - 4\)/);
+  assert.match(overlaySrc, /if \(!entry\.nodes \|\| !entry\.nodes\.length\) continue;/);
+  assert.match(overlaySrc, /isContainer = target && \/\^\(SECTION\|MAIN/);
+  assert.match(overlaySrc, /stickyHeaderBottom/);
+  // Remix responsiveness guard.
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); }').length, 1);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; }').length, 1);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }').length, 0);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); } @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }').length, 0);
 });

@@ -182,14 +182,17 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .remix-pending {
       display: inline-flex; align-items: center; gap: 6px;
       height: 26px; padding: 0 9px; border-radius: 999px;
+      max-width: 190px; min-width: 0; overflow: hidden;
       border: 1px solid rgba(167, 139, 250, 0.4);
       background: rgba(167, 139, 250, 0.12);
       color: #ddd6fe; font-size: 11px; font-weight: 500; white-space: nowrap;
     }
+    .remix-pending span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .remix-pending[hidden] { display: none; }
-    .remix-pulse { width: 7px; height: 7px; border-radius: 999px; background: var(--remix); animation: brPulse 1.2s ease-in-out infinite; }
+    .remix-pulse { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 999px; background: var(--remix); animation: brPulse 1.2s ease-in-out infinite; }
     @keyframes brPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
     @media (prefers-reduced-motion: reduce) { .remix-pulse { animation: none; } }
+    @media (max-width: 1180px) { .remix-pending { max-width: 116px; } }
 
     /* Popovers anchored under top bar */
     .pop {
@@ -1692,7 +1695,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (siteCountShared) siteCountShared.textContent = String(siteMeta.sharedNotes || 0);
         if (siteSharedBanner && siteSharedText) {
           siteSharedBanner.hidden = !(siteMeta.sharedNotes > 0);
-          siteSharedText.textContent = siteMeta.sharedNotes + ' shared cross-site note' + (siteMeta.sharedNotes === 1 ? '' : 's') + ' apply across all routes.';
+          siteSharedText.textContent = siteMeta.sharedNotes + ' shared cross-site note' + (siteMeta.sharedNotes === 1 ? ' applies' : 's apply') + ' across all routes.';
         }
         if (siteSummary) {
           const parts = [total + ' route' + (total === 1 ? '' : 's')];
@@ -2680,6 +2683,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           const visBottom = Math.min(Math.round(ifrRect.bottom - colRect.top), boxTop + boxH);
           if (visRight - visLeft < 60 || visBottom - visTop < 24) continue;
 
+          const ifrTop = Math.round(ifrRect.top - colRect.top);
+          const headerOff = Number(info.stickyHeaderBottom) > 0 ? Math.round(info.stickyHeaderBottom * sy) : 0;
+          const minStripTop = ifrTop + headerOff + 6;
+          // Hide strip when section has already scrolled mostly under a sticky header.
+          if (boxTop < ifrTop + headerOff - 12 && visBottom < minStripTop + 44) continue;
+
           const box = document.createElement('div');
           box.className = 'remix-strip-box';
           box.style.left = visLeft + 'px';
@@ -2695,11 +2704,16 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           strip.dataset.remixId = m.id;
           const activeKey = selectedByRemix.get(m.id) ?? null;
 
-          const lbl = document.createElement('span');
-          lbl.className = 'remix-strip__label';
-          lbl.textContent = m.sectionLabel || m.id;
-          lbl.title = (m.sectionLabel || m.id) + (m.mode === 'insert' ? ' (insert preview)' : '');
-          strip.appendChild(lbl);
+          // Keep the strip neatly inside the active iframe's horizontal bounds (never overlapping Phone).
+          const availStripW = Math.max(120, visRight - visLeft - 4);
+          strip.style.maxWidth = availStripW + 'px';
+          if (availStripW >= 290) {
+            const lbl = document.createElement('span');
+            lbl.className = 'remix-strip__label';
+            lbl.textContent = m.sectionLabel || m.id;
+            lbl.title = (m.sectionLabel || m.id) + (m.mode === 'insert' ? ' (insert preview)' : '');
+            strip.appendChild(lbl);
+          }
 
           const makeStripBtn = (txt, keyVal, titleTxt = '') => {
             const b = document.createElement('button');
@@ -2739,9 +2753,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           });
           strip.appendChild(keepBtn);
 
-          // Place strip cleanly above the section border (clamped inside stage-col top).
-          const stripTop = Math.max(8, visTop - 38);
-          const stripLeft = Math.max(8, Math.min(visLeft, colRect.width - 280));
+          // Place strip cleanly above the section border and clear any sticky header.
+          const stripTop = Math.max(minStripTop, visTop - 38);
+          const stripLeft = Math.max(Math.round(ifrRect.left - colRect.left) + 2, visLeft);
           strip.style.top = stripTop + 'px';
           strip.style.left = stripLeft + 'px';
           remixStripLayer.appendChild(strip);
@@ -2956,12 +2970,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         });
       }
       const truncatePreview = (raw, maxLen = 120) => {
-        const s = String(raw || '').replace(/\s+/g, ' ').trim();
+        const s = String(raw || '').replace(/\\s+/g, ' ').trim();
         if (s.length <= maxLen) return s;
         const sliced = s.slice(0, maxLen);
         const lastSpace = sliced.lastIndexOf(' ');
         const cut = lastSpace >= Math.floor(maxLen * 0.5) ? sliced.slice(0, lastSpace) : sliced;
-        return cut.replace(/[\s,.;:]+$/g, '') + '…';
+        return cut.replace(/[\\s,.;:]+$/g, '') + '…';
       };
       const collectPendingDesignChanges = () => {
         const changes = [...tunerChanges];
@@ -2993,6 +3007,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (unsent > 0) lines.push(['Notes & pins', unsent + ' unsent']);
         if (designPending.length) lines.push(['Design overrides', designPending.length + ' unsent']);
         if (orderDirty) lines.push(['Section order', 'modified']);
+        const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0);
+        if (dockUnsent) {
+          dockUnsent.textContent = String(totalUnsent);
+          dockUnsent.hidden = totalUnsent === 0;
+        }
+        if (dockSend) dockSend.dataset.hasUnsent = String(totalUnsent > 0);
+        if (sendMeta) sendMeta.textContent = totalUnsent > 0 ? totalUnsent + ' unsent' : (open.length + ' sent');
         if (!lines.length) {
           sendManifestEl.hidden = true;
           sendManifestEl.innerHTML = '';

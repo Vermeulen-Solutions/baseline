@@ -1669,6 +1669,8 @@ async function main() {
       css,
     });
     console.log(`${manifest.id}:${options.key} published (${manifest.variants.length} variant(s))`);
+    const published = manifest.variants.find((v) => v.key === options.key);
+    for (const w of published?.warnings || []) console.warn(`Warning: ${w}`);
     return;
   }
 

@@ -1342,6 +1342,7 @@
     }
     for (const entry of snapshot.emptiedContainers || []) {
       try {
+        if (!entry.nodes || !entry.nodes.length) continue;
         if (entry.hadAttr) entry.el.setAttribute('data-br-stress-empty', entry.attrVal);
         else entry.el.removeAttribute('data-br-stress-empty');
         entry.el.textContent = '';
@@ -1999,10 +2000,12 @@
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
         else if (act === 'set-stress') this.setStress(data.preset || 'real');
         else if (act === 'apply-copy-preview') {
-          if (data.selector && typeof data.text === 'string') {
+          if (data.selector && typeof data.text === 'string' && data.text.length > 0) {
             try {
               const target = document.querySelector(data.selector);
-              if (target && !target.closest('baseline-review-overlay')) {
+              const isContainer = target && /^(SECTION|MAIN|HEADER|FOOTER|BODY|HTML|ARTICLE|NAV|ASIDE)$/.test(target.tagName);
+              const hasBlockKids = target && Boolean(target.querySelector?.('section, article, div, p, ul, ol, h1, h2, h3, h4, h5, h6, figure, table, form'));
+              if (target && !isContainer && !hasBlockKids && !target.closest('baseline-review-overlay')) {
                 target.textContent = data.text;
               }
             } catch {}
@@ -2601,6 +2604,15 @@
       if (!this._shellHosted || !Array.isArray(this._variantTargets) || !this._variantTargets.length) return;
       const vh = window.innerHeight || 0;
       const vw = window.innerWidth || 0;
+      let stickyHeaderBottom = 0;
+      const hdr = document.querySelector('header[data-sticky-header], header, [role="banner"]');
+      if (hdr && !hdr.closest('baseline-review-overlay')) {
+        const hcs = window.getComputedStyle(hdr);
+        if (hcs.position === 'sticky' || hcs.position === 'fixed') {
+          const hr = hdr.getBoundingClientRect();
+          if (hr.top <= 4 && hr.height > 0 && hr.height < 160) stickyHeaderBottom = Math.round(hr.bottom);
+        }
+      }
       const rects = [];
       for (const t of this._variantTargets) {
         if (!t || !t.id) continue;
@@ -2610,7 +2622,7 @@
           try { el = document.querySelector(t.selector); } catch { el = null; }
         }
         if (!el || !el.isConnected) {
-          rects.push({ remixId: t.id, missing: true, visible: false, rect: null });
+          rects.push({ remixId: t.id, missing: true, visible: false, rect: null, stickyHeaderBottom });
           continue;
         }
         const r = el.getBoundingClientRect();
@@ -2619,6 +2631,7 @@
           remixId: t.id,
           missing: false,
           visible,
+          stickyHeaderBottom,
           rect: {
             left: Math.round(r.left),
             top: Math.round(r.top),
@@ -4039,6 +4052,9 @@
           event.preventDefault();
           event.stopPropagation();
           finish(false);
+        } else {
+          // Keep typing, Ctrl/Cmd+A, and Backspace inside the active editable heading.
+          event.stopPropagation();
         }
       };
       const onBlur = () => finish(false);
