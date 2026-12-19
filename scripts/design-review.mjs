@@ -111,6 +111,8 @@ export function parseArgs(argv) {
     else if (flag === '--route') out.route = value();
     else if (flag === '--section') out.section = value();
     else if (flag === '--section-label') out.sectionLabel = value();
+    else if (flag === '--mode') out.mode = value();
+    else if (flag === '--position') out.position = value();
     else if (flag === '--html') out.html = value();
     else if (flag === '--css') out.css = value();
     else if (flag === '--url') out.url = value();
@@ -157,6 +159,8 @@ export function parseArgs(argv) {
     if (!out.id || !isValidRemixId(out.id)) throw Error('variant-publish requires a valid --id <remix-id>.');
     if (!out.key || !isValidVariantKey(out.key)) throw Error('variant-publish requires --key <a-z>.');
     if (!out.html) throw Error('variant-publish requires --html <file>.');
+    if (out.mode && out.mode !== 'replace' && out.mode !== 'insert') throw Error('--mode must be replace or insert.');
+    if (out.position && out.position !== 'before' && out.position !== 'after') throw Error('--position must be before or after.');
   }
   if (command === 'variant-clean' && !out.all && (!out.id || !isValidRemixId(out.id))) {
     throw Error('variant-clean requires --id <remix-id> or --all.');
@@ -488,6 +492,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const orderLine = Array.isArray(comment.sectionOrder) && comment.sectionOrder.length
       ? `  order:   ${comment.sectionOrder.map((s, i) => `${i + 1}. ${s.label || s.selector}`).join(' -> ')}`
       : null;
+    const insertLine = comment.kind === 'insert' && comment.insertSpec
+      ? `  insert:  ${comment.insertSpec.sectionType} (${comment.variantCount || 3} variants) ${comment.insertSpec.position} ${comment.insertSpec.anchorSelector}${comment.insertSpec.anchorLabel ? ` (${comment.insertSpec.anchorLabel})` : ''}\n  guide:   publish previews with variant-publish --mode insert --position ${comment.insertSpec.position} --section "${comment.insertSpec.anchorSelector}" --id <id> --key a|b|c; check in Dual (1440 + 390)`
+      : null;
     const sourceLine = (() => {
       const s = comment.source;
       if (!s || typeof s !== 'object') return null;
@@ -541,6 +548,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       remixLine,
       mediaLine,
       orderLine,
+      insertLine,
       ...tunerLines,
       ...copyLines,
       comment.text ? `  note:    ${comment.text}` : null,
@@ -600,7 +608,12 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert']);
+export const SECTION_TYPES = Object.freeze([
+  'Testimonials', 'Pricing', 'FAQ', 'Proof / Stats', 'Feature split', 'Process',
+  'Team', 'Gallery', 'CTA', 'Logo strip', 'Contact', 'Custom',
+]);
+const ALLOWED_SECTION_TYPES = new Set(SECTION_TYPES);
 const ALLOWED_INTENT_TAGS = new Set(REMIX_INTENT_TAGS);
 const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
 
@@ -773,6 +786,17 @@ export function sanitizeCommentInput(body) {
       label: String(s?.label ?? '').trim().slice(0, 80),
     })).filter((s) => s.selector)
     : undefined;
+  const insertSpec = body.insertSpec && typeof body.insertSpec === 'object'
+    ? (() => {
+      const anchorSelector = String(body.insertSpec.anchorSelector ?? '').trim().slice(0, 260);
+      if (!anchorSelector) return undefined;
+      const position = body.insertSpec.position === 'before' ? 'before' : 'after';
+      const anchorLabel = String(body.insertSpec.anchorLabel ?? '').trim().slice(0, 80);
+      const rawType = String(body.insertSpec.sectionType ?? '').trim();
+      const sectionType = ALLOWED_SECTION_TYPES.has(rawType) ? rawType : 'Custom';
+      return { position, anchorSelector, anchorLabel, sectionType };
+    })()
+    : undefined;
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -793,7 +817,7 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 120),
     })).filter((item) => item.target && item.property)
     : undefined;
-  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length) {
+  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
@@ -819,6 +843,7 @@ export function sanitizeCommentInput(body) {
     ...(variantCount ? { variantCount } : {}),
     ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(sectionOrder?.length ? { sectionOrder } : {}),
+    ...(insertSpec ? { insertSpec } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
@@ -1333,7 +1358,7 @@ async function main() {
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
-      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
@@ -1459,6 +1484,8 @@ async function main() {
       route: options.route || '/',
       sectionSelector: options.section || '',
       sectionLabel: options.sectionLabel || '',
+      mode: options.mode || 'replace',
+      insertPosition: options.position || 'after',
       html,
       css,
     });
