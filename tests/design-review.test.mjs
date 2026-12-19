@@ -1643,9 +1643,22 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(shellHtml, /data-stress="long-copy" aria-pressed="true"/);
   assert.match(shellHtml, /data-stress-locked="true"/);
   assert.match(shellHtml, /id="site-note-btn"/);
-  assert.match(shellHtml, /id="site-thumbs-btn"/);
+  assert.match(shellHtml, /id="site-mode-seg"/);
+  assert.match(shellHtml, /id="site-mode-live"/);
+  assert.match(shellHtml, /id="site-mode-thumbs"/);
   assert.match(shellHtml, /data-site-filter="notes"/);
   assert.match(shellHtml, /data-site-filter="issues"/);
+  // PR #333 audit fixes: note card truncation, shimmer, mood baseline guard, Jump hidden on shared notes, dual fit guard.
+  assert.match(shellHtml, /\.note-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(shellHtml, /\.note-card\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/);
+  assert.match(shellHtml, /\.note-status\s*\{[^}]*flex:\s*0 0 auto;/);
+  assert.match(shellHtml, /overflow-wrap:\s*anywhere;/);
+  assert.match(shellHtml, /data-loading="true"/);
+  assert.match(shellHtml, /br-shimmer/);
+  assert.match(shellHtml, /moodInitialBaseline/);
+  assert.match(shellHtml, /moodBaselineFrozen/);
+  assert.match(shellHtml, /!isSharedNote && c\.selector/);
+  assert.match(shellHtml, /dualDeskFit\.clientWidth < 100/);
 
   const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
   assert.doesNotThrow(() => new Function(overlaySrc));
@@ -1658,4 +1671,12 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /data-br-stress-nomedia/);
   assert.match(overlaySrc, /data-br-stress-clone/);
   assert.match(overlaySrc, /data-br-stress-empty/);
+  // PR #333 audit fixes in overlay: word-boundary ellipsis, brand skip, CTA cluster skip, large SVG plate handling, CLS reset.
+  assert.match(overlaySrc, /function truncateWordBoundary/);
+  assert.match(overlaySrc, /allActionLinks/);
+  assert.match(overlaySrc, /isSvgAsset && Math\.max\(estW, estH\) < 120/);
+  assert.match(overlaySrc, /_clsIgnoreUntil/);
+  assert.match(overlaySrc, /takeRecords\?\.\(\)/);
+  assert.match(overlaySrc, /this\._clsValue = 0/);
+  assert.match(overlaySrc, /Keep site brand wordmark links intact/);
 });
