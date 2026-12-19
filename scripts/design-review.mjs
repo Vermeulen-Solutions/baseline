@@ -802,9 +802,52 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .variant-bar[hidden] { display: none; }
     .variant-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
     .variant-title { font-size: 11px; font-weight: 600; color: #ddd6fe; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
-    .variant-select { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.14); color: #ede9fe; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .variant-select {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 28px;
+      line-height: 26px;
+      padding: 0 26px 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      background-color: rgba(167, 139, 250, 0.16);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23ede9fe' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      color: #ede9fe;
+      font: 600 12px/26px system-ui, -apple-system, sans-serif;
+      vertical-align: middle;
+      cursor: pointer;
+    }
     .variant-select[hidden] { display: none; }
     .variant-select option { background: #18181b; color: #f4f4f5; }
+    .remix-pending {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      background: rgba(167, 139, 250, 0.14);
+      color: #ede9fe;
+      font-size: 12px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .remix-pending[hidden] { display: none; }
+    .remix-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #c4b5fd;
+      animation: brPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes brPulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    @media (prefers-reduced-motion: reduce) { .remix-pulse { animation: none; } }
     .variant-summary { font-size: 12px; color: #c4b5fd; max-width: min(44vw, 460px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .variant-warn { font-size: 11px; color: #fda4af; font-family: ui-monospace, monospace; }
     .variant-warn[hidden] { display: none; }
@@ -934,6 +977,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
     <div class="dock-group">
       <button type="button" class="dbtn" data-cmd="drawer" aria-pressed="false">Notes <span class="dbadge" id="dock-count">0</span></button>
+      <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Agent working…</span></span>
       <button type="button" class="dbtn" data-cmd="copy">Copy</button>
       <button type="button" class="dbtn dbtn--send" data-cmd="send" id="dock-send" data-has-unsent="false">Send <span class="dbadge" id="dock-unsent" hidden>0</span></button>
     </div>
@@ -1223,12 +1267,53 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const variantKeep = document.getElementById('variant-keep');
       const variantIterate = document.getElementById('variant-iterate');
       const variantDiscard = document.getElementById('variant-discard');
+      const remixPending = document.getElementById('remix-pending');
+      const remixPendingText = document.getElementById('remix-pending-text');
       let allRemixes = [];
       let activeRemixId = null;
       let activeVariantKey = null;
+      let lastStoreComments = [];
+      let pendingSinceMs = 0;
+      let pendingLabel = '';
+      let pendingTimer = 0;
       const selectedByRemix = new Map();
       const seenRemixIds = new Set();
       let variantsInitialized = false;
+
+      const formatElapsed = (ms) => {
+        const total = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+        return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+      };
+
+      const syncPendingIndicator = () => {
+        const activeRemixComments = lastStoreComments.filter((c) => {
+          if (!c || c.kind !== 'remix' || (c.status !== 'open' && c.status !== 'acknowledged')) return false;
+          if (/^(?:Keep variant|Iterate on remix|Discard remix)\b/i.test(String(c.text || ''))) return false;
+          const reqTime = String(c.createdAt || '');
+          const fulfilled = allRemixes.some((m) => (
+            m && m.status === 'ready' &&
+            (m.route === c.page || (!m.route && c.page === '/')) &&
+            (m.sectionSelector === c.sectionSelector || (c.sectionLabel && m.sectionLabel === c.sectionLabel)) &&
+            String(m.updatedAt || m.createdAt || '') > reqTime
+          ));
+          return !fulfilled;
+        });
+        if (!activeRemixComments.length) {
+          remixPending.hidden = true;
+          if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; }
+          return;
+        }
+        const latest = activeRemixComments[activeRemixComments.length - 1];
+        pendingSinceMs = Date.parse(latest.createdAt || '') || Date.now();
+        const rawSec = String(latest.sectionLabel || latest.sectionSelector || 'section');
+        pendingLabel = rawSec.length > 22 ? rawSec.slice(0, 21) + '…' : rawSec;
+        const paint = () => {
+          remixPendingText.textContent = 'Working on ' + pendingLabel + ' · ' + formatElapsed(pendingSinceMs);
+        };
+        paint();
+        remixPending.hidden = false;
+        if (!pendingTimer) pendingTimer = setInterval(paint, 1000);
+      };
 
       const readyRemixesForRoute = () => allRemixes.filter((m) => m.status === 'ready' && (m.route === lastPath || (!m.route && lastPath === '/')));
 
@@ -1257,6 +1342,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         variantsInitialized = true;
         renderVariantBar();
+        syncPendingIndicator();
       };
 
       variantSelect.addEventListener('change', () => {
@@ -1376,6 +1462,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               const payload = JSON.parse(ev.data);
               if (Array.isArray(payload.variants)) {
                 applyVariantList(payload.variants, true);
+              }
+            } catch {}
+          });
+          shellEs.addEventListener('store', (ev) => {
+            try {
+              const payload = JSON.parse(ev.data);
+              if (payload && Array.isArray(payload.comments)) {
+                lastStoreComments = payload.comments;
+                syncPendingIndicator();
               }
             } catch {}
           });

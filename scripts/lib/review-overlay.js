@@ -2880,7 +2880,7 @@
     _syncSendStyle() {
       const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
       const unsentCount = this.state.comments.filter(
-        (c) => isActiveStatus(c.status) && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
+        (c) => c.status === 'open' && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
       ).length;
       const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
       if (this.els.unsentCountBadge) {

@@ -1258,6 +1258,8 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
   assert.match(shellHtml, /id="variant-bar"/);
   assert.match(shellHtml, /id="variant-select"/);
+  assert.match(shellHtml, /id="remix-pending"/);
+  assert.match(shellHtml, /appearance:\s*none;/);
   assert.match(shellHtml, /p === 'blank' \|\| !p\.startsWith\('\/'\)/);
   assert.match(shellHtml, /data-cmd="remix"/);
   assert.match(shellHtml, /id="variant-keep"/);
