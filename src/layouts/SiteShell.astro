@@ -140,9 +140,18 @@ const routerSupport = pageTransitions !== 'cross-document';
             window.__baseline_applyTheme(undefined, { root, persist: false });
             return;
           }
-          let saved = null;
-          try { saved = localStorage.getItem(STORAGE_KEY); } catch {}
           const pageDefault = root.getAttribute('data-surface-default') || null;
+          const canQuery = typeof document !== 'undefined' && typeof document.querySelector === 'function';
+          const hasControl = canQuery ? Boolean(document.querySelector('[data-surface-toggle], [data-theme-select]')) : true;
+          const hasDarkLock = pageDefault === 'dark' && canQuery && Boolean(document.querySelector('meta[name="darkreader-lock"]'));
+          // Ignore stale localStorage from another site on the same origin when the page declares a
+          // fixed surface without any toggle control, or locks dark mode via darkreader-lock before body parses.
+          const bodyReady = typeof document !== 'undefined' && Boolean(document.body);
+          const allowStored = !((hasDarkLock && (!bodyReady || !hasControl)) || (bodyReady && !hasControl && (pageDefault === 'dark' || pageDefault === 'light')));
+          let saved = null;
+          if (allowStored) {
+            try { saved = localStorage.getItem(STORAGE_KEY); } catch {}
+          }
           const effective = saved || pageDefault;
           root.setAttribute('data-surface-switching', '');
           if (effective === 'dark' || effective === 'light') {
@@ -253,6 +262,7 @@ const routerSupport = pageTransitions !== 'cross-document';
         });
 
         const initPage = () => {
+          applySurface(document.documentElement);
           syncStickyHeader();
           syncStickyHeaderHeight();
           syncSiteMenu();
@@ -315,11 +325,14 @@ const routerSupport = pageTransitions !== 'cross-document';
               btn.setAttribute('aria-pressed', String(active));
               btn.toggleAttribute('data-active', active);
             });
-            root.querySelectorAll('[data-filter-item]').forEach((item) => {
+            let visibleCount = 0;
+            const allItems = root.querySelectorAll('[data-filter-item]');
+            allItems.forEach((item) => {
               const raw = (item.getAttribute('data-filter-item') || '').trim();
               const tokens = raw.split(/[\s,]+/).filter(Boolean);
               const match = category === 'all' || tokens.includes(category);
               if (match) {
+                visibleCount += 1;
                 item.removeAttribute('hidden');
                 item.classList.remove('animate-card-in');
                 if (item instanceof HTMLElement) void item.offsetWidth;
@@ -328,6 +341,10 @@ const routerSupport = pageTransitions !== 'cross-document';
                 item.setAttribute('hidden', '');
               }
             });
+            root.dispatchEvent(new CustomEvent('baseline:filter-change', {
+              bubbles: true,
+              detail: { category, visibleCount, totalCount: allItems.length },
+            }));
           }
         });
       })();
