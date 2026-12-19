@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.17.0",
+  "recordedAt": "2026-12-19T15:33:00.000Z",
+  "sourceCommit": "b0da462cc711a1d1d9bb2b159a9086695b9f2a88",
+  "scope": "Minor release after 0.16.0 with the runtime and EmDash database schema unchanged (Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.8.0, React 19.3.1): Design Canvas Studio Shell v3 (unified top bar, floating mode pill, docked right inspector, Dual and Compare views, live Mood and Token Studio, in-place section and block Remix variants, Add section insert flow, reorder and state controls, 7 P0 MVP fixes), dedicated Design Canvas documentation and generic sample screenshots, bolder editorial defaults and opt-in setup:impression scaffold, creative-freedom and free-concept exploration workflow updates, pixel QA and Stage 5 interactive preflight checks, site-migration guardrails, SEO/privacy/quality checks, skill hygiene and trimming, and updated Windows visual baselines (PRs #292-#329).",
+  "cleanCheckout": {
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "b0da462",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 135
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 166
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 13
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 48
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 53
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "b0da462",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 120
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 145
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 41
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 41,
+          "note": "First run failed at tests/design-review.test.mjs:1342 (fetch /__review/variants); standalone rerun passed all 10 inner checks with exitCode 0 (unit-tests 35.971 s, normal-build 30.852 s, total 92.301 s, exceeding the 60 s local budget)."
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "b0da462",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 121
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 138
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 39
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 46
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 8
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub of the certified commit with the machine's global core.autocrlf=true, one Node version at a time: the engine minimum (22.23.4), the visual renderer (24.22.3) and the CI pin (26.15.0). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "commit": "b0da462",
+    "result": "124 passed, 59 skipped by design, 0 failed (8.3 minutes) after renewing 15 win32 expressive-*.png baselines and tests/visual/baselines/win32/manifest.json in PR #329. Sensitivity self-test: 10 passed, 14 skipped, 0 failed (1.1 minutes)."
+  },
+  "emdashRehearsals": {
+    "reusedFrom": "0.15.0",
+    "note": "EmDash 1.8.0, @emdash-cms/auth 1.8.0, schema tables and editor runtime are unchanged since Standards 0.15.0 (audit/certification-2026-11-18/verification-0.15.0.json)."
+  },
+  "versionDecision": "check:upstream on 19 December: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10, EmDash 1.8.0, @emdash-cms/auth 1.8.0, React 19.3.1, Playwright 1.66.0, Sveltia CMS 5.8.0 and Node 26.15.0 stay certified (no runtime dependency bumps in this release). Astro 7.5.2 and @astrojs/node 11.2.1 (15 December), @playwright/test 1.66.1 (17 December) and @sveltia/cms 5.12.0 (19 December) are left to Renovate and the next runtime review. @cloudflare/kumo 2.22.0 stays held at 2.19.0 (pinned by EmDash 1.8.0). TypeScript 7.1.2 stays held at 6.0.3. Workers types 5.20261217.1, @typescript-eslint/parser 8.76.0, eslint 10.17.0 and impeccable 4.13.16 are left to Renovate and the weekly upstream sync.",
+  "findings": [
+    "Node 22.23.4 and 26.15.0 passed all eleven clean-checkout steps on the first run, including check:ci-fast inside the 60 s local budget (53 s and 46 s).",
+    "Node 24.22.3 passed ten of eleven clean-checkout steps on the first run; check:ci-fast failed once at tests/design-review.test.mjs:1342 (fetch /__review/variants) and passed all ten inner checks on a standalone rerun (unit-tests 35.971 s, normal-build 30.852 s, total 92.301 s, exceeding the 60 s local budget).",
+    "Fifteen stale win32 expressive-*.png visual baselines were renewed and reviewed in PR #329 to reflect grounded section gutters before clean-clone certification."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.0 / Chromium 1259 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
