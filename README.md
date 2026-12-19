@@ -46,6 +46,33 @@ flowchart LR
   E --> F["6. Launch"]
 ```
 
+<p align="center">
+  <a href="docs/design-canvas.md">
+    <img src="docs/images/review-canvas-design.png" alt="Baseline Studio Shell v3 showing a sample site side by side at 1440px and 390px next to the docked Design inspector with live WCAG contrast badges" width="900" />
+  </a>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/design-canvas.md#2-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with section reordering and Add section composer" width="290" /></a><br />
+      <sub><strong>Layers</strong> · Reorder &amp; <code>+ Add section</code></sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing an alternate hero layout across Dual panes" width="290" /></a><br />
+      <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/design-canvas.md#4-notes-pins-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes.png" alt="Notes tab with copy diff, spacing tag, design changes, and verdict" width="290" /></a><br />
+      <sub><strong>Notes</strong> · Pins, diffs &amp; verdict</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a> (fictional sample site shown).</sub>
+</p>
+
 ## Quickstart
 
 Baseline defaults to **EmDash CMS** (Node.js + SQLite locally, with optional Cloudflare Workers + D1 + R2 deployment). If you want file-based Markdown with or without a browser editor instead, see [Using Static or Static + Sveltia instead](#using-static-or-static--sveltia-instead).
@@ -234,7 +261,7 @@ For manual scripting and troubleshooting, see the [command reference](docs/comma
 | Area | Guides |
 | --- | --- |
 | Setup, project files & tools | [Getting started](docs/getting-started.md) · [Command reference](docs/commands.md) · [Agent & MCP setup](docs/agent-documentation.md) |
-| Art direction, tokens & design review | [Art direction](docs/art-direction-workflow.md) · [Design framework](docs/design-framework.md) |
+| Art direction, tokens & design review | [Design canvas](docs/design-canvas.md) · [Art direction](docs/art-direction-workflow.md) · [Design framework](docs/design-framework.md) |
 | Components & expressive patterns | [Reusable public patterns](docs/reusable-public-patterns.md) · [Native composition](docs/native-composition.md) |
 | CMS editing & WordPress migration | [Editorial canvas](docs/emdash-editorial-canvas.md) · [WordPress migration](docs/wordpress-migration.md) · [Editor experience](docs/editor-experience.md) |
 | Deployment & recovery | [Production deployment](docs/production-deployment.md) · [Platform profiles](docs/platform-profiles.md) · [Support boundaries](docs/support-boundaries.md) |
