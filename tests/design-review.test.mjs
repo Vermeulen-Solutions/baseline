@@ -37,6 +37,7 @@ import {
 } from '../scripts/design-review.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
 import {
+  checkVariantQuality,
   checkVariantResponsiveness,
   cleanVariants,
   listVariantManifests,
@@ -1722,9 +1723,19 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /if \(!entry\.nodes \|\| !entry\.nodes\.length\) continue;/);
   assert.match(overlaySrc, /isContainer = target && \/\^\(SECTION\|MAIN/);
   assert.match(overlaySrc, /stickyHeaderBottom/);
-  // Remix responsiveness guard.
+  // Remix quality & responsiveness checks.
   assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); }').length, 1);
   assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; }').length, 1);
   assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }').length, 0);
   assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); } @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }').length, 0);
+  assert.ok(checkVariantQuality('.row { display: flex; gap: 1rem; }', '<section><article>1</article><article>2</article></section>').some((w) => /Unwrapped flex/.test(w)));
+  assert.ok(checkVariantQuality('.box { min-width: 600px; }').some((w) => /min-width: 600px/.test(w)));
+  assert.ok(checkVariantQuality('.pulse { animation: fade 1s ease; } @keyframes fade { from { opacity: 0; } to { opacity: 1; } }').some((w) => /prefers-reduced-motion/.test(w)));
+  assert.ok(checkVariantQuality('.box { background: #141418; color: #fff; }').some((w) => /var\(--color-\*\)/.test(w)));
+  assert.ok(checkVariantQuality('.box { background: var(--color-surface); }', '<section class="hero"><h1>Hi</h1></section>').some((w) => /\.hero/.test(w)));
+  assert.deepEqual(checkVariantQuality('.box { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); background: var(--color-surface); }', '<section class="rmx-plates"><article>One</article></section>'), []);
+  const verifyArgs = parseArgs(['variant-publish', '--id', 'r-test', '--key', 'a', '--html', 'a.html', '--verify', '--strict', '--url', 'http://127.0.0.1:4321/']);
+  assert.equal(verifyArgs.verify, true);
+  assert.equal(verifyArgs.strict, true);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'r-test', '--key', 'a', '--html', 'a.html', '--url', 'https://evil.example/']), /loopback/);
 });

@@ -204,16 +204,167 @@ export function readVariantBundle(storeDir, id, key) {
   return { manifest, entry, key, html, css, scopedCss };
 }
 
-export function checkVariantResponsiveness(rawCss) {
+export function checkVariantQuality(rawCss, rawHtml = '') {
+  const warnings = [];
   const cleaned = stripCssComments(String(rawCss ?? ''));
-  if (!cleaned.trim()) return [];
-  const hasFixedMultiCol = /grid-template-columns\s*:\s*repeat\(\s*(?:[2-9]|\d{2,})\s*,/i.test(cleaned)
-    || /grid-template-columns\s*:\s*(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto)(?:\s+(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto))+/i.test(cleaned);
+  const html = String(rawHtml ?? '');
   const hasResponsiveRule = /@(?:media|container)\s*\(/i.test(cleaned) || /\bauto-(?:fit|fill)\b/i.test(cleaned);
-  if (hasFixedMultiCol && !hasResponsiveRule) {
-    return ['Fixed multi-column grid detected without @media, @container, auto-fit, or auto-fill fallback for mobile viewports.'];
+
+  if (cleaned.trim()) {
+    // 1. Fixed multi-column CSS grid without responsive fallback.
+    const hasFixedMultiCol = /grid-template-columns\s*:\s*repeat\(\s*(?:[2-9]|\d{2,})\s*,/i.test(cleaned)
+      || /grid-template-columns\s*:\s*(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto)(?:\s+(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto))+/i.test(cleaned);
+    if (hasFixedMultiCol && !hasResponsiveRule) {
+      warnings.push('Fixed multi-column grid detected without @media, @container, auto-fit, or auto-fill fallback for mobile viewports.');
+    }
+
+    // 2. Unwrapped display:flex row without responsive fallback.
+    const hasFlexRow = /display\s*:\s*flex\b/i.test(cleaned) && !/flex-wrap\s*:\s*wrap\b/i.test(cleaned) && !/flex-direction\s*:\s*column\b/i.test(cleaned);
+    if (hasFlexRow && !hasResponsiveRule && /<(?:article|li|div|a)\b/i.test(html)) {
+      warnings.push('Unwrapped flex layout detected without flex-wrap: wrap, flex-direction: column, or @media/@container fallback.');
+    }
+
+    // 3. Hardcoded wide width/min-width that can overflow 390px phone screens.
+    const wideMatches = [...cleaned.matchAll(/(?:^|[;{\s])(min-width|width)\s*:\s*(\d{3,4})px\b/gi)];
+    const badWide = wideMatches.find((m) => Number(m[2]) >= 420 && !(m[1].toLowerCase() === 'width' && /max-width\s*:\s*100%/i.test(cleaned)));
+    if (badWide && !hasResponsiveRule) {
+      warnings.push(`Fixed ${badWide[1]}: ${badWide[2]}px can overflow 390px viewports without max-width: 100% or a responsive fallback.`);
+    }
+
+    // 4. Animations without prefers-reduced-motion fallback.
+    const hasMotion = /@(?:-webkit-)?keyframes\b|\banimation(?:-name)?\s*:/i.test(cleaned);
+    if (hasMotion && !/prefers-reduced-motion\s*:\s*reduce/i.test(cleaned)) {
+      warnings.push('CSS animation detected without a @media (prefers-reduced-motion: reduce) fallback.');
+    }
+
+    // 5. Hardcoded colors when zero site color tokens are referenced.
+    const hasHardcodedHex = /#[0-9a-f]{3,8}\b/i.test(cleaned);
+    const usesColorToken = /var\(\s*--color-/i.test(cleaned);
+    if (hasHardcodedHex && !usesColorToken) {
+      warnings.push('Hardcoded color literals found with no var(--color-*) tokens; prefer existing site palette tokens.');
+    }
   }
-  return [];
+
+  // 6. Reused common site class names on root element can collide with parent rules over @scope.
+  const rootClassMatch = html.match(/^\s*<[a-z][a-z0-9-]*\b[^>]*\bclass\s*=\s*["']([^"']+)["']/i);
+  if (rootClassMatch) {
+    const classes = rootClassMatch[1].split(/\s+/).filter(Boolean);
+    const collision = classes.find((c) => /^(?:hero|features|services|pricing|cards|testimonials|faq|cta|site-header|site-footer)$/i.test(c));
+    if (collision) {
+      warnings.push(`Root wrapper class ".${collision}" may collide with the host stylesheet over @scope; prefer a prefixed class.`);
+    }
+  }
+
+  return warnings;
+}
+
+export function checkVariantResponsiveness(rawCss) {
+  return checkVariantQuality(rawCss).filter((w) => /multi-column grid/i.test(w));
+}
+
+export async function verifyVariantRendered({ html, css, remixId, key, url = null, sectionSelector = '' }) {
+  let chromium;
+  try {
+    const pw = await import('@playwright/test');
+    chromium = pw.chromium;
+  } catch {
+    return { ok: true, skipped: true, reason: 'playwright-unavailable', warnings: [] };
+  }
+  if (!chromium) return { ok: true, skipped: true, reason: 'playwright-unavailable', warnings: [] };
+
+  const scopedCss = scopeVariantCss(css, remixId, key);
+  const warnings = [];
+  const viewports = [
+    { width: 390, height: 844, name: '390px' },
+    { width: 1440, height: 900, name: '1440px' },
+  ];
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    for (const vp of viewports) {
+      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+
+      if (url && /^http:\/\/(127\.0\.0\.1|localhost|\[\:\:1\])(:\d+)?(\/|$)/i.test(url)) {
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 10000 });
+        await page.evaluate(({ selector, markup, styleText, rid, k }) => {
+          const styleEl = document.createElement('style');
+          styleEl.textContent = styleText;
+          document.head.appendChild(styleEl);
+          const host = document.createElement('div');
+          host.setAttribute('data-br-variant', `${rid}:${k}`);
+          host.style.display = 'block';
+          host.innerHTML = markup;
+          const target = selector ? document.querySelector(selector) : null;
+          if (target) target.replaceWith(host);
+          else (document.querySelector('main') || document.body).prepend(host);
+        }, { selector: sectionSelector, markup: html, styleText: scopedCss, rid: remixId, k: key });
+      } else {
+        const docHtml = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui,sans-serif;}*,*::before,*::after{box-sizing:border-box;}${scopedCss}</style></head><body><div data-br-variant="${remixId}:${key}">${html}</div></body></html>`;
+        await page.setContent(docHtml, { waitUntil: 'domcontentloaded' });
+      }
+      await page.waitForTimeout(120);
+
+      const findings = await page.evaluate(({ vw, rid, k, checkBrokenImgs }) => {
+        const out = [];
+        const root = document.querySelector(`[data-br-variant="${rid}:${k}"]`);
+        if (!root) return ['Variant root failed to mount.'];
+        const overflowPx = Math.round(document.documentElement.scrollWidth - vw);
+        if (overflowPx > 2) out.push(`Horizontal overflow +${overflowPx}px at ${vw}px.`);
+
+        if (vw <= 430) {
+          for (const el of [root, ...root.querySelectorAll('*')]) {
+            const cs = window.getComputedStyle(el);
+            if (!cs.display.includes('grid') && !cs.display.includes('flex')) continue;
+            const kids = Array.from(el.children).filter((c) => {
+              const r = c.getBoundingClientRect();
+              return r.width > 8 && r.height > 16;
+            });
+            if (kids.length < 2) continue;
+            // Detect >=2 sibling elements sitting on the same horizontal row.
+            const firstTop = kids[0].getBoundingClientRect().top;
+            const sameRow = kids.filter((c) => Math.abs(c.getBoundingClientRect().top - firstTop) < 16);
+            if (sameRow.length >= 2) {
+              const narrow = sameRow.find((c) => c.getBoundingClientRect().width < 150 && (c.textContent || '').trim().length > 18);
+              if (narrow) {
+                const nw = Math.round(narrow.getBoundingClientRect().width);
+                out.push(`Squeezed ${sameRow.length}-column row at ${vw}px (card width ${nw}px).`);
+                break;
+              }
+            }
+          }
+        }
+
+        let tinyText = 0;
+        for (const el of root.querySelectorAll('p, li, a, span, em, small')) {
+          if (!(el.textContent || '').trim()) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 8 || r.height < 8) continue;
+          const fs = parseFloat(window.getComputedStyle(el).fontSize);
+          if (Number.isFinite(fs) && fs < 11) { tinyText += 1; break; }
+        }
+        if (tinyText) out.push(`Tiny text (< 11px) detected at ${vw}px.`);
+
+        if (checkBrokenImgs) {
+          for (const img of root.querySelectorAll('img')) {
+            if (img.complete && img.naturalWidth === 0) {
+              out.push(`Broken image (${img.getAttribute('src') || 'empty src'}) at ${vw}px.`);
+            }
+          }
+        }
+        return out;
+      }, { vw: vp.width, rid: remixId, k: key, checkBrokenImgs: Boolean(url) });
+
+      for (const f of findings) warnings.push(f);
+      for (const e of errors) warnings.push(`Runtime error at ${vp.name}: ${e}`);
+      await context.close();
+    }
+  } finally {
+    if (browser) await browser.close();
+  }
+  return { ok: warnings.length === 0, skipped: false, warnings };
 }
 
 export function publishVariant({
@@ -238,7 +389,7 @@ export function publishVariant({
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
   scopeVariantCss(cleanCss, id, key);
-  const warnings = checkVariantResponsiveness(cleanCss);
+  const warnings = checkVariantQuality(cleanCss, cleanHtml);
 
   const dir = path.join(variantsRootFor(storeDir), id);
   mkdirSync(dir, { recursive: true });
