@@ -44,6 +44,14 @@ export function computeCropRect({ viewport, scrollY = 0, box = null, region = nu
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+export function buildNoCaptureUrl(baseUrl, pagePath = '/') {
+  const cleanBase = String(baseUrl || '').replace(/\/$/, '');
+  const safePath = typeof pagePath === 'string' && pagePath.startsWith('/') ? pagePath : '/';
+  const u = new URL(safePath, `${cleanBase}/`);
+  u.searchParams.set('__br_nocap', '1');
+  return u.toString();
+}
+
 export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVariant = null }) {
   if (!comment || !VALID_ID_RE.test(String(comment.id || ''))) {
     return { ok: false, reason: 'invalid-id' };
@@ -65,7 +73,7 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
   const vh = Math.min(1600, Math.max(320, Math.round(Number(comment.viewport?.height) || 800)));
   const sy = Math.max(0, Math.round(Number(comment.scrollY) || 0));
   const pagePath = typeof comment.page === 'string' && comment.page.startsWith('/') ? comment.page : '/';
-  const targetUrl = `${String(baseUrl).replace(/\/$/, '')}${pagePath}`;
+  const targetUrl = buildNoCaptureUrl(baseUrl, pagePath);
 
   let browser;
   try {
@@ -73,6 +81,7 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
     const context = await browser.newContext({ viewport: { width: vw, height: vh }, reducedMotion: 'no-preference' });
     const page = await context.newPage();
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
     await page.evaluate(async (y) => {
       if (document.fonts?.ready) {
         try { await document.fonts.ready; } catch {}
