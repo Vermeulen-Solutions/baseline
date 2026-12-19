@@ -1989,6 +1989,10 @@
         if (act === 'pick') this._setPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.pickMode);
         else if (act === 'remix') this._setRemixMode(typeof data.enabled === 'boolean' ? data.enabled : !this._remixMode);
         else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null);
+        else if (act === 'set-variant-targets') {
+          this._variantTargets = Array.isArray(data.targets) ? data.targets : [];
+          this._postVariantRects();
+        }
         else if (act === 'copy-edit') this._setCopyMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.copyMode);
         else if (act === 'pause-motion') this._setMotionPaused(typeof data.enabled === 'boolean' ? data.enabled : !this.state.motionPaused);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
@@ -2059,6 +2063,7 @@
           scrollRaf = window.requestAnimationFrame(() => {
             scrollRaf = 0;
             this._renderGuides();
+            this._postVariantRects();
             if (this._shellHosted && !this._suppressScrollEcho) {
               const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
               const ratio = max > 0 ? window.scrollY / max : 0;
@@ -2070,6 +2075,7 @@
         if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) return;
         scrollRaf = window.requestAnimationFrame(() => {
           scrollRaf = 0;
+          this._postVariantRects();
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const ratio = max > 0 ? window.scrollY / max : 0;
           try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
@@ -2084,6 +2090,7 @@
         this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 700;
         this._lastDiagnosticsKey = '';
         if (this._guidesOn) this._renderGuides();
+        this._postVariantRects();
         clearTimeout(diagTimer);
         diagTimer = window.setTimeout(() => this._runDiagnostics(true), 220);
       };
@@ -2499,6 +2506,7 @@
         }
         if (existingStyle) existingStyle.remove();
         if (this._guidesOn) this._renderGuides();
+        window.requestAnimationFrame(() => this._postVariantRects());
         return;
       }
 
@@ -2546,6 +2554,7 @@
         try { host.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
         try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
         if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+        window.requestAnimationFrame(() => this._postVariantRects());
         return;
       }
 
@@ -2580,7 +2589,49 @@
 
       try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
-      if (this._shellHosted) window.requestAnimationFrame(() => this._runDiagnostics(true));
+      if (this._shellHosted) {
+        window.requestAnimationFrame(() => {
+          this._runDiagnostics(true);
+          this._postVariantRects();
+        });
+      }
+    }
+
+    _postVariantRects() {
+      if (!this._shellHosted || !Array.isArray(this._variantTargets) || !this._variantTargets.length) return;
+      const vh = window.innerHeight || 0;
+      const vw = window.innerWidth || 0;
+      const rects = [];
+      for (const t of this._variantTargets) {
+        if (!t || !t.id) continue;
+        const record = this._variantOriginals?.get?.(t.id);
+        let el = record?.hostNode?.isConnected ? record.hostNode : (record?.origNode?.isConnected ? record.origNode : null);
+        if (!el && t.selector) {
+          try { el = document.querySelector(t.selector); } catch { el = null; }
+        }
+        if (!el || !el.isConnected) {
+          rects.push({ remixId: t.id, missing: true, visible: false, rect: null });
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        const visible = r.height > 8 && r.width > 8 && r.bottom > 16 && r.top < vh - 16;
+        rects.push({
+          remixId: t.id,
+          missing: false,
+          visible,
+          rect: {
+            left: Math.round(r.left),
+            top: Math.round(r.top),
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            vw,
+            vh,
+          },
+        });
+      }
+      try {
+        window.parent.postMessage({ type: 'baseline-review:variant-rects', rects }, window.location.origin);
+      } catch {}
     }
 
     _collectPageMedia() {

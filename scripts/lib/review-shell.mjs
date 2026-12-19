@@ -361,6 +361,71 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .site-card__stress { color: #fcd34d; white-space: nowrap; }
     .seg[hidden] { display: none; }
     .mode-pill[hidden] { display: none; }
+    /* Full-resolution floating A/B/C staging strip projected over active remix section */
+    .remix-strip-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 22;
+    }
+    .remix-strip-layer[hidden] { display: none; }
+    .remix-strip-box {
+      position: absolute;
+      border: 2px solid rgba(167, 139, 250, 0.72);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+    .remix-strip {
+      position: absolute;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: calc(100% - 16px);
+      padding: 4px 5px;
+      border-radius: 999px;
+      background: rgba(20, 18, 28, 0.96);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(167, 139, 250, 0.52);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      pointer-events: auto;
+      overflow-x: auto;
+    }
+    .remix-strip__label {
+      font: 600 10.5px/1 ui-monospace, monospace;
+      color: #ddd6fe;
+      padding: 0 6px 0 5px;
+      white-space: nowrap;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .remix-strip__btn {
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.28);
+      background: rgba(255, 255, 255, 0.05);
+      color: #ede9fe;
+      font: 600 11px/1 system-ui, sans-serif;
+      cursor: pointer;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .remix-strip__btn:hover { background: rgba(167, 139, 250, 0.22); }
+    .remix-strip__btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .remix-strip__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .remix-strip__btn[aria-pressed="true"] {
+      background: var(--remix);
+      border-color: var(--remix);
+      color: var(--accent-ink);
+    }
+    .remix-strip__btn--keep {
+      border-color: rgba(74, 222, 128, 0.42);
+      color: #86efac;
+    }
+    .remix-strip__btn--keep:hover:not(:disabled) { background: rgba(74, 222, 128, 0.2); }
+    .remix-strip__sep { width: 1px; height: 15px; background: rgba(255, 255, 255, 0.14); margin: 0 2px; flex: 0 0 auto; }
     body[data-view="site"] #route-label { display: none; }
     body[data-view="site"] #diag-btn { display: none; }
     body[data-view="site"] #compare-btn { display: none; }
@@ -915,6 +980,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         </div>` : ''}
       </main>
 
+      <div class="remix-strip-layer" id="remix-strip-layer" hidden></div>
+
       <div class="mode-pill" id="mode-pill" role="toolbar" aria-label="Canvas tools" ${initView === 'site' ? 'hidden' : ''}>
         <button type="button" class="mbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
         <button type="button" class="mbtn" data-cmd="remix" aria-pressed="false" title="Click section or block to request A/B/C remixes (r)">Remix</button>
@@ -1206,6 +1273,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const cmdList = document.getElementById('cmd-list');
       const cmdClose = document.getElementById('cmd-close');
       const modePill = document.getElementById('mode-pill');
+      const remixStripLayer = document.getElementById('remix-strip-layer');
       const inspectStressDot = document.getElementById('inspect-stress-dot');
       const inspectBtnLabel = document.getElementById('inspect-btn-label');
       const stressNote = document.getElementById('stress-note');
@@ -1391,6 +1459,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           dualDeskFit.style.height = Math.round(rawH) + 'px';
           dualDeskScale.textContent = Math.round(scale * 100) + '%';
           dualPhoneFrame.style.height = Math.round(rawH) + 'px';
+          renderStagingStrips();
           return;
         }
         if (fullMode) {
@@ -1485,7 +1554,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         syncSize();
         syncFit();
-        window.requestAnimationFrame(() => syncFit());
+        window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
         syncUrl(pathOverride);
       };
 
@@ -1500,6 +1569,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           if (siteStage) siteStage.hidden = false;
           syncSize();
           syncUrl();
+          renderStagingStrips();
           loadOverview();
         } else {
           setMode({ dual: dualMode, compare: compareMode, full: fullMode, pathOverride });
@@ -2562,6 +2632,123 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
         for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
       };
+      let lastVariantRects = new Map();
+      const primaryStripFrame = () => {
+        if (compareMode && compareLeft) return compareLeft;
+        if (dualMode) return dualDeskFrame;
+        return frame;
+      };
+      const pushVariantTargets = () => {
+        const ready = readyRemixesForRoute();
+        const targets = ready.map((m) => ({ id: m.id, selector: m.sectionSelector || '', mode: m.mode || 'replace' }));
+        const f = primaryStripFrame();
+        if (f) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant-targets', targets });
+      };
+      const renderStagingStrips = () => {
+        if (!remixStripLayer) return;
+        const ready = viewMode === 'site' ? [] : readyRemixesForRoute();
+        if (!ready.length || !lastVariantRects.size) {
+          remixStripLayer.hidden = true;
+          remixStripLayer.innerHTML = '';
+          return;
+        }
+        const stageCol = remixStripLayer.parentElement;
+        const colRect = stageCol ? stageCol.getBoundingClientRect() : null;
+        const f = primaryStripFrame();
+        const ifrRect = f ? f.getBoundingClientRect() : null;
+        if (!colRect || !ifrRect || ifrRect.width < 60 || ifrRect.height < 60) {
+          remixStripLayer.hidden = true;
+          return;
+        }
+        remixStripLayer.innerHTML = '';
+        let rendered = 0;
+        for (const m of ready) {
+          const info = lastVariantRects.get(m.id);
+          if (!info || info.missing || !info.visible || !info.rect) continue;
+          const r = info.rect;
+          const sx = ifrRect.width / Math.max(1, r.vw || ifrRect.width);
+          const sy = ifrRect.height / Math.max(1, r.vh || ifrRect.height);
+          const boxLeft = Math.round((ifrRect.left - colRect.left) + r.left * sx);
+          const boxTop = Math.round((ifrRect.top - colRect.top) + r.top * sy);
+          const boxW = Math.round(r.width * sx);
+          const boxH = Math.round(r.height * sy);
+
+          // Clamp outline neatly to visible iframe bounds.
+          const visLeft = Math.max(Math.round(ifrRect.left - colRect.left), boxLeft);
+          const visTop = Math.max(Math.round(ifrRect.top - colRect.top), boxTop);
+          const visRight = Math.min(Math.round(ifrRect.right - colRect.left), boxLeft + boxW);
+          const visBottom = Math.min(Math.round(ifrRect.bottom - colRect.top), boxTop + boxH);
+          if (visRight - visLeft < 60 || visBottom - visTop < 24) continue;
+
+          const box = document.createElement('div');
+          box.className = 'remix-strip-box';
+          box.style.left = visLeft + 'px';
+          box.style.top = visTop + 'px';
+          box.style.width = (visRight - visLeft) + 'px';
+          box.style.height = (visBottom - visTop) + 'px';
+          remixStripLayer.appendChild(box);
+
+          const strip = document.createElement('div');
+          strip.className = 'remix-strip';
+          strip.setAttribute('role', 'toolbar');
+          strip.setAttribute('aria-label', 'Remix staging strip for ' + (m.sectionLabel || m.id));
+          strip.dataset.remixId = m.id;
+          const activeKey = selectedByRemix.get(m.id) ?? null;
+
+          const lbl = document.createElement('span');
+          lbl.className = 'remix-strip__label';
+          lbl.textContent = m.sectionLabel || m.id;
+          lbl.title = (m.sectionLabel || m.id) + (m.mode === 'insert' ? ' (insert preview)' : '');
+          strip.appendChild(lbl);
+
+          const makeStripBtn = (txt, keyVal, titleTxt = '') => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'remix-strip__btn';
+            b.textContent = txt;
+            if (titleTxt) b.title = titleTxt;
+            b.setAttribute('aria-pressed', String(activeKey === keyVal));
+            b.addEventListener('click', (e) => {
+              e.stopPropagation();
+              activeRemixId = m.id;
+              activeVariantKey = keyVal;
+              selectedByRemix.set(m.id, keyVal);
+              broadcastVariant(m.id, keyVal);
+              renderVariantBar();
+              renderStagingStrips();
+            });
+            return b;
+          };
+          strip.appendChild(makeStripBtn(m.mode === 'insert' ? 'None' : 'Current', null, m.mode === 'insert' ? 'Hide inserted section' : 'Restore original section'));
+          for (const v of m.variants) {
+            strip.appendChild(makeStripBtn(v.key.toUpperCase(), v.key, v.label || v.key.toUpperCase()));
+          }
+          const sep = document.createElement('span'); sep.className = 'remix-strip__sep';
+          strip.appendChild(sep);
+          const keepBtn = document.createElement('button');
+          keepBtn.type = 'button';
+          keepBtn.className = 'remix-strip__btn remix-strip__btn--keep';
+          keepBtn.textContent = 'Keep';
+          keepBtn.disabled = !activeKey;
+          keepBtn.title = activeKey ? 'Keep variant ' + activeKey.toUpperCase() + ' and notify agent' : 'Select a variant first';
+          keepBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            activeRemixId = m.id;
+            activeVariantKey = activeKey;
+            sendDecision('keep');
+          });
+          strip.appendChild(keepBtn);
+
+          // Place strip cleanly above the section border (clamped inside stage-col top).
+          const stripTop = Math.max(8, visTop - 38);
+          const stripLeft = Math.max(8, Math.min(visLeft, colRect.width - 280));
+          strip.style.top = stripTop + 'px';
+          strip.style.left = stripLeft + 'px';
+          remixStripLayer.appendChild(strip);
+          rendered += 1;
+        }
+        remixStripLayer.hidden = rendered === 0;
+      };
       const readyRemixesForRoute = () => {
         const cur = lastPath || '/';
         return allVariants.filter((m) => m.status === 'ready' && (!m.route || m.route === cur) && Array.isArray(m.variants) && m.variants.length);
@@ -2626,6 +2813,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         variantSummary.textContent = sel?.summary || (m.mode === 'insert' ? 'Hidden (comparing without new section)' : 'Comparing original section');
         variantKeep.disabled = !activeVariantKey;
         syncRemixEmpty();
+        renderStagingStrips();
       };
       const sendDecision = async (action) => {
         if (!activeRemixId) return;
@@ -2676,6 +2864,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             selectedByRemix.set(newlyAdded.id, null);
           }
           renderVariantBar();
+          pushVariantTargets();
+          renderStagingStrips();
         } catch {}
       };
 
@@ -3142,6 +3332,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
           if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
           syncVariantSelectionToFrames(srcFrame);
+          if (srcFrame === primaryStripFrame()) pushVariantTargets();
           if (data.route && data.route.startsWith('/')) {
             lastPath = data.route;
             label.textContent = data.route;
@@ -3251,6 +3442,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         if (data.type === 'baseline-review:variant-status') {
           if (data.remixId === activeRemixId) variantWarn.hidden = !data.missing;
+          return;
+        }
+        if (data.type === 'baseline-review:variant-rects' && srcFrame === primaryStripFrame() && Array.isArray(data.rects)) {
+          lastVariantRects = new Map(data.rects.map((it) => [it.remixId, it]));
+          renderStagingStrips();
           return;
         }
         if (data.type === 'baseline-review:scroll' && dualMode && syncScroll && typeof data.ratio === 'number') {
@@ -3535,7 +3731,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         fitRo.observe(stage);
         if (dualDeskFit) fitRo.observe(dualDeskFit);
       }
-      window.addEventListener('resize', () => { syncFit(); syncSize(); });
+      window.addEventListener('resize', () => { syncFit(); syncSize(); renderStagingStrips(); });
       document.getElementById('replay-btn').addEventListener('click', () => {
         stateFocusOn = false;
         stateFocus.setAttribute('aria-pressed', 'false');

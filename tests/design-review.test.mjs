@@ -1700,4 +1700,11 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /this\.state\.pickMode && this\._remixMode/);
   assert.match(overlaySrc, /this\.state\.copyMode && this\._remixMode/);
   assert.match(overlaySrc, /this\._shellHosted \|\| !\(this\.state\.pickMode/);
+  // In-place Remix A/B/C staging strip.
+  assert.match(shellHtml, /id="remix-strip-layer"/);
+  assert.match(shellHtml, /renderStagingStrips/);
+  assert.match(shellHtml, /set-variant-targets/);
+  assert.match(shellHtml, /baseline-review:variant-rects/);
+  assert.match(overlaySrc, /_postVariantRects/);
+  assert.match(overlaySrc, /act === 'set-variant-targets'/);
 });
