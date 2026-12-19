@@ -64,12 +64,18 @@ test('apply writes SmoothScroll and CSS-only PinnedScene safely and skips existi
     assert.match(smooth, /emdash-toolbar/);
     assert.match(smooth, /has\('_edit'\)/);
     assert.match(smooth, /interlude:idle/);
+    assert.match(smooth, /prefers-reduced-motion: reduce/);
+    assert.match(smooth, /if \(reducedMotion\.matches\) return;/);
 
     const scene = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
     assert.match(scene, /@layer components/);
     assert.match(scene, /@supports \(animation-timeline: view\(\)\)/);
+    assert.match(scene, /var\(--color-page,/);
+    assert.doesNotMatch(scene, /var\(--color-background,/);
+    assert.match(scene, /animation-range:\s*contain 0% contain 26%/);
+    assert.match(scene, /animation-range:\s*contain 28% contain 54%/);
     assert.match(scene, /animation-name:\s*impression-plate-last/);
-    assert.match(scene, /contain 70%/);
+    assert.match(scene, /contain 56% contain 74%/);
     assert.doesNotMatch(scene, /\banimation:\s+/);
 
     const second = setupImpression({ target, apply: true });
