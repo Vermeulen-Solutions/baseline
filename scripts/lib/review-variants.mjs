@@ -204,6 +204,18 @@ export function readVariantBundle(storeDir, id, key) {
   return { manifest, entry, key, html, css, scopedCss };
 }
 
+export function checkVariantResponsiveness(rawCss) {
+  const cleaned = stripCssComments(String(rawCss ?? ''));
+  if (!cleaned.trim()) return [];
+  const hasFixedMultiCol = /grid-template-columns\s*:\s*repeat\(\s*(?:[2-9]|\d{2,})\s*,/i.test(cleaned)
+    || /grid-template-columns\s*:\s*(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto)(?:\s+(?:minmax\([^)]+\)|[\d.]+(?:fr|px|rem|em|%|ch)|auto))+/i.test(cleaned);
+  const hasResponsiveRule = /@(?:media|container)\s*\(/i.test(cleaned) || /\bauto-(?:fit|fill)\b/i.test(cleaned);
+  if (hasFixedMultiCol && !hasResponsiveRule) {
+    return ['Fixed multi-column grid detected without @media, @container, auto-fit, or auto-fill fallback for mobile viewports.'];
+  }
+  return [];
+}
+
 export function publishVariant({
   storeDir,
   id,
@@ -226,6 +238,7 @@ export function publishVariant({
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
   scopeVariantCss(cleanCss, id, key);
+  const warnings = checkVariantResponsiveness(cleanCss);
 
   const dir = path.join(variantsRootFor(storeDir), id);
   mkdirSync(dir, { recursive: true });
@@ -272,6 +285,7 @@ export function publishVariant({
     key,
     label: String(label || `Variant ${key.toUpperCase()}`).trim().slice(0, 60),
     summary: String(summary || '').trim().slice(0, 200),
+    ...(warnings.length ? { warnings } : {}),
     updatedAt: now,
   };
   const idx = manifest.variants.findIndex((item) => item.key === key);
