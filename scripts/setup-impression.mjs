@@ -25,6 +25,7 @@ const SMOOTH_SCROLL_ASTRO = `---
   import 'lenis/dist/lenis.css';
 
   const w = window as typeof window & { smoothScroll?: Lenis };
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   // With Interlude page transitions: is the transition layer covering the page?
   const covered = () => {
     const layer = document.querySelector<HTMLElement>('[data-interlude]');
@@ -32,6 +33,7 @@ const SMOOTH_SCROLL_ASTRO = `---
   };
 
   function start() {
+    if (reducedMotion.matches) return;
     // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
     if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
     w.smoothScroll = new Lenis({
@@ -44,9 +46,15 @@ const SMOOTH_SCROLL_ASTRO = `---
   }
 
   start();
+  reducedMotion.addEventListener?.('change', () => {
+    w.smoothScroll?.destroy();
+    w.smoothScroll = undefined;
+    if (!reducedMotion.matches) start();
+  });
   document.addEventListener('astro:before-preparation', () => w.smoothScroll?.stop());
   document.addEventListener('astro:after-swap', () => {
     w.smoothScroll?.destroy();
+    w.smoothScroll = undefined;
     start();
   });
   document.addEventListener('interlude:idle', () => w.smoothScroll?.start());
@@ -89,7 +97,7 @@ const titleId = \`\${id}-title\`;
       display: grid;
       gap: var(--spacing-content, 2rem);
       padding: var(--spacing-section, 4rem) var(--spacing-container, 1.5rem);
-      background: var(--color-background, #0b0b0d);
+      background: var(--color-page, var(--color-surface, #0b0b0d));
     }
 
     .impression-scene__title {
@@ -98,7 +106,7 @@ const titleId = \`\${id}-title\`;
 
     .impression-scene__plate {
       position: relative;
-      background: var(--color-background, #0b0b0d);
+      background: var(--color-page, var(--color-surface, #0b0b0d));
     }
 
     @media (prefers-reduced-motion: no-preference) {
@@ -139,20 +147,20 @@ const titleId = \`\${id}-title\`;
         .impression-scene__plate[data-plate="1"] {
           z-index: 1;
           animation-name: impression-plate-first;
-          animation-range: contain 0% contain 32%;
+          animation-range: contain 0% contain 26%;
         }
 
         .impression-scene__plate[data-plate="2"] {
           z-index: 2;
           animation-name: impression-plate-mid;
-          animation-range: contain 26% contain 60%;
+          animation-range: contain 28% contain 54%;
         }
 
-        /* Last step finishes by contain 70% so the finished frame holds for at least 0.6 screens. */
+        /* Non-overlapping ranges prevent brief double-caption collisions; plate 3 holds past 74%. */
         .impression-scene__plate[data-plate="3"] {
           z-index: 3;
           animation-name: impression-plate-last;
-          animation-range: contain 52% contain 70%;
+          animation-range: contain 56% contain 74%;
         }
       }
     }
