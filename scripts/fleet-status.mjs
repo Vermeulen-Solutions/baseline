@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { argumentsOf, cloudflareConfigOf, isMain } from './infrastructure-io.mjs';
 import { STANDARD, satisfiesCertified } from './audit-site.mjs';
 import { WORKERS_RULES, htmlCacheKeyedPerBuild, removedRuntimeLocals, versionAtLeast } from './workers-rules.mjs';
-import { compareDistribution, distributionLags } from './standards-distribution.mjs';
+import { compareDistribution, distributionLags, upstreamSkillNotes } from './standards-distribution.mjs';
+import { packageLockEvidence } from './package-lock-evidence.mjs';
 
 export { WORKERS_RULES, htmlCacheKeyedPerBuild, versionAtLeast };
 
@@ -52,6 +53,8 @@ export function siteRecord(site) {
   const text = (value, name) => { if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.length > 300)) fail(`${name} must be a short string`); return value ?? null; };
   const status = site.status ?? 'live';
   if (!SITE_STATUSES.includes(status)) fail(`status must be one of ${SITE_STATUSES.join(', ')}`);
+  const hosting = site.hosting ?? null;
+  if (hosting !== null && (typeof hosting !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(hosting))) fail('hosting must be lowercase letters, digits and hyphens');
   const origins = site.origins ?? [];
   if (!Array.isArray(origins) || origins.some(origin => typeof origin !== 'string' || !/^https?:\/\/[^\s/]+/.test(origin))) fail('origins must be a list of http(s) URLs');
   let adopted = null;
@@ -65,7 +68,7 @@ export function siteRecord(site) {
     if (!DATE.test(site.deploy?.date ?? '')) fail('deploy.date must be YYYY-MM-DD');
     deploy = { date: site.deploy.date, version: text(site.deploy.version, 'deploy.version'), rollback: text(site.deploy.rollback, 'deploy.rollback'), log: text(site.deploy.log, 'deploy.log') };
   }
-  return { status, origins, adopted, deploy };
+  return { status, hosting, origins, adopted, deploy };
 }
 
 function git(dir, args) { try { return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } }
@@ -106,17 +109,20 @@ export function kindOf(dir) {
   return { kind: 'other', profile: null, baselineCommit: null };
 }
 
-// The locked version when package-lock.json has it, otherwise the declared range without its prefix.
+// The locked version from package-lock.json or pnpm-lock.yaml when observed, otherwise the declared range without its prefix.
 export function versionsOf(dir, names) {
   const pkg = readJSON(path.join(dir, 'package.json')) ?? {};
-  const lock = readJSON(path.join(dir, 'package-lock.json'));
+  const evidence = packageLockEvidence(dir, pkg.packageManager);
+  const lock = evidence.status === 'observed' ? null : readJSON(path.join(dir, 'package-lock.json'));
   const declared = { ...pkg.dependencies, ...pkg.devDependencies };
   const out = {};
   for (const name of names) {
     if (!declared[name]) continue;
-    out[name] = lock?.packages?.[`node_modules/${name}`]?.version ?? String(declared[name]).replace(/^[\^~=]/, '');
+    out[name] = evidence.status === 'observed'
+      ? (evidence.entries.get(name)?.version ?? String(declared[name]).replace(/^[\^~=]/, ''))
+      : (lock?.packages?.[`node_modules/${name}`]?.version ?? String(declared[name]).replace(/^[\^~=]/, ''));
   }
-  return { versions: out, engines: pkg.engines?.node ?? null, hasLockfile: Boolean(lock) };
+  return { versions: out, engines: pkg.engines?.node ?? null, hasLockfile: evidence.status === 'observed' || Boolean(lock) };
 }
 
 export function compareWithStandard(site, manifest) {
@@ -144,12 +150,13 @@ export function siteStatus({ id, path: dir, page = null, record = siteRecord({ i
   const kind = kindOf(dir);
   const names = ['astro', 'emdash', '@emdash-cms/cloudflare', '@astrojs/cloudflare', '@astrojs/node', '@astrojs/netlify', 'wrangler', ...Object.keys(manifest.runtimeProfiles['node-sqlite'].dependencies)];
   const { versions, engines, hasLockfile } = versionsOf(dir, [...new Set(names)]);
-  const hosting = hostingOf(dir);
+  const hosting = hostingOf(dir) ?? record.hosting ?? null;
   const status = { id, path: dir, page, record, ...kind, hosting, versions, engines, hasLockfile, git: gitState(dir), cloudflareConfig: hosting === 'cloudflare' ? cloudflareConfigOf(dir).kind : null, htmlCacheKeyedPerBuild: hosting === 'cloudflare' ? htmlCacheKeyedPerBuild(dir) : null, removedRuntimeLocals: hosting === 'cloudflare' ? removedRuntimeLocals(dir) : null };
   status.standards = kind.kind === 'other' ? null : compareWithStandard(status, manifest);
   if (status.standards && manifest.distribution) {
     status.distribution = compareDistribution(dir, manifest.distribution, kind.profile === 'emdash' ? 'emdash' : 'static');
     status.standards.distributionBehind = distributionLags(status.distribution);
+    status.standards.upstreamNotes = upstreamSkillNotes(status.distribution);
     status.standards.current = status.standards.current && status.standards.distributionBehind.length === 0;
   }
   // The record names the release a site was last brought to; its notes are what an update reads next.
@@ -187,7 +194,7 @@ export function notCheckedFor(sites, manifest = null) {
   if (missing.length) items.push({ check: 'missing-checkouts', reason: 'Local checkout folder was not found on disk.', sites: missing });
   if (noGit.length) items.push({ check: 'git-missing-repo', reason: 'Checkout is not a Git repository.', sites: noGit });
   if (noUpstream.length) items.push({ check: 'git-untracked-upstream', reason: 'Git origin remote or upstream tracking branch is missing (ahead/behind unavailable).', sites: noUpstream });
-  if (noLock.length) items.push({ check: 'lockfile-missing', reason: 'No package-lock.json found; dependency versions reflect declared package.json ranges instead of locked installs.', sites: noLock });
+  if (noLock.length) items.push({ check: 'lockfile-missing', reason: 'No supported package-lock.json or pnpm-lock.yaml found; dependency versions reflect declared package.json ranges instead of locked installs.', sites: noLock });
   if (nonBaseline.length) items.push({ check: 'non-baseline-projects', reason: 'Not a Baseline project; excluded from Baseline standards comparison.', sites: nonBaseline });
   if (manifest && !manifest.distribution) items.push({ check: 'distribution-pins', reason: 'Standards manifest has no distribution pins; skill and helper hashes were not compared.' });
   return items;
@@ -213,7 +220,10 @@ function skillsCell(site) {
   const parts = [];
   if (d.skills.differs.length) parts.push(`${d.skills.differs.length} differ`);
   if (d.skills.missing.length) parts.push(`${d.skills.missing.length} missing`);
-  return parts.length ? parts.join(', ') : `current (${d.skills.current.length})`;
+  const upstream = d.skills.upstreamDiffers?.length ?? 0;
+  if (!parts.length) return upstream ? `current (${d.skills.current.length}), ${upstream} upstream` : `current (${d.skills.current.length})`;
+  if (upstream) parts.push(`${upstream} upstream`);
+  return parts.join(', ');
 }
 
 function helpersCell(site) {
@@ -257,6 +267,13 @@ export function markdownStatus(report) {
       lines.push('');
     }
     lines.pop();
+  }
+  const informational = baseline.filter(site => site.standards?.upstreamNotes?.length);
+  if (informational.length) {
+    lines.push('', '## Upstream skill notes (informational)', '', 'Upstream-mirrored EmDash skills track `emdash-cms/emdash` by commit rather than npm semver and do not block standards parity.', '');
+    for (const site of informational) {
+      lines.push(`- **${site.id}**: ${site.standards.upstreamNotes.join('; ')}`);
+    }
   }
   const recorded = report.sites.filter(site => site.record && (site.record.origins.length || site.record.deploy || site.record.adopted || site.record.status !== 'live'));
   if (recorded.length) {
