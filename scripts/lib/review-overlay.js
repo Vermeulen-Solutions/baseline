@@ -1607,6 +1607,9 @@
         else if (act === 'pause-motion') this._setMotionPaused(!this.state.motionPaused);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
+        else if (act === 'read-mood') this._postMoodBaseline();
+        else if (act === 'apply-mood') this._applyMood(data.mood || {});
+        else if (act === 'reset-mood') this._resetMood();
         else if (act === 'tune') this._setTuner(!this.state.tunerOpen);
         else if (act === 'drawer') this._setDrawer(!this.state.drawerOpen);
         else if (act === 'copy') this._copyOpen();
@@ -1925,6 +1928,7 @@
               sectionLabel: info.label,
               intentTags,
               variantCount,
+              mediaAssets: this._collectPageMedia(),
               viewport: { width: window.innerWidth, height: window.innerHeight },
               pane: this._paneName || 'single',
               scrollY: Math.round(window.scrollY),
@@ -2021,6 +2025,197 @@
       if (styleEl) styleEl.textContent = bundle.scopedCss || '';
 
       try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+    }
+
+    _collectPageMedia() {
+      const seen = new Set();
+      const out = [];
+      for (const img of document.querySelectorAll('img')) {
+        if (img.closest('baseline-review-overlay')) continue;
+        const raw = img.getAttribute('src') || img.currentSrc || '';
+        if (!raw || raw.startsWith('data:')) continue;
+        const rect = img.getBoundingClientRect();
+        if (rect.width < 48 || rect.height < 36) continue;
+        const key = raw.slice(0, 320);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(key);
+        if (out.length >= 8) break;
+      }
+      return out;
+    }
+
+    _cssColorToHex(raw) {
+      const val = String(raw || '').trim();
+      if (!val) return null;
+      if (/^#[0-9a-f]{6}$/i.test(val)) return val.toLowerCase();
+      if (/^#[0-9a-f]{3}$/i.test(val)) {
+        return '#' + val[1] + val[1] + val[2] + val[2] + val[3] + val[3];
+      }
+      try {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;color:' + val;
+        document.body.appendChild(probe);
+        const computed = window.getComputedStyle(probe).color;
+        probe.remove();
+        const canvas = this._colorCanvas || (this._colorCanvas = document.createElement('canvas'));
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = computed || val;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        const hex = (n) => n.toString(16).padStart(2, '0');
+        return `#${hex(d[0])}${hex(d[1])}${hex(d[2])}`;
+      } catch {
+        return null;
+      }
+    }
+
+    _postMoodBaseline() {
+      const cs = window.getComputedStyle(document.documentElement);
+      const tokenOrder = [
+        '--color-page',
+        '--color-surface',
+        '--color-text',
+        '--color-muted',
+        '--color-action',
+        '--color-action-strong',
+        '--color-on-action',
+        '--color-link',
+        '--color-focus',
+      ];
+      const colors = {};
+      for (const name of tokenOrder) {
+        const raw = cs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        const hex = this._cssColorToHex(raw);
+        if (hex) colors[name] = hex;
+      }
+      let radiusPx = null;
+      const radRaw = cs.getPropertyValue('--radius-card').trim();
+      if (radRaw) {
+        const probe = document.createElement('div');
+        probe.style.cssText = `position:fixed;left:-9999px;top:-9999px;border-radius:${radRaw};`;
+        document.body.appendChild(probe);
+        const parsed = parseFloat(window.getComputedStyle(probe).borderTopLeftRadius);
+        probe.remove();
+        if (Number.isFinite(parsed)) radiusPx = Math.round(parsed);
+      }
+      try {
+        window.parent.postMessage({ type: 'baseline-review:mood-data', colors, radiusPx }, window.location.origin);
+      } catch {}
+    }
+
+    _applyMood(mood) {
+      const fontMap = {
+        'space-inter': { display: '"Space Grotesk", system-ui, sans-serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap' },
+        'instrument-inter': { display: '"Instrument Serif", Georgia, serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;700&display=swap' },
+        'syne-dm': { display: '"Syne", system-ui, sans-serif', body: '"DM Sans", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Syne:wght@600;700;800&display=swap' },
+        'fraunces-jakarta': { display: '"Fraunces", Georgia, serif', body: '"Plus Jakarta Sans", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;700&display=swap' },
+        'jakarta-inter': { display: '"Plus Jakarta Sans", system-ui, sans-serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap' },
+      };
+
+      const rootVars = [];
+      if (mood.colors && typeof mood.colors === 'object') {
+        for (const [k, v] of Object.entries(mood.colors)) {
+          if (/^--[a-z0-9-]+$/i.test(k) && /^#[0-9a-f]{6}$/i.test(String(v))) {
+            rootVars.push(`${k}: ${v} !important;`);
+          }
+        }
+      }
+      if (typeof mood.radiusPx === 'number' && Number.isFinite(mood.radiusPx)) {
+        rootVars.push(`--radius-card: ${Math.max(0, Math.min(48, Math.round(mood.radiusPx)))}px !important;`);
+      }
+
+      const fontSpec = mood.fontPair && fontMap[mood.fontPair] ? fontMap[mood.fontPair] : null;
+      const fontLinkId = '__br-mood-fonts';
+      let link = document.getElementById(fontLinkId);
+      if (fontSpec) {
+        if (!link && document.head) {
+          link = document.createElement('link');
+          link.id = fontLinkId;
+          link.rel = 'stylesheet';
+          document.head.appendChild(link);
+        }
+        if (link && link.getAttribute('href') !== fontSpec.href) link.href = fontSpec.href;
+        rootVars.push(`--font-display: ${fontSpec.display} !important;`);
+        rootVars.push(`--font-body: ${fontSpec.body} !important;`);
+      } else if (link) {
+        link.remove();
+      }
+
+      const cssLines = [];
+      if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
+      if (fontSpec) {
+        cssLines.push(`body { font-family: ${fontSpec.body} !important; }`);
+        cssLines.push(`h1, h2, h3 { font-family: ${fontSpec.display} !important; }`);
+      }
+
+      // Display scale dial (safe on clamp() values by scaling captured baseline px)
+      const ds = Number(mood.displayScale);
+      if (Number.isFinite(ds) && Math.abs(ds - 1) > 0.005) {
+        if (!this._moodHeadBaselines) this._moodHeadBaselines = new WeakMap();
+        const headings = document.querySelectorAll('h1, h2');
+        headings.forEach((h, idx) => {
+          if (h.closest('baseline-review-overlay')) return;
+          let base = this._moodHeadBaselines.get(h);
+          if (!base) {
+            base = parseFloat(window.getComputedStyle(h).fontSize);
+            if (Number.isFinite(base) && base > 0) this._moodHeadBaselines.set(h, base);
+          }
+          if (base) {
+            h.setAttribute('data-br-mood-h', String(idx));
+            cssLines.push(`[data-br-mood-h="${idx}"] { font-size: ${(base * ds).toFixed(1)}px !important; }`);
+          }
+        });
+      }
+
+      // Vertical rhythm dial (scales section padding-block)
+      const rs = Number(mood.rhythmScale);
+      if (Number.isFinite(rs) && Math.abs(rs - 1) > 0.005) {
+        if (!this._moodSecBaselines) this._moodSecBaselines = new WeakMap();
+        const secs = document.querySelectorAll('main > section, section');
+        secs.forEach((s, idx) => {
+          if (s.closest('baseline-review-overlay')) return;
+          let base = this._moodSecBaselines.get(s);
+          if (!base) {
+            const cs = window.getComputedStyle(s);
+            base = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+            this._moodSecBaselines.set(s, base);
+          }
+          if (base.top > 8 || base.bottom > 8) {
+            s.setAttribute('data-br-mood-s', String(idx));
+            cssLines.push(`[data-br-mood-s="${idx}"] { padding-top: ${(base.top * rs).toFixed(1)}px !important; padding-bottom: ${(base.bottom * rs).toFixed(1)}px !important; }`);
+          }
+        });
+      }
+
+      const styleId = '__br-mood';
+      let style = document.getElementById(styleId);
+      if (cssLines.length) {
+        if (!style && document.head) {
+          style = document.createElement('style');
+          style.id = styleId;
+          document.head.appendChild(style);
+        }
+        if (style) style.textContent = cssLines.join('\n');
+      } else if (style) {
+        style.remove();
+      }
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+    }
+
+    _resetMood() {
+      const style = document.getElementById('__br-mood');
+      if (style) style.remove();
+      const link = document.getElementById('__br-mood-fonts');
+      if (link) link.remove();
+      for (const el of document.querySelectorAll('[data-br-mood-h]')) el.removeAttribute('data-br-mood-h');
+      for (const el of document.querySelectorAll('[data-br-mood-s]')) el.removeAttribute('data-br-mood-s');
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
     }
 
