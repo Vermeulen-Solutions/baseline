@@ -1610,6 +1610,12 @@
         else if (act === 'read-mood') this._postMoodBaseline();
         else if (act === 'apply-mood') this._applyMood(data.mood || {});
         else if (act === 'reset-mood') this._resetMood();
+        else if (act === 'remix-step') this._stepRemixTarget(data.op);
+        else if (act === 'remix-clear') this._clearRemixHover();
+        else if (act === 'state-preview') this._setStatePreview(data.state || {});
+        else if (act === 'read-sections') this._postSections();
+        else if (act === 'apply-order') this._applySectionOrder(data.order || []);
+        else if (act === 'reset-order') this._resetSectionOrder();
         else if (act === 'tune') this._setTuner(!this.state.tunerOpen);
         else if (act === 'drawer') this._setDrawer(!this.state.drawerOpen);
         else if (act === 'copy') this._copyOpen();
@@ -1735,15 +1741,97 @@
       }
     }
 
+    _clearRemixHover() {
+      this._remixTargetState = null;
+      this.els.hoverBox.hidden = true;
+      this.els.hoverBox.style.cssText = '';
+      this.els.hoverTip.hidden = true;
+    }
+
+    _describeRemixTarget(el) {
+      const sel = selectorFor(el);
+      const tag = el.tagName.toLowerCase();
+      const isSection = el.matches?.('main > section, section, header, footer');
+      if (isSection) {
+        const ctx = sectionContextFor(el);
+        return { selector: ctx.sectionSelector || sel, label: ctx.sectionLabel || sel, tag };
+      }
+      const firstCls = el.classList?.[0] ? `.${el.classList[0]}` : '';
+      const childCount = el.children?.length || 0;
+      const suffix = childCount > 1 ? ` (${childCount} items)` : '';
+      return { selector: sel, label: `${tag}${el.id ? '#' + el.id : firstCls}${suffix}`, tag };
+    }
+
+    _postRemixTargetState() {
+      const st = this._remixTargetState;
+      if (!st || !st.targetEl?.isConnected) return;
+      const info = this._describeRemixTarget(st.targetEl);
+      const r = st.targetEl.getBoundingClientRect();
+      this.els.hoverBox.hidden = false;
+      this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
+      this.els.hoverTip.hidden = false;
+      this.els.hoverTip.textContent = `Remix ${st.scopeMode}: ${info.label}`;
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:remix-target',
+          scopeMode: st.scopeMode,
+          selector: info.selector,
+          label: info.label,
+          canParent: Boolean(st.targetEl.parentElement && st.targetEl.parentElement !== document.body && st.targetEl.parentElement !== document.documentElement),
+          canInner: Boolean(st.targetEl !== st.blockEl && st.targetEl.contains(st.blockEl)),
+          route: currentRoute(),
+          pane: this._paneName || 'single',
+          scrollY: Math.round(window.scrollY),
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+          mediaAssets: this._collectPageMedia(),
+        }, window.location.origin);
+      } catch {}
+    }
+
+    _stepRemixTarget(op) {
+      const st = this._remixTargetState;
+      if (!st || !st.targetEl?.isConnected) return;
+      if (op === 'section') {
+        st.scopeMode = 'section';
+        st.targetEl = st.secEl;
+      } else if (op === 'block') {
+        st.scopeMode = 'block';
+        st.targetEl = st.blockEl;
+      } else if (op === 'parent') {
+        const p = st.targetEl.parentElement;
+        if (p && p !== document.body && p !== document.documentElement) {
+          st.targetEl = p;
+          st.scopeMode = p.matches?.('main > section, section, header, footer') ? 'section' : 'block';
+        }
+      } else if (op === 'inner') {
+        if (st.targetEl !== st.blockEl) {
+          let cur = st.blockEl;
+          while (cur && cur.parentElement && cur.parentElement !== st.targetEl) cur = cur.parentElement;
+          if (cur && cur.parentElement === st.targetEl) {
+            st.targetEl = cur;
+            st.scopeMode = 'block';
+          }
+        }
+      }
+      this._postRemixTargetState();
+    }
+
     _openRemixComposer(sec, clickedEl = null) {
       this._closeRemixComposer();
-      if (!this.shadowRoot) return;
       const inlineTags = new Set(['span', 'em', 'strong', 'i', 'b', 'small', 'mark', 'a', 'svg', 'path', 'circle']);
       let blockEl = clickedEl && clickedEl !== sec ? clickedEl : sec;
       while (blockEl && blockEl !== sec && inlineTags.has(blockEl.tagName?.toLowerCase?.())) {
         blockEl = blockEl.parentElement;
       }
       if (!blockEl || !blockEl.isConnected) blockEl = sec;
+
+      if (this._shellHosted) {
+        this._remixTargetState = { secEl: sec, blockEl, targetEl: sec, scopeMode: 'section' };
+        this._postRemixTargetState();
+        return;
+      }
+      if (!this.shadowRoot) return;
 
       let targetEl = sec;
       let scopeMode = 'section';
@@ -2216,6 +2304,95 @@
       if (link) link.remove();
       for (const el of document.querySelectorAll('[data-br-mood-h]')) el.removeAttribute('data-br-mood-h');
       for (const el of document.querySelectorAll('[data-br-mood-s]')) el.removeAttribute('data-br-mood-s');
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+    }
+
+    _setStatePreview(opts = {}) {
+      const focusId = '__br-focus-preview';
+      let focusStyle = document.getElementById(focusId);
+      if (opts.focusRings) {
+        if (!focusStyle) {
+          focusStyle = document.createElement('style');
+          focusStyle.id = focusId;
+          focusStyle.textContent = 'a:not([data-br-ignore]),button:not([data-br-ignore]),summary,input,select,textarea,[tabindex]:not([tabindex="-1"]){outline:2px solid var(--color-focus, #f59e0b) !important;outline-offset:3px !important;}';
+          document.head.appendChild(focusStyle);
+        }
+      } else if (opts.focusRings === false && focusStyle) {
+        focusStyle.remove();
+      }
+      if (opts.details === 'open') {
+        for (const d of document.querySelectorAll('details')) d.open = true;
+      } else if (opts.details === 'close') {
+        for (const d of document.querySelectorAll('details')) d.open = false;
+      }
+    }
+
+    _pageSectionNodes() {
+      const main = document.querySelector('main');
+      const direct = main ? Array.from(main.children).filter((el) => el.tagName === 'SECTION') : [];
+      if (direct.length >= 2) return direct;
+      return Array.from(document.querySelectorAll('main > section, section')).filter((el) => el.parentElement);
+    }
+
+    _ensureSectionSnapshot() {
+      if (!this._sectionSnapshot) {
+        const nodes = this._pageSectionNodes();
+        if (!nodes.length) return [];
+        const parentGroups = new Map();
+        for (const el of nodes) {
+          const p = el.parentElement;
+          if (!p) continue;
+          if (!parentGroups.has(p)) parentGroups.set(p, Array.from(p.children));
+        }
+        this._sectionSnapshot = { nodes, parentGroups };
+      }
+      return this._sectionSnapshot.nodes;
+    }
+
+    _postSections() {
+      const nodes = this._ensureSectionSnapshot();
+      const sections = nodes.filter((el) => el.isConnected).map((el, idx) => {
+        const ctx = sectionContextFor(el);
+        return {
+          selector: ctx.sectionSelector || selectorFor(el),
+          label: ctx.sectionLabel || `Section ${idx + 1}`,
+        };
+      });
+      try {
+        window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
+      } catch {}
+    }
+
+    _applySectionOrder(orderedSelectors) {
+      if (!Array.isArray(orderedSelectors) || !orderedSelectors.length) return;
+      const nodes = this._ensureSectionSnapshot();
+      if (!nodes.length) return;
+      const parent = nodes[0].parentElement;
+      if (!parent) return;
+      const bySel = new Map();
+      for (const el of nodes) {
+        const ctx = sectionContextFor(el);
+        bySel.set(ctx.sectionSelector || selectorFor(el), el);
+      }
+      const orderedEls = orderedSelectors.map((s) => bySel.get(s)).filter((el) => el && el.parentElement === parent);
+      if (!orderedEls.length) return;
+      const anchor = orderedEls.reduce((min, el) => (min.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING ? el : min), orderedEls[0]);
+      const marker = document.createComment('br-order');
+      parent.insertBefore(marker, anchor);
+      const frag = document.createDocumentFragment();
+      for (const el of orderedEls) frag.appendChild(el);
+      parent.insertBefore(frag, marker);
+      marker.remove();
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+    }
+
+    _resetSectionOrder() {
+      if (!this._sectionSnapshot) return;
+      for (const [parent, children] of this._sectionSnapshot.parentGroups.entries()) {
+        for (const child of children) {
+          if (child.parentElement === parent) parent.appendChild(child);
+        }
+      }
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
     }
 
@@ -4427,6 +4604,10 @@
     }
   }
 
+  const skipOverlay = (() => {
+    try { return new URLSearchParams(window.location.search).has('__br_nocap'); } catch { return false; }
+  })();
+  if (skipOverlay) return;
   if (typeof customElements !== 'undefined' && !customElements.get('baseline-review-overlay')) {
     customElements.define('baseline-review-overlay', BaselineReviewOverlay);
   }

@@ -29,9 +29,10 @@ import {
   sanitizeSendInput,
   extractSitemapPaths,
   extractNavPaths,
+  applyTokenToCssFile,
   createReviewServer,
 } from '../scripts/design-review.mjs';
-import { computeCropRect, sanitizeCapturePath } from '../scripts/lib/review-capture.mjs';
+import { buildNoCaptureUrl, computeCropRect, sanitizeCapturePath } from '../scripts/lib/review-capture.mjs';
 import {
   cleanVariants,
   listVariantManifests,
@@ -1294,7 +1295,8 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.match(shellHtml, /id="variant-bar"/);
   assert.match(shellHtml, /id="variant-select"/);
   assert.match(shellHtml, /id="remix-pending"/);
-  assert.match(shellHtml, /appearance:\s*none\b/);
+  assert.doesNotMatch(shellHtml, /appearance:\s*none\b/);
+  assert.doesNotMatch(shellHtml, /background-image:\s*url\("data:image\/svg\+xml/);
   assert.match(shellHtml, /p === 'blank' \|\| !p\.startsWith\('\/'\)/);
   assert.match(shellHtml, /data-cmd="remix"/);
   assert.match(shellHtml, /id="variant-keep"/);
@@ -1368,4 +1370,49 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
     srv.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('phase 4 fast-loop polish: hoisted Remix, Order, State, no-capture URL, and safe apply-token CLI', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="remix-composer"/);
+  assert.match(shellHtml, /id="order-drawer"/);
+  assert.match(shellHtml, /id="state-pop"/);
+  assert.match(shellHtml, /body\[data-variant-bar="true"\] \.mood-drawer/);
+  assert.doesNotMatch(shellHtml, /refreshVariants\(/);
+
+  const reorder = sanitizeCommentInput({
+    kind: 'reorder',
+    page: '/',
+    selector: 'main',
+    sectionOrder: [
+      { selector: '#work', label: 'Work' },
+      { selector: '#hero', label: 'Hero' },
+    ],
+    text: 'Reorder sections',
+  });
+  assert.equal(reorder.kind, 'reorder');
+  assert.deepEqual(reorder.sectionOrder.map((s) => s.selector), ['#work', '#hero']);
+  assert.match(formatText([{ id: 'c-10', status: 'open', ...reorder }]), /order:\s+1\. Work -> 2\. Hero/);
+
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about'), 'http://127.0.0.1:4410/about?__br_nocap=1');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/?dual=1'), 'http://127.0.0.1:4410/?dual=1&__br_nocap=1');
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'br-token-'));
+  const cssFile = path.join(tmp, 'tokens.css');
+  writeFileSync(cssFile, ':root { --color-action: #b394ff; --color-page: #070612; }\n', 'utf8');
+  const dry = applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#14b8a6', write: false });
+  assert.equal(dry.before, '#b394ff');
+  assert.equal(dry.after, '#14b8a6');
+  assert.equal(dry.wrote, false);
+  assert.match(readFileSync(cssFile, 'utf8'), /#b394ff/);
+
+  const wet = applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#14b8a6', write: true });
+  assert.equal(wet.wrote, true);
+  assert.match(readFileSync(cssFile, 'utf8'), /--color-action: #14b8a6;/);
+
+  assert.throws(() => applyTokenToCssFile({ filePath: cssFile, varName: '--missing', value: '#fff' }), /not found/);
+  assert.throws(() => applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#fff; color: red' }), /Invalid CSS value/);
+  rmSync(tmp, { recursive: true, force: true });
 });

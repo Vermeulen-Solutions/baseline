@@ -85,8 +85,8 @@ export function isLoopbackOrigin(originHeader, port) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -113,6 +113,10 @@ export function parseArgs(argv) {
     else if (flag === '--css') out.css = value();
     else if (flag === '--url') out.url = value();
     else if (flag === '--store') out.store = value();
+    else if (flag === '--var') out.varName = value();
+    else if (flag === '--value') out.value = value();
+    else if (flag === '--file') out.file = value();
+    else if (flag === '--write') out.write = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
     else if (flag === '--open') out.open = true;
@@ -154,6 +158,11 @@ export function parseArgs(argv) {
   }
   if (command === 'variant-clean' && !out.all && (!out.id || !isValidRemixId(out.id))) {
     throw Error('variant-clean requires --id <remix-id> or --all.');
+  }
+  if (command === 'apply-token') {
+    if (!out.varName || !/^--[a-z0-9-]+$/i.test(out.varName)) throw Error('apply-token requires --var <--token-name>.');
+    if (out.value === undefined || !String(out.value).trim()) throw Error('apply-token requires --value "<css-value>".');
+    if (!out.file) throw Error('apply-token requires --file <path-to-css>.');
   }
   if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
     throw Error('--timeout must be a positive number of seconds.');
@@ -803,24 +812,17 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .variant-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
     .variant-title { font-size: 11px; font-weight: 600; color: #ddd6fe; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
     .variant-select {
-      appearance: none !important;
-      -webkit-appearance: none !important;
-      -moz-appearance: none !important;
       height: 28px;
       line-height: 26px;
-      padding: 0 26px 0 11px;
+      padding: 0 10px 0 11px;
       border-radius: 999px;
       border: 1px solid rgba(167, 139, 250, 0.45);
       background-color: rgba(167, 139, 250, 0.16);
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23ede9fe' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 9px center;
       color: #ede9fe;
       font: 600 12px/26px system-ui, -apple-system, sans-serif;
       vertical-align: middle;
       cursor: pointer;
     }
-    .variant-select::-ms-expand { display: none; }
     .variant-select[hidden] { display: none; }
     .variant-select option { background: #18181b; color: #f4f4f5; }
     .mood-drawer {
@@ -829,7 +831,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       bottom: 62px;
       z-index: 46;
       width: min(360px, calc(100vw - 32px));
-      max-height: min(74dvh, 620px);
+      max-height: min(68dvh, 560px);
       overflow-y: auto;
       background: #18181b;
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -839,6 +841,37 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       display: grid;
       gap: 12px;
     }
+    body[data-variant-bar="true"] .mood-drawer,
+    body[data-variant-bar="true"] .order-drawer,
+    body[data-variant-bar="true"] .state-pop,
+    body[data-variant-bar="true"] .remix-shell { bottom: 112px; }
+    .order-drawer, .state-pop, .remix-shell {
+      position: fixed;
+      z-index: 47;
+      background: #18181b;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+      display: grid;
+      gap: 10px;
+      color: #f4f4f5;
+    }
+    .order-drawer { right: 16px; bottom: 62px; width: min(340px, calc(100vw - 32px)); max-height: min(68dvh, 500px); overflow-y: auto; }
+    .state-pop { left: 16px; bottom: 62px; width: min(280px, calc(100vw - 32px)); }
+    .remix-shell { left: 50%; transform: translateX(-50%); bottom: 62px; width: min(520px, calc(100vw - 24px)); border-color: rgba(167, 139, 250, 0.5); }
+    .order-drawer[hidden], .state-pop[hidden], .remix-shell[hidden] { display: none; }
+    .order-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+    .order-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px; }
+    .order-item__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .order-item__btns { display: flex; gap: 4px; flex: 0 0 auto; }
+    .remix-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); }
+    .remix-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .remix-chip { border: 1px solid rgba(167, 139, 250, 0.35); background: rgba(255, 255, 255, 0.05); color: #ddd6fe; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+    .remix-chip[aria-pressed="true"] { background: #a78bfa; color: #18181b; border-color: #a78bfa; font-weight: 600; }
+    .remix-note { width: 100%; box-sizing: border-box; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.16); background: #0f0f12; color: #f4f4f5; padding: 8px 10px; font: inherit; font-size: 12px; resize: vertical; }
+    .remix-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .state-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .mood-drawer[hidden] { display: none; }
     .mood-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .mood-head h3 { margin: 0; font-size: 13px; color: #f4f4f5; }
@@ -1048,6 +1081,58 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
   </aside>
 
+  <aside class="order-drawer" id="order-drawer" role="region" aria-label="Section order preview" hidden>
+    <div class="mood-head">
+      <h3>Section Order</h3>
+      <button type="button" class="wbtn" id="order-close">Close</button>
+    </div>
+    <ul class="order-list" id="order-list"><li><span class="size">Loading sections…</span></li></ul>
+    <div class="mood-foot">
+      <button type="button" class="dbtn" id="order-reset">Reset</button>
+      <button type="button" class="dbtn dbtn--send" id="order-send" data-has-unsent="true">Send order</button>
+    </div>
+  </aside>
+
+  <aside class="state-pop" id="state-pop" role="region" aria-label="UI state pinning" hidden>
+    <div class="mood-head">
+      <h3>UI State Preview</h3>
+      <button type="button" class="wbtn" id="state-close">Close</button>
+    </div>
+    <div class="state-row">
+      <button type="button" class="dbtn" id="state-focus" aria-pressed="false">Focus rings</button>
+      <button type="button" class="dbtn" id="state-details-open">Open details</button>
+      <button type="button" class="dbtn" id="state-details-close">Close details</button>
+      <button type="button" class="dbtn" id="state-clear">Clear</button>
+    </div>
+  </aside>
+
+  <aside class="remix-shell" id="remix-composer" role="region" aria-label="Request section or block remix" hidden>
+    <div class="mood-head">
+      <h3 id="remix-title">Remix section</h3>
+      <button type="button" class="wbtn" id="remix-close">Close</button>
+    </div>
+    <div class="remix-scope">
+      <div class="variant-group">
+        <button type="button" class="vbtn" id="remix-scope-sec" aria-pressed="true">Section</button>
+        <button type="button" class="vbtn" id="remix-scope-blk" aria-pressed="false">Block</button>
+      </div>
+      <div class="variant-group">
+        <button type="button" class="vbtn" id="remix-parent">↑ Parent</button>
+        <button type="button" class="vbtn" id="remix-inner">↓ Inner</button>
+      </div>
+    </div>
+    <div class="remix-chips" id="remix-chips"></div>
+    <textarea class="remix-note" id="remix-note" rows="2" placeholder="Optional direction (e.g. split headline left, stacked proof right)…"></textarea>
+    <div class="remix-foot">
+      <div class="variant-group">
+        <span class="size">Variants:</span>
+        <button type="button" class="vbtn" id="remix-n2" aria-pressed="false">2</button>
+        <button type="button" class="vbtn" id="remix-n3" aria-pressed="true">3</button>
+      </div>
+      <button type="button" class="dbtn dbtn--send" id="remix-submit" data-has-unsent="true">Request variants</button>
+    </div>
+  </aside>
+
   <footer class="dock" role="region" aria-label="Review controls">
     <div class="dock-group">
       <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
@@ -1056,6 +1141,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       <button type="button" class="dbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
       <button type="button" class="dbtn dbtn--remix" data-cmd="remix" aria-pressed="false" title="Pick a section to request A/B/C layout variants (r)">Remix</button>
       <button type="button" class="dbtn" id="mood-btn" aria-pressed="false" aria-controls="mood-drawer" title="Macro Mood & Token Studio with live WCAG contrast">Mood</button>
+      <button type="button" class="dbtn" id="order-btn" aria-pressed="false" aria-controls="order-drawer" title="Preview section reordering across both panes">Order</button>
+      <button type="button" class="dbtn" id="state-btn" aria-pressed="false" aria-controls="state-pop" title="Pin focus rings and open or close details elements">State</button>
       <button type="button" class="dbtn" data-cmd="tune" aria-pressed="false" title="Live tuner (t)">Tune</button>
       <button type="button" class="dbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
       <button type="button" class="dbtn" data-cmd="pause-motion" aria-pressed="false" title="Pause motion (p)">Pause</button>
@@ -1450,6 +1537,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const m = activeManifest();
         if (!m || !Array.isArray(m.variants) || !m.variants.length) {
           variantBar.hidden = true;
+          document.body.dataset.variantBar = 'false';
           variantSelect.hidden = true;
           activeRemixId = null;
           activeVariantKey = null;
@@ -1458,6 +1546,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         activeRemixId = m.id;
         activeVariantKey = selectedByRemix.get(m.id) ?? null;
         variantBar.hidden = false;
+        document.body.dataset.variantBar = 'true';
         variantWarn.hidden = true;
         if (routeMatches.length > 1) {
           variantTitle.textContent = 'Remix';
@@ -1685,9 +1774,254 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           label.setAttribute('aria-expanded', 'false');
           diagPop.hidden = true;
           diagBtn.setAttribute('aria-expanded', 'false');
+          if (orderDrawer) { orderDrawer.hidden = true; orderBtn.setAttribute('aria-pressed', 'false'); }
+          if (statePop) { statePop.hidden = true; stateBtn.setAttribute('aria-pressed', 'false'); }
           postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-mood' });
         }
       };
+      const orderBtn = document.getElementById('order-btn');
+      const orderDrawer = document.getElementById('order-drawer');
+      const orderClose = document.getElementById('order-close');
+      const orderList = document.getElementById('order-list');
+      const orderReset = document.getElementById('order-reset');
+      const orderSend = document.getElementById('order-send');
+      const stateBtn = document.getElementById('state-btn');
+      const statePop = document.getElementById('state-pop');
+      const stateClose = document.getElementById('state-close');
+      const stateFocus = document.getElementById('state-focus');
+      const stateDetailsOpen = document.getElementById('state-details-open');
+      const stateDetailsClose = document.getElementById('state-details-close');
+      const stateClear = document.getElementById('state-clear');
+      const remixComposer = document.getElementById('remix-composer');
+      const remixTitle = document.getElementById('remix-title');
+      const remixClose = document.getElementById('remix-close');
+      const remixScopeSec = document.getElementById('remix-scope-sec');
+      const remixScopeBlk = document.getElementById('remix-scope-blk');
+      const remixParent = document.getElementById('remix-parent');
+      const remixInner = document.getElementById('remix-inner');
+      const remixChipsEl = document.getElementById('remix-chips');
+      const remixNote = document.getElementById('remix-note');
+      const remixN2 = document.getElementById('remix-n2');
+      const remixN3 = document.getElementById('remix-n3');
+      const remixSubmit = document.getElementById('remix-submit');
+
+      let orderBaseline = [];
+      let orderCurrent = [];
+      let stateFocusOn = false;
+      let remixTarget = null;
+      let remixSourceFrame = null;
+      let remixCount = 3;
+      const remixChosen = new Set();
+      const REMIX_INTENTS = ['Bolder', 'Calmer', 'Asymmetric', 'Editorial', 'Tighter', 'More spacious', 'High contrast', 'Cardless'];
+      for (const name of REMIX_INTENTS) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'remix-chip';
+        chip.textContent = name;
+        chip.setAttribute('aria-pressed', 'false');
+        chip.addEventListener('click', () => {
+          const on = !remixChosen.has(name);
+          if (on) remixChosen.add(name); else remixChosen.delete(name);
+          chip.setAttribute('aria-pressed', String(on));
+        });
+        remixChipsEl.appendChild(chip);
+      }
+      const syncRemixCount = () => {
+        remixN2.setAttribute('aria-pressed', String(remixCount === 2));
+        remixN3.setAttribute('aria-pressed', String(remixCount === 3));
+      };
+      remixN2.addEventListener('click', () => { remixCount = 2; syncRemixCount(); });
+      remixN3.addEventListener('click', () => { remixCount = 3; syncRemixCount(); });
+      const closeRemixShell = (clearOverlay = true) => {
+        remixComposer.hidden = true;
+        if (clearOverlay && remixSourceFrame) postToFrame(remixSourceFrame, { type: 'baseline-review:cmd', action: 'remix-clear' });
+        remixTarget = null;
+      };
+      remixClose.addEventListener('click', () => closeRemixShell(true));
+      for (const [el, op] of [[remixScopeSec, 'section'], [remixScopeBlk, 'block'], [remixParent, 'parent'], [remixInner, 'inner']]) {
+        el.addEventListener('click', () => {
+          if (remixSourceFrame) postToFrame(remixSourceFrame, { type: 'baseline-review:cmd', action: 'remix-step', op });
+        });
+      }
+      remixSubmit.addEventListener('click', async () => {
+        if (!remixTarget) return;
+        const text = remixNote.value.trim();
+        const intentTags = Array.from(remixChosen);
+        if (!text && !intentTags.length) intentTags.push('Bolder');
+        remixSubmit.disabled = true;
+        remixSubmit.textContent = 'Sending…';
+        try {
+          const res = await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'remix',
+              page: remixTarget.route || lastPath || '/',
+              selector: remixTarget.selector,
+              label: remixTarget.label,
+              sectionSelector: remixTarget.selector,
+              sectionLabel: remixTarget.label,
+              intentTags,
+              variantCount: remixCount,
+              mediaAssets: remixTarget.mediaAssets || [],
+              viewport: remixTarget.viewport,
+              pane: remixTarget.pane,
+              scrollY: remixTarget.scrollY,
+              box: remixTarget.box,
+              text: text || ('Remix ' + (remixTarget.scopeMode || 'section') + ' ' + remixTarget.label + ' (' + intentTags.join(', ') + ')'),
+            }),
+          });
+          if (res.ok) {
+            await fetch('/__review/send', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ note: 'Remix requested for ' + remixTarget.label }),
+            });
+            remixNote.value = '';
+            remixChosen.clear();
+            for (const c of remixChipsEl.querySelectorAll('.remix-chip')) c.setAttribute('aria-pressed', 'false');
+            if (remixSourceFrame) postToFrame(remixSourceFrame, { type: 'baseline-review:cmd', action: 'remix' });
+            closeRemixShell(true);
+            loadVariants();
+          }
+        } finally {
+          remixSubmit.disabled = false;
+          remixSubmit.textContent = 'Request variants';
+        }
+      });
+
+      const broadcastOrder = () => {
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        const selectors = orderCurrent.map((s) => s.selector);
+        for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-order', order: selectors });
+      };
+      const renderOrderList = () => {
+        orderList.innerHTML = '';
+        if (!orderCurrent.length) {
+          orderList.innerHTML = '<li><span class="size">No sections found on this route.</span></li>';
+          return;
+        }
+        orderCurrent.forEach((item, idx) => {
+          const li = document.createElement('li');
+          li.className = 'order-item';
+          const lbl = document.createElement('span');
+          lbl.className = 'order-item__label';
+          lbl.textContent = (idx + 1) + '. ' + item.label;
+          const btnsWrap = document.createElement('div');
+          btnsWrap.className = 'order-item__btns';
+          const up = document.createElement('button');
+          up.type = 'button';
+          up.className = 'vbtn';
+          up.textContent = '↑';
+          up.disabled = idx === 0;
+          up.addEventListener('click', () => {
+            if (idx === 0) return;
+            const copy = orderCurrent.slice();
+            const tmp = copy[idx - 1]; copy[idx - 1] = copy[idx]; copy[idx] = tmp;
+            orderCurrent = copy;
+            renderOrderList();
+            broadcastOrder();
+          });
+          const down = document.createElement('button');
+          down.type = 'button';
+          down.className = 'vbtn';
+          down.textContent = '↓';
+          down.disabled = idx === orderCurrent.length - 1;
+          down.addEventListener('click', () => {
+            if (idx === orderCurrent.length - 1) return;
+            const copy = orderCurrent.slice();
+            const tmp = copy[idx + 1]; copy[idx + 1] = copy[idx]; copy[idx] = tmp;
+            orderCurrent = copy;
+            renderOrderList();
+            broadcastOrder();
+          });
+          btnsWrap.append(up, down);
+          li.append(lbl, btnsWrap);
+          orderList.appendChild(li);
+        });
+      };
+      const setOrderOpen = (open) => {
+        orderDrawer.hidden = !open;
+        orderBtn.setAttribute('aria-pressed', String(open));
+        if (open) {
+          moodDrawer.hidden = true; moodBtn.setAttribute('aria-pressed', 'false');
+          statePop.hidden = true; stateBtn.setAttribute('aria-pressed', 'false');
+          routePop.hidden = true; label.setAttribute('aria-expanded', 'false');
+          diagPop.hidden = true; diagBtn.setAttribute('aria-expanded', 'false');
+          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-sections' });
+        }
+      };
+      orderBtn.addEventListener('click', () => setOrderOpen(orderDrawer.hidden));
+      orderClose.addEventListener('click', () => setOrderOpen(false));
+      orderReset.addEventListener('click', () => {
+        orderCurrent = orderBaseline.slice();
+        renderOrderList();
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-order' });
+      });
+      orderSend.addEventListener('click', async () => {
+        if (!orderCurrent.length) return;
+        orderSend.disabled = true;
+        orderSend.textContent = 'Sending…';
+        try {
+          const res = await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'reorder',
+              page: lastPath || '/',
+              selector: 'main',
+              label: 'Section Order',
+              sectionOrder: orderCurrent,
+              text: 'Reorder sections: ' + orderCurrent.map((s) => s.label).join(' -> '),
+            }),
+          });
+          if (res.ok) {
+            await fetch('/__review/send', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ note: 'Section order update sent' }),
+            });
+            orderSend.textContent = 'Sent!';
+            setTimeout(() => { orderSend.textContent = 'Send order'; orderSend.disabled = false; }, 1400);
+          } else {
+            orderSend.textContent = 'Send failed';
+            setTimeout(() => { orderSend.textContent = 'Send order'; orderSend.disabled = false; }, 1400);
+          }
+        } catch {
+          orderSend.textContent = 'Send failed';
+          setTimeout(() => { orderSend.textContent = 'Send order'; orderSend.disabled = false; }, 1400);
+        }
+      });
+
+      const broadcastState = (patch) => {
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'state-preview', state: patch });
+      };
+      const setStateOpen = (open) => {
+        statePop.hidden = !open;
+        stateBtn.setAttribute('aria-pressed', String(open));
+        if (open) {
+          moodDrawer.hidden = true; moodBtn.setAttribute('aria-pressed', 'false');
+          orderDrawer.hidden = true; orderBtn.setAttribute('aria-pressed', 'false');
+          routePop.hidden = true; label.setAttribute('aria-expanded', 'false');
+          diagPop.hidden = true; diagBtn.setAttribute('aria-expanded', 'false');
+        }
+      };
+      stateBtn.addEventListener('click', () => setStateOpen(statePop.hidden));
+      stateClose.addEventListener('click', () => setStateOpen(false));
+      stateFocus.addEventListener('click', () => {
+        stateFocusOn = !stateFocusOn;
+        stateFocus.setAttribute('aria-pressed', String(stateFocusOn));
+        broadcastState({ focusRings: stateFocusOn });
+      });
+      stateDetailsOpen.addEventListener('click', () => broadcastState({ details: 'open' }));
+      stateDetailsClose.addEventListener('click', () => broadcastState({ details: 'close' }));
+      stateClear.addEventListener('click', () => {
+        stateFocusOn = false;
+        stateFocus.setAttribute('aria-pressed', 'false');
+        broadcastState({ focusRings: false, details: 'close' });
+      });
       moodBtn.addEventListener('click', () => setMoodOpen(moodDrawer.hidden));
       moodClose.addEventListener('click', () => setMoodOpen(false));
       moodDisplay.addEventListener('input', () => {
@@ -1835,6 +2169,26 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           }
           return;
         }
+        if (data.type === 'baseline-review:sections' && Array.isArray(data.sections)) {
+          orderBaseline = data.sections.map((s) => ({ selector: String(s.selector || ''), label: String(s.label || s.selector || '') })).filter((s) => s.selector);
+          orderCurrent = orderBaseline.slice();
+          renderOrderList();
+          return;
+        }
+        if (data.type === 'baseline-review:remix-target' && data.selector) {
+          remixTarget = data;
+          remixSourceFrame = srcFrame || activeFrame();
+          remixTitle.textContent = 'Remix ' + (data.scopeMode || 'section') + ': ' + (data.label || data.selector);
+          remixScopeSec.setAttribute('aria-pressed', String(data.scopeMode === 'section'));
+          remixScopeBlk.setAttribute('aria-pressed', String(data.scopeMode === 'block'));
+          remixParent.disabled = !data.canParent;
+          remixInner.disabled = !data.canInner;
+          moodDrawer.hidden = true; moodBtn.setAttribute('aria-pressed', 'false');
+          orderDrawer.hidden = true; orderBtn.setAttribute('aria-pressed', 'false');
+          statePop.hidden = true; stateBtn.setAttribute('aria-pressed', 'false');
+          remixComposer.hidden = false;
+          return;
+        }
         if (data.type === 'baseline-review:variant-status') {
           if (data.remixId === activeRemixId && data.missing) variantWarn.hidden = false;
           else if (data.remixId === activeRemixId) variantWarn.hidden = true;
@@ -1874,6 +2228,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (e.key === 'Escape') {
           if (!routePop.hidden) { routePop.hidden = true; label.setAttribute('aria-expanded', 'false'); }
           if (!diagPop.hidden) { diagPop.hidden = true; diagBtn.setAttribute('aria-expanded', 'false'); }
+          if (!moodDrawer.hidden) setMoodOpen(false);
+          if (!orderDrawer.hidden) setOrderOpen(false);
+          if (!statePop.hidden) setStateOpen(false);
+          if (!remixComposer.hidden) closeRemixShell(true);
         }
       });
 
@@ -2035,6 +2393,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const mediaLine = Array.isArray(comment.mediaAssets) && comment.mediaAssets.length
       ? `  media:   ${comment.mediaAssets.join(' | ')}`
       : null;
+    const orderLine = Array.isArray(comment.sectionOrder) && comment.sectionOrder.length
+      ? `  order:   ${comment.sectionOrder.map((s, i) => `${i + 1}. ${s.label || s.selector}`).join(' -> ')}`
+      : null;
     const sourceLine = (() => {
       const s = comment.source;
       if (!s || typeof s !== 'object') return null;
@@ -2087,6 +2448,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       tagsList ? `  tags:    ${tagsList}` : null,
       remixLine,
       mediaLine,
+      orderLine,
       ...tunerLines,
       ...copyLines,
       comment.text ? `  note:    ${comment.text}` : null,
@@ -2146,7 +2508,7 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder']);
 const ALLOWED_INTENT_TAGS = new Set(REMIX_INTENT_TAGS);
 const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
 
@@ -2313,6 +2675,12 @@ export function sanitizeCommentInput(body) {
   const mediaAssets = Array.isArray(body.mediaAssets)
     ? body.mediaAssets.slice(0, 8).map((u) => String(u ?? '').trim().slice(0, 320)).filter((u) => u && (/^\//.test(u) || /^https?:\/\//i.test(u)))
     : undefined;
+  const sectionOrder = Array.isArray(body.sectionOrder)
+    ? body.sectionOrder.slice(0, 40).map((s) => ({
+      selector: String(s?.selector ?? '').trim().slice(0, 260),
+      label: String(s?.label ?? '').trim().slice(0, 80),
+    })).filter((s) => s.selector)
+    : undefined;
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -2333,7 +2701,7 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 120),
     })).filter((item) => item.target && item.property)
     : undefined;
-  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length) {
+  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
@@ -2358,6 +2726,7 @@ export function sanitizeCommentInput(body) {
     ...(intentTags?.length ? { intentTags } : {}),
     ...(variantCount ? { variantCount } : {}),
     ...(mediaAssets?.length ? { mediaAssets } : {}),
+    ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
@@ -2833,6 +3202,30 @@ async function waitCommand(options) {
   throw Error(`Timed out after ${options.timeout}s waiting for review feedback in ${options.store}.`);
 }
 
+export function applyTokenToCssFile({ filePath, varName, value, write = false }) {
+  if (!/^--[a-z0-9-]+$/i.test(String(varName || ''))) {
+    throw Error(`Invalid CSS custom property name: ${varName}`);
+  }
+  const cleanVal = String(value ?? '').trim();
+  if (!cleanVal || /[\r\n;{}]/.test(cleanVal)) {
+    throw Error(`Invalid CSS value for ${varName}`);
+  }
+  const abs = path.resolve(filePath);
+  if (!existsSync(abs)) throw Error(`CSS file not found: ${abs}`);
+  const source = readFileSync(abs, 'utf8');
+  const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${escaped}\\s*:\\s*)([^;\\r\\n}]+)(;)`, 'g');
+  const matches = [...source.matchAll(re)];
+  if (!matches.length) throw Error(`Token ${varName} not found in ${filePath}`);
+  if (matches.length > 1) throw Error(`Token ${varName} appears ${matches.length} times in ${filePath}; edit manually to avoid ambiguity.`);
+  const before = matches[0][2].trim();
+  const next = source.replace(re, `$1${cleanVal}$3`);
+  if (write && next !== source) {
+    writeFileSync(abs, next, 'utf8');
+  }
+  return { file: abs, varName, before, after: cleanVal, changed: next !== source, wrote: Boolean(write && next !== source) };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -2850,6 +3243,7 @@ async function main() {
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
+      '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
     ].join('\n'));
     return;
@@ -2987,6 +3381,18 @@ async function main() {
       all: Boolean(options.all),
     });
     console.log(`Cleaned variants: ${res.removed}`);
+    return;
+  }
+
+  if (options.command === 'apply-token') {
+    const res = applyTokenToCssFile({
+      filePath: options.file,
+      varName: options.varName,
+      value: options.value,
+      write: Boolean(options.write),
+    });
+    const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
+    console.log(`[${mode}] ${res.file}: ${res.varName}: ${res.before} -> ${res.after}`);
     return;
   }
 
