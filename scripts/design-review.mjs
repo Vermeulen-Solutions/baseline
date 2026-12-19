@@ -131,7 +131,7 @@ export function parseArgs(argv) {
     else if (flag === '--verify') out.verify = true;
     else if (flag === '--strict') out.strict = true;
     else if (!flag.startsWith('--')) out.positional.push(flag);
-    else throw Error(`Unknown option: ${flag}`);
+    else throw Error(`Unknown option "${flag}" for ${command}.` + (command === 'reply' ? ' Usage: reply <id> "<text>" (or --note "<text>").' : ''));
   }
   if (out.open && command !== 'serve') throw Error('--open is only supported with serve.');
   if (out.strictPort && command !== 'serve') throw Error('--strict-port is only supported with serve.');
@@ -149,9 +149,15 @@ export function parseArgs(argv) {
     throw Error(`${command} requires one or more comment ids.`);
   }
   if (command === 'reply') {
-    if (out.positional.length < 2) throw Error('reply requires <id> and <text>.');
-    out.id = out.positional[0];
-    out.text = out.positional.slice(1).join(' ').trim();
+    if (out.note && out.positional.length >= 1) {
+      out.id = out.positional[0];
+      out.text = out.note.trim();
+    } else if (out.positional.length >= 2) {
+      out.id = out.positional[0];
+      out.text = out.positional.slice(1).join(' ').trim();
+    } else {
+      throw Error('reply requires <id> and <text> (or --note "<text>").');
+    }
     if (!out.text) throw Error('reply text cannot be empty.');
   }
   if (command === 'snapshot') {
@@ -1687,6 +1693,9 @@ async function main() {
       else allWarnings.push(...renderCheck.warnings);
     }
     console.log(`${manifest.id}:${options.key} published (${manifest.variants.length} variant(s))`);
+    if (options.verify) {
+      console.log(`Verified rendered variant at 390px and 1440px (${allWarnings.length} warning(s)).`);
+    }
     for (const w of allWarnings) console.warn(`Warning: ${w}`);
     if (options.strict && allWarnings.length > 0) {
       throw Error(`variant-publish --strict failed with ${allWarnings.length} warning(s).`);

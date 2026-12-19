@@ -238,9 +238,9 @@ export function checkVariantQuality(rawCss, rawHtml = '') {
     }
 
     // 5. Hardcoded colors when zero site color tokens are referenced.
-    const hasHardcodedHex = /#[0-9a-f]{3,8}\b/i.test(cleaned);
+    const hasHardcodedColor = /#[0-9a-f]{3,8}\b|\b(?:oklch|oklab|rgba?|hsla?)\s*\(/i.test(cleaned);
     const usesColorToken = /var\(\s*--color-/i.test(cleaned);
-    if (hasHardcodedHex && !usesColorToken) {
+    if (hasHardcodedColor && !usesColorToken) {
       warnings.push('Hardcoded color literals found with no var(--color-*) tokens; prefer existing site palette tokens.');
     }
   }

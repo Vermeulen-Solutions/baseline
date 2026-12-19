@@ -960,7 +960,7 @@ export function headerNavGroups() {
     const headerBg = header ? getComputedStyle(header).backgroundColor : '';
     for (const link of nav.querySelectorAll('a[href]')) {
       if (link.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
-      if (link.classList.contains('site-brand') || link.classList.contains('brand') || link.getAttribute('rel') === 'home') continue;
+      if (link.classList.contains('site-brand') || link.classList.contains('brand') || [...link.classList].some((c) => /^brand|[-_]brand$/i.test(c)) || link.getAttribute('rel') === 'home') continue;
       const closedDetails = link.closest('details:not([open])');
       if (closedDetails && !link.closest('summary')) continue;
       const cs = getComputedStyle(link), r = link.getBoundingClientRect();
