@@ -821,12 +821,12 @@
     if (!sec) return {};
     const sectionSelector = selectorFor(sec).slice(0, 260);
     let sectionLabel = '';
-    if (sec.id) sectionLabel = `#${sec.id}`;
-    else {
-      const h = sec.querySelector('h1, h2, h3');
-      if (h) sectionLabel = textFor(h).slice(0, 48);
-      else sectionLabel = labelFor(sec);
-    }
+    const aria = sec.getAttribute?.('aria-label')?.trim();
+    const h = sec.querySelector('h1, h2, h3');
+    if (aria) sectionLabel = aria.slice(0, 48);
+    else if (h && textFor(h)) sectionLabel = textFor(h).slice(0, 48);
+    else if (sec.id) sectionLabel = `#${sec.id}`;
+    else sectionLabel = labelFor(sec);
     return {
       sectionSelector,
       ...(sectionLabel ? { sectionLabel: sectionLabel.slice(0, 80) } : {}),
@@ -1616,6 +1616,20 @@
         else if (act === 'read-sections') this._postSections();
         else if (act === 'apply-order') this._applySectionOrder(data.order || []);
         else if (act === 'reset-order') this._resetSectionOrder();
+        else if (act === 'read-tuner') this._postTunerData();
+        else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
+        else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
+        else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
+        else if (act === 'highlight-section') this._highlightSection(data.selector);
+        else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
+        else if (act === 'jump-section' && data.selector) {
+          try { const el = document.querySelector(data.selector); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+        }
+        else if (act === 'clear-draft') {
+          this.state.draft = null;
+          this.state.draftEls = [];
+          this._layoutTargetBoxes();
+        }
         else if (act === 'tune') this._setTuner(!this.state.tunerOpen);
         else if (act === 'drawer') this._setDrawer(!this.state.drawerOpen);
         else if (act === 'copy') this._copyOpen();
@@ -2396,6 +2410,84 @@
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
     }
 
+    _highlightSection(selector) {
+      if (!selector) return;
+      let el = null;
+      try { el = document.querySelector(selector); } catch { return; }
+      if (!el || !el.isConnected) return;
+      const r = el.getBoundingClientRect();
+      this.els.hoverBox.hidden = false;
+      this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #f59e0b;background:rgba(245,158,11,0.08);`;
+      const ctx = sectionContextFor(el);
+      this.els.hoverTip.hidden = false;
+      this.els.hoverTip.textContent = ctx.sectionLabel || selector;
+      const tipPos = clampBox(r.left + 8, Math.max(8, r.top + 8), 220, 26, 16);
+      this.els.hoverTip.style.left = `${tipPos.left}px`;
+      this.els.hoverTip.style.top = `${tipPos.top}px`;
+    }
+
+    _postTunerData() {
+      const serializeCtrl = (c) => ({
+        targetSelector: c.targetSelector,
+        property: c.property,
+        label: c.label || c.property,
+        min: c.min,
+        max: c.max,
+        step: c.step,
+        unit: c.unit || '',
+        value: c.value,
+        initialDisplay: c.initialDisplay || `${c.value}${c.unit || ''}`,
+      });
+      const manifest = readTunerManifest();
+      const manifestVars = new Set(manifest.filter((c) => c.property.startsWith('--')).map((c) => c.property));
+      const rootTokens = discoverRootTokens(manifestVars).map(serializeCtrl);
+      let element = null;
+      if (this.state.tuneTargetEl && this.state.tuneTargetEl.isConnected) {
+        const elSel = selectorFor(this.state.tuneTargetEl);
+        element = {
+          selector: elSel,
+          label: labelFor(this.state.tuneTargetEl),
+          controls: elementControlsFor(this.state.tuneTargetEl).map(serializeCtrl),
+        };
+      }
+      const changes = Array.from(this._tunerEdits.values()).map((e) => ({
+        target: e.target,
+        property: e.property,
+        before: e.before,
+        after: e.after,
+      }));
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:tuner-data',
+          controls: manifest.map(serializeCtrl),
+          rootTokens,
+          element,
+          changes,
+          tunePickMode: Boolean(this.state.tunePickMode),
+        }, window.location.origin);
+      } catch {}
+    }
+
+    _applyShellTunerEdit(edit) {
+      if (!edit || !edit.property) return;
+      let targetEl = null;
+      if (edit.targetSelector === ':root' || edit.targetSelector === 'html') {
+        targetEl = document.documentElement;
+      } else if (edit.targetSelector) {
+        try { targetEl = document.querySelector(edit.targetSelector); } catch {}
+      }
+      if (!targetEl && this.state.tuneTargetEl?.isConnected) targetEl = this.state.tuneTargetEl;
+      if (!targetEl) return;
+      this._applyTunerEdit({
+        targetEl,
+        targetSelector: edit.targetSelector || selectorFor(targetEl),
+        property: edit.property,
+        unit: edit.unit || '',
+        initialDisplay: edit.initialDisplay || '',
+      }, edit.value);
+      this._postTunerData();
+    }
+
     _setGuides(on) {
       this._guidesOn = Boolean(on);
       if (!this._guidesOn) {
@@ -2947,7 +3039,8 @@
           if (!el) return;
           this.state.tuneTargetEl = el;
           this._setTunePickMode(false);
-          this._renderTuner();
+          if (this._shellHosted) this._postTunerData();
+          else this._renderTuner();
           return;
         }
         if (this.state.copyMode) {
@@ -3539,6 +3632,12 @@
       this.state.draftEls = [];
       this._resetDraftTags();
       this._setSendPopover(false);
+      if (this._shellHosted) {
+        this._setPickMode(false);
+        this._layoutTargetBoxes();
+        try { window.parent.postMessage({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `region (${docBox.width}×${docBox.height})` }, window.location.origin); } catch {}
+        return;
+      }
       this.els.composerTarget.textContent = `region (${docBox.width}×${docBox.height})`;
       this.els.textarea.value = '';
       this._syncComposerQuickKeep();
@@ -3606,6 +3705,12 @@
       this.state.draftEls = els;
       this._resetDraftTags();
       this._setSendPopover(false);
+      if (this._shellHosted) {
+        this._setPickMode(false);
+        this._layoutTargetBoxes();
+        try { window.parent.postMessage({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `${group[0].selector} (+${group.length - 1} more)` }, window.location.origin); } catch {}
+        return;
+      }
       this.els.composerTarget.textContent = `${group[0].selector} (+${group.length - 1} more)`;
       this.els.textarea.value = '';
       this._syncComposerQuickKeep();
@@ -3617,6 +3722,14 @@
     }
 
     _setDrawer(open) {
+      if (this._shellHosted) {
+        this.state.drawerOpen = Boolean(open);
+        this.els.drawer.hidden = true;
+        if (this.state.drawerOpen) {
+          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'notes' }, window.location.origin); } catch {}
+        }
+        return;
+      }
       this.state.drawerOpen = Boolean(open);
       if (this.state.drawerOpen && this.state.tunerOpen) this._setTuner(false);
       this.els.drawer.hidden = !this.state.drawerOpen;
@@ -3631,6 +3744,15 @@
     }
 
     _setTuner(open) {
+      if (this._shellHosted) {
+        this.state.tunerOpen = Boolean(open);
+        this.els.tuner.hidden = true;
+        if (this.state.tunerOpen) {
+          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'design' }, window.location.origin); } catch {}
+          this._postTunerData();
+        }
+        return;
+      }
       this.state.tunerOpen = Boolean(open);
       if (this.state.tunerOpen && this.state.drawerOpen) this._setDrawer(false);
       if (this.state.tunerOpen && this.state.collapsed) this._setCollapsed(false);
@@ -3913,6 +4035,18 @@
       this._resetDraftTags();
       this._setSendPopover(false);
       const shortSrc = formatSourceShort(src);
+      if (this._shellHosted) {
+        this._setPickMode(false);
+        this._layoutTargetBoxes();
+        try {
+          window.parent.postMessage({
+            type: 'baseline-review:comment-draft',
+            draft: this.state.draft,
+            title: shortSrc ? `${selector} · ${shortSrc}` : selector,
+          }, window.location.origin);
+        } catch {}
+        return;
+      }
       this.els.composerTarget.textContent = shortSrc ? `${selector} · ${shortSrc}` : selector;
       this.els.textarea.value = '';
       this._syncComposerQuickKeep();
@@ -3996,6 +4130,14 @@
     }
 
     _setSendPopover(open) {
+      if (this._shellHosted) {
+        this.state.sendOpen = Boolean(open);
+        this.els.sendPopover.hidden = true;
+        if (this.state.sendOpen) {
+          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'notes', focusSend: true }, window.location.origin); } catch {}
+        }
+        return;
+      }
       this.state.sendOpen = Boolean(open);
       if (!this.state.sendOpen) {
         this.els.sendPopover.hidden = true;
