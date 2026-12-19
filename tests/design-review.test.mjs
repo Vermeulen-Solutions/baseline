@@ -1282,6 +1282,7 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.deepEqual(remixComment.intentTags, ['Bolder', 'Asymmetric']);
   assert.equal(remixComment.variantCount, 3);
   assert.match(formatText([{ id: 'c-9', status: 'open', ...remixComment }]), /remix:\s+3 variants \[Bolder, Asymmetric\]/);
+  assert.match(formatText([{ id: 'c-9', status: 'open', ...remixComment }]), /guide:\s+read AGENTS\.md Art Direction Record.*section-remix\.md/);
 
   const pubArgs = parseArgs(['variant-publish', '--id', 'r-1', '--key', 'a', '--html', 'a.html', '--css', 'a.css', '--label', 'A']);
   assert.equal(pubArgs.command, 'variant-publish');

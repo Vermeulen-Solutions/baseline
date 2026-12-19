@@ -1715,7 +1715,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       ? comment.tags.join(', ')
       : '';
     const remixLine = comment.kind === 'remix'
-      ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}`
+      ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}\n  guide:   read AGENTS.md Art Direction Record + target .astro source + .agents/skills/site-art-direction/references/section-remix.md; check A/B/C in Dual (1440 + 390) before handing off`
       : null;
     const sourceLine = (() => {
       const s = comment.source;
