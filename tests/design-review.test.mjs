@@ -1738,4 +1738,16 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.equal(verifyArgs.verify, true);
   assert.equal(verifyArgs.strict, true);
   assert.throws(() => parseArgs(['variant-publish', '--id', 'r-test', '--key', 'a', '--html', 'a.html', '--url', 'https://evil.example/']), /loopback/);
+  // Round 4 Studio Shell v3 regression checks (Phase B stacked evaluation).
+  assert.match(shellHtml, /action: 'clear-tuner-changes'/);
+  assert.match(overlaySrc, /act === 'clear-tuner-changes'/);
+  assert.match(shellHtml, /lastVariantRects\.clear\(\);/);
+  assert.match(shellHtml, /stage\.scrollLeft = 0;/);
+  assert.match(shellHtml, /minmax\(min\(100%, 480px\), 1fr\)/);
+  assert.match(shellHtml, /data\.route && data\.route\.startsWith\('\/'\) && data\.route !== lastPath/);
+  assert.match(overlaySrc, /this\._postSections\(\);\s*window\.requestAnimationFrame\(\(\) => this\._runDiagnostics\(true\)\);/);
+  assert.match(overlaySrc, /if \(this\._activeCopyEdit && event\.key !== 'Escape'\)/);
+  assert.match(overlaySrc, /el\.addEventListener\('keydown', onKeyDown, true\)/);
+  assert.match(overlaySrc, /suppressClsForSwap/);
+  assert.match(overlaySrc, /img\.decoding = 'sync'/);
 });

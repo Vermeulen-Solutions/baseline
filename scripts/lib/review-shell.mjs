@@ -270,7 +270,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       align-items: start;
     }
     .site-grid[data-density="390"] { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
-    .site-grid[data-density="both"] { grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); }
+    .site-grid[data-density="both"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
     .site-card {
       background: var(--bg-chrome);
       border: 1px solid var(--line);
@@ -314,8 +314,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       background: #0d0d11;
       cursor: pointer;
     }
-    .site-grid[data-density="both"] .site-card__body { grid-template-columns: minmax(0, 1fr) 92px; }
+    .site-grid[data-density="both"] .site-card__body { grid-template-columns: minmax(0, 1fr) minmax(84px, 22%); }
     .site-preview {
+      box-sizing: border-box;
       position: relative;
       width: 100%;
       overflow: hidden;
@@ -1470,6 +1471,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           stageFit.style.width = '100%';
           stageFit.style.height = '100%';
           frameWrap.style.transform = 'none';
+          renderStagingStrips();
           return;
         }
         if (compareMode) return;
@@ -1481,6 +1483,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         frameWrap.style.transform = curScale < 0.999 ? 'scale(' + curScale.toFixed(4) + ')' : 'none';
         stageFit.style.width = Math.round(totalW * curScale) + 'px';
         stageFit.style.height = Math.round(rawH) + 'px';
+        renderStagingStrips();
       };
 
       const syncSize = () => {
@@ -1519,8 +1522,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         curWidth = clampWidth(next);
         frame.style.width = curWidth + 'px';
         handle.setAttribute('aria-valuenow', String(curWidth));
+        lastVariantRects.clear();
+        renderStagingStrips();
         syncFit();
         syncSize();
+        window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
+        window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); }, 160);
         syncUrl();
       };
 
@@ -1555,9 +1562,14 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           }
           frame.style.width = fullMode ? '100%' : curWidth + 'px';
         }
+        stage.scrollLeft = 0;
+        stageFit.scrollLeft = 0;
+        dualStage.scrollLeft = 0;
+        lastVariantRects.clear();
         syncSize();
         syncFit();
         window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
+        window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); }, 160);
         syncUrl(pathOverride);
       };
 
@@ -2306,6 +2318,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
             moodState.fontPair = ''; moodFont.value = '';
             tunerChanges = [];
+            for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
             moodSend.textContent = 'Sent!';
             await loadNotes();
             setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; moodSending = false; }, 1400);
@@ -3059,6 +3072,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
               moodState.fontPair = ''; moodFont.value = '';
               tunerChanges = [];
+              for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
             }
           }
           if (isOrderDirty()) {
@@ -3357,20 +3371,31 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           if (data.route && data.route.startsWith('/')) {
             lastPath = data.route;
             label.textContent = data.route;
+            syncUrl(data.route);
             renderVariantBar();
           }
           if (srcFrame === activeFrame()) {
+            postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
             if (activeTab === 'design') {
               postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-mood' });
               postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-tuner' });
-            } else if (activeTab === 'layers') {
-              postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
             }
           }
           return;
         }
         if (data.type === 'baseline-review:state') {
-          if (srcFrame === activeFrame()) applyDockState(data);
+          if (srcFrame === activeFrame()) {
+            if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
+              lastPath = data.route;
+              label.textContent = data.route;
+              syncUrl(data.route);
+              renderVariantBar();
+              postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
+              postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+              if (srcFrame === primaryStripFrame()) pushVariantTargets();
+            }
+            applyDockState(data);
+          }
           return;
         }
         if (data.type === 'baseline-review:open-rail' && data.tab) {
