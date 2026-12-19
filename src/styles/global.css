@@ -434,7 +434,8 @@
 	   page changes ground between kinds of content instead of dropping in one dark band. The site declares
 	   each in global.css: [data-ground="kraft"] { --ground-bg: …; --ground-text: …; --ground-scheme: light; }
 	   with optional --ground-muted, --ground-link, --ground-focus and --ground-border; this rule remaps every
-	   colour token from them. design:tokens checks each declared ground's contrast. */
+	   colour token from them (dark grounds on a light-default site should also override --color-action and
+	   --color-on-action explicitly if buttons appear inside them). design:tokens checks each declared ground's contrast. */
 	[data-ground] {
 		color-scheme: var(--ground-scheme, light);
 		--color-surface: var(--ground-bg);

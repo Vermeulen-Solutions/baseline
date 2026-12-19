@@ -350,11 +350,57 @@ test('theme controller preserves page-declared and unset defaults when storage i
   assert.equal(resetToUnset.preference, null);
   assert.equal(resetToUnset.surface, null);
 
-  // 7. Stored preference overrides page default
+  // 7. Stored preference overrides page default when a toggle control exists (or no DOM body yet)
   setStoredThemePreference('dark');
   const overridden = resolveEffectiveTheme(mockLightRoot);
   assert.equal(overridden.preference, 'dark');
   assert.equal(overridden.surface, 'dark');
+
+  // 8. Fixed-surface pages without any surface toggle ignore stale localStorage from another site
+  const prevDoc = globalThis.document;
+  try {
+    setStoredThemePreference('light');
+    globalThis.document = {
+      body: {},
+      documentElement: mockDarkRoot,
+      querySelector(sel) {
+        if (sel.includes('darkreader-lock')) return {};
+        return null;
+      },
+    };
+    const lockedDark = resolveEffectiveTheme(mockDarkRoot);
+    assert.equal(lockedDark.preference, 'dark');
+    assert.equal(lockedDark.surface, 'dark');
+
+    setStoredThemePreference('dark');
+    globalThis.document = {
+      body: {},
+      documentElement: mockLightRoot,
+      querySelector() {
+        return null;
+      },
+    };
+    const fixedLight = resolveEffectiveTheme(mockLightRoot);
+    assert.equal(fixedLight.preference, 'light');
+    assert.equal(fixedLight.surface, 'light');
+
+    // Control present -> stored preference applies normally
+    globalThis.document = {
+      body: {},
+      documentElement: mockDarkRoot,
+      querySelector(sel) {
+        if (sel.includes('data-surface-toggle')) return {};
+        return null;
+      },
+    };
+    setStoredThemePreference('light');
+    const toggled = resolveEffectiveTheme(mockDarkRoot);
+    assert.equal(toggled.preference, 'light');
+    assert.equal(toggled.surface, 'light');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
   clearStoredThemePreference();
   applyTheme(null, { root: mockUnsetRoot });
 });

@@ -31,10 +31,13 @@ npm install --save-exact lenis@1.3.28
   import 'lenis/dist/lenis.css';
 
   const w = window as typeof window & { smoothScroll?: Lenis };
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   // With Interlude page transitions: is the transition layer covering the page?
   const covered = () => { const layer = document.querySelector<HTMLElement>('[data-interlude]'); return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle'); };
 
   function start() {
+    // Respect prefers-reduced-motion explicitly (do not re-instantiate on astro:after-swap).
+    if (reducedMotion.matches) return;
     // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
     if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
     w.smoothScroll = new Lenis({
@@ -48,11 +51,17 @@ npm install --save-exact lenis@1.3.28
   }
 
   start();
+  reducedMotion.addEventListener?.('change', () => {
+    w.smoothScroll?.destroy();
+    w.smoothScroll = undefined;
+    if (!reducedMotion.matches) start();
+  });
   // With <ClientRouter />: no gliding under a page change. The swap replaces the <html> classes Lenis
   // keeps its state in, so a fresh instance starts on the new page (a kept one stays stopped).
   document.addEventListener('astro:before-preparation', () => w.smoothScroll?.stop());
   document.addEventListener('astro:after-swap', () => {
     w.smoothScroll?.destroy();
+    w.smoothScroll = undefined;
     start();
   });
   // Interlude has uncovered the new page: scroll again. Without Interlude this event never fires.

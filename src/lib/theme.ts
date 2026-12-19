@@ -52,10 +52,19 @@ export function resolveEffectiveTheme(root: Element = document.documentElement):
   surface: 'light' | 'dark' | null;
 } {
   const pageDefault = getPageThemeDefault(root);
+  const canQuery = typeof document !== 'undefined' && typeof document.querySelector === 'function';
+  const hasControl = canQuery ? Boolean(document.querySelector('[data-surface-toggle], [data-theme-select]')) : true;
+  const hasDarkLock =
+    pageDefault === 'dark' && canQuery && Boolean(document.querySelector('meta[name="darkreader-lock"]'));
+  const bodyReady = typeof document !== 'undefined' && Boolean(document.body);
+  const allowStored = !(
+    (hasDarkLock && (!bodyReady || !hasControl)) ||
+    (bodyReady && !hasControl && (pageDefault === 'dark' || pageDefault === 'light'))
+  );
   const effectivePref =
     activePreferenceOverride !== undefined
       ? activePreferenceOverride
-      : (getStoredThemePreference() ?? pageDefault);
+      : ((allowStored ? getStoredThemePreference() : null) ?? pageDefault);
 
   if (!effectivePref) {
     return { preference: null, surface: null };
