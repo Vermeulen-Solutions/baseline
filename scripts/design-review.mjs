@@ -997,8 +997,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const currentPath = () => {
-        try { return activeFrame().contentWindow.location.pathname || lastPath; }
-        catch { return lastPath; }
+        try {
+          const p = activeFrame().contentWindow.location.pathname;
+          if (!p || p === 'blank' || !p.startsWith('/')) return lastPath;
+          return p;
+        } catch { return lastPath; }
       };
 
       const syncFit = () => {
@@ -1406,7 +1409,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
         if (data.type === 'baseline-review:overlay-ready') {
           postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
-          if (data.route) { lastPath = data.route; label.textContent = data.route; }
+          if (data.route && data.route.startsWith('/')) {
+            lastPath = data.route;
+            label.textContent = data.route;
+            renderVariantBar();
+          }
           return;
         }
         if (data.type === 'baseline-review:state') {
