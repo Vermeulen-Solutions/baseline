@@ -29,13 +29,13 @@ Pass `--compare-url https://staging.example` to enable the split-curtain **Compa
 
 ## The four inspector tabs
 
-### 1. `Design` (Mood + Element Tune)
+### 1. Design (Mood and Element Tune)
 
 Auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** (`Pick element` plus spacing/radius/type sliders and numeric `:root` tokens). **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
 
 ![Design tab showing Dual preview, macro dials, palette swatches, and live WCAG 2.1 badges](images/review-canvas-design.png)
 
-### 2. `Layers` (Reorder + `+ Add section`)
+### 2. Layers (Reorder and Add section)
 
 Lists top-level page bands using human-readable titles (preferring `aria-label` or heading text over bare `#id`), highlights on hover, scrolls smoothly on click, and swaps sections live across both `Dual` panes with **`↑` / `↓`**. **`Send order`** saves a structured `kind: "reorder"` comment.
 
@@ -43,7 +43,7 @@ Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`
 
 ![Layers tab showing section order and the Add section composer](images/review-canvas-layers.png)
 
-### 3. `Remix` (In-place `A/B/C` variants)
+### 3. Remix (In-place variants)
 
 Pick **`Remix`** in the bottom mode pill and click any section or block to open the hoisted composer with **`Section | Block`**, **`↑ Parent | ↓ Inner`**, 8 intent chips, optional direction notes, and `2` or `3` variants (`kind: "remix"`). Rendered `<img>` URLs (`mediaAssets`) are attached automatically so the agent can reuse real site photography.
 
@@ -51,7 +51,7 @@ Published variants preview in place via native CSS `@scope` (with hoisted, prefi
 
 ![Remix tab previewing an alternate dark editorial hero across Dual panes with the hoisted composer](images/review-canvas-remix.png)
 
-### 4. `Notes` (Pins, copy diffs, and verdict)
+### 4. Notes (Pins, copy diffs, and verdict)
 
 Clicking an element, dragging across a region seam, or saving an inline copy edit (`Edit text`, locked strictly to leaf text elements so container sections cannot be wiped) adds a rich note card showing exact `copy` before/after diffs, `design` token changes, `insert` placement, quick tag pills, **`Jump`**, **`Dismiss`**, and **`Resolve`**. Comments also trigger non-blocking Playwright crop captures (`?__br_nocap=1` suppresses pin badges during capture) saved under `audit/review-captures/`.
 

@@ -55,11 +55,11 @@ flowchart LR
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="docs/design-canvas.md#2-layers-reorder---add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with section reordering and Add section composer" width="290" /></a><br />
+      <a href="docs/design-canvas.md#2-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with section reordering and Add section composer" width="290" /></a><br />
       <sub><strong>Layers</strong> · Reorder &amp; <code>+ Add section</code></sub>
     </td>
     <td align="center" width="33%">
-      <a href="docs/design-canvas.md#3-remix-in-place-abc-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing an alternate hero layout across Dual panes" width="290" /></a><br />
+      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing an alternate hero layout across Dual panes" width="290" /></a><br />
       <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants</sub>
     </td>
     <td align="center" width="33%">
