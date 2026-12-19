@@ -803,8 +803,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .variant-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
     .variant-title { font-size: 11px; font-weight: 600; color: #ddd6fe; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
     .variant-select {
-      appearance: none;
-      -webkit-appearance: none;
+      appearance: none !important;
+      -webkit-appearance: none !important;
+      -moz-appearance: none !important;
       height: 28px;
       line-height: 26px;
       padding: 0 26px 0 11px;
@@ -819,8 +820,48 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       vertical-align: middle;
       cursor: pointer;
     }
+    .variant-select::-ms-expand { display: none; }
     .variant-select[hidden] { display: none; }
     .variant-select option { background: #18181b; color: #f4f4f5; }
+    .mood-drawer {
+      position: fixed;
+      right: 16px;
+      bottom: 62px;
+      z-index: 46;
+      width: min(360px, calc(100vw - 32px));
+      max-height: min(74dvh, 620px);
+      overflow-y: auto;
+      background: #18181b;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+      display: grid;
+      gap: 12px;
+    }
+    .mood-drawer[hidden] { display: none; }
+    .mood-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .mood-head h3 { margin: 0; font-size: 13px; color: #f4f4f5; }
+    .mood-sec { display: grid; gap: 7px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; }
+    .mood-sec h4 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #a1a1aa; }
+    .mood-colors { display: grid; gap: 6px; }
+    .mood-color-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12px; }
+    .mood-color-row input[type="color"] { width: 28px; height: 24px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; padding: 0; background: transparent; cursor: pointer; }
+    .mood-color-name { font-family: ui-monospace, monospace; font-size: 11px; color: #e4e4e7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mood-color-hex { font-family: ui-monospace, monospace; font-size: 11px; color: #a1a1aa; }
+    .mood-contrast { display: grid; gap: 4px; font-size: 11px; }
+    .mood-pair { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+    .mood-pair span:first-child { color: #d4d4d8; font-family: ui-monospace, monospace; font-size: 10.5px; }
+    .wcag-pill { font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+    .wcag-pill[data-grade="aaa"], .wcag-pill[data-grade="aa"] { background: rgba(74, 222, 128, 0.16); color: #86efac; }
+    .wcag-pill[data-grade="large"] { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+    .wcag-pill[data-grade="fail"] { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
+    .mood-dial { display: grid; gap: 3px; font-size: 12px; }
+    .mood-dial-top { display: flex; justify-content: space-between; align-items: center; color: #e4e4e7; }
+    .mood-dial-val { font-family: ui-monospace, monospace; font-size: 11px; color: #fde68a; font-variant-numeric: tabular-nums; }
+    .mood-dial input[type="range"] { width: 100%; accent-color: #f59e0b; }
+    .mood-select { width: 100%; height: 30px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: #0f0f12; color: #f4f4f5; padding: 0 8px; font: inherit; font-size: 12px; }
+    .mood-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 10px; }
     .remix-pending {
       display: inline-flex;
       align-items: center;
@@ -962,6 +1003,51 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
   </div>
 
+  <aside class="mood-drawer" id="mood-drawer" role="region" aria-label="Mood and token studio" hidden>
+    <div class="mood-head">
+      <h3>Mood &amp; Token Studio</h3>
+      <button type="button" class="wbtn" id="mood-close">Close</button>
+    </div>
+    <div class="mood-sec">
+      <h4>Macro dials</h4>
+      <label class="mood-dial">
+        <span class="mood-dial-top"><span>Display scale</span><span class="mood-dial-val" id="mood-display-val">1.00×</span></span>
+        <input type="range" id="mood-display" min="0.8" max="1.25" step="0.02" value="1">
+      </label>
+      <label class="mood-dial">
+        <span class="mood-dial-top"><span>Vertical airiness</span><span class="mood-dial-val" id="mood-rhythm-val">1.00×</span></span>
+        <input type="range" id="mood-rhythm" min="0.7" max="1.35" step="0.05" value="1">
+      </label>
+      <label class="mood-dial">
+        <span class="mood-dial-top"><span>Card radius</span><span class="mood-dial-val" id="mood-radius-val">default</span></span>
+        <input type="range" id="mood-radius" min="0" max="36" step="2" value="16">
+      </label>
+    </div>
+    <div class="mood-sec">
+      <h4>Type pairing preview</h4>
+      <select class="mood-select" id="mood-font" aria-label="Preview font pairing">
+        <option value="">Keep site fonts</option>
+        <option value="space-inter">Space Grotesk + Inter</option>
+        <option value="instrument-inter">Instrument Serif + Inter</option>
+        <option value="syne-dm">Syne + DM Sans</option>
+        <option value="fraunces-jakarta">Fraunces + Plus Jakarta Sans</option>
+        <option value="jakarta-inter">Plus Jakarta Sans + Inter</option>
+      </select>
+    </div>
+    <div class="mood-sec">
+      <h4>Palette tokens</h4>
+      <div class="mood-colors" id="mood-colors"><span class="size">Loading tokens…</span></div>
+    </div>
+    <div class="mood-sec">
+      <h4>Live WCAG contrast</h4>
+      <div class="mood-contrast" id="mood-contrast"><span class="size">Waiting for palette…</span></div>
+    </div>
+    <div class="mood-foot">
+      <button type="button" class="dbtn" id="mood-reset">Reset</button>
+      <button type="button" class="dbtn dbtn--send" id="mood-send" data-has-unsent="true">Send to agent</button>
+    </div>
+  </aside>
+
   <footer class="dock" role="region" aria-label="Review controls">
     <div class="dock-group">
       <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
@@ -969,6 +1055,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       <button type="button" class="dbtn" id="sync-btn" aria-pressed="true" ${isDual ? '' : 'hidden'}>Sync scroll</button>
       <button type="button" class="dbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
       <button type="button" class="dbtn dbtn--remix" data-cmd="remix" aria-pressed="false" title="Pick a section to request A/B/C layout variants (r)">Remix</button>
+      <button type="button" class="dbtn" id="mood-btn" aria-pressed="false" aria-controls="mood-drawer" title="Macro Mood & Token Studio with live WCAG contrast">Mood</button>
       <button type="button" class="dbtn" data-cmd="tune" aria-pressed="false" title="Live tuner (t)">Tune</button>
       <button type="button" class="dbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
       <button type="button" class="dbtn" data-cmd="pause-motion" aria-pressed="false" title="Pause motion (p)">Pause</button>
@@ -1477,6 +1564,221 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         } catch {}
       }
 
+      const moodBtn = document.getElementById('mood-btn');
+      const moodDrawer = document.getElementById('mood-drawer');
+      const moodClose = document.getElementById('mood-close');
+      const moodColorsEl = document.getElementById('mood-colors');
+      const moodContrastEl = document.getElementById('mood-contrast');
+      const moodDisplay = document.getElementById('mood-display');
+      const moodDisplayVal = document.getElementById('mood-display-val');
+      const moodRhythm = document.getElementById('mood-rhythm');
+      const moodRhythmVal = document.getElementById('mood-rhythm-val');
+      const moodRadius = document.getElementById('mood-radius');
+      const moodRadiusVal = document.getElementById('mood-radius-val');
+      const moodFont = document.getElementById('mood-font');
+      const moodReset = document.getElementById('mood-reset');
+      const moodSend = document.getElementById('mood-send');
+
+      let moodBaseline = { colors: {}, radiusPx: null };
+      let moodState = { colors: {}, displayScale: 1, rhythmScale: 1, radiusPx: null, fontPair: '' };
+
+      const hexToRgb = (hex) => {
+        const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      };
+      const relLum = (rgb) => {
+        const ch = rgb.map((v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+      };
+      const contrastRatio = (a, b) => {
+        const ra = hexToRgb(a);
+        const rb = hexToRgb(b);
+        if (!ra || !rb) return null;
+        const l1 = relLum(ra);
+        const l2 = relLum(rb);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+
+      const CONTRAST_PAIRS = [
+        ['--color-text', '--color-page', 'text / page', 4.5],
+        ['--color-text', '--color-surface', 'text / surface', 4.5],
+        ['--color-muted', '--color-page', 'muted / page', 4.5],
+        ['--color-on-action', '--color-action', 'on-action / action', 4.5],
+        ['--color-action', '--color-page', 'action / page', 3.0],
+      ];
+
+      const renderMoodContrast = () => {
+        moodContrastEl.innerHTML = '';
+        let rendered = 0;
+        for (const [fgVar, bgVar, labelText, minRatio] of CONTRAST_PAIRS) {
+          const fg = moodState.colors[fgVar] || moodBaseline.colors[fgVar];
+          const bg = moodState.colors[bgVar] || moodBaseline.colors[bgVar];
+          if (!fg || !bg) continue;
+          const ratio = contrastRatio(fg, bg);
+          if (ratio === null) continue;
+          rendered += 1;
+          const grade = ratio >= 7 ? 'aaa' : (ratio >= minRatio ? 'aa' : (ratio >= 3 ? 'large' : 'fail'));
+          const badgeText = ratio.toFixed(2) + ':1 ' + (grade === 'aaa' ? 'AAA' : (grade === 'aa' ? 'AA' : (grade === 'large' ? 'AA Lg' : 'FAIL')));
+          const row = document.createElement('div');
+          row.className = 'mood-pair';
+          const lbl = document.createElement('span');
+          lbl.textContent = labelText;
+          const pill = document.createElement('span');
+          pill.className = 'wcag-pill';
+          pill.dataset.grade = grade;
+          pill.textContent = badgeText;
+          row.append(lbl, pill);
+          moodContrastEl.appendChild(row);
+        }
+        if (!rendered) moodContrastEl.innerHTML = '<span class="size">No standard --color-* pairs found.</span>';
+      };
+
+      const broadcastMood = () => {
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        for (const f of targets) {
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+        }
+      };
+
+      const renderMoodColors = () => {
+        moodColorsEl.innerHTML = '';
+        const entries = Object.entries(moodBaseline.colors);
+        if (!entries.length) {
+          moodColorsEl.innerHTML = '<span class="size">No --color-* tokens discovered.</span>';
+          return;
+        }
+        for (const [name, origHex] of entries) {
+          const curHex = moodState.colors[name] || origHex;
+          const row = document.createElement('label');
+          row.className = 'mood-color-row';
+          const picker = document.createElement('input');
+          picker.type = 'color';
+          picker.value = curHex;
+          picker.dataset.token = name;
+          const nm = document.createElement('span');
+          nm.className = 'mood-color-name';
+          nm.textContent = name;
+          const hx = document.createElement('span');
+          hx.className = 'mood-color-hex';
+          hx.textContent = curHex;
+          picker.addEventListener('input', () => {
+            moodState.colors[name] = picker.value;
+            hx.textContent = picker.value;
+            renderMoodContrast();
+            broadcastMood();
+          });
+          row.append(picker, nm, hx);
+          moodColorsEl.appendChild(row);
+        }
+      };
+
+      const setMoodOpen = (open) => {
+        moodDrawer.hidden = !open;
+        moodBtn.setAttribute('aria-pressed', String(open));
+        if (open) {
+          routePop.hidden = true;
+          label.setAttribute('aria-expanded', 'false');
+          diagPop.hidden = true;
+          diagBtn.setAttribute('aria-expanded', 'false');
+          postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-mood' });
+        }
+      };
+      moodBtn.addEventListener('click', () => setMoodOpen(moodDrawer.hidden));
+      moodClose.addEventListener('click', () => setMoodOpen(false));
+      moodDisplay.addEventListener('input', () => {
+        moodState.displayScale = Number(moodDisplay.value);
+        moodDisplayVal.textContent = moodState.displayScale.toFixed(2) + '×';
+        broadcastMood();
+      });
+      moodRhythm.addEventListener('input', () => {
+        moodState.rhythmScale = Number(moodRhythm.value);
+        moodRhythmVal.textContent = moodState.rhythmScale.toFixed(2) + '×';
+        broadcastMood();
+      });
+      moodRadius.addEventListener('input', () => {
+        moodState.radiusPx = Number(moodRadius.value);
+        moodRadiusVal.textContent = moodState.radiusPx + 'px';
+        broadcastMood();
+      });
+      moodFont.addEventListener('change', () => {
+        moodState.fontPair = moodFont.value;
+        broadcastMood();
+      });
+      moodReset.addEventListener('click', () => {
+        moodState = { colors: {}, displayScale: 1, rhythmScale: 1, radiusPx: null, fontPair: '' };
+        moodDisplay.value = '1';
+        moodDisplayVal.textContent = '1.00×';
+        moodRhythm.value = '1';
+        moodRhythmVal.textContent = '1.00×';
+        if (moodBaseline.radiusPx !== null) {
+          moodRadius.value = String(moodBaseline.radiusPx);
+          moodRadiusVal.textContent = moodBaseline.radiusPx + 'px';
+        } else {
+          moodRadiusVal.textContent = 'default';
+        }
+        moodFont.value = '';
+        renderMoodColors();
+        renderMoodContrast();
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
+      });
+      moodSend.addEventListener('click', async () => {
+        const changes = [];
+        for (const [name, after] of Object.entries(moodState.colors)) {
+          const before = moodBaseline.colors[name] || '';
+          if (before && after && before.toLowerCase() !== after.toLowerCase()) {
+            changes.push({ target: ':root', property: name, before, after });
+          }
+        }
+        if (moodState.displayScale !== 1) changes.push({ target: ':root', property: 'display-scale', before: '1.00×', after: moodState.displayScale.toFixed(2) + '×' });
+        if (moodState.rhythmScale !== 1) changes.push({ target: ':root', property: 'vertical-rhythm', before: '1.00×', after: moodState.rhythmScale.toFixed(2) + '×' });
+        if (moodState.radiusPx !== null && moodState.radiusPx !== moodBaseline.radiusPx) {
+          changes.push({ target: ':root', property: '--radius-card', before: moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default', after: moodState.radiusPx + 'px' });
+        }
+        if (moodState.fontPair) changes.push({ target: ':root', property: 'font-pairing', before: 'site-default', after: moodState.fontPair });
+        if (!changes.length) {
+          moodSend.textContent = 'No changes yet';
+          setTimeout(() => { moodSend.textContent = 'Send to agent'; }, 1400);
+          return;
+        }
+        moodSend.disabled = true;
+        moodSend.textContent = 'Sending…';
+        try {
+          const res = await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'tune',
+              page: lastPath || '/',
+              selector: ':root',
+              label: 'Mood & Token Studio',
+              tunerChanges: changes,
+              text: 'Mood & Token Studio direction update (' + changes.length + ' change' + (changes.length === 1 ? '' : 's') + ')',
+            }),
+          });
+          if (res.ok) {
+            await fetch('/__review/send', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ note: 'Mood & Token Studio changes sent' }),
+            });
+            moodSend.textContent = 'Sent!';
+            setTimeout(() => { moodSend.textContent = 'Send to agent'; moodSend.disabled = false; }, 1400);
+          } else {
+            moodSend.textContent = 'Send failed';
+            setTimeout(() => { moodSend.textContent = 'Send to agent'; moodSend.disabled = false; }, 1400);
+          }
+        } catch {
+          moodSend.textContent = 'Send failed';
+          setTimeout(() => { moodSend.textContent = 'Send to agent'; moodSend.disabled = false; }, 1400);
+        }
+      });
+
       const applyDockState = (s) => {
         if (!s || typeof s !== 'object') return;
         const sseDot = document.getElementById('sse-dot');
@@ -1518,6 +1820,19 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (data.type === 'baseline-review:diagnostics') {
           diagByFrame.set(frameName, { ...data, frameName });
           renderDiagnostics();
+          return;
+        }
+        if (data.type === 'baseline-review:mood-data') {
+          if (data.colors && typeof data.colors === 'object') {
+            moodBaseline.colors = { ...data.colors };
+            moodBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
+            if (moodBaseline.radiusPx !== null && moodState.radiusPx === null) {
+              moodRadius.value = String(moodBaseline.radiusPx);
+              moodRadiusVal.textContent = moodBaseline.radiusPx + 'px';
+            }
+            renderMoodColors();
+            renderMoodContrast();
+          }
           return;
         }
         if (data.type === 'baseline-review:variant-status') {
@@ -1717,6 +2032,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const remixLine = comment.kind === 'remix'
       ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}\n  guide:   read AGENTS.md Art Direction Record + target .astro source + .agents/skills/site-art-direction/references/section-remix.md; check A/B/C in Dual (1440 + 390) before handing off`
       : null;
+    const mediaLine = Array.isArray(comment.mediaAssets) && comment.mediaAssets.length
+      ? `  media:   ${comment.mediaAssets.join(' | ')}`
+      : null;
     const sourceLine = (() => {
       const s = comment.source;
       if (!s || typeof s !== 'object') return null;
@@ -1768,6 +2086,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       errorsLine,
       tagsList ? `  tags:    ${tagsList}` : null,
       remixLine,
+      mediaLine,
       ...tunerLines,
       ...copyLines,
       comment.text ? `  note:    ${comment.text}` : null,
@@ -1991,6 +2310,9 @@ export function sanitizeCommentInput(body) {
   const variantCount = body.variantCount !== undefined
     ? (Number(body.variantCount) === 2 ? 2 : 3)
     : undefined;
+  const mediaAssets = Array.isArray(body.mediaAssets)
+    ? body.mediaAssets.slice(0, 8).map((u) => String(u ?? '').trim().slice(0, 320)).filter((u) => u && (/^\//.test(u) || /^https?:\/\//i.test(u)))
+    : undefined;
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -2035,6 +2357,7 @@ export function sanitizeCommentInput(body) {
     ...(capture ? { capture } : {}),
     ...(intentTags?.length ? { intentTags } : {}),
     ...(variantCount ? { variantCount } : {}),
+    ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),

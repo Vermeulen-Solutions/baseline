@@ -1194,6 +1194,39 @@ test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, ca
   assert.match(overlaySrc, /↑ Parent/);
 });
 
+test('phase 3 Mood and Token Studio renders outer drawer, live WCAG contrast, macro dials, and mediaAssets on remix', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="mood-btn"/);
+  assert.match(shellHtml, /id="mood-drawer"/);
+  assert.match(shellHtml, /id="mood-display"/);
+  assert.match(shellHtml, /id="mood-rhythm"/);
+  assert.match(shellHtml, /id="mood-radius"/);
+  assert.match(shellHtml, /id="mood-font"/);
+  assert.match(shellHtml, /id="mood-contrast"/);
+  assert.match(shellHtml, /id="mood-reset"/);
+  assert.match(shellHtml, /id="mood-send"/);
+  assert.match(shellHtml, /contrastRatio/);
+
+  const clean = sanitizeCommentInput({
+    kind: 'remix',
+    page: '/',
+    selector: '#hero',
+    intentTags: ['Bolder'],
+    mediaAssets: ['/images/brand/orbital-logo.webp', 'https://example.com/a.png', 'javascript:alert(1)'],
+    text: 'Remix hero',
+  });
+  assert.deepEqual(clean.mediaAssets, ['/images/brand/orbital-logo.webp', 'https://example.com/a.png']);
+  assert.match(formatText([{ id: 'c-12', status: 'open', ...clean }]), /media:\s+\/images\/brand\/orbital-logo\.webp \| https:\/\/example\.com\/a\.png/);
+
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  assert.match(overlaySrc, /_postMoodBaseline\(/);
+  assert.match(overlaySrc, /_applyMood\(/);
+  assert.match(overlaySrc, /_resetMood\(/);
+  assert.match(overlaySrc, /_collectPageMedia\(/);
+});
+
 test('phase 2 review variants sanitize HTML, scope CSS with native @scope + @keyframes prefixing, and reject globals', () => {
   const dirty = '<section onclick="evil()"><script>alert(1)</script><h2>Hi</h2><a href="javascript:alert(2)">Go</a><iframe src="https://x"></iframe></section>';
   const clean = sanitizeVariantHtml(dirty);
@@ -1261,7 +1294,7 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.match(shellHtml, /id="variant-bar"/);
   assert.match(shellHtml, /id="variant-select"/);
   assert.match(shellHtml, /id="remix-pending"/);
-  assert.match(shellHtml, /appearance:\s*none;/);
+  assert.match(shellHtml, /appearance:\s*none\b/);
   assert.match(shellHtml, /p === 'blank' \|\| !p\.startsWith\('\/'\)/);
   assert.match(shellHtml, /data-cmd="remix"/);
   assert.match(shellHtml, /id="variant-keep"/);
