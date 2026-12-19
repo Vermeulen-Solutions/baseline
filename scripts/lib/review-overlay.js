@@ -1600,11 +1600,11 @@
         }
         if (data.type !== 'baseline-review:cmd') return;
         const act = data.action;
-        if (act === 'pick') this._setPickMode(!this.state.pickMode);
-        else if (act === 'remix') this._setRemixMode(!this._remixMode);
+        if (act === 'pick') this._setPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.pickMode);
+        else if (act === 'remix') this._setRemixMode(typeof data.enabled === 'boolean' ? data.enabled : !this._remixMode);
         else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null);
-        else if (act === 'copy-edit') this._setCopyMode(!this.state.copyMode);
-        else if (act === 'pause-motion') this._setMotionPaused(!this.state.motionPaused);
+        else if (act === 'copy-edit') this._setCopyMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.copyMode);
+        else if (act === 'pause-motion') this._setMotionPaused(typeof data.enabled === 'boolean' ? data.enabled : !this.state.motionPaused);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
         else if (act === 'read-mood') this._postMoodBaseline();
@@ -1623,7 +1623,15 @@
         else if (act === 'highlight-section') this._highlightSection(data.selector);
         else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
         else if (act === 'jump-section' && data.selector) {
-          try { const el = document.querySelector(data.selector); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+          try {
+            const el = document.querySelector(data.selector);
+            if (el) {
+              const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - 64));
+              window.scrollTo({ top, behavior: 'smooth' });
+              this._highlightSection(data.selector);
+              window.setTimeout(() => { this.els.hoverBox.hidden = true; this.els.hoverTip.hidden = true; }, 1600);
+            }
+          } catch {}
         }
         else if (act === 'clear-draft') {
           this.state.draft = null;
@@ -3293,8 +3301,24 @@
     }
 
     _pickCopyTargetAt(x, y, fallback) {
-      const el = this._pickTargetAt(x, y, fallback);
-      if (!el || SKIP_COPY_TAGS.has(el.tagName)) return null;
+      const CONTAINER_TAGS = new Set(['SECTION', 'MAIN', 'ARTICLE', 'HEADER', 'FOOTER', 'NAV', 'ASIDE', 'BODY', 'HTML', 'FORM', 'UL', 'OL', 'TABLE', 'TBODY', 'THEAD', 'TR']);
+      const BLOCK_CHILD_SEL = 'section,main,article,header,footer,nav,aside,div,ul,ol,li,table,form,blockquote,h1,h2,h3,h4,h5,h6,p';
+      let el = null;
+      try {
+        const stack = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [];
+        for (const node of stack) {
+          if (!node || node.nodeType !== 1 || node.closest?.('baseline-review-overlay')) continue;
+          if (SKIP_COPY_TAGS.has(node.tagName) || CONTAINER_TAGS.has(node.tagName)) continue;
+          if (node.querySelector?.(BLOCK_CHILD_SEL)) continue;
+          if (rawCopyText(node)) { el = node; break; }
+        }
+      } catch {}
+      if (!el) {
+        const cand = this._pickTargetAt(x, y, fallback);
+        if (!cand || SKIP_COPY_TAGS.has(cand.tagName) || CONTAINER_TAGS.has(cand.tagName)) return null;
+        if (cand.querySelector?.(BLOCK_CHILD_SEL)) return null;
+        el = cand;
+      }
       return rawCopyText(el) ? el : null;
     }
 

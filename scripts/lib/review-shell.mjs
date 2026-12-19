@@ -669,11 +669,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       </main>
 
       <div class="mode-pill" role="toolbar" aria-label="Canvas tools">
-        <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>1440</span>
-        <span class="m-sep" id="pane-sep" ${isDual ? '' : 'hidden'}></span>
         <button type="button" class="mbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
         <button type="button" class="mbtn" data-cmd="remix" aria-pressed="false" title="Click section or block to request A/B/C remixes (r)">Remix</button>
-        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
+        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit heading or paragraph copy inline (e)">Edit text</button>
+        <span class="pane-chip" id="mode-hint" hidden></span>
+        <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>1440</span>
+        <span class="m-sep" id="pane-sep" ${isDual ? '' : 'hidden'}></span>
       </div>
     </div>
 
@@ -799,7 +800,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           <div class="card card--remix" id="remix-composer" role="region" aria-label="Request section or block remix" hidden>
             <div class="row-between" style="flex-wrap:nowrap;">
               <strong id="remix-title" style="min-width:0;flex:1 1 auto;font-size:12px;color:#ede9fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Remix section</strong>
-              <button type="button" class="btn btn--sm btn--ghost" id="remix-close" style="flex:0 0 auto;">Clear</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="remix-close" style="flex:0 0 auto;">Deselect</button>
             </div>
             <div class="scope-row">
               <div class="row">
@@ -1353,7 +1354,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         tunerChanges = [];
       });
+      const modeHint = document.getElementById('mode-hint');
+      const setModeHint = (txt) => {
+        if (!modeHint) return;
+        modeHint.textContent = txt || '';
+        modeHint.hidden = !txt;
+      };
+      let moodSending = false;
       moodSend.addEventListener('click', async () => {
+        if (moodSending) return;
         const changes = [...tunerChanges];
         for (const [name, after] of Object.entries(moodState.colors)) {
           const before = moodBaseline.colors[name] || '';
@@ -1370,6 +1379,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           setTimeout(() => { moodSend.textContent = 'Send changes'; }, 1200);
           return;
         }
+        moodSending = true;
         moodSend.disabled = true;
         moodSend.textContent = 'Sending…';
         try {
@@ -1387,16 +1397,23 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           });
           if (res.ok) {
             await fetch('/__review/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'Design studio changes sent' }) });
+            for (const [name, after] of Object.entries(moodState.colors)) moodBaseline.colors[name] = after;
+            moodState.colors = {};
+            moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
+            moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
+            if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
+            moodState.fontPair = ''; moodFont.value = '';
+            tunerChanges = [];
             moodSend.textContent = 'Sent!';
-            loadNotes();
-            setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; }, 1400);
+            await loadNotes();
+            setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; moodSending = false; }, 1400);
           } else {
             moodSend.textContent = 'Failed';
-            setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; }, 1400);
+            setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; moodSending = false; }, 1400);
           }
         } catch {
           moodSend.textContent = 'Failed';
-          setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; }, 1400);
+          setTimeout(() => { moodSend.textContent = 'Send changes'; moodSend.disabled = false; moodSending = false; }, 1400);
         }
       });
 
@@ -1451,7 +1468,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         insertComposer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       };
       addSectionBtn.addEventListener('click', () => {
-        const fallback = orderCurrent.length > 1 ? orderCurrent[orderCurrent.length - 2] : orderCurrent[0];
+        const fallback = orderCurrent[0] || null;
         if (fallback) openInsertComposer(fallback, 'after');
       });
       insertClose.addEventListener('click', () => { insertComposer.hidden = true; });
@@ -1689,7 +1706,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             remixNote.value = '';
             remixChosen.clear();
             for (const c of remixChipsEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', 'false');
-            if (remixSourceFrame) postToFrame(remixSourceFrame, { type: 'baseline-review:cmd', action: 'remix' });
+            for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'remix', enabled: false });
+            const rb = document.querySelector('[data-cmd="remix"]');
+            if (rb) rb.setAttribute('aria-pressed', 'false');
+            setModeHint('');
             closeRemixShell(true);
             loadVariants();
             loadNotes();
@@ -1929,12 +1949,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const all = Array.isArray(store?.comments) ? store.comments : [];
         cachedComments = all;
         const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
-        const unsent = open.filter((c) => c.status === 'open').length;
+        const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
+        const unsent = open.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
         dockCount.textContent = String(open.length);
         dockUnsent.textContent = String(unsent);
         dockUnsent.hidden = unsent === 0;
         dockSend.dataset.hasUnsent = String(unsent > 0);
-        sendMeta.textContent = unsent > 0 ? unsent + ' unsent' : (open.length + ' open');
+        sendMeta.textContent = unsent > 0 ? unsent + ' unsent' : (open.length + ' sent');
         notesList.innerHTML = '';
         if (!open.length) {
           notesList.innerHTML = '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>';
@@ -1949,21 +1970,65 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           sel.className = 'note-sel';
           sel.textContent = (c.sectionLabel || c.label || c.selector || 'element');
           const st = document.createElement('span');
-          st.textContent = c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : c.status)));
+          st.textContent = c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : (c.kind === 'copy' ? 'copy' : c.status))));
           meta.append(sel, st);
+
+          const detailLines = [];
+          if (c.kind === 'insert' && c.insertSpec) {
+            detailLines.push(c.insertSpec.sectionType + ' · ' + c.insertSpec.position + ' ' + (c.insertSpec.anchorLabel || c.insertSpec.anchorSelector));
+          }
+          if (Array.isArray(c.tunerChanges) && c.tunerChanges.length) {
+            for (const tc of c.tunerChanges.slice(0, 4)) detailLines.push(tc.target + ' ' + tc.property + ': ' + tc.before + ' -> ' + tc.after);
+            if (c.tunerChanges.length > 4) detailLines.push('+' + (c.tunerChanges.length - 4) + ' more change(s)');
+          }
+          if (Array.isArray(c.copyChanges) && c.copyChanges.length) {
+            for (const cc of c.copyChanges.slice(0, 2)) {
+              const b = String(cc.before || '').slice(0, 48);
+              const a = String(cc.after || '').slice(0, 48);
+              detailLines.push('"' + b + '" -> "' + a + '"');
+            }
+          }
+          if (c.text) detailLines.push(c.text);
           const body = document.createElement('div');
           body.className = 'note-text';
-          body.textContent = c.text || (Array.isArray(c.tags) ? c.tags.join(', ') : '');
+          body.textContent = detailLines.join('\\n') || (Array.isArray(c.tags) ? c.tags.join(', ') : '');
+
+          let tagsWrap = null;
+          if (Array.isArray(c.tags) && c.tags.length) {
+            tagsWrap = document.createElement('div');
+            tagsWrap.className = 'pill-grid';
+            for (const t of c.tags) {
+              const pill = document.createElement('span');
+              pill.className = 'wcag-badge wcag-large';
+              pill.textContent = t;
+              tagsWrap.appendChild(pill);
+            }
+          }
+
           const acts = document.createElement('div');
           acts.className = 'note-actions';
+          if (c.selector && c.selector !== ':root' && c.selector !== 'region' && c.selector !== 'main') {
+            const jumpBtn = document.createElement('button');
+            jumpBtn.type = 'button'; jumpBtn.className = 'btn btn--sm btn--ghost'; jumpBtn.textContent = 'Jump';
+            jumpBtn.addEventListener('click', () => postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'jump-section', selector: c.selector }));
+            acts.appendChild(jumpBtn);
+          }
+          const disBtn = document.createElement('button');
+          disBtn.type = 'button'; disBtn.className = 'btn btn--sm btn--ghost'; disBtn.textContent = 'Dismiss';
+          disBtn.addEventListener('click', async () => {
+            await fetch('/__review/comments/' + encodeURIComponent(c.id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'dismissed' }) });
+            loadNotes();
+          });
           const resBtn = document.createElement('button');
           resBtn.type = 'button'; resBtn.className = 'btn btn--sm btn--ghost'; resBtn.textContent = 'Resolve';
           resBtn.addEventListener('click', async () => {
             await fetch('/__review/comments/' + encodeURIComponent(c.id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'resolved' }) });
             loadNotes();
           });
-          acts.appendChild(resBtn);
-          card.append(meta, body, acts);
+          acts.append(disBtn, resBtn);
+          card.append(meta, body);
+          if (tagsWrap) card.appendChild(tagsWrap);
+          card.appendChild(acts);
           notesList.appendChild(card);
         }
       };
@@ -2045,6 +2110,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         stateFocusOn = false;
         stateFocus.setAttribute('aria-pressed', 'false');
         broadcastState({ focusRings: false, details: 'close' });
+        for (const f of allPreviewFrames()) {
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'guides', enabled: false });
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'pause-motion', enabled: false });
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'reduced-motion', enabled: false });
+        }
+        for (const cmd of ['guides', 'pause-motion', 'reduced-motion']) {
+          const b = document.querySelector('[data-cmd="' + cmd + '"]');
+          if (b) b.setAttribute('aria-pressed', 'false');
+        }
       });
 
       const applyDockState = (s) => {
@@ -2141,6 +2215,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (data.type === 'baseline-review:comment-draft' && data.draft) {
           currentDraft = data.draft;
           draftSourceFrame = srcFrame || activeFrame();
+          for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'pick', enabled: false });
+          const pb = document.querySelector('[data-cmd="pick"]');
+          if (pb) pb.setAttribute('aria-pressed', 'false');
+          setModeHint('');
           commentTarget.textContent = data.title || data.draft.selector || '';
           commentComposer.hidden = false;
           selectTab('notes');
@@ -2213,17 +2291,46 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       for (const btn of document.querySelectorAll('[data-cmd]')) {
         btn.addEventListener('click', () => {
           const cmd = btn.dataset.cmd;
-          if (dualMode && (cmd === 'guides' || cmd === 'reduced-motion')) {
+          const isCanvasTool = cmd === 'pick' || cmd === 'remix' || cmd === 'copy-edit';
+          const isGlobalToggle = cmd === 'guides' || cmd === 'reduced-motion' || cmd === 'pause-motion';
+          if (isCanvasTool || isGlobalToggle) {
             const nextOn = btn.getAttribute('aria-pressed') !== 'true';
-            for (const f of [dualDeskFrame, dualPhoneFrame]) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: nextOn });
+            btn.setAttribute('aria-pressed', String(nextOn));
+            if (isCanvasTool && nextOn) {
+              for (const other of ['pick', 'remix', 'copy-edit']) {
+                if (other !== cmd) {
+                  const ob = document.querySelector('[data-cmd="' + other + '"]');
+                  if (ob) ob.setAttribute('aria-pressed', 'false');
+                }
+              }
+              if (cmd === 'remix') { selectTab('remix'); setModeHint('Click a section or block'); }
+              else if (cmd === 'pick') { selectTab('notes'); setModeHint('Click any element or drag'); }
+              else if (cmd === 'copy-edit') { setModeHint('Click heading/text · Enter saves · Esc cancels'); }
+            } else if (isCanvasTool && !nextOn) {
+              setModeHint('');
+            }
+            const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+            for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: nextOn });
             return;
           }
           postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: cmd });
         });
       }
 
+      if (typeof ResizeObserver !== 'undefined') {
+        const fitRo = new ResizeObserver(() => window.requestAnimationFrame(() => syncFit()));
+        fitRo.observe(stage);
+        if (dualDeskFit) fitRo.observe(dualDeskFit);
+      }
       window.addEventListener('resize', () => { syncFit(); syncSize(); });
       document.getElementById('replay-btn').addEventListener('click', () => {
+        stateFocusOn = false;
+        stateFocus.setAttribute('aria-pressed', 'false');
+        for (const cmd of ['guides', 'pause-motion', 'reduced-motion', 'pick', 'remix', 'copy-edit']) {
+          const b = document.querySelector('[data-cmd="' + cmd + '"]');
+          if (b) b.setAttribute('aria-pressed', 'false');
+        }
+        setModeHint('');
         const f = activeFrame();
         try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
       });
