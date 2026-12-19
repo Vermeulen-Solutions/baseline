@@ -17,7 +17,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CAPTURE_DIR_NAME, captureCommentCrop, sanitizeCapturePath } from './lib/review-capture.mjs';
+import { CAPTURE_DIR_NAME, STRESS_PRESETS, captureCommentCrop, captureRouteThumbnail, normalizeStressPreset, sanitizeCapturePath } from './lib/review-capture.mjs';
 import {
   REMIX_INTENT_TAGS,
   cleanVariants,
@@ -30,7 +30,7 @@ import {
   variantsRootFor,
 } from './lib/review-variants.mjs';
 import { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
-export { safeShellPath, renderReviewShell };
+export { safeShellPath, renderReviewShell, STRESS_PRESETS };
 
 export const QUICK_TAGS = Object.freeze([
   { id: 'keep', label: 'Keep / On track' },
@@ -100,6 +100,7 @@ export function parseArgs(argv) {
     };
     if (flag === '--dir') out.dir = value();
     else if (flag === '--proxy') out.proxy = value();
+    else if (flag === '--routes') out.routes = normalizeRoutesList(value());
     else if (flag === '--compare-url') out.compareUrl = value();
     else if (flag === '--port') out.port = Number(value());
     else if (flag === '--strict-port') out.strictPort = true;
@@ -312,6 +313,101 @@ const SKIP_ROUTE_PREFIX_RE = /^\/(?:_emdash|_astro|_image|api|__review)\b/i;
 const SKIP_ROUTE_EXT_RE = /\.(?:png|jpe?g|webp|avif|gif|svg|ico|css|js|mjs|json|xml|pdf|txt|woff2?|ttf|map|mp4|webm)$/i;
 const MAX_ROUTE_FETCH_BYTES = 256 * 1024;
 const MAX_DISCOVERED_ROUTES = 60;
+export const MAX_OVERVIEW_ROUTES = 36;
+
+export function normalizeRoutesList(raw) {
+  const items = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+  const out = [];
+  const seen = new Set();
+  for (const item of items) {
+    const clean = String(item ?? '').trim().split('#')[0].split('?')[0];
+    if (!clean) continue;
+    if (clean.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(clean)) continue;
+    const withSlash = clean.startsWith('/') ? clean : `/${clean}`;
+    const norm = /^\/(?:index\.html?)?$/i.test(withSlash) ? '/' : withSlash;
+    if (!seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+    if (out.length >= MAX_DISCOVERED_ROUTES) break;
+  }
+  return out;
+}
+
+export function routeToUrlPath(raw, source = 'proxy') {
+  const s = String(raw ?? '/').trim();
+  if (!s) return '/';
+  if (source === 'dir') {
+    if (/^\/?(?:index\.html?)?$/i.test(s)) return '/';
+    return s.startsWith('/') ? s : `/${s}`;
+  }
+  const withSlash = s.startsWith('/') ? s : `/${s}`;
+  return /^\/(?:index\.html?)?$/i.test(withSlash) ? '/' : withSlash;
+}
+
+export function filterOverviewCards(cards, filter = 'all') {
+  const list = Array.isArray(cards) ? cards : [];
+  const mode = String(filter ?? 'all').trim().toLowerCase();
+  if (mode === 'notes' || mode === 'with-notes') {
+    return list.filter((c) => Number(c.openNotes) > 0);
+  }
+  if (mode === 'issues' || mode === 'with-issues') {
+    return list.filter((c) => {
+      const status = Number(c.status);
+      return (Number.isFinite(status) && (status === 0 || status >= 400))
+        || Number(c.errorCount) > 0
+        || Number(c.warnCount) > 0;
+    });
+  }
+  return list;
+}
+
+function extractHtmlTitle(html) {
+  const m = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(String(html || ''));
+  if (!m) return '';
+  return m[1].replace(/\s+/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim().slice(0, 80);
+}
+
+export async function probeRouteStatuses(routes, { dir = null, proxy = null, source = 'proxy', timeoutMs = 2000, concurrency = 4 } = {}) {
+  const list = Array.isArray(routes) ? routes.slice(0, MAX_OVERVIEW_ROUTES) : [];
+  const results = new Array(list.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < list.length) {
+      const idx = cursor++;
+      const raw = list[idx];
+      const urlPath = routeToUrlPath(raw, source);
+      const canonical = normalizeRoute(urlPath);
+      if (dir) {
+        let file = resolveRequest(dir, urlPath);
+        if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        if (!file || !existsSync(file) || !statSync(file).isFile()) {
+          results[idx] = { path: canonical, url: urlPath, status: 404, title: '' };
+          continue;
+        }
+        let title = '';
+        try {
+          const rawHtml = readFileSync(file, 'utf8').slice(0, 16384);
+          title = extractHtmlTitle(rawHtml);
+        } catch {}
+        results[idx] = { path: canonical, url: urlPath, status: 200, title };
+      } else if (proxy) {
+        const res = await fetchLoopbackText(proxy, urlPath, timeoutMs);
+        results[idx] = {
+          path: canonical,
+          url: urlPath,
+          status: res.status,
+          title: res.status >= 200 && res.status < 300 ? extractHtmlTitle(res.body.slice(0, 16384)) : '',
+        };
+      } else {
+        results[idx] = { path: canonical, url: urlPath, status: 0, title: '' };
+      }
+    }
+  };
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), list.length || 1) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
 
 function normalizeDiscoveredPath(raw, allowedOrigin) {
   if (!raw || typeof raw !== 'string') return null;
@@ -467,6 +563,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
   const body = comments.map((comment, index) => {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const paneTag = comment.pane ? ` [${comment.pane}]` : '';
+    const scopeTag = comment.kind === 'site' || comment.scope === 'shared' ? ' [shared]' : '';
     const scrollTag = Number.isFinite(comment.scrollY) && comment.scrollY > 0 ? ` scrollY=${comment.scrollY}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
     const region = comment.region ? `${comment.region.width}×${comment.region.height} at ${comment.region.x},${comment.region.y}` : null;
@@ -529,9 +626,10 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
       : [];
     const lines = [
-      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scrollTag}`,
+      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scopeTag}${scrollTag}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
       comment.sectionSelector ? `  section: ${comment.sectionSelector}${comment.sectionLabel ? ` (${comment.sectionLabel})` : ''}` : null,
+      comment.stressPreset ? `  stress:  ${comment.stressPreset}` : null,
       comment.capture ? `  capture: ${comment.capture}` : null,
       sourceLine,
       comment.elementText ? `  text:    ${comment.elementText}` : null,
@@ -605,10 +703,12 @@ function readJsonBody(req) {
 
 function normalizeRoute(page) {
   const raw = String(page ?? '/').trim().slice(0, 300) || '/';
+  if (raw === '*') return '*';
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site']);
+const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
   'Testimonials', 'Pricing', 'FAQ', 'Proof / Stats', 'Feature split', 'Process',
   'Team', 'Gallery', 'CTA', 'Logo strip', 'Contact', 'Custom',
@@ -741,8 +841,12 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 1000),
     })).filter((item) => item.selector && item.before !== item.after)
     : undefined;
-  const page = normalizeRoute(body.page);
-  const selector = String(body.selector ?? 'body').slice(0, 400) || 'body';
+  const isSiteKind = body.kind === 'site' || body.scope === 'shared';
+  const page = isSiteKind && (!body.page || body.page === '*') ? '*' : normalizeRoute(body.page);
+  const scope = isSiteKind ? 'shared' : undefined;
+  const rawStress = typeof body.stressPreset === 'string' ? body.stressPreset.trim().toLowerCase() : '';
+  const stressPreset = rawStress && ALLOWED_STRESS_PRESETS.has(rawStress) && rawStress !== 'real' ? rawStress : undefined;
+  const selector = String(body.selector ?? (isSiteKind ? 'site' : 'body')).slice(0, 400) || (isSiteKind ? 'site' : 'body');
   const label = body.label ? String(body.label).slice(0, 120) : '';
   const elementText = body.elementText ? String(body.elementText).slice(0, 200) : '';
   const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
@@ -825,6 +929,8 @@ export function sanitizeCommentInput(body) {
     : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))));
   return {
     kind,
+    ...(scope ? { scope } : {}),
+    ...(stressPreset ? { stressPreset } : {}),
     page,
     selector,
     label,
@@ -894,15 +1000,17 @@ function proxyRequest(req, res, targetOrigin) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20 }) {
+export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20 }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const root = dir ? path.resolve(dir) : null;
+  const explicitRoutes = Array.isArray(routes) && routes.length ? normalizeRoutesList(routes) : null;
   const resolvedStore = path.resolve(storePath);
   const storeDir = path.dirname(resolvedStore);
   const sseClients = new Set();
   let pageCache = { at: 0, pages: [] };
   let captureQueue = Promise.resolve();
+  let thumbQueue = Promise.resolve();
   const scheduleCapture = (comment, boundPort) => {
     if (noCapture || !comment || !['element', 'group', 'region'].includes(comment.kind)) return;
     const baseUrl = `http://127.0.0.1:${boundPort}`;
@@ -1009,6 +1117,9 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
         path: url.searchParams.get('path') ?? '/',
         width: url.searchParams.get('w') ?? 390,
         dual: url.searchParams.get('dual') === '1',
+        view: url.searchParams.get('view') === 'site' ? 'site' : 'page',
+        density: ['1440', '390', 'both'].includes(url.searchParams.get('density')) ? url.searchParams.get('density') : '1440',
+        stress: normalizeStressPreset(url.searchParams.get('stress') ?? 'real'),
         compareUrl,
       });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -1022,12 +1133,80 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
+      if (explicitRoutes) return sendJson(res, 200, { pages: explicitRoutes, source: 'flag' });
       if (root) return sendJson(res, 200, { pages: listHtmlPages(root), source: 'dir' });
       const now = Date.now();
       if (now - pageCache.at > 10000 || !pageCache.pages.length) {
         pageCache = { at: now, pages: await discoverProxyPages(proxy) };
       }
       return sendJson(res, 200, { pages: pageCache.pages, source: 'proxy' });
+    }
+    if (req.method === 'GET' && pathname === '/__review/overview') {
+      let pages = [];
+      let source = 'proxy';
+      if (explicitRoutes) {
+        pages = explicitRoutes;
+        source = 'flag';
+      } else if (root) {
+        pages = listHtmlPages(root);
+        source = 'dir';
+      } else {
+        const now = Date.now();
+        if (now - pageCache.at > 10000 || !pageCache.pages.length) {
+          pageCache = { at: now, pages: await discoverProxyPages(proxy) };
+        }
+        pages = pageCache.pages;
+      }
+      const totalRoutes = pages.length;
+      const truncated = totalRoutes > MAX_OVERVIEW_ROUTES;
+      const sliced = pages.slice(0, MAX_OVERVIEW_ROUTES);
+      const probed = await probeRouteStatuses(sliced, { dir: root, proxy, source });
+      const store = readStore(resolvedStore);
+      const activeComments = store.comments.filter((c) => isActiveStatus(c.status));
+      const sharedNotes = activeComments.filter((c) => c.kind === 'site' || c.scope === 'shared').length;
+      const routeCounts = new Map();
+      for (const c of activeComments) {
+        if (c.kind === 'site' || c.scope === 'shared') continue;
+        const p = normalizeRoute(c.page);
+        routeCounts.set(p, (routeCounts.get(p) || 0) + 1);
+      }
+      const routeItems = probed.map((item) => ({
+        ...item,
+        openNotes: routeCounts.get(item.path) || 0,
+        sharedNotes,
+      }));
+      return sendJson(res, 200, {
+        source,
+        totalRoutes,
+        truncated,
+        sharedNotes,
+        routes: routeItems,
+      });
+    }
+    if (req.method === 'GET' && pathname === '/__review/thumb') {
+      const rawPath = url.searchParams.get('path') ?? '/';
+      const safePath = safeShellPath(rawPath);
+      const width = Number(url.searchParams.get('w')) === 390 ? 390 : 1440;
+      const stressPreset = normalizeStressPreset(url.searchParams.get('stress') ?? 'real');
+      const force = url.searchParams.get('refresh') === '1';
+      if (noCapture) return sendJson(res, 503, { error: 'Thumbnails disabled (--no-capture)' });
+      const baseUrl = `http://127.0.0.1:${boundPort}`;
+      const result = await new Promise((resolve) => {
+        thumbQueue = thumbQueue.then(async () => {
+          resolve(await captureRouteThumbnail({ baseUrl, routePath: safePath, width, stressPreset, storeDir, force }));
+        }).catch((err) => resolve({ ok: false, reason: err?.message || 'thumb-failed' }));
+      });
+      if (!result?.ok || !result.file || !existsSync(result.file)) {
+        return sendJson(res, result?.reason === 'playwright-unavailable' ? 503 : 500, { error: result?.reason || 'Thumbnail capture failed' });
+      }
+      res.writeHead(200, {
+        'content-type': 'image/png',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-br-thumb-cached': result.cached ? '1' : '0',
+      });
+      createReadStream(result.file).pipe(res);
+      return;
     }
     if (req.method === 'GET' && pathname.startsWith('/__review/captures/')) {
       const file = path.basename(pathname);
@@ -1348,8 +1527,8 @@ async function main() {
   if (options.help) {
     console.log([
       'Usage:',
-      '  npm run design:review -- serve --dir <folder> [--port 4410] [--strict-port] [--store <file>] [--open]',
-      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--strict-port] [--store <file>] [--open]',
+      '  npm run design:review -- serve --dir <folder> [--port 4410] [--routes /,/about] [--strict-port] [--store <file>] [--open]',
+      '  npm run design:review -- serve --proxy <loopback-url> [--port 4410] [--routes /,/about] [--strict-port] [--store <file>] [--open]',
       '  npm run design:review -- list [--store <file> | --dir <folder>] [--all] [--json]',
       '  npm run design:review -- ack <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- resolve <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
