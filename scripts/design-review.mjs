@@ -618,6 +618,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     }
     .stage-fit { margin-inline: auto; width: max-content; }
     .stage-fit[hidden] { display: none; }
+    .stage[data-full="true"] { padding: 0; overflow: hidden; }
+    .stage[data-full="true"] .stage-fit { width: 100% !important; height: 100% !important; margin: 0; }
+    .stage[data-full="true"] .frame-wrap { width: 100%; height: 100%; transform: none !important; }
+    .stage[data-full="true"] #review-frame { width: 100% !important; height: 100% !important; border-radius: 0; outline: 0; box-shadow: none; }
+    .stage[data-full="true"] #resize-handle { display: none; }
     .frame-wrap {
       width: max-content;
       position: relative;
@@ -967,9 +972,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const compareDivider = document.getElementById('compare-divider');
       const compareUrl = ${JSON.stringify(safeCompare)};
       const btns = Array.from(document.querySelectorAll('[data-w]'));
+      const fullBtn = document.querySelector('[data-full]');
 
       let curWidth = ${w};
       let curScale = 1;
+      let fullMode = new URLSearchParams(window.location.search).get('full') === '1';
       let dualMode = ${isDual};
       let compareMode = false;
       let activePane = 'desktop';
@@ -991,6 +998,16 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const syncFit = () => {
+        stage.dataset.full = String(fullMode && !dualMode && !compareMode);
+        if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
+        if (fullMode && !dualMode && !compareMode) {
+          curScale = 1;
+          frame.style.height = '';
+          frameWrap.style.transform = '';
+          stageFit.style.width = '';
+          stageFit.style.height = '';
+          return;
+        }
         const availWidth = Math.max(320, (stage ? stage.clientWidth : window.innerWidth) - 32);
         const availHeight = Math.max(360, (stage ? stage.clientHeight : window.innerHeight - 120) - 32);
         if (dualMode) {
@@ -1022,6 +1039,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
       const syncSize = () => {
         if (dualMode) { sizeLabel.textContent = 'Dual · 1440 + 390'; return; }
+        if (fullMode && !compareMode) {
+          let fw = stage.clientWidth;
+          let fh = stage.clientHeight;
+          try { if (frame.contentWindow && frame.contentWindow.innerWidth) { fw = frame.contentWindow.innerWidth; fh = frame.contentWindow.innerHeight; } } catch {}
+          sizeLabel.textContent = 'Full · ' + fw + ' × ' + fh;
+          return;
+        }
         let h = Math.round(frame.getBoundingClientRect().height / curScale);
         try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
         const pct = curScale < 1 ? ' (' + Math.round(curScale * 100) + '%)' : '';
@@ -1033,21 +1057,23 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         lastPath = p;
         label.textContent = p;
         syncSize();
-        const extra = dualMode ? '&dual=1' : '';
+        const extra = dualMode ? '&dual=1' : (fullMode && !compareMode ? '&full=1' : '');
         history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth + extra);
       };
 
-      const setMode = ({ dual = false, compare = false } = {}) => {
+      const setMode = ({ dual = false, compare = false, full = false } = {}) => {
         dualMode = dual;
         compareMode = compare;
+        fullMode = full;
         stageFit.hidden = dualMode || compareMode;
         dualStage.hidden = !dualMode;
         if (compareStage) compareStage.hidden = !compareMode;
         dualBtn.setAttribute('aria-pressed', String(dualMode));
         if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode));
+        if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
         paneChip.hidden = !dualMode;
         syncBtn.hidden = !dualMode;
-        for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && Number(b.dataset.w) === curWidth));
+        for (const b of btns) b.setAttribute('aria-pressed', String(!fullMode && !dualMode && !compareMode && Number(b.dataset.w) === curWidth));
         if (!dualMode && !compareMode) {
           const p = lastPath || '/';
           if (frame.getAttribute('src') === 'about:blank') frame.src = p;
@@ -1079,7 +1105,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         curWidth = clampWidth(next);
         frame.style.width = curWidth + 'px';
         handle.setAttribute('aria-valuenow', String(curWidth));
-        if (dualMode || compareMode) setMode({ dual: false, compare: false });
+        if (fullMode || dualMode || compareMode) setMode({ dual: false, compare: false, full: false });
         else for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
         syncFit();
         syncUrl();
@@ -1419,9 +1445,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const f = activeFrame();
         try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
       });
-      document.querySelector('[data-full]').addEventListener('click', () => {
-        window.location.assign(currentPath());
-      });
+      if (fullBtn) {
+        fullBtn.addEventListener('click', () => {
+          setMode({ dual: false, compare: false, full: true });
+        });
+      }
       for (const btn of btns) {
         btn.addEventListener('click', () => applyWidth(Number(btn.dataset.w)));
       }
@@ -1473,8 +1501,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         else if (e.key === 'ArrowRight') { e.preventDefault(); applyWidth(curWidth + step); }
       });
 
-      syncFit();
-      syncSize();
+      if (fullMode && !dualMode) setMode({ dual: false, compare: false, full: true });
+      else { syncFit(); syncSize(); }
       loadVariants();
     })();
   </script>

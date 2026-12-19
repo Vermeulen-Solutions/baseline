@@ -1261,6 +1261,8 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.match(shellHtml, /id="variant-keep"/);
   assert.match(shellHtml, /id="variant-iterate"/);
   assert.match(shellHtml, /id="variant-discard"/);
+  assert.doesNotMatch(shellHtml, /window\.location\.assign\(currentPath\(\)\)/);
+  assert.match(shellHtml, /\.stage\[data-full="true"\]/);
 
   const remixComment = sanitizeCommentInput({
     kind: 'remix',
