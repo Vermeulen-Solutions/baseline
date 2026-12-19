@@ -2025,6 +2025,7 @@
         else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
         else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
         else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
+        else if (act === 'clear-tuner-changes') { this._tunerEdits.clear(); this._syncTunerFooter(); }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
         else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
         else if (act === 'jump-section' && data.selector) {
@@ -2501,7 +2502,14 @@
       const record = this._variantOriginals.get(remixId);
 
       // Restore original section DOM node (or remove inserted preview) cleanly
+      const suppressClsForSwap = () => {
+        try { this._clsObserver?.takeRecords?.(); } catch {}
+        this._clsValue = 0;
+        this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 800;
+        this._lastDiagnosticsKey = '';
+      };
       if (!key) {
+        suppressClsForSwap();
         if (record && record.hostNode?.isConnected) {
           if (record.mode === 'insert') record.hostNode.remove();
           else if (record.origNode) record.hostNode.replaceWith(record.origNode);
@@ -2577,7 +2585,11 @@
       host.setAttribute('data-br-variant', `${remixId}:${key}`);
       host.style.display = 'block';
       host.innerHTML = bundle.html;
+      for (const img of host.querySelectorAll('img')) {
+        try { img.loading = 'eager'; img.decoding = 'sync'; img.decode?.().catch(() => {}); } catch {}
+      }
 
+      suppressClsForSwap();
       currentTarget.replaceWith(host);
       saved.hostNode = host;
       this._variantOriginals.set(remixId, saved);
@@ -2864,6 +2876,7 @@
       this._layoutTargetBoxes();
       this._postShellState();
       if (this._shellHosted) {
+        this._postSections();
         window.requestAnimationFrame(() => this._runDiagnostics(true));
       }
       return this._stressPreset;
@@ -3721,7 +3734,10 @@
         const active = document.activeElement;
         const inShadowInput = this.shadowRoot && this.shadowRoot.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(this.shadowRoot.activeElement.tagName);
         const typing = inShadowInput || (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)));
-        if (event.key === 'Alt' && !event.repeat && !typing && this.els.composer.hidden && this.els.sendPopover.hidden && !this.state.pickMode && !this.state.copyMode && !this.state.tunePickMode) {
+      if (this._activeCopyEdit && event.key !== 'Escape') {
+        return;
+      }
+      if (event.key === 'Alt' && !event.repeat && !typing && this.els.composer.hidden && this.els.sendPopover.hidden && !this.state.pickMode && !this.state.copyMode && !this.state.tunePickMode) {
           this._altHoldPick = true;
           this._setPickMode(true);
           return;
@@ -4059,7 +4075,7 @@
       };
       const onBlur = () => finish(false);
 
-      el.addEventListener('keydown', onKeyDown);
+      el.addEventListener('keydown', onKeyDown, true);
       el.addEventListener('blur', onBlur);
       this._activeCopyEdit = { el, finish };
       el.focus();
