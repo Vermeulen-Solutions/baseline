@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.16.0",
+  "standardsVersion": "0.17.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-12-16",
-  "stableReleaseRef": "refs/tags/standards-v0.16.0",
+  "reviewedAt": "2026-12-19",
+  "stableReleaseRef": "refs/tags/standards-v0.17.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
@@ -26,6 +26,7 @@
         "26.15.0"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.17.0.json",
         "audit/certification-2026-11-18/verification-0.16.0.json",
         "audit/certification-2026-11-18/verification-0.15.0.json",
         "audit/certification-2026-11-18/verification-0.14.0.json",
@@ -165,25 +166,21 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "ba13f6d288d4b92a2291c035b2421363b3edbd88",
-    "sourceTree": "d076dfaded65680463bef8892bf8b39eb76fea61",
+    "sourceCommit": "b0da462cc711a1d1d9bb2b159a9086695b9f2a88",
+    "sourceTree": "6ae58f2308c5604f086342ee578b2e69d7d88bb7",
     "receipt": "audit/certification-2026-11-18/verification-0.16.0.json",
-    "releaseNotes": "standards/releases/0.16.0.md",
+    "releaseNotes": "standards/releases/0.17.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.15.0.json (0.15.0: EmDash 1.8.0, @emdash-cms/auth 1.8.0, 1.7.1-to-1.8.0 database migration rehearsal, check:emdash-current, importer, cache and forms 0.2.17 integration); audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
     "sourceEvidence": "audit/certification-2026-11-18/README.md",
-    "patchEvidence": "audit/certification-2026-11-18/verification-0.16.0.json (0.16.0: clean clones on Node 22.23.4, 24.22.3 and 26.15.0 including check:ci-fast passing within budget, and the Windows visual suite)"
+    "patchEvidence": "audit/certification-2026-11-18/verification-0.17.0.json (0.17.0: clean clones on Node 22.23.4, 24.22.3 and 26.15.0, Windows visual suite 124/0/59 and sensitivity 10/0/14)"
   },
   "distribution": {
     "skills": {
       "astro-site-design": {
         "files": 21,
-        "sha256": "0d3b5b5fc6c44f9c3caec8cd0430286d44746672d739c0c16eb976c43a5cb84f"
-      },
-      "brilliant-site-design": {
-        "files": 4,
-        "sha256": "149d39f6025ccb19dba754efb8c0965848a4767797699416431c72aa55887e62"
+        "sha256": "c518de7cb473465b617fb17327dd7924cb4ffecb20b04f5b8b82d3a1413b841e"
       },
       "building-emdash-site": {
         "files": 5,
@@ -199,55 +196,42 @@
       },
       "emdash-content-modeling": {
         "files": 4,
-        "sha256": "65d3c6eadccbdc3a94d3427d2d9f32490969b4d7e0eff66c9707ffaab2976065"
+        "sha256": "1f567c8c75b5923a07c7582c208b95d2789054a4d2fca2f881e032e237ae04f1"
       },
       "emdash-production-cutover": {
         "files": 3,
-        "sha256": "412be5f01fb8bad04d4b52de3e4f10a0bc4cc1aee8d11662a8383843726b2b38"
+        "sha256": "9b7c7878b4b6aa6789f72fd8e64c16413b650f23cbaf52aa4de6719d8457e373"
       },
       "emdash-site-setup": {
         "files": 3,
-        "sha256": "540baef464d25c4202b521b625b64550489daf50488b331b9eee48878a8a00fe"
+        "sha256": "232a31b0ddf87e337b62f3776b9005906e807821e7031769c1d5b427c0ec29b8"
       },
       "impeccable": {
         "files": 71,
         "sha256": "0114789464547e9cbb73f8c943918386ca6aac64eb630efe3f9fadcec210c0a5"
       },
       "new-site-workflow": {
-        "files": 20,
-        "sha256": "8c91d7c55197c20aab1ac740c741e6c74bb38b9551e00eaa24d629047b164239"
-      },
-      "opendesign-site-design": {
-        "files": 8,
-        "sha256": "9e385c7ad238a16f8e45c590a54cb31f356b519fb3cfddbb86cae1fca8410fcb"
-      },
-      "openpencil-site-design": {
-        "files": 11,
-        "sha256": "be91677f7a2836fcb044cc797384feba78b4edf4e806e0ea51326d06a60ae408"
-      },
-      "penpot-site-design": {
-        "files": 7,
-        "sha256": "d44c203dcc4386595a3e76987e8666d6390876f8852dd42989c13f855d722d16"
+        "files": 24,
+        "sha256": "6fd1c7c4bf3fc40726338506137f5ee468462bd11f5ec89a8761205c31b61558"
       },
       "site-art-direction": {
-        "files": 17,
-        "sha256": "dbbb1299b507589bd7a51e64e52ed17d9d1259d22401eee6a1d32c995b18b8c8"
+        "files": 19,
+        "sha256": "55204216f6cd0c64af044bbfd7f522a4b3d5f9a388205674425eff9d609b04a8"
+      },
+      "site-migration": {
+        "files": 7,
+        "sha256": "32bfad53f240fa4282c019a84c30e2e2ba4bf8969ca092ec862bfb7c1c9484d4"
       },
       "upgrading-emdash": {
         "files": 1,
         "sha256": "92b82f6c07da4c950c133bd07d7516874319fecfdf79e47a3fbb73e92fe14061"
       },
       "wordpress-to-emdash-content": {
-        "files": 5,
-        "sha256": "3019a9350a9ebbda0d34bd03b9aeb9255818e3740e485a02028d7d927ca65164"
+        "files": 6,
+        "sha256": "bc694657a2f412443180f5ecb13caa73345e8872442d726b0c839e9cfb619b8f"
       }
     },
-    "optionalSkills": [
-      "penpot-site-design",
-      "openpencil-site-design",
-      "opendesign-site-design",
-      "brilliant-site-design"
-    ],
+    "optionalSkills": [],
     "emdashOnlySkills": [
       "building-emdash-site",
       "creating-plugins",
@@ -259,15 +243,15 @@
       "emdash-production-cutover"
     ],
     "tools": {
-      "scripts/skill-sync.mjs": "7f1b41f6d573b9110fdd0f5ae59324451a564932a795b94b1468bd5199e113d6",
+      "scripts/skill-sync.mjs": "ec22aa521260cf82653a9c1f62e0a71eb84934c6729cb5a82d57e3cb600b576e",
       "scripts/sync-site-skills.mjs": "5e2e817f4e707ef60212c5cf52abaa78268e761511c3ab5196a9372085fb518e",
       "scripts/sync-emdash-skills.mjs": "f8b8682a9a715440f4c05c418a86c716c9aae155c341b28b2cc63835f60f3f45",
       "scripts/sync-impeccable-skill.mjs": "30c26f51c0afeebdd66798bb2af75950872dde7cd25e6ae2a74b9ba386694cf7",
-      "scripts/sync-baseline.mjs": "12b0cbc3b89f058fea5efd693f6e22ce34c000e14118418ce8d42d86eea46e22",
-      "scripts/audit-ui.mjs": "a74894ce53ee319439eb5dbd98ceee02130d5704ff44fde8273c316760eb22e2",
-      "scripts/check-quality.mjs": "a39dc551ec4b739e3a6b18789801515c18ab5cbf3e237853b1b10054d5681990",
+      "scripts/sync-baseline.mjs": "6f4a46188bc86cf6d243de6c71f24071b3355cc1de0f990f128981641efc9b08",
+      "scripts/audit-ui.mjs": "2fa8541af9ddc7fbe5c6e75fa514edfeec0a478db4e1ecb74d7ad754be9c7937",
+      "scripts/check-quality.mjs": "292c01485948b9ed84478e849d477b7d9ae59bb3a690bca5caa778a5934f463a",
       "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
-      "scripts/capture-routes.mjs": "5cac2b9c26b4b2a45198198d390de6dcba42d0d0fa10ff9d25057373632a5c07"
+      "scripts/capture-routes.mjs": "f1fc9b249b798825d5874ba973f2650b2ce46c492a1423de172e6f5e8a98cb79"
     },
     "impeccable": {
       "skillVersion": "4.13.14",
@@ -277,15 +261,16 @@
   },
   "changes": [
     {
-      "slug": "cleanup-obsolete-docs",
-      "title": "Retire obsolete upgrade docs and historical audit records",
-      "bump": "none",
+      "slug": "baseline-review-loop",
+      "title": "Add maintainer-only baseline-review-loop exclusion and section capture helper",
+      "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "docs"
+        "tooling",
+        "skills"
       ],
       "adoption": "none",
       "visible": false,
@@ -293,8 +278,8 @@
       "files": []
     },
     {
-      "slug": "design-review-copy-tags-and-direction",
-      "title": "Upgrade design:review with inline copy diffs, quick tags, send verdict, shell replay, auto-port fallback, and SSE sync",
+      "slug": "bolder-editorial-and-impression-setup",
+      "title": "Make editorial defaults bolder and add opt-in setup:impression scaffold",
       "bump": "minor",
       "platforms": [
         "emdash",
@@ -302,102 +287,6 @@
       ],
       "areas": [
         "tooling",
-        "skills"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/design-review.mjs",
-        "scripts/lib/review-overlay.js",
-        "tests/design-review.test.mjs",
-        ".agents/skills/site-art-direction/references/design-iteration.md",
-        "docs/commands.md"
-      ]
-    },
-    {
-      "slug": "design-review-tier1-upgrades",
-      "title": "Add instant CLI-to-browser SSE sync, UX focus hardening, Astro source mapping, runtime context, and motion Pause to design:review",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "astro.config.mjs",
-        "profiles/static/project/astro.config.mjs",
-        "scripts/design-review.mjs",
-        "scripts/lib/review-overlay.js",
-        "tests/design-review.test.mjs",
-        ".agents/skills/site-art-direction/references/design-iteration.md",
-        "docs/commands.md"
-      ]
-    },
-    {
-      "slug": "design-review-tuner-and-craft-skills",
-      "title": "Add design:review live tuner, region drag pins, style snapshots, width drag handle, and craft skill rules",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills"
-      ],
-      "adoption": "copy",
-      "visible": false,
-      "database": false,
-      "files": [
-        "scripts/design-review.mjs",
-        "scripts/lib/review-overlay.js",
-        "tests/design-review.test.mjs",
-        ".agents/skills/site-art-direction/SKILL.md",
-        ".agents/skills/site-art-direction/references/design-iteration.md",
-        ".agents/skills/site-art-direction/references/token-handoff.md",
-        ".agents/skills/site-art-direction/references/brand-assets.md",
-        ".agents/skills/astro-site-design/SKILL.md",
-        ".agents/skills/astro-site-design/references/fluid-tokens.md",
-        ".agents/skills/astro-site-design/references/visual-mockup-workflow.md",
-        ".agents/skills/astro-site-design/references/interaction-motion.md",
-        "docs/skill-writing.md",
-        "docs/commands.md",
-        "docs/art-direction-workflow.md"
-      ]
-    },
-    {
-      "slug": "docs-section-audit-accuracy-and-cleanup",
-      "title": "Fix stale documentation, dead paths and historical migration clutter",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "docs-tier3-consolidation",
-      "title": "Retire overlapping docs and consolidate duplicated reference sections",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs",
         "skills"
       ],
       "adoption": "sync",
@@ -406,24 +295,8 @@
       "files": []
     },
     {
-      "slug": "entry-docs-cleanup",
-      "title": "Update CI Node version and clarify entry documentation",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "faster-tests-and-site-files",
-      "title": "Batch git reads in site-files and scale test concurrency",
+      "slug": "check-pr-maintainer-skill-ignore",
+      "title": "Exclude maintainer-only baseline-review-loop skill in check-merge-readiness",
       "bump": "patch",
       "platforms": [
         "emdash",
@@ -432,17 +305,14 @@
       "areas": [
         "tooling"
       ],
-      "adoption": "copy",
+      "adoption": "none",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/run-tests.mjs",
-        "scripts/check-script-syntax.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "hardening-contracts-and-polish",
-      "title": "Release hardening, anti-drift contracts, and component/admin UX polish",
+      "slug": "creative-freedom-design-overhaul",
+      "title": "Loosen art-direction floors, de-template design skills, and enforce universal legibility checks",
       "bump": "minor",
       "platforms": [
         "emdash",
@@ -450,38 +320,16 @@
       ],
       "areas": [
         "tooling",
-        "components",
-        "styles",
-        "delivery",
-        "docs"
+        "skills"
       ],
-      "adoption": "copy",
+      "adoption": "sync",
       "visible": false,
       "database": false,
-      "files": [
-        "src/components/PartnersPanel.astro",
-        "src/components/PhotoGallery.astro",
-        "src/lib/partner.ts",
-        "src/lib/publication-feed.ts",
-        "src/lib/responsive-image.ts",
-        "src/lib/search.ts",
-        "src/middleware.ts",
-        "src/plugins/editor-ui/styles.css",
-        "src/plugins/editorial-order/admin.tsx",
-        "src/plugins/editorial-order/styles.css",
-        "scripts/audit-html-integrity.mjs",
-        "scripts/check-live.mjs",
-        "scripts/css-contracts.mjs",
-        "scripts/html-tags.mjs",
-        "scripts/init-profile.mjs",
-        "scripts/inspect-project.mjs",
-        "scripts/leak-check.mjs",
-        "scripts/prepare-images.mjs"
-      ]
+      "files": []
     },
     {
-      "slug": "logo-github-theme-variants",
-      "title": "Add explicit light and dark logo variants for GitHub themes",
+      "slug": "design-canvas-docs",
+      "title": "Add dedicated Design Canvas guide and generic sample screenshots",
       "bump": "none",
       "platforms": [
         "emdash",
@@ -496,79 +344,290 @@
       "files": []
     },
     {
-      "slug": "retire-cms-partners-panel",
-      "title": "Generalize `partnersFromEntries` and retire `CMSPartnersPanel.astro`",
+      "slug": "design-craft-and-pixel-qa",
+      "title": "Add pixel contrast pocket/last-line checks, 1366x768 audit, taste dials, and Style Anchor",
       "bump": "minor",
       "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "components",
-        "docs"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": [
-        "src/lib/partners.ts",
-        "docs/reusable-public-patterns.md"
-      ]
-    },
-    {
-      "slug": "retire-media-organize-and-manifest-cleanup",
-      "title": "Remove retired media:organize stub and clean up standards manifest",
-      "bump": "patch",
-      "platforms": [
-        "emdash"
+        "emdash",
+        "static"
       ],
       "areas": [
         "tooling",
-        "docs",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-harness-evaluation-and-audit-upgrades",
+      "title": "Design harness evaluation, audit, and token contrast upgrades",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-default-and-checks",
+      "title": "Make design:review the default preview surface, fix proxy CSP, and tighten narrow hero checks",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-insert-section",
+      "title": "Design review Add section (`kind: \"insert\"`) flow",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-mvp-fixes",
+      "title": "Fix 7 P0 bugs and add P1 UX polish in Studio Shell v3",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-overlay-and-tuner",
+      "title": "Avoid sticky header overlap in design:review and align #review-tuner schema and CLI guidance",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
         "skills"
       ],
       "adoption": "manual",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/retired-paths.mjs"
-      ]
-    },
-    {
-      "slug": "skills-tier1-accuracy-cleanup",
-      "title": "Tier 1 accuracy and wording-debt cleanup across Baseline skills",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
       "files": []
     },
     {
-      "slug": "skills-tier2-progressive-disclosure",
-      "title": "Tier 2 progressive-disclosure splits across Baseline skills",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "ui-audit-and-css-guardrails",
-      "title": "Add rendered UI audit checks, CSS guardrails, APCA/border token math, and glass accessibility fallbacks",
+      "slug": "design-review-phase1-context",
+      "title": "Add route switcher, read-only guides, pin context metadata, and async Playwright crops to design:review",
       "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-phase2-remix",
+      "title": "Add in-place section Remix variants with native @scope CSS and 0ms Dual switching",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-phase3-mood",
+      "title": "Add Macro Mood & Token Studio with live WCAG contrast and remix media hints",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-phase4-polish",
+      "title": "Design review canvas Phase 4: fast-loop polish",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-shell-v2",
+      "title": "Upgrade design:review shell with outer dock, Dual mode, Compare curtain, and live checks",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "design-review-shell-v3",
+      "title": "Design review Studio Shell v3: unified top bar, floating mode pill, and docked right inspector",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "docs-readme-harness-updates",
+      "title": "Sync README, command reference, and delivery workflow docs with recent checks",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "free-concept-exploration-and-floor",
+      "title": "Separate mechanical floor from style opinions, trim site-art-direction SKILL, and add word budget",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "heading-outline-and-preflight-checks",
+      "title": "Add empty-heading and heading-skip checks to check:quality and expand Stage 5 pre-flight",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "interaction-research-reference",
+      "title": "Add interaction-research reference for non-trivial interactive widgets and flows",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "phase-b-iter3-polish",
+      "title": "Reserve IndexList hover clearance, polish sticky/mobile menu defaults, upgrade compare.html diff views, and fix review-overlay stacking",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "components",
+        "styles",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "phase-b-iter4-fixes",
+      "title": "Gate sticky-header transitions for reduced motion and align audit-ui and tuner controls",
+      "bump": "patch",
       "platforms": [
         "emdash",
         "static"
@@ -577,30 +636,247 @@
         "tooling",
         "styles"
       ],
-      "adoption": "copy",
+      "adoption": "sync",
       "visible": false,
       "database": false,
-      "files": [
-        "scripts/audit-ui.mjs",
-        "scripts/css-contracts.mjs",
-        "scripts/design-system.mjs",
-        "src/styles/global.css",
-        "tests/audit-ui.test.mjs",
-        "tests/css-contracts.test.mjs",
-        "tests/token-contract.test.mjs",
-        "docs/commands.md"
-      ]
+      "files": []
     },
     {
-      "slug": "wp-theme-porting-guidance",
-      "title": "Classic WordPress theme mapping, layout selection, and asset licensing notes",
+      "slug": "rehearsal-017-fixes",
+      "title": "Improve design:review UX, retire external canvas skills and fix rehearsal gaps",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "styles",
+        "components",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "retire-canvas-doc-mentions",
+      "title": "Remove retired external canvas alternatives from README and guides",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs",
+        "skills"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "review-drawer-top-clearance",
+      "title": "Offset review drawers below top-vp-bar, harden Windows store I/O, and add visual before/after compare page",
       "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
+        "tooling",
         "skills"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "review-shell-list-and-compare-server",
+      "title": "Hint resolved comments in design:review list, fit narrow shell previews, and serve compare HTML",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "review-workflow-and-compare-docs",
+      "title": "Document design:review workflow updates and compare HTML server",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "docs"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "setup-impression-workers-and-edit-guard",
+      "title": "Patch setup:impression for Cloudflare Workers types and client-side edit-mode guards",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "site-migration-guardrails",
+      "title": "Generalized site-migration skill and rendered migration guardrails",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills",
+        "tooling",
+        "docs"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "site-quality-seo-privacy-checks",
+      "title": "Site quality, SEO, privacy, media and inspection upgrades",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "skill-hygiene-security-evals",
+      "title": "Skill hygiene, security checks, and secret-pattern coverage",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills",
+        "tooling"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "spacing-test-font-isolation-and-world-root",
+      "title": "Sync desktop menu disclosure accessibility, world/hours defaults, and Phase B review fixes",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "components",
+        "styles"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "stage5-interactive-preflight",
+      "title": "Add Stage 5 Interactive Pre-Flight sweep before owner review and Brief 4 to phase-b evaluation",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "sync",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "trim-design-and-wp-skills",
+      "title": "Trim astro-site-design and wordpress-to-emdash-content SKILL.md below the word budget",
+      "bump": "none",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills"
+      ],
+      "adoption": "none",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "workflow-planning-review-gates",
+      "title": "Workflow planning, parallel delivery, debugging and PR review gates",
+      "bump": "minor",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "skills",
+        "tooling",
+        "docs"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "world-ua-fullbleed-impression-and-audit-fixes",
+      "title": "Identify design-world to Wikimedia, fix full-bleed grounded main specificity, harden spacing tests and sr-only edge checks, and refine impression-motion guide",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling",
+        "skills",
+        "styles"
       ],
       "adoption": "sync",
       "visible": false,
