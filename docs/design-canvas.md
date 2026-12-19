@@ -100,8 +100,8 @@ npm run design:review -- dismiss <id> --note "Duplicate"
 # Capture a clean ?__br_nocap=1 crop manually
 npm run design:review -- snapshot --id <comment-id>
 
-# Publish and manage scoped section remixes or new-section insert previews
-npm run design:review -- variant-publish --id r-hero --key a --html a.html --css a.css --label "A · Editorial split" --route "/" --section "#hero"
+# Publish and manage scoped section remixes or new-section insert previews (--verify runs 390px + 1440px Playwright checks; --strict fails on warnings)
+npm run design:review -- variant-publish --id r-hero --key a --html a.html --css a.css --label "A · Editorial split" --route "/" --section "#hero" --verify
 npm run design:review -- variant-publish --id ins-faq --key a --html faq.html --css faq.css --mode insert --position after --section "#services"
 npm run design:review -- variants
 npm run design:review -- variant-clean --all

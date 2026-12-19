@@ -28,6 +28,7 @@ import {
   readVariantBundle,
   recordVariantDecision,
   variantsRootFor,
+  verifyVariantRendered,
 } from './lib/review-variants.mjs';
 import { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { safeShellPath, renderReviewShell, STRESS_PRESETS };
@@ -127,6 +128,8 @@ export function parseArgs(argv) {
     else if (flag === '--open') out.open = true;
     else if (flag === '--all') out.all = true;
     else if (flag === '--json') out.json = true;
+    else if (flag === '--verify') out.verify = true;
+    else if (flag === '--strict') out.strict = true;
     else if (!flag.startsWith('--')) out.positional.push(flag);
     else throw Error(`Unknown option: ${flag}`);
   }
@@ -162,6 +165,7 @@ export function parseArgs(argv) {
     if (!out.html) throw Error('variant-publish requires --html <file>.');
     if (out.mode && out.mode !== 'replace' && out.mode !== 'insert') throw Error('--mode must be replace or insert.');
     if (out.position && out.position !== 'before' && out.position !== 'after') throw Error('--position must be before or after.');
+    if (out.url && !isLoopbackProxyUrl(out.url)) throw Error('--url must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
   }
   if (command === 'variant-clean' && !out.all && (!out.id || !isValidRemixId(out.id))) {
     throw Error('variant-clean requires --id <remix-id> or --all.');
@@ -1537,7 +1541,7 @@ async function main() {
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
-      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
@@ -1668,9 +1672,25 @@ async function main() {
       html,
       css,
     });
-    console.log(`${manifest.id}:${options.key} published (${manifest.variants.length} variant(s))`);
     const published = manifest.variants.find((v) => v.key === options.key);
-    for (const w of published?.warnings || []) console.warn(`Warning: ${w}`);
+    const allWarnings = [...(published?.warnings || [])];
+    if (options.verify || options.strict) {
+      const renderCheck = await verifyVariantRendered({
+        html,
+        css,
+        remixId: options.id,
+        key: options.key,
+        url: options.url || null,
+        sectionSelector: options.section || '',
+      });
+      if (renderCheck.skipped) allWarnings.push(`Rendered check skipped (${renderCheck.reason}).`);
+      else allWarnings.push(...renderCheck.warnings);
+    }
+    console.log(`${manifest.id}:${options.key} published (${manifest.variants.length} variant(s))`);
+    for (const w of allWarnings) console.warn(`Warning: ${w}`);
+    if (options.strict && allWarnings.length > 0) {
+      throw Error(`variant-publish --strict failed with ${allWarnings.length} warning(s).`);
+    }
     return;
   }
 
