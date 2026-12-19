@@ -1703,7 +1703,7 @@
             e.stopPropagation();
             const raw = document.elementFromPoint(e.clientX, e.clientY);
             const sec = raw?.closest?.('main > section, section, header, footer');
-            if (sec) this._openRemixComposer(sec);
+            if (sec) this._openRemixComposer(sec, raw);
           };
           this._remixKeyHandler = (e) => {
             if (e.key === 'Escape' && this._remixMode) this._setRemixMode(false);
@@ -1732,24 +1732,52 @@
       }
     }
 
-    _openRemixComposer(sec) {
+    _openRemixComposer(sec, clickedEl = null) {
       this._closeRemixComposer();
       if (!this.shadowRoot) return;
-      const ctx = sectionContextFor(sec);
-      const secSel = ctx.sectionSelector || selectorFor(sec);
-      const secLabel = ctx.sectionLabel || secSel;
+      const inlineTags = new Set(['span', 'em', 'strong', 'i', 'b', 'small', 'mark', 'a', 'svg', 'path', 'circle']);
+      let blockEl = clickedEl && clickedEl !== sec ? clickedEl : sec;
+      while (blockEl && blockEl !== sec && inlineTags.has(blockEl.tagName?.toLowerCase?.())) {
+        blockEl = blockEl.parentElement;
+      }
+      if (!blockEl || !blockEl.isConnected) blockEl = sec;
+
+      let targetEl = sec;
+      let scopeMode = 'section';
       const intents = ['Bolder', 'Calmer', 'Asymmetric', 'Editorial', 'Tighter', 'More spacious', 'High contrast', 'Cardless'];
       const chosen = new Set();
       let variantCount = 3;
 
+      const describeTarget = (el) => {
+        const sel = selectorFor(el);
+        const tag = el.tagName.toLowerCase();
+        const isSection = el.matches?.('main > section, section, header, footer');
+        if (isSection) {
+          const ctx = sectionContextFor(el);
+          return { selector: ctx.sectionSelector || sel, label: ctx.sectionLabel || sel, tag };
+        }
+        const firstCls = el.classList?.[0] ? `.${el.classList[0]}` : '';
+        const childCount = el.children?.length || 0;
+        const suffix = childCount > 1 ? ` (${childCount} items)` : '';
+        return { selector: sel, label: `${tag}${el.id ? '#' + el.id : firstCls}${suffix}`, tag };
+      };
+
+      const paintTargetBox = () => {
+        const r = targetEl.getBoundingClientRect();
+        this.els.hoverBox.hidden = false;
+        this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
+        const info = describeTarget(targetEl);
+        this.els.hoverTip.hidden = false;
+        this.els.hoverTip.textContent = `Remix ${scopeMode}: ${info.label}`;
+      };
+
       const card = document.createElement('div');
       card.setAttribute('data-br-remix-composer', 'true');
-      card.style.cssText = 'pointer-events:auto;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;width:min(480px,calc(100vw - 24px));background:#18181b;color:#f4f4f5;border:1px solid rgba(167,139,250,0.5);border-radius:14px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,0.65);font:400 13px/1.4 system-ui,-apple-system,sans-serif;display:grid;gap:10px;';
+      card.style.cssText = 'pointer-events:auto;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;width:min(500px,calc(100vw - 24px));background:#18181b;color:#f4f4f5;border:1px solid rgba(167,139,250,0.5);border-radius:14px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,0.65);font:400 13px/1.4 system-ui,-apple-system,sans-serif;display:grid;gap:10px;';
 
       const head = document.createElement('div');
       head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
       const title = document.createElement('strong');
-      title.textContent = `Remix section: ${secLabel}`;
       title.style.cssText = 'font-size:13px;color:#ede9fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
@@ -1757,6 +1785,71 @@
       closeBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#d4d4d8;border-radius:999px;padding:3px 10px;font:inherit;font-size:11px;cursor:pointer;';
       closeBtn.addEventListener('click', () => this._closeRemixComposer());
       head.append(title, closeBtn);
+
+      const scopeRow = document.createElement('div');
+      scopeRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);font-size:11px;color:#c4b5fd;';
+      const scopeBtns = document.createElement('div');
+      scopeBtns.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      const mkScopeBtn = (txt, mode) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = txt;
+        b.dataset.scope = mode;
+        b.style.cssText = 'border:1px solid rgba(167,139,250,0.35);border-radius:999px;padding:2px 9px;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;';
+        b.addEventListener('click', () => {
+          scopeMode = mode;
+          targetEl = mode === 'block' ? blockEl : sec;
+          syncScopeUi();
+        });
+        return b;
+      };
+      const secBtn = mkScopeBtn('Section', 'section');
+      const blkBtn = mkScopeBtn('Block', 'block');
+      scopeBtns.append(secBtn, blkBtn);
+
+      const stepBtns = document.createElement('div');
+      stepBtns.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      const parentBtn = document.createElement('button');
+      parentBtn.type = 'button';
+      parentBtn.textContent = '↑ Parent';
+      parentBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#e4e4e7;border-radius:7px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer;';
+      parentBtn.addEventListener('click', () => {
+        const p = targetEl.parentElement;
+        if (!p || p === document.body || p === document.documentElement) return;
+        targetEl = p;
+        scopeMode = p.matches?.('main > section, section, header, footer') ? 'section' : 'block';
+        syncScopeUi();
+      });
+      const innerBtn = document.createElement('button');
+      innerBtn.type = 'button';
+      innerBtn.textContent = '↓ Inner';
+      innerBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#e4e4e7;border-radius:7px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer;';
+      innerBtn.addEventListener('click', () => {
+        if (targetEl === blockEl) return;
+        let cur = blockEl;
+        while (cur && cur.parentElement && cur.parentElement !== targetEl) cur = cur.parentElement;
+        if (cur && cur.parentElement === targetEl) {
+          targetEl = cur;
+          scopeMode = 'block';
+          syncScopeUi();
+        }
+      });
+      stepBtns.append(parentBtn, innerBtn);
+      scopeRow.append(scopeBtns, stepBtns);
+
+      const syncScopeUi = () => {
+        const info = describeTarget(targetEl);
+        title.textContent = `Remix ${scopeMode}: ${info.label}`;
+        for (const [btn, active] of [[secBtn, scopeMode === 'section'], [blkBtn, scopeMode === 'block']]) {
+          btn.style.background = active ? '#a78bfa' : 'transparent';
+          btn.style.color = active ? '#18181b' : '#ddd6fe';
+          btn.setAttribute('aria-pressed', String(active));
+        }
+        parentBtn.disabled = !targetEl.parentElement || targetEl.parentElement === document.body;
+        innerBtn.disabled = targetEl === blockEl || !targetEl.contains(blockEl);
+        paintTargetBox();
+      };
+      syncScopeUi();
 
       const chipRow = document.createElement('div');
       chipRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
@@ -1815,7 +1908,8 @@
         const text = ta.value.trim();
         const intentTags = Array.from(chosen);
         if (!text && !intentTags.length) intentTags.push('Bolder');
-        const r = sec.getBoundingClientRect();
+        const info = describeTarget(targetEl);
+        const r = targetEl.getBoundingClientRect();
         submitBtn.disabled = true;
         submitBtn.textContent = 'Sending…';
         try {
@@ -1825,17 +1919,17 @@
             body: JSON.stringify({
               kind: 'remix',
               page: currentRoute(),
-              selector: secSel,
-              label: secLabel,
-              sectionSelector: secSel,
-              sectionLabel: secLabel,
+              selector: info.selector,
+              label: info.label,
+              sectionSelector: info.selector,
+              sectionLabel: info.label,
               intentTags,
               variantCount,
               viewport: { width: window.innerWidth, height: window.innerHeight },
               pane: this._paneName || 'single',
               scrollY: Math.round(window.scrollY),
               box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
-              text: text || `Remix ${secLabel} (${intentTags.join(', ')})`,
+              text: text || `Remix ${scopeMode} ${info.label} (${intentTags.join(', ')})`,
             }),
           });
           if (res.ok) {
@@ -1843,7 +1937,7 @@
             await fetch('/__review/send', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ note: `Remix requested for ${secLabel}` }),
+              body: JSON.stringify({ note: `Remix requested for ${info.label}` }),
             });
             if (data.store) this._applyStore(data.store, 'local');
             this._setRemixMode(false);
@@ -1861,7 +1955,7 @@
       });
 
       foot.append(countWrap, submitBtn);
-      card.append(head, chipRow, ta, foot);
+      card.append(head, scopeRow, chipRow, ta, foot);
       this.shadowRoot.appendChild(card);
       this._remixComposerEl = card;
     }

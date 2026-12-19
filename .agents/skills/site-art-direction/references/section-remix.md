@@ -8,7 +8,7 @@ Before writing a single line of variant HTML or CSS, read all three:
 
 1. **Art Direction Record & brief** (`AGENTS.md` and `PRODUCT.md`, if present): note `Aesthetic Lane`, `Narrative Metaphor`, `Typography Pairing`, `Token Physics`, `Site Anti-Patterns`, `Layout Grid`, `Header`, and `Settled Treatments`. Respect every settled treatment and anti-pattern.
 2. **Design tokens** (`src/styles/global.css`): use real `var(--color-*)`, `var(--font-*)`, `var(--spacing-*)`, `var(--radius-*)`, and `var(--ease-*)` custom properties so variants inherit the site's actual palette, fonts, and motion physics rather than hardcoded hexes.
-3. **Target section source** (the actual `.astro` component and its styles): extract the **real copy**, **real images/URLs**, **real brand SVG or mask assets**, **real interactive affordances**, and **signature motion** (keeping `prefers-reduced-motion: reduce` intact).
+3. **Target section or component source** (the actual `.astro` component and its styles): extract the **real copy**, **real images/URLs** (including Media Library screenshots rendered on the page), **real brand SVG or mask assets**, **real interactive affordances**, and **signature motion** (keeping `prefers-reduced-motion: reduce` intact). When the request targets a **block or component** (such as a card grid or single card selected via the `Block` / `↑ Parent` / `↓ Inner` controls), preserve its links, CMS fields, and note whether the component is reused across other routes.
 
 Read relevant `site-art-direction` and `impeccable` guidance (`polish` / `bolder` / `quieter`) when the request calls for a tonal shift.
 
@@ -49,7 +49,7 @@ Never substitute these for real design work:
 
 Never publish blind and call it done:
 
-1. Publish variants to scratch storage with `npm run design:review -- variant-publish` (pure HTML + CSS; no `<script>`, no inline `on*` handlers, no `:root`/`html`/`body` rules).
+1. Publish variants to scratch storage with `npm run design:review -- variant-publish` (pure HTML + CSS; no `<script>`, no inline `on*` handlers, no `:root`/`html`/`body` rules). Use fresh prefixed class names on the variant wrapper instead of reusing the original section's class name (for example omit `.hero`), so the original stylesheet's descendant selectors do not leak over `@scope`.
 2. Render and inspect **every** variant (`A`, `B`, `C`) inside the live page at **both `1440px` and `390px`** (`Dual` mode), checking its handoff with the header above and the next section below.
 3. Fix and re-publish any flaw before announcing variants: awkward word breaks (e.g. hyphenated single words on `390px`), horizontal overflow, clipped marks, header overlap, dead vertical gaps, or unreadable contrast.
 4. Keep `prefers-reduced-motion: reduce` respected on every animated element.

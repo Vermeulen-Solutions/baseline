@@ -1190,6 +1190,8 @@ test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, ca
   assert.match(overlaySrc, /_setGuides\(/);
   assert.match(overlaySrc, /guidesOn:/);
   assert.match(overlaySrc, /this\._paneName/);
+  assert.match(overlaySrc, /mkScopeBtn\('Block', 'block'\)/);
+  assert.match(overlaySrc, /↑ Parent/);
 });
 
 test('phase 2 review variants sanitize HTML, scope CSS with native @scope + @keyframes prefixing, and reject globals', () => {
