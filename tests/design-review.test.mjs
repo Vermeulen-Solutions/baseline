@@ -1046,7 +1046,7 @@ test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostic
   assert.match(html, /id="compare-btn"/);
   assert.match(html, /id="compare-stage"/);
   assert.match(html, /id="review-frame" title="Review viewport" src="about:blank"/);
-  assert.match(html, /id="pane-chip"\s+>1440<\/span>/);
+  assert.match(html, /id="pane-chip" hidden>1440<\/span>/);
   assert.match(html, /id="sync-btn" aria-pressed="true"\s+><span>Sync scroll \(Dual\)<\/span>/);
 
   const single = renderReviewShell({ path: '/', width: 390, dual: false });
@@ -1658,7 +1658,7 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(shellHtml, /moodInitialBaseline/);
   assert.match(shellHtml, /moodBaselineFrozen/);
   assert.match(shellHtml, /!isSharedNote && c\.selector/);
-  assert.match(shellHtml, /dualDeskFit\.clientWidth < 100/);
+  assert.match(shellHtml, /stage\.clientWidth < 100/);
 
   const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
   assert.doesNotThrow(() => new Function(overlaySrc));
@@ -1679,4 +1679,25 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /takeRecords\?\.\(\)/);
   assert.match(overlaySrc, /this\._clsValue = 0/);
   assert.match(overlaySrc, /Keep site brand wordmark links intact/);
+  // PR #335 UX audit fixes: mutual exclusion, copy preview sync, command palette, pre-Send manifest, Dual math, Layers clipping.
+  assert.match(shellHtml, /grid-template-columns:\s*minmax\(0,\s*1fr\) 390px;/);
+  assert.match(shellHtml, /stage\.clientWidth - 28 - 16 - 390/);
+  assert.match(shellHtml, /\.order-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(shellHtml, /\.order-item\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/);
+  assert.match(shellHtml, /id="exit-stress-btn"/);
+  assert.match(shellHtml, /id="send-manifest"/);
+  assert.match(shellHtml, /id="cmd-backdrop"/);
+  assert.match(shellHtml, /id="shortcut-btn"/);
+  assert.match(shellHtml, /id="site-shared-banner"/);
+  assert.match(shellHtml, /Scope: Site-wide tokens/);
+  assert.match(shellHtml, /Advanced tokens/);
+  assert.match(shellHtml, /function truncatePreview|const truncatePreview/);
+  assert.match(shellHtml, /collectPendingDesignChanges/);
+  assert.match(shellHtml, /baseline-review:copy-applied/);
+  assert.match(shellHtml, /baseline-review:shortcut/);
+  assert.match(overlaySrc, /filter\(\(t\) => t\.property !== '--radius-card'\)/);
+  assert.match(overlaySrc, /act === 'apply-copy-preview'/);
+  assert.match(overlaySrc, /this\.state\.pickMode && this\._remixMode/);
+  assert.match(overlaySrc, /this\.state\.copyMode && this\._remixMode/);
+  assert.match(overlaySrc, /this\._shellHosted \|\| !\(this\.state\.pickMode/);
 });

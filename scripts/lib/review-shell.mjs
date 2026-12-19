@@ -423,23 +423,24 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     }
     .dual-stage {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) 390px;
       gap: 16px;
       align-items: start;
       width: 100%;
       height: 100%;
     }
     .dual-stage[hidden] { display: none; }
-    .dual-pane { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .dual-pane { display: flex; flex-direction: column; gap: 5px; min-width: 0; overflow: hidden; }
     .dual-pane__head {
       display: flex; align-items: center; justify-content: space-between;
       font: 500 10.5px/1.2 ui-monospace, monospace; color: var(--text-faint); padding: 0 2px;
     }
     .dual-pane[data-active="true"] .dual-pane__head { color: var(--accent); }
     .dual-pane[data-active="true"] iframe { outline: 2px solid var(--accent); }
-    .dual-desktop-fit { width: 100%; overflow: hidden; }
+    .dual-desktop-fit { width: 100%; max-width: 100%; overflow: hidden; }
     .dual-desktop-inner { width: 1440px; transform-origin: top left; }
     .dual-desktop-inner iframe { width: 1440px; }
+    .dual-phone { width: 390px; }
     .dual-phone iframe { width: 390px; }
 
     .compare-stage {
@@ -573,8 +574,68 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
     .sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
     .sec + .sec { padding-top: 12px; border-top: 1px solid var(--line); }
-    .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
     .sec-title { margin: 0; font-size: 10.5px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+    .scope-pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--line); color: var(--text-dim);
+      font: 500 10.5px/1.2 ui-monospace, monospace; min-width: 0;
+    }
+    .scope-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .adv-tokens summary {
+      cursor: pointer; font: 600 10.5px/1.4 system-ui, sans-serif; color: var(--text-dim);
+      padding: 4px 0; user-select: none;
+    }
+    .adv-tokens summary:hover { color: var(--text); }
+    .adv-tokens__body { display: grid; gap: 8px; padding-top: 6px; }
+    .manifest-box {
+      padding: 7px 8px; border-radius: 7px;
+      background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25);
+      display: grid; gap: 3px; font-size: 11px; color: #fde68a;
+    }
+    .manifest-box[hidden] { display: none; }
+    .manifest-line { display: flex; justify-content: space-between; gap: 6px; min-width: 0; }
+    .manifest-line span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .shared-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 8px;
+      background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.3);
+      color: #ede9fe; font-size: 11.5px;
+    }
+    .shared-banner[hidden] { display: none; }
+    .cmd-backdrop {
+      position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.55);
+      display: grid; place-items: start center; padding-top: 12vh;
+    }
+    .cmd-backdrop[hidden] { display: none; }
+    .cmd-modal {
+      width: min(480px, calc(100vw - 28px)); max-height: 70vh;
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 12px; border-radius: 12px;
+      background: #18181d; border: 1px solid var(--line-strong);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .cmd-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: grid; gap: 2px; }
+    .cmd-item {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 7px 9px; border-radius: 7px; border: 0; background: transparent;
+      color: var(--text); font: 500 12px/1.2 system-ui, sans-serif; cursor: pointer; text-align: left;
+    }
+    .cmd-item:hover, .cmd-item[data-active="true"] { background: rgba(245, 158, 11, 0.16); color: #fff; }
+    .kbd {
+      font: 600 10px/1 ui-monospace, monospace; color: var(--text-dim);
+      padding: 2px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--line);
+    }
+    .mbtn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .exit-stress-btn {
+      height: 24px; padding: 0 8px; border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.16);
+      color: #fcd34d; font: 600 10.5px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+    }
+    .exit-stress-btn:hover { background: rgba(245, 158, 11, 0.28); color: #fff; }
+    .exit-stress-btn[hidden] { display: none; }
 
     /* Design tab (Mood + Element Tune merged) */
     .dial { display: grid; gap: 4px; }
@@ -606,16 +667,17 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .empty-hint { font-size: 11.5px; color: var(--text-faint); line-height: 1.4; padding: 8px; border-radius: 7px; background: rgba(255, 255, 255, 0.02); border: 1px dashed var(--line); }
 
     /* Layers tab */
-    .order-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+    .order-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
     .order-item {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      min-width: 0; max-width: 100%; overflow: hidden;
       padding: 6px 8px; border-radius: 7px; background: var(--bg-panel); border: 1px solid var(--line); font-size: 11.5px;
     }
     .order-item:hover { border-color: var(--line-strong); }
-    .order-item__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex: 1 1 auto; }
+    .order-item__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex: 1 1 auto; }
     .order-item__btns { display: flex; gap: 3px; flex: 0 0 auto; }
     .insert-slot {
-      width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; min-width: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 6px;
       height: 14px; border: 0; background: transparent; color: var(--text-faint);
       font: 600 10px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity 120ms ease;
     }
@@ -724,25 +786,26 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
     <div class="bar-center">
       <div class="seg" id="page-vp-seg" role="group" aria-label="Viewport mode" ${initView === 'site' ? 'hidden' : ''}>
-        <button type="button" class="wbtn" id="dual-btn" aria-pressed="${isDual}" title="Show 1440px Desktop and 390px Phone side by side">Dual</button>
-        <button type="button" class="wbtn" data-full="1" aria-pressed="false">Full</button>
-        <button type="button" class="wbtn" data-w="1440" aria-pressed="${!isDual && w === 1440}">1440</button>
-        <button type="button" class="wbtn" data-w="768" aria-pressed="${!isDual && w === 768}">768</button>
-        <button type="button" class="wbtn" data-w="390" aria-pressed="${!isDual && w === 390}">390</button>
+        <button type="button" class="wbtn" id="dual-btn" aria-pressed="${isDual}" title="Show 1440px Desktop and 390px Phone side by side (1)">Dual</button>
+        <button type="button" class="wbtn" data-full="1" aria-pressed="false" title="Fill available canvas width (2)">Full</button>
+        <button type="button" class="wbtn" data-w="1440" aria-pressed="${!isDual && w === 1440}" title="Desktop 1440px viewport (3)">1440</button>
+        <button type="button" class="wbtn" data-w="768" aria-pressed="${!isDual && w === 768}" title="Tablet 768px viewport (4)">768</button>
+        <button type="button" class="wbtn" data-w="390" aria-pressed="${!isDual && w === 390}" title="Phone 390px viewport (5)">390</button>
       </div>
       <div class="seg" id="site-density-seg" role="group" aria-label="Overview preview density" ${initView === 'site' ? '' : 'hidden'}>
-        <button type="button" class="wbtn" data-density="1440" aria-pressed="${initDensity === '1440'}">1440</button>
-        <button type="button" class="wbtn" data-density="390" aria-pressed="${initDensity === '390'}">390</button>
-        <button type="button" class="wbtn" data-density="both" aria-pressed="${initDensity === 'both'}">Both</button>
+        <button type="button" class="wbtn" data-density="1440" aria-pressed="${initDensity === '1440'}" title="Desktop 1440px cards">1440</button>
+        <button type="button" class="wbtn" data-density="390" aria-pressed="${initDensity === '390'}" title="Phone 390px cards">390</button>
+        <button type="button" class="wbtn" data-density="both" aria-pressed="${initDensity === 'both'}" title="Desktop and phone side by side">Both</button>
       </div>
       ${safeCompare ? `<button type="button" class="wbtn" id="compare-btn" aria-pressed="false" title="Compare local branch against ${escHtml(safeCompare)}">Compare</button>` : ''}
-      <span class="size" id="size-label">${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
+      <span class="size" id="size-label" ${initView !== 'site' && isDual ? 'hidden' : ''}>${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
     </div>
     <div class="bar-right">
       <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Working…</span></span>
+      <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
       <button type="button" class="tbtn" id="rail-toggle" aria-expanded="true" aria-controls="inspector-rail" title="Toggle inspector panel">Inspector</button>
-      <button type="button" class="btn btn--send" id="dock-send" data-has-unsent="false">Send <span class="badge" id="dock-unsent" hidden>0</span></button>
+      <button type="button" class="btn btn--send" id="dock-send" data-has-unsent="false" title="Review queued changes and send to agent">Send <span class="badge" id="dock-unsent" hidden>0</span></button>
     </div>
   </header>
 
@@ -822,6 +885,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               <button type="button" class="vbtn" data-site-filter="all" aria-pressed="true">All <span id="site-count-all">0</span></button>
               <button type="button" class="vbtn" data-site-filter="notes" aria-pressed="false">With notes <span id="site-count-notes">0</span></button>
               <button type="button" class="vbtn" data-site-filter="issues" aria-pressed="false">With issues <span id="site-count-issues">0</span></button>
+              <button type="button" class="vbtn" id="site-shared-pill" hidden title="Open shared cross-site notes">Shared <span id="site-count-shared">0</span></button>
               <span class="size" id="site-summary" style="margin-left:6px;">Discovering routes…</span>
             </div>
             <div class="site-actions">
@@ -832,6 +896,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               <button type="button" class="btn btn--sm btn--ghost" id="site-refresh-btn" title="Refresh overview">Refresh</button>
               <button type="button" class="btn btn--sm btn--primary" id="site-note-btn" title="Pin a shared cross-site note">+ Site note</button>
             </div>
+          </div>
+          <div class="shared-banner" id="site-shared-banner" hidden>
+            <span id="site-shared-text"></span>
+            <button type="button" class="btn btn--sm btn--ghost" id="site-shared-open">View notes</button>
           </div>
           <div class="site-grid" id="site-grid" data-density="${initDensity}"></div>
         </section>
@@ -850,24 +918,26 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       <div class="mode-pill" id="mode-pill" role="toolbar" aria-label="Canvas tools" ${initView === 'site' ? 'hidden' : ''}>
         <button type="button" class="mbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
         <button type="button" class="mbtn" data-cmd="remix" aria-pressed="false" title="Click section or block to request A/B/C remixes (r)">Remix</button>
-        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" ${initStress !== 'real' ? 'data-stress-locked="true" title="Switch Stress back to Real before editing copy"' : 'title="Edit heading or paragraph copy inline (e)"'}>Edit text</button>
+        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" ${initStress !== 'real' ? 'disabled data-stress-locked="true" title="Exit stress mode before editing copy"' : 'title="Edit heading or paragraph copy inline (e)"'}>Edit text</button>
+        <button type="button" class="exit-stress-btn" id="exit-stress-btn" ${initStress === 'real' ? 'hidden' : ''} title="Return preview to Real content">Exit stress</button>
         <span class="pane-chip" id="mode-hint" hidden></span>
-        <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>1440</span>
-        <span class="m-sep" id="pane-sep" ${isDual ? '' : 'hidden'}></span>
+        <span class="pane-chip" id="pane-chip" hidden>1440</span>
+        <span class="m-sep" id="pane-sep" hidden></span>
       </div>
     </div>
 
     <aside class="inspector-rail" id="inspector-rail" aria-label="Studio inspector">
       <div class="rail-tabs" role="tablist" aria-label="Inspector tabs">
-        <button type="button" class="tab" role="tab" id="tab-design" data-tab="design" aria-selected="true" aria-controls="pane-design">Design</button>
-        <button type="button" class="tab" role="tab" id="tab-layers" data-tab="layers" aria-selected="false" aria-controls="pane-layers">Layers</button>
-        <button type="button" class="tab" role="tab" id="tab-remix" data-tab="remix" aria-selected="false" aria-controls="pane-remix">Remix <span class="tab-dot" id="remix-tab-dot" hidden></span></button>
-        <button type="button" class="tab" role="tab" id="tab-notes" data-tab="notes" aria-selected="false" aria-controls="pane-notes">Notes <span class="badge" id="dock-count">0</span></button>
+        <button type="button" class="tab" role="tab" id="tab-design" data-tab="design" aria-selected="true" aria-controls="pane-design" title="Site-wide palette, type, macro dials, and element tune">Design</button>
+        <button type="button" class="tab" role="tab" id="tab-layers" data-tab="layers" aria-selected="false" aria-controls="pane-layers" title="Reorder sections and request new sections">Layers</button>
+        <button type="button" class="tab" role="tab" id="tab-remix" data-tab="remix" aria-selected="false" aria-controls="pane-remix" title="Request and preview section or block variants">Remix <span class="tab-dot" id="remix-tab-dot" hidden></span></button>
+        <button type="button" class="tab" role="tab" id="tab-notes" data-tab="notes" aria-selected="false" aria-controls="pane-notes" title="Open notes, change manifest, and Send to agent">Notes <span class="badge" id="dock-count">0</span></button>
       </div>
 
       <!-- DESIGN TAB: Unified Mood + Element Tune -->
       <section class="rail-pane" id="pane-design" role="tabpanel" aria-labelledby="tab-design">
         <div class="rail-scroll">
+          <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><span class="kbd">Global</span></div>
           <div class="sec">
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
             <label class="dial">
@@ -912,14 +982,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           </div>
         </div>
         <div class="rail-foot">
-          <button type="button" class="btn btn--ghost" id="mood-reset">Reset</button>
-          <button type="button" class="btn btn--primary" id="mood-send">Send changes</button>
+          <button type="button" class="btn btn--ghost" id="mood-reset" title="Revert unsent Design preview changes">Reset</button>
+          <button type="button" class="btn btn--primary" id="mood-send" title="Save Design overrides to Notes and wake the agent">Send changes</button>
         </div>
       </section>
 
       <!-- LAYERS TAB: Section Order + Add section -->
       <section class="rail-pane" id="pane-layers" role="tabpanel" aria-labelledby="tab-layers" hidden>
         <div class="rail-scroll">
+          <div class="scope-pill"><span id="layers-scope-label">Route: ${escHtml(targetPath)}</span><span class="kbd">Page</span></div>
           <div class="sec">
             <div class="sec-head">
               <h3 class="sec-title">Section order</h3>
@@ -953,8 +1024,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           </div>
         </div>
         <div class="rail-foot">
-          <button type="button" class="btn btn--ghost" id="order-reset">Reset</button>
-          <button type="button" class="btn btn--primary" id="order-send">Send order</button>
+          <button type="button" class="btn btn--ghost" id="order-reset" title="Restore original section order">Reset</button>
+          <button type="button" class="btn btn--primary" id="order-send" title="Save section reorder to Notes and wake the agent">Send order</button>
         </div>
       </section>
 
@@ -1038,20 +1109,33 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             <h3 class="sec-title">Send to agent</h3>
             <span class="size" id="send-meta"></span>
           </div>
+          <div class="manifest-box" id="send-manifest" hidden></div>
           <div class="pill-grid" id="send-directions">
             <button type="button" class="chip chip--amber" data-dir="approve" aria-pressed="false">Approve</button>
             <button type="button" class="chip chip--amber" data-dir="on_track" aria-pressed="false">On track</button>
             <button type="button" class="chip chip--amber" data-dir="refine" aria-pressed="false">Refine</button>
             <button type="button" class="chip chip--amber" data-dir="rethink" aria-pressed="false">Rethink</button>
           </div>
-          <div class="pop-row">
-            <input type="number" class="input" id="send-mark" min="0" max="10" step="0.5" placeholder="Score /10" style="width:92px;flex:0 0 auto;">
-            <input type="text" class="input" id="send-note" placeholder="Optional overall note…">
+          <div class="row-between" style="gap:6px;">
+            <label class="size" for="send-mark" style="white-space:nowrap;">Score /10</label>
+            <input type="number" class="input" id="send-mark" min="0" max="10" step="0.5" placeholder="Optional" style="width:96px;flex:0 0 auto;">
           </div>
-          <button type="button" class="btn btn--primary" id="send-submit" style="width:100%;justify-content:center;">Send review</button>
+          <textarea class="input" id="send-note" rows="2" placeholder="Optional overall note…" style="width:100%;min-height:46px;"></textarea>
+          <button type="button" class="btn btn--primary" id="send-submit" style="width:100%;justify-content:center;" title="Include queued notes and live Design/Layers edits, then wake the agent">Send review</button>
         </div>
       </section>
     </aside>
+  </div>
+
+  <div class="cmd-backdrop" id="cmd-backdrop" hidden>
+    <div class="cmd-modal" id="cmd-modal" role="dialog" aria-modal="true" aria-label="Command palette and keyboard shortcuts">
+      <div class="row-between">
+        <strong style="font-size:12.5px;color:#fff;">Commands &amp; shortcuts</strong>
+        <button type="button" class="btn btn--sm btn--ghost" id="cmd-close">Esc</button>
+      </div>
+      <input type="search" class="input" id="cmd-input" placeholder="Search routes, modes, viewports, stress tests…" aria-label="Filter commands">
+      <ul class="cmd-list" id="cmd-list"></ul>
+    </div>
   </div>
 
   <script>
@@ -1104,10 +1188,23 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const siteCountAll = document.getElementById('site-count-all');
       const siteCountNotes = document.getElementById('site-count-notes');
       const siteCountIssues = document.getElementById('site-count-issues');
+      const siteSharedPill = document.getElementById('site-shared-pill');
+      const siteCountShared = document.getElementById('site-count-shared');
+      const siteSharedBanner = document.getElementById('site-shared-banner');
+      const siteSharedText = document.getElementById('site-shared-text');
+      const siteSharedOpen = document.getElementById('site-shared-open');
       const siteModeLiveBtn = document.getElementById('site-mode-live');
       const siteModeThumbsBtn = document.getElementById('site-mode-thumbs');
       const siteRefreshBtn = document.getElementById('site-refresh-btn');
       const siteNoteBtn = document.getElementById('site-note-btn');
+      const exitStressBtn = document.getElementById('exit-stress-btn');
+      const layersScopeLabel = document.getElementById('layers-scope-label');
+      const sendManifestEl = document.getElementById('send-manifest');
+      const shortcutBtn = document.getElementById('shortcut-btn');
+      const cmdBackdrop = document.getElementById('cmd-backdrop');
+      const cmdInput = document.getElementById('cmd-input');
+      const cmdList = document.getElementById('cmd-list');
+      const cmdClose = document.getElementById('cmd-close');
       const modePill = document.getElementById('mode-pill');
       const inspectStressDot = document.getElementById('inspect-stress-dot');
       const inspectBtnLabel = document.getElementById('inspect-btn-label');
@@ -1192,11 +1289,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (inspectBtnLabel) inspectBtnLabel.textContent = stressed ? 'Inspect · ' + (STRESS_LABELS[stressPreset] || stressPreset) : 'Inspect';
         if (stressNote) stressNote.hidden = !stressed;
         const copyBtn = document.querySelector('[data-cmd="copy-edit"]');
+        if (exitStressBtn) exitStressBtn.hidden = !stressed;
         if (copyBtn) {
+          copyBtn.disabled = stressed;
           if (stressed) {
             copyBtn.dataset.stressLocked = 'true';
             copyBtn.setAttribute('aria-pressed', 'false');
-            copyBtn.title = 'Switch Stress back to Real before editing copy';
+            copyBtn.title = 'Exit stress mode before editing copy';
           } else {
             delete copyBtn.dataset.stressLocked;
             copyBtn.title = 'Edit heading or paragraph copy inline (e)';
@@ -1210,8 +1309,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           const copyBtn = document.querySelector('[data-cmd="copy-edit"]');
           if (copyBtn && copyBtn.getAttribute('aria-pressed') === 'true') {
             copyBtn.setAttribute('aria-pressed', 'false');
-            setModeHint('Edit text paused while Stress is active');
           }
+        } else if (modeHint && /stress/i.test(modeHint.textContent || '')) {
+          setModeHint('');
         }
         syncStressUi();
         if (pushFrames) {
@@ -1265,6 +1365,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const p = pathOverride || currentPath();
         lastPath = p;
         label.textContent = p;
+        if (layersScopeLabel) layersScopeLabel.textContent = 'Route: ' + p;
         const next = new URL(window.location.href);
         next.searchParams.set('path', p);
         next.searchParams.set('w', String(curWidth));
@@ -1279,12 +1380,14 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const syncFit = () => {
         if (viewMode === 'site') return;
         if (dualMode) {
-          if (dualStage.hidden || dualDeskFit.clientWidth < 100) return;
-          const avail = Math.max(320, dualDeskFit.clientWidth);
+          if (dualStage.hidden || stage.clientWidth < 100) return;
+          // Compute Desktop column deterministically from stage width so panes can never overlap.
+          const avail = Math.max(240, stage.clientWidth - 28 - 16 - 390);
           const scale = Math.min(1, avail / 1440);
+          dualDeskFit.style.width = Math.round(avail) + 'px';
           dualDeskInner.style.transform = scale < 0.999 ? 'scale(' + scale.toFixed(4) + ')' : 'none';
           const rawH = Math.max(360, stage.clientHeight - 102);
-          dualDeskFrame.style.height = Math.round(rawH / Math.max(0.25, scale)) + 'px';
+          dualDeskFrame.style.height = Math.round(rawH / Math.max(0.22, scale)) + 'px';
           dualDeskFit.style.height = Math.round(rawH) + 'px';
           dualDeskScale.textContent = Math.round(scale * 100) + '%';
           dualPhoneFrame.style.height = Math.round(rawH) + 'px';
@@ -1317,6 +1420,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (siteDensitySeg) siteDensitySeg.hidden = !inSite;
         if (modePill) modePill.hidden = inSite;
         for (const db of densityBtns) db.setAttribute('aria-pressed', String(db.dataset.density === siteDensity));
+        sizeLabel.hidden = !inSite && dualMode;
         sizeLabel.textContent = inSite
           ? 'Site · ' + (siteDensity === 'both' ? '1440+390' : siteDensity)
           : (dualMode ? '1440+390' : (compareMode ? 'Compare' : (fullMode ? 'Full' : curWidth + 'px')));
@@ -1324,8 +1428,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode));
         if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
         for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && !fullMode && Number(b.dataset.w) === curWidth));
-        if (paneChip) paneChip.hidden = !dualMode;
-        if (paneSep) paneSep.hidden = !dualMode;
+        if (paneChip) paneChip.hidden = true;
+        if (paneSep) paneSep.hidden = true;
         if (syncBtn) syncBtn.hidden = !dualMode;
         stage.dataset.full = String(!inSite && fullMode && !dualMode && !compareMode);
       };
@@ -1360,6 +1464,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         dualStage.hidden = !dualMode;
         if (compareStage) compareStage.hidden = !compareMode;
         if (dualMode) {
+          diagByFrame.delete('single');
           if (dualDeskFrame.getAttribute('src') === 'about:blank' || pathOverride) {
             if (dualDeskFrame.getAttribute('src') !== p) dualDeskFrame.src = p;
           }
@@ -1367,10 +1472,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             if (dualPhoneFrame.getAttribute('src') !== p) dualPhoneFrame.src = p;
           }
         } else if (compareMode && compareLeft && compareRight) {
+          diagByFrame.delete('desktop'); diagByFrame.delete('phone');
           if (compareLeft.getAttribute('src') !== p) compareLeft.src = p;
           const cmpTarget = compareUrl.replace(/\\/$/, '') + p;
           if (compareRight.getAttribute('src') !== cmpTarget) compareRight.src = cmpTarget;
         } else {
+          diagByFrame.delete('desktop'); diagByFrame.delete('phone');
           if (frame.getAttribute('src') === 'about:blank' || pathOverride) {
             if (frame.getAttribute('src') !== p) frame.src = p;
           }
@@ -1378,6 +1485,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         syncSize();
         syncFit();
+        window.requestAnimationFrame(() => syncFit());
         syncUrl(pathOverride);
       };
 
@@ -1510,6 +1618,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (siteCountAll) siteCountAll.textContent = String(total);
         if (siteCountNotes) siteCountNotes.textContent = String(withNotes);
         if (siteCountIssues) siteCountIssues.textContent = String(withIssues);
+        if (siteSharedPill) siteSharedPill.hidden = !(siteMeta.sharedNotes > 0);
+        if (siteCountShared) siteCountShared.textContent = String(siteMeta.sharedNotes || 0);
+        if (siteSharedBanner && siteSharedText) {
+          siteSharedBanner.hidden = !(siteMeta.sharedNotes > 0);
+          siteSharedText.textContent = siteMeta.sharedNotes + ' shared cross-site note' + (siteMeta.sharedNotes === 1 ? '' : 's') + ' apply across all routes.';
+        }
         if (siteSummary) {
           const parts = [total + ' route' + (total === 1 ? '' : 's')];
           if (withIssues > 0) parts.push(withIssues + ' with issues');
@@ -1885,10 +1999,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (viewMode === 'site') {
           if (siteThumbMode && hasActiveMood()) {
             renderSiteGrid();
+            renderSendManifest();
             return;
           }
           for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
         }
+        renderSendManifest();
       };
       const renderMoodColors = () => {
         const names = Object.keys(moodBaseline.colors);
@@ -1922,6 +2038,59 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
       };
 
+      const TOKEN_LABELS = {
+        '--text-body': 'Body text',
+        '--text-display': 'Display text',
+        '--radius-control': 'Control radius',
+        '--radius-pill': 'Pill radius',
+        '--radius-media': 'Media radius',
+        '--spacing-section': 'Section padding',
+        '--spacing-content': 'Content gap',
+        '--spacing-grid': 'Grid gap',
+        '--measure-reading': 'Reading width',
+        '--measure-content': 'Content width',
+        '--measure-wide': 'Wide width',
+        '--duration-fast': 'Fast motion',
+        '--duration-normal': 'Normal motion',
+        '--duration-slow': 'Slow motion',
+        '--duration-stage': 'Stage motion',
+      };
+      const isAdvancedToken = (prop) => /^--(duration|measure|ease|z|opacity|shadow)-/i.test(String(prop || ''));
+      const buildDialEl = (c) => {
+        const wrap = document.createElement('label');
+        wrap.className = 'dial';
+        const top = document.createElement('span');
+        top.className = 'dial-top';
+        const nm = document.createElement('span');
+        const friendly = TOKEN_LABELS[c.property] || c.label || c.property;
+        nm.textContent = friendly;
+        nm.title = c.property || '';
+        nm.style.fontSize = '11px';
+        const valEl = document.createElement('span');
+        valEl.className = 'dial-val';
+        valEl.textContent = c.value + (c.unit || '');
+        top.append(nm, valEl);
+        const inp = document.createElement('input');
+        inp.type = 'range';
+        inp.min = String(c.min);
+        inp.max = String(c.max);
+        inp.step = String(c.step);
+        inp.value = String(c.value);
+        inp.addEventListener('input', () => {
+          valEl.textContent = inp.value + (c.unit || '');
+          const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+          for (const f of targets) {
+            postToFrame(f, {
+              type: 'baseline-review:cmd',
+              action: 'apply-tuner',
+              edit: { targetSelector: c.targetSelector, property: c.property, unit: c.unit || '', initialDisplay: c.initialDisplay || '', value: Number(inp.value) },
+            });
+          }
+          renderSendManifest();
+        });
+        wrap.append(top, inp);
+        return wrap;
+      };
       const renderTunerGroup = (container, heading, ctrls) => {
         container.innerHTML = '';
         if (!ctrls || !ctrls.length) return;
@@ -1930,45 +2099,41 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         head.style.margin = '4px 0';
         head.textContent = heading;
         container.appendChild(head);
+        const primary = [];
+        const advanced = [];
         for (const c of ctrls) {
-          const wrap = document.createElement('label');
-          wrap.className = 'dial';
-          const top = document.createElement('span');
-          top.className = 'dial-top';
-          const nm = document.createElement('span');
-          nm.textContent = c.label || c.property;
-          nm.style.fontFamily = 'ui-monospace, monospace';
-          nm.style.fontSize = '10.5px';
-          const valEl = document.createElement('span');
-          valEl.className = 'dial-val';
-          valEl.textContent = c.value + (c.unit || '');
-          top.append(nm, valEl);
-          const inp = document.createElement('input');
-          inp.type = 'range';
-          inp.min = String(c.min);
-          inp.max = String(c.max);
-          inp.step = String(c.step);
-          inp.value = String(c.value);
-          inp.addEventListener('input', () => {
-            valEl.textContent = inp.value + (c.unit || '');
-            const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
-            for (const f of targets) {
-              postToFrame(f, {
-                type: 'baseline-review:cmd',
-                action: 'apply-tuner',
-                edit: { targetSelector: c.targetSelector, property: c.property, unit: c.unit || '', initialDisplay: c.initialDisplay || '', value: Number(inp.value) },
-              });
-            }
-          });
-          wrap.append(top, inp);
-          container.appendChild(wrap);
+          if (c.targetSelector === ':root' && c.property === '--radius-card') continue;
+          if (c.targetSelector === ':root' && isAdvancedToken(c.property)) advanced.push(c);
+          else primary.push(c);
+        }
+        for (const c of primary) container.appendChild(buildDialEl(c));
+        if (advanced.length) {
+          const det = document.createElement('details');
+          det.className = 'adv-tokens';
+          const sum = document.createElement('summary');
+          sum.textContent = 'Advanced tokens (' + advanced.length + ')';
+          const body = document.createElement('div');
+          body.className = 'adv-tokens__body';
+          for (const c of advanced) body.appendChild(buildDialEl(c));
+          det.append(sum, body);
+          container.appendChild(det);
         }
       };
 
       tunePickBtn.addEventListener('click', () => {
         const next = tunePickBtn.getAttribute('aria-pressed') !== 'true';
         tunePickBtn.setAttribute('aria-pressed', String(next));
-        postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'tune-pick', enabled: next });
+        if (next) {
+          for (const other of ['pick', 'remix', 'copy-edit']) {
+            const ob = document.querySelector('[data-cmd="' + other + '"]');
+            if (ob) ob.setAttribute('aria-pressed', 'false');
+          }
+          setModeHint('Click any element to tune · Esc exits');
+        } else {
+          setModeHint('');
+        }
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+        for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: next });
       });
       moodDisplay.addEventListener('input', () => {
         moodState.displayScale = Number(moodDisplay.value);
@@ -2014,6 +2179,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
         tunerChanges = [];
+        renderSendManifest();
       });
       const modeHint = document.getElementById('mode-hint');
       const setModeHint = (txt) => {
@@ -2189,6 +2355,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
         const selectors = orderCurrent.map((s) => s.selector);
         for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-order', order: selectors });
+        renderSendManifest();
       };
       const renderOrderList = () => {
         orderList.innerHTML = '';
@@ -2235,6 +2402,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         renderOrderList();
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
         for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-order' });
+        renderSendManifest();
       });
       orderSend.addEventListener('click', async () => {
         if (!orderCurrent.length) return;
@@ -2320,6 +2488,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       }
       const syncRemixEmpty = () => {
         remixEmpty.hidden = !variantBar.hidden || !remixComposer.hidden;
+        const rb = document.querySelector('[data-cmd="remix"]');
+        const armed = rb && rb.getAttribute('aria-pressed') === 'true';
+        remixEmpty.innerHTML = armed
+          ? 'Click any section or block on the page to request A/B/C alternatives. Press <strong>Esc</strong> to exit.'
+          : 'Pick <strong>Remix</strong> in the bottom toolbar (or press <strong>R</strong>) and click any section or block to request A/B/C alternatives.';
       };
       const syncRemixCount = () => {
         remixN2.setAttribute('aria-pressed', String(remixCount === 2));
@@ -2592,9 +2765,107 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           for (const x of sendDirections.querySelectorAll('[data-dir]')) x.setAttribute('aria-pressed', String(x.dataset.dir === sendDirection));
         });
       }
+      const truncatePreview = (raw, maxLen = 120) => {
+        const s = String(raw || '').replace(/\s+/g, ' ').trim();
+        if (s.length <= maxLen) return s;
+        const sliced = s.slice(0, maxLen);
+        const lastSpace = sliced.lastIndexOf(' ');
+        const cut = lastSpace >= Math.floor(maxLen * 0.5) ? sliced.slice(0, lastSpace) : sliced;
+        return cut.replace(/[\s,.;:]+$/g, '') + '…';
+      };
+      const collectPendingDesignChanges = () => {
+        const changes = [...tunerChanges];
+        for (const [name, after] of Object.entries(moodState.colors)) {
+          const before = moodBaseline.colors[name] || '';
+          if (before && after && before.toLowerCase() !== after.toLowerCase()) changes.push({ target: ':root', property: name, before, after });
+        }
+        if (moodState.displayScale !== 1) changes.push({ target: ':root', property: 'display-scale', before: '1.00×', after: moodState.displayScale.toFixed(2) + '×' });
+        if (moodState.rhythmScale !== 1) changes.push({ target: ':root', property: 'vertical-rhythm', before: '1.00×', after: moodState.rhythmScale.toFixed(2) + '×' });
+        if (moodState.radiusPx !== null && moodState.radiusPx !== moodBaseline.radiusPx) {
+          changes.push({ target: ':root', property: '--radius-card', before: moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default', after: moodState.radiusPx + 'px' });
+        }
+        if (moodState.fontPair) changes.push({ target: ':root', property: 'font-pairing', before: 'site-default', after: moodState.fontPair });
+        return changes;
+      };
+      const isOrderDirty = () => {
+        if (!orderBaseline.length || orderCurrent.length !== orderBaseline.length) return false;
+        return orderCurrent.some((s, i) => s.selector !== orderBaseline[i].selector);
+      };
+      const renderSendManifest = () => {
+        if (!sendManifestEl) return;
+        const designPending = collectPendingDesignChanges();
+        const orderDirty = isOrderDirty();
+        const all = cachedComments || [];
+        const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
+        const lastSentMs = lastStore?.lastSentAt ? Date.parse(lastStore.lastSentAt) : 0;
+        const unsent = open.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+        const lines = [];
+        if (unsent > 0) lines.push(['Notes & pins', unsent + ' unsent']);
+        if (designPending.length) lines.push(['Design overrides', designPending.length + ' unsent']);
+        if (orderDirty) lines.push(['Section order', 'modified']);
+        if (!lines.length) {
+          sendManifestEl.hidden = true;
+          sendManifestEl.innerHTML = '';
+          return;
+        }
+        sendManifestEl.hidden = false;
+        sendManifestEl.innerHTML = '';
+        for (const [k, v] of lines) {
+          const row = document.createElement('div');
+          row.className = 'manifest-line';
+          const a = document.createElement('span'); a.textContent = k;
+          const b = document.createElement('span'); b.textContent = v; b.style.fontWeight = '600';
+          row.append(a, b);
+          sendManifestEl.appendChild(row);
+        }
+      };
+
       sendSubmit.addEventListener('click', async () => {
         sendSubmit.disabled = true; sendSubmit.textContent = 'Sending…';
         try {
+          // Package any live unsent Design overrides or Section reorders before waking the agent.
+          const pendingDesign = collectPendingDesignChanges();
+          if (pendingDesign.length) {
+            const dr = await fetch('/__review/comments', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                kind: 'tune',
+                page: lastPath || '/',
+                selector: ':root',
+                label: 'Design studio',
+                ...(stressPreset !== 'real' ? { stressPreset } : {}),
+                tunerChanges: pendingDesign,
+                text: 'Design update (' + pendingDesign.length + ' change' + (pendingDesign.length === 1 ? '' : 's') + ')',
+              }),
+            });
+            if (dr.ok) {
+              moodBaselineFrozen = true;
+              for (const [name, after] of Object.entries(moodState.colors)) moodBaseline.colors[name] = after;
+              moodState.colors = {};
+              moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
+              moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
+              if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
+              moodState.fontPair = ''; moodFont.value = '';
+              tunerChanges = [];
+            }
+          }
+          if (isOrderDirty()) {
+            const or = await fetch('/__review/comments', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                kind: 'reorder',
+                page: lastPath || '/',
+                selector: 'main',
+                label: 'Section Order',
+                ...(stressPreset !== 'real' ? { stressPreset } : {}),
+                sectionOrder: orderCurrent,
+                text: 'Reorder sections: ' + orderCurrent.map((s) => s.label).join(' -> '),
+              }),
+            });
+            if (or.ok) orderBaseline = orderCurrent.slice();
+          }
           const body = {};
           if (sendDirection) body.direction = sendDirection;
           if (sendMark.value.trim() !== '') body.mark = Number(sendMark.value);
@@ -2603,6 +2874,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           if (res.ok) {
             sendSubmit.textContent = 'Sent!';
             await loadNotes();
+            renderSendManifest();
             setTimeout(() => { sendSubmit.textContent = 'Send review'; sendSubmit.disabled = false; }, 1400);
           } else {
             sendSubmit.textContent = 'Failed';
@@ -2634,6 +2906,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         notesList.innerHTML = '';
         if (!open.length) {
           notesList.innerHTML = '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>';
+          renderSendManifest();
           return;
         }
         for (const c of open.slice().reverse()) {
@@ -2661,8 +2934,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           }
           if (Array.isArray(c.copyChanges) && c.copyChanges.length) {
             for (const cc of c.copyChanges.slice(0, 2)) {
-              const b = String(cc.before || '').slice(0, 48);
-              const a = String(cc.after || '').slice(0, 48);
+              const b = truncatePreview(cc.before, 120);
+              const a = truncatePreview(cc.after, 120);
               detailLines.push('"' + b + '" -> "' + a + '"');
             }
           }
@@ -2695,6 +2968,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           disBtn.type = 'button'; disBtn.className = 'btn btn--sm btn--ghost'; disBtn.textContent = 'Dismiss';
           disBtn.addEventListener('click', async () => {
             await fetch('/__review/comments/' + encodeURIComponent(c.id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'dismissed' }) });
+            if (c.kind === 'copy' && Array.isArray(c.copyChanges) && c.copyChanges.length) {
+              for (const cc of c.copyChanges) {
+                if (cc.selector && typeof cc.before === 'string') {
+                  for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-copy-preview', selector: cc.selector, text: cc.before });
+                }
+              }
+            }
             loadNotes();
           });
           const resBtn = document.createElement('button');
@@ -2709,6 +2989,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           card.appendChild(acts);
           notesList.appendChild(card);
         }
+        renderSendManifest();
       };
 
       const loadNotes = async () => {
@@ -2818,10 +3099,19 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (!s || typeof s !== 'object') return;
         const sseDot = document.getElementById('sse-dot');
         if (sseDot && s.sseStatus) sseDot.dataset.sse = s.sseStatus;
+        let activeToolSeen = false;
         for (const [cmd, key] of [['pick', 'pickMode'], ['remix', 'remixMode'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['guides', 'guidesOn']]) {
           const btn = document.querySelector('[data-cmd="' + cmd + '"]');
-          if (btn && key in s) btn.setAttribute('aria-pressed', String(Boolean(s[key])));
+          if (!btn || !(key in s)) continue;
+          const isTool = cmd === 'pick' || cmd === 'remix' || cmd === 'copy-edit';
+          let val = Boolean(s[key]);
+          if (isTool) {
+            if (val && activeToolSeen) val = false;
+            else if (val) activeToolSeen = true;
+          }
+          btn.setAttribute('aria-pressed', String(val));
         }
+        syncRemixEmpty();
       };
 
       window.addEventListener('message', (event) => {
@@ -2933,12 +3223,25 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           syncRemixEmpty();
           return;
         }
+        if (data.type === 'baseline-review:copy-applied' && data.selector && typeof data.after === 'string') {
+          for (const f of allPreviewFrames()) {
+            if (f !== srcFrame) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-copy-preview', selector: data.selector, text: data.after });
+          }
+          return;
+        }
+        if (data.type === 'baseline-review:shortcut' && data.key) {
+          runShellShortcut(data.key);
+          return;
+        }
         if (data.type === 'baseline-review:comment-draft' && data.draft) {
           currentDraft = data.draft;
           draftSourceFrame = srcFrame || activeFrame();
-          for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'pick', enabled: false });
-          const pb = document.querySelector('[data-cmd="pick"]');
-          if (pb) pb.setAttribute('aria-pressed', 'false');
+          for (const cmd of ['pick', 'remix', 'copy-edit']) {
+            for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: false });
+            const ob = document.querySelector('[data-cmd="' + cmd + '"]');
+            if (ob) ob.setAttribute('aria-pressed', 'false');
+          }
+          syncRemixEmpty();
           setModeHint('');
           commentTarget.textContent = data.title || data.draft.selector || '';
           commentComposer.hidden = false;
@@ -2988,16 +3291,174 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       });
       dockSend.addEventListener('click', () => {
         selectTab('notes');
-        window.setTimeout(() => sendMark.focus(), 40);
+        renderSendManifest();
+        window.setTimeout(() => {
+          const sc = document.getElementById('send-card');
+          if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          sendMark.focus();
+        }, 40);
       });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+
+      const clearAllCanvasTools = () => {
+        for (const cmd of ['pick', 'remix', 'copy-edit']) {
+          const ob = document.querySelector('[data-cmd="' + cmd + '"]');
+          if (ob) ob.setAttribute('aria-pressed', 'false');
+          for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: false });
+        }
+        if (tunePickBtn) tunePickBtn.setAttribute('aria-pressed', 'false');
+        for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+        setModeHint('');
+        syncRemixEmpty();
+      };
+      const triggerCanvasCmd = (cmd) => {
+        const btn = document.querySelector('[data-cmd="' + cmd + '"]');
+        if (btn && !btn.disabled) btn.click();
+      };
+      const buildPaletteItems = () => {
+        const items = [
+          { label: 'Comment mode', kbd: 'C', run: () => triggerCanvasCmd('pick') },
+          { label: 'Remix mode', kbd: 'R', run: () => triggerCanvasCmd('remix') },
+          { label: 'Edit text mode', kbd: 'E', run: () => triggerCanvasCmd('copy-edit') },
+          { label: 'Toggle layout guides', kbd: 'G', run: () => triggerCanvasCmd('guides') },
+          { label: 'Toggle pause motion', kbd: 'P', run: () => triggerCanvasCmd('pause-motion') },
+          { label: 'Viewport: Dual (1440 + 390)', kbd: '1', run: () => setMode({ dual: true, compare: false }) },
+          { label: 'Viewport: Full', kbd: '2', run: () => setMode({ dual: false, compare: false, full: true }) },
+          { label: 'Viewport: 1440px', kbd: '3', run: () => applyWidth(1440) },
+          { label: 'Viewport: 768px', kbd: '4', run: () => applyWidth(768) },
+          { label: 'Viewport: 390px', kbd: '5', run: () => applyWidth(390) },
+          { label: 'View: Page', kbd: '', run: () => setViewMode('page') },
+          { label: 'View: Site overview', kbd: '', run: () => setViewMode('site') },
+          { label: 'Tab: Design', kbd: '', run: () => selectTab('design') },
+          { label: 'Tab: Layers', kbd: '', run: () => selectTab('layers') },
+          { label: 'Tab: Remix', kbd: '', run: () => selectTab('remix') },
+          { label: 'Tab: Notes & Send', kbd: '', run: () => selectTab('notes') },
+          { label: 'Exit active tool', kbd: 'Esc', run: () => clearAllCanvasTools() },
+        ];
+        for (const key of Object.keys(STRESS_LABELS)) {
+          items.push({ label: 'Stress: ' + STRESS_LABELS[key], kbd: '', run: () => setStressPreset(key) });
+        }
+        for (const r of allRoutes) {
+          items.push({ label: 'Route: ' + r, kbd: '', run: () => navigateRoute(r) });
+        }
+        return items;
+      };
+      const renderPalette = (q = '') => {
+        if (!cmdList) return;
+        const needle = q.trim().toLowerCase();
+        const items = buildPaletteItems().filter((it) => !needle || it.label.toLowerCase().includes(needle));
+        cmdList.innerHTML = '';
+        if (!items.length) {
+          cmdList.innerHTML = '<li><span class="size" style="padding:6px;">No matching commands</span></li>';
+          return;
+        }
+        items.forEach((it, idx) => {
+          const li = document.createElement('li');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cmd-item';
+          if (idx === 0) b.dataset.active = 'true';
+          const lbl = document.createElement('span'); lbl.textContent = it.label;
+          b.appendChild(lbl);
+          if (it.kbd) {
+            const k = document.createElement('span'); k.className = 'kbd'; k.textContent = it.kbd;
+            b.appendChild(k);
+          }
+          b.addEventListener('click', () => { closePalette(); it.run(); });
+          li.appendChild(b);
+          cmdList.appendChild(li);
+        });
+      };
+      const openPalette = () => {
+        if (!cmdBackdrop || !cmdInput) return;
+        closePops();
+        cmdBackdrop.hidden = false;
+        if (shortcutBtn) shortcutBtn.setAttribute('aria-expanded', 'true');
+        cmdInput.value = '';
+        renderPalette('');
+        if (!allRoutes.length) loadRoutes().then(() => renderPalette(cmdInput.value));
+        window.setTimeout(() => cmdInput.focus(), 20);
+      };
+      const closePalette = () => {
+        if (!cmdBackdrop) return;
+        cmdBackdrop.hidden = true;
+        if (shortcutBtn) shortcutBtn.setAttribute('aria-expanded', 'false');
+      };
+      if (shortcutBtn) shortcutBtn.addEventListener('click', () => { if (cmdBackdrop && !cmdBackdrop.hidden) closePalette(); else openPalette(); });
+      if (cmdClose) cmdClose.addEventListener('click', closePalette);
+      if (cmdBackdrop) cmdBackdrop.addEventListener('click', (e) => { if (e.target === cmdBackdrop) closePalette(); });
+      if (cmdInput) {
+        cmdInput.addEventListener('input', () => renderPalette(cmdInput.value));
+        cmdInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            const first = cmdList?.querySelector('.cmd-item');
+            if (first) { e.preventDefault(); first.click(); }
+          }
+        });
+      }
+      const stepRoute = (delta) => {
+        if (!allRoutes.length) return;
+        const idx = Math.max(0, allRoutes.indexOf(lastPath));
+        const next = allRoutes[(idx + delta + allRoutes.length) % allRoutes.length];
+        if (next) navigateRoute(next);
+      };
+      const runShellShortcut = (rawKey) => {
+        const k = String(rawKey || '');
+        if (k === 'Escape') {
           closePops();
+          closePalette();
           if (!remixComposer.hidden) closeRemixShell(true);
           if (!insertComposer.hidden) insertComposer.hidden = true;
           if (currentDraft) clearCommentDraft();
+          clearAllCanvasTools();
+          return;
+        }
+        if (k === 'palette' || k === '?') {
+          if (cmdBackdrop && !cmdBackdrop.hidden) closePalette(); else openPalette();
+          return;
+        }
+        const lower = k.toLowerCase();
+        if (lower === 'c') triggerCanvasCmd('pick');
+        else if (lower === 'r') triggerCanvasCmd('remix');
+        else if (lower === 'e') triggerCanvasCmd('copy-edit');
+        else if (lower === 'g') triggerCanvasCmd('guides');
+        else if (lower === 'p') triggerCanvasCmd('pause-motion');
+        else if (lower === '1') setMode({ dual: true, compare: false });
+        else if (lower === '2') setMode({ dual: false, compare: false, full: true });
+        else if (lower === '3') applyWidth(1440);
+        else if (lower === '4') applyWidth(768);
+        else if (lower === '5') applyWidth(390);
+        else if (lower === '[') stepRoute(-1);
+        else if (lower === ']') stepRoute(1);
+      };
+      document.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        const t = e.target;
+        const typing = Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName || '')));
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          runShellShortcut('palette');
+          return;
+        }
+        if (e.key === 'Escape') {
+          runShellShortcut('Escape');
+          return;
+        }
+        if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+        const lower = e.key.toLowerCase();
+        if (['c', 'r', 'e', 'g', 'p', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || e.key === '?') {
+          e.preventDefault();
+          runShellShortcut(e.key === '?' ? '?' : lower);
         }
       });
+      stage.addEventListener('pointerdown', (e) => {
+        if (e.target === stage || e.target === dualStage) {
+          const ae = document.activeElement;
+          if (ae && /^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName || '')) ae.blur();
+        }
+      });
+      if (exitStressBtn) exitStressBtn.addEventListener('click', () => setStressPreset('real'));
+      if (siteSharedPill) siteSharedPill.addEventListener('click', () => selectTab('notes'));
+      if (siteSharedOpen) siteSharedOpen.addEventListener('click', () => selectTab('notes'));
 
       paneDesktop.addEventListener('pointerdown', () => setActivePane('desktop'));
       panePhone.addEventListener('pointerdown', () => setActivePane('phone'));
@@ -3037,7 +3498,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           const cmd = btn.dataset.cmd;
           if (cmd === 'copy-edit' && stressPreset !== 'real') {
             btn.setAttribute('aria-pressed', 'false');
-            setModeHint('Switch Stress back to Real before editing copy');
+            setModeHint('Exit stress mode before editing copy');
             return;
           }
           const isCanvasTool = cmd === 'pick' || cmd === 'remix' || cmd === 'copy-edit';
@@ -3052,12 +3513,15 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
                   if (ob) ob.setAttribute('aria-pressed', 'false');
                 }
               }
-              if (cmd === 'remix') { selectTab('remix'); setModeHint('Click a section or block'); }
-              else if (cmd === 'pick') { selectTab('notes'); setModeHint('Click any element or drag'); }
+              if (tunePickBtn) tunePickBtn.setAttribute('aria-pressed', 'false');
+              for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+              if (cmd === 'remix') { selectTab('remix'); setModeHint('Click a section or block · Esc exits'); }
+              else if (cmd === 'pick') { selectTab('notes'); setModeHint('Click any element or drag · Esc exits'); }
               else if (cmd === 'copy-edit') { setModeHint('Click heading/text · Enter saves · Esc cancels'); }
             } else if (isCanvasTool && !nextOn) {
               setModeHint('');
             }
+            if (isCanvasTool) syncRemixEmpty();
             const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
             for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: nextOn });
             return;
