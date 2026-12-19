@@ -142,7 +142,7 @@ test('the fleet record adds status, origins, adoption and the last deploy, and f
     const config = write({ sites: [{ id: 'a', path: 'a', status: 'preview', origins: ['https://a.example.org'], adopted: { standards: '0.0.1', date: '2026-01-02' }, deploy: { date: '2026-01-03', version: 'w-123', rollback: 'roll back to w-122' } }] });
     const report = fleetStatus(config);
     const [status] = report.sites;
-    assert.deepEqual(status.record, { status: 'preview', origins: ['https://a.example.org'], adopted: { standards: '0.0.1', date: '2026-01-02' }, deploy: { date: '2026-01-03', version: 'w-123', rollback: 'roll back to w-122', log: null } });
+    assert.deepEqual(status.record, { status: 'preview', hosting: null, origins: ['https://a.example.org'], adopted: { standards: '0.0.1', date: '2026-01-02' }, deploy: { date: '2026-01-03', version: 'w-123', rollback: 'roll back to w-122', log: null } });
     assert.equal(status.standards.current, false, 'a record that names an older release is not current');
     const markdown = markdownStatus(report);
     assert.match(markdown, /- fleet record says standards 0\.0\.1: follow the release notes after it/);
@@ -163,4 +163,36 @@ test('notCheckedFor omits per-site gaps when sites have git upstreams, lockfiles
   ], { distribution: {} });
   assert.deepEqual(clean.map(i => i.check), ['live-checks', 'git-remote-fetch', 'credentials-and-secrets']);
   assert.deepEqual(clean[0].sites, ['healthy']);
+});
+
+test('fleet status reads pnpm-lock.yaml, honors optional hosting, and treats upstream EmDash skill diffs as informational', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'fleet-pnpm-upstream-'));
+  try {
+    const pnpmSite = path.join(dir, 'sites/pnpm-site');
+    put(pnpmSite, 'scripts/check-art-direction.mjs', '');
+    put(pnpmSite, 'package.json', { engines: { node: certified.nodeEngineRange }, packageManager: 'pnpm@11.0.0', dependencies: { astro: '^7.0.0', emdash: '^1.0.0' } });
+    put(pnpmSite, 'pnpm-lock.yaml', `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      astro:\n        specifier: ^7.0.0\n        version: ${certified.dependencies.astro}\n      emdash:\n        specifier: ^1.0.0\n        version: ${certified.dependencies.emdash}\n`);
+    put(pnpmSite, '.agents/skills/upgrading-emdash/SKILL.md', 'newer upstream snapshot');
+    const config = path.join(dir, 'fleet.json');
+    put(config, '', '');
+    writeFileSync(config, JSON.stringify({ sites: [{ id: 'pnpm-site', path: 'sites/pnpm-site', hosting: 'cloudflare-pages' }] }));
+
+    const manifest = {
+      ...JSON.parse(readFileSync(new URL(`../standards/baselines/${STANDARD.version}.json`, import.meta.url), 'utf8')),
+      distribution: { skills: { 'upgrading-emdash': { files: 1, sha256: '0'.repeat(64) } }, optionalSkills: [], emdashOnlySkills: ['upgrading-emdash'], tools: {}, impeccable: {} },
+    };
+    const [status] = loadFleet(config).map(site => siteStatus(site, manifest));
+    assert.equal(status.hasLockfile, true);
+    assert.equal(status.versions.astro, certified.dependencies.astro);
+    assert.equal(status.versions.emdash, certified.dependencies.emdash);
+    assert.equal(status.hosting, 'cloudflare-pages');
+    assert.deepEqual(status.distribution.skills.differs, []);
+    assert.deepEqual(status.distribution.skills.upstreamDiffers, ['upgrading-emdash']);
+    assert.deepEqual(status.standards.distributionBehind, []);
+    assert.equal(status.standards.current, true);
+    const md = markdownStatus({ generatedAt: '2026-12-19T00:00:00Z', standard: STANDARD.version, sites: [status], notChecked: [] });
+    assert.match(md, /\| pnpm-site \| copy \(emdash\) \| cloudflare-pages \|/);
+    assert.match(md, /current \(0\), 1 upstream/);
+    assert.match(md, /## Upstream skill notes \(informational\)/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

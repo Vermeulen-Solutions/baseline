@@ -1,14 +1,11 @@
 name: Automation branch verification
 
-# GitHub suppresses workflow runs for pushes made with GITHUB_TOKEN, so the
-# weekly upstream proposal arrives without pull_request checks. This runs the
-# same gate on a schedule instead and publishes a commit status, which merge
-# protection can require.
+# On-demand verification for automation/upstream-update. The weekly upstream
+# workflow now mints the Renovate GitHub App token when configured so its pull
+# requests trigger pull_request checks directly; this workflow stays available
+# via workflow_dispatch when a proposal arrives via GITHUB_TOKEN instead.
 
 on:
-  schedule:
-    # Off the hour to avoid GitHub Actions top-of-the-hour cron queue delays.
-    - cron: '37 10 * * *'
   workflow_dispatch:
     inputs:
       force:

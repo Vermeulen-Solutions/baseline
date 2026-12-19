@@ -168,7 +168,7 @@
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
     "sourceCommit": "b0da462cc711a1d1d9bb2b159a9086695b9f2a88",
     "sourceTree": "6ae58f2308c5604f086342ee578b2e69d7d88bb7",
-    "receipt": "audit/certification-2026-11-18/verification-0.16.0.json",
+    "receipt": "audit/certification-2026-11-18/verification-0.17.0.json",
     "releaseNotes": "standards/releases/0.17.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.15.0.json (0.15.0: EmDash 1.8.0, @emdash-cms/auth 1.8.0, 1.7.1-to-1.8.0 database migration rehearsal, check:emdash-current, importer, cache and forms 0.2.17 integration); audit/certification-2026-11-18/verification-0.14.0.json (0.14.0: Astro 7.5.1, @astrojs/node 11.2.0, @astrojs/react 7.1.10)",
