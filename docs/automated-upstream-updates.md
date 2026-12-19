@@ -59,6 +59,7 @@ The same workflow has a second job, `sites`, that proposes updates in the site r
 - **No change notes:** a site has no `standards/changes/` and its CI asks for none. Change notes tell sites what Baseline changed; a site's own update needs only its pull request, which links each release's notes.
 - **An exception for one site:** add `.github/renovate-site.json5` to that site's repository; Renovate merges it over the preset, and the exception stays private with the site. It is the only config file the job reads in a site, so a copy of Baseline's own `.github/renovate.json5` there is ignored.
 - **Review:** nothing merges automatically. Where a site runs no checks on pull requests, run `npm ci`, `npm run verify` and `npm run build` in the site before merging, and record the update in the site's maintenance log as usual.
+- **Optional site pull-request CI:** private site repositories often omit `design-checks.yml` to avoid spending paid Actions minutes and rely on local verification during fleet and standards updates (plus before merging Renovate pull requests). Teams that prefer automated checks on every pull request (including Renovate's weekly tooling and security proposals) can copy `.github/workflows/design-checks.yml` from this starter (or from `profiles/static/project/.github/workflows/design-checks.yml` for static sites) into the site repository; the shared preset caps tooling proposals at one weekly pull request to limit CI minutes.
 
 ### Turning on the site job
 
