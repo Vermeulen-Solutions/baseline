@@ -30,6 +30,11 @@ export async function autoUpdate(root = ROOT, options = {}) {
     return { updated: false, changes: [] };
   }
 
+  if (!options.apply) {
+    console.log('\nDry run only. Re-run with --apply to sync EmDash skills, Impeccable and the Sveltia CMS pin.');
+    return { updated: false, dryRun: true, changes: [] };
+  }
+
   const appliedChanges = [];
 
   // 1. Sync EmDash skills if available
@@ -100,8 +105,8 @@ export async function autoUpdate(root = ROOT, options = {}) {
   } catch (err) {
     console.error('❌ Verification failed after updates!');
     if (options.revertOnFailure) {
-      console.log('⏪ Reverting working tree to clean state...');
-      git(['checkout', '.']);
+      console.log('⏪ Reverting tracked files to clean state (review any new untracked files manually)...');
+      git(['checkout', '--', '.']);
     }
     throw err;
   }

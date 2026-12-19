@@ -25,6 +25,9 @@ export const PINNED_TOOLS = Object.freeze([
 export const OPTIONAL_SKILLS = Object.freeze([]);
 export const MAINTAINER_ONLY_SKILLS = Object.freeze(['baseline-review-loop']);
 export const EMDASH_ONLY_SKILLS = Object.freeze(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash', 'emdash-site-setup', 'emdash-content-modeling', 'wordpress-to-emdash-content', 'emdash-production-cutover']);
+// Upstream-mirrored EmDash skills track emdash-cms/emdash main by commit rather than npm semver,
+// so a newer upstream snapshot in a site is reported as informational instead of release lag.
+export const EMDASH_UPSTREAM_SKILLS = Object.freeze(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
 // Local caches inside a skill folder that are never distributed (Impeccable's downloaded engine).
 const IGNORED = [/^impeccable\/scripts\/bin\//, /(^|\/)node_modules\//, /(^|\/)\.DS_Store$/];
 
@@ -73,12 +76,13 @@ export function distributionOf(baselineRoot) {
 // Compare a site checkout with a release's distribution. `platform` is 'emdash' or 'static'.
 export function compareDistribution(siteDir, distribution, platform) {
   const skillsRoot = path.join(siteDir, '.agents/skills');
-  const result = { skills: { current: [], differs: [], missing: [], optionalAbsent: [] }, tools: { current: [], differs: [] }, impeccable: null };
+  const result = { skills: { current: [], differs: [], upstreamDiffers: [], missing: [], optionalAbsent: [] }, tools: { current: [], differs: [] }, impeccable: null };
   for (const [name, pin] of Object.entries(distribution.skills)) {
     const optional = distribution.optionalSkills.includes(name);
     if (platform !== 'emdash' && distribution.emdashOnlySkills.includes(name)) continue;
     if (!fs.existsSync(path.join(skillsRoot, name))) { (optional ? result.skills.optionalAbsent : result.skills.missing).push(name); continue; }
-    (skillTreeHash(skillsRoot, name).sha256 === pin.sha256 ? result.skills.current : result.skills.differs).push(name);
+    if (skillTreeHash(skillsRoot, name).sha256 === pin.sha256) result.skills.current.push(name);
+    else (EMDASH_UPSTREAM_SKILLS.includes(name) ? result.skills.upstreamDiffers : result.skills.differs).push(name);
   }
   for (const [tool, pin] of Object.entries(distribution.tools)) {
     const file = path.join(siteDir, tool);
@@ -99,4 +103,9 @@ export function distributionLags(comparison) {
   if (tools.differs.length) lags.push(`helpers differ from the release: ${tools.differs.map(tool => path.posix.basename(tool)).join(', ')}`);
   if (impeccable?.installed && impeccable.release && impeccable.installed !== impeccable.release) lags.push(`Impeccable ${impeccable.installed} (release has ${impeccable.release})`);
   return lags;
+}
+
+export function upstreamSkillNotes(comparison) {
+  const upstream = comparison?.skills?.upstreamDiffers ?? [];
+  return upstream.length ? [`upstream EmDash skills differ from release snapshot (informational): ${upstream.join(', ')}`] : [];
 }

@@ -90,7 +90,7 @@ test('distribution pins skills and helpers by normalized content and compares a 
     assert.ok(!Object.hasOwn(pins.skills, 'baseline-review-loop'), 'maintainer-only skills are excluded from site distribution pins');
     assert.equal(skillTreeHash(path.join(site, '.agents/skills'), 'impeccable').sha256, pins.skills.impeccable.sha256, 'CRLF and the engine cache do not count');
     const emdash = compareDistribution(site, { ...pins, skills: { ...pins.skills, 'optional-skill': { sha256: '0'.repeat(64) } }, optionalSkills: ['optional-skill'] }, 'emdash');
-    assert.deepEqual(emdash.skills, { current: ['impeccable'], differs: ['site-art-direction'], missing: ['emdash-cli'], optionalAbsent: ['optional-skill'] });
+    assert.deepEqual(emdash.skills, { current: ['impeccable'], differs: ['site-art-direction'], upstreamDiffers: [], missing: ['emdash-cli'], optionalAbsent: ['optional-skill'] });
     assert.deepEqual(emdash.tools, { current: ['scripts/skill-sync.mjs'], differs: [] }, 'helpers the release does not ship are ignored');
     assert.deepEqual(compareDistribution(site, pins, 'static').skills.missing, [], 'static sites are not asked for EmDash skills');
     assert.deepEqual(distributionLags(emdash), ['skills not installed: emdash-cli', 'skills differ from the release: site-art-direction', 'Impeccable 4.8.1 (release has 4.9.2)']);
