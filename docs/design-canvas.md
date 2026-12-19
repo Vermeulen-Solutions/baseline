@@ -18,14 +18,37 @@ Or proxy a running local Astro or Worker preview (start Astro with `BASELINE_SOU
 npm run design:review -- serve --proxy http://127.0.0.1:4321 --open
 ```
 
-Pass `--compare-url https://staging.example` to enable the split-curtain **Compare** mode against a reference deployment. Open the `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`.
+Pass `--routes /,/about,/pricing` to specify an explicit route list for the switcher and bird's-eye **`Site`** view. Pass `--compare-url https://staging.example` to enable the split-curtain **Compare** mode against a reference deployment. Open the `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`, or open the bird's-eye overview at `http://127.0.0.1:4410/__review/shell?view=site`.
 
 ## Shell layout
 
-- **Single-row `44px` top bar:** SSE connection dot, route switcher (discovers same-origin sitemap and navigation links), **`Checks OK`** live diagnostics pill (overflow, broken images, console errors, `<h1>` wrapping), segmented viewport switcher (**`Dual | Full | 1440 | 768 | 390`** plus optional **`Compare`**), **`Inspect`** popover, **`Inspector`** rail toggle, pulsing live status indicator while the agent works on a remix or section insert, and **`Send`**.
-- **`Inspect` popover:** groups **`Sync scroll (Dual)`**, **`Layout guides`**, **`Focus rings`**, **`Pause motion`**, **`Reduced motion`**, **`Open details` / `Close details`**, **`Replay motion`**, and **`Clear state overrides`**.
-- **Centered floating mode pill:** only the three canvas interaction modes: **`Comment`**, **`Remix`**, and **`Edit text`**. In `Dual` mode, modes arm both `1440px` and `390px` panes so clicks never pass through to the live site.
+- **Single-row `44px` top bar:** SSE connection dot, **`Page | Site`** view toggle, route switcher (discovers same-origin sitemap, navigation links, or explicit `--routes`), **`Checks OK`** live diagnostics pill (overflow, broken images, console errors, `<h1>` wrapping, CLS, and active stress findings), segmented viewport switcher (**`Dual | Full | 1440 | 768 | 390`** plus optional **`Compare`** in `Page` view, swapping cleanly to **`1440 | 390 | Both`** density in `Site` view), **`Inspect`** popover (with an amber indicator dot while a stress preset is active), **`Inspector`** rail toggle, pulsing live status indicator while the agent works on a remix or section insert, and **`Send`**.
+- **`Inspect` popover:** groups **`Sync scroll (Dual)`**, **`Layout guides`**, **`Focus rings`**, **`Pause motion`**, **`Reduced motion`**, **`Open details` / `Close details`**, **`Replay motion`**, **`Clear state overrides`**, and the **`CMS stress test`** selector.
+- **Centered floating mode pill:** only the three canvas interaction modes: **`Comment`**, **`Remix`**, and **`Edit text`**. In `Dual` mode, modes arm both `1440px` and `390px` panes so clicks never pass through to the live site. While a stress preset other than `Real` is active, **`Edit text`** is locked so synthetic copy is never saved as a real copy diff.
 - **Docked `320px` right inspector rail:** pushes the preview stage cleanly with zero overlap and never scales down with wide viewports. Organized into four tabs below.
+
+## Whole-site bird's-eye view (`Site`)
+
+Switch the top bar to **`Site`** (or open `http://127.0.0.1:4410/__review/shell?view=site`) to inspect every discovered public route side by side as a contact sheet. Routes come from `--routes`, `sitemap.xml` / `sitemap-index.xml`, same-origin navigation links, or `--dir` HTML files (capped cleanly at 36 overview cards with lazy `IntersectionObserver` mounting and a concurrency limit for live previews).
+
+- **Density & filters:** swap the center control between **`1440`**, **`390`**, and **`Both`**, and filter cards by **`All`**, **`With notes`**, or **`With issues`**.
+- **Card telemetry:** each card displays its route path, HTTP status badge (`200`, `404`, etc.), live check badge (overflow, broken images, console errors, `<h1>` wrapping, CLS, and active stress issues), and open review note count.
+- **Thumbnails & live upgrade:** toggle **`Thumbnails`** to render cached Playwright PNG snapshots (`?__br_nocap=1`, honoring the active `stressPreset`) through `/__review/thumb`. Hovering or focusing a thumbnail card upgrades it to a live iframe, and active Mood or Remix previews automatically reflect across mounted cards.
+- **Cross-site notes:** click **`+ Site note`** to pin a shared note (`kind: "site"`, `scope: "shared"`, `page: "*"`) for header, footer, button, or spacing drift that applies across routes.
+- **Jump straight in:** clicking any route card returns to **`Page`** view on that route while preserving your active viewport, **`Dual`**, **`Stress`**, Mood, and Remix state. Everything stays ephemeral and read-only inside the review session.
+
+## CMS stress-test toggle (`Inspect → CMS stress test`)
+
+Stress-test layouts inside **`Page`**, **`Dual`**, **`Remix`**, and **`Site`** views using purely client-side, reversible DOM transforms (zero EmDash, SQLite, or D1 writes):
+
+- **`Real`** (default): untouched original DOM.
+- **`Long copy`:** expands headings, navigation links, buttons, and body copy by roughly `1.8×` using natural same-language phrasing (French-aware when `<html lang="fr">` is set; never gibberish lorem ipsum).
+- **`Short copy`:** compresses headings and descriptions to `2–4` words to expose empty voids and collapsing cards.
+- **`No media`:** replaces content `<img>` sources with aspect-ratio-preserving SVG missing-media placeholders while excluding small icons, `.svg` assets, and logos.
+- **`Many items`:** clones repeated list and card-grid items (`max(count + 4, ceil(count × 2.5))`, capped at 24) to reveal uneven rows, orphan cards, and overflow.
+- **`Empty`:** temporarily detaches children from non-essential feed and list sections to surface missing empty states.
+
+Switching back to **`Real`** restores the original DOM byte-for-byte with zero reload. Any pin, tune, reorder, remix, or insert note saved while stressed automatically records `stressPreset` so your agent knows which condition exposed the defect. Playwright crop captures and site thumbnails also honor `?__br_nocap=1&__br_stress=<preset>` without rendering overlay chrome.
 
 ## The four inspector tabs
 

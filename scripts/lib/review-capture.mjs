@@ -1,9 +1,18 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 export const CAPTURE_DIR_NAME = 'review-captures';
+export const THUMB_DIR_NAME = 'thumbs';
+export const STRESS_PRESETS = Object.freeze(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
+const ALLOWED_STRESS = new Set(STRESS_PRESETS);
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const VALID_CAPTURE_PATH_RE = /^review-captures\/[a-zA-Z0-9_-]{1,64}\.png$/;
+
+export function normalizeStressPreset(raw) {
+  const val = String(raw ?? '').trim().toLowerCase();
+  return ALLOWED_STRESS.has(val) ? val : 'real';
+}
 
 export function sanitizeCapturePath(raw) {
   if (typeof raw !== 'string') return undefined;
@@ -44,12 +53,24 @@ export function computeCropRect({ viewport, scrollY = 0, box = null, region = nu
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-export function buildNoCaptureUrl(baseUrl, pagePath = '/') {
+export function buildNoCaptureUrl(baseUrl, pagePath = '/', { stressPreset = null } = {}) {
   const cleanBase = String(baseUrl || '').replace(/\/$/, '');
   const safePath = typeof pagePath === 'string' && pagePath.startsWith('/') ? pagePath : '/';
   const u = new URL(safePath, `${cleanBase}/`);
   u.searchParams.set('__br_nocap', '1');
+  const cleanStress = stressPreset ? normalizeStressPreset(stressPreset) : 'real';
+  if (cleanStress !== 'real') {
+    u.searchParams.set('__br_stress', cleanStress);
+  }
   return u.toString();
+}
+
+export function thumbKeyFor(routePath = '/', width = 1440, stressPreset = 'real') {
+  const cleanPath = typeof routePath === 'string' && routePath.startsWith('/') ? routePath : '/';
+  const cleanWidth = Number(width) === 390 ? 390 : 1440;
+  const cleanStress = normalizeStressPreset(stressPreset);
+  const hash = createHash('sha256').update(`${cleanPath}|${cleanWidth}|${cleanStress}`).digest('hex').slice(0, 16);
+  return `t-${cleanWidth}-${cleanStress}-${hash}.png`;
 }
 
 export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVariant = null }) {
@@ -73,7 +94,8 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
   const vh = Math.min(1600, Math.max(320, Math.round(Number(comment.viewport?.height) || 800)));
   const sy = Math.max(0, Math.round(Number(comment.scrollY) || 0));
   const pagePath = typeof comment.page === 'string' && comment.page.startsWith('/') ? comment.page : '/';
-  const targetUrl = buildNoCaptureUrl(baseUrl, pagePath);
+  const stressPreset = normalizeStressPreset(comment.stressPreset || 'real');
+  const targetUrl = buildNoCaptureUrl(baseUrl, pagePath, { stressPreset });
 
   let browser;
   try {
@@ -82,6 +104,11 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
     const page = await context.newPage();
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
     await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
+    if (stressPreset !== 'real') {
+      try {
+        await page.waitForFunction((p) => document.documentElement.dataset.brStress === p, stressPreset, { timeout: 3000 });
+      } catch {}
+    }
     await page.evaluate(async (y) => {
       if (document.fonts?.ready) {
         try { await document.fonts.ready; } catch {}
@@ -129,9 +156,69 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
       ok: true,
       capture: `${CAPTURE_DIR_NAME}/${filename}`,
       ...(activeVariant ? { activeVariant } : {}),
+      ...(stressPreset !== 'real' ? { stressPreset } : {}),
     };
   } catch (error) {
     return { ok: false, reason: error?.message || 'capture-failed' };
+  } finally {
+    if (browser) {
+      try { await browser.close(); } catch {}
+    }
+  }
+}
+
+export async function captureRouteThumbnail({ baseUrl, routePath = '/', width = 1440, stressPreset = 'real', storeDir, force = false }) {
+  if (!baseUrl || !/^http:\/\/(127\.0\.0\.1|localhost|\[\:\:1\])(:\d+)?$/i.test(String(baseUrl).replace(/\/$/, ''))) {
+    return { ok: false, reason: 'invalid-base-url' };
+  }
+  const cleanPath = typeof routePath === 'string' && routePath.startsWith('/') && !routePath.startsWith('//') ? routePath : '/';
+  const vw = Number(width) === 390 ? 390 : 1440;
+  const vh = vw === 390 ? 780 : 900;
+  const cleanStress = normalizeStressPreset(stressPreset);
+  const filename = thumbKeyFor(cleanPath, vw, cleanStress);
+  const dir = path.join(path.resolve(storeDir), CAPTURE_DIR_NAME, THUMB_DIR_NAME);
+  const dest = path.join(dir, filename);
+
+  if (!force && existsSync(dest)) {
+    return { ok: true, file: dest, filename, cached: true, stressPreset: cleanStress };
+  }
+
+  let chromium;
+  try {
+    const pw = await import('@playwright/test');
+    chromium = pw.chromium;
+  } catch {
+    return { ok: false, reason: 'playwright-unavailable' };
+  }
+  if (!chromium) return { ok: false, reason: 'playwright-unavailable' };
+
+  const targetUrl = buildNoCaptureUrl(baseUrl, cleanPath, { stressPreset: cleanStress });
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: vw, height: vh }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
+    if (cleanStress !== 'real') {
+      try {
+        await page.waitForFunction((p) => document.documentElement.dataset.brStress === p, cleanStress, { timeout: 3000 });
+      } catch {}
+    }
+    await page.evaluate(async () => {
+      if (document.fonts?.ready) {
+        try { await document.fonts.ready; } catch {}
+      }
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    mkdirSync(dir, { recursive: true });
+    const tmp = path.join(dir, `.${filename}.${process.pid}.${Date.now()}.tmp`);
+    const buf = await page.screenshot({ type: 'png', fullPage: false });
+    writeFileSync(tmp, buf);
+    renameSync(tmp, dest);
+    return { ok: true, file: dest, filename, cached: false, stressPreset: cleanStress };
+  } catch (error) {
+    return { ok: false, reason: error?.message || 'thumb-failed' };
   } finally {
     if (browser) {
       try { await browser.close(); } catch {}

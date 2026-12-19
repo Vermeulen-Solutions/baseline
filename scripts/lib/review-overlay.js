@@ -1128,6 +1128,345 @@
 
   const SKIP_COPY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'OPTION', 'IMG', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS', 'IFRAME']);
 
+  const STRESS_PRESETS = new Set(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
+
+  const STRESS_COPY = {
+    en: {
+      headingTail: [
+        'for everyday teams',
+        'with clear pricing',
+        'across every device',
+        'built to last',
+      ],
+      navTail: [
+        'and full details',
+        'for your team',
+        'available today',
+        'overview',
+      ],
+      bodySentences: [
+        'Every section stays clear when editorial teams add longer titles, extra metadata, or seasonal announcements before a launch.',
+        'Visitors can scan the key details quickly, compare available options without guessing, and reach the right next step on mobile or desktop.',
+        'Consistent spacing, reliable contrast, and flexible card heights keep the page balanced even when real content grows over time.',
+        'Teams publish updates directly from the CMS while keeping headings readable, actions unmistakable, and navigation easy to follow.',
+      ],
+      shortFallbacks: ['Key overview', 'Explore details', 'Local service', 'Ready today'],
+    },
+    fr: {
+      headingTail: [
+        'pour chaque équipe',
+        'avec des délais clairs',
+        'sur tous les écrans',
+        'pensé pour durer',
+      ],
+      navTail: [
+        'et détails complets',
+        'pour votre équipe',
+        'disponible ici',
+        'aperçu général',
+      ],
+      bodySentences: [
+        'Chaque section reste équilibrée lorsque les équipes ajoutent des titres plus longs, des précisions pratiques ou des annonces saisonnières.',
+        'Les visiteurs repèrent rapidement les informations essentielles, comparent les possibilités sans hésitation et passent à l’action facilement.',
+        'Des espacements réguliers, un contraste fiable et des cartes souples préservent la hiérarchie même quand le contenu réel s’allonge.',
+        'Les publications se font simplement depuis le CMS tout en gardant des titres lisibles, des boutons clairs et une navigation fluide.',
+      ],
+      shortFallbacks: ['Vue d’ensemble', 'Voir le détail', 'Service local', 'Disponible ici'],
+    },
+  };
+
+  function stripTrailingDangling(str, lang = 'en') {
+    const stopWords = lang === 'fr'
+      ? /\s+(?:de|du|des|et|ou|pour|avec|sur|dans|les|la|le|un|une|au|aux|en|par)$/i
+      : /\s+(?:for|with|and|or|to|of|the|a|an|in|on|at|by|from|into)$/i;
+    let out = String(str || '').replace(/[,:;–—-]+$/g, '').trim();
+    for (let i = 0; i < 3; i++) {
+      const next = out.replace(stopWords, '').replace(/[,:;–—-]+$/g, '').trim();
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
+  function normalizeStressPreset(raw) {
+    const val = String(raw ?? '').trim().toLowerCase();
+    return STRESS_PRESETS.has(val) ? val : 'real';
+  }
+
+  function detectStressLang(doc = document) {
+    const lang = String(doc?.documentElement?.getAttribute?.('lang') || '').trim().toLowerCase();
+    return lang.startsWith('fr') ? 'fr' : 'en';
+  }
+
+  function makeNoMediaSvgUri(width, height, altText = '', lang = 'en') {
+    const w = Math.max(120, Math.min(1600, Math.round(Number(width) || 640)));
+    const h = Math.max(90, Math.min(1200, Math.round(Number(height) || 400)));
+    const label = lang === 'fr' ? 'Média manquant' : 'No media';
+    const sub = String(altText || '').replace(/[<>&"']/g, '').trim().slice(0, 32);
+    const fs = Math.max(13, Math.min(28, Math.round(Math.min(w, h) * 0.08)));
+    const subFs = Math.max(10, Math.round(fs * 0.62));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
+      + `<rect width="${w}" height="${h}" fill="#27272a"/>`
+      + `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" fill="none" stroke="#52525b" stroke-width="2" stroke-dasharray="8 6"/>`
+      + `<line x1="0" y1="0" x2="${w}" y2="${h}" stroke="#3f3f46" stroke-width="1.5"/>`
+      + `<line x1="${w}" y1="0" x2="0" y2="${h}" stroke="#3f3f46" stroke-width="1.5"/>`
+      + `<text x="50%" y="${sub ? '47%' : '51%'}" dominant-baseline="middle" text-anchor="middle" fill="#e4e4e7" font-family="system-ui,sans-serif" font-size="${fs}" font-weight="600">${label}</text>`
+      + (sub ? `<text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="#a1a1aa" font-family="system-ui,sans-serif" font-size="${subFs}">${sub}</text>` : '')
+      + `</svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function isSkippedStressElement(el) {
+    if (!el || el.nodeType !== 1) return true;
+    const tag = el.tagName.toUpperCase();
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION|SVG|MATH|TEMPLATE)$/.test(tag)) return true;
+    if (el.closest?.('baseline-review-overlay, [data-baseline-review], svg')) return true;
+    return false;
+  }
+
+  function shouldExpandText(trimmed) {
+    if (!trimmed || trimmed.length < 2) return false;
+    // Skip pure numbers, prices, timestamps, or punctuation-only strings.
+    if (/^[\d\s.,:;+%$€£¥₹CHF/\\()[\]{}<>@#&*!?–—-]+$/i.test(trimmed)) return false;
+    return /[a-zA-ZÀ-ÖØ-öø-ÿ]/.test(trimmed);
+  }
+
+  function expandTextRealistic(raw, el, idx, lang) {
+    const bank = STRESS_COPY[lang] || STRESS_COPY.en;
+    const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
+    const lead = match ? match[1] : '';
+    const trimmed = match ? match[2] : raw.trim();
+    const trail = match ? match[3] : '';
+    if (!shouldExpandText(trimmed)) return raw;
+    const tag = (el?.tagName || '').toUpperCase();
+    const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, header, [role="banner"], button'));
+    const isHeading = /^H[1-6]$/.test(tag) || Boolean(el?.closest?.('h1,h2,h3,h4,h5,h6'));
+    const targetLen = Math.max(trimmed.length + 12, Math.round(trimmed.length * 1.8));
+    if (inNavOrBtn && trimmed.length <= 36) {
+      const tail = bank.navTail[idx % bank.navTail.length];
+      return `${lead}${trimmed} ${tail}${trail}`;
+    }
+    if (isHeading) {
+      let out = trimmed;
+      let cursor = idx;
+      // Add complete short natural clauses without slicing mid-phrase.
+      while (out.length < targetLen && cursor < idx + 3) {
+        const clause = bank.headingTail[cursor % bank.headingTail.length];
+        out += ` ${clause}`;
+        cursor += 1;
+      }
+      return `${lead}${stripTrailingDangling(out, lang)}${trail}`;
+    }
+    let out = trimmed;
+    let cursor = idx;
+    while (out.length < targetLen && cursor < idx + 6) {
+      const s = bank.bodySentences[cursor % bank.bodySentences.length];
+      const sep = /[.!?…]$/.test(out) ? ' ' : '. ';
+      out += sep + s;
+      cursor += 1;
+    }
+    return `${lead}${out}${trail}`;
+  }
+
+  function compressTextRealistic(raw, el, idx, lang) {
+    const bank = STRESS_COPY[lang] || STRESS_COPY.en;
+    const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
+    const lead = match ? match[1] : '';
+    const trimmed = match ? match[2] : raw.trim();
+    const trail = match ? match[3] : '';
+    if (!shouldExpandText(trimmed)) return raw;
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    const tag = (el?.tagName || '').toUpperCase();
+    const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, button'));
+    const maxWords = inNavOrBtn ? 2 : (words.length >= 6 ? 3 : 2);
+    if (words.length <= maxWords) return raw;
+    let slice = words.slice(0, maxWords).join(' ').replace(/[,:;–—-]+$/, '');
+    if (slice.length < 3) slice = bank.shortFallbacks[idx % bank.shortFallbacks.length];
+    return `${lead}${slice}${trail}`;
+  }
+
+  function findRepeatableContainers(doc) {
+    const root = doc.querySelector('main') || doc.body;
+    if (!root) return [];
+    const candidates = Array.from(root.querySelectorAll('ul, ol, div, section, [class*="grid"], [class*="list"]'));
+    const matched = [];
+    for (const el of candidates) {
+      if (isSkippedStressElement(el)) continue;
+      if (el.closest?.('nav, header, footer, form, table, select')) continue;
+      if (el.tagName === 'SECTION' && el.parentElement === root) {
+        const secKids = Array.from(el.children).filter((c) => c.tagName === 'SECTION');
+        if (secKids.length < 2) continue;
+      }
+      const children = Array.from(el.children).filter((c) => !isSkippedStressElement(c));
+      if (children.length < 2 || children.length > 24) continue;
+      const firstTag = children[0].tagName;
+      if (/^(H[1-6]|SCRIPT|STYLE|BR|HR|INPUT|LABEL|BUTTON)$/.test(firstTag)) continue;
+      const sameTag = children.filter((c) => c.tagName === firstTag).length;
+      if (sameTag !== children.length) continue;
+      // Prefer genuine card/list items rather than top-level wrapper divs containing sections/h1.
+      if (el.tagName === 'DIV' && children.some((c) => c.tagName === 'MAIN' || c.tagName === 'HEADER' || c.tagName === 'FOOTER' || c.querySelector?.('h1'))) {
+        continue;
+      }
+      const isList = el.tagName === 'UL' || el.tagName === 'OL';
+      const isCardGroup = children.every((c) => /^(ARTICLE|LI|FIGURE)$/.test(c.tagName) || /card|item|post|entry|tile|member|feature|plan|quote/i.test(String(c.className || '')));
+      const cs = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+      const isGridOrFlex = Boolean(cs && (cs.display.includes('grid') || cs.display.includes('flex')));
+      if (!isList && !isCardGroup && !isGridOrFlex) continue;
+      matched.push(el);
+    }
+    // Keep only outermost non-nested containers so transforms don't double-apply.
+    return matched.filter((el) => !matched.some((other) => other !== el && other.contains(el)));
+  }
+
+  function restoreStressSnapshot(snapshot) {
+    if (!snapshot) return;
+    for (const entry of snapshot.clonedNodes || []) {
+      try { entry.remove(); } catch {}
+    }
+    for (const entry of snapshot.emptiedContainers || []) {
+      try {
+        if (entry.hadAttr) entry.el.setAttribute('data-br-stress-empty', entry.attrVal);
+        else entry.el.removeAttribute('data-br-stress-empty');
+        entry.el.textContent = '';
+        for (const child of entry.nodes) entry.el.appendChild(child);
+      } catch {}
+    }
+    for (const entry of snapshot.textNodes || []) {
+      try { entry.node.nodeValue = entry.value; } catch {}
+    }
+    for (const entry of snapshot.sources || []) {
+      try {
+        for (const [attr, prev] of entry.attrs) {
+          if (prev.present) entry.el.setAttribute(attr, prev.value);
+          else entry.el.removeAttribute(attr);
+        }
+      } catch {}
+    }
+    for (const entry of snapshot.images || []) {
+      try {
+        for (const [attr, prev] of entry.attrs) {
+          if (prev.present) entry.img.setAttribute(attr, prev.value);
+          else entry.img.removeAttribute(attr);
+        }
+      } catch {}
+    }
+    if (snapshot.rootHadAttr) {
+      document.documentElement.setAttribute('data-br-stress', snapshot.rootAttrVal);
+    } else {
+      document.documentElement.removeAttribute('data-br-stress');
+    }
+  }
+
+  function applyStressTransform(doc, rawPreset, prevSnapshot = null) {
+    if (prevSnapshot) restoreStressSnapshot(prevSnapshot);
+    const preset = normalizeStressPreset(rawPreset);
+    if (preset === 'real' || !doc?.body) return { preset: 'real', snapshot: null };
+
+    const snapshot = {
+      preset,
+      lang: detectStressLang(doc),
+      rootHadAttr: doc.documentElement.hasAttribute('data-br-stress'),
+      rootAttrVal: doc.documentElement.getAttribute('data-br-stress') || '',
+      textNodes: [],
+      images: [],
+      sources: [],
+      clonedNodes: [],
+      emptiedContainers: [],
+    };
+    doc.documentElement.setAttribute('data-br-stress', preset);
+
+    if (preset === 'long-copy' || preset === 'short-copy') {
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent || isSkippedStressElement(parent)) return NodeFilter.FILTER_REJECT;
+          return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        },
+      });
+      const nodes = [];
+      let cur;
+      while ((cur = walker.nextNode())) nodes.push(cur);
+      nodes.forEach((node, idx) => {
+        const before = node.nodeValue;
+        const after = preset === 'long-copy'
+          ? expandTextRealistic(before, node.parentElement, idx, snapshot.lang)
+          : compressTextRealistic(before, node.parentElement, idx, snapshot.lang);
+        if (after !== before) {
+          snapshot.textNodes.push({ node, value: before });
+          node.nodeValue = after;
+        }
+      });
+    } else if (preset === 'no-media') {
+      const saveAttrs = (el, names) => names.map((name) => [name, { present: el.hasAttribute(name), value: el.getAttribute(name) }]);
+      const imgs = Array.from(doc.querySelectorAll('img'));
+      for (const img of imgs) {
+        if (isSkippedStressElement(img)) continue;
+        const rawSrc = img.getAttribute('src') || '';
+        const alt = img.getAttribute('alt') || '';
+        const cls = String(img.className || '');
+        if (/\.svg(?:[?#]|$)/i.test(rawSrc) || /^data:image\/svg\+xml/i.test(rawSrc)) continue;
+        if (/\blogo\b/i.test(alt) || /\blogo\b/i.test(cls)) continue;
+        const r = img.getBoundingClientRect();
+        const attrW = Number(img.getAttribute('width')) || 0;
+        const attrH = Number(img.getAttribute('height')) || 0;
+        const estW = r.width || img.naturalWidth || attrW;
+        const estH = r.height || img.naturalHeight || attrH;
+        if (estW > 0 && estH > 0 && Math.max(estW, estH) < 64) continue;
+        if (img.closest?.('header a[href="/"], header a[href="./"], header a[href="index.html"]') && estW > 0 && estW < 220 && estH < 80) continue;
+
+        const pic = img.closest?.('picture');
+        if (pic) {
+          for (const source of pic.querySelectorAll('source')) {
+            if (!snapshot.sources.some((s) => s.el === source)) {
+              snapshot.sources.push({ el: source, attrs: saveAttrs(source, ['srcset', 'sizes']) });
+              source.removeAttribute('srcset');
+              source.removeAttribute('sizes');
+            }
+          }
+        }
+        snapshot.images.push({ img, attrs: saveAttrs(img, ['src', 'srcset', 'sizes', 'style', 'data-br-stress-nomedia']) });
+        const svgW = estW || 640;
+        const svgH = estH || 400;
+        img.setAttribute('src', makeNoMediaSvgUri(svgW, svgH, alt, snapshot.lang));
+        img.removeAttribute('srcset');
+        img.removeAttribute('sizes');
+        img.setAttribute('data-br-stress-nomedia', '1');
+        if (!img.style.aspectRatio && svgW > 0 && svgH > 0) {
+          img.style.aspectRatio = `${Math.round(svgW)} / ${Math.round(svgH)}`;
+        }
+      }
+    } else if (preset === 'many-items') {
+      const containers = findRepeatableContainers(doc);
+      for (const container of containers) {
+        const origChildren = Array.from(container.children).filter((c) => !isSkippedStressElement(c));
+        const targetTotal = Math.min(24, Math.max(origChildren.length + 4, Math.ceil(origChildren.length * 2.5)));
+        const addCount = Math.max(0, targetTotal - origChildren.length);
+        for (let i = 0; i < addCount; i++) {
+          const clone = origChildren[i % origChildren.length].cloneNode(true);
+          if (clone.id) clone.removeAttribute('id');
+          for (const idEl of clone.querySelectorAll?.('[id]') || []) idEl.removeAttribute('id');
+          clone.setAttribute('data-br-stress-clone', '1');
+          container.appendChild(clone);
+          snapshot.clonedNodes.push(clone);
+        }
+      }
+    } else if (preset === 'empty') {
+      const containers = findRepeatableContainers(doc);
+      for (const container of containers) {
+        if (container.querySelector?.('h1')) continue;
+        snapshot.emptiedContainers.push({
+          el: container,
+          nodes: Array.from(container.childNodes),
+          hadAttr: container.hasAttribute('data-br-stress-empty'),
+          attrVal: container.getAttribute('data-br-stress-empty') || '',
+        });
+        container.textContent = '';
+        container.setAttribute('data-br-stress-empty', '1');
+      }
+    }
+    return { preset, snapshot };
+  }
+
   const ICONS = {
     comment: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h7A1.5 1.5 0 0 1 13 3.5v6A1.5 1.5 0 0 1 11.5 11H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-6Z"/></svg>',
     tune: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="11.5" r="1.4" fill="currentColor"/></svg>',
@@ -1190,8 +1529,10 @@
         ? c.copyChanges.map((ch) => `"${ch.before}" -> "${ch.after}"`).join('; ')
         : '';
       const copyLine = copyStr ? `\n   copy:    ${copyStr}` : '';
+      const stressLine = c.stressPreset ? `\n   stress:  ${c.stressPreset}` : '';
+      const scopeTag = c.kind === 'site' || c.scope === 'shared' ? ' [shared]' : '';
       const textLine = c.text ? `\n   ${c.text}` : '';
-      return `${idx + 1}. [${c.id}] ${c.page}${vp} — \`${c.selector}\`${grp}${box}${sourceLine}${styleLine}${regionLine}${nearbyLine}${tagsLine}${tunerLine}${copyLine}${textLine}`;
+      return `${idx + 1}. [${c.id}] ${c.page}${vp}${scopeTag} — \`${c.selector}\`${grp}${box}${stressLine}${sourceLine}${styleLine}${regionLine}${nearbyLine}${tagsLine}${tunerLine}${copyLine}${textLine}`;
     }).join('\n\n');
     return header ? (body ? `${header}\n\n${body}` : header) : body;
   }
@@ -1244,6 +1585,21 @@
       this._selectYielding = false;
       this._drag = null;
       this._suppressNextClick = false;
+      this._stressPreset = 'real';
+      this._stressSnapshot = null;
+      this._clsValue = 0;
+      this._clsObserver = null;
+      if (typeof PerformanceObserver === 'function') {
+        try {
+          const po = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (!entry.hadRecentInput && Number.isFinite(entry.value)) this._clsValue += entry.value;
+            }
+          });
+          po.observe({ type: 'layout-shift', buffered: true });
+          this._clsObserver = po;
+        } catch {}
+      }
 
       const shadow = this.attachShadow({ mode: 'open' });
       let adopted = false;
@@ -1455,11 +1811,15 @@
       this._syncToolbarHeight();
       this._syncTopBarOffset();
       if (document.getElementById('review-tuner')) readTunerManifest();
-      this._refresh(true, 'remote');
-      this._connectSse();
-      this._pollTimer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') this._refresh(false, 'remote');
-      }, 5000);
+      if (!this._isFramed) {
+        this._refresh(true, 'remote');
+        this._connectSse();
+        this._pollTimer = window.setInterval(() => {
+          if (document.visibilityState === 'visible') this._refresh(false, 'remote');
+        }, 5000);
+      } else {
+        this._setSseStatus('live');
+      }
     }
 
     disconnectedCallback() {
@@ -1470,6 +1830,11 @@
       }
       this._setMotionPaused(false);
       this._setReducedMotion(false);
+      this.setStress('real');
+      if (this._clsObserver) {
+        try { this._clsObserver.disconnect(); } catch {}
+        this._clsObserver = null;
+      }
       this._cancelActiveCopyEdit(true);
       this._uninstallRuntimeCapture();
       if (this._uninstallShellBridge) this._uninstallShellBridge();
@@ -1607,6 +1972,8 @@
         else if (act === 'pause-motion') this._setMotionPaused(typeof data.enabled === 'boolean' ? data.enabled : !this.state.motionPaused);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
+        else if (act === 'set-stress') this.setStress(data.preset || 'real');
+        else if (act === 'apply-store' && data.store) this._applyStore(data.store, 'remote');
         else if (act === 'read-mood') this._postMoodBaseline();
         else if (act === 'apply-mood') this._applyMood(data.mood || {});
         else if (act === 'reset-mood') this._resetMood();
@@ -2043,6 +2410,7 @@
               pane: this._paneName || 'single',
               scrollY: Math.round(window.scrollY),
               box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+              ...(this._stressPreset && this._stressPreset !== 'real' ? { stressPreset: this._stressPreset } : {}),
               text: text || `Remix ${scopeMode} ${info.label} (${intentTags.join(', ')})`,
             }),
           });
@@ -2170,6 +2538,7 @@
 
       try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+      if (this._shellHosted) window.requestAnimationFrame(() => this._runDiagnostics(true));
     }
 
     _collectPageMedia() {
@@ -2351,6 +2720,7 @@
         style.remove();
       }
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+      if (this._shellHosted) window.requestAnimationFrame(() => this._runDiagnostics(true));
     }
 
     _resetMood() {
@@ -2361,6 +2731,31 @@
       for (const el of document.querySelectorAll('[data-br-mood-h]')) el.removeAttribute('data-br-mood-h');
       for (const el of document.querySelectorAll('[data-br-mood-s]')) el.removeAttribute('data-br-mood-s');
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+      if (this._shellHosted) window.requestAnimationFrame(() => this._runDiagnostics(true));
+    }
+
+    getStress() {
+      return this._stressPreset || 'real';
+    }
+
+    setStress(rawPreset) {
+      const next = normalizeStressPreset(rawPreset);
+      if (next === this._stressPreset && (next === 'real' ? !this._stressSnapshot : true)) return this._stressPreset;
+      if (next !== 'real') {
+        if (this._activeCopyEdit) this._cancelActiveCopyEdit(true);
+        if (this.state?.copyMode) this._setCopyMode(false);
+      }
+      const res = applyStressTransform(document, next, this._stressSnapshot);
+      this._stressPreset = res.preset;
+      this._stressSnapshot = res.snapshot;
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+      this._layoutPins();
+      this._layoutTargetBoxes();
+      this._postShellState();
+      if (this._shellHosted) {
+        window.requestAnimationFrame(() => this._runDiagnostics(true));
+      }
+      return this._stressPreset;
     }
 
     _setStatePreview(opts = {}) {
@@ -2641,13 +3036,28 @@
       const vh = window.innerHeight;
       if (vw < 100 || vh < 100) return;
       const issues = [];
-      const overflowPx = Math.round(document.documentElement.scrollWidth - vw);
+      const stressIssues = [];
+      const overflowPx = Math.max(0, Math.round(document.documentElement.scrollWidth - vw));
       if (overflowPx > 1) {
         issues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px @ ${vw}px`, action: 'highlight-overflow' });
+        stressIssues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px` });
+      }
+      let brokenImages = 0;
+      for (const img of document.querySelectorAll('img')) {
+        if (img.closest('baseline-review-overlay') || img.hasAttribute('data-br-stress-nomedia')) continue;
+        if (img.complete && img.naturalWidth === 0) brokenImages += 1;
+      }
+      if (brokenImages > 0) {
+        issues.push({ code: 'broken-images', label: `${brokenImages} broken image(s)` });
       }
       const h1 = document.querySelector('h1');
+      let h1Lines = 0;
       if (h1) {
         const hr = h1.getBoundingClientRect();
+        const hcs = window.getComputedStyle(h1);
+        const fs = parseFloat(hcs.fontSize) || 32;
+        const lh = parseFloat(hcs.lineHeight) || (fs * 1.15);
+        h1Lines = Math.max(1, Math.round(hr.height / Math.max(1, lh)));
         const hero = h1.closest('section') || document.querySelector('main section');
         const hasPhoto = Boolean(hero && [...hero.querySelectorAll('img')].some((img) => img.getBoundingClientRect().height >= vh * 0.5));
         if (!hasPhoto && vw <= 640 && window.scrollY < 40 && hr.top >= Math.max(120, vh * 0.42)) {
@@ -2657,6 +3067,65 @@
           issues.push({ code: 'text-cut', label: `Heading clips right edge (+${Math.round(hr.right - vw)}px) @ ${vw}px` });
         }
       }
+      // Lightweight stress-oriented checks: clipped text, overflowing buttons/links, orphan grid cards, overlapping controls.
+      if (this._stressPreset && this._stressPreset !== 'real') {
+        let clippedCount = 0;
+        let buttonWrapCount = 0;
+        for (const el of document.querySelectorAll('body *')) {
+          if (isSkippedStressElement(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 12 || r.height < 12) continue;
+          const cs = window.getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+          if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 3 && el.textContent?.trim()) {
+            clippedCount += 1;
+            if (clippedCount <= 3) stressIssues.push({ code: 'clipped-text', label: `Clipped text in ${labelFor(el)}` });
+          }
+          if ((el.tagName === 'BUTTON' || (el.tagName === 'A' && el.closest('header, nav'))) && el.textContent?.trim()) {
+            const fs = parseFloat(cs.fontSize) || 14;
+            const lh = parseFloat(cs.lineHeight) || (fs * 1.3);
+            const pr = el.parentElement?.getBoundingClientRect();
+            if (r.height > lh * 2.6 || (pr && pr.width > 0 && r.right > pr.right + 4)) {
+              buttonWrapCount += 1;
+              if (buttonWrapCount <= 3) stressIssues.push({ code: 'control-wrap', label: `Wrapped/overflowing ${labelFor(el)}` });
+            }
+          }
+        }
+        // Check multi-column grids for orphan single-card last rows.
+        for (const grid of findRepeatableContainers(document)) {
+          const cs = window.getComputedStyle(grid);
+          if (!cs.display.includes('grid')) continue;
+          const cols = cs.gridTemplateColumns ? cs.gridTemplateColumns.split(/\s+/).filter(Boolean).length : 0;
+          const kids = Array.from(grid.children).filter((c) => c.getBoundingClientRect().height > 20);
+          if (cols >= 2 && kids.length >= 4 && kids.length % cols === 1) {
+            stressIssues.push({ code: 'grid-orphan', label: `Orphan item in ${cols}-col grid (${kids.length} items)` });
+          }
+        }
+        // Check overlapping interactive controls inside header/nav.
+        const header = document.querySelector('header, [role="banner"]');
+        if (header) {
+          const ctrls = Array.from(header.querySelectorAll('a, button')).filter((c) => !isSkippedStressElement(c)).slice(0, 24);
+          let overlaps = 0;
+          for (let i = 0; i < ctrls.length && overlaps < 2; i++) {
+            const a = ctrls[i].getBoundingClientRect();
+            if (a.width < 4 || a.height < 4) continue;
+            for (let j = i + 1; j < ctrls.length; j++) {
+              if (ctrls[i].contains(ctrls[j]) || ctrls[j].contains(ctrls[i])) continue;
+              const b = ctrls[j].getBoundingClientRect();
+              if (b.width < 4 || b.height < 4) continue;
+              const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (ox > 4 && oy > 4) {
+                overlaps += 1;
+                stressIssues.push({ code: 'overlap', label: `Overlapping controls in header` });
+                break;
+              }
+            }
+          }
+        }
+      }
+      const consoleErrors = this._recentErrors.length;
+      const cls = Math.round((this._clsValue || 0) * 1000) / 1000;
       let loadedFonts = 0;
       const failedFonts = [];
       if (document.fonts) {
@@ -2668,15 +3137,24 @@
       if (failedFonts.length) {
         issues.push({ code: 'fonts', label: `Font error: ${[...new Set(failedFonts)].join(', ')}` });
       }
-      const key = `${vw}x${vh}:${loadedFonts}:${issues.map((i) => i.code + i.label).join('|')}`;
+      const stressPreset = this._stressPreset || 'real';
+      const key = `${vw}x${vh}:${stressPreset}:${overflowPx}:${brokenImages}:${consoleErrors}:${h1Lines}:${cls}:${loadedFonts}:${issues.map((i) => i.code + i.label).join('|')}:${stressIssues.map((i) => i.code + i.label).join('|')}`;
       if (!force && key === this._lastDiagnosticsKey) return;
       this._lastDiagnosticsKey = key;
       try {
         window.parent.postMessage({
           type: 'baseline-review:diagnostics',
+          route: currentRoute(),
           width: vw,
           height: vh,
+          overflowPx,
+          brokenImages,
+          consoleErrors,
+          h1Lines,
+          cls,
           loadedFonts,
+          stressPreset,
+          stressIssues,
           issues,
         }, window.location.origin);
       } catch {}
@@ -2697,6 +3175,7 @@
           reducedMotion: Boolean(this._reducedMotion),
           guidesOn: Boolean(this._guidesOn),
           remixMode: Boolean(this._remixMode),
+          stressPreset: this._stressPreset || 'real',
           drawerOpen: Boolean(this.state?.drawerOpen),
           tunerOpen: Boolean(this.state?.tunerOpen),
           sendOpen: Boolean(this.state?.sendOpen),
@@ -3323,7 +3802,15 @@
     }
 
     _setCopyMode(on) {
-      this.state.copyMode = Boolean(on);
+      const wantOn = Boolean(on);
+      if (wantOn && this._stressPreset && this._stressPreset !== 'real') {
+        this.state.copyMode = false;
+        if (this.els.copyEditBtn) this.els.copyEditBtn.setAttribute('aria-pressed', 'false');
+        this._notify('Switch Stress back to Real before editing copy');
+        this._postShellState();
+        return;
+      }
+      this.state.copyMode = wantOn;
       if (this.state.copyMode && this.state.pickMode) this._setPickMode(false);
       if (this.state.copyMode && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.copyMode && this.state.sendOpen) this._setSendPopover(false);
@@ -3347,6 +3834,10 @@
     }
 
     _startCopyEdit(el) {
+      if (this._stressPreset && this._stressPreset !== 'real') {
+        this._notify('Switch Stress back to Real before editing copy');
+        return;
+      }
       this._cancelActiveCopyEdit(true);
       const before = rawCopyText(el);
       if (!before) return;
@@ -3686,6 +4177,7 @@
         box: docBox,
         region: docBox,
         ...(nearby.length ? { nearby } : {}),
+        ...(this._stressPreset && this._stressPreset !== 'real' ? { stressPreset: this._stressPreset } : {}),
       };
       this.state.draftEls = [];
       this._resetDraftTags();
@@ -3758,6 +4250,7 @@
         ...(group[0].styles ? { styles: group[0].styles } : {}),
         ...(src ? { source: src } : {}),
         ...(rt ? { runtime: rt } : {}),
+        ...(this._stressPreset && this._stressPreset !== 'real' ? { stressPreset: this._stressPreset } : {}),
         group,
       };
       this.state.draftEls = els;
@@ -4014,6 +4507,7 @@
         selector,
         label: 'live tuner',
         viewport: { width: window.innerWidth, height: window.innerHeight },
+        ...(this._stressPreset && this._stressPreset !== 'real' ? { stressPreset: this._stressPreset } : {}),
         tunerChanges,
         text,
       };
@@ -4088,6 +4582,7 @@
         ...(styles ? { styles } : {}),
         ...(src ? { source: src } : {}),
         ...(rt ? { runtime: rt } : {}),
+        ...(this._stressPreset && this._stressPreset !== 'real' ? { stressPreset: this._stressPreset } : {}),
       };
       this.state.draftEls = [el];
       this._resetDraftTags();
@@ -4804,10 +5299,21 @@
     }
   }
 
-  const skipOverlay = (() => {
-    try { return new URLSearchParams(window.location.search).has('__br_nocap'); } catch { return false; }
+  const nocapParams = (() => {
+    try { return new URLSearchParams(window.location.search); } catch { return null; }
   })();
-  if (skipOverlay) return;
+  const skipOverlay = Boolean(nocapParams && nocapParams.has('__br_nocap'));
+  if (skipOverlay) {
+    const headlessStress = normalizeStressPreset(nocapParams?.get('__br_stress') || 'real');
+    if (headlessStress !== 'real') {
+      const runHeadless = () => {
+        try { applyStressTransform(document, headlessStress, null); } catch {}
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runHeadless, { once: true });
+      else runHeadless();
+    }
+    return;
+  }
   if (typeof customElements !== 'undefined' && !customElements.get('baseline-review-overlay')) {
     customElements.define('baseline-review-overlay', BaselineReviewOverlay);
   }

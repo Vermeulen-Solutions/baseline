@@ -29,10 +29,13 @@ import {
   sanitizeSendInput,
   extractSitemapPaths,
   extractNavPaths,
+  normalizeRoutesList,
+  routeToUrlPath,
+  filterOverviewCards,
   applyTokenToCssFile,
   createReviewServer,
 } from '../scripts/design-review.mjs';
-import { buildNoCaptureUrl, computeCropRect, sanitizeCapturePath } from '../scripts/lib/review-capture.mjs';
+import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
 import {
   cleanVariants,
   listVariantManifests,
@@ -1501,4 +1504,158 @@ test('MVP polish fixes: unsent calculation, Dual tool broadcast, leaf copy guard
   assert.match(overlaySrc, /BLOCK_CHILD_SEL/);
   assert.match(overlaySrc, /action === 'pause-motion' \? .* :|act === 'pause-motion'\).*typeof data\.enabled/);
   assert.match(overlaySrc, /window\.scrollTo\(\{ top, behavior: 'smooth' \}\)/);
+});
+
+test('whole-site overview: --routes flag, /__review/overview, status probing, card filtering, and shared site notes', async () => {
+  const parsed = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--routes', '/,/about,contact,//evil.example/x,https://bad.example/y']);
+  assert.deepEqual(parsed.routes, ['/', '/about', '/contact']);
+  assert.deepEqual(normalizeRoutesList(['/index.html', '/work/', '/work/']), ['/', '/work/']);
+  assert.equal(routeToUrlPath('index.html', 'dir'), '/');
+  assert.equal(routeToUrlPath('about.html', 'dir'), '/about.html');
+  assert.equal(routeToUrlPath('/pricing/', 'proxy'), '/pricing/');
+
+  const sampleCards = [
+    { path: '/', status: 200, openNotes: 0, errorCount: 0, warnCount: 0 },
+    { path: '/about', status: 200, openNotes: 2, errorCount: 0, warnCount: 0 },
+    { path: '/broken', status: 404, openNotes: 0, errorCount: 0, warnCount: 0 },
+    { path: '/warn', status: 200, openNotes: 1, errorCount: 0, warnCount: 1 },
+  ];
+  assert.equal(filterOverviewCards(sampleCards, 'all').length, 4);
+  assert.deepEqual(filterOverviewCards(sampleCards, 'notes').map((c) => c.path), ['/about', '/warn']);
+  assert.deepEqual(filterOverviewCards(sampleCards, 'issues').map((c) => c.path), ['/broken', '/warn']);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'br-overview-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>Home · Demo</title></head><body><h1>Home</h1><a href="/about">About</a></body></html>');
+      return;
+    }
+    if (req.url === '/about') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>About · Demo</title></head><body><h1>About</h1></body></html>');
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><body>Not found</body></html>');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
+  const server = createReviewServer({ proxy: upstreamOrigin, routes: ['/', '/about', '/missing'], port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const pagesBody = await (await fetch(`${base}/__review/pages`)).json();
+    assert.equal(pagesBody.source, 'flag');
+    assert.deepEqual(pagesBody.pages, ['/', '/about', '/missing']);
+
+    // Save one route note on /about and one shared cross-site note.
+    const routeNoteRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/about', selector: 'h1', text: 'Tighten heading measure' }),
+    });
+    assert.equal(routeNoteRes.status, 201);
+
+    const siteNoteRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'site', text: 'Shared header button feels cramped across pages' }),
+    });
+    assert.equal(siteNoteRes.status, 201);
+    const siteSaved = await siteNoteRes.json();
+    assert.equal(siteSaved.comment.kind, 'site');
+    assert.equal(siteSaved.comment.scope, 'shared');
+    assert.equal(siteSaved.comment.page, '*');
+    assert.equal(siteSaved.comment.selector, 'site');
+
+    const overview = await (await fetch(`${base}/__review/overview`)).json();
+    assert.equal(overview.source, 'flag');
+    assert.equal(overview.totalRoutes, 3);
+    assert.equal(overview.truncated, false);
+    assert.equal(overview.sharedNotes, 1);
+    const byPath = new Map(overview.routes.map((r) => [r.path, r]));
+    assert.equal(byPath.get('/').status, 200);
+    assert.equal(byPath.get('/').title, 'Home · Demo');
+    assert.equal(byPath.get('/').openNotes, 0);
+    assert.equal(byPath.get('/about').status, 200);
+    assert.equal(byPath.get('/about').openNotes, 1);
+    assert.equal(byPath.get('/missing').status, 404);
+
+    // Thumbnail endpoint honors --no-capture and blocks forged Host.
+    const thumbDisabled = await fetch(`${base}/__review/thumb?path=%2F&w=1440&stress=long-copy`);
+    assert.equal(thumbDisabled.status, 503);
+
+    const badHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/overview`, { method: 'GET', headers: { Host: `evil.example:${server.address().port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHost, 403);
+  } finally {
+    server.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    server.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CMS stress-test metadata, no-capture stress URLs, shell controls, and overlay guards', () => {
+  assert.equal(normalizeStressPreset('LONG-COPY'), 'long-copy');
+  assert.equal(normalizeStressPreset('bogus'), 'real');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about', { stressPreset: 'real' }), 'http://127.0.0.1:4410/about?__br_nocap=1');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about', { stressPreset: 'long-copy' }), 'http://127.0.0.1:4410/about?__br_nocap=1&__br_stress=long-copy');
+  assert.notEqual(thumbKeyFor('/', 1440, 'real'), thumbKeyFor('/', 1440, 'long-copy'));
+  assert.notEqual(thumbKeyFor('/', 1440, 'real'), thumbKeyFor('/', 390, 'real'));
+
+  const stressed = sanitizeCommentInput({
+    page: '/services',
+    selector: '.card > h3',
+    stressPreset: 'long-copy',
+    text: 'Card title overflows on 390px',
+  });
+  assert.equal(stressed.stressPreset, 'long-copy');
+
+  const realCleaned = sanitizeCommentInput({ page: '/', selector: 'h1', stressPreset: 'real', text: 'Real note' });
+  assert.equal(realCleaned.stressPreset, undefined);
+  const badCleaned = sanitizeCommentInput({ page: '/', selector: 'h1', stressPreset: 'unknown', text: 'Bad preset' });
+  assert.equal(badCleaned.stressPreset, undefined);
+
+  const formatted = formatText([{ id: 'c-12', status: 'open', ...stressed }]);
+  assert.match(formatted, /stress:\s+long-copy/);
+
+  const siteFormatted = formatText([{ id: 'c-13', status: 'open', kind: 'site', scope: 'shared', page: '*', selector: 'site', text: 'Header spacing' }]);
+  assert.match(siteFormatted, /\[shared\]/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true, view: 'site', density: 'both', stress: 'long-copy' });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="view-page-btn"/);
+  assert.match(shellHtml, /id="view-site-btn"/);
+  assert.match(shellHtml, /id="site-density-seg"/);
+  assert.match(shellHtml, /data-density="both" aria-pressed="true"/);
+  assert.match(shellHtml, /data-stress="long-copy" aria-pressed="true"/);
+  assert.match(shellHtml, /data-stress-locked="true"/);
+  assert.match(shellHtml, /id="site-note-btn"/);
+  assert.match(shellHtml, /id="site-thumbs-btn"/);
+  assert.match(shellHtml, /data-site-filter="notes"/);
+  assert.match(shellHtml, /data-site-filter="issues"/);
+
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  assert.doesNotThrow(() => new Function(overlaySrc));
+  assert.match(overlaySrc, /const STRESS_COPY = \{/);
+  assert.match(overlaySrc, /fr: \{/);
+  assert.doesNotMatch(overlaySrc, /lorem ipsum/i);
+  assert.match(overlaySrc, /__br_stress/);
+  assert.match(overlaySrc, /Switch Stress back to Real before editing copy/);
+  assert.match(overlaySrc, /restoreStressSnapshot/);
+  assert.match(overlaySrc, /data-br-stress-nomedia/);
+  assert.match(overlaySrc, /data-br-stress-clone/);
+  assert.match(overlaySrc, /data-br-stress-empty/);
 });

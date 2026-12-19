@@ -7,14 +7,18 @@ export function safeShellPath(value) {
 }
 
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const VALID_STRESS = new Set(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
 
-export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, compareUrl = '' } = {}) {
+export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, view = 'page', density = '1440', stress = 'real', compareUrl = '' } = {}) {
   const targetPath = safeShellPath(rawPath);
   const hasWidth = width !== undefined && width !== null && String(width).trim() !== '';
   const parsedWidth = hasWidth ? Number(width) : NaN;
   const w = Number.isFinite(parsedWidth) ? Math.min(1600, Math.max(320, Math.round(parsedWidth))) : 390;
   const safeCompare = compareUrl && /^https?:\/\//i.test(String(compareUrl)) ? String(compareUrl).trim() : '';
   const isDual = Boolean(dual);
+  const initView = view === 'site' ? 'site' : 'page';
+  const initDensity = ['1440', '390', 'both'].includes(String(density)) ? String(density) : '1440';
+  const initStress = VALID_STRESS.has(String(stress || '').toLowerCase()) ? String(stress).toLowerCase() : 'real';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -234,6 +238,115 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .inspect-item:hover { background: rgba(255, 255, 255, 0.06); }
     .inspect-item[aria-pressed="true"] { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
     .inspect-sep { height: 1px; background: var(--line); margin: 2px 0; }
+    .stress-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: inline-block; flex: 0 0 auto; }
+    .stress-dot[hidden] { display: none; }
+    .stress-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .stress-btn {
+      height: 26px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+      color: #d4d4d8; font: 500 11px/1 system-ui, sans-serif; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+    }
+    .stress-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .stress-btn[aria-pressed="true"] { background: rgba(245, 158, 11, 0.18); border-color: var(--accent); color: #fcd34d; font-weight: 600; }
+    .mbtn[data-stress-locked="true"] { opacity: 0.45; }
+
+    /* Whole-site bird's-eye contact sheet */
+    .site-stage { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+    .site-stage[hidden] { display: none; }
+    .site-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 10px; background: var(--bg-chrome); border: 1px solid var(--line);
+    }
+    .site-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .site-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .site-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+    .site-grid[data-density="390"] { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+    .site-grid[data-density="both"] { grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); }
+    .site-card {
+      background: var(--bg-chrome);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 120ms ease;
+    }
+    .site-card:hover, .site-card:focus-within { border-color: var(--line-strong); }
+    .site-card[data-level="error"] { border-color: rgba(248, 113, 113, 0.42); }
+    .site-card[data-level="warn"] { border-color: rgba(245, 158, 11, 0.38); }
+    .site-card__head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 9px; background: var(--bg-panel); border-bottom: 1px solid var(--line);
+    }
+    .site-card__open {
+      flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--text);
+      padding: 0; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px;
+      font: 500 11.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .site-card__open:hover .site-card__path { color: #fcd34d; }
+    .site-card__open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .site-card__path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .site-card__badges { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+    .sbadge {
+      height: 18px; padding: 0 5px; border-radius: 4px;
+      font: 600 10px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(255, 255, 255, 0.08); color: #d4d4d8; white-space: nowrap;
+    }
+    .sbadge--ok { background: rgba(74, 222, 128, 0.14); color: #86efac; }
+    .sbadge--warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .sbadge--error { background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+    .sbadge--note { background: rgba(167, 139, 250, 0.18); color: #ddd6fe; }
+    .site-card__body {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+      padding: 8px;
+      background: #0d0d11;
+      cursor: pointer;
+    }
+    .site-grid[data-density="both"] .site-card__body { grid-template-columns: minmax(0, 1fr) 92px; }
+    .site-preview {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      border-radius: 6px;
+      background: #141418;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .site-preview--desktop { aspect-ratio: 16 / 10; }
+    .site-preview--phone { aspect-ratio: 390 / 780; }
+    .site-preview iframe {
+      position: absolute; top: 0; left: 0; border: 0; border-radius: 0; outline: 0; box-shadow: none;
+      margin: 0; min-height: 0; pointer-events: none; transform-origin: top left;
+      background: #111113;
+    }
+    .site-preview img {
+      display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center;
+    }
+    .site-preview__placeholder {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      color: var(--text-faint); font: 500 11px/1.2 ui-monospace, monospace;
+      padding: 8px; text-align: center;
+    }
+    .site-card__foot {
+      padding: 5px 9px; font-size: 10.5px; color: var(--text-faint);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-top: 1px solid var(--line);
+    }
+    .site-card__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .site-card__stress { color: #fcd34d; white-space: nowrap; }
+    .seg[hidden] { display: none; }
+    .mode-pill[hidden] { display: none; }
+    body[data-view="site"] #route-label { display: none; }
+    body[data-view="site"] #diag-btn { display: none; }
+    body[data-view="site"] #compare-btn { display: none; }
 
     /* Main workspace: stage + docked right inspector rail */
     .workspace {
@@ -571,28 +684,37 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     }
   </style>
 </head>
-<body data-rail="open">
+<body data-rail="open" data-view="${initView}">
   <header class="bar" role="banner">
     <div class="bar-left">
       <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
       <span class="brand-title">Baseline</span>
+      <div class="seg" role="group" aria-label="Canvas view">
+        <button type="button" class="wbtn" id="view-page-btn" aria-pressed="${initView === 'page'}" title="Inspect one route">Page</button>
+        <button type="button" class="wbtn" id="view-site-btn" aria-pressed="${initView === 'site'}" title="Whole-site bird's-eye overview">Site</button>
+      </div>
       <button type="button" class="route" id="route-label" aria-expanded="false" aria-controls="route-pop" title="Switch route">${escHtml(targetPath)}</button>
       <button type="button" class="diag-pill" id="diag-btn" data-level="ok" aria-expanded="false" title="Live viewport checks">Checks OK</button>
     </div>
     <div class="bar-center">
-      <div class="seg" role="group" aria-label="Viewport mode">
+      <div class="seg" id="page-vp-seg" role="group" aria-label="Viewport mode" ${initView === 'site' ? 'hidden' : ''}>
         <button type="button" class="wbtn" id="dual-btn" aria-pressed="${isDual}" title="Show 1440px Desktop and 390px Phone side by side">Dual</button>
         <button type="button" class="wbtn" data-full="1" aria-pressed="false">Full</button>
         <button type="button" class="wbtn" data-w="1440" aria-pressed="${!isDual && w === 1440}">1440</button>
         <button type="button" class="wbtn" data-w="768" aria-pressed="${!isDual && w === 768}">768</button>
         <button type="button" class="wbtn" data-w="390" aria-pressed="${!isDual && w === 390}">390</button>
       </div>
+      <div class="seg" id="site-density-seg" role="group" aria-label="Overview preview density" ${initView === 'site' ? '' : 'hidden'}>
+        <button type="button" class="wbtn" data-density="1440" aria-pressed="${initDensity === '1440'}">1440</button>
+        <button type="button" class="wbtn" data-density="390" aria-pressed="${initDensity === '390'}">390</button>
+        <button type="button" class="wbtn" data-density="both" aria-pressed="${initDensity === 'both'}">Both</button>
+      </div>
       ${safeCompare ? `<button type="button" class="wbtn" id="compare-btn" aria-pressed="false" title="Compare local branch against ${escHtml(safeCompare)}">Compare</button>` : ''}
-      <span class="size" id="size-label">${w}px</span>
+      <span class="size" id="size-label">${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
     </div>
     <div class="bar-right">
       <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Working…</span></span>
-      <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays and emulation">Inspect</button>
+      <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
       <button type="button" class="tbtn" id="rail-toggle" aria-expanded="true" aria-controls="inspector-rail" title="Toggle inspector panel">Inspector</button>
       <button type="button" class="btn btn--send" id="dock-send" data-has-unsent="false">Send <span class="badge" id="dock-unsent" hidden>0</span></button>
     </div>
@@ -628,34 +750,62 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
     <button type="button" class="inspect-item" id="replay-btn"><span>Replay motion</span><span class="size">Reload</span></button>
     <button type="button" class="inspect-item" id="state-clear"><span>Clear state overrides</span><span class="size">Reset</span></button>
+    <div class="inspect-sep"></div>
+    <h3>CMS stress test</h3>
+    <div class="stress-grid" role="group" aria-label="CMS stress test preset">
+      <button type="button" class="stress-btn" data-stress="real" aria-pressed="${initStress === 'real'}">Real</button>
+      <button type="button" class="stress-btn" data-stress="long-copy" aria-pressed="${initStress === 'long-copy'}">Long copy</button>
+      <button type="button" class="stress-btn" data-stress="short-copy" aria-pressed="${initStress === 'short-copy'}">Short copy</button>
+      <button type="button" class="stress-btn" data-stress="no-media" aria-pressed="${initStress === 'no-media'}">No media</button>
+      <button type="button" class="stress-btn" data-stress="many-items" aria-pressed="${initStress === 'many-items'}">Many items</button>
+      <button type="button" class="stress-btn" data-stress="empty" aria-pressed="${initStress === 'empty'}">Empty</button>
+    </div>
+    <div class="size" id="stress-note" ${initStress === 'real' ? 'hidden' : ''} style="color:#fcd34d;">Ephemeral only · Edit text paused while stressed.</div>
   </div>
 
   <div class="workspace">
     <div class="stage-col">
       <main class="stage" id="stage">
-        <div class="stage-fit" id="stage-fit" ${isDual ? 'hidden' : ''}>
+        <div class="stage-fit" id="stage-fit" ${isDual || initView === 'site' ? 'hidden' : ''}>
           <div class="frame-wrap" id="frame-wrap">
-            <iframe id="review-frame" title="Review viewport" src="${isDual ? 'about:blank' : escHtml(targetPath)}"></iframe>
+            <iframe id="review-frame" title="Review viewport" src="${isDual || initView === 'site' ? 'about:blank' : escHtml(targetPath)}"></iframe>
             <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize viewport width" aria-valuemin="320" aria-valuemax="1600" aria-valuenow="${w}" tabindex="0">
               <span class="resize-grip" aria-hidden="true"></span>
             </div>
           </div>
         </div>
 
-        <div class="dual-stage" id="dual-stage" ${isDual ? '' : 'hidden'}>
+        <div class="dual-stage" id="dual-stage" ${isDual && initView !== 'site' ? '' : 'hidden'}>
           <div class="dual-pane" id="pane-desktop" data-active="true">
             <div class="dual-pane__head"><span>Desktop · 1440px</span><span id="dual-desk-scale"></span></div>
             <div class="dual-desktop-fit" id="dual-desktop-fit">
               <div class="dual-desktop-inner" id="dual-desktop-inner">
-                <iframe id="dual-frame-desktop" title="Desktop preview 1440px" src="${isDual ? escHtml(targetPath) : 'about:blank'}"></iframe>
+                <iframe id="dual-frame-desktop" title="Desktop preview 1440px" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
               </div>
             </div>
           </div>
           <div class="dual-pane dual-phone" id="pane-phone" data-active="false">
             <div class="dual-pane__head"><span>Phone · 390px</span></div>
-            <iframe id="dual-frame-phone" title="Phone preview 390px" src="${isDual ? escHtml(targetPath) : 'about:blank'}"></iframe>
+            <iframe id="dual-frame-phone" title="Phone preview 390px" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
           </div>
         </div>
+
+        <section class="site-stage" id="site-stage" aria-label="Whole-site overview" ${initView === 'site' ? '' : 'hidden'}>
+          <div class="site-head">
+            <div class="site-filters" role="group" aria-label="Filter routes">
+              <button type="button" class="vbtn" data-site-filter="all" aria-pressed="true">All <span id="site-count-all">0</span></button>
+              <button type="button" class="vbtn" data-site-filter="notes" aria-pressed="false">With notes <span id="site-count-notes">0</span></button>
+              <button type="button" class="vbtn" data-site-filter="issues" aria-pressed="false">With issues <span id="site-count-issues">0</span></button>
+              <span class="size" id="site-summary" style="margin-left:6px;">Discovering routes…</span>
+            </div>
+            <div class="site-actions">
+              <button type="button" class="btn btn--sm btn--ghost" id="site-thumbs-btn" aria-pressed="false" title="Capture static Playwright thumbnails (?__br_nocap=1)">Thumbnails</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="site-refresh-btn" title="Refresh overview">Refresh</button>
+              <button type="button" class="btn btn--sm btn--primary" id="site-note-btn" title="Pin a shared cross-site note">+ Site note</button>
+            </div>
+          </div>
+          <div class="site-grid" id="site-grid" data-density="${initDensity}"></div>
+        </section>
 
         ${safeCompare ? `<div class="compare-stage" id="compare-stage" hidden>
           <span class="compare-badge compare-badge--left">Local branch</span>
@@ -668,10 +818,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         </div>` : ''}
       </main>
 
-      <div class="mode-pill" role="toolbar" aria-label="Canvas tools">
+      <div class="mode-pill" id="mode-pill" role="toolbar" aria-label="Canvas tools" ${initView === 'site' ? 'hidden' : ''}>
         <button type="button" class="mbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
         <button type="button" class="mbtn" data-cmd="remix" aria-pressed="false" title="Click section or block to request A/B/C remixes (r)">Remix</button>
-        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit heading or paragraph copy inline (e)">Edit text</button>
+        <button type="button" class="mbtn" data-cmd="copy-edit" aria-pressed="false" ${initStress !== 'real' ? 'data-stress-locked="true" title="Switch Stress back to Real before editing copy"' : 'title="Edit heading or paragraph copy inline (e)"'}>Edit text</button>
         <span class="pane-chip" id="mode-hint" hidden></span>
         <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>1440</span>
         <span class="m-sep" id="pane-sep" ${isDual ? '' : 'hidden'}></span>
@@ -915,6 +1065,26 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const compareTop = document.getElementById('compare-top');
       const compareDivider = document.getElementById('compare-divider');
       const compareUrl = ${JSON.stringify(safeCompare)};
+      const viewPageBtn = document.getElementById('view-page-btn');
+      const viewSiteBtn = document.getElementById('view-site-btn');
+      const pageVpSeg = document.getElementById('page-vp-seg');
+      const siteDensitySeg = document.getElementById('site-density-seg');
+      const siteStage = document.getElementById('site-stage');
+      const siteGrid = document.getElementById('site-grid');
+      const siteSummary = document.getElementById('site-summary');
+      const siteCountAll = document.getElementById('site-count-all');
+      const siteCountNotes = document.getElementById('site-count-notes');
+      const siteCountIssues = document.getElementById('site-count-issues');
+      const siteThumbsBtn = document.getElementById('site-thumbs-btn');
+      const siteRefreshBtn = document.getElementById('site-refresh-btn');
+      const siteNoteBtn = document.getElementById('site-note-btn');
+      const modePill = document.getElementById('mode-pill');
+      const inspectStressDot = document.getElementById('inspect-stress-dot');
+      const inspectBtnLabel = document.getElementById('inspect-btn-label');
+      const stressNote = document.getElementById('stress-note');
+      const stressBtns = Array.from(document.querySelectorAll('[data-stress]'));
+      const densityBtns = Array.from(document.querySelectorAll('[data-density]'));
+      const siteFilterBtns = Array.from(document.querySelectorAll('[data-site-filter]'));
       const btns = Array.from(document.querySelectorAll('[data-w]'));
       const fullBtn = document.querySelector('[data-full]');
 
@@ -931,6 +1101,20 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       let fullMode = new URLSearchParams(window.location.search).get('full') === '1';
       let dualMode = ${isDual};
       let compareMode = false;
+      let viewMode = ${JSON.stringify(initView)};
+      let siteDensity = ${JSON.stringify(initDensity)};
+      let stressPreset = ${JSON.stringify(initStress)};
+      let siteFilter = 'all';
+      let siteThumbMode = false;
+      let siteRoutes = [];
+      let siteMeta = { totalRoutes: 0, truncated: false, sharedNotes: 0 };
+      const siteDiagByRoute = new Map();
+      const siteFrameToRoute = new Map();
+      const siteLoadedLive = new Set();
+      let siteObserver = null;
+      let siteResizeObserver = null;
+      const MAX_CONCURRENT_SITE_FRAMES = 6;
+      const STRESS_LABELS = { real: 'Real', 'long-copy': 'Long copy', 'short-copy': 'Short copy', 'no-media': 'No media', 'many-items': 'Many items', empty: 'Empty' };
       let activePane = 'desktop';
       let syncScroll = true;
       let lastPath = ${JSON.stringify(targetPath)};
@@ -959,9 +1143,60 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         return frame;
       };
       const allPreviewFrames = () => [frame, dualDeskFrame, dualPhoneFrame, compareLeft].filter(Boolean);
+      const allSiteFrames = () => siteGrid ? Array.from(siteGrid.querySelectorAll('iframe')) : [];
+      const hasActiveMood = () => Boolean(
+        Object.keys(moodState.colors || {}).length
+        || Math.abs((moodState.displayScale || 1) - 1) > 0.005
+        || Math.abs((moodState.rhythmScale || 1) - 1) > 0.005
+        || moodState.radiusPx !== null
+        || moodState.fontPair
+      );
       const postToFrame = (f, msg) => {
         if (!f || !f.contentWindow) return;
         try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
+      };
+      const syncStressUi = () => {
+        const stressed = stressPreset !== 'real';
+        for (const b of stressBtns) b.setAttribute('aria-pressed', String(b.dataset.stress === stressPreset));
+        if (inspectStressDot) inspectStressDot.hidden = !stressed;
+        if (inspectBtnLabel) inspectBtnLabel.textContent = stressed ? 'Inspect · ' + (STRESS_LABELS[stressPreset] || stressPreset) : 'Inspect';
+        if (stressNote) stressNote.hidden = !stressed;
+        const copyBtn = document.querySelector('[data-cmd="copy-edit"]');
+        if (copyBtn) {
+          if (stressed) {
+            copyBtn.dataset.stressLocked = 'true';
+            copyBtn.setAttribute('aria-pressed', 'false');
+            copyBtn.title = 'Switch Stress back to Real before editing copy';
+          } else {
+            delete copyBtn.dataset.stressLocked;
+            copyBtn.title = 'Edit heading or paragraph copy inline (e)';
+          }
+        }
+      };
+      const setStressPreset = (raw, { pushFrames = true, syncUrlNow = true } = {}) => {
+        const next = STRESS_LABELS[raw] ? raw : 'real';
+        stressPreset = next;
+        if (next !== 'real') {
+          const copyBtn = document.querySelector('[data-cmd="copy-edit"]');
+          if (copyBtn && copyBtn.getAttribute('aria-pressed') === 'true') {
+            copyBtn.setAttribute('aria-pressed', 'false');
+            setModeHint('Edit text paused while Stress is active');
+          }
+        }
+        syncStressUi();
+        if (pushFrames) {
+          for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-stress', preset: next });
+          for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-stress', preset: next });
+        }
+        if (viewMode === 'site' && siteThumbMode) {
+          renderSiteGrid();
+        } else if (viewMode === 'site') {
+          for (const card of siteGrid ? siteGrid.querySelectorAll('.site-card') : []) {
+            const stEl = card.querySelector('.site-card__stress');
+            if (stEl) stEl.textContent = next !== 'real' ? (STRESS_LABELS[next] || next) : '';
+          }
+        }
+        if (syncUrlNow) syncUrl();
       };
 
       const selectTab = (tabName) => {
@@ -996,8 +1231,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         } catch {}
         return lastPath || '/';
       };
-      const syncUrl = () => {
-        const p = currentPath();
+      const syncUrl = (pathOverride = null) => {
+        const p = pathOverride || currentPath();
         lastPath = p;
         label.textContent = p;
         const next = new URL(window.location.href);
@@ -1005,6 +1240,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         next.searchParams.set('w', String(curWidth));
         if (dualMode) next.searchParams.set('dual', '1'); else next.searchParams.delete('dual');
         if (fullMode && !dualMode && !compareMode) next.searchParams.set('full', '1'); else next.searchParams.delete('full');
+        if (viewMode === 'site') next.searchParams.set('view', 'site'); else next.searchParams.delete('view');
+        if (viewMode === 'site' && siteDensity !== '1440') next.searchParams.set('density', siteDensity); else next.searchParams.delete('density');
+        if (stressPreset !== 'real') next.searchParams.set('stress', stressPreset); else next.searchParams.delete('stress');
         history.replaceState(null, '', next.toString());
       };
 
@@ -1039,7 +1277,17 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const syncSize = () => {
-        sizeLabel.textContent = dualMode ? '1440+390' : (compareMode ? 'Compare' : (fullMode ? 'Full' : curWidth + 'px'));
+        const inSite = viewMode === 'site';
+        document.body.dataset.view = viewMode;
+        if (viewPageBtn) viewPageBtn.setAttribute('aria-pressed', String(!inSite));
+        if (viewSiteBtn) viewSiteBtn.setAttribute('aria-pressed', String(inSite));
+        if (pageVpSeg) pageVpSeg.hidden = inSite;
+        if (siteDensitySeg) siteDensitySeg.hidden = !inSite;
+        if (modePill) modePill.hidden = inSite;
+        for (const db of densityBtns) db.setAttribute('aria-pressed', String(db.dataset.density === siteDensity));
+        sizeLabel.textContent = inSite
+          ? 'Site · ' + (siteDensity === 'both' ? '1440+390' : siteDensity)
+          : (dualMode ? '1440+390' : (compareMode ? 'Compare' : (fullMode ? 'Full' : curWidth + 'px')));
         dualBtn.setAttribute('aria-pressed', String(dualMode));
         if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode));
         if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
@@ -1047,7 +1295,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (paneChip) paneChip.hidden = !dualMode;
         if (paneSep) paneSep.hidden = !dualMode;
         if (syncBtn) syncBtn.hidden = !dualMode;
-        stage.dataset.full = String(fullMode && !dualMode && !compareMode);
+        stage.dataset.full = String(!inSite && fullMode && !dualMode && !compareMode);
       };
 
       const setActivePane = (name) => {
@@ -1068,27 +1316,360 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         syncUrl();
       };
 
-      const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false }) => {
-        const p = currentPath();
+      const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
+        const p = pathOverride || currentPath();
+        lastPath = p;
+        viewMode = 'page';
         dualMode = Boolean(nextDual);
         compareMode = Boolean(nextCompare && compareUrl);
         fullMode = Boolean(nextFull && !dualMode && !compareMode);
+        if (siteStage) siteStage.hidden = true;
         stageFit.hidden = dualMode || compareMode;
         dualStage.hidden = !dualMode;
         if (compareStage) compareStage.hidden = !compareMode;
         if (dualMode) {
-          if (dualDeskFrame.getAttribute('src') === 'about:blank') dualDeskFrame.src = p;
-          if (dualPhoneFrame.getAttribute('src') === 'about:blank') dualPhoneFrame.src = p;
+          if (dualDeskFrame.getAttribute('src') === 'about:blank' || pathOverride) {
+            if (dualDeskFrame.getAttribute('src') !== p) dualDeskFrame.src = p;
+          }
+          if (dualPhoneFrame.getAttribute('src') === 'about:blank' || pathOverride) {
+            if (dualPhoneFrame.getAttribute('src') !== p) dualPhoneFrame.src = p;
+          }
         } else if (compareMode && compareLeft && compareRight) {
-          compareLeft.src = p;
-          compareRight.src = compareUrl.replace(/\\/$/, '') + p;
+          if (compareLeft.getAttribute('src') !== p) compareLeft.src = p;
+          const cmpTarget = compareUrl.replace(/\\/$/, '') + p;
+          if (compareRight.getAttribute('src') !== cmpTarget) compareRight.src = cmpTarget;
         } else {
-          if (frame.getAttribute('src') === 'about:blank') frame.src = p;
+          if (frame.getAttribute('src') === 'about:blank' || pathOverride) {
+            if (frame.getAttribute('src') !== p) frame.src = p;
+          }
           frame.style.width = fullMode ? '100%' : curWidth + 'px';
         }
         syncSize();
         syncFit();
+        syncUrl(pathOverride);
+      };
+
+      const setViewMode = (nextView, pathOverride = null) => {
+        const next = nextView === 'site' ? 'site' : 'page';
+        viewMode = next;
+        closePops();
+        if (next === 'site') {
+          stageFit.hidden = true;
+          dualStage.hidden = true;
+          if (compareStage) compareStage.hidden = true;
+          if (siteStage) siteStage.hidden = false;
+          syncSize();
+          syncUrl();
+          loadOverview();
+        } else {
+          setMode({ dual: dualMode, compare: compareMode, full: fullMode, pathOverride });
+        }
+      };
+
+      const openRouteFromOverview = (routePath) => {
+        const target = routePath || '/';
+        lastPath = target;
+        label.textContent = target;
+        setViewMode('page', target);
+        renderVariantBar();
+      };
+
+      const setSiteDensity = (nextDensity) => {
+        if (!['1440', '390', 'both'].includes(nextDensity)) return;
+        siteDensity = nextDensity;
+        if (siteGrid) siteGrid.dataset.density = siteDensity;
+        syncSize();
         syncUrl();
+        if (viewMode === 'site') renderSiteGrid();
+      };
+
+      const siteCardIssueSummary = (item) => {
+        const diag = siteDiagByRoute.get(item.path) || {};
+        const errors = [];
+        const warns = [];
+        if (item.status === 0 || item.status >= 400) errors.push('HTTP ' + (item.status || 'ERR'));
+        if ((diag.overflowPx || 0) > 1) errors.push('+' + diag.overflowPx + 'px ovf');
+        if ((diag.brokenImages || 0) > 0) errors.push(diag.brokenImages + ' img');
+        if ((diag.consoleErrors || 0) > 0) warns.push(diag.consoleErrors + ' err');
+        if ((diag.h1Lines || 0) > 4) warns.push('h1 ' + diag.h1Lines + 'L');
+        if ((diag.cls || 0) >= 0.1) warns.push('CLS ' + diag.cls);
+        if (Array.isArray(diag.stressIssues) && diag.stressIssues.length) {
+          for (const si of diag.stressIssues) {
+            if (si.code === 'overflow' && (diag.overflowPx || 0) > 1) continue;
+            warns.push(si.code);
+          }
+        }
+        const level = errors.length ? 'error' : (warns.length ? 'warn' : 'ok');
+        const labelTxt = errors.length ? errors[0] : (warns.length ? warns[0] : (diag.cls > 0 ? 'OK · CLS ' + diag.cls : 'OK'));
+        return { level, errorCount: errors.length, warnCount: warns.length, label: labelTxt, detail: [...errors, ...warns].join(' · ') };
+      };
+
+      const scaleSitePreview = (previewEl) => {
+        const ifr = previewEl.querySelector('iframe');
+        if (!ifr) return;
+        const targetW = Number(previewEl.dataset.vw) || 1440;
+        const availW = previewEl.clientWidth;
+        if (availW < 20) return;
+        const scale = availW / targetW;
+        ifr.style.width = targetW + 'px';
+        ifr.style.height = Math.max(240, Math.round(previewEl.clientHeight / Math.max(0.05, scale))) + 'px';
+        ifr.style.transform = 'scale(' + scale.toFixed(4) + ')';
+      };
+
+      const hydrateSiteLiveFrame = (previewEl, routeItem, vw, forceLive = false) => {
+        if (!previewEl || previewEl.querySelector('iframe')) return;
+        const urlPath = routeItem.url || routeItem.path || '/';
+        const useThumb = siteThumbMode && !forceLive && !hasActiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
+        if (useThumb) {
+          if (previewEl.querySelector('img')) return;
+          const img = document.createElement('img');
+          img.alt = routeItem.path + ' ' + vw + 'px thumbnail';
+          img.loading = 'lazy';
+          img.src = '/__review/thumb?path=' + encodeURIComponent(urlPath) + '&w=' + vw + '&stress=' + encodeURIComponent(stressPreset);
+          img.addEventListener('error', () => {
+            img.remove();
+            hydrateSiteLiveFrame(previewEl, routeItem, vw, true);
+          }, { once: true });
+          previewEl.textContent = '';
+          previewEl.appendChild(img);
+          return;
+        }
+        const ifr = document.createElement('iframe');
+        ifr.title = routeItem.path + ' preview ' + vw + 'px';
+        ifr.loading = 'lazy';
+        ifr.src = urlPath;
+        siteFrameToRoute.set(ifr, routeItem.path);
+        ifr.addEventListener('load', () => {
+          postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: vw === 390 ? 'phone' : 'desktop' });
+          if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+          if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+          for (const [rid, vkey] of selectedByRemix.entries()) {
+            if (vkey) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+          }
+          scaleSitePreview(previewEl);
+        });
+        previewEl.textContent = '';
+        previewEl.appendChild(ifr);
+        scaleSitePreview(previewEl);
+      };
+
+      const updateSiteCountsAndSummary = () => {
+        const total = siteRoutes.length;
+        let withNotes = 0;
+        let withIssues = 0;
+        for (const item of siteRoutes) {
+          if (item.openNotes > 0) withNotes += 1;
+          const info = siteCardIssueSummary(item);
+          if (info.level !== 'ok') withIssues += 1;
+        }
+        if (siteCountAll) siteCountAll.textContent = String(total);
+        if (siteCountNotes) siteCountNotes.textContent = String(withNotes);
+        if (siteCountIssues) siteCountIssues.textContent = String(withIssues);
+        if (siteSummary) {
+          const parts = [total + ' route' + (total === 1 ? '' : 's')];
+          if (withIssues > 0) parts.push(withIssues + ' with issues');
+          if (withNotes > 0) parts.push(withNotes + ' with notes');
+          if (siteMeta.sharedNotes > 0) parts.push(siteMeta.sharedNotes + ' shared');
+          if (siteMeta.truncated) parts.push('capped at ' + total + '/' + siteMeta.totalRoutes);
+          if (stressPreset !== 'real') parts.push('Stress: ' + (STRESS_LABELS[stressPreset] || stressPreset));
+          siteSummary.textContent = parts.join(' · ');
+        }
+      };
+
+      const renderSiteGrid = () => {
+        if (!siteGrid) return;
+        if (siteObserver) { siteObserver.disconnect(); siteObserver = null; }
+        if (siteResizeObserver) { siteResizeObserver.disconnect(); siteResizeObserver = null; }
+        siteFrameToRoute.clear();
+        siteGrid.dataset.density = siteDensity;
+        siteGrid.innerHTML = '';
+        updateSiteCountsAndSummary();
+        for (const fb of siteFilterBtns) fb.setAttribute('aria-pressed', String(fb.dataset.siteFilter === siteFilter));
+        if (siteThumbsBtn) {
+          siteThumbsBtn.setAttribute('aria-pressed', String(siteThumbMode));
+          siteThumbsBtn.textContent = siteThumbMode ? 'Live' : 'Thumbnails';
+        }
+
+        const shown = siteRoutes.filter((item) => {
+          if (siteFilter === 'notes') return item.openNotes > 0;
+          if (siteFilter === 'issues') return siteCardIssueSummary(item).level !== 'ok';
+          return true;
+        });
+        if (!shown.length) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-hint';
+          empty.textContent = siteRoutes.length ? 'No routes match this filter.' : 'No routes discovered yet.';
+          siteGrid.appendChild(empty);
+          return;
+        }
+
+        const pendingPreviews = [];
+        const forceLiveCount = siteThumbMode ? 0 : MAX_CONCURRENT_SITE_FRAMES;
+        let mountedCount = 0;
+
+        if (typeof IntersectionObserver !== 'undefined') {
+          siteObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const pEl = entry.target;
+              const rPath = pEl.dataset.route;
+              const vw = Number(pEl.dataset.vw) || 1440;
+              const routeItem = siteRoutes.find((r) => r.path === rPath);
+              if (routeItem) hydrateSiteLiveFrame(pEl, routeItem, vw, false);
+              siteObserver?.unobserve(pEl);
+            }
+          }, { root: stage, rootMargin: '180px' });
+        }
+
+        if (typeof ResizeObserver !== 'undefined') {
+          siteResizeObserver = new ResizeObserver((entries) => {
+            for (const entry of entries) scaleSitePreview(entry.target);
+          });
+        }
+
+        const widths = siteDensity === 'both' ? [1440, 390] : [Number(siteDensity) === 390 ? 390 : 1440];
+        for (const item of shown) {
+          const info = siteCardIssueSummary(item);
+          const card = document.createElement('article');
+          card.className = 'site-card';
+          card.dataset.route = item.path;
+          card.dataset.level = info.level;
+
+          const head = document.createElement('div');
+          head.className = 'site-card__head';
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'site-card__open';
+          openBtn.title = 'Open ' + item.path + ' in Page view';
+          const pathSpan = document.createElement('span');
+          pathSpan.className = 'site-card__path';
+          pathSpan.textContent = item.path;
+          openBtn.appendChild(pathSpan);
+          openBtn.addEventListener('click', () => openRouteFromOverview(item.path));
+
+          const badges = document.createElement('div');
+          badges.className = 'site-card__badges';
+          const stBadge = document.createElement('span');
+          const statusCls = item.status >= 200 && item.status < 300 ? 'sbadge--ok' : (item.status >= 300 && item.status < 400 ? 'sbadge--warn' : 'sbadge--error');
+          stBadge.className = 'sbadge ' + statusCls;
+          stBadge.textContent = item.status ? String(item.status) : 'ERR';
+          badges.appendChild(stBadge);
+
+          const chkBadge = document.createElement('span');
+          chkBadge.className = 'sbadge ' + (info.level === 'error' ? 'sbadge--error' : (info.level === 'warn' ? 'sbadge--warn' : 'sbadge--ok'));
+          chkBadge.textContent = info.label;
+          if (info.detail) chkBadge.title = info.detail;
+          badges.appendChild(chkBadge);
+
+          if (item.openNotes > 0) {
+            const ntBadge = document.createElement('span');
+            ntBadge.className = 'sbadge sbadge--note';
+            ntBadge.textContent = item.openNotes + ' note' + (item.openNotes === 1 ? '' : 's');
+            badges.appendChild(ntBadge);
+          }
+
+          head.append(openBtn, badges);
+
+          const body = document.createElement('div');
+          body.className = 'site-card__body';
+          body.addEventListener('click', () => openRouteFromOverview(item.path));
+
+          const cardPreviews = [];
+          for (const vw of widths) {
+            const preview = document.createElement('div');
+            preview.className = 'site-preview ' + (vw === 390 ? 'site-preview--phone' : 'site-preview--desktop');
+            preview.dataset.route = item.path;
+            preview.dataset.vw = String(vw);
+            const ph = document.createElement('div');
+            ph.className = 'site-preview__placeholder';
+            ph.textContent = vw + 'px';
+            preview.appendChild(ph);
+            body.appendChild(preview);
+            cardPreviews.push({ preview, vw });
+            if (siteResizeObserver) siteResizeObserver.observe(preview);
+            if (!siteThumbMode && mountedCount < forceLiveCount) {
+              hydrateSiteLiveFrame(preview, item, vw, true);
+              mountedCount += 1;
+            } else if (siteObserver) {
+              siteObserver.observe(preview);
+            } else {
+              pendingPreviews.push({ preview, item, vw });
+            }
+          }
+
+          const upgradeCardToLive = () => {
+            if (!siteThumbMode) return;
+            for (const cp of cardPreviews) {
+              if (!cp.preview.querySelector('iframe')) hydrateSiteLiveFrame(cp.preview, item, cp.vw, true);
+            }
+          };
+          card.addEventListener('pointerenter', upgradeCardToLive, { once: true });
+          card.addEventListener('focusin', upgradeCardToLive, { once: true });
+
+          const foot = document.createElement('div');
+          foot.className = 'site-card__foot';
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'site-card__title';
+          titleSpan.textContent = item.title || item.url || item.path;
+          const stressSpan = document.createElement('span');
+          stressSpan.className = 'site-card__stress';
+          stressSpan.textContent = stressPreset !== 'real' ? (STRESS_LABELS[stressPreset] || stressPreset) : '';
+          foot.append(titleSpan, stressSpan);
+
+          card.append(head, body, foot);
+          siteGrid.appendChild(card);
+        }
+
+        if (pendingPreviews.length) {
+          for (const p of pendingPreviews.slice(0, MAX_CONCURRENT_SITE_FRAMES)) {
+            hydrateSiteLiveFrame(p.preview, p.item, p.vw, false);
+          }
+        }
+      };
+
+      const updateSiteCardBadges = (routePath) => {
+        if (!siteGrid) return;
+        const item = siteRoutes.find((r) => r.path === routePath);
+        if (!item) return;
+        const card = Array.from(siteGrid.querySelectorAll('.site-card')).find((el) => el.dataset.route === routePath);
+        if (!card) return;
+        const info = siteCardIssueSummary(item);
+        card.dataset.level = info.level;
+        const badges = card.querySelector('.site-card__badges');
+        if (!badges) return;
+        const kids = badges.querySelectorAll('.sbadge');
+        if (kids[1]) {
+          kids[1].className = 'sbadge ' + (info.level === 'error' ? 'sbadge--error' : (info.level === 'warn' ? 'sbadge--warn' : 'sbadge--ok'));
+          kids[1].textContent = info.label;
+          kids[1].title = info.detail || '';
+        }
+        const existingNote = badges.querySelector('.sbadge--note');
+        if (item.openNotes > 0) {
+          const txt = item.openNotes + ' note' + (item.openNotes === 1 ? '' : 's');
+          if (existingNote) existingNote.textContent = txt;
+          else {
+            const ntBadge = document.createElement('span');
+            ntBadge.className = 'sbadge sbadge--note';
+            ntBadge.textContent = txt;
+            badges.appendChild(ntBadge);
+          }
+        } else if (existingNote) {
+          existingNote.remove();
+        }
+        updateSiteCountsAndSummary();
+      };
+
+      const loadOverview = async () => {
+        try {
+          const res = await fetch('/__review/overview', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          siteRoutes = Array.isArray(data.routes) ? data.routes : [];
+          siteMeta = { totalRoutes: data.totalRoutes || siteRoutes.length, truncated: Boolean(data.truncated), sharedNotes: data.sharedNotes || 0 };
+          renderSiteGrid();
+        } catch {
+          if (siteSummary) siteSummary.textContent = 'Failed to load routes';
+        }
       };
 
       // Route switcher
@@ -1151,10 +1732,25 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           else if (lvl === 'warn' && worst === 'ok') worst = 'warn';
         };
         for (const d of diagByFrame.values()) {
-          if (d.overflowPx > 1) { bump('error'); rows.push({ label: d.frameName + ': overflow', val: '+' + d.overflowPx + 'px', lvl: 'error' }); }
-          if (d.brokenImages > 0) { bump('error'); rows.push({ label: d.frameName + ': broken images', val: String(d.brokenImages), lvl: 'error' }); }
-          if (d.consoleErrors > 0) { bump('warn'); rows.push({ label: d.frameName + ': console errors', val: String(d.consoleErrors), lvl: 'warn' }); }
-          if (d.h1Lines > 4) { bump('warn'); rows.push({ label: d.frameName + ': h1 wrap', val: d.h1Lines + ' lines', lvl: 'warn' }); }
+          if ((d.overflowPx || 0) > 1) { bump('error'); rows.push({ label: d.frameName + ': overflow', val: '+' + d.overflowPx + 'px', lvl: 'error' }); }
+          if ((d.brokenImages || 0) > 0) { bump('error'); rows.push({ label: d.frameName + ': broken images', val: String(d.brokenImages), lvl: 'error' }); }
+          if ((d.consoleErrors || 0) > 0) { bump('warn'); rows.push({ label: d.frameName + ': console errors', val: String(d.consoleErrors), lvl: 'warn' }); }
+          if ((d.h1Lines || 0) > 4) { bump('warn'); rows.push({ label: d.frameName + ': h1 wrap', val: d.h1Lines + ' lines', lvl: 'warn' }); }
+          if ((d.cls || 0) >= 0.1) { bump('warn'); rows.push({ label: d.frameName + ': layout shift', val: 'CLS ' + d.cls, lvl: 'warn' }); }
+          if (Array.isArray(d.stressIssues)) {
+            for (const si of d.stressIssues.slice(0, 4)) {
+              if (si.code === 'overflow' && (d.overflowPx || 0) > 1) continue;
+              bump('warn');
+              rows.push({ label: d.frameName + ': ' + si.label, val: d.stressPreset || stressPreset, lvl: 'warn' });
+            }
+          }
+          if (Array.isArray(d.issues)) {
+            for (const iss of d.issues) {
+              if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
+              bump('warn');
+              rows.push({ label: d.frameName + ': ' + iss.label, val: iss.code, lvl: 'warn' });
+            }
+          }
         }
         diagBtn.dataset.level = worst;
         diagBtn.textContent = worst === 'ok' ? 'Checks OK' : (worst === 'error' ? rows.length + ' issue' + (rows.length === 1 ? '' : 's') : rows.length + ' warning' + (rows.length === 1 ? '' : 's'));
@@ -1164,11 +1760,18 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         } else {
           for (const r of rows) {
             const li = document.createElement('li');
-            li.innerHTML = '<span>' + r.label + '</span><span class="size" style="color:' + (r.lvl === 'error' ? '#fca5a5' : '#fcd34d') + '">' + r.val + '</span>';
+            const lbl = document.createElement('span');
+            lbl.textContent = r.label;
+            const val = document.createElement('span');
+            val.className = 'size';
+            val.style.color = r.lvl === 'error' ? '#fca5a5' : '#fcd34d';
+            val.textContent = r.val;
+            li.append(lbl, val);
             diagList.appendChild(li);
           }
         }
-        diagMeta.textContent = 'Checked ' + diagByFrame.size + ' pane(s) at ' + lastPath;
+        const stressTag = stressPreset !== 'real' ? ' · Stress: ' + (STRESS_LABELS[stressPreset] || stressPreset) : '';
+        diagMeta.textContent = 'Checked ' + diagByFrame.size + ' pane(s) at ' + lastPath + stressTag;
       };
 
       // Design tab: Mood + Element Tune
@@ -1234,6 +1837,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const broadcastMood = () => {
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
         for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+        if (viewMode === 'site') {
+          if (siteThumbMode && hasActiveMood()) {
+            renderSiteGrid();
+            return;
+          }
+          for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+        }
       };
       const renderMoodColors = () => {
         const names = Object.keys(moodBaseline.colors);
@@ -1352,6 +1962,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
           postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
         }
+        for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
         tunerChanges = [];
       });
       const modeHint = document.getElementById('mode-hint');
@@ -1391,6 +2002,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               page: lastPath || '/',
               selector: ':root',
               label: 'Design studio',
+              ...(stressPreset !== 'real' ? { stressPreset } : {}),
               tunerChanges: changes,
               text: 'Design update (' + changes.length + ' change' + (changes.length === 1 ? '' : 's') + ')',
             }),
@@ -1491,6 +2103,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               label: 'New ' + insertType + ' section',
               sectionSelector: insertAnchor.selector,
               sectionLabel: insertAnchor.label,
+              ...(stressPreset !== 'real' ? { stressPreset } : {}),
               variantCount: insertCount,
               insertSpec: {
                 position: insertPosition,
@@ -1584,6 +2197,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               page: lastPath || '/',
               selector: 'main',
               label: 'Section Order',
+              ...(stressPreset !== 'real' ? { stressPreset } : {}),
               sectionOrder: orderCurrent,
               text: 'Reorder sections: ' + orderCurrent.map((s) => s.label).join(' -> '),
             }),
@@ -1691,6 +2305,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               label: remixTarget.label,
               sectionSelector: remixTarget.selector,
               sectionLabel: remixTarget.label,
+              ...(stressPreset !== 'real' ? { stressPreset } : {}),
               intentTags,
               variantCount: remixCount,
               mediaAssets: remixTarget.mediaAssets || [],
@@ -1721,6 +2336,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
       const broadcastVariant = (remixId, key) => {
         for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
+        for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
       };
       const readyRemixesForRoute = () => {
         const cur = lastPath || '/';
@@ -1810,6 +2426,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       variantIterate.addEventListener('click', () => sendDecision('iterate'));
       variantDiscard.addEventListener('click', () => sendDecision('discard'));
 
+      const syncVariantSelectionToFrames = (f) => {
+        for (const [rid, vkey] of selectedByRemix.entries()) {
+          if (vkey) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+        }
+      };
       const loadVariants = async () => {
         try {
           const res = await fetch('/__review/variants', { cache: 'no-store' });
@@ -1867,6 +2488,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const draftTags = new Set();
       let sendDirection = '';
       let cachedComments = [];
+      let lastStore = null;
 
       for (const [id, lbl] of NOTE_TAGS) {
         const b = document.createElement('button');
@@ -1892,6 +2514,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (!currentDraft) return;
         const payload = {
           ...currentDraft,
+          ...(stressPreset !== 'real' && !currentDraft.stressPreset ? { stressPreset } : {}),
           tags: tagsOverride || Array.from(draftTags),
           text: tagsOverride ? '' : commentText.value.trim(),
         };
@@ -1946,6 +2569,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       });
 
       const renderNotes = (store) => {
+        if (store && typeof store === 'object') lastStore = store;
         const all = Array.isArray(store?.comments) ? store.comments : [];
         cachedComments = all;
         const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
@@ -1968,12 +2592,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           meta.className = 'note-meta';
           const sel = document.createElement('span');
           sel.className = 'note-sel';
-          sel.textContent = (c.sectionLabel || c.label || c.selector || 'element');
+          sel.textContent = (c.kind === 'site' || c.scope === 'shared' ? 'Shared · ' : '') + (c.sectionLabel || c.label || c.selector || 'element');
           const st = document.createElement('span');
-          st.textContent = c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : (c.kind === 'copy' ? 'copy' : c.status))));
+          st.textContent = c.kind === 'site' ? 'site' : (c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : (c.kind === 'copy' ? 'copy' : c.status)))));
           meta.append(sel, st);
 
           const detailLines = [];
+          if (c.stressPreset) detailLines.push('Stress: ' + c.stressPreset);
           if (c.kind === 'insert' && c.insertSpec) {
             detailLines.push(c.insertSpec.sectionType + ' · ' + c.insertSpec.position + ' ' + (c.insertSpec.anchorLabel || c.insertSpec.anchorSelector));
           }
@@ -2082,6 +2707,20 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             const store = JSON.parse(ev.data);
             renderNotes(store);
             updatePendingIndicator(store);
+            for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-store', store });
+            if (viewMode === 'site' && siteRoutes.length) {
+              const active = (store.comments || []).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
+              const shared = active.filter((c) => c.kind === 'site' || c.scope === 'shared').length;
+              const counts = new Map();
+              for (const c of active) {
+                if (c.kind === 'site' || c.scope === 'shared') continue;
+                const p = c.page === '/index.html' ? '/' : (c.page || '/');
+                counts.set(p, (counts.get(p) || 0) + 1);
+              }
+              siteMeta.sharedNotes = shared;
+              siteRoutes = siteRoutes.map((r) => ({ ...r, openNotes: counts.get(r.path) || 0, sharedNotes: shared }));
+              for (const item of siteRoutes) updateSiteCardBadges(item.path);
+            }
           } catch {
             checkPendingFromStore();
           }
@@ -2119,6 +2758,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           const b = document.querySelector('[data-cmd="' + cmd + '"]');
           if (b) b.setAttribute('aria-pressed', 'false');
         }
+        setStressPreset('real');
       });
 
       const applyDockState = (s) => {
@@ -2135,10 +2775,30 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (event.origin !== window.location.origin) return;
         const data = event.data;
         if (!data || typeof data !== 'object') return;
+        const siteFrame = allSiteFrames().find((f) => f.contentWindow === event.source);
+        if (siteFrame) {
+          const rPath = siteFrameToRoute.get(siteFrame) || data.route || '/';
+          if (data.type === 'baseline-review:overlay-ready') {
+            postToFrame(siteFrame, { type: 'baseline-review:shell-ready', pane: Number(siteFrame.parentElement?.dataset?.vw) === 390 ? 'phone' : 'desktop' });
+            if (stressPreset !== 'real') postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+            if (hasActiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+            for (const [rid, vkey] of selectedByRemix.entries()) {
+              if (vkey) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+            }
+          } else if (data.type === 'baseline-review:diagnostics') {
+            siteDiagByRoute.set(rPath, data);
+            updateSiteCardBadges(rPath);
+          }
+          return;
+        }
         const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
         const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
         if (data.type === 'baseline-review:overlay-ready') {
           postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
+          if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
+          if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+          if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+          syncVariantSelectionToFrames(srcFrame);
           if (data.route && data.route.startsWith('/')) {
             lastPath = data.route;
             label.textContent = data.route;
@@ -2165,6 +2825,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         if (data.type === 'baseline-review:diagnostics') {
           diagByFrame.set(frameName, { ...data, frameName });
+          if (data.route) {
+            siteDiagByRoute.set(data.route, data);
+            if (viewMode === 'site') updateSiteCardBadges(data.route);
+          }
           renderDiagnostics();
           return;
         }
@@ -2287,10 +2951,37 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (st) st.textContent = syncScroll ? 'ON' : 'OFF';
       });
       dualBtn.addEventListener('click', () => setMode({ dual: !dualMode, compare: false }));
+      if (viewPageBtn) viewPageBtn.addEventListener('click', () => setViewMode('page'));
+      if (viewSiteBtn) viewSiteBtn.addEventListener('click', () => setViewMode('site'));
+      for (const db of densityBtns) db.addEventListener('click', () => setSiteDensity(db.dataset.density));
+      for (const fb of siteFilterBtns) fb.addEventListener('click', () => { siteFilter = fb.dataset.siteFilter || 'all'; renderSiteGrid(); });
+      if (siteThumbsBtn) siteThumbsBtn.addEventListener('click', () => { siteThumbMode = !siteThumbMode; renderSiteGrid(); });
+      if (siteRefreshBtn) siteRefreshBtn.addEventListener('click', () => loadOverview());
+      if (siteNoteBtn) siteNoteBtn.addEventListener('click', () => {
+        currentDraft = {
+          kind: 'site',
+          scope: 'shared',
+          page: '*',
+          selector: 'site',
+          label: 'Shared across site',
+          ...(stressPreset !== 'real' ? { stressPreset } : {}),
+        };
+        draftSourceFrame = null;
+        commentTarget.textContent = 'Shared site note (applies across routes)';
+        commentComposer.hidden = false;
+        selectTab('notes');
+        window.setTimeout(() => commentText.focus(), 40);
+      });
+      for (const sb of stressBtns) sb.addEventListener('click', () => setStressPreset(sb.dataset.stress));
       if (compareBtn) compareBtn.addEventListener('click', () => setMode({ dual: false, compare: !compareMode }));
       for (const btn of document.querySelectorAll('[data-cmd]')) {
         btn.addEventListener('click', () => {
           const cmd = btn.dataset.cmd;
+          if (cmd === 'copy-edit' && stressPreset !== 'real') {
+            btn.setAttribute('aria-pressed', 'false');
+            setModeHint('Switch Stress back to Real before editing copy');
+            return;
+          }
           const isCanvasTool = cmd === 'pick' || cmd === 'remix' || cmd === 'copy-edit';
           const isGlobalToggle = cmd === 'guides' || cmd === 'reduced-motion' || cmd === 'pause-motion';
           if (isCanvasTool || isGlobalToggle) {
@@ -2380,7 +3071,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         else if (e.key === 'ArrowRight') { e.preventDefault(); applyWidth(curWidth + step); }
       });
 
-      if (fullMode && !dualMode) setMode({ dual: false, compare: false, full: true });
+      syncStressUi();
+      if (viewMode === 'site') setViewMode('site');
+      else if (fullMode && !dualMode) setMode({ dual: false, compare: false, full: true });
       else { syncFit(); syncSize(); }
       loadVariants();
     })();
