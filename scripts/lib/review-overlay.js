@@ -1571,6 +1571,11 @@
       this._shellHosted = false;
       this._reducedMotion = false;
       this._guidesOn = false;
+      this._remixMode = false;
+      this._variantCache = new Map();
+      this._variantOriginals = new Map();
+      this._remixHoverEl = null;
+      this._remixComposerEl = null;
       this._paneName = 'single';
       this._guidesEl = null;
       this._suppressScrollEcho = false;
@@ -1596,6 +1601,8 @@
         if (data.type !== 'baseline-review:cmd') return;
         const act = data.action;
         if (act === 'pick') this._setPickMode(!this.state.pickMode);
+        else if (act === 'remix') this._setRemixMode(!this._remixMode);
+        else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null);
         else if (act === 'copy-edit') this._setCopyMode(!this.state.copyMode);
         else if (act === 'pause-motion') this._setMotionPaused(!this.state.motionPaused);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
@@ -1656,9 +1663,365 @@
         window.removeEventListener('resize', onResize);
         clearTimeout(diagTimer);
         this._setGuides(false);
+        this._setRemixMode(false);
       };
 
       try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
+    }
+
+    _setRemixMode(on) {
+      this._remixMode = Boolean(on);
+      if (this._remixMode) {
+        if (this.state.pickMode) this._setPickMode(false);
+        if (this.state.copyMode) this._setCopyMode(false);
+        if (!this._remixMoveHandler) {
+          this._remixMoveHandler = (e) => {
+            if (!this._remixMode) return;
+            const raw = document.elementFromPoint(e.clientX, e.clientY);
+            if (!raw || raw.closest?.('baseline-review-overlay')) {
+              this.els.hoverBox.hidden = true;
+              this.els.hoverTip.hidden = true;
+              return;
+            }
+            const sec = raw.closest('main > section, section, header, footer');
+            if (!sec) return;
+            this._remixHoverEl = sec;
+            const r = sec.getBoundingClientRect();
+            this.els.hoverBox.hidden = false;
+            this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
+            const ctx = sectionContextFor(sec);
+            this.els.hoverTip.hidden = false;
+            this.els.hoverTip.textContent = `Remix: ${ctx.sectionLabel || ctx.sectionSelector || 'section'}`;
+            const tipPos = clampBox(r.left + 8, Math.max(8, r.top + 8), 240, 26, 16);
+            this.els.hoverTip.style.left = `${tipPos.left}px`;
+            this.els.hoverTip.style.top = `${tipPos.top}px`;
+          };
+          this._remixClickHandler = (e) => {
+            if (!this._remixMode) return;
+            if (e.composedPath().some((n) => n?.tagName?.toLowerCase?.() === 'baseline-review-overlay')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const raw = document.elementFromPoint(e.clientX, e.clientY);
+            const sec = raw?.closest?.('main > section, section, header, footer');
+            if (sec) this._openRemixComposer(sec, raw);
+          };
+          this._remixKeyHandler = (e) => {
+            if (e.key === 'Escape' && this._remixMode) this._setRemixMode(false);
+          };
+        }
+        window.addEventListener('pointermove', this._remixMoveHandler, true);
+        window.addEventListener('click', this._remixClickHandler, true);
+        window.addEventListener('keydown', this._remixKeyHandler, true);
+        this._notify('Click a section to remix');
+      } else {
+        if (this._remixMoveHandler) window.removeEventListener('pointermove', this._remixMoveHandler, true);
+        if (this._remixClickHandler) window.removeEventListener('click', this._remixClickHandler, true);
+        if (this._remixKeyHandler) window.removeEventListener('keydown', this._remixKeyHandler, true);
+        this.els.hoverBox.hidden = true;
+        this.els.hoverBox.style.cssText = '';
+        this.els.hoverTip.hidden = true;
+        this._closeRemixComposer();
+      }
+      this._postShellState();
+    }
+
+    _closeRemixComposer() {
+      if (this._remixComposerEl) {
+        this._remixComposerEl.remove();
+        this._remixComposerEl = null;
+      }
+    }
+
+    _openRemixComposer(sec, clickedEl = null) {
+      this._closeRemixComposer();
+      if (!this.shadowRoot) return;
+      const inlineTags = new Set(['span', 'em', 'strong', 'i', 'b', 'small', 'mark', 'a', 'svg', 'path', 'circle']);
+      let blockEl = clickedEl && clickedEl !== sec ? clickedEl : sec;
+      while (blockEl && blockEl !== sec && inlineTags.has(blockEl.tagName?.toLowerCase?.())) {
+        blockEl = blockEl.parentElement;
+      }
+      if (!blockEl || !blockEl.isConnected) blockEl = sec;
+
+      let targetEl = sec;
+      let scopeMode = 'section';
+      const intents = ['Bolder', 'Calmer', 'Asymmetric', 'Editorial', 'Tighter', 'More spacious', 'High contrast', 'Cardless'];
+      const chosen = new Set();
+      let variantCount = 3;
+
+      const describeTarget = (el) => {
+        const sel = selectorFor(el);
+        const tag = el.tagName.toLowerCase();
+        const isSection = el.matches?.('main > section, section, header, footer');
+        if (isSection) {
+          const ctx = sectionContextFor(el);
+          return { selector: ctx.sectionSelector || sel, label: ctx.sectionLabel || sel, tag };
+        }
+        const firstCls = el.classList?.[0] ? `.${el.classList[0]}` : '';
+        const childCount = el.children?.length || 0;
+        const suffix = childCount > 1 ? ` (${childCount} items)` : '';
+        return { selector: sel, label: `${tag}${el.id ? '#' + el.id : firstCls}${suffix}`, tag };
+      };
+
+      const paintTargetBox = () => {
+        const r = targetEl.getBoundingClientRect();
+        this.els.hoverBox.hidden = false;
+        this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
+        const info = describeTarget(targetEl);
+        this.els.hoverTip.hidden = false;
+        this.els.hoverTip.textContent = `Remix ${scopeMode}: ${info.label}`;
+      };
+
+      const card = document.createElement('div');
+      card.setAttribute('data-br-remix-composer', 'true');
+      card.style.cssText = 'pointer-events:auto;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;width:min(500px,calc(100vw - 24px));background:#18181b;color:#f4f4f5;border:1px solid rgba(167,139,250,0.5);border-radius:14px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,0.65);font:400 13px/1.4 system-ui,-apple-system,sans-serif;display:grid;gap:10px;';
+
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const title = document.createElement('strong');
+      title.style.cssText = 'font-size:13px;color:#ede9fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = 'Close';
+      closeBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#d4d4d8;border-radius:999px;padding:3px 10px;font:inherit;font-size:11px;cursor:pointer;';
+      closeBtn.addEventListener('click', () => this._closeRemixComposer());
+      head.append(title, closeBtn);
+
+      const scopeRow = document.createElement('div');
+      scopeRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);font-size:11px;color:#c4b5fd;';
+      const scopeBtns = document.createElement('div');
+      scopeBtns.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      const mkScopeBtn = (txt, mode) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = txt;
+        b.dataset.scope = mode;
+        b.style.cssText = 'border:1px solid rgba(167,139,250,0.35);border-radius:999px;padding:2px 9px;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;';
+        b.addEventListener('click', () => {
+          scopeMode = mode;
+          targetEl = mode === 'block' ? blockEl : sec;
+          syncScopeUi();
+        });
+        return b;
+      };
+      const secBtn = mkScopeBtn('Section', 'section');
+      const blkBtn = mkScopeBtn('Block', 'block');
+      scopeBtns.append(secBtn, blkBtn);
+
+      const stepBtns = document.createElement('div');
+      stepBtns.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      const parentBtn = document.createElement('button');
+      parentBtn.type = 'button';
+      parentBtn.textContent = '↑ Parent';
+      parentBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#e4e4e7;border-radius:7px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer;';
+      parentBtn.addEventListener('click', () => {
+        const p = targetEl.parentElement;
+        if (!p || p === document.body || p === document.documentElement) return;
+        targetEl = p;
+        scopeMode = p.matches?.('main > section, section, header, footer') ? 'section' : 'block';
+        syncScopeUi();
+      });
+      const innerBtn = document.createElement('button');
+      innerBtn.type = 'button';
+      innerBtn.textContent = '↓ Inner';
+      innerBtn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);background:transparent;color:#e4e4e7;border-radius:7px;padding:2px 8px;font:inherit;font-size:11px;cursor:pointer;';
+      innerBtn.addEventListener('click', () => {
+        if (targetEl === blockEl) return;
+        let cur = blockEl;
+        while (cur && cur.parentElement && cur.parentElement !== targetEl) cur = cur.parentElement;
+        if (cur && cur.parentElement === targetEl) {
+          targetEl = cur;
+          scopeMode = 'block';
+          syncScopeUi();
+        }
+      });
+      stepBtns.append(parentBtn, innerBtn);
+      scopeRow.append(scopeBtns, stepBtns);
+
+      const syncScopeUi = () => {
+        const info = describeTarget(targetEl);
+        title.textContent = `Remix ${scopeMode}: ${info.label}`;
+        for (const [btn, active] of [[secBtn, scopeMode === 'section'], [blkBtn, scopeMode === 'block']]) {
+          btn.style.background = active ? '#a78bfa' : 'transparent';
+          btn.style.color = active ? '#18181b' : '#ddd6fe';
+          btn.setAttribute('aria-pressed', String(active));
+        }
+        parentBtn.disabled = !targetEl.parentElement || targetEl.parentElement === document.body;
+        innerBtn.disabled = targetEl === blockEl || !targetEl.contains(blockEl);
+        paintTargetBox();
+      };
+      syncScopeUi();
+
+      const chipRow = document.createElement('div');
+      chipRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+      for (const name of intents) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.textContent = name;
+        chip.setAttribute('aria-pressed', 'false');
+        chip.style.cssText = 'border:1px solid rgba(167,139,250,0.3);background:rgba(255,255,255,0.05);color:#ddd6fe;border-radius:999px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer;';
+        chip.addEventListener('click', () => {
+          const on = !chosen.has(name);
+          if (on) chosen.add(name); else chosen.delete(name);
+          chip.setAttribute('aria-pressed', String(on));
+          chip.style.background = on ? '#a78bfa' : 'rgba(255,255,255,0.05)';
+          chip.style.color = on ? '#18181b' : '#ddd6fe';
+        });
+        chipRow.appendChild(chip);
+      }
+
+      const ta = document.createElement('textarea');
+      ta.rows = 2;
+      ta.placeholder = 'Optional direction (e.g. split headline left, stacked proof right)…';
+      ta.style.cssText = 'width:100%;box-sizing:border-box;border-radius:9px;border:1px solid rgba(255,255,255,0.16);background:#0f0f12;color:#f4f4f5;padding:8px 10px;font:inherit;font-size:12px;resize:vertical;';
+
+      const foot = document.createElement('div');
+      foot.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const countWrap = document.createElement('div');
+      countWrap.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:#a1a1aa;';
+      const countLabel = document.createElement('span');
+      countLabel.textContent = 'Variants:';
+      countWrap.appendChild(countLabel);
+      const countBtns = [2, 3].map((n) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = String(n);
+        b.style.cssText = 'border:1px solid rgba(255,255,255,0.16);border-radius:7px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer;';
+        b.addEventListener('click', () => { variantCount = n; syncCount(); });
+        countWrap.appendChild(b);
+        return { n, b };
+      });
+      const syncCount = () => {
+        for (const item of countBtns) {
+          const active = item.n === variantCount;
+          item.b.style.background = active ? '#a78bfa' : 'transparent';
+          item.b.style.color = active ? '#18181b' : '#d4d4d8';
+          item.b.style.fontWeight = active ? '700' : '400';
+        }
+      };
+      syncCount();
+
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.textContent = 'Request variants';
+      submitBtn.style.cssText = 'border:0;border-radius:9px;background:#a78bfa;color:#18181b;padding:7px 14px;font:600 12px/1 system-ui,sans-serif;cursor:pointer;';
+      submitBtn.addEventListener('click', async () => {
+        const text = ta.value.trim();
+        const intentTags = Array.from(chosen);
+        if (!text && !intentTags.length) intentTags.push('Bolder');
+        const info = describeTarget(targetEl);
+        const r = targetEl.getBoundingClientRect();
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sending…';
+        try {
+          const res = await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'remix',
+              page: currentRoute(),
+              selector: info.selector,
+              label: info.label,
+              sectionSelector: info.selector,
+              sectionLabel: info.label,
+              intentTags,
+              variantCount,
+              viewport: { width: window.innerWidth, height: window.innerHeight },
+              pane: this._paneName || 'single',
+              scrollY: Math.round(window.scrollY),
+              box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+              text: text || `Remix ${scopeMode} ${info.label} (${intentTags.join(', ')})`,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            await fetch('/__review/send', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ note: `Remix requested for ${info.label}` }),
+            });
+            if (data.store) this._applyStore(data.store, 'local');
+            this._setRemixMode(false);
+            this._notify(`Requested ${variantCount} variants`);
+          } else {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Request variants';
+            this._notify('Remix request failed');
+          }
+        } catch {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Request variants';
+          this._notify('Remix request failed');
+        }
+      });
+
+      foot.append(countWrap, submitBtn);
+      card.append(head, scopeRow, chipRow, ta, foot);
+      this.shadowRoot.appendChild(card);
+      this._remixComposerEl = card;
+    }
+
+    async _applyVariant(remixId, key) {
+      if (!remixId) return;
+      const styleId = `__br-variant-${remixId}`;
+      const existingStyle = document.getElementById(styleId);
+      const record = this._variantOriginals.get(remixId);
+
+      // Restore original section DOM node cleanly on Current
+      if (!key) {
+        if (record && record.hostNode?.isConnected && record.origNode) {
+          record.hostNode.replaceWith(record.origNode);
+          record.hostNode = null;
+        }
+        if (existingStyle) existingStyle.remove();
+        if (this._guidesOn) this._renderGuides();
+        return;
+      }
+
+      const cacheKey = `${remixId}:${key}`;
+      let bundle = this._variantCache.get(cacheKey);
+      if (!bundle) {
+        try {
+          const res = await fetch(`/__review/variants/${encodeURIComponent(remixId)}/${encodeURIComponent(key)}`, { cache: 'no-store' });
+          if (!res.ok) return this._notify('Variant load failed');
+          bundle = await res.json();
+          this._variantCache.set(cacheKey, bundle);
+        } catch {
+          return this._notify('Variant load failed');
+        }
+      }
+
+      const sel = bundle?.manifest?.sectionSelector || record?.selector || '';
+      let currentTarget = record?.hostNode?.isConnected ? record.hostNode : (record?.origNode?.isConnected ? record.origNode : null);
+      if (!currentTarget && sel) {
+        try { currentTarget = document.querySelector(sel); } catch { currentTarget = null; }
+      }
+      if (!currentTarget) {
+        try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
+        return;
+      }
+
+      const saved = record || { origNode: currentTarget, hostNode: null, selector: sel };
+      if (!saved.hostNode) saved.origNode = currentTarget;
+
+      const host = document.createElement('div');
+      host.setAttribute('data-br-variant', `${remixId}:${key}`);
+      host.style.display = 'block';
+      host.innerHTML = bundle.html;
+
+      currentTarget.replaceWith(host);
+      saved.hostNode = host;
+      this._variantOriginals.set(remixId, saved);
+
+      let styleEl = existingStyle;
+      if (!styleEl && document.head) {
+        styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        document.head.appendChild(styleEl);
+      }
+      if (styleEl) styleEl.textContent = bundle.scopedCss || '';
+
+      try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
+      if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
     }
 
     _setGuides(on) {
@@ -1827,6 +2190,7 @@
           motionPaused: Boolean(this.state?.motionPaused),
           reducedMotion: Boolean(this._reducedMotion),
           guidesOn: Boolean(this._guidesOn),
+          remixMode: Boolean(this._remixMode),
           drawerOpen: Boolean(this.state?.drawerOpen),
           tunerOpen: Boolean(this.state?.tunerOpen),
           sendOpen: Boolean(this.state?.sendOpen),
@@ -2610,7 +2974,7 @@
     _syncSendStyle() {
       const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
       const unsentCount = this.state.comments.filter(
-        (c) => isActiveStatus(c.status) && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
+        (c) => c.status === 'open' && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
       ).length;
       const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
       if (this.els.unsentCountBadge) {

@@ -18,6 +18,17 @@ import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CAPTURE_DIR_NAME, captureCommentCrop, sanitizeCapturePath } from './lib/review-capture.mjs';
+import {
+  REMIX_INTENT_TAGS,
+  cleanVariants,
+  isValidRemixId,
+  isValidVariantKey,
+  listVariantManifests,
+  publishVariant,
+  readVariantBundle,
+  recordVariantDecision,
+  variantsRootFor,
+} from './lib/review-variants.mjs';
 
 export const QUICK_TAGS = Object.freeze([
   { id: 'keep', label: 'Keep / On track' },
@@ -74,8 +85,8 @@ export function isLoopbackOrigin(originHeader, port) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -92,6 +103,14 @@ export function parseArgs(argv) {
     else if (flag === '--strict-port') out.strictPort = true;
     else if (flag === '--no-capture') out.noCapture = true;
     else if (flag === '--id') out.id = value();
+    else if (flag === '--key') out.key = value();
+    else if (flag === '--label') out.label = value();
+    else if (flag === '--summary') out.summary = value();
+    else if (flag === '--route') out.route = value();
+    else if (flag === '--section') out.section = value();
+    else if (flag === '--section-label') out.sectionLabel = value();
+    else if (flag === '--html') out.html = value();
+    else if (flag === '--css') out.css = value();
     else if (flag === '--url') out.url = value();
     else if (flag === '--store') out.store = value();
     else if (flag === '--note') out.note = value();
@@ -127,6 +146,14 @@ export function parseArgs(argv) {
     if (!out.id && out.positional.length > 0) out.id = out.positional[0];
     if (!out.id) throw Error('snapshot requires --id <comment-id>.');
     if (out.url && !isLoopbackProxyUrl(out.url)) throw Error('--url must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
+  }
+  if (command === 'variant-publish') {
+    if (!out.id || !isValidRemixId(out.id)) throw Error('variant-publish requires a valid --id <remix-id>.');
+    if (!out.key || !isValidVariantKey(out.key)) throw Error('variant-publish requires --key <a-z>.');
+    if (!out.html) throw Error('variant-publish requires --html <file>.');
+  }
+  if (command === 'variant-clean' && !out.all && (!out.id || !isValidRemixId(out.id))) {
+    throw Error('variant-clean requires --id <remix-id> or --all.');
   }
   if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
     throw Error('--timeout must be a positive number of seconds.');
@@ -591,6 +618,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     }
     .stage-fit { margin-inline: auto; width: max-content; }
     .stage-fit[hidden] { display: none; }
+    .stage[data-full="true"] { padding: 0; overflow: hidden; }
+    .stage[data-full="true"] .stage-fit { width: 100% !important; height: 100% !important; margin: 0; }
+    .stage[data-full="true"] .frame-wrap { width: 100%; height: 100%; transform: none !important; }
+    .stage[data-full="true"] #review-frame { width: 100% !important; height: 100% !important; border-radius: 0; outline: 0; box-shadow: none; }
+    .stage[data-full="true"] #resize-handle { display: none; }
     .frame-wrap {
       width: max-content;
       position: relative;
@@ -756,6 +788,90 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .dbadge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-size: 11px; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
     .dbtn[aria-pressed="true"] .dbadge, .dbtn--send[data-has-unsent="true"] .dbadge { background: rgba(24, 24, 27, 0.25); color: #18181b; }
     .dbadge[hidden] { display: none; }
+    .variant-bar {
+      z-index: 25;
+      padding: 8px 14px;
+      background: rgba(28, 25, 38, 0.98);
+      border-top: 1px solid rgba(167, 139, 250, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      flex-wrap: wrap;
+    }
+    .variant-bar[hidden] { display: none; }
+    .variant-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .variant-title { font-size: 11px; font-weight: 600; color: #ddd6fe; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+    .variant-select {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 28px;
+      line-height: 26px;
+      padding: 0 26px 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      background-color: rgba(167, 139, 250, 0.16);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23ede9fe' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      color: #ede9fe;
+      font: 600 12px/26px system-ui, -apple-system, sans-serif;
+      vertical-align: middle;
+      cursor: pointer;
+    }
+    .variant-select[hidden] { display: none; }
+    .variant-select option { background: #18181b; color: #f4f4f5; }
+    .remix-pending {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      background: rgba(167, 139, 250, 0.14);
+      color: #ede9fe;
+      font-size: 12px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .remix-pending[hidden] { display: none; }
+    .remix-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #c4b5fd;
+      animation: brPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes brPulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    @media (prefers-reduced-motion: reduce) { .remix-pulse { animation: none; } }
+    .variant-summary { font-size: 12px; color: #c4b5fd; max-width: min(44vw, 460px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .variant-warn { font-size: 11px; color: #fda4af; font-family: ui-monospace, monospace; }
+    .variant-warn[hidden] { display: none; }
+    .vbtn {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(167, 139, 250, 0.28);
+      background: rgba(255, 255, 255, 0.05);
+      color: #ede9fe;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .vbtn:hover { background: rgba(167, 139, 250, 0.2); }
+    .vbtn[aria-pressed="true"] { background: #a78bfa; color: #18181b; border-color: #a78bfa; font-weight: 700; }
+    .vbtn--keep { background: #4ade80; color: #052e16; border-color: #4ade80; font-weight: 700; }
+    .vbtn--keep:hover { background: #86efac; }
+    .vbtn--keep[disabled] { opacity: 0.4; cursor: not-allowed; }
+    .vbtn--discard { border-color: rgba(248, 113, 113, 0.4); color: #fca5a5; }
+    .vbtn--discard:hover { background: rgba(248, 113, 113, 0.16); }
+    .dbtn--remix[aria-pressed="true"] { background: #a78bfa; color: #18181b; border-color: #a78bfa; }
   </style>
 </head>
 <body>
@@ -831,12 +947,28 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>` : ''}
   </main>
 
+  <div class="variant-bar" id="variant-bar" role="region" aria-label="Section remix variants" hidden>
+    <div class="variant-group">
+      <span class="variant-title" id="variant-title">Remix</span>
+      <select class="variant-select" id="variant-select" aria-label="Choose active section remix" hidden></select>
+      <div class="variant-group" id="variant-pills"></div>
+      <span class="variant-summary" id="variant-summary"></span>
+      <span class="variant-warn" id="variant-warn" hidden>Selector missing</span>
+    </div>
+    <div class="variant-group">
+      <button type="button" class="vbtn vbtn--keep" id="variant-keep" disabled>Keep</button>
+      <button type="button" class="vbtn" id="variant-iterate">Iterate</button>
+      <button type="button" class="vbtn vbtn--discard" id="variant-discard">Discard</button>
+    </div>
+  </div>
+
   <footer class="dock" role="region" aria-label="Review controls">
     <div class="dock-group">
       <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
       <span class="pane-chip" id="pane-chip" ${isDual ? '' : 'hidden'}>Desktop 1440</span>
       <button type="button" class="dbtn" id="sync-btn" aria-pressed="true" ${isDual ? '' : 'hidden'}>Sync scroll</button>
       <button type="button" class="dbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
+      <button type="button" class="dbtn dbtn--remix" data-cmd="remix" aria-pressed="false" title="Pick a section to request A/B/C layout variants (r)">Remix</button>
       <button type="button" class="dbtn" data-cmd="tune" aria-pressed="false" title="Live tuner (t)">Tune</button>
       <button type="button" class="dbtn" data-cmd="copy-edit" aria-pressed="false" title="Edit copy inline (e)">Edit text</button>
       <button type="button" class="dbtn" data-cmd="pause-motion" aria-pressed="false" title="Pause motion (p)">Pause</button>
@@ -845,6 +977,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     </div>
     <div class="dock-group">
       <button type="button" class="dbtn" data-cmd="drawer" aria-pressed="false">Notes <span class="dbadge" id="dock-count">0</span></button>
+      <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Agent working…</span></span>
       <button type="button" class="dbtn" data-cmd="copy">Copy</button>
       <button type="button" class="dbtn dbtn--send" data-cmd="send" id="dock-send" data-has-unsent="false">Send <span class="dbadge" id="dock-unsent" hidden>0</span></button>
     </div>
@@ -887,9 +1020,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const compareDivider = document.getElementById('compare-divider');
       const compareUrl = ${JSON.stringify(safeCompare)};
       const btns = Array.from(document.querySelectorAll('[data-w]'));
+      const fullBtn = document.querySelector('[data-full]');
 
       let curWidth = ${w};
       let curScale = 1;
+      let fullMode = new URLSearchParams(window.location.search).get('full') === '1';
       let dualMode = ${isDual};
       let compareMode = false;
       let activePane = 'desktop';
@@ -906,11 +1041,24 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const currentPath = () => {
-        try { return activeFrame().contentWindow.location.pathname || lastPath; }
-        catch { return lastPath; }
+        try {
+          const p = activeFrame().contentWindow.location.pathname;
+          if (!p || p === 'blank' || !p.startsWith('/')) return lastPath;
+          return p;
+        } catch { return lastPath; }
       };
 
       const syncFit = () => {
+        stage.dataset.full = String(fullMode && !dualMode && !compareMode);
+        if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
+        if (fullMode && !dualMode && !compareMode) {
+          curScale = 1;
+          frame.style.height = '';
+          frameWrap.style.transform = '';
+          stageFit.style.width = '';
+          stageFit.style.height = '';
+          return;
+        }
         const availWidth = Math.max(320, (stage ? stage.clientWidth : window.innerWidth) - 32);
         const availHeight = Math.max(360, (stage ? stage.clientHeight : window.innerHeight - 120) - 32);
         if (dualMode) {
@@ -942,6 +1090,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
       const syncSize = () => {
         if (dualMode) { sizeLabel.textContent = 'Dual · 1440 + 390'; return; }
+        if (fullMode && !compareMode) {
+          let fw = stage.clientWidth;
+          let fh = stage.clientHeight;
+          try { if (frame.contentWindow && frame.contentWindow.innerWidth) { fw = frame.contentWindow.innerWidth; fh = frame.contentWindow.innerHeight; } } catch {}
+          sizeLabel.textContent = 'Full · ' + fw + ' × ' + fh;
+          return;
+        }
         let h = Math.round(frame.getBoundingClientRect().height / curScale);
         try { if (frame.contentWindow && frame.contentWindow.innerHeight) h = frame.contentWindow.innerHeight; } catch {}
         const pct = curScale < 1 ? ' (' + Math.round(curScale * 100) + '%)' : '';
@@ -953,21 +1108,23 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         lastPath = p;
         label.textContent = p;
         syncSize();
-        const extra = dualMode ? '&dual=1' : '';
+        const extra = dualMode ? '&dual=1' : (fullMode && !compareMode ? '&full=1' : '');
         history.replaceState(null, '', '/__review/shell?path=' + encodeURIComponent(p) + '&w=' + curWidth + extra);
       };
 
-      const setMode = ({ dual = false, compare = false } = {}) => {
+      const setMode = ({ dual = false, compare = false, full = false } = {}) => {
         dualMode = dual;
         compareMode = compare;
+        fullMode = full;
         stageFit.hidden = dualMode || compareMode;
         dualStage.hidden = !dualMode;
         if (compareStage) compareStage.hidden = !compareMode;
         dualBtn.setAttribute('aria-pressed', String(dualMode));
         if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode));
+        if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode));
         paneChip.hidden = !dualMode;
         syncBtn.hidden = !dualMode;
-        for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && Number(b.dataset.w) === curWidth));
+        for (const b of btns) b.setAttribute('aria-pressed', String(!fullMode && !dualMode && !compareMode && Number(b.dataset.w) === curWidth));
         if (!dualMode && !compareMode) {
           const p = lastPath || '/';
           if (frame.getAttribute('src') === 'about:blank') frame.src = p;
@@ -999,7 +1156,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         curWidth = clampWidth(next);
         frame.style.width = curWidth + 'px';
         handle.setAttribute('aria-valuenow', String(curWidth));
-        if (dualMode || compareMode) setMode({ dual: false, compare: false });
+        if (fullMode || dualMode || compareMode) setMode({ dual: false, compare: false, full: false });
         else for (const b of btns) b.setAttribute('aria-pressed', String(Number(b.dataset.w) === curWidth));
         syncFit();
         syncUrl();
@@ -1099,12 +1256,232 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           frame.src = p;
         }
         syncUrl();
+        renderVariantBar();
       };
+      const variantBar = document.getElementById('variant-bar');
+      const variantTitle = document.getElementById('variant-title');
+      const variantSelect = document.getElementById('variant-select');
+      const variantPills = document.getElementById('variant-pills');
+      const variantSummary = document.getElementById('variant-summary');
+      const variantWarn = document.getElementById('variant-warn');
+      const variantKeep = document.getElementById('variant-keep');
+      const variantIterate = document.getElementById('variant-iterate');
+      const variantDiscard = document.getElementById('variant-discard');
+      const remixPending = document.getElementById('remix-pending');
+      const remixPendingText = document.getElementById('remix-pending-text');
+      let allRemixes = [];
+      let activeRemixId = null;
+      let activeVariantKey = null;
+      let lastStoreComments = [];
+      let pendingSinceMs = 0;
+      let pendingLabel = '';
+      let pendingTimer = 0;
+      const selectedByRemix = new Map();
+      const seenRemixIds = new Set();
+      let variantsInitialized = false;
+
+      const formatElapsed = (ms) => {
+        const total = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+        return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+      };
+
+      const syncPendingIndicator = () => {
+        const activeRemixComments = lastStoreComments.filter((c) => {
+          if (!c || c.kind !== 'remix' || (c.status !== 'open' && c.status !== 'acknowledged')) return false;
+          if (/^(?:Keep variant|Iterate on remix|Discard remix)\b/i.test(String(c.text || ''))) return false;
+          const reqTime = String(c.createdAt || '');
+          const fulfilled = allRemixes.some((m) => (
+            m && m.status === 'ready' &&
+            (m.route === c.page || (!m.route && c.page === '/')) &&
+            (m.sectionSelector === c.sectionSelector || (c.sectionLabel && m.sectionLabel === c.sectionLabel)) &&
+            String(m.updatedAt || m.createdAt || '') > reqTime
+          ));
+          return !fulfilled;
+        });
+        if (!activeRemixComments.length) {
+          remixPending.hidden = true;
+          if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; }
+          return;
+        }
+        const latest = activeRemixComments[activeRemixComments.length - 1];
+        pendingSinceMs = Date.parse(latest.createdAt || '') || Date.now();
+        const rawSec = String(latest.sectionLabel || latest.sectionSelector || 'section');
+        pendingLabel = rawSec.length > 22 ? rawSec.slice(0, 21) + '…' : rawSec;
+        const paint = () => {
+          remixPendingText.textContent = 'Working on ' + pendingLabel + ' · ' + formatElapsed(pendingSinceMs);
+        };
+        paint();
+        remixPending.hidden = false;
+        if (!pendingTimer) pendingTimer = setInterval(paint, 1000);
+      };
+
+      const readyRemixesForRoute = () => allRemixes.filter((m) => m.status === 'ready' && (m.route === lastPath || (!m.route && lastPath === '/')));
+
+      const activeManifest = () => {
+        const routeMatches = readyRemixesForRoute();
+        if (!routeMatches.length) return null;
+        return routeMatches.find((m) => m.id === activeRemixId) || routeMatches[0];
+      };
+
+      const applyVariantList = (nextList, fromSse = false) => {
+        if (!Array.isArray(nextList)) return;
+        const newlyReady = [];
+        for (const m of nextList) {
+          if (m && m.status === 'ready' && !seenRemixIds.has(m.id)) {
+            newlyReady.push(m);
+            seenRemixIds.add(m.id);
+          }
+        }
+        allRemixes = nextList;
+        if (fromSse && variantsInitialized) {
+          const matchNew = newlyReady.find((m) => m.route === lastPath || (!m.route && lastPath === '/'));
+          if (matchNew) {
+            activeRemixId = matchNew.id;
+            activeVariantKey = selectedByRemix.get(matchNew.id) ?? null;
+          }
+        }
+        variantsInitialized = true;
+        renderVariantBar();
+        syncPendingIndicator();
+      };
+
+      variantSelect.addEventListener('change', () => {
+        activeRemixId = variantSelect.value || null;
+        activeVariantKey = activeRemixId ? (selectedByRemix.get(activeRemixId) ?? null) : null;
+        renderVariantBar();
+      });
+
+      const broadcastVariant = (remixId, key) => {
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
+        for (const f of targets) {
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
+        }
+      };
+
+      const renderVariantBar = () => {
+        const routeMatches = readyRemixesForRoute();
+        const m = activeManifest();
+        if (!m || !Array.isArray(m.variants) || !m.variants.length) {
+          variantBar.hidden = true;
+          variantSelect.hidden = true;
+          activeRemixId = null;
+          activeVariantKey = null;
+          return;
+        }
+        activeRemixId = m.id;
+        activeVariantKey = selectedByRemix.get(m.id) ?? null;
+        variantBar.hidden = false;
+        variantWarn.hidden = true;
+        if (routeMatches.length > 1) {
+          variantTitle.textContent = 'Remix';
+          variantSelect.hidden = false;
+          variantSelect.innerHTML = '';
+          for (const rm of routeMatches) {
+            const opt = document.createElement('option');
+            opt.value = rm.id;
+            opt.textContent = (rm.sectionLabel || rm.id) + ' (' + rm.variants.length + ')';
+            opt.selected = rm.id === m.id;
+            variantSelect.appendChild(opt);
+          }
+        } else {
+          variantSelect.hidden = true;
+          variantTitle.textContent = 'Remix · ' + (m.sectionLabel || m.id);
+        }
+        variantPills.innerHTML = '';
+        const makePill = (labelText, keyVal) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'vbtn';
+          b.textContent = labelText;
+          b.setAttribute('aria-pressed', String(activeVariantKey === keyVal));
+          b.addEventListener('click', () => {
+            activeVariantKey = keyVal;
+            selectedByRemix.set(m.id, keyVal);
+            broadcastVariant(m.id, keyVal);
+            renderVariantBar();
+          });
+          variantPills.appendChild(b);
+        };
+        makePill('Current', null);
+        for (const v of m.variants) {
+          makePill(v.label || v.key.toUpperCase(), v.key);
+        }
+        const chosenEntry = m.variants.find((v) => v.key === activeVariantKey);
+        variantSummary.textContent = chosenEntry ? (chosenEntry.summary || '') : 'Comparing original section';
+        variantKeep.disabled = !chosenEntry;
+        variantKeep.textContent = chosenEntry ? ('Keep ' + chosenEntry.key.toUpperCase()) : 'Keep';
+      };
+
+      const sendVariantDecision = async (action) => {
+        const m = activeManifest();
+        if (!m) return;
+        let note = '';
+        if (action === 'iterate') {
+          note = window.prompt('What should the next round change?', '') ?? '';
+          if (!note.trim()) return;
+        }
+        try {
+          const res = await fetch('/__review/variants/' + encodeURIComponent(m.id) + '/decision', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action, key: activeVariantKey, note }),
+          });
+          if (!res.ok) return;
+          if (action === 'discard') {
+            selectedByRemix.delete(m.id);
+            activeVariantKey = null;
+            broadcastVariant(m.id, null);
+          }
+          const data = await res.json();
+          if (Array.isArray(data.variants)) {
+            applyVariantList(data.variants, false);
+          }
+        } catch {}
+      };
+
+      variantKeep.addEventListener('click', () => sendVariantDecision('keep'));
+      variantIterate.addEventListener('click', () => sendVariantDecision('iterate'));
+      variantDiscard.addEventListener('click', () => sendVariantDecision('discard'));
+
+      const loadVariants = async () => {
+        try {
+          const res = await fetch('/__review/variants', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.variants)) {
+            applyVariantList(data.variants, false);
+          }
+        } catch {}
+      };
+
+      if (typeof EventSource === 'function') {
+        try {
+          const shellEs = new EventSource('/__review/events');
+          shellEs.addEventListener('variants', (ev) => {
+            try {
+              const payload = JSON.parse(ev.data);
+              if (Array.isArray(payload.variants)) {
+                applyVariantList(payload.variants, true);
+              }
+            } catch {}
+          });
+          shellEs.addEventListener('store', (ev) => {
+            try {
+              const payload = JSON.parse(ev.data);
+              if (payload && Array.isArray(payload.comments)) {
+                lastStoreComments = payload.comments;
+                syncPendingIndicator();
+              }
+            } catch {}
+          });
+        } catch {}
+      }
+
       const applyDockState = (s) => {
         if (!s || typeof s !== 'object') return;
         const sseDot = document.getElementById('sse-dot');
         if (sseDot && s.sseStatus) sseDot.dataset.sse = s.sseStatus;
-        for (const [cmd, key] of [['pick', 'pickMode'], ['tune', 'tunerOpen'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['guides', 'guidesOn'], ['drawer', 'drawerOpen']]) {
+        for (const [cmd, key] of [['pick', 'pickMode'], ['remix', 'remixMode'], ['tune', 'tunerOpen'], ['copy-edit', 'copyMode'], ['pause-motion', 'motionPaused'], ['reduced-motion', 'reducedMotion'], ['guides', 'guidesOn'], ['drawer', 'drawerOpen']]) {
           const btn = document.querySelector('[data-cmd="' + cmd + '"]');
           if (btn && key in s) btn.setAttribute('aria-pressed', String(Boolean(s[key])));
         }
@@ -1127,7 +1504,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
         if (data.type === 'baseline-review:overlay-ready') {
           postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
-          if (data.route) { lastPath = data.route; label.textContent = data.route; }
+          if (data.route && data.route.startsWith('/')) {
+            lastPath = data.route;
+            label.textContent = data.route;
+            renderVariantBar();
+          }
           return;
         }
         if (data.type === 'baseline-review:state') {
@@ -1137,6 +1518,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         if (data.type === 'baseline-review:diagnostics') {
           diagByFrame.set(frameName, { ...data, frameName });
           renderDiagnostics();
+          return;
+        }
+        if (data.type === 'baseline-review:variant-status') {
+          if (data.remixId === activeRemixId && data.missing) variantWarn.hidden = false;
+          else if (data.remixId === activeRemixId) variantWarn.hidden = true;
           return;
         }
         if (data.type === 'baseline-review:scroll' && dualMode && syncScroll && typeof data.ratio === 'number') {
@@ -1214,9 +1600,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const f = activeFrame();
         try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
       });
-      document.querySelector('[data-full]').addEventListener('click', () => {
-        window.location.assign(currentPath());
-      });
+      if (fullBtn) {
+        fullBtn.addEventListener('click', () => {
+          setMode({ dual: false, compare: false, full: true });
+        });
+      }
       for (const btn of btns) {
         btn.addEventListener('click', () => applyWidth(Number(btn.dataset.w)));
       }
@@ -1268,8 +1656,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         else if (e.key === 'ArrowRight') { e.preventDefault(); applyWidth(curWidth + step); }
       });
 
-      syncFit();
-      syncSize();
+      if (fullMode && !dualMode) setMode({ dual: false, compare: false, full: true });
+      else { syncFit(); syncSize(); }
+      loadVariants();
     })();
   </script>
 </body>
@@ -1325,6 +1714,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const tagsList = Array.isArray(comment.tags) && comment.tags.length
       ? comment.tags.join(', ')
       : '';
+    const remixLine = comment.kind === 'remix'
+      ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}\n  guide:   read AGENTS.md Art Direction Record + target .astro source + .agents/skills/site-art-direction/references/section-remix.md; check A/B/C in Dual (1440 + 390) before handing off`
+      : null;
     const sourceLine = (() => {
       const s = comment.source;
       if (!s || typeof s !== 'object') return null;
@@ -1375,6 +1767,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       brokenLine,
       errorsLine,
       tagsList ? `  tags:    ${tagsList}` : null,
+      remixLine,
       ...tunerLines,
       ...copyLines,
       comment.text ? `  note:    ${comment.text}` : null,
@@ -1434,7 +1827,8 @@ function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix']);
+const ALLOWED_INTENT_TAGS = new Set(REMIX_INTENT_TAGS);
 const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
 
 export function sanitizeStyles(raw) {
@@ -1591,6 +1985,12 @@ export function sanitizeCommentInput(body) {
     ? Math.min(200000, Math.round(Number(body.scrollY)))
     : undefined;
   const capture = sanitizeCapturePath(body.capture);
+  const intentTags = Array.isArray(body.intentTags)
+    ? Array.from(new Set(body.intentTags.map((item) => String(item ?? '').trim()).filter((tag) => ALLOWED_INTENT_TAGS.has(tag)))).slice(0, REMIX_INTENT_TAGS.length)
+    : undefined;
+  const variantCount = body.variantCount !== undefined
+    ? (Number(body.variantCount) === 2 ? 2 : 3)
+    : undefined;
   const group = Array.isArray(body.group) && body.group.length > 1
     ? body.group.slice(0, 20).map((item) => {
       const itemStyles = sanitizeStyles(item?.styles);
@@ -1611,7 +2011,7 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 120),
     })).filter((item) => item.target && item.property)
     : undefined;
-  if (!text && !tags?.length && !copyChanges?.length && !tunerChanges?.length) {
+  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
@@ -1633,6 +2033,8 @@ export function sanitizeCommentInput(body) {
     ...(sectionLabel ? { sectionLabel } : {}),
     ...(scrollY !== undefined ? { scrollY } : {}),
     ...(capture ? { capture } : {}),
+    ...(intentTags?.length ? { intentTags } : {}),
+    ...(variantCount ? { variantCount } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),
@@ -1720,13 +2122,31 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       try { client.write(payload); } catch { sseClients.delete(client); }
     }
   };
+  const broadcastVariants = () => {
+    const payload = `event: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`;
+    for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        sseClients.delete(client);
+        continue;
+      }
+      try { client.write(payload); } catch { sseClients.delete(client); }
+    }
+  };
   const storeName = path.basename(resolvedStore);
+  const variantsDir = variantsRootFor(storeDir);
   let storeWatcher = null;
+  let variantWatcher = null;
   let watchTimer = null;
+  let variantWatchTimer = null;
   try {
     mkdirSync(storeDir, { recursive: true });
     storeWatcher = watch(storeDir, (_eventType, filename) => {
       const changed = filename ? String(filename) : '';
+      if (changed && changed === path.basename(variantsDir)) {
+        clearTimeout(variantWatchTimer);
+        variantWatchTimer = setTimeout(broadcastVariants, 80);
+        return;
+      }
       if (changed && changed !== storeName && !changed.startsWith('.review-comments.')) return;
       clearTimeout(watchTimer);
       watchTimer = setTimeout(() => {
@@ -1737,6 +2157,13 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       }, 60);
     });
     storeWatcher.unref?.();
+    if (existsSync(variantsDir)) {
+      variantWatcher = watch(variantsDir, { recursive: true }, () => {
+        clearTimeout(variantWatchTimer);
+        variantWatchTimer = setTimeout(broadcastVariants, 80);
+      });
+      variantWatcher.unref?.();
+    }
   } catch {
     storeWatcher = null;
   }
@@ -1762,7 +2189,7 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
         connection: 'keep-alive',
         'x-content-type-options': 'nosniff',
       });
-      res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(readStore(resolvedStore))}\n\n`);
+      res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(readStore(resolvedStore))}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
       sseClients.add(res);
       req.on('close', () => sseClients.delete(res));
       res.on('close', () => sseClients.delete(res));
@@ -1801,6 +2228,18 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       createReadStream(fullPath).pipe(res);
       return;
+    }
+    if (req.method === 'GET' && pathname === '/__review/variants') {
+      return sendJson(res, 200, { variants: listVariantManifests(storeDir) });
+    }
+    const varMatch = /^\/__review\/variants\/([^/]+)\/([^/]+)$/.exec(pathname);
+    if (req.method === 'GET' && varMatch) {
+      const id = decodeURIComponent(varMatch[1]);
+      const key = decodeURIComponent(varMatch[2]);
+      if (!isValidRemixId(id) || !isValidVariantKey(key)) return sendJson(res, 400, { error: 'Invalid variant identifier' });
+      const bundle = readVariantBundle(storeDir, id, key);
+      if (!bundle) return sendJson(res, 404, { error: 'Variant not found' });
+      return sendJson(res, 200, bundle);
     }
     if (req.method === 'GET' && pathname === '/__review/status') {
       return sendJson(res, 200, { sseClients: sseClients.size, revision: readStore(resolvedStore).revision });
@@ -1854,6 +2293,43 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
       writeStore(resolvedStore, store);
       broadcastStore(store);
       return sendJson(res, 200, { ok: true, store });
+    }
+
+    const decMatch = /^\/__review\/variants\/([^/]+)\/decision$/.exec(pathname);
+    if (req.method === 'POST' && decMatch) {
+      const id = decodeURIComponent(decMatch[1]);
+      let manifest;
+      try {
+        manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '' });
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
+      }
+      const now = new Date().toISOString();
+      const summary = body.action === 'keep'
+        ? `Keep variant ${String(body.key || '').toUpperCase()} for remix ${id} (${manifest.sectionLabel || manifest.sectionSelector || 'section'})`
+        : body.action === 'iterate'
+          ? `Iterate on remix ${id}${body.key ? ` from ${String(body.key).toUpperCase()}` : ''}`
+          : `Discard remix ${id}`;
+      store.comments.push({
+        id: `c-${store.nextId}`,
+        kind: 'remix',
+        status: body.action === 'discard' ? 'dismissed' : 'open',
+        createdAt: now,
+        updatedAt: now,
+        replies: [],
+        page: manifest.route || '/',
+        selector: manifest.sectionSelector || 'body',
+        sectionSelector: manifest.sectionSelector || undefined,
+        sectionLabel: manifest.sectionLabel || undefined,
+        text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
+      });
+      store.nextId += 1;
+      store.lastSentAt = now;
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      broadcastVariants();
+      return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), store });
     }
 
     const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
@@ -1929,6 +2405,13 @@ export function createReviewServer({ dir = null, proxy = null, compareUrl = '', 
     }
     res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
     createReadStream(file).pipe(res);
+  });
+
+  server.on('close', () => {
+    try { storeWatcher?.close(); } catch {}
+    try { variantWatcher?.close(); } catch {}
+    clearTimeout(watchTimer);
+    clearTimeout(variantWatchTimer);
   });
 
   if (proxy) {
@@ -2041,6 +2524,9 @@ async function main() {
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
+      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
     ].join('\n'));
     return;
@@ -2133,6 +2619,51 @@ async function main() {
       }
     });
     console.log(`${options.id}: saved ${result.capture}`);
+    return;
+  }
+
+  if (options.command === 'variants') {
+    const list = listVariantManifests(path.dirname(path.resolve(options.store)));
+    if (options.json) {
+      console.log(JSON.stringify({ variants: list }, null, 2));
+    } else if (!list.length) {
+      console.log('No active section remixes.');
+    } else {
+      for (const m of list) {
+        const chosen = m.chosen ? ` chosen=${m.chosen}` : '';
+        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}`);
+        for (const v of m.variants || []) console.log(`  ${v.key}: ${v.label}${v.summary ? ` - ${v.summary}` : ''}`);
+      }
+    }
+    return;
+  }
+
+  if (options.command === 'variant-publish') {
+    const html = readFileSync(path.resolve(options.html), 'utf8');
+    const css = options.css ? readFileSync(path.resolve(options.css), 'utf8') : '';
+    const manifest = publishVariant({
+      storeDir: path.dirname(path.resolve(options.store)),
+      id: options.id,
+      key: options.key,
+      label: options.label,
+      summary: options.summary,
+      route: options.route || '/',
+      sectionSelector: options.section || '',
+      sectionLabel: options.sectionLabel || '',
+      html,
+      css,
+    });
+    console.log(`${manifest.id}:${options.key} published (${manifest.variants.length} variant(s))`);
+    return;
+  }
+
+  if (options.command === 'variant-clean') {
+    const res = cleanVariants({
+      storeDir: path.dirname(path.resolve(options.store)),
+      id: options.id || null,
+      all: Boolean(options.all),
+    });
+    console.log(`Cleaned variants: ${res.removed}`);
     return;
   }
 
