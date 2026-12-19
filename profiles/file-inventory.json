@@ -1416,6 +1416,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-shell.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-variants.mjs": {
       "disposition": "shared",
       "static": "copy"

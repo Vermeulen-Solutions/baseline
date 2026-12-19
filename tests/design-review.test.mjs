@@ -326,7 +326,7 @@ test('safeShellPath and /__review/shell render responsive viewport wrapper and a
     assert.match(shellHtml, /box-sizing: content-box;/);
     assert.match(shellHtml, /flex: 0 0 auto;/);
     assert.match(shellHtml, /margin-inline: auto;/);
-    assert.doesNotMatch(shellHtml, /justify-content: center;/);
+    assert.doesNotMatch(shellHtml, /\.stage\s*\{[^}]*justify-content:\s*center;/);
     assert.match(shellHtml, /src="\/direction-b\.html"/);
     assert.doesNotMatch(shellHtml, /\/__review\/overlay\.js/);
 
@@ -579,7 +579,7 @@ test('renderReviewShell supports arbitrary clamped widths and renders resize han
   assert.match(custom, /box-sizing: content-box;/);
   assert.match(custom, /flex: 0 0 auto;/);
   assert.match(custom, /margin-inline: auto;/);
-  assert.doesNotMatch(custom, /justify-content: center;/);
+  assert.doesNotMatch(custom, /\.stage\s*\{[^}]*justify-content:\s*center;/);
   assert.doesNotMatch(custom, /data-w="\d+" aria-pressed="true"/);
   assert.match(custom, /data-w="1440" aria-pressed="false"/);
   assert.match(custom, /data-w="768" aria-pressed="false"/);
@@ -597,7 +597,7 @@ test('renderReviewShell supports arbitrary clamped widths and renders resize han
   assert.match(defaultWidth, /width: 390px;/);
   assert.match(defaultWidth, /data-w="390" aria-pressed="true"/);
   assert.match(custom, /id="replay-btn"/);
-  assert.match(custom, /Replay<\/button>/);
+  assert.match(custom, /Replay motion/);
 });
 
 test('parseArgs supports --strict-port only on serve and auto-port fallback binds next free port', async () => {
@@ -1015,7 +1015,7 @@ test('formatText prints resolved/dismissed count hint when no open comments rema
   assert.match(shellHtml, /id="frame-wrap"/);
   assert.match(shellHtml, /transform-origin: top left;/);
   assert.match(shellHtml, /const syncFit = \(\) =>/);
-  assert.doesNotMatch(shellHtml, /justify-content: center;/);
+  assert.doesNotMatch(shellHtml, /\.stage\s*\{[^}]*justify-content:\s*center;/);
 });
 
 test('review overlay layers popovers above drawers and tuners so Send/Composer never hide behind open Notes', () => {
@@ -1034,15 +1034,17 @@ test('review overlay layers popovers above drawers and tuners so Send/Composer n
 
 test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostics, reduced motion, and validates --compare-url', () => {
   const html = renderReviewShell({ path: '/', width: 390, dual: true, compareUrl: 'https://example.com' });
-  assert.match(html, /class="dock"/);
+  assert.match(html, /id="inspector-rail"/);
+  assert.match(html, /class="mode-pill"/);
+  assert.match(html, /id="inspect-pop"/);
   assert.match(html, /id="dual-stage"/);
   assert.match(html, /id="diag-btn"/);
   assert.match(html, /data-cmd="reduced-motion"/);
   assert.match(html, /id="compare-btn"/);
   assert.match(html, /id="compare-stage"/);
   assert.match(html, /id="review-frame" title="Review viewport" src="about:blank"/);
-  assert.match(html, /id="pane-chip"\s+>Desktop 1440<\/span>/);
-  assert.match(html, /id="sync-btn" aria-pressed="true"\s+>Sync scroll<\/button>/);
+  assert.match(html, /id="pane-chip"\s+>1440<\/span>/);
+  assert.match(html, /id="sync-btn" aria-pressed="true"\s+><span>Sync scroll \(Dual\)<\/span>/);
 
   const single = renderReviewShell({ path: '/', width: 390, dual: false });
   assert.match(single, /id="review-frame" title="Review viewport" src="\/"/);
@@ -1199,8 +1201,8 @@ test('phase 3 Mood and Token Studio renders outer drawer, live WCAG contrast, ma
   const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
   const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
-  assert.match(shellHtml, /id="mood-btn"/);
-  assert.match(shellHtml, /id="mood-drawer"/);
+  assert.match(shellHtml, /id="tab-design"/);
+  assert.match(shellHtml, /id="pane-design"/);
   assert.match(shellHtml, /id="mood-display"/);
   assert.match(shellHtml, /id="mood-rhythm"/);
   assert.match(shellHtml, /id="mood-radius"/);
@@ -1297,7 +1299,7 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   assert.match(shellHtml, /id="remix-pending"/);
   assert.doesNotMatch(shellHtml, /appearance:\s*none\b/);
   assert.doesNotMatch(shellHtml, /background-image:\s*url\("data:image\/svg\+xml/);
-  assert.match(shellHtml, /p === 'blank' \|\| !p\.startsWith\('\/'\)/);
+  assert.match(shellHtml, /p && p !== 'blank' && p\.startsWith\('\/'\)/);
   assert.match(shellHtml, /data-cmd="remix"/);
   assert.match(shellHtml, /id="variant-keep"/);
   assert.match(shellHtml, /id="variant-iterate"/);
@@ -1377,10 +1379,12 @@ test('phase 4 fast-loop polish: hoisted Remix, Order, State, no-capture URL, and
   const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
   assert.match(shellHtml, /id="remix-composer"/);
-  assert.match(shellHtml, /id="order-drawer"/);
-  assert.match(shellHtml, /id="state-pop"/);
-  assert.match(shellHtml, /--br-bottom-offset/);
-  assert.match(shellHtml, /syncBottomOffset/);
+  assert.match(shellHtml, /id="pane-layers"/);
+  assert.match(shellHtml, /id="order-list"/);
+  assert.match(shellHtml, /id="inspect-pop"/);
+  assert.match(shellHtml, /id="comment-composer"/);
+  assert.match(shellHtml, /id="send-card"/);
+  assert.match(shellHtml, /id="tune-element-wrap"/);
   assert.doesNotMatch(shellHtml, /refreshVariants\(/);
 
   const reorder = sanitizeCommentInput({
