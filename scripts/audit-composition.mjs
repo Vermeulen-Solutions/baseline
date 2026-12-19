@@ -1319,7 +1319,7 @@ export function measurePage() {
         const mask = (s.maskImage && s.maskImage !== 'none') || (s.webkitMaskImage && s.webkitMaskImage !== 'none') || s.clipPath !== 'none';
         if ((((matrix && Math.abs(parseFloat(matrix[2])) > 0.005) || Math.abs(angle) > 0.05) || mask) && big(el, 16, 16)) depth = true;
       }
-      const fact = Boolean(bar.querySelector('time')) || /\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*[–-]\s*\d{1,2}\b/.test(bar.textContent ?? '');
+      const fact = Boolean(bar.querySelector('time, [data-header-fact]')) || /\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*[–-]\s*\d{1,2}\b|\b\d+(?:[.,]\d+)?\s*(?:seats?|places?|RT60|CHF|EUR|USD|dB|Hz|kHz|m²|m2|km)\b|\bRT60\s+\d/i.test(bar.textContent ?? '');
       return { surface, drawn, depth, fact };
     })(),
     signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview]'))
@@ -1654,7 +1654,7 @@ async function main() {
     if (worldMotion) console.log(`[world-motion] ${worldMotion.message}`);
     if (impression) console.log(`[impression-motion] ${impression.message}`);
     else if (tier === 'impression') console.log('Motion Tier impression: smoothed scroll, moving page changes and a pinned scene are present.');
-    else if (named.length) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
+    else if (named.length && !worldMotion) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
     if (headerFinding) console.log(`[header-world] ${headerFinding.message}`);
     if (layout) console.log(`[layout-grid] ${layout.message}`);
     else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);
