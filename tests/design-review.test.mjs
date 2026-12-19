@@ -1482,3 +1482,23 @@ test('insert section flow: kind:insert sanitization, formatText, CLI flags, and 
   assert.equal(m.insertPosition, 'before');
   rmSync(tmp, { recursive: true, force: true });
 });
+
+test('MVP polish fixes: unsent calculation, Dual tool broadcast, leaf copy guard, rich note cards, and ResizeObserver fit', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /lastSentMs/);
+  assert.match(shellHtml, /moodSending/);
+  assert.match(shellHtml, /fitRo = new ResizeObserver/);
+  assert.match(shellHtml, /isCanvasTool/);
+  assert.match(shellHtml, /Deselect<\/button>/);
+  assert.match(shellHtml, /Jump/);
+  assert.match(shellHtml, /Dismiss/);
+  assert.match(shellHtml, /id="mode-hint"/);
+
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  assert.match(overlaySrc, /CONTAINER_TAGS = new Set/);
+  assert.match(overlaySrc, /BLOCK_CHILD_SEL/);
+  assert.match(overlaySrc, /action === 'pause-motion' \? .* :|act === 'pause-motion'\).*typeof data\.enabled/);
+  assert.match(overlaySrc, /window\.scrollTo\(\{ top, behavior: 'smooth' \}\)/);
+});
