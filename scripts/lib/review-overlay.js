@@ -1015,7 +1015,7 @@
         // Cross-origin stylesheet; skip safely
       }
     }
-    return Array.from(found.values()).slice(0, 16);
+    return Array.from(found.values()).filter((t) => t.property !== '--radius-card').slice(0, 16);
   }
 
   function elementControlsFor(el) {
@@ -1994,6 +1994,16 @@
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
         else if (act === 'set-stress') this.setStress(data.preset || 'real');
+        else if (act === 'apply-copy-preview') {
+          if (data.selector && typeof data.text === 'string') {
+            try {
+              const target = document.querySelector(data.selector);
+              if (target && !target.closest('baseline-review-overlay')) {
+                target.textContent = data.text;
+              }
+            } catch {}
+          }
+        }
         else if (act === 'apply-store' && data.store) this._applyStore(data.store, 'remote');
         else if (act === 'read-mood') this._postMoodBaseline();
         else if (act === 'apply-mood') this._applyMood(data.mood || {});
@@ -2068,9 +2078,14 @@
 
       let diagTimer = 0;
       const onResize = () => {
+        // Reset synthetic layout shift triggered when the host shell resizes or toggles Dual/Full panes.
+        try { this._clsObserver?.takeRecords?.(); } catch {}
+        this._clsValue = 0;
+        this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 700;
+        this._lastDiagnosticsKey = '';
         if (this._guidesOn) this._renderGuides();
         clearTimeout(diagTimer);
-        diagTimer = window.setTimeout(() => this._runDiagnostics(), 200);
+        diagTimer = window.setTimeout(() => this._runDiagnostics(true), 220);
       };
 
       window.addEventListener('message', onMessage);
@@ -2111,7 +2126,7 @@
             const ctx = sectionContextFor(sec);
             this.els.hoverTip.hidden = false;
             this.els.hoverTip.textContent = `Remix: ${ctx.sectionLabel || ctx.sectionSelector || 'section'}`;
-            const tipPos = clampBox(r.left + 8, Math.max(8, r.top + 8), 240, 26, 16);
+            const tipPos = clampBox(r.left + 8, r.top >= 32 ? r.top - 28 : Math.max(8, r.top + 8), 240, 26, 16);
             this.els.hoverTip.style.left = `${tipPos.left}px`;
             this.els.hoverTip.style.top = `${tipPos.top}px`;
           };
@@ -2125,7 +2140,13 @@
             if (sec) this._openRemixComposer(sec, raw);
           };
           this._remixKeyHandler = (e) => {
-            if (e.key === 'Escape' && this._remixMode) this._setRemixMode(false);
+            if (e.key === 'Escape' && this._remixMode) {
+              e.preventDefault();
+              this._setRemixMode(false);
+              if (this._shellHosted) {
+                try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'Escape' }, window.location.origin); } catch {}
+              }
+            }
           };
         }
         window.addEventListener('pointermove', this._remixMoveHandler, true);
@@ -2884,7 +2905,7 @@
       const ctx = sectionContextFor(el);
       this.els.hoverTip.hidden = false;
       this.els.hoverTip.textContent = ctx.sectionLabel || selector;
-      const tipPos = clampBox(r.left + 8, Math.max(8, r.top + 8), 220, 26, 16);
+      const tipPos = clampBox(r.left + 8, r.top >= 32 ? r.top - 28 : Math.max(8, r.top + 8), 220, 26, 16);
       this.els.hoverTip.style.left = `${tipPos.left}px`;
       this.els.hoverTip.style.top = `${tipPos.top}px`;
     }
@@ -3662,28 +3683,34 @@
           }
           if (this.state.tunePickMode) {
             event.preventDefault();
-            return this._setTunePickMode(false);
-          }
-          if (this.state.copyMode) {
+            this._setTunePickMode(false);
+          } else if (this._remixMode) {
             event.preventDefault();
-            return this._setCopyMode(false);
-          }
-          if (this.state.tunerOpen) {
+            this._setRemixMode(false);
+          } else if (this.state.copyMode) {
+            event.preventDefault();
+            this._setCopyMode(false);
+          } else if (this.state.tunerOpen) {
             event.preventDefault();
             return this._setTuner(false);
-          }
-          if (this.state.drawerOpen) {
+          } else if (this.state.drawerOpen) {
             event.preventDefault();
             return this._setDrawer(false);
-          }
-          if (this.state.selected.length) {
+          } else if (this.state.selected.length) {
             event.preventDefault();
             return this._clearSelection();
-          }
-          if (this.state.pickMode) {
+          } else if (this.state.pickMode) {
             event.preventDefault();
-            return this._setPickMode(false);
+            this._setPickMode(false);
           }
+          if (this._shellHosted) {
+            try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'Escape' }, window.location.origin); } catch {}
+          }
+          return;
+        }
+        if (this._shellHosted && !typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'palette' }, window.location.origin); } catch {}
           return;
         }
         if (!typing && !this.els.composer.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
@@ -3699,6 +3726,11 @@
         }
         if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const lower = event.key.toLowerCase();
+          if (this._shellHosted && (['c', 'r', 'e', 'g', 'p', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || event.key === '?')) {
+            event.preventDefault();
+            try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: event.key === '?' ? '?' : lower }, window.location.origin); } catch {}
+            return;
+          }
           if (lower === 'c') {
             event.preventDefault();
             this._setPickMode(!this.state.pickMode);
@@ -3781,10 +3813,11 @@
       this.state.pickMode = Boolean(on);
       if (this.state.pickMode && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.pickMode && this.state.copyMode) this._setCopyMode(false);
+      if (this.state.pickMode && this._remixMode) this._setRemixMode(false);
       if (this.state.pickMode && this.state.sendOpen) this._setSendPopover(false);
       if (this.state.pickMode && this.state.collapsed) this._setCollapsed(false);
       this.els.pickBtn.setAttribute('aria-pressed', String(this.state.pickMode));
-      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
+      this.els.pickHint.hidden = this._shellHosted || !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.pickMode && this.els.pickHintText) {
         this.els.pickHintText.textContent = 'Click element · Drag region · Shift+click multi · Esc exits';
       }
@@ -3839,11 +3872,12 @@
       this.state.copyMode = wantOn;
       if (this.state.copyMode && this.state.pickMode) this._setPickMode(false);
       if (this.state.copyMode && this.state.tunePickMode) this._setTunePickMode(false);
+      if (this.state.copyMode && this._remixMode) this._setRemixMode(false);
       if (this.state.copyMode && this.state.sendOpen) this._setSendPopover(false);
       if (this.state.copyMode && this.state.collapsed) this._setCollapsed(false);
       if (!this.state.copyMode) this._cancelActiveCopyEdit(true);
       if (this.els.copyEditBtn) this.els.copyEditBtn.setAttribute('aria-pressed', String(this.state.copyMode));
-      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
+      this.els.pickHint.hidden = this._shellHosted || !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.copyMode && this.els.pickHintText) {
         this.els.pickHintText.textContent = 'Click text to edit inline · Enter saves diff · Esc cancels';
       }
@@ -3903,6 +3937,14 @@
         if (cancelled || !after || after === before) {
           if (after !== before) el.textContent = before;
           return;
+        }
+        // Suppress synthetic CLS caused by the owner's inline copy edit itself.
+        try { this._clsObserver?.takeRecords?.(); } catch {}
+        this._clsValue = 0;
+        this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 600;
+        this._lastDiagnosticsKey = '';
+        if (this._shellHosted) {
+          try { window.parent.postMessage({ type: 'baseline-review:copy-applied', selector, before, after }, window.location.origin); } catch {}
         }
         const src = sourceFor(el);
         const rt = this._runtimeContextFor(el);
@@ -4349,12 +4391,16 @@
       this.state.tunePickMode = Boolean(on);
       if (this.state.tunePickMode && this.state.pickMode) this._setPickMode(false);
       if (this.state.tunePickMode && this.state.copyMode) this._setCopyMode(false);
+      if (this.state.tunePickMode && this._remixMode) this._setRemixMode(false);
       this.els.tunerPickBtn.setAttribute('aria-pressed', String(this.state.tunePickMode));
-      this.els.pickHint.hidden = !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
+      this.els.pickHint.hidden = this._shellHosted || !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.tunePickMode && this.els.pickHintText) {
         this.els.pickHintText.textContent = 'Click any element to tune · Esc exits';
       }
       this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
+      if (!this.state.tunePickMode) {
+        try { window.getSelection()?.removeAllRanges?.(); } catch {}
+      }
       if (!this.state.tunePickMode && !this.state.copyMode && !this.state.pickMode) {
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
