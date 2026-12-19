@@ -1198,13 +1198,22 @@
     return lang.startsWith('fr') ? 'fr' : 'en';
   }
 
+  function truncateWordBoundary(raw, maxLen = 36) {
+    const clean = String(raw || '').replace(/[<>&"']/g, '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    const sliced = clean.slice(0, maxLen);
+    const lastSpace = sliced.lastIndexOf(' ');
+    const cut = lastSpace >= Math.floor(maxLen * 0.45) ? sliced.slice(0, lastSpace) : sliced;
+    return `${cut.replace(/[\s,.;:–—-]+$/g, '')}…`;
+  }
+
   function makeNoMediaSvgUri(width, height, altText = '', lang = 'en') {
     const w = Math.max(120, Math.min(1600, Math.round(Number(width) || 640)));
     const h = Math.max(90, Math.min(1200, Math.round(Number(height) || 400)));
     const label = lang === 'fr' ? 'Média manquant' : 'No media';
-    const sub = String(altText || '').replace(/[<>&"']/g, '').trim().slice(0, 32);
+    const sub = truncateWordBoundary(altText, 36);
     const fs = Math.max(13, Math.min(28, Math.round(Math.min(w, h) * 0.08)));
-    const subFs = Math.max(10, Math.round(fs * 0.62));
+    const subFs = Math.max(10, Math.min(Math.round(fs * 0.62), Math.floor((w * 0.84) / Math.max(12, sub.length * 0.56))));
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
       + `<rect width="${w}" height="${h}" fill="#27272a"/>`
       + `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" fill="none" stroke="#52525b" stroke-width="2" stroke-dasharray="8 6"/>`
@@ -1238,6 +1247,9 @@
     const trimmed = match ? match[2] : raw.trim();
     const trail = match ? match[3] : '';
     if (!shouldExpandText(trimmed)) return raw;
+    // Keep site brand wordmark links intact so narrow phone headers do not break mid-word.
+    if (el?.closest?.('.brand, .site-brand, [class*="brand-name"]')) return raw;
+    if (!el?.closest?.('nav') && el?.closest?.('header a[href="/"], header a[href="./"], header a[href="index.html"], [role="banner"] a[href="/"], [role="banner"] a[href="./"], [role="banner"] a[href="index.html"]')) return raw;
     const tag = (el?.tagName || '').toUpperCase();
     const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, header, [role="banner"], button'));
     const isHeading = /^H[1-6]$/.test(tag) || Boolean(el?.closest?.('h1,h2,h3,h4,h5,h6'));
@@ -1305,6 +1317,11 @@
       if (sameTag !== children.length) continue;
       // Prefer genuine card/list items rather than top-level wrapper divs containing sections/h1.
       if (el.tagName === 'DIV' && children.some((c) => c.tagName === 'MAIN' || c.tagName === 'HEADER' || c.tagName === 'FOOTER' || c.querySelector?.('h1'))) {
+        continue;
+      }
+      // Exclude pure CTA/button/link clusters (e.g., Hero primary + secondary buttons).
+      const allActionLinks = children.every((c) => c.tagName === 'A' || c.tagName === 'BUTTON');
+      if (allActionLinks && !children.some((c) => c.querySelector?.('img, picture, video, figure, h1, h2, h3, h4, h5, h6, p, ul, ol'))) {
         continue;
       }
       const isList = el.tagName === 'UL' || el.tagName === 'OL';
@@ -1404,13 +1421,14 @@
         const rawSrc = img.getAttribute('src') || '';
         const alt = img.getAttribute('alt') || '';
         const cls = String(img.className || '');
-        if (/\.svg(?:[?#]|$)/i.test(rawSrc) || /^data:image\/svg\+xml/i.test(rawSrc)) continue;
-        if (/\blogo\b/i.test(alt) || /\blogo\b/i.test(cls)) continue;
+        if (/\b(logo|icon|badge|mark)\b/i.test(alt) || /\b(logo|icon|badge|mark)\b/i.test(cls)) continue;
         const r = img.getBoundingClientRect();
         const attrW = Number(img.getAttribute('width')) || 0;
         const attrH = Number(img.getAttribute('height')) || 0;
         const estW = r.width || img.naturalWidth || attrW;
         const estH = r.height || img.naturalHeight || attrH;
+        const isSvgAsset = /\.svg(?:[?#]|$)/i.test(rawSrc) || /^data:image\/svg\+xml/i.test(rawSrc);
+        if (isSvgAsset && Math.max(estW, estH) < 120) continue;
         if (estW > 0 && estH > 0 && Math.max(estW, estH) < 64) continue;
         if (img.closest?.('header a[href="/"], header a[href="./"], header a[href="index.html"]') && estW > 0 && estW < 220 && estH < 80) continue;
 
@@ -1454,6 +1472,7 @@
       const containers = findRepeatableContainers(doc);
       for (const container of containers) {
         if (container.querySelector?.('h1')) continue;
+        if (container.closest?.('[class*="hero"], #hero') && Array.from(container.children).every((c) => c.tagName === 'A' || c.tagName === 'BUTTON')) continue;
         snapshot.emptiedContainers.push({
           el: container,
           nodes: Array.from(container.childNodes),
@@ -1588,10 +1607,12 @@
       this._stressPreset = 'real';
       this._stressSnapshot = null;
       this._clsValue = 0;
+      this._clsIgnoreUntil = 0;
       this._clsObserver = null;
       if (typeof PerformanceObserver === 'function') {
         try {
           const po = new PerformanceObserver((list) => {
+            if (typeof performance !== 'undefined' && performance.now() < this._clsIgnoreUntil) return;
             for (const entry of list.getEntries()) {
               if (!entry.hadRecentInput && Number.isFinite(entry.value)) this._clsValue += entry.value;
             }
@@ -2748,6 +2769,11 @@
       const res = applyStressTransform(document, next, this._stressSnapshot);
       this._stressPreset = res.preset;
       this._stressSnapshot = res.snapshot;
+      // Reset synthetic layout shift accumulated from previous stress mutations.
+      try { this._clsObserver?.takeRecords?.(); } catch {}
+      this._clsValue = 0;
+      this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 600;
+      this._lastDiagnosticsKey = '';
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
       this._layoutPins();
       this._layoutTargetBoxes();

@@ -320,6 +320,22 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       background: #141418;
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
+    .site-preview[data-loading="true"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0) 100%);
+      background-size: 200% 100%;
+      animation: br-shimmer 1.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes br-shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .site-preview[data-loading="true"]::after { animation: none; background: rgba(255, 255, 255, 0.03); }
+    }
     .site-preview--desktop { aspect-ratio: 16 / 10; }
     .site-preview--phone { aspect-ratio: 390 / 780; }
     .site-preview iframe {
@@ -328,6 +344,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       background: #111113;
     }
     .site-preview img {
+      position: relative; z-index: 1;
       display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center;
     }
     .site-preview__placeholder {
@@ -658,15 +675,24 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
 
     /* Notes tab */
-    .note-list { display: grid; gap: 7px; }
+    .note-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
     .note-card {
+      min-width: 0; max-width: 100%; overflow: hidden;
       padding: 8px 9px; border-radius: 8px;
-      background: var(--bg-panel); border: 1px solid var(--line); display: grid; gap: 5px;
+      background: var(--bg-panel); border: 1px solid var(--line);
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px;
     }
-    .note-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-faint); font-family: ui-monospace, monospace; }
-    .note-sel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fcd34d; }
-    .note-text { font-size: 11.5px; color: #e4e4e7; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
-    .note-actions { display: flex; gap: 4px; justify-content: flex-end; }
+    .note-meta {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;
+      font-size: 10.5px; color: var(--text-faint); font-family: ui-monospace, monospace;
+    }
+    .note-sel { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fcd34d; }
+    .note-status { flex: 0 0 auto; white-space: nowrap; }
+    .note-text {
+      min-width: 0; font-size: 11.5px; color: #e4e4e7; line-height: 1.35;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    }
+    .note-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; min-width: 0; }
     .send-card {
       flex: 0 0 auto;
       padding: 10px 12px;
@@ -799,7 +825,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
               <span class="size" id="site-summary" style="margin-left:6px;">Discovering routes…</span>
             </div>
             <div class="site-actions">
-              <button type="button" class="btn btn--sm btn--ghost" id="site-thumbs-btn" aria-pressed="false" title="Capture static Playwright thumbnails (?__br_nocap=1)">Thumbnails</button>
+              <div class="seg" id="site-mode-seg" role="group" aria-label="Preview render mode">
+                <button type="button" class="wbtn" id="site-mode-live" aria-pressed="true" title="Live interactive route previews">Live</button>
+                <button type="button" class="wbtn" id="site-mode-thumbs" aria-pressed="false" title="Cached Playwright PNG thumbnails (?__br_nocap=1)">Thumbnails</button>
+              </div>
               <button type="button" class="btn btn--sm btn--ghost" id="site-refresh-btn" title="Refresh overview">Refresh</button>
               <button type="button" class="btn btn--sm btn--primary" id="site-note-btn" title="Pin a shared cross-site note">+ Site note</button>
             </div>
@@ -1075,7 +1104,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const siteCountAll = document.getElementById('site-count-all');
       const siteCountNotes = document.getElementById('site-count-notes');
       const siteCountIssues = document.getElementById('site-count-issues');
-      const siteThumbsBtn = document.getElementById('site-thumbs-btn');
+      const siteModeLiveBtn = document.getElementById('site-mode-live');
+      const siteModeThumbsBtn = document.getElementById('site-mode-thumbs');
       const siteRefreshBtn = document.getElementById('site-refresh-btn');
       const siteNoteBtn = document.getElementById('site-note-btn');
       const modePill = document.getElementById('mode-pill');
@@ -1247,7 +1277,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const syncFit = () => {
+        if (viewMode === 'site') return;
         if (dualMode) {
+          if (dualStage.hidden || dualDeskFit.clientWidth < 100) return;
           const avail = Math.max(320, dualDeskFit.clientWidth);
           const scale = Math.min(1, avail / 1440);
           dualDeskInner.style.transform = scale < 0.999 ? 'scale(' + scale.toFixed(4) + ')' : 'none';
@@ -1422,18 +1454,31 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         const useThumb = siteThumbMode && !forceLive && !hasActiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
         if (useThumb) {
           if (previewEl.querySelector('img')) return;
+          previewEl.dataset.loading = 'true';
+          previewEl.textContent = '';
+          const ph = document.createElement('div');
+          ph.className = 'site-preview__placeholder';
+          ph.textContent = 'Rendering…';
           const img = document.createElement('img');
           img.alt = routeItem.path + ' ' + vw + 'px thumbnail';
           img.loading = 'lazy';
-          img.src = '/__review/thumb?path=' + encodeURIComponent(urlPath) + '&w=' + vw + '&stress=' + encodeURIComponent(stressPreset);
+          img.style.opacity = '0';
+          img.addEventListener('load', () => {
+            delete previewEl.dataset.loading;
+            ph.remove();
+            img.style.opacity = '1';
+          }, { once: true });
           img.addEventListener('error', () => {
+            delete previewEl.dataset.loading;
             img.remove();
+            ph.remove();
             hydrateSiteLiveFrame(previewEl, routeItem, vw, true);
           }, { once: true });
-          previewEl.textContent = '';
-          previewEl.appendChild(img);
+          img.src = '/__review/thumb?path=' + encodeURIComponent(urlPath) + '&w=' + vw + '&stress=' + encodeURIComponent(stressPreset);
+          previewEl.append(ph, img);
           return;
         }
+        delete previewEl.dataset.loading;
         const ifr = document.createElement('iframe');
         ifr.title = routeItem.path + ' preview ' + vw + 'px';
         ifr.loading = 'lazy';
@@ -1485,10 +1530,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         siteGrid.innerHTML = '';
         updateSiteCountsAndSummary();
         for (const fb of siteFilterBtns) fb.setAttribute('aria-pressed', String(fb.dataset.siteFilter === siteFilter));
-        if (siteThumbsBtn) {
-          siteThumbsBtn.setAttribute('aria-pressed', String(siteThumbMode));
-          siteThumbsBtn.textContent = siteThumbMode ? 'Live' : 'Thumbnails';
-        }
+        if (siteModeLiveBtn) siteModeLiveBtn.setAttribute('aria-pressed', String(!siteThumbMode));
+        if (siteModeThumbsBtn) siteModeThumbsBtn.setAttribute('aria-pressed', String(siteThumbMode));
 
         const shown = siteRoutes.filter((item) => {
           if (siteFilter === 'notes') return item.openNotes > 0;
@@ -1790,8 +1833,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       const tuneElWrap = document.getElementById('tune-element-wrap');
       const tuneRootWrap = document.getElementById('tune-root-wrap');
 
+      const moodInitialBaseline = { colors: {}, radiusPx: null };
       const moodBaseline = { colors: {}, radiusPx: null };
       const moodState = { colors: {}, displayScale: 1, rhythmScale: 1, radiusPx: null, fontPair: '' };
+      let moodBaselineFrozen = false;
       let tunerChanges = [];
 
       const hexToRgb = (hex) => {
@@ -1945,6 +1990,11 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         broadcastMood();
       });
       moodReset.addEventListener('click', () => {
+        moodBaselineFrozen = false;
+        if (Object.keys(moodInitialBaseline.colors).length) {
+          moodBaseline.colors = { ...moodInitialBaseline.colors };
+          moodBaseline.radiusPx = moodInitialBaseline.radiusPx;
+        }
         moodState.colors = {};
         moodState.displayScale = 1;
         moodState.rhythmScale = 1;
@@ -2009,6 +2059,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           });
           if (res.ok) {
             await fetch('/__review/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'Design studio changes sent' }) });
+            moodBaselineFrozen = true;
             for (const [name, after] of Object.entries(moodState.colors)) moodBaseline.colors[name] = after;
             moodState.colors = {};
             moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
@@ -2590,10 +2641,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           card.className = 'note-card';
           const meta = document.createElement('div');
           meta.className = 'note-meta';
+          const isSharedNote = c.kind === 'site' || c.scope === 'shared' || c.page === '*';
           const sel = document.createElement('span');
           sel.className = 'note-sel';
-          sel.textContent = (c.kind === 'site' || c.scope === 'shared' ? 'Shared · ' : '') + (c.sectionLabel || c.label || c.selector || 'element');
+          sel.textContent = (isSharedNote ? 'Shared · ' : '') + (c.sectionLabel || c.label || c.selector || 'element');
           const st = document.createElement('span');
+          st.className = 'note-status';
           st.textContent = c.kind === 'site' ? 'site' : (c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : (c.kind === 'copy' ? 'copy' : c.status)))));
           meta.append(sel, st);
 
@@ -2632,7 +2685,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
 
           const acts = document.createElement('div');
           acts.className = 'note-actions';
-          if (c.selector && c.selector !== ':root' && c.selector !== 'region' && c.selector !== 'main') {
+          if (!isSharedNote && c.selector && c.selector !== ':root' && c.selector !== 'region' && c.selector !== 'main' && c.selector !== 'site') {
             const jumpBtn = document.createElement('button');
             jumpBtn.type = 'button'; jumpBtn.className = 'btn btn--sm btn--ghost'; jumpBtn.textContent = 'Jump';
             jumpBtn.addEventListener('click', () => postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'jump-section', selector: c.selector }));
@@ -2834,8 +2887,12 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
         if (data.type === 'baseline-review:mood-data') {
           if (data.colors && typeof data.colors === 'object') {
-            moodBaseline.colors = { ...data.colors };
-            moodBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
+            if (!hasActiveMood() && !moodBaselineFrozen) {
+              moodInitialBaseline.colors = { ...data.colors };
+              moodInitialBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
+              moodBaseline.colors = { ...data.colors };
+              moodBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
+            }
             if (moodBaseline.radiusPx !== null && moodState.radiusPx === null) {
               moodRadius.value = String(moodBaseline.radiusPx);
               moodRadiusVal.textContent = moodBaseline.radiusPx + 'px';
@@ -2955,7 +3012,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       if (viewSiteBtn) viewSiteBtn.addEventListener('click', () => setViewMode('site'));
       for (const db of densityBtns) db.addEventListener('click', () => setSiteDensity(db.dataset.density));
       for (const fb of siteFilterBtns) fb.addEventListener('click', () => { siteFilter = fb.dataset.siteFilter || 'all'; renderSiteGrid(); });
-      if (siteThumbsBtn) siteThumbsBtn.addEventListener('click', () => { siteThumbMode = !siteThumbMode; renderSiteGrid(); });
+      if (siteModeLiveBtn) siteModeLiveBtn.addEventListener('click', () => { if (!siteThumbMode) return; siteThumbMode = false; renderSiteGrid(); });
+      if (siteModeThumbsBtn) siteModeThumbsBtn.addEventListener('click', () => { if (siteThumbMode) return; siteThumbMode = true; renderSiteGrid(); });
       if (siteRefreshBtn) siteRefreshBtn.addEventListener('click', () => loadOverview());
       if (siteNoteBtn) siteNoteBtn.addEventListener('click', () => {
         currentDraft = {

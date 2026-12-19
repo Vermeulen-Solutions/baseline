@@ -33,7 +33,7 @@ Switch the top bar to **`Site`** (or open `http://127.0.0.1:4410/__review/shell?
 
 - **Density & filters:** swap the center control between **`1440`**, **`390`**, and **`Both`**, and filter cards by **`All`**, **`With notes`**, or **`With issues`**.
 - **Card telemetry:** each card displays its route path, HTTP status badge (`200`, `404`, etc.), live check badge (overflow, broken images, console errors, `<h1>` wrapping, CLS, and active stress issues), and open review note count.
-- **Thumbnails & live upgrade:** toggle **`Thumbnails`** to render cached Playwright PNG snapshots (`?__br_nocap=1`, honoring the active `stressPreset`) through `/__review/thumb`. Hovering or focusing a thumbnail card upgrades it to a live iframe, and active Mood or Remix previews automatically reflect across mounted cards.
+- **Thumbnails & live upgrade:** switch the **`Live | Thumbnails`** toggle to **`Thumbnails`** to render cached Playwright PNG snapshots (`?__br_nocap=1`, honoring the active `stressPreset`) through `/__review/thumb` with a loading shimmer until each frame finishes rendering. Hovering or focusing a thumbnail card upgrades it to a live iframe, and active Mood or Remix previews automatically reflect across mounted cards.
 - **Cross-site notes:** click **`+ Site note`** to pin a shared note (`kind: "site"`, `scope: "shared"`, `page: "*"`) for header, footer, button, or spacing drift that applies across routes.
 - **Jump straight in:** clicking any route card returns to **`Page`** view on that route while preserving your active viewport, **`Dual`**, **`Stress`**, Mood, and Remix state. Everything stays ephemeral and read-only inside the review session.
 
