@@ -828,10 +828,10 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .mood-drawer {
       position: fixed;
       right: 16px;
-      bottom: 62px;
+      bottom: var(--br-bottom-offset, 62px);
       z-index: 46;
       width: min(360px, calc(100vw - 32px));
-      max-height: min(68dvh, 560px);
+      max-height: min(68dvh, calc(100dvh - var(--br-bottom-offset, 62px) - 68px));
       overflow-y: auto;
       background: #18181b;
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -841,10 +841,6 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       display: grid;
       gap: 12px;
     }
-    body[data-variant-bar="true"] .mood-drawer,
-    body[data-variant-bar="true"] .order-drawer,
-    body[data-variant-bar="true"] .state-pop,
-    body[data-variant-bar="true"] .remix-shell { bottom: 112px; }
     .order-drawer, .state-pop, .remix-shell {
       position: fixed;
       z-index: 47;
@@ -857,9 +853,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       gap: 10px;
       color: #f4f4f5;
     }
-    .order-drawer { right: 16px; bottom: 62px; width: min(340px, calc(100vw - 32px)); max-height: min(68dvh, 500px); overflow-y: auto; }
-    .state-pop { left: 16px; bottom: 62px; width: min(280px, calc(100vw - 32px)); }
-    .remix-shell { left: 50%; transform: translateX(-50%); bottom: 62px; width: min(520px, calc(100vw - 24px)); border-color: rgba(167, 139, 250, 0.5); }
+    .order-drawer { right: 16px; bottom: var(--br-bottom-offset, 62px); width: min(340px, calc(100vw - 32px)); max-height: min(68dvh, calc(100dvh - var(--br-bottom-offset, 62px) - 68px)); overflow-y: auto; }
+    .state-pop { left: 16px; bottom: var(--br-bottom-offset, 62px); width: min(280px, calc(100vw - 32px)); }
+    .remix-shell { left: 50%; transform: translateX(-50%); bottom: var(--br-bottom-offset, 62px); width: min(520px, calc(100vw - 24px)); border-color: rgba(167, 139, 250, 0.5); }
     .order-drawer[hidden], .state-pop[hidden], .remix-shell[hidden] { display: none; }
     .order-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
     .order-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px; }
@@ -1532,6 +1528,19 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
         }
       };
 
+      const dockEl = document.querySelector('.dock');
+      const syncBottomOffset = () => {
+        const dockH = dockEl ? Math.ceil(dockEl.getBoundingClientRect().height) : 48;
+        const varH = variantBar && !variantBar.hidden ? Math.ceil(variantBar.getBoundingClientRect().height) : 0;
+        document.documentElement.style.setProperty('--br-bottom-offset', (dockH + varH + 12) + 'px');
+      };
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(syncBottomOffset);
+        if (dockEl) ro.observe(dockEl);
+        if (variantBar) ro.observe(variantBar);
+      }
+      window.addEventListener('resize', syncBottomOffset);
+      syncBottomOffset();
       const renderVariantBar = () => {
         const routeMatches = readyRemixesForRoute();
         const m = activeManifest();
@@ -1541,12 +1550,14 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           variantSelect.hidden = true;
           activeRemixId = null;
           activeVariantKey = null;
+          syncBottomOffset();
           return;
         }
         activeRemixId = m.id;
         activeVariantKey = selectedByRemix.get(m.id) ?? null;
         variantBar.hidden = false;
         document.body.dataset.variantBar = 'true';
+        syncBottomOffset();
         variantWarn.hidden = true;
         if (routeMatches.length > 1) {
           variantTitle.textContent = 'Remix';

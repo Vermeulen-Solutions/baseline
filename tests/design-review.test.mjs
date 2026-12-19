@@ -1379,7 +1379,8 @@ test('phase 4 fast-loop polish: hoisted Remix, Order, State, no-capture URL, and
   assert.match(shellHtml, /id="remix-composer"/);
   assert.match(shellHtml, /id="order-drawer"/);
   assert.match(shellHtml, /id="state-pop"/);
-  assert.match(shellHtml, /body\[data-variant-bar="true"\] \.mood-drawer/);
+  assert.match(shellHtml, /--br-bottom-offset/);
+  assert.match(shellHtml, /syncBottomOffset/);
   assert.doesNotMatch(shellHtml, /refreshVariants\(/);
 
   const reorder = sanitizeCommentInput({
