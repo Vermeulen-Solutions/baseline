@@ -71,7 +71,7 @@ Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`
 
 Pick **`Remix`** in the bottom mode pill and click any section or block to open the hoisted composer with **`Section | Block`**, **`↑ Parent | ↓ Inner`**, 8 intent chips, optional direction notes, and `2` or `3` variants (`kind: "remix"`). Rendered `<img>` URLs (`mediaAssets`) are attached automatically so the agent can reuse real site photography.
 
-Published variants preview in place via native CSS `@scope` (with hoisted, prefixed `@keyframes` and rejected global selectors). For `mode: "insert"` previews, the first pill switches to **`None`** so you can toggle the proposed section on and off without mutating the underlying page. Use **`Keep`**, **`Iterate`**, or **`Discard`** to close the loop.
+Published variants preview in place via native CSS `@scope` (with hoisted, prefixed `@keyframes` and rejected global selectors). Each ready remix also projects a crisp `100%`-scale floating **A/B/C staging strip** right above its target section (showing `Current | A | B | C`, or `None | A` for `mode: "insert"`, plus `Keep`) so you can compare and keep variants directly on the canvas across both `Dual` panes without zooming down inside the iframe. Use **`Keep`**, **`Iterate`**, or **`Discard`** to close the loop.
 
 ![Remix tab previewing an alternate dark editorial hero across Dual panes with the hoisted composer](images/review-canvas-remix.png)
 
