@@ -802,6 +802,9 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
     .variant-bar[hidden] { display: none; }
     .variant-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
     .variant-title { font-size: 11px; font-weight: 600; color: #ddd6fe; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+    .variant-select { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.14); color: #ede9fe; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .variant-select[hidden] { display: none; }
+    .variant-select option { background: #18181b; color: #f4f4f5; }
     .variant-summary { font-size: 12px; color: #c4b5fd; max-width: min(44vw, 460px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .variant-warn { font-size: 11px; color: #fda4af; font-family: ui-monospace, monospace; }
     .variant-warn[hidden] { display: none; }
@@ -904,6 +907,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
   <div class="variant-bar" id="variant-bar" role="region" aria-label="Section remix variants" hidden>
     <div class="variant-group">
       <span class="variant-title" id="variant-title">Remix</span>
+      <select class="variant-select" id="variant-select" aria-label="Choose active section remix" hidden></select>
       <div class="variant-group" id="variant-pills"></div>
       <span class="variant-summary" id="variant-summary"></span>
       <span class="variant-warn" id="variant-warn" hidden>Selector missing</span>
@@ -1209,6 +1213,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
       const variantBar = document.getElementById('variant-bar');
       const variantTitle = document.getElementById('variant-title');
+      const variantSelect = document.getElementById('variant-select');
       const variantPills = document.getElementById('variant-pills');
       const variantSummary = document.getElementById('variant-summary');
       const variantWarn = document.getElementById('variant-warn');
@@ -1218,12 +1223,44 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       let allRemixes = [];
       let activeRemixId = null;
       let activeVariantKey = null;
+      const selectedByRemix = new Map();
+      const seenRemixIds = new Set();
+      let variantsInitialized = false;
+
+      const readyRemixesForRoute = () => allRemixes.filter((m) => m.status === 'ready' && (m.route === lastPath || (!m.route && lastPath === '/')));
 
       const activeManifest = () => {
-        const routeMatches = allRemixes.filter((m) => m.status === 'ready' && (m.route === lastPath || (!m.route && lastPath === '/')));
+        const routeMatches = readyRemixesForRoute();
         if (!routeMatches.length) return null;
         return routeMatches.find((m) => m.id === activeRemixId) || routeMatches[0];
       };
+
+      const applyVariantList = (nextList, fromSse = false) => {
+        if (!Array.isArray(nextList)) return;
+        const newlyReady = [];
+        for (const m of nextList) {
+          if (m && m.status === 'ready' && !seenRemixIds.has(m.id)) {
+            newlyReady.push(m);
+            seenRemixIds.add(m.id);
+          }
+        }
+        allRemixes = nextList;
+        if (fromSse && variantsInitialized) {
+          const matchNew = newlyReady.find((m) => m.route === lastPath || (!m.route && lastPath === '/'));
+          if (matchNew) {
+            activeRemixId = matchNew.id;
+            activeVariantKey = selectedByRemix.get(matchNew.id) ?? null;
+          }
+        }
+        variantsInitialized = true;
+        renderVariantBar();
+      };
+
+      variantSelect.addEventListener('change', () => {
+        activeRemixId = variantSelect.value || null;
+        activeVariantKey = activeRemixId ? (selectedByRemix.get(activeRemixId) ?? null) : null;
+        renderVariantBar();
+      });
 
       const broadcastVariant = (remixId, key) => {
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
@@ -1233,17 +1270,34 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
       };
 
       const renderVariantBar = () => {
+        const routeMatches = readyRemixesForRoute();
         const m = activeManifest();
         if (!m || !Array.isArray(m.variants) || !m.variants.length) {
           variantBar.hidden = true;
+          variantSelect.hidden = true;
           activeRemixId = null;
           activeVariantKey = null;
           return;
         }
         activeRemixId = m.id;
+        activeVariantKey = selectedByRemix.get(m.id) ?? null;
         variantBar.hidden = false;
         variantWarn.hidden = true;
-        variantTitle.textContent = 'Remix · ' + (m.sectionLabel || m.id);
+        if (routeMatches.length > 1) {
+          variantTitle.textContent = 'Remix';
+          variantSelect.hidden = false;
+          variantSelect.innerHTML = '';
+          for (const rm of routeMatches) {
+            const opt = document.createElement('option');
+            opt.value = rm.id;
+            opt.textContent = (rm.sectionLabel || rm.id) + ' (' + rm.variants.length + ')';
+            opt.selected = rm.id === m.id;
+            variantSelect.appendChild(opt);
+          }
+        } else {
+          variantSelect.hidden = true;
+          variantTitle.textContent = 'Remix · ' + (m.sectionLabel || m.id);
+        }
         variantPills.innerHTML = '';
         const makePill = (labelText, keyVal) => {
           const b = document.createElement('button');
@@ -1253,6 +1307,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           b.setAttribute('aria-pressed', String(activeVariantKey === keyVal));
           b.addEventListener('click', () => {
             activeVariantKey = keyVal;
+            selectedByRemix.set(m.id, keyVal);
             broadcastVariant(m.id, keyVal);
             renderVariantBar();
           });
@@ -1284,13 +1339,13 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           });
           if (!res.ok) return;
           if (action === 'discard') {
+            selectedByRemix.delete(m.id);
             activeVariantKey = null;
             broadcastVariant(m.id, null);
           }
           const data = await res.json();
           if (Array.isArray(data.variants)) {
-            allRemixes = data.variants;
-            renderVariantBar();
+            applyVariantList(data.variants, false);
           }
         } catch {}
       };
@@ -1305,8 +1360,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
           if (!res.ok) return;
           const data = await res.json();
           if (Array.isArray(data.variants)) {
-            allRemixes = data.variants;
-            renderVariantBar();
+            applyVariantList(data.variants, false);
           }
         } catch {}
       };
@@ -1318,8 +1372,7 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
             try {
               const payload = JSON.parse(ev.data);
               if (Array.isArray(payload.variants)) {
-                allRemixes = payload.variants;
-                renderVariantBar();
+                applyVariantList(payload.variants, true);
               }
             } catch {}
           });

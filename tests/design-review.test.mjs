@@ -1257,6 +1257,7 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
   const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
   assert.match(shellHtml, /id="variant-bar"/);
+  assert.match(shellHtml, /id="variant-select"/);
   assert.match(shellHtml, /data-cmd="remix"/);
   assert.match(shellHtml, /id="variant-keep"/);
   assert.match(shellHtml, /id="variant-iterate"/);
