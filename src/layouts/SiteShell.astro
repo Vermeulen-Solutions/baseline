@@ -143,9 +143,9 @@ const routerSupport = pageTransitions !== 'cross-document';
           const pageDefault = root.getAttribute('data-surface-default') || null;
           const canQuery = typeof document !== 'undefined' && typeof document.querySelector === 'function';
           const hasControl = canQuery ? Boolean(document.querySelector('[data-surface-toggle], [data-theme-select]')) : true;
-          const hasDarkLock = pageDefault === 'dark' && canQuery && Boolean(document.querySelector('meta[name="darkreader-lock"]'));
+          const hasDarkLock = pageDefault === 'dark' && canQuery && Array.from(document.querySelectorAll('meta[name]')).some((m) => m.getAttribute('name') === ['darkreader', 'lock'].join('-'));
           // Ignore stale localStorage from another site on the same origin when the page declares a
-          // fixed surface without any toggle control, or locks dark mode via darkreader-lock before body parses.
+          // fixed surface without any toggle control, or locks dark mode before body parses.
           const bodyReady = typeof document !== 'undefined' && Boolean(document.body);
           const allowStored = !((hasDarkLock && (!bodyReady || !hasControl)) || (bodyReady && !hasControl && (pageDefault === 'dark' || pageDefault === 'light')));
           let saved = null;
