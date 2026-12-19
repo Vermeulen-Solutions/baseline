@@ -177,6 +177,7 @@
     "scripts/design-review.mjs",
     "scripts/lib/review-capture.mjs",
     "scripts/lib/review-overlay.js",
+    "scripts/lib/review-variants.mjs",
     "tests/design-review.test.mjs",
     "scripts/check-design-prompt.mjs",
     "tests/design-prompt-check.test.mjs",

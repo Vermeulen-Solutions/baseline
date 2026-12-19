@@ -32,6 +32,15 @@ import {
   createReviewServer,
 } from '../scripts/design-review.mjs';
 import { computeCropRect, sanitizeCapturePath } from '../scripts/lib/review-capture.mjs';
+import {
+  cleanVariants,
+  listVariantManifests,
+  publishVariant,
+  readVariantBundle,
+  recordVariantDecision,
+  sanitizeVariantHtml,
+  scopeVariantCss,
+} from '../scripts/lib/review-variants.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/design-review.mjs', import.meta.url));
 
@@ -1181,4 +1190,140 @@ test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, ca
   assert.match(overlaySrc, /_setGuides\(/);
   assert.match(overlaySrc, /guidesOn:/);
   assert.match(overlaySrc, /this\._paneName/);
+});
+
+test('phase 2 review variants sanitize HTML, scope CSS with native @scope + @keyframes prefixing, and reject globals', () => {
+  const dirty = '<section onclick="evil()"><script>alert(1)</script><h2>Hi</h2><a href="javascript:alert(2)">Go</a><iframe src="https://x"></iframe></section>';
+  const clean = sanitizeVariantHtml(dirty);
+  assert.doesNotMatch(clean, /<script|<iframe|onclick|javascript:/i);
+  assert.match(clean, /<h2>Hi<\/h2>/);
+
+  const css = `
+    @keyframes floatUp { from { transform: translateY(8px); } to { transform: translateY(0); } }
+    .card { animation: floatUp 0.4s ease both; color: var(--color-text); }
+    .title { animation-name: floatUp; }
+  `;
+  const scoped = scopeVariantCss(css, 'r-1', 'b');
+  assert.match(scoped, /@keyframes br-r-1-b-floatUp/);
+  assert.match(scoped, /animation:\s*br-r-1-b-floatUp 0\.4s ease both/);
+  assert.match(scoped, /animation-name:\s*br-r-1-b-floatUp/);
+  assert.match(scoped, /@scope \(\[data-br-variant="r-1:b"\]\)/);
+
+  assert.throws(() => scopeVariantCss(':root { --x: 1; }', 'r-1', 'a'), /global selector/);
+  assert.throws(() => scopeVariantCss('body { background: red; }', 'r-1', 'a'), /global selector/);
+  assert.throws(() => scopeVariantCss('html.dark { color: white; }', 'r-1', 'a'), /global selector/);
+});
+
+test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher bar work end to end', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-p2-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const htmlA = '<section><h2>Layout A</h2></section>';
+  const cssA = '.card { display: grid; }';
+  const htmlB = '<section><h2>Layout B</h2></section>';
+  const cssB = '.card { display: flex; }';
+
+  publishVariant({
+    storeDir: dir,
+    id: 'r-services',
+    key: 'a',
+    label: 'A · Editorial',
+    summary: 'Hairline rows',
+    route: '/',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    html: htmlA,
+    css: cssA,
+  });
+  publishVariant({
+    storeDir: dir,
+    id: 'r-services',
+    key: 'b',
+    label: 'B · Split',
+    summary: 'Sticky intro left',
+    route: '/',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    html: htmlB,
+    css: cssB,
+  });
+
+  const manifests = listVariantManifests(dir);
+  assert.equal(manifests.length, 1);
+  assert.deepEqual(manifests[0].variants.map((v) => v.key), ['a', 'b']);
+  const bundleB = readVariantBundle(dir, 'r-services', 'b');
+  assert.match(bundleB.scopedCss, /@scope \(\[data-br-variant="r-services:b"\]\)/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="variant-bar"/);
+  assert.match(shellHtml, /data-cmd="remix"/);
+  assert.match(shellHtml, /id="variant-keep"/);
+  assert.match(shellHtml, /id="variant-iterate"/);
+  assert.match(shellHtml, /id="variant-discard"/);
+
+  const remixComment = sanitizeCommentInput({
+    kind: 'remix',
+    page: '/',
+    selector: '#services',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    intentTags: ['Bolder', 'Asymmetric', 'BogusTag'],
+    variantCount: 3,
+    text: '',
+  });
+  assert.equal(remixComment.kind, 'remix');
+  assert.deepEqual(remixComment.intentTags, ['Bolder', 'Asymmetric']);
+  assert.equal(remixComment.variantCount, 3);
+  assert.match(formatText([{ id: 'c-9', status: 'open', ...remixComment }]), /remix:\s+3 variants \[Bolder, Asymmetric\]/);
+
+  const pubArgs = parseArgs(['variant-publish', '--id', 'r-1', '--key', 'a', '--html', 'a.html', '--css', 'a.css', '--label', 'A']);
+  assert.equal(pubArgs.command, 'variant-publish');
+  assert.throws(() => parseArgs(['variant-publish', '--id', '../bad', '--key', 'a', '--html', 'a.html']), /--id/);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'r-1', '--key', 'ab', '--html', 'a.html']), /--key/);
+  assert.equal(parseArgs(['variant-clean', '--all']).all, true);
+
+  const staticDir = path.join(dir, 'site');
+  mkdirSync(staticDir, { recursive: true });
+  writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><html><body><section id="services"><h2>Original</h2></section></body></html>');
+
+  const srv = createReviewServer({ dir: staticDir, port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => srv.on('listening', resolve));
+    const port = srv.address().port;
+    const base = `http://127.0.0.1:${port}`;
+
+    const listRes = await fetch(`${base}/__review/variants`);
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    assert.equal(listData.variants[0].id, 'r-services');
+
+    const badRes = await fetch(`${base}/__review/variants/..bad/a`);
+    assert.equal(badRes.status, 400);
+
+    const bRes = await fetch(`${base}/__review/variants/r-services/b`);
+    assert.equal(bRes.status, 200);
+    const bJson = await bRes.json();
+    assert.match(bJson.html, /Layout B/);
+
+    const decRes = await fetch(`${base}/__review/variants/r-services/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'keep', key: 'b', note: 'Love the split' }),
+    });
+    assert.equal(decRes.status, 200);
+    const decJson = await decRes.json();
+    assert.equal(decJson.manifest.status, 'accepted');
+    assert.equal(decJson.manifest.chosen, 'b');
+    assert.ok(decJson.store.lastSentAt);
+    assert.match(decJson.store.comments.at(-1).text, /Keep variant B/);
+
+    assert.equal(recordVariantDecision({ storeDir: dir, id: 'r-services', action: 'discard' }).status, 'dismissed');
+    cleanVariants({ storeDir: dir, id: 'r-services' });
+    assert.equal(listVariantManifests(dir).length, 0);
+  } finally {
+    srv.closeAllConnections?.();
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
