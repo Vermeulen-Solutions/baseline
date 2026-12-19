@@ -21,6 +21,17 @@ When entering **Stage 4 (Art Direction)** for a new site or major redesign, Base
 - **HTML/browser concepts (Default concept pass):** Agent-authored concept files under `audit/visual-concepts/<round>/`, with one `index.html` comparing A/B/C directions and full-size links, served with `npm run design:review -- serve --dir audit/visual-concepts/<round> --open` so the owner can pin comments directly on elements or dragged regions, keep good sections with one click, drag the shell across `320-1600px` (even when `1440px` previews scale down to fit narrower host windows), and dial spacing, scale, and motion live in the Tune panel. Render each at 390/768/1440; thumbnails do not replace mobile reflow or full-page inspection. `design:watch -- --dir <round>` opens changed HTML files; it is not live reload.
 - **Direct Astro / Live Proxy (Interactive section-by-section rollout & refinement):** Start `astro dev` with `BASELINE_SOURCE_LOC=1` and proxy it through `npm run design:review -- serve --proxy http://127.0.0.1:<port>` so pins record exact `.astro` source locations alongside runtime and accessibility context while settling one section at a time and carrying settled treatments across every page type.
 
+Studio Shell v3 pairs a single-row `44px` top bar (`Dual | Full | 1440 | 768 | 390`, route switcher, `Checks OK`, and an `Inspect` popover for guides, focus rings, motion controls, and `<details>` toggles), a compact centered mode pill (`Comment`, `Remix`, `Edit text`), and a docked `320px` right inspector rail with four tabs:
+
+| Inspector tab | What it controls | Screenshot |
+| --- | --- | --- |
+| **`Design`** | Macro dials (`Display scale`, `Vertical airiness`, `Card radius`), on-demand type pairing preview, auto-discovered `:root` palette swatches with live WCAG 2.1 badges, and hoisted Element Tune sliders | ![Design tab in Studio Shell v3 showing Dual preview and live WCAG contrast](images/review-canvas-design.png) |
+| **`Layers`** | Human-readable section order with hover highlight, click-to-jump, live `Dual` reorder, and `+ Add section` (`kind: "insert"`) slots with 12 section-type chips | ![Layers tab with Add section composer open](images/review-canvas-layers.png) |
+| **`Remix`** | In-place `A/B/C` layout variants (and `None | A` previews for inserted sections) swapped live across both panes, plus hoisted `Section | Block` composer | ![Remix tab previewing an alternate dark editorial hero across Dual panes](images/review-canvas-remix.png) |
+| **`Notes`** | Hoisted element/region comment composer, rich cards (`copy` diffs, `design` token changes, tags, `Jump`, `Dismiss`, `Resolve`), and the `Send to agent` verdict panel | ![Notes tab with copy diff, spacing tag, and design change cards](images/review-canvas-notes.png) |
+
+*(Screenshots show a fictional sample site served locally via `design:review --dir`.)*
+
 For motion, illustration, charts, editable vectors, 3D, video or another requested capability, use the shared [capability routing](../.agents/skills/site-art-direction/references/capability-routing.md). It keeps the browser runtime, combines installed craft guidance with the correct runtime adapter, inspects targeted catalogue skills only when needed, and requires an actual representative test. Motion can use Impeccable guidance; native film export and interactive browser behavior have separate acceptance checks.
 
 The core workflow proceeds through six focused steps:

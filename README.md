@@ -46,6 +46,14 @@ flowchart LR
   E --> F["6. Launch"]
 ```
 
+<p align="center">
+  <img src="docs/images/review-canvas-design.png" alt="Baseline Studio Shell v3 showing a sample site side by side at 1440px and 390px next to the docked Design inspector with live WCAG contrast badges" width="900" />
+</p>
+
+<p align="center">
+  <sub>Review live sites and concepts in <code>npm run design:review</code>: Dual 1440px/390px preview, live WCAG contrast &amp; Element Tune (<code>Design</code>), section reordering &amp; <code>+ Add section</code> (<code>Layers</code>), A/B/C layout variants (<code>Remix</code>), and pinned feedback with copy diffs (<code>Notes</code>). Sample site shown is fictional. See the <a href="docs/art-direction-workflow.md#1-design-iteration--browser-review-stage-4">full tour</a>.</sub>
+</p>
+
 ## Quickstart
 
 Baseline defaults to **EmDash CMS** (Node.js + SQLite locally, with optional Cloudflare Workers + D1 + R2 deployment). If you want file-based Markdown with or without a browser editor instead, see [Using Static or Static + Sveltia instead](#using-static-or-static--sveltia-instead).
