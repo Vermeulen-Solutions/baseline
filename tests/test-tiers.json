@@ -534,5 +534,9 @@
   "setup-impression.test.mjs": {
     "tier": "unit",
     "reason": "Dry-run, apply, idempotency, Interlude fixture patching (excluding webgl.ts), and input validation for scripts/setup-impression.mjs"
+  },
+  "code-map.test.mjs": {
+    "tier": "unit",
+    "reason": "Read-only JS/MJS/TS module index, reverse importers, symbol call-site lookup, source slices, 16k-char text/JSON output caps and path-escape refusal"
   }
 }

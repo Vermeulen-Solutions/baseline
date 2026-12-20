@@ -61,8 +61,10 @@ specialists and never add CMS dependencies to satisfy an inapplicable check.
   Record here. DESIGN.md may hold selected visual references; CSS/configuration
   own implemented values. Use the existing tracker or a short handoff for progress.
   Resolve conflicts by subject and evidence rather than filename precedence.
-  Missing optional documents do not block authorized work. See
-  [project context](docs/project-context.md) and PRODUCT.example.md.
+  Missing optional documents do not block authorized work. Before broad file
+  exploration, run `npm run baseline:index` and read `audit/project-index.md`
+  (add `-- --check` to detect drift). See [project context](docs/project-context.md)
+  and PRODUCT.example.md.
 - Use checked-in skills on a fresh clone. Refresh skills only when intentionally
   checking upstream updates or refreshing an older checkout; follow
   [skill synchronization](docs/skill-synchronization.md).

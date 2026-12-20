@@ -212,6 +212,10 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
+    "scripts/code-map.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
     "scripts/check-skill-wording.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
@@ -1824,6 +1828,10 @@
       "static": "omit-until-explicitly-allowlisted"
     },
     "tests/docs-links.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "tests/code-map.test.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
