@@ -352,6 +352,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/guardrails-html.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "tests/check-migration-guardrails.test.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -1796,6 +1800,10 @@
       "static": "copy"
     },
     "scripts/check-quality.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/quality-rules.mjs": {
       "disposition": "shared",
       "static": "copy"
     },

@@ -300,7 +300,11 @@ export function checkRuleHomes(root) {
   if (!existsSync(source)) return [];
   const scripts = existsSync(join(root, 'package.json')) ? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts ?? {} : {};
   const scriptDir = join(root, 'scripts');
-  const sources = existsSync(scriptDir) ? readdirSync(scriptDir).filter((name) => name.endsWith('.mjs')).map((name) => readFileSync(join(scriptDir, name), 'utf8')) : [];
+  const scriptLibDir = join(scriptDir, 'lib');
+  const sources = [
+    ...(existsSync(scriptDir) ? readdirSync(scriptDir).filter((name) => name.endsWith('.mjs')).map((name) => readFileSync(join(scriptDir, name), 'utf8')) : []),
+    ...(existsSync(scriptLibDir) ? readdirSync(scriptLibDir).filter((name) => name.endsWith('.mjs')).map((name) => readFileSync(join(scriptLibDir, name), 'utf8')) : []),
+  ];
   return ruleHomeFindings(readFileSync(source, 'utf8'), {
     text: (file) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null),
     script: (name) => Object.hasOwn(scripts, name),
