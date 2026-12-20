@@ -1424,6 +1424,14 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-shell.css": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/review-shell-client.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-variants.mjs": {
       "disposition": "shared",
       "static": "copy"
