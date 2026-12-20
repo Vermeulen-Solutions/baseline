@@ -1,0 +1,353 @@
+  function cssEscape(value) {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, (ch) => '\\' + ch);
+  }
+
+  function isUnique(selector) {
+    try {
+      return document.querySelectorAll(selector).length === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  function selectorFor(el) {
+    if (!el || el.nodeType !== 1) return 'body';
+    if (el.dataset && el.dataset.odId) {
+      const sel = `[data-od-id="${cssEscape(el.dataset.odId)}"]`;
+      if (isUnique(sel)) return sel;
+    }
+    if (el.dataset && el.dataset.testid) {
+      const sel = `[data-testid="${cssEscape(el.dataset.testid)}"]`;
+      if (isUnique(sel)) return sel;
+    }
+    if (el.id) {
+      const sel = `#${cssEscape(el.id)}`;
+      if (isUnique(sel)) return sel;
+    }
+
+    const parts = [];
+    let cur = el;
+    for (let depth = 0; cur && cur.nodeType === 1 && depth < 6; depth++) {
+      const tag = cur.tagName.toLowerCase();
+      if (tag === 'html') break;
+      if (cur.id && depth > 0) {
+        const anchor = `#${cssEscape(cur.id)}`;
+        if (isUnique(anchor)) {
+          parts.unshift(anchor);
+          const candidate = parts.join(' > ');
+          if (isUnique(candidate)) return candidate;
+        }
+      }
+      let seg = tag;
+      const classes = Array.from(cur.classList || []).filter((c) => c && c.length <= 40 && !/^(hover|focus|active|is-)/.test(c)).slice(0, 2);
+      if (classes.length) seg += '.' + classes.map(cssEscape).join('.');
+      const parent = cur.parentElement;
+      if (parent) {
+        const sameTag = Array.from(parent.children).filter((child) => child.tagName === cur.tagName);
+        if (sameTag.length > 1) {
+          seg += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
+        }
+      }
+      parts.unshift(seg);
+      const candidate = parts.join(' > ');
+      if (isUnique(candidate)) return candidate;
+      if (tag === 'body') break;
+      cur = parent;
+    }
+    return parts.join(' > ') || el.tagName.toLowerCase();
+  }
+
+  function sectionContextFor(el) {
+    if (!el || el.nodeType !== 1) return {};
+    const sec = el.closest('main > section, section, header, footer');
+    if (!sec) return {};
+    const sectionSelector = selectorFor(sec).slice(0, 260);
+    let sectionLabel = '';
+    const aria = sec.getAttribute?.('aria-label')?.trim();
+    const h = sec.querySelector('h1, h2, h3');
+    if (aria) sectionLabel = aria.slice(0, 48);
+    else if (h && textFor(h)) sectionLabel = textFor(h).slice(0, 48);
+    else if (sec.id) sectionLabel = `#${sec.id}`;
+    else sectionLabel = labelFor(sec);
+    return {
+      sectionSelector,
+      ...(sectionLabel ? { sectionLabel: sectionLabel.slice(0, 80) } : {}),
+    };
+  }
+
+  function labelFor(el) {
+    if (!el) return '';
+    const aria = el.getAttribute('aria-label');
+    if (aria) return aria.trim().slice(0, 80);
+    const tag = el.tagName.toLowerCase();
+    const cls = Array.from(el.classList || []).slice(0, 2).map((c) => `.${c}`).join('');
+    return `${tag}${el.id ? '#' + el.id : cls}`;
+  }
+
+  function textFor(el) {
+    if (!el) return '';
+    return String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  }
+
+  const STYLE_OMIT = {
+    fontSize: new Set(),
+    lineHeight: new Set(['normal']),
+    fontWeight: new Set(['400']),
+    color: new Set(),
+    backgroundColor: new Set(['rgba(0, 0, 0, 0)', 'transparent']),
+    padding: new Set(['0px']),
+    gap: new Set(['normal', '0px']),
+    borderRadius: new Set(['0px']),
+  };
+  const STYLE_KEYS = Object.keys(STYLE_OMIT);
+
+  function stylesFor(el) {
+    if (!el || el.nodeType !== 1 || typeof window.getComputedStyle !== 'function') return undefined;
+    const cs = window.getComputedStyle(el);
+    const out = {};
+    for (const key of STYLE_KEYS) {
+      const raw = cs[key];
+      if (!raw) continue;
+      const val = String(raw).trim();
+      if (!val || STYLE_OMIT[key].has(val)) continue;
+      out[key] = val.slice(0, 80);
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  const TUNER_ALLOWED_UNITS = new Set(['px', 'rem', 'em', 'ms', 's', 'ch', '%', 'vw', 'vh', 'deg', '']);
+  const TUNER_TOKEN_RE = /^--(spacing|radius|duration|measure|text)-/;
+  const TUNER_NUMERIC_RE = /^(-?\d*\.?\d+)(px|rem|em|ms|s|ch)$/;
+  const TUNER_ANY_NUM_RE = /^(-?\d*\.?\d+)\s*(px|rem|em|ms|s|ch|%|vw|vh|deg)?$/i;
+
+  function parseNumericCss(raw) {
+    const m = TUNER_ANY_NUM_RE.exec(String(raw || '').trim());
+    if (!m) return null;
+    const num = Number(m[1]);
+    if (!Number.isFinite(num)) return null;
+    return { num, unit: (m[2] || '').toLowerCase() };
+  }
+
+  function sliderBoundsForUnit(num, unit) {
+    const abs = Math.abs(num);
+    if (unit === 'rem' || unit === 'em') return { min: 0, max: Math.max(8, Math.ceil(abs * 3 * 10) / 10), step: 0.05 };
+    if (unit === 'ms') return { min: 0, max: Math.max(1000, Math.ceil(abs * 3)), step: 10 };
+    if (unit === 's') return { min: 0, max: Math.max(2, Math.ceil(abs * 3 * 10) / 10), step: 0.05 };
+    if (unit === 'ch') return { min: 10, max: Math.max(90, Math.ceil(abs * 2)), step: 1 };
+    return { min: 0, max: Math.max(96, Math.ceil(abs * 3)), step: 1 };
+  }
+
+  let lastWarnedTunerRaw = null;
+
+  function readTunerManifest() {
+    const script = document.getElementById('review-tuner');
+    if (!script) return [];
+    const rawText = script.textContent || '';
+    const shouldWarn = rawText !== lastWarnedTunerRaw;
+    lastWarnedTunerRaw = rawText;
+    let parsed;
+    try { parsed = JSON.parse(rawText); }
+    catch (err) {
+      if (shouldWarn) console.warn('[baseline-review] Invalid JSON in #review-tuner script tag:', err?.message || err);
+      return [];
+    }
+    if (!Array.isArray(parsed) && !(parsed && Array.isArray(parsed.controls))) {
+      if (shouldWarn) console.warn('[baseline-review] #review-tuner must be a JSON array or { controls: [...] } object.');
+      return [];
+    }
+    const list = Array.isArray(parsed) ? parsed : parsed.controls;
+    const out = [];
+    for (const item of list.slice(0, 40)) {
+      if (!item || typeof item !== 'object') {
+        if (shouldWarn) console.warn('[baseline-review] #review-tuner control ignored: expected object, got', item);
+        continue;
+      }
+      const rawVar = typeof item.var === 'string'
+        ? item.var
+        : (typeof item.variable === 'string' ? item.variable : null);
+      const varName = rawVar && /^--[a-zA-Z0-9_-]{1,64}$/.test(rawVar.trim()) ? rawVar.trim() : null;
+      const propName = typeof item.property === 'string' && /^[a-zA-Z-]{1,64}$/.test(item.property.trim()) ? item.property.trim().toLowerCase() : null;
+      const property = varName || propName;
+      if (!property) {
+        if (shouldWarn) {
+          const wrongKey = ['prop', 'name', 'token', 'cssVar'].find((k) => typeof item[k] === 'string' && item[k].trim());
+          console.warn(
+            `[baseline-review] #review-tuner control ignored: missing valid "var" / "variable" (e.g. "--radius-card") or "property" key${wrongKey ? ` (found "${wrongKey}": "${item[wrongKey]}")` : ''}.`,
+          );
+        }
+        continue;
+      }
+      const selector = typeof item.selector === 'string' && item.selector.trim() ? item.selector.trim().slice(0, 200) : (varName ? ':root' : 'body');
+      let targetEl = null;
+      try { targetEl = document.querySelector(selector); } catch { targetEl = null; }
+      if (!targetEl) continue;
+      const label = typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 60) : property;
+      const unit = typeof item.unit === 'string' && TUNER_ALLOWED_UNITS.has(item.unit.trim()) ? item.unit.trim() : '';
+      const computedRaw = window.getComputedStyle(targetEl).getPropertyValue(property).trim();
+      const parsedVal = parseNumericCss(computedRaw);
+      const effectiveUnit = unit || parsedVal?.unit || '';
+      const min = Number.isFinite(Number(item.min)) ? Number(item.min) : 0;
+      const rawMax = Number.isFinite(Number(item.max)) ? Number(item.max) : Math.max(min + 1, 100);
+      const max = rawMax > min ? rawMax : min + 1;
+      const step = Number.isFinite(Number(item.step)) && Number(item.step) > 0 ? Number(item.step) : (effectiveUnit === 'rem' || effectiveUnit === 'em' || effectiveUnit === 's' || effectiveUnit === '' ? 0.05 : 1);
+      const rawDefault = item.default;
+      const parsedDefault = rawDefault !== undefined && rawDefault !== null && String(rawDefault).trim() !== ''
+        ? Number(rawDefault)
+        : NaN;
+      const fallbackValue = Number.isFinite(parsedDefault) ? Math.min(max, Math.max(min, parsedDefault)) : min;
+      const value = parsedVal ? Math.min(max, Math.max(min, parsedVal.num)) : fallbackValue;
+      out.push({
+        targetEl,
+        targetSelector: selector,
+        property,
+        label,
+        min,
+        max,
+        step,
+        unit: effectiveUnit,
+        value,
+        initialDisplay: computedRaw || `${value}${effectiveUnit}`,
+      });
+    }
+    return out;
+  }
+
+  function discoverRootTokens(excludeNames) {
+    const found = new Map();
+    const walkRules = (rules) => {
+      if (!rules) return;
+      for (const rule of rules) {
+        if (rule.type === 1 && rule.selectorText && rule.style) {
+          const isRoot = rule.selectorText.split(',').some((s) => /^(:root|html)$/i.test(s.trim()));
+          if (isRoot) {
+            for (let i = 0; i < rule.style.length; i++) {
+              const name = rule.style[i];
+              if (!TUNER_TOKEN_RE.test(name) || excludeNames.has(name)) continue;
+              const raw = rule.style.getPropertyValue(name).trim();
+              if (!raw || /\b(clamp|calc|min|max|var)\s*\(/i.test(raw)) continue;
+              const m = TUNER_NUMERIC_RE.exec(raw);
+              if (!m) continue;
+              const num = Number(m[1]);
+              if (!Number.isFinite(num)) continue;
+              const unit = m[2];
+              const bounds = sliderBoundsForUnit(num, unit);
+              found.set(name, {
+                targetEl: document.documentElement,
+                targetSelector: ':root',
+                property: name,
+                label: name,
+                min: bounds.min,
+                max: Math.max(bounds.max, num),
+                step: bounds.step,
+                unit,
+                value: num,
+                initialDisplay: raw,
+              });
+            }
+          }
+        } else if (rule.cssRules) {
+          walkRules(rule.cssRules);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets || [])) {
+      try {
+        walkRules(sheet.cssRules);
+      } catch {
+        // Cross-origin stylesheet; skip safely
+      }
+    }
+    return Array.from(found.values()).filter((t) => t.property !== '--radius-card').slice(0, 16);
+  }
+
+  function elementControlsFor(el) {
+    if (!el || !el.isConnected) return [];
+    const cs = window.getComputedStyle(el);
+    const targetSelector = selectorFor(el);
+    const fs = Math.round(parseFloat(cs.fontSize) || 16);
+    let lh = 1.4;
+    if (cs.lineHeight && cs.lineHeight !== 'normal') {
+      if (/px$/i.test(cs.lineHeight)) {
+        lh = Math.round(((parseFloat(cs.lineHeight) || fs * 1.4) / Math.max(1, fs)) * 100) / 100;
+      } else {
+        const parsedLh = parseFloat(cs.lineHeight);
+        if (Number.isFinite(parsedLh)) lh = Math.round(parsedLh * 100) / 100;
+      }
+    }
+    const pad = Math.round(parseFloat(cs.paddingTop) || 0);
+    const gapRaw = cs.gap === 'normal' ? 0 : (parseFloat(cs.gap) || 0);
+    const gap = Math.round(gapRaw);
+    const radius = Math.round(parseFloat(cs.borderTopLeftRadius || cs.borderRadius) || 0);
+    return [
+      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px` },
+      { targetEl: el, targetSelector, property: 'line-height', label: 'line-height', min: 0.9, max: 2.2, step: 0.05, unit: '', value: Math.min(2.2, Math.max(0.9, lh)), initialDisplay: cs.lineHeight || String(lh) },
+      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px` },
+      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px` },
+      { targetEl: el, targetSelector, property: 'border-radius', label: 'border-radius', min: 0, max: 48, step: 1, unit: 'px', value: Math.min(48, Math.max(0, radius)), initialDisplay: cs.borderRadius || `${radius}px` },
+    ];
+  }
+
+  function clampBox(x, y, width, height, bottomClearance = 16) {
+    const pad = 12;
+    const maxX = Math.max(pad, window.innerWidth - width - pad);
+    const maxY = Math.max(pad, window.innerHeight - height - Math.max(pad, bottomClearance));
+    return {
+      left: Math.min(Math.max(pad, x), maxX),
+      top: Math.min(Math.max(pad, y), maxY),
+    };
+  }
+
+  function normalizeClientPath(raw) {
+    const str = String(raw ?? '').trim().replace(/\\/g, '/');
+    if (!str) return '';
+    const marker = /(?:^|\/)((?:profiles\/[^/]+\/project\/)?src\/.+)$/.exec(str);
+    if (marker) return marker[1].slice(0, 260);
+    if (/^[A-Za-z]:\//.test(str) || /^\/(?:Users|home|var|tmp|opt|mnt)\//i.test(str)) {
+      const parts = str.split('/').filter(Boolean);
+      return parts.slice(-3).join('/').slice(0, 260);
+    }
+    return str.slice(0, 260);
+  }
+
+  function sourceFor(el) {
+    if (!el || el.nodeType !== 1) return undefined;
+    const out = {};
+    const host = el.closest?.('[data-astro-source-file]');
+    if (host) {
+      const file = normalizeClientPath(host.getAttribute('data-astro-source-file'));
+      if (file) out.file = file;
+      const loc = host.getAttribute('data-astro-source-loc') || '';
+      const m = /^(\d+):(\d+)$/.exec(loc.trim());
+      if (m) {
+        out.line = Number(m[1]);
+        out.column = Number(m[2]);
+      }
+    }
+    const islandEl = el.closest?.('astro-island');
+    if (islandEl) {
+      const url = normalizeClientPath(islandEl.getAttribute('component-url'));
+      const exp = (islandEl.getAttribute('component-export') || '').trim().slice(0, 80);
+      if (url) out.island = url;
+      if (exp) out.exportName = exp;
+    }
+    return out.file || out.island ? out : undefined;
+  }
+
+  function formatSourceShort(src) {
+    if (!src) return '';
+    if (src.file) {
+      const base = src.file.split('/').pop() || src.file;
+      return src.line ? `${base}:${src.line}` : base;
+    }
+    if (src.island) {
+      const base = src.island.split('/').pop() || src.island;
+      return src.exportName && src.exportName !== 'default' ? `${src.exportName} @ ${base}` : base;
+    }
+    return '';
+  }
+
+  function isActiveStatus(status) {
+    return status !== 'resolved' && status !== 'dismissed';
+  }
+

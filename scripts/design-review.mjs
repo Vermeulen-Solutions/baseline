@@ -41,7 +41,19 @@ export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatTe
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
-const OVERLAY_PATH = fileURLToPath(new URL('./lib/review-overlay.js', import.meta.url));
+const OVERLAY_DIR = fileURLToPath(new URL('./lib/', import.meta.url));
+
+/** Assembles the single browser bundle served at `/__review/overlay.js` from sibling CSS/helper files. */
+export function loadOverlayBundle() {
+  const css = readFileSync(path.join(OVERLAY_DIR, 'review-overlay.css'), 'utf8');
+  const dom = readFileSync(path.join(OVERLAY_DIR, 'review-overlay-dom.js'), 'utf8');
+  const stress = readFileSync(path.join(OVERLAY_DIR, 'review-overlay-stress.js'), 'utf8');
+  const main = readFileSync(path.join(OVERLAY_DIR, 'review-overlay.js'), 'utf8');
+  return main
+    .replace('/*__BR_OVERLAY_CSS__*/\'\'', () => JSON.stringify(css))
+    .replace('/*__BR_OVERLAY_DOM__*/', () => dom)
+    .replace('/*__BR_OVERLAY_STRESS__*/', () => stress);
+}
 const MAX_BODY_BYTES = 256 * 1024;
 export const TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -429,7 +441,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return;
     }
     if (req.method === 'GET' && pathname === OVERLAY_URL) {
-      const script = readFileSync(OVERLAY_PATH, 'utf8');
+      const script = loadOverlayBundle();
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
       res.end(script);
       return;
