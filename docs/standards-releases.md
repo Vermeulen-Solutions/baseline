@@ -7,7 +7,7 @@ A standards release is the version of Baseline that sites update to. It pins thr
 Every change that reaches sites gets a short note in `standards/changes/<slug>.md`, written in the same pull request by whoever made the change. Create one with:
 
 ```sh
-npm run standards:change -- --slug impeccable-4-9 --bump patch --title "Impeccable 4.9.2"
+npm run standards:change -- --slug design-skills-refresh --bump patch --title "Design skills refresh"
 ```
 
 The front matter is what update tooling reads; the body is what a person or agent updating a site reads.
@@ -67,7 +67,7 @@ Two tests are known to time out when the whole suite runs on a loaded machine: t
    npm run standards:release -- --version 0.3.0 --source-commit <certified SHA> --title "Short title"
    ```
 
-The version must be at least the bump the notes ask for (below 1.0 a `major` note raises the minor number). The script sets the release fields in the manifest, pins the distribution (`distribution`: a hash per skill folder, a hash per pinned helper, the Impeccable version) and the note digest (`changes`), copies the manifest to `standards/baselines/<version>.json`, pins that file's SHA-256 in `STANDARD` (`scripts/audit-site.mjs`), admits the release in the audit report schemas, writes the **Changes for sites** section of `standards/releases/<version>.md` and deletes the notes. Text outside the generated section is kept, so write the release summary, evidence and known gaps around it.
+The version must be at least the bump the notes ask for (below 1.0 a `major` note raises the minor number). The script sets the release fields in the manifest, pins the distribution (`distribution`: a hash per skill folder and a hash per pinned helper) and the note digest (`changes`), copies the manifest to `standards/baselines/<version>.json`, pins that file's SHA-256 in `STANDARD` (`scripts/audit-site.mjs`), admits the release in the audit report schemas, writes the **Changes for sites** section of `standards/releases/<version>.md` and deletes the notes. Text outside the generated section is kept, so write the release summary, evidence and known gaps around it.
 3. **Review and tag.** Run `npm run verify`, commit, and tag the release commit: `git tag -a standards-v<version> -m "Standards <version>"`. Push the commit and the tag.
 4. **Publish.** Create the GitHub release from the pushed tag, so the releases page lists it and marks it Latest:
 
@@ -99,4 +99,4 @@ The notes file is `standards/releases/<version>.md` without its title line, with
 
 ## How sites use a release
 
-`npm run fleet:status` compares every site in the private fleet list with the release this checkout pins: certified dependencies and Workers rules, every distributed skill folder (current, differs or missing; design-surface skills are optional), the pinned helpers the site has installed, and the Impeccable version. The `changes` digest in the release says, per change, which platforms it touches and how a site takes it; an update follows the release notes from the site's last adopted release to the new one. Skills come through the site's skill sync (or `sync:baseline` on static sites), Baseline-owned components, libraries, scripts and tests through `npm run site:files -- --site <path> --apply`, and site-owned files by hand. `npm run fleet:drift` goes the other way and lists the Baseline-owned skills and helpers sites have changed. See [Taking a standards release](baseline-updates.md#taking-a-standards-release).
+`npm run fleet:status` compares every site in the private fleet list with the release this checkout pins: certified dependencies and Workers rules, every distributed skill folder (current, differs or missing; design-surface skills are optional), and the pinned helpers the site has installed. The `changes` digest in the release says, per change, which platforms it touches and how a site takes it; an update follows the release notes from the site's last adopted release to the new one. Skills come through the site's skill sync (or `sync:baseline` on static sites), Baseline-owned components, libraries, scripts and tests through `npm run site:files -- --site <path> --apply`, and site-owned files by hand. `npm run fleet:drift` goes the other way and lists the Baseline-owned skills and helpers sites have changed. See [Taking a standards release](baseline-updates.md#taking-a-standards-release).

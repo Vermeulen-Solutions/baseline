@@ -467,7 +467,7 @@ export function validateReferences(markdown, io = {}) {
   return errors;
 }
 
-// Stage 5 comparison pass (new-site-workflow/references/impeccable-passes.md): each representative
+// Stage 5 comparison pass (new-site-workflow/references/design-critique.md): each representative
 // page captured beside the selected references on one sheet, a fresh reviewer naming what the
 // references do that the page does not, and those additions built, for one or two rounds.
 export const COMPARISON_BAR = Object.freeze({ additions: 5 });
@@ -592,6 +592,30 @@ export function formatRecordDiagnostics(markdown, errors) {
   ].join('\n');
 }
 
+export function validateCritiqueReport(markdown) {
+  const text = String(markdown ?? '');
+  const problems = [];
+  if (!/(?:^|\n)(?:Method:\s*dual-agent|⚠️?\s*DEGRADED:\s*single-context)/i.test(text)) {
+    problems.push('missing provenance line ("Method: dual-agent (...)" or "⚠️ DEGRADED: single-context (<reason>)")');
+  }
+  if (!/\|\s*Heuristic\s*\|/i.test(text)) {
+    problems.push('missing Nielsen heuristic scoring table (| # | Heuristic | Score | ... |)');
+  }
+  if (!/specificity/i.test(text)) {
+    problems.push('missing design specificity verdict');
+  }
+  if (!/cognitive[\s-]+load/i.test(text)) {
+    problems.push('missing cognitive-load assessment');
+  }
+  if (!/persona/i.test(text)) {
+    problems.push('missing persona red flags check');
+  }
+  if (!/Questions skipped:\s*\S+|\?\s*$/m.test(text)) {
+    problems.push('missing closing questions or "Questions skipped: <n> priority issues" line');
+  }
+  return problems;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const baseIndex = args.indexOf('--base');
@@ -675,6 +699,24 @@ function main() {
   if (args.includes('--require-comparison') || /^###\s+Texts that can be longer\s*$/mi.test(referencesText)) {
     errors.push(...validateTextOutcomes(referencesText, { pages: comparisonPages(referencesText) }).map(error => `${REFERENCES_FILE}: ${error}`));
   }
+  // Stage 5 critique pass: when requested with --require-critique, verify audit/critique/<slug>.md exists
+  // and follows the design-critique.md structure for each representative route in the comparison table
+  // (or audit/critique/home.md when none is listed).
+  if (args.includes('--require-critique')) {
+    const pages = comparisonPages(referencesText);
+    const expected = pages.length ? pages : ['/'];
+    for (const route of expected) {
+      const slug = route.replace(/^\/+|\/+$/g, '').replace(/[^A-Za-z0-9]+/g, '-') || 'home';
+      const critiquePath = join('audit', 'critique', `${slug}.md`);
+      if (!existsSync(critiquePath)) {
+        errors.push(`Critique report is missing for ${route}: write ${critiquePath} (new-site-workflow/references/design-critique.md).`);
+      } else {
+        for (const issue of validateCritiqueReport(readFileSync(critiquePath, 'utf8'))) {
+          errors.push(`${critiquePath}: ${issue} (new-site-workflow/references/design-critique.md).`);
+        }
+      }
+    }
+  }
   if (recordErrors.length) { console.error(formatRecordDiagnostics(agentsMd, errors)); process.exitCode = 1; }
   else if (errors.length) {
     console.error(['Art direction gate: FAIL', ...errors.map(error => `  - ${error}`), 'Recheck: npm run check:art-direction -- --require-record --require-references'].join('\n'));
@@ -682,7 +724,7 @@ function main() {
   }
   else {
     console.log('Art direction record is structurally valid.');
-    if (args.includes('--require-comparison')) console.log('👉 Next Step (Stage 5, then 6): the Impeccable craft critique of each representative page, then the full route set (new-site-workflow/references/impeccable-passes.md).');
+    if (args.includes('--require-comparison') && !args.includes('--require-critique')) console.log('👉 Next Step (Stage 5, then 6): the dual-assessment design critique of each representative page, then the full route set (new-site-workflow/references/design-critique.md), and verify with --require-critique.');
     else console.log('👉 Next Step (Stage 4.5): Audit tokens with npm run design:tokens, calibrate building blocks on /_styleguide, and record findings in audit/component-calibration.md before implementing pages.');
   }
 }

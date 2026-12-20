@@ -450,3 +450,50 @@ export function countRows(boxes) {
 
 export const progressLine = (done, total, width, route, findings) => `[${done}/${total}] ${width} ${route}: ${findings} finding${findings === 1 ? '' : 's'}`;
 
+// True when a sticky/fixed bar covers a large share of the viewport (>= 39% height, >= 74% width)
+// and overlaps the center point of a visible or focused interactive control.
+export function coversActionControl(bar, control) {
+  if (!bar || !control) return false;
+  const vw = bar.viewportWidth ?? 0;
+  const vh = bar.viewportHeight ?? 0;
+  if (vw <= 0 || vh <= 0) return false;
+  const depth = Math.min(vh, bar.bottom) - Math.max(0, bar.top);
+  const span = Math.min(vw, bar.right) - Math.max(0, bar.left);
+  if (depth < vh * 0.39 || span < vw * 0.74) return false;
+  const left = Math.max(0, control.left);
+  const right = Math.min(vw, control.right);
+  const top = Math.max(0, control.top);
+  const bottom = Math.min(vh, control.bottom);
+  if (right - left < 12 || bottom - top < 12) return false;
+  const cx = (left + right) / 2;
+  const cy = (top + bottom) / 2;
+  return cx >= bar.left && cx <= bar.right && cy >= bar.top && cy <= bar.bottom;
+}
+
+// True when a formatted numeric token (4+ characters) wraps onto more than one visual line.
+export function hasWrappedNumberRects(rects) {
+  const visible = (rects ?? []).filter((r) => r && r.width > 0 && r.height > 0);
+  if (visible.length < 2) return false;
+  const first = visible[0];
+  return visible.some((r) => r.top > first.top + first.height * 0.6);
+}
+
+// True when a Latin word inside a heading breaks onto multiple vertically separated lines.
+export function hasMidWordBreakRects(rects) {
+  const visible = (rects ?? []).filter((r) => r && r.width > 1 && r.height > 0);
+  if (visible.length < 2) return false;
+  for (let i = 1; i < visible.length; i++) {
+    if (visible[i].top <= visible[i - 1].top + visible[i - 1].height * 0.6) return false;
+  }
+  return true;
+}
+
+// Distance in pixels that a cover-fitted image's cropped focal point shifted between two frames
+// while keeping the same rendered box size; returns 0 when resized or within tolerance (3px).
+export function cropJumpDistance(before, after, threshold = 3) {
+  if (!before || !after) return 0;
+  if (Math.abs(before.w - after.w) > 0.5 || Math.abs(before.h - after.h) > 0.5) return 0;
+  const dist = Math.hypot(after.x - before.x, after.y - before.y);
+  return dist > threshold ? Number(dist.toFixed(1)) : 0;
+}
+

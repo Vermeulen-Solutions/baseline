@@ -520,7 +520,32 @@ test('Stage 5 Interactive Pre-Flight and Assessment A cover live state checks be
   assert.match(buildGuide, /stacked mobile tables keep column labels readable/);
   assert.match(buildGuide, /sticky-header clearance/);
 
-  const impeccableGuide = readFileSync('.agents/skills/new-site-workflow/references/impeccable-passes.md', 'utf8');
-  assert.match(impeccableGuide, /exercises live interactive states/);
-  assert.match(impeccableGuide, /#id` anchor jumps/);
+  const critiqueGuide = readFileSync('.agents/skills/new-site-workflow/references/design-critique.md', 'utf8');
+  assert.match(critiqueGuide, /#id` anchor jumps/);
+  assert.match(critiqueGuide, /audit\/critique\//);
+  const refinementGuide = readFileSync('.agents/skills/astro-site-design/references/refinement-passes.md', 'utf8');
+  assert.match(refinementGuide, /Worst-case data checklist/);
+  assert.match(refinementGuide, /A -> B -> A/);
+});
+
+test('validateCritiqueReport rejects freeform summaries and accepts structured dual-assessment reports', async () => {
+  const { validateCritiqueReport } = await import('../scripts/check-art-direction.mjs');
+  const freeform = '# Critique\nLooks great, zero console errors.\n';
+  const issues = validateCritiqueReport(freeform);
+  assert.ok(issues.length >= 5, `expected multiple structural issues, got: ${issues.join('; ')}`);
+
+  const valid = [
+    'Method: dual-agent (A: rev-1, B: aud-1)',
+    '',
+    '| # | Heuristic | Score | Key issue |',
+    '| --- | --- | --- | --- |',
+    '| 1 | Visibility of System Status | 3 | Clear active states |',
+    '',
+    'Design specificity verdict: specific to the workshop.',
+    'Cognitive load: 1/8 failures (low).',
+    'Persona red flags: Jordan found the first action immediately.',
+    '',
+    'Questions skipped: 0 priority issues',
+  ].join('\n');
+  assert.deepEqual(validateCritiqueReport(valid), []);
 });

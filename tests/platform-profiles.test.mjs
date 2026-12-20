@@ -138,18 +138,18 @@ test('browser review guidance ships complete on every profile without a runtime 
   }
 });
 
-test('every Impeccable file ships on profiles that carry the skill', () => {
-  const dir = '.agents/skills/impeccable';
-  const files = fs.readdirSync(path.join(root, dir), { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile())
-    .map(entry => path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
-    .filter(file => !file.startsWith(`${dir}/scripts/bin/`));
-  assert.ok(files.includes(`${dir}/SKILL.md`));
-  for (const profile of PROFILE_IDS) {
-    const manifest = profileManifest(profile);
-    if (!manifest.skills.includes('impeccable')) continue;
-    for (const file of files) assert.ok(manifest.skillFiles.includes(file), `${profile}: unshipped Impeccable file ${file}`);
+test('every consolidated design-critique and refinement reference ships on all profiles', () => {
+  for (const file of [
+    '.agents/skills/new-site-workflow/references/design-critique.md',
+    '.agents/skills/astro-site-design/references/refinement-passes.md',
+  ]) {
+    assert.ok(fs.existsSync(path.join(root, file)), `missing ${file}`);
+    for (const profile of PROFILE_IDS) {
+      const manifest = profileManifest(profile);
+      assert.ok(manifest.skillFiles.includes(file), `${profile}: unshipped ${file}`);
+    }
   }
+  assert.ok(!fs.existsSync(path.join(root, '.agents/skills/impeccable')), 'vendored impeccable folder should be removed');
 });
 
 test('browser design review helper ships across profiles outside verification/build', () => {

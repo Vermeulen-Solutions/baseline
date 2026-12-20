@@ -163,12 +163,12 @@ What a site does to take this change, or "Nothing" when it arrives by itself.
 }
 
 // The note the weekly upstream job writes for its own proposal (one fixed name, rewritten each run).
-export function upstreamNote({ dependencies = false, skills = [], impeccable = null, sveltia = null }) {
+export function upstreamNote({ dependencies = false, skills = [], sveltia = null }) {
   if (!dependencies && !skills.length && !sveltia) return null;
   const areas = [...(dependencies || sveltia ? ['dependencies'] : []), ...(skills.length ? ['skills'] : [])];
   const platforms = dependencies || skills.length ? ['emdash', 'static'] : ['static'];
   const lines = [];
-  if (skills.length) lines.push(`Third-party skills refreshed from upstream: ${skills.join(', ')}.${impeccable ? ` Impeccable moves from ${impeccable.from} to ${impeccable.to}.` : ''}`);
+  if (skills.length) lines.push(`Third-party skills refreshed from upstream: ${skills.join(', ')}.`);
   if (dependencies) lines.push('Baseline\'s lockfile takes in-range dependency updates; certified top-level versions are unchanged unless the release notes say otherwise.');
   if (sveltia) lines.push(`Sveltia CMS, which the static-sveltia profile loads from a CDN, moves from ${sveltia.from} to ${sveltia.to}. Its SRI value was recomputed from the published file, and both generated static profiles were rebuilt and served against it.`);
   const forSites = [
@@ -227,19 +227,13 @@ if (isMain(import.meta.url)) {
       // Reads the uncommitted upstream proposal in this checkout and writes its note.
       const changed = execFileSync('git', ['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
       const skills = [...new Set(changed.filter(file => file.startsWith('.agents/skills/')).map(file => file.split('/')[2]))].sort();
-      let impeccable = null;
-      if (changed.includes('.emdash/impeccable-source.json')) {
-        const before = JSON.parse(execFileSync('git', ['show', 'HEAD:.emdash/impeccable-source.json'], { cwd: root, encoding: 'utf8' }));
-        const after = JSON.parse(fs.readFileSync(path.join(root, '.emdash/impeccable-source.json'), 'utf8'));
-        if (before.declaredSkillVersion !== after.declaredSkillVersion) impeccable = { from: before.declaredSkillVersion, to: after.declaredSkillVersion };
-      }
       let sveltia = null;
       if (changed.includes(SVELTIA_ADMIN_HTML)) {
         const before = parseSveltiaPin(execFileSync('git', ['show', `HEAD:${SVELTIA_ADMIN_HTML}`], { cwd: root, encoding: 'utf8' })).version;
         const after = parseSveltiaPin(fs.readFileSync(path.join(root, SVELTIA_ADMIN_HTML), 'utf8')).version;
         if (before !== after) sveltia = { from: before, to: after };
       }
-      const text = upstreamNote({ dependencies: changed.some(file => /^package(-lock)?\.json$/.test(file)), skills, impeccable, sveltia });
+      const text = upstreamNote({ dependencies: changed.some(file => /^package(-lock)?\.json$/.test(file)), skills, sveltia });
       const file = path.join(root, CHANGES_DIR, 'upstream-update.md');
       if (text) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); console.log(`Wrote ${CHANGES_DIR}/upstream-update.md`); }
       else console.log('No upstream changes; no note written.');

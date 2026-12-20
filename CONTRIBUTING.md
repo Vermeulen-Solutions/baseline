@@ -127,8 +127,7 @@ Preserve dirty mirrors and backups.
 Vermeulen-maintained skills include new-site-workflow, site-art-direction,
 astro-site-design, emdash-content-modeling, emdash-site-setup, emdash-production-cutover, site-migration and wordpress-to-emdash-content. `baseline-review-loop` is a maintainer-only evaluation skill excluded from client site distributions; it tests `design:review` workflows and visual output fidelity in isolated disposable trials using `npm run review:capture-sections` (`--compare` and loopback `--serve` for interactive before/after inspection).
 sync:site-skills distributes reviewed snapshots; it does not own client content
-or AGENTS.md. Impeccable is a separately licensed upstream snapshot: preserve its
-LICENSE/PROVENANCE and update deliberately. Checked-in mirror drift is pending
+or AGENTS.md. The former vendored critique skill has been unbundled; its adapted rubric, craft-floor, and refinement guides live in `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md` under `THIRD_PARTY_NOTICES.md`. Checked-in mirror drift is pending
 review, not evidence of synchronization.
 
 Preserve the concrete selectors, CSS values, composition recipes, named tools and explicit decision checkpoints that encode a maintained skill's intent. These instructions must remain usable by faster or less capable models, without assuming expert inference. Resolve an overbroad rule with a scoped exception or a clearer default before removing its examples; explain any intentional removal. Structural validators and application tests do not establish equivalent model behavior. When evaluating a substantial rewrite, use representative tasks with the intended model/runtime when available and label untested behavioral claims honestly.

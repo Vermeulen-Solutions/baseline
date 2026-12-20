@@ -31,7 +31,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Propose in-range dependency updates
         run: npm update --save --no-audit --no-fund
-      - name: Propose third-party skill updates (Impeccable & EmDash mirrors)
+      - name: Propose third-party skill updates (EmDash mirrors)
         run: npm run sync:upstream-skills
       - name: Propose the Sveltia CMS pin update (CDN script that npm update never sees)
         # Downloads the exact file, cross-checks it against a second CDN and recomputes the SRI; writes nothing on failure.
@@ -68,7 +68,7 @@ jobs:
           branch="automation/upstream-update"
 
           deps_diff=$(git diff package.json | grep -E '^\+[ ]+"' | sed 's/^+ *//' || true)
-          skill_diff=$(git diff --stat .agents/skills/ .emdash/upstream-skills.json .emdash/impeccable-source.json || true)
+          skill_diff=$(git diff --stat .agents/skills/ .emdash/upstream-skills.json || true)
           sveltia_file="profiles/static-sveltia/project/public/admin/index.html"
           sveltia_diff=$(git diff "$sveltia_file" | grep -E '^[-+] .*sveltia-cms\.js' | sed -E 's/^([-+]) +/\1 /' || true)
 
@@ -139,7 +139,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           git checkout -B "$branch"
-          git add package.json package-lock.json .agents/skills/ .emdash/upstream-skills.json .emdash/impeccable-source.json profiles/manifests/shared.json standards/changes/ \
+          git add package.json package-lock.json .agents/skills/ .emdash/upstream-skills.json profiles/manifests/shared.json standards/changes/ \
             "$sveltia_file" profiles/static-sveltia/project/docs/sveltia-cms.md audit/design-gate-exceptions.json
           git commit -m "$title"
           git push -f origin "$branch"

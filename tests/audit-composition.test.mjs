@@ -753,3 +753,21 @@ test('narrow checks catch clipped display wordmarks over 72px and non-photo hero
   });
   assert.equal(balanced.some((f) => f.code === 'hero-dead-top'), false);
 });
+
+test('opening fold hygiene reports split controls, thin contrasting strips, peeking headings, and crowded SVG labels', async () => {
+  const { assessComposition } = await import('../scripts/audit-composition.mjs');
+  const flagged = assessComposition({
+    width: 1440,
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, foldCutControl: true, openingStripGap: 64, nextHeadingFold: true, svgLabels: 7 },
+  });
+  for (const code of ['hero-fold-cut', 'hero-opening-strip', 'hero-next-heading', 'hero-art-labels']) {
+    assert.ok(flagged.some((f) => f.code === code), `expected ${code}`);
+  }
+  const clean = assessComposition({
+    width: 1440,
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, foldCutControl: false, openingStripGap: 0, nextHeadingFold: false, svgLabels: 3 },
+  });
+  for (const code of ['hero-fold-cut', 'hero-opening-strip', 'hero-next-heading', 'hero-art-labels']) {
+    assert.equal(clean.some((f) => f.code === code), false, `unexpected ${code}`);
+  }
+});

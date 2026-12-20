@@ -1,6 +1,6 @@
 # Interaction motion and polish review
 
-Read when implementing or reviewing motion on controls, menus, disclosures, dialogs, toasts, cards, hover/press feedback or page-level reveals, or when an existing animation feels slow, jumpy or janky. Impeccable's `reference/animate.md` decides whether the site needs motion at all and which focal moment deserves authorship. When migrating a Framer or Webflow site under an explicit brief for faithful motion parity, read `site-migration/references/motion-extraction.md` and run `npm run migration:extract-motion` before implementing transitions. This reference turns that decision into interface mechanics that pass a strict review. Separate repeated UI controls from section and hero choreography: controls (buttons, tabs, menus, disclosures) stay fast and quiet, while hero arrivals, scroll choreography, pointer spotlights and progressive-enhancement effects (`src/lib/behaviours.ts`, [motion effects toolbox](motion-effects-toolbox.md)) are encouraged on every tier as long as content starts visible without JavaScript, causes zero layout shift and honours `prefers-reduced-motion`.
+Read when implementing or reviewing motion on controls, menus, disclosures, dialogs, toasts, cards, hover/press feedback or page-level reveals, or when an existing animation feels slow, jumpy or janky. The Art Direction Record's `Motion Tier` decides whether the site carries motion and which focal moment deserves authorship. When migrating a Framer or Webflow site under an explicit brief for faithful motion parity, read `site-migration/references/motion-extraction.md` and run `npm run migration:extract-motion` before implementing transitions. This reference turns that decision into interface mechanics that pass a strict review. Separate repeated UI controls from section and hero choreography: controls (buttons, tabs, menus, disclosures) stay fast and quiet, while hero arrivals, scroll choreography, pointer spotlights and progressive-enhancement effects (`src/lib/behaviours.ts`, [motion effects toolbox](motion-effects-toolbox.md)) are encouraged on every tier as long as content starts visible without JavaScript, causes zero layout shift and honours `prefers-reduced-motion`.
 
 ## Decide whether it moves
 
@@ -55,7 +55,7 @@ A menu, dialog, disclosure or toast is first a component with focus, keyboard an
 | Tooltip or small popover | 125–200 ms |
 | Menu or select | 150–250 ms |
 | Dialog or drawer | 200–300 ms, up to about 500 ms for a large drawer |
-| Authored focal entrance or explanatory sequence | Longer, per Impeccable's focal-moment guidance |
+| Authored focal entrance or explanatory sequence | Longer, matched to the recorded `Motion Tier` |
 
 Repeated interface controls stay under 300 ms unless a recorded reason applies; focal hero arrivals and section choreography use `--duration-entrance` (`550ms`) or `--duration-dramatic` (`850ms`) paired with `--ease-snappy` or `--ease-smooth` (see [motion effects toolbox](motion-effects-toolbox.md) and `src/lib/behaviours.ts`). Exits are as fast as or faster than entrances. Stagger only content that appears as a list, at 30–80 ms per item with a capped total, and never block interaction while it plays.
 
@@ -66,11 +66,61 @@ For motion between pages use `SiteShell transitionStyle` and `data-arrive` from 
 ## Interruption, exit and pointer gating
 
 - Use transitions, not keyframes, for anything a visitor can trigger repeatedly: a transition retargets from its current value, while a keyframe restarts from zero. Click a toggle or open a menu twice quickly to check.
+- Animate from where the element sits right now; update application state on the click rather than waiting for `animationend` or `transitionend`, and drop `isAnimating` click guards that make rapid input feel dead.
 - Exit along the path the element entered: a drawer from the right leaves to the right.
 - Slow where the visitor is deciding, fast where the system responds: a deliberate hold or confirm can take longer, while its release snaps back.
+- Set `pointer-events: none` on overlays the moment closing begins so clicks aimed at the page behind are not swallowed during fade-out.
+- Cancel pending timers, `animationend` callbacks, and stale async media swaps (`A -> B -> A` image or tab switches) on every state change, checking the active state before unmounting or swapping.
+- Add `transform: scale(0.97)` on `:active` for pressable controls (range `0.95` to `0.98`, `100–160 ms`) so presses feel immediate, and skip delay and entrance animation on subsequent adjacent tooltips once the first tooltip in a toolbar is open.
+- Use eased gradients (extra color stops along an ease curve) when a linear gradient fade shows a visible banding edge, and switch relative timestamps to absolute dates after one week so readers can compare entries cleanly.
 - Gate hover motion behind `@media (hover: hover) and (pointer: fine)`. Touch screens fire a hover on tap, leaving cards lifted or icons nudged after the finger moves on. The starter `global.css` puts every `:hover` rule inside `@media (hover: hover)`; keep new ones there too. Give keyboard focus the same feedback wherever hover does more than change colour (Card's media zoom and `.icon-nudge` do both).
 - Exit a top-layer element (dialog, popover) with `display` and `overlay` in the transition list as `allow-discrete`, so it stays visible until it has faded. The starter's `<dialog>` rules show the pattern: `--duration-base` on `--ease-smooth` in, `--duration-fast` on `--ease-exit` out, backdrop fading alongside.
 - Every motion-carried state also needs a static cue: colour, icon, label or position. Motion is never the only feedback.
+
+## Interruption test protocol
+
+Static screenshots miss mid-flight jumps. For every dialog, drawer, menu, popover, disclosure, tab group, or toggle, run these probes in the browser (both at full speed and slowed in DevTools' Animations panel):
+
+1. Close it at roughly 30% and 70% of opening, and reopen it while it is closing.
+2. Toggle it five times in one second; verify it finishes in the state of the last click.
+3. Switch to a third tab or image before the second settles (`A -> B -> A` and `A -> B -> C`).
+4. Press `Escape` mid-open; verify it closes and focus returns to the trigger.
+5. Click the page behind an overlay while it fades out; verify the click lands.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Jumps to fully open, then closes | `@keyframes` restarts from frame 0 | CSS transition with `@starting-style` or a state attribute |
+| Restarts from zero on every click | Element remounted with changing key | Keep the element mounted and change its state |
+| Clicks ignored mid-transition | `isAnimating` guard or disabled trigger | Delete the guard and retarget in place |
+| Page blocked while overlay fades | Overlay keeps intercepting pointers | Set `pointer-events: none` immediately on close |
+| Disappears or stays after rapid toggles | Stale timeout or `animationend` fires | Cancel timers on change and check current state before unmount |
+
+## Multi-element choreography
+
+When two or more elements move from one event, cast each element before picking timings:
+
+- **Lead:** the single item the visitor notices first (title, new view, acted-on object); moves first and travels furthest.
+- **Support:** secondary context (subtitle, CTA, sibling items); shorter travel and lighter timing.
+- **Decoration:** badges, pills, dividers; fade only, or stay static.
+- **Static:** containers whose content animates, plus background chrome.
+
+Pick one relationship per pair: **Together** (same start and timing family, the default for objects sharing one moment), **Overlap** (stagger only when reading order or cause carries meaning), **Sequence** (only when overlap would collide visually), or **Carry** (move the parent container and let children ride along).
+
+- Use one entrance per container: when a panel slides in, its inner items are already visible.
+- Vary stagger delays and travel by importance rather than uniform metronome spacing; keep product UI staggers at `30–80 ms` per step and under `~300 ms` total (cap long lists after the first handful).
+- Scale container resize duration by distance when deltas vary (`clamp(150ms, deltaHeight / 500, 270ms)`).
+- Make exits simultaneous, shorter, and simpler than entrances; avoid reverse-staggering items out.
+- Pause idle attention loops while the user interacts and resume only after reset animations finish.
+
+## Motion-removal hazards
+
+When deleting or toning down motion during a `quieter` or `distill` pass, check five hazards before removing the animation rule:
+
+1. **Hidden start states:** remove `opacity: 0` or `transform` start states alongside the animation, or the element stays invisible permanently.
+2. **Wait listeners:** delete `transitionend`, `animationend`, and `setTimeout` calls sized to the removed duration.
+3. **Exit-delay unmounts:** move logic previously run inside exit callbacks to the close handler itself.
+4. **Layout animations masking shifts:** removing a FLIP or layout transition can expose an underlying layout jump; fix that layout cause separately.
+5. **Focus timing:** move focus immediately on close/open when removing a callback that ran after motion finished.
 
 ## Reduced motion in the starter
 
@@ -110,4 +160,4 @@ When reviewing motion or interface polish, report in this shape rather than as a
 
 ## Sources
 
-This Baseline-owned procedure distils [Emil Kowalski's animate](https://github.com/emilkowalski/skills/blob/c8a79627b59d72d764d6ab6f2c87c09a48169833/skills/animate/SKILL.md), [review-animations standards](https://github.com/emilkowalski/skills/blob/c8a79627b59d72d764d6ab6f2c87c09a48169833/skills/review-animations/STANDARDS.md) and [animation-performance](https://github.com/emilkowalski/skills/blob/c8a79627b59d72d764d6ab6f2c87c09a48169833/skills/animation-performance/SKILL.md), and the review format of [Make Interfaces Feel Better](https://github.com/jakubkrehel/make-interfaces-feel-better/blob/35545ea1512ad59fa463e6b1f95ca9c052981fe6/skills/make-interfaces-feel-better/SKILL.md) (all MIT). Their React, Motion-library and Tailwind examples are not Baseline defaults; this reference keeps the site's existing runtime, tokens and accessible primitives. Impeccable's upstream mirror is unchanged.
+This Baseline-owned procedure distils motion-engineering practices covering easing curves, durations, performance diagnosis, interruption testing, multi-element choreography, and removal hazards, keeping the site's existing runtime, tokens, and accessible primitives. See `THIRD_PARTY_NOTICES.md` for retained third-party license notices.

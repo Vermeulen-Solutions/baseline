@@ -865,7 +865,52 @@ export function measurePage() {
       if (kids.some((k) => k.querySelector('img, video, button, a[class*="btn"]')) || texts.some((t) => t.length > 40 || !/\d/.test(t) || !/\p{L}{2}/u.test(t) || earned.test(t))) continue;
       strip = Math.max(strip, kids.length);
     }
-    hero = { words: copy.reduce((sum, p) => sum + (said(p).match(/\S+/g) ?? []).length, 0), actions: actions.length, filled: actions.filter(filledGround).length, strip };
+    // Opening fold and hero illustration hygiene (advisory signals).
+    const heroBox = first.getBoundingClientRect();
+    let foldCutControl = false;
+    let openingStripGap = 0;
+    let nextHeadingFold = false;
+    if (scrollY < 2 && innerHeight >= 480 && heroBox.top < innerHeight * 0.28 && heroBox.width > vw * 0.7) {
+      foldCutControl = [...first.querySelectorAll('a[href], button, [role="button"]')].filter(visible)
+        .some((el) => {
+          const b = el.getBoundingClientRect();
+          return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
+        });
+      const gap = innerHeight - heroBox.bottom;
+      if (heroBox.top < innerHeight * 0.24 && heroBox.width > vw * 0.72 && heroBox.height > innerHeight * 0.43 && gap >= 4 && gap < innerHeight * 0.36) {
+        const nextHeading = [...document.querySelectorAll('h2, [role="heading"][aria-level="2"]')].filter(visible).find((el) => !first.contains(el));
+        if (nextHeading) {
+          const nb = nextHeading.getBoundingClientRect();
+          if (nb.top >= heroBox.bottom - 2 && nb.top < innerHeight - 2 && innerHeight - nb.bottom < Math.min(140, innerHeight * 0.16)) nextHeadingFold = true;
+        }
+        if (!nextHeadingFold && gap <= Math.min(112, innerHeight * 0.125) && heroBox.width > vw * 0.92) {
+          const surfaceAt = (fx, y) => {
+            for (let el = document.elementFromPoint(fx * vw, y); el; el = el.parentElement) {
+              const s = getComputedStyle(el);
+              if (s.position === 'fixed' || s.position === 'sticky') return null;
+              if (s.backgroundImage !== 'none') return s.backgroundImage;
+              if (s.backgroundColor !== 'rgba(0, 0, 0, 0)') return s.backgroundColor;
+            }
+            return 'rgb(255, 255, 255)';
+          };
+          let changes = 0;
+          for (const fx of [0.09, 0.29, 0.5, 0.71, 0.91]) {
+            const a = surfaceAt(fx, heroBox.bottom - 4);
+            const b = surfaceAt(fx, heroBox.bottom + gap / 2);
+            if (a && b && a !== b) changes++;
+          }
+          if (changes >= 3) openingStripGap = Math.round(gap);
+        }
+      }
+    }
+    const svgLabelBoxes = [...first.querySelectorAll('svg text')].filter(visible).map((el) => el.getBoundingClientRect())
+      .filter((b) => b.width >= 28 && b.height > 6 && b.height <= 26 && b.top > 0 && b.bottom < innerHeight);
+    const svgLabels = svgLabelBoxes.length >= 6
+      && (Math.max(...svgLabelBoxes.map((b) => b.bottom)) - Math.min(...svgLabelBoxes.map((b) => b.top)) > innerHeight * 0.15)
+      && (Math.max(...svgLabelBoxes.map((b) => b.right)) - Math.min(...svgLabelBoxes.map((b) => b.left)) > vw * 0.24)
+      ? svgLabelBoxes.length
+      : 0;
+    hero = { words: copy.reduce((sum, p) => sum + (said(p).match(/\S+/g) ?? []).length, 0), actions: actions.length, filled: actions.filter(filledGround).length, strip, foldCutControl, openingStripGap, nextHeadingFold, svgLabels };
   }
   // Uniform gallery: six or more pictures in equal frames in one grid, none at least 1.5 times larger.
   let uniformGallery = 0;
@@ -1319,7 +1364,7 @@ async function main() {
     if (layout) console.log(`[layout-grid] ${layout.message}`);
     else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);
     console.log(`Composition audit: ${floor} floor finding${floor === 1 ? '' : 's'} (${floorList.join(', ')}: fix them), ${advisory} advisory, on ${results.length} route${results.length === 1 ? '' : 's'}. See site-art-direction/SKILL.md and site-art-direction/references/distinctive-direction.md.`);
-    if (references.length) console.log('The measures against the references are what the page still has to build to reach their level; they go to the Stage 5 comparison (new-site-workflow/references/impeccable-passes.md).');
+    if (references.length) console.log('The measures against the references are what the page still has to build to reach their level; they go to the Stage 5 comparison (new-site-workflow/references/design-critique.md).');
   }
   if (floor || (options.strict && advisory)) process.exitCode = 1;
 }

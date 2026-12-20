@@ -240,7 +240,6 @@ test('declared skill overrides are documented rather than reporting unexpected d
     skills: [
       'new-site-workflow',
       'site-art-direction',
-      'impeccable',
       'emdash-site-setup',
       'wordpress-to-emdash-content',
       'astro-site-design',
@@ -250,7 +249,6 @@ test('declared skill overrides are documented rather than reporting unexpected d
     files: {
       'new-site-workflow/SKILL.md': 'b'.repeat(64),
       'site-art-direction/SKILL.md': 'c'.repeat(64),
-      'impeccable/SKILL.md': 'd'.repeat(64),
       'emdash-site-setup/SKILL.md': 'e'.repeat(64),
       'wordpress-to-emdash-content/SKILL.md': 'f'.repeat(64),
       'astro-site-design/SKILL.md': '0'.repeat(64),

@@ -17,7 +17,7 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 - [3. Art Direction & The Design Gate (Stage 4)](#3-art-direction--the-design-gate)
 - [4. Component Sourcing & Styleguide Quarantine (Stage 4.5)](#4-component-sourcing--styleguide-quarantine)
 - [5. Public Pages & EmDash Editorial Canvas (Stage 5)](#5-public-pages--emdash-editorial-canvas)
-- [6. Visual Polish & The Impeccable Critique (Stage 5–6)](#6-visual-polish--the-impeccable-critique)
+- [6. Visual Polish & Dual-Assessment Critique (Stage 5–6)](#6-visual-polish--dual-assessment-critique)
 - [7. Local Visual Regression & Pre-Launch Checks (Stage 6)](#7-local-visual-regression--pre-launch-checks)
 - [Surgical Polish, Performance & Review Prompts](#surgical-polish-performance--review-prompts)
 - [8. Production Cutover & Corporate Email Safety (Stage 7)](#8-production-cutover--corporate-email-safety)
@@ -341,19 +341,19 @@ Requirements:
 3. Pass page identity to Base.astro, spread visual editing proxies ({...entry.edit.field}) onto editable elements, and pass `transitionName` on `<Card>` where list-to-detail morphing applies.
 4. If this is an editorial article with wide pull-quotes or galleries, use `<Container breakout>` and `.content-grid`.
 5. Keep client-side JavaScript to what an interaction needs.
-6. Once the page renders, run the Stage 5 passes on it as `.agents/skills/new-site-workflow/references/impeccable-passes.md` sets out (the comparison pass, the look pass, the craft pass); the prompt in section 6 below does this.
+6. Once the page renders, run the Stage 5 passes on it as `.agents/skills/new-site-workflow/references/design-critique.md` sets out (the comparison pass, the look pass, the dual-assessment critique); the prompt in section 6 below does this.
 ```
 
 ---
 
-## 6. Visual Polish & The Impeccable Critique
+## 6. Visual Polish & Dual-Assessment Critique
 
 ### Raising a Rendered Page: the Stage 5 Passes
 Use this prompt once a representative page is rendering in the browser. It changes the page: three passes, each defined in the workflow's own reference, in this order.
 
 ```markdown
 Run the Stage 5 passes on our rendered [Homepage / About / Case Study] page
-exactly as .agents/skills/new-site-workflow/references/impeccable-passes.md sets
+exactly as .agents/skills/new-site-workflow/references/design-critique.md sets
 out. Read each section before running its pass, and follow it where this prompt
 is shorter.
 
@@ -365,11 +365,12 @@ is shorter.
 2. The look pass ("look at every screen"): `npm run design:look`, a line for
    every screen at phone and desktop width, the faults fixed.
    Gate: `npm run design:look -- --check`.
-3. The craft pass ("critique each representative page for its craft"): the
-   Impeccable context loaded once, `critique` with its two isolated assessments
-   and a persisted snapshot, each finding acted on with the command it calls
-   for, then `polish`. Loading the skill, reading its guidance or running its
-   detector is not the critique.
+3. The craft pass ("dual-assessment critique"): two isolated assessments (blind
+   design review at 390 and 1440 wide; automated `audit:ui`, `audit:composition`,
+   `check:quality`, and `check:css` evidence), saved to `audit/critique/<slug>.md`,
+   each finding acted on with the matching verb in
+   `.agents/skills/astro-site-design/references/refinement-passes.md`, then
+   `polish`. Gate: `npm run check:art-direction -- --require-critique`.
 
 Then `npm run audit:composition` against the served build: no floor finding.
 
@@ -388,23 +389,23 @@ Use this prompt for findings only: a report on a rendered page, with nothing cha
 Critique our rendered [Homepage / About / Case Study] page and stop at the
 report: change no files.
 
-Run the Impeccable `critique` command as
-.agents/skills/new-site-workflow/references/impeccable-passes.md ("critique each
-representative page for its craft") and .agents/skills/impeccable/reference/critique.md
-set out: the context loaded once, two isolated assessments (the design review in
-a browser at 390 and 1440 wide; the detector with its browser evidence), one
-report with the score, the design-specificity verdict, the priority issues P0 to
-P3 and the persona red flags, and the snapshot persisted. Loading the skill or
-applying a checklist from memory is not this critique.
+Run the dual-assessment critique in
+.agents/skills/new-site-workflow/references/design-critique.md: two isolated
+assessments (blind design review in a browser at 390 and 1440 wide; automated
+`audit:ui`, `audit:composition`, `check:quality`, and `check:css` evidence), one
+report saved to `audit/critique/<slug>.md` with heuristic scores, the
+design-specificity verdict, cognitive-load count, priority issues P0 to P3, and
+persona red flags.
 
 Inspect mobile (390x844), desktop (1440x900) and relevant intermediate widths.
-Exercise adopted controls/transitions, keyboard focus and reduced motion. Use a
-supported available browser if the preferred native browser fails, without
-bypassing a permission/policy denial.
+Exercise adopted controls/transitions, interruption checks, keyboard focus and
+reduced motion. Use a supported available browser if the preferred native
+browser fails, without bypassing a permission/policy denial.
 
-For each priority issue give the route/viewport evidence and name the command
-that would fix it, from the table in impeccable-passes.md. This request is a
-critique/proposal; do not assume permission for the fixes or for a redesign.
+For each priority issue give the route/viewport evidence and name the refinement
+verb from `.agents/skills/astro-site-design/references/refinement-passes.md`.
+This request is a critique/proposal; do not assume permission for the fixes or
+for a redesign.
 ```
 
 ---
@@ -684,7 +685,7 @@ This remains the right recipe when revisiting an already completed redesign: reo
 
 ```text
 Significantly redesign this existing site using new-site-workflow,
-site-art-direction, astro-site-design and the applicable Impeccable flow.
+site-art-direction, astro-site-design and the applicable design-critique / refinement flow.
 
 Target site: [folder and preview URL]
 Baseline reference: [checkout path or immutable published revision]

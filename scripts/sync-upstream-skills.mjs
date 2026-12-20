@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { syncImpeccable } from './sync-impeccable-skill.mjs';
 import { runSync } from './skill-sync.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -8,18 +7,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export async function syncUpstreamSkills(root = ROOT, options = {}) {
   const isCheck = options.check ?? false;
   const results = {
-    impeccable: null,
     emdash: null
   };
 
-  // 1. Impeccable
-  try {
-    results.impeccable = await syncImpeccable(root, { check: isCheck });
-  } catch (err) {
-    results.impeccable = { status: 'error', message: err.message };
-  }
-
-  // 2. EmDash skills
   try {
     const emdashCheck = await runSync(root, 'emdash', ['--check']);
     if (isCheck) {

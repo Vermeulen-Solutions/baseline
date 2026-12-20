@@ -1,6 +1,6 @@
 # Writing Baseline skills
 
-For maintainers changing Baseline's own skills (`.agents/skills/`, except the vendored `impeccable` and the EmDash mirrors) and the agent instruction files (`AGENTS.md`, `CLAUDE.md`, `profiles/static/project/AGENTS.md`). `npm run check:skills` checks the wording rules below; the rest is for review.
+For maintainers changing Baseline's own skills (`.agents/skills/`, except the EmDash mirrors) and the agent instruction files (`AGENTS.md`, `CLAUDE.md`, `profiles/static/project/AGENTS.md`). `npm run check:skills` checks the wording rules below; the rest is for review.
 
 ## Why
 
@@ -129,6 +129,11 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Exact-value motion extraction for faithful parity | `.agents/skills/site-migration/references/motion-extraction.md` › "1. Extract literal source values" | `migration:extract-motion` |
 | Content-delivery transport parity on migrations | `.agents/skills/new-site-workflow/references/build-verify-launch.md` › "Content-delivery transport parity (migrations)" | review only |
 | Pixel-level contrast pockets, last-line horizon crossings and 1366x768 clearance | `scripts/audit-composition.mjs` › "unreadableText" | `audit:composition` `text-unreadable` `first-screen-heading` |
+| Dual-assessment visual critique and `audit/critique/` reports | `.agents/skills/new-site-workflow/references/design-critique.md` › "Stage 5, then: dual-assessment critique" | `check:art-direction` |
+| Craft floor, async media swaps, and scoped refinement verbs | `.agents/skills/astro-site-design/references/refinement-passes.md` › "Craft floor" | review only |
+| Interruption testing, multi-element choreography, and motion-removal hazards | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Interruption test protocol" | review only |
+| Enlarged-text number/word breaks and sticky bars covering actions | `scripts/audit-ui.mjs` › "reflowRiskCheck" | `audit:ui` `large-text-number-split` `large-text-word-break` `covered-action` |
+| Opening fold cuts, thin contrasting strips, and crowded hero SVG labels | `scripts/lib/composition-rules.mjs` › "assessComposition" | `audit:composition` `hero-fold-cut` `hero-opening-strip` `hero-next-heading` `hero-art-labels` |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

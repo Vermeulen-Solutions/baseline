@@ -7,7 +7,7 @@ Read before writing client JavaScript for an overlay, dismissal, positioning, di
 1. **A shipped primitive wins.** Read [shipped primitives](shipped-primitives.md). Never write a parallel version of `SearchDialog`, `Tabs`, `CopyButton`, `ThemeSelect`, `TableOfContents` or `Disclosure`, because each already carries localization, accessibility and ClientRouter teardown.
 2. **The site's architecture and tokens come next.** `SiteShell` owns navigation transitions and surface switching; `src/styles/global.css` owns values.
 3. **This table chooses the browser feature.**
-4. **[Interaction motion](interaction-motion.md) covers how it moves.** Impeccable decides whether the feature should exist and critiques the result.
+4. **[Interaction motion](interaction-motion.md) covers how it moves.** The Art Direction Record's `Motion Tier` decides whether the feature carries motion, and [design-critique.md](../../new-site-workflow/references/design-critique.md) critiques the result.
 
 ## Browser support policy
 

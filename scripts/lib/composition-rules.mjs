@@ -147,6 +147,10 @@ export function assessComposition(model) {
     const share = Math.round((model.narrow.h1Top / model.narrow.viewportHeight) * 100);
     add('hero-dead-top', `At ${model.narrow.width}px the page heading sits ${model.narrow.h1Top}px down (${share}% of the screen), leaving empty space above it. Let the hero fit its content on narrow viewports instead of aligning copy to the bottom of 100svh.`);
   }
+  if (hero?.foldCutControl) add('hero-fold-cut', 'A button or link in the opening lands across the bottom edge of the first screen. Adjust opening height or spacing so the full control sits cleanly above or below the fold.');
+  if (hero?.openingStripGap) add('hero-opening-strip', `A ${hero.openingStripGap}px strip of contrasting surface peeks below the opening at the bottom of the first screen. Size header and hero together with a minimum height so the opening settles cleanly.`, { gap: hero.openingStripGap });
+  if (hero?.nextHeadingFold) add('hero-next-heading', 'The next section heading lands across the bottom fold of the first screen. Give the opening room to settle, or show enough of the next section so the title reads clearly.');
+  if ((hero?.svgLabels ?? 0) >= 6) add('hero-art-labels', `${hero.svgLabels} text labels compete inside the opening SVG illustration. Keep only essential marks on the first screen and move detailed annotations beside the explanation.`, { count: hero.svgLabels });
   return findings;
 }
 

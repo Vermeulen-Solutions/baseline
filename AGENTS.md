@@ -27,7 +27,7 @@ Static projects use their generated `AGENTS.md` and installed commands. Skip EmD
 - Complete new sites or rebuilds use `new-site-workflow`: Express (up to six routes, one locale) or Standard (complex sites or migrations). Scoped changes start at the earliest affected stage.
 - When `audit/blueprint.md` lists unbuilt work, or the owner asks for the start only, follow `new-site-workflow/references/start-and-build-out.md`.
 - Sequence: brief/evidence → platform → content/routes → art direction → calibration → visual critique → delivery. Explain responsive layout spacing during design setup; Express defaults to shared spacing and brief-led density (balanced if unspecified).
-- Keep one home per fact: brief in `PRODUCT.md` (from `PRODUCT.example.md`; `impeccable` reads only that file), working rules and Art Direction Record here, optional visual references in `DESIGN.md`, implemented values in CSS/config. Missing optional documents do not block authorized work. Before broad file exploration, run `npm run baseline:index` and read `audit/project-index.md` (add `-- --check` to detect drift). See [project context](docs/project-context.md).
+- Keep one home per fact: brief in `PRODUCT.md` (from `PRODUCT.example.md`), working rules and Art Direction Record here, optional visual references in `DESIGN.md`, implemented values in CSS/config. Missing optional documents do not block authorized work. Before broad file exploration, run `npm run baseline:index` and read `audit/project-index.md` (add `-- --check` to detect drift). See [project context](docs/project-context.md).
 - Use checked-in skills on a fresh clone; refresh deliberately via [skill synchronization](docs/skill-synchronization.md).
 
 ## Design iteration surface
@@ -44,7 +44,7 @@ Save one complete Art Direction Record section in this file before site-specific
 
 Route inventory and content modeling may precede the gate; functional fixes, platform setup, starter maintenance and `audit/visual-concepts/` are scoped exceptions. Source exceptions require an exact path, reason and LF-normalized SHA-256 in `audit/design-gate-exceptions.json` (never exempt directories or client pages).
 
-This starter has no invented client art direction. Initialize site tokens with `npm run design:tokens -- --init-client --lane <lane>`, calibrate primitives on `/_styleguide`, and record observations in `audit/component-calibration.md` before broad assembly. Use `site-art-direction`, `astro-site-design` and `impeccable` (per `new-site-workflow/references/impeccable-passes.md`).
+This starter has no invented client art direction. Initialize site tokens with `npm run design:tokens -- --init-client --lane <lane>`, calibrate primitives on `/_styleguide`, and record observations in `audit/component-calibration.md` before broad assembly. Use `site-art-direction` and `astro-site-design`, with critique and refinement passes in `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md`.
 
 ## Implementation essentials
 

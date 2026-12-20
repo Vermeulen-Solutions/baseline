@@ -56,9 +56,20 @@ For geometry driven by JavaScript, inspect computed layout after final fonts and
 
 Test real keyboard paths, including moving focus into a disclosure, activation and Escape from its contents. Programmatically focusing a control can trigger focus handlers before the activation event; verify the visible expanded state and focus return rather than assuming a successful click means the task passed. Because `check:quality` (`focus-obscured`) and `audit:ui` (`focus-invisible`) tab through resting pages only, complete the interactive keyboard-only walkthrough in [accessibility.md](accessibility.md#validation) before release on pages with menus, overlays, disclosures, tabs, or forms.
 
-### Throttled network, touch emulation and post-interaction layout shift
+### Layout-shift and slow-load checks
 
-`check:quality` and `audit:page` run on an unthrottled local connection without touch emulation and measure layout shift on load and scroll only. On representative routes (the home page and one page per archetype with photographs, custom web fonts, or interactive controls), run a browser pass against the local preview build with browser cache disabled, Slow 3G throttling, and touch emulation enabled at `390px` and `1440px`. Inspect load-time font swaps, image decode jumps, `@media (hover: hover)` behavior on touch devices (no stuck hover styles), and slow-network transition states (`data-vt-loading`). Then operate primary interactive flows (navigation menus, disclosures, tabs, filters, search, form validation errors, and View Transitions) and check for post-interaction layout shifts. Fix root causes (explicit image dimensions or aspect-ratio frames, `tabular-nums` for changing figures, preloaded or subsetted fonts) rather than masking symptoms, and keep before/after captures (`capture:routes` or `record:motion`) as visual evidence.
+`check:quality` and `audit:page` run on an unthrottled local connection without touch emulation and measure layout shift on load and scroll only. On representative routes (the home page and one page per archetype with photographs, custom web fonts, or interactive controls), run a browser pass against the local preview build with browser cache disabled, Slow 3G/Slow 4G throttling, and touch emulation enabled at `390px` and `1440px`. Inspect load-time font swaps, image decode jumps, `@media (hover: hover)` behavior on touch devices (no stuck hover styles), and slow-network transition states (`data-vt-loading`).
+
+Then test the post-interaction shifts that cold-load metrics miss:
+
+- Submit a form with invalid input: check whether inline error text pushes the submit button away right before a second tap.
+- Click every button whose label changes (`Save` to `Saving...`, `Copy` to `Copied!`): reserve width or keep label length stable so the control does not resize.
+- Update dynamic counters, prices, timers, or relative dates: verify `tabular-nums` stops surrounding text from jittering.
+- Hover links and tabs: verify weight, padding, or borders do not grow and shift neighbors.
+- Open dialogs and drawers: verify scrollbar removal does not jump the page behind (`scrollbar-gutter: stable` where needed).
+- Insert toasts, notices, or consent banners: verify late arrival does not shift primary interactive rows.
+
+Fix root causes (explicit image dimensions or aspect-ratio frames, reserved banner slots, matched fallback font metrics, `tabular-nums`) rather than hiding or delaying content to mask a jump, and keep before/after captures (`capture:routes` or `record:motion`) as visual evidence.
 
 ## Preserve contracts and label evidence honestly
 

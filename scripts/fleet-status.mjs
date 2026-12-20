@@ -14,7 +14,7 @@
 // - for Baseline sites: each certified dependency and the Node range against standards/baselines/<STANDARD>.json,
 //   plus two Workers delivery rules learned on live EmDash 1.5 updates (WORKERS_RULES);
 // - when the release pins its distribution: each skill folder and sync/audit helper against the
-//   release's content hashes, and the installed Impeccable version (standards-distribution.mjs).
+//   release's content hashes (standards-distribution.mjs).
 // A site's page in sites/<id>.md next to the config is linked from the report when it exists.
 import fs from 'node:fs';
 import path from 'node:path';

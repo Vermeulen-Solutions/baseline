@@ -38,7 +38,7 @@ All new profiles include `migration:wordpress` for first-party exporter/WXR capt
 
 Design calibration is identical on both foundations: establish the real Art Direction Record, calibrate tokens and production primitives on `/_styleguide`, and record observed results. Static specimens use native Markdown/images; EmDash extends the common specimens with Portable Text and storage/gallery examples. Production builds exclude the route; fixture builds are nondeployable. Static hosting must serve missing paths as HTTP 404 with no SPA catch-all rewrite.
 
-Use `new-site-workflow`, `site-art-direction`, `astro-site-design` and `impeccable` on all profiles. Load EmDash setup/modeling/building/CLI specialists only on `emdash`. Profile changes require deliberate content/routing/auth migration; changing the profile ID in a receipt is not a migration.
+Use `new-site-workflow`, `site-art-direction` and `astro-site-design` on all profiles. Load EmDash setup/modeling/building/CLI specialists only on `emdash`. Profile changes require deliberate content/routing/auth migration; changing the profile ID in a receipt is not a migration.
 
 ## Updating and delivery
 

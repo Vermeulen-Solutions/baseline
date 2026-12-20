@@ -40,7 +40,7 @@ test('bumps order, versions advance like 0.x semver, and shipped paths require a
   assert.equal(nextVersion('0.2.1', 'major'), '0.3.0', 'below 1.0 a breaking change raises the minor number');
   assert.equal(nextVersion('1.4.2', 'major'), '2.0.0');
   assert.equal(compareVersions('0.10.0', '0.9.9') > 0, true);
-  for (const file of ['.agents/skills/impeccable/SKILL.md', 'src/components/Card.astro', 'scripts/audit-ui.mjs', 'package-lock.json', 'docs/commands.md', 'profiles/manifests/shared.json']) assert.equal(isShipped(file), true, file);
+  for (const file of ['.agents/skills/site-art-direction/SKILL.md', 'src/components/Card.astro', 'scripts/audit-ui.mjs', 'package-lock.json', 'docs/commands.md', 'profiles/manifests/shared.json']) assert.equal(isShipped(file), true, file);
   for (const file of ['tests/fleet-status.test.mjs', 'audit/x.md', 'docs/plans/next.md', '.github/workflows/design-checks.yml', 'standards/changes/a.md']) assert.equal(isShipped(file), false, file);
   assert.equal(requireNote(['scripts/audit-ui.mjs']).missing, true);
   assert.equal(requireNote(['scripts/audit-ui.mjs', 'standards/changes/audit-ui-fix.md']).missing, false);
@@ -74,40 +74,37 @@ test('distribution pins skills and helpers by normalized content and compares a 
   try {
     const baseline = path.join(dir, 'baseline'), site = path.join(dir, 'site');
     for (const root of [baseline, site]) {
-      put(root, '.agents/skills/impeccable/SKILL.md', 'one\ntwo\n');
-      put(root, '.emdash/impeccable-source.json', { declaredSkillVersion: root === baseline ? '4.9.2' : '4.8.1', launcherVersion: '0.1.25', upstreamCommitSha: 'a'.repeat(40) });
+      put(root, '.agents/skills/astro-site-design/SKILL.md', 'one\ntwo\n');
       put(root, 'scripts/skill-sync.mjs', 'export {};\n');
     }
     put(baseline, '.agents/skills/site-art-direction/SKILL.md', 'new\n');
     put(site, '.agents/skills/site-art-direction/SKILL.md', 'old\n');
     put(baseline, '.agents/skills/emdash-cli/SKILL.md', 'cli\n');
     put(baseline, '.agents/skills/baseline-review-loop/SKILL.md', 'maintainer-only\n');
-    writeFileSync(path.join(site, '.agents/skills/impeccable/SKILL.md'), 'one\r\ntwo\r\n');
-    put(site, '.agents/skills/impeccable/scripts/bin/linux-x64/impeccable', 'cached engine');
+    writeFileSync(path.join(site, '.agents/skills/astro-site-design/SKILL.md'), 'one\r\ntwo\r\n');
     put(site, 'scripts/audit-ui.mjs', 'site copy\n');
     const pins = distributionOf(baseline);
-    assert.deepEqual(Object.keys(pins.skills), ['emdash-cli', 'impeccable', 'site-art-direction']);
+    assert.deepEqual(Object.keys(pins.skills), ['astro-site-design', 'emdash-cli', 'site-art-direction']);
     assert.ok(!Object.hasOwn(pins.skills, 'baseline-review-loop'), 'maintainer-only skills are excluded from site distribution pins');
-    assert.equal(skillTreeHash(path.join(site, '.agents/skills'), 'impeccable').sha256, pins.skills.impeccable.sha256, 'CRLF and the engine cache do not count');
+    assert.equal(skillTreeHash(path.join(site, '.agents/skills'), 'astro-site-design').sha256, pins.skills['astro-site-design'].sha256, 'CRLF does not count');
     const emdash = compareDistribution(site, { ...pins, skills: { ...pins.skills, 'optional-skill': { sha256: '0'.repeat(64) } }, optionalSkills: ['optional-skill'] }, 'emdash');
-    assert.deepEqual(emdash.skills, { current: ['impeccable'], differs: ['site-art-direction'], upstreamDiffers: [], missing: ['emdash-cli'], optionalAbsent: ['optional-skill'] });
+    assert.deepEqual(emdash.skills, { current: ['astro-site-design'], differs: ['site-art-direction'], upstreamDiffers: [], missing: ['emdash-cli'], optionalAbsent: ['optional-skill'] });
     assert.deepEqual(emdash.tools, { current: ['scripts/skill-sync.mjs'], differs: [] }, 'helpers the release does not ship are ignored');
     assert.deepEqual(compareDistribution(site, pins, 'static').skills.missing, [], 'static sites are not asked for EmDash skills');
-    assert.deepEqual(distributionLags(emdash), ['skills not installed: emdash-cli', 'skills differ from the release: site-art-direction', 'Impeccable 4.8.1 (release has 4.9.2)']);
+    assert.deepEqual(distributionLags(emdash), ['skills not installed: emdash-cli', 'skills differ from the release: site-art-direction']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a release pins the manifest, the audit digest and the schemas, writes notes and consumes them', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'standards-release-'));
   try {
-    put(dir, '.agents/skills/impeccable/SKILL.md', 'skill\n');
-    put(dir, '.emdash/impeccable-source.json', { declaredSkillVersion: '4.9.2', launcherVersion: '0.1.25', upstreamCommitSha: 'a'.repeat(40) });
+    put(dir, '.agents/skills/site-art-direction/SKILL.md', 'skill\n');
     put(dir, 'scripts/skill-sync.mjs', 'export {};\n');
     put(dir, 'standards/manifest.json', { schemaVersion: 1, standardsVersion: '0.2.1', status: 'certified-scoped', certification: { scope: 'test' } });
     put(dir, 'scripts/audit-site.mjs', "export const STANDARD = Object.freeze({ version: '0.2.1', commit: 'x', sha256: 'y' });\n");
     const schema = '{\n  "properties": {\n    "standards": {\n      "properties": {\n        "version": { "enum": ["0.2.1"] }, "commit": { "enum": ["x"] },\n        "sha256": { "enum": ["y"] }, "source": { "type": "string" }\n      }\n    }\n  }\n}\n';
     put(dir, 'standards/site-audit-report.schema.json', schema);
-    put(dir, 'standards/changes/skills.md', note({ ...valid, title: 'Impeccable 4.9.2' }));
+    put(dir, 'standards/changes/skills.md', note({ ...valid, title: 'Design skills refresh' }));
     put(dir, 'standards/changes/quiet.md', '---\nbump: none\n---\n\n# Test refactor\n');
     execFileSync('git', ['-C', dir, 'init', '-q']);
     execFileSync('git', ['-C', dir, 'add', '-A']);
@@ -116,24 +113,24 @@ test('a release pins the manifest, the audit digest and the schemas, writes note
 
     assert.throws(() => prepareRelease({ root: dir, version: '0.2.2', sourceCommit: commit }), /minor change, so the release is at least 0\.3\.0/);
     assert.throws(() => prepareRelease({ root: dir, version: '0.3.0', sourceCommit: 'abc' }), /full 40-character/);
-    put(dir, '.agents/skills/impeccable/SKILL.md', 'edited after certification\n');
+    put(dir, '.agents/skills/site-art-direction/SKILL.md', 'edited after certification\n');
     assert.throws(() => prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit }), /differs from .* in distributed files/);
-    put(dir, '.agents/skills/impeccable/SKILL.md', 'skill\n');
+    put(dir, '.agents/skills/site-art-direction/SKILL.md', 'skill\n');
 
-    put(dir, '.agents/skills/impeccable/stray.md', 'untracked skill file\n');
+    put(dir, '.agents/skills/site-art-direction/stray.md', 'untracked skill file\n');
     assert.throws(() => prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit }), /untracked files exist in distributed paths/);
-    rmSync(path.join(dir, '.agents/skills/impeccable/stray.md'));
+    rmSync(path.join(dir, '.agents/skills/site-art-direction/stray.md'));
 
     const dry = prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit, date: '2026-11-18', dryRun: true });
     assert.equal(existsSync(path.join(dir, 'standards/baselines/0.3.0.json')), false, 'a dry run writes nothing');
-    assert.match(dry.releaseNotesText, /#### Impeccable 4\.9\.2/);
+    assert.match(dry.releaseNotesText, /#### Design skills refresh/);
 
     const result = prepareRelease({ root: dir, version: '0.3.0', sourceCommit: commit, date: '2026-11-18', title: 'Notes' });
     const baselineText = readFileSync(path.join(dir, 'standards/baselines/0.3.0.json'), 'utf8');
     assert.equal(baselineText, readFileSync(path.join(dir, 'standards/manifest.json'), 'utf8'), 'the release copy is the manifest');
     const manifest = JSON.parse(baselineText);
     assert.deepEqual([manifest.standardsVersion, manifest.stableReleaseRef, manifest.reviewedAt, manifest.certification.sourceCommit, manifest.certification.scope], ['0.3.0', 'refs/tags/standards-v0.3.0', '2026-11-18', commit, 'test']);
-    assert.equal(manifest.distribution.impeccable.skillVersion, '4.9.2');
+    assert.ok(manifest.distribution.skills['site-art-direction']);
     assert.deepEqual(manifest.changes.map(change => [change.slug, change.bump]), [['quiet', 'none'], ['skills', 'minor']]);
     const digest = createHash('sha256').update(baselineText).digest('hex');
     assert.equal(result.digest, digest);
@@ -148,11 +145,11 @@ test('a release pins the manifest, the audit digest and the schemas, writes note
 
 test('the weekly upstream job writes a valid note only when something changed', () => {
   assert.equal(upstreamNote({}), null);
-  const text = upstreamNote({ dependencies: true, skills: ['creating-plugins', 'impeccable'], impeccable: { from: '4.8.1', to: '4.9.2' } });
+  const text = upstreamNote({ dependencies: true, skills: ['creating-plugins'] });
   const parsed = parseNote(text);
   assert.deepEqual(validateNote(parsed), []);
   assert.deepEqual([parsed.meta.bump, parsed.meta.adoption, parsed.meta.areas], ['patch', 'sync', ['dependencies', 'skills']]);
-  assert.match(parsed.body, /Impeccable moves from 4.8.1 to 4.9.2/);
+  assert.match(parsed.body, /creating-plugins/);
   assert.equal(parseNote(upstreamNote({ dependencies: true })).meta.adoption, 'none');
   const sveltia = parseNote(upstreamNote({ sveltia: { from: '0.248.0', to: '0.269.0' } }));
   assert.deepEqual(validateNote(sveltia), []);

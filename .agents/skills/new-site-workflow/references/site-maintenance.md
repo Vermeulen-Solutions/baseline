@@ -135,7 +135,7 @@ why a surface is unaffected when that matters to understanding the result.
 
 ## Spacing and shared components
 
-Use `astro-site-design` for implementation, the established visual gate, and the Impeccable passes in [impeccable-passes.md](impeccable-passes.md#day-2-changes) when the change alters rendered appearance. Preserve the site's selected direction and shell policy. `docs/design-framework.md` and `docs/native-composition.md` describe the installed controls.
+Use `astro-site-design` for implementation, the established visual gate, and the critique and polish passes in [design-critique.md](design-critique.md#day-2-changes) when the change alters rendered appearance. Preserve the site's selected direction and shell policy. `docs/design-framework.md` and `docs/native-composition.md` describe the installed controls.
 
 Choose a primitive prop for one instance, regional aliases for a composition,
 root aliases for structural spacing across the site, and the base scale only

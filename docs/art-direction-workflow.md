@@ -23,7 +23,7 @@ When entering **Stage 4 (Art Direction)** for a new site or major redesign, Base
 
 See [Design Canvas (`npm run design:review`)](design-canvas.md) for the full Studio Shell v3 tour, screenshots, and CLI reference (`Design`, `Layers` + `+ Add section`, `Remix`, `Notes`, `Inspect`, and `apply-token`).
 
-For motion, illustration, charts, editable vectors, 3D, video or another requested capability, use the shared [capability routing](../.agents/skills/site-art-direction/references/capability-routing.md). It keeps the browser runtime, combines installed craft guidance with the correct runtime adapter, inspects targeted catalogue skills only when needed, and requires an actual representative test. Motion can use Impeccable guidance; native film export and interactive browser behavior have separate acceptance checks.
+For motion, illustration, charts, editable vectors, 3D, video or another requested capability, use the shared [capability routing](../.agents/skills/site-art-direction/references/capability-routing.md). It keeps the browser runtime, combines installed craft guidance with the correct runtime adapter, inspects targeted catalogue skills only when needed, and requires an actual representative test. Motion uses [interaction-motion.md](../.agents/skills/astro-site-design/references/interaction-motion.md); native film export and interactive browser behavior have separate acceptance checks.
 
 The core workflow proceeds through six focused steps:
 

@@ -422,7 +422,7 @@ export function privacyLinkIssues({ route, hasForm = false, requestUrls = [], an
   return [{ kind: 'missing-privacy-link', route, value: reason, detail: `page has ${reason} but no link matching privacy/confidentialit/datenschutz/privacidad` }];
 }
 
-const kb = bytes => Math.round(bytes / 102.4) / 10;
+export const kb = bytes => Math.round(bytes / 102.4) / 10;
 const median = values => { const s = [...values].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0; };
 const roundUp = (value, step) => Math.ceil(value / step) * step;
 
