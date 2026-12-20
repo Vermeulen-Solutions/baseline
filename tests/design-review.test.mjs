@@ -1710,7 +1710,7 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /_postVariantRects/);
   assert.match(overlaySrc, /act === 'set-variant-targets'/);
   // Round 3 audit fixes: execute emitted truncatePreview to guarantee \s survives template literals!
-  const tpMatch = shellHtml.match(/const truncatePreview = \(raw, maxLen = 120\) => \{([\s\S]*?)\n      \};/);
+  const tpMatch = shellHtml.match(/const truncatePreview = \(raw, maxLen = 120\) => \{([\s\S]*?)\n\s*\};/);
   assert.ok(tpMatch, 'truncatePreview should exist in emitted shell script');
   const truncatePreviewFn = new Function('raw', 'maxLen = 120', tpMatch[1]);
   assert.equal(truncatePreviewFn('Workshop & Press Notes'), 'Workshop & Press Notes');

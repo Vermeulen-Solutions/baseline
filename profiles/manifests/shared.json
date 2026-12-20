@@ -178,6 +178,8 @@
     "scripts/lib/review-capture.mjs",
     "scripts/lib/review-overlay.js",
     "scripts/lib/review-shell.mjs",
+    "scripts/lib/review-shell.css",
+    "scripts/lib/review-shell-client.js",
     "scripts/lib/review-variants.mjs",
     "tests/design-review.test.mjs",
     "scripts/check-design-prompt.mjs",
