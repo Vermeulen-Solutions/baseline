@@ -179,6 +179,8 @@
     "tests/design-artifact-watch.test.mjs",
     "scripts/design-review.mjs",
     "scripts/lib/review-capture.mjs",
+    "scripts/lib/review-overview.mjs",
+    "scripts/lib/review-store.mjs",
     "scripts/lib/review-overlay.js",
     "scripts/lib/review-shell.mjs",
     "scripts/lib/review-shell.css",

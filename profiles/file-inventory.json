@@ -1428,6 +1428,14 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-overview.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/review-store.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-overlay.js": {
       "disposition": "shared",
       "static": "copy"
