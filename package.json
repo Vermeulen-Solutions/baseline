@@ -136,6 +136,8 @@
     "serve:static": "node scripts/serve-static.mjs",
     "design:icons": "node scripts/design-icons.mjs",
     "design:world": "node scripts/design-world.mjs",
+    "design:layout": "node scripts/design-layout.mjs",
+    "design:craft": "node scripts/design-craft.mjs",
     "design:look": "node scripts/design-look.mjs",
     "check:quality": "node scripts/check-quality.mjs",
     "icons": "node scripts/generate-icons.mjs",

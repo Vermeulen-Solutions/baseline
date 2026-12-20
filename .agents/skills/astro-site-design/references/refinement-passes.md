@@ -11,6 +11,7 @@ Check these together whenever editing rendered UI. A pinned brief or recorded `W
 - **Browser surfaces:** theme text selection, caret, scrollbars, focus rings, underline offset, and `.tabular-nums` from the site's palette instead of shipping unstyled defaults.
 - **Type:** body measure `60ch–68ch`, display tracking floor `-0.04em` (tight `-0.02em` to `-0.03em` usually reads best), balanced headings, clear scale/weight steps. Keep `>= 16px` on mobile form inputs so iOS Safari does not force-zoom on focus. Use real self-hosted/loaded display fonts, never `Impact`/`Arial Black`/platform fallback as an intentional display voice.
 - **Media and icons:** use real icons from one consistent stroke/weight set, never Unicode glyphs or emoji as UI icons. Never approximate an organic photo contour with a geometric CSS mask (circle/polygon/radial cutout); use a real alpha cutout or frame. Keep crisp geometric diagrams/linework in SVG, and skip sketch-style SVG scenes or fake `feTurbulence` grain outside recorded world materials.
+- **Surface modes:** match ambition to the page job. On *Persuade / Experience* pages (marketing, portfolios, events) the world may structure the page, keeping working parts live rather than painting a static picture. On *Operate* pages (dashboards, tools, filters) the world lends type, palette, density, and one move — standard navigation and controls stay familiar. On *Read* pages (articles, docs, guides) the world owns the frame while the reading column stays calm.
 - **Color theme from the use scene:** pick light or dark from who uses the site, where, and under what ambient light, not by industry cliché.
 - **No decorative strips on boxes:** avoid a colored accent bar down one side of a rounded card or box (one-sided border, inset shadow, or pseudo-element); use a full border, subtle tint, or leading icon/label.
 - **No loaded symbols (ban):** omit emblems tied to militarism, supremacy, or hate movements as ornament. Factual documentation stays as is.
@@ -60,11 +61,11 @@ Fix spatial rhythm and hierarchy: tight internal groups, generous section separa
 
 ### `colorize`
 
-Give color a clear job across the system: separate structural color from interactive action color, tint secondary text and borders from their ground, verify AA contrast across every surface and state (rest, hover, active, focus, disabled), and sample palette ideas from real photography rather than generic presets.
+Give color a clear job across the system: separate structural color from interactive action color (never spending the primary action color on decoration), tint secondary text and borders from their ground, distinguish data/status series by lightness/shape/label as well as hue, verify AA contrast across every surface and state (rest, hover, active, focus, disabled), and sample palette ideas from real photography rather than generic presets.
 
 ### `clarify`
 
-Improve action labels, navigation, forms, errors, and state copy: label controls with the exact next step (verb + object), state who sends a `mailto:` draft, keep errors inline near the field naming the problem and recovery (never wiping entered values), and pair [copy-voice.md](../../new-site-workflow/references/copy-voice.md) editing tests ("hide the paragraph" and heading-plus-button scan) with factual microcopy.
+Improve action labels, navigation, forms, errors, and state copy: label controls with the exact next step (verb + object), state who sends a `mailto:` draft, make empty states explain what belongs there plus the one action to fill or reset it, keep errors inline near the field naming the problem and recovery (never wiping entered values), and pair [copy-voice.md](../../new-site-workflow/references/copy-voice.md) editing tests ("hide the paragraph" and heading-plus-button scan) with factual microcopy.
 
 ### `adapt`
 

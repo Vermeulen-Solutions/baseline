@@ -538,5 +538,13 @@
   "code-map.test.mjs": {
     "tier": "unit",
     "reason": "Read-only JS/MJS/TS module index, reverse importers, symbol call-site lookup, source slices, 16k-char text/JSON output caps and path-escape refusal"
+  },
+  "design-layout.test.mjs": {
+    "tier": "unit",
+    "reason": "Abstract paired desktop/phone layout grammar selector: kind/media filtering, dashboard refusal on --media, --avoid exclusion, non-repeating section sequences and CLI help/JSON output; no browser"
+  },
+  "design-craft.test.mjs": {
+    "tier": "unit",
+    "reason": "Procedural craft CLI and pure helpers: sign four-cut SVG generation, gradient PNG/safe-contrast generation, local image signature validation and CLI usage/error handling; no network"
   }
 }

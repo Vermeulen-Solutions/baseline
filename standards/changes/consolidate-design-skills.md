@@ -9,7 +9,11 @@ database: no
 
 # Consolidate design skills, unbundle external critique package, and add layout/reflow probes
 
-Removes the vendored `.agents/skills/impeccable/` package, its `.emdash/impeccable-source.json` receipt, and its sync script. The needed critique rubric, craft-floor checks, and scoped refinement verbs are now owned directly in Baseline under `.agents/skills/new-site-workflow/references/design-critique.md` and `.agents/skills/astro-site-design/references/refinement-passes.md` (with `docs/licenses/impeccable-Apache-2.0.txt` and `THIRD_PARTY_NOTICES.md` preserved).
+Removes the vendored `.agents/skills/impeccable/` package, its `.emdash/impeccable-source.json` receipt, and its sync script. The needed critique rubric, craft-floor checks, surface modes (`Persuade / Experience`, `Operate`, `Read`), data/action color discipline, empty-state copy rule, and scoped refinement verbs are now owned directly in Baseline under `.agents/skills/new-site-workflow/references/design-critique.md` and `.agents/skills/astro-site-design/references/refinement-passes.md` (with `docs/licenses/impeccable-Apache-2.0.txt` and `THIRD_PARTY_NOTICES.md` preserved).
+
+Adds `npm run design:layout` (`scripts/design-layout.mjs`, `scripts/lib/layout-grammars/`), an abstract paired desktop and phone CSS `grid-template-areas` blueprint and non-repeating section-sequence selector with `--avoid` history exclusion and dashboard workspace/operations frames.
+
+Adds `npm run design:craft` (`scripts/design-craft.mjs`, `scripts/lib/craft/`), five offline procedural craft generators: `sign` (four-cut geometric SVG wordmarks), `gradient` (anti-banding sculptural PNG gradients with safe text area contrast), `ink` (two-ink halftone overprint separation), `layout` (eight-panel desktop and phone placement study protecting `--keep` boxes), and `aperture` (studio subject cutout and bottle turn). `sign` and `gradient` run in pure Node; `ink`, `layout`, and `aperture` run inside an offline Playwright canvas lab with magic-byte validation. Preserves `docs/licenses/design-craft-MIT.txt`.
 
 Adds interruption testing, multi-element choreography, motion-removal hazards, and UI micro-detail guidance to `.agents/skills/astro-site-design/references/interaction-motion.md`; post-interaction layout-shift checks to `rollout-verification.md`; worst-case data hardening to `refinement-passes.md`; and copy editing tests to `.agents/skills/new-site-workflow/references/copy-voice.md`.
 
