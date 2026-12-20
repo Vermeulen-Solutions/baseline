@@ -29,7 +29,7 @@ import { expose, plateCSS, plateFiles } from './lib/craft/aperture-plate.mjs';
 import { bottle, turnFiles } from './lib/craft/lathe.mjs';
 import * as gradientEngine from './lib/craft/gradient-engine.mjs';
 import { positions } from './lib/craft/positions.mjs';
-import { validateLocalPicture, withPictureLab } from './lib/craft/picture-lab.mjs';
+import { readPictureDataUri, validateLocalPicture, withPictureLab } from './lib/craft/picture-lab.mjs';
 
 function usage() {
   return [
@@ -210,7 +210,7 @@ export async function runInk(args) {
   const tools = inkSource();
   const spec = tools.options({ ...values, seed: values.seed ?? randomInt(2 ** 32) });
   const input = single ? [image] : plate;
-  input.forEach(validateLocalPicture);
+  input.forEach((file) => readPictureDataUri(file));
   const data = await withPictureLab(async (page, read) => {
     const stills = [];
     let size;
@@ -249,6 +249,7 @@ export async function runLayout(args) {
   });
   if (positionals.length !== 1) throw new Error('Provide one local photo path for `layout`.');
   const file = validateLocalPicture(positionals[0]).file;
+  readPictureDataUri(file);
   if (!v.title?.trim()) throw new Error('Provide --title "..." for `layout`.');
   const keeps = (v.keep ?? ['0,0,100,100']).slice(0, 4).map((raw) => {
     const parts = raw.split(',').map(Number);
@@ -296,6 +297,7 @@ export async function runAperture(args) {
   });
   if (positionals.length !== 1) throw new Error('Provide one local photo path for `aperture`.');
   const source = validateLocalPicture(positionals[0]).file;
+  readPictureDataUri(source);
   const fill = v.fill ?? 'holes';
   if (!['holes', 'none', 'hull'].includes(fill)) throw new Error('Use holes, none, or hull for --fill.');
   if (v.mode !== undefined && (!['light', 'dark', 'studio', 'bottle'].includes(v.mode) || v.sample !== undefined)) {
