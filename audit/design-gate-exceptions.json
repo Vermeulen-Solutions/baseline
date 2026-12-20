@@ -36,8 +36,8 @@
   },
   {
     "path": "src/components/Tabs.astro",
-    "reason": "Functional interaction primitive: WAI-ARIA tablist with 0-KB JS visible fallback, named panel slots, and progressive enhancement. Exact LF-normalized source hash.",
-    "sha256": "ea869950c2b3ccd99f376fdb74facfe794eb92d751ddb17cb52fe1aadd7662f3"
+    "reason": "Functional interaction primitive: WAI-ARIA tablist with 0-KB JS visible fallback, named panel slots, and progressive enhancement. Default styles use global :where() inside @layer components (matching Disclosure) with token-bound reduced-motion transitions so site stylesheets restyle tabs without fighting scoped Astro attribute specificity. Exact LF-normalized source hash.",
+    "sha256": "03d05388f6edba8f0b1e5cf0986eaec364fd419b80dda3aa9ce0bd020a634888"
   },
   {
     "path": "src/components/Announcer.astro",

@@ -791,3 +791,21 @@ test('composition rules flag heavy hero scrims, stranded caption dots, and 4-sec
     assert.equal(clean.some((f) => f.code === code), false, `unexpected ${code}`);
   }
 });
+
+test('hero-fold-cut reports narrow and laptop fold cuts and groundsBehind samples single-line body pockets', async () => {
+  const { assessComposition } = await import('../scripts/audit-composition.mjs');
+  const narrowCut = assessComposition({
+    width: 1440,
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, foldCutControl: false },
+    laptop: { width: 1366, viewportHeight: 768, h1Bottom: 300, foldCutControl: true },
+    narrow: { width: 390, viewportHeight: 844, h1Bottom: 320, foldCutControl: true },
+  });
+  const finding = narrowCut.find((f) => f.code === 'hero-fold-cut');
+  assert.ok(finding, 'expected hero-fold-cut on narrow and laptop viewports');
+  assert.match(finding.message, /1366x768/);
+  assert.match(finding.message, /390x844/);
+  assert.deepEqual(finding.at, ['1366x768', '390x844']);
+
+  const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8');
+  assert.match(source, /const cols = line\.w >= 90 && line\.h >= 10 \? 3 : line\.w >= 60 && line\.h >= 10 \? 2 : 0;/);
+});

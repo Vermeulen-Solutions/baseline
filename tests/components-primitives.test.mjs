@@ -447,3 +447,15 @@ test('Disclosure: the default look has no specificity, so a site stylesheet rest
   const selectors = [...style.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^@{}\n][^{}\n]*?)\s*\{/gm)].map((m) => m[1]);
   assert.deepEqual(selectors, [':where(.disclosure)', ':where(.disclosure) > :where(summary)', ':where(.disclosure__body)']);
 });
+
+test('Tabs: the default look has no specificity and token-bound motion, so a site stylesheet restyles active tabs cleanly', () => {
+  const source = readFileSync(new URL('../src/components/Tabs.astro', import.meta.url), 'utf8');
+  const style = /<style is:global>([\s\S]*?)<\/style>/.exec(source)?.[1];
+  assert.ok(style, 'Tabs styles must be global: scoped rules carry [data-astro-cid-*] and beat site restyles in @layer components');
+  assert.match(style, /@layer components \{/);
+  assert.match(style, /:where\(\.tabs__tab\[aria-selected="true"\]\)/);
+  assert.match(style, /@media \(prefers-reduced-motion: no-preference\)[\s\S]*var\(--duration-fast\)/);
+  const selectors = [...style.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^\s@{}\n][^{}\n]*?)\s*\{/gm)].map((m) => m[1].trim());
+  assert.ok(selectors.length >= 8);
+  assert.ok(selectors.every((sel) => sel.startsWith(':where(')), `Every Tabs default selector must be zero-specificity :where(), found: ${selectors.join(', ')}`);
+});

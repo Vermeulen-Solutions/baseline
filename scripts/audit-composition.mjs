@@ -386,7 +386,7 @@ export async function groundsBehind([src, lines, plain = null]) {
     const ratios = [];
     const botRatios = [];
     const botStart = Math.floor(line.h * 0.7);
-    const cols = line.w >= 90 && line.h >= 24 ? 3 : line.w >= 60 && line.h >= 24 ? 2 : 0;
+    const cols = line.w >= 90 && line.h >= 10 ? 3 : line.w >= 60 && line.h >= 10 ? 2 : 0;
     const rows = line.w >= 90 && line.h >= 24 ? 2 : cols ? 1 : 0;
     const cells = cols ? Array.from({ length: cols * rows }, () => []) : [];
     let count = 0, low = 0, sum = 0, squares = 0, lumaSum = 0, lumaSq = 0, painted = 0;
@@ -879,10 +879,13 @@ export function measurePage() {
     let heavyScrim = 0;
     let leadingCaptionDot = false;
     if (scrollY < 2 && innerHeight >= 480 && heroBox.top < innerHeight * 0.28 && heroBox.width > vw * 0.7) {
-      foldCutControl = [...first.querySelectorAll('a[href], button, [role="button"]')].filter(visible)
+      foldCutControl = [...first.querySelectorAll('a[href], button, [role="button"], dl > div, ul > li, ol > li')].filter(visible)
         .some((el) => {
           const b = el.getBoundingClientRect();
-          return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
+          if (el.matches('a[href], button, [role="button"]')) {
+            return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
+          }
+          return b.height >= 24 && b.height <= 120 && b.width >= 48 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2 && (el.textContent || '').trim().length > 0;
         });
       if (!foldCutControl) {
         const nextSection = sections[1];
@@ -1356,7 +1359,18 @@ async function main() {
       if (options.laptop && wide >= 1366) {
         const laptop = await browser.newPage({ viewport: { width: 1366, height: 768 } });
         await laptop.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => laptop.waitForTimeout(3000));
-        model.laptop = await laptop.evaluate(() => { const h1 = document.querySelector('h1'); return { width: innerWidth, viewportHeight: innerHeight, h1Bottom: h1 ? Math.round(h1.getBoundingClientRect().top + Math.min(h1.getBoundingClientRect().height, 40)) : null }; });
+        model.laptop = await laptop.evaluate(() => {
+          const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+          const h1 = document.querySelector('h1');
+          const hero = h1?.closest('section') ?? document.querySelector('main section');
+          const heroBox = hero?.getBoundingClientRect();
+          const foldCutControl = Boolean(hero && heroBox && heroBox.top < innerHeight * 0.28 && [...hero.querySelectorAll('a[href], button, [role="button"], dl > div, ul > li, ol > li')].filter(vis).some((el) => {
+            const b = el.getBoundingClientRect();
+            if (el.matches('a[href], button, [role="button"]')) return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
+            return b.height >= 24 && b.height <= 120 && b.width >= 48 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2 && (el.textContent || '').trim().length > 0;
+          }));
+          return { width: innerWidth, viewportHeight: innerHeight, h1Bottom: h1 ? Math.round(h1.getBoundingClientRect().top + Math.min(h1.getBoundingClientRect().height, 40)) : null, foldCutControl };
+        });
         await laptop.emulateMedia({ reducedMotion: 'reduce' });
         await laptop.evaluate(loadPendingImages);
         await laptop.evaluate(() => scrollTo(0, 0));
@@ -1368,16 +1382,24 @@ async function main() {
         const phone = await browser.newPage({ viewport: { width: narrow, height: 844 } });
         await phone.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => phone.waitForTimeout(3000));
         model.narrow = await phone.evaluate(() => {
+          const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
           const h1 = document.querySelector('h1');
           const r = h1?.getBoundingClientRect();
           const hero = h1?.closest('section') ?? document.querySelector('main section');
+          const heroBox = hero?.getBoundingClientRect();
           const hasHeroPhoto = Boolean(hero && [...hero.querySelectorAll('img')].some((img) => img.getBoundingClientRect().height >= innerHeight * 0.5));
+          const foldCutControl = Boolean(hero && heroBox && heroBox.top < innerHeight * 0.28 && [...hero.querySelectorAll('a[href], button, [role="button"], dl > div, ul > li, ol > li')].filter(vis).some((el) => {
+            const b = el.getBoundingClientRect();
+            if (el.matches('a[href], button, [role="button"]')) return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
+            return b.height >= 24 && b.height <= 120 && b.width >= 48 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2 && (el.textContent || '').trim().length > 0;
+          }));
           return {
             width: innerWidth,
             viewportHeight: innerHeight,
             h1Top: r ? Math.round(r.top) : null,
             h1Bottom: r ? Math.round(r.top + Math.min(r.height, 40)) : null,
             hasHeroPhoto,
+            foldCutControl,
           };
         });
         await phone.emulateMedia({ reducedMotion: 'reduce' });

@@ -297,7 +297,7 @@ export function summarizeCodeMap(map, { limit = 60 } = {}) {
 }
 
 export function inspectFile(map, targetPath) {
-  const norm = toPosix(path.posix.normalize(targetPath)).replace(/^\.\//, '');
+  const norm = path.posix.normalize(toPosix(targetPath)).replace(/^\.\//, '');
   const mod = map.modules.get(norm);
   if (!mod) return { mode: 'file', file: norm, found: false, exports: [], imports: [], importers: [] };
   return {
@@ -356,7 +356,7 @@ export function findSymbol(map, symbolName) {
 }
 
 export function sliceSymbol(map, targetPath, symbolName, { maxLines = 180 } = {}) {
-  const norm = toPosix(path.posix.normalize(targetPath)).replace(/^\.\//, '');
+  const norm = path.posix.normalize(toPosix(targetPath)).replace(/^\.\//, '');
   const mod = map.modules.get(norm);
   if (!mod) return { mode: 'slice', file: norm, symbol: symbolName, found: false, code: '' };
   const decl = mod.declarations.find(d => d.name === symbolName);
@@ -447,6 +447,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
 
   try {
     let root = process.cwd(), json = false, dirs = DEFAULT_DIRS, mode = 'summary', fileArg = null, symbolArg = null;
+    const summaryDirs = [];
     const args = process.argv.slice(2);
     for (let i = 0; i < args.length; i++) {
       const flag = args[i];
@@ -454,7 +455,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       else if (flag === '--json') json = true;
       else if (flag === '--root') { root = args[++i]; assert(root && !root.startsWith('--'), 'Missing value for --root'); }
       else if (flag === '--dirs') { const raw = args[++i]; assert(raw && !raw.startsWith('--'), 'Missing value for --dirs'); dirs = raw.split(',').map(s => s.trim()).filter(Boolean); }
-      else if (flag === '--summary') { mode = 'summary'; }
+      else if (flag === '--summary') {
+        mode = 'summary';
+        while (i + 1 < args.length && !args[i + 1].startsWith('-')) {
+          summaryDirs.push(args[++i]);
+        }
+      }
       else if (flag === '--file') { mode = 'file'; fileArg = args[++i]; assert(fileArg && !fileArg.startsWith('--'), 'Missing path for --file'); }
       else if (flag === '--symbol') { mode = 'symbol'; symbolArg = args[++i]; assert(symbolArg && !symbolArg.startsWith('--'), 'Missing name for --symbol'); }
       else if (flag === '--slice') {
@@ -467,8 +473,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       }
     }
 
+    if (mode === 'summary' && summaryDirs.length > 0) {
+      dirs = summaryDirs;
+    }
+
     if ((mode === 'file' || mode === 'slice') && fileArg) {
-      const normalized = toPosix(path.posix.normalize(fileArg)).replace(/^\.\//, '');
+      const normalized = path.posix.normalize(toPosix(fileArg)).replace(/^\.\//, '');
       const topDir = normalized.split('/')[0];
       if (topDir && !dirs.includes(topDir)) dirs = [...dirs, topDir];
     }
