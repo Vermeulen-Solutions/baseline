@@ -1799,6 +1799,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/audit-ui-rules.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/check-quality.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -1872,6 +1876,10 @@
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/capture-sections.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted"
+    },
+    "scripts/lib/capture-sections-report.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
     },
@@ -2100,6 +2108,10 @@
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/audit-composition.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/composition-rules.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
