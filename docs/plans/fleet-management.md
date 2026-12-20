@@ -4,7 +4,7 @@ Status: direction, updated December 2026. The pieces that exist are `fleet:statu
 
 ## What works today
 
-- **One generated status page.** `fleet:status` reads every checkout and compares it with the pinned release: certified dependencies, Workers rules, skills, helpers and Impeccable. It needs no network and holds no site data.
+- **One generated status page.** `fleet:status` reads every checkout and compares it with the pinned release: certified dependencies, Workers rules, skills and helpers. It needs no network and holds no site data.
 - **Structured release changes.** Each release carries a digest of its change notes (`changes` in `standards/baselines/<v>.json`): platforms, areas, adoption mode, whether a change is visible or needs a database step, and the files involved.
 - **A hand-kept record per site.** Status, origins, the adopted release and the last deploy live in `fleet.json`; narrative and open items live in the site's page.
 

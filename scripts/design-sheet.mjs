@@ -7,7 +7,7 @@
 // it was meant to reach, the reviewer can name what they do that it does not. Each image is scaled to
 // one column width and cut at the same height (two and a half screens by default, where the
 // difference shows first), with its label above it. Used by the Stage 5 comparison pass
-// (new-site-workflow/references/impeccable-passes.md).
+// (new-site-workflow/references/design-critique.md).
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

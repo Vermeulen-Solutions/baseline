@@ -78,15 +78,15 @@ test('fleet status classifies sites, reads locked versions and compares Baseline
 
     // With a release that pins its distribution, skills and helpers count too, and a site page is linked.
     put(path.join(dir, "private"), "sites/current-site.md", "# current-site");
-    put(current, ".agents/skills/impeccable/SKILL.md", "old");
-    const pinned = { ...JSON.parse(readFileSync(new URL(`../standards/baselines/${STANDARD.version}.json`, import.meta.url), "utf8")), distribution: { skills: { impeccable: { files: 1, sha256: "0".repeat(64) } }, optionalSkills: [], emdashOnlySkills: [], tools: {}, impeccable: {} } };
+    put(current, ".agents/skills/site-art-direction/SKILL.md", "old");
+    const pinned = { ...JSON.parse(readFileSync(new URL(`../standards/baselines/${STANDARD.version}.json`, import.meta.url), "utf8")), distribution: { skills: { 'site-art-direction': { files: 1, sha256: "0".repeat(64) } }, optionalSkills: [], emdashOnlySkills: [], tools: {} } };
     const [withPins] = loadFleet(config).filter(site => site.id === "current-site").map(site => siteStatus(site, pinned));
     assert.equal(withPins.page, "sites/current-site.md");
     assert.equal(withPins.standards.current, false);
-    assert.deepEqual(withPins.standards.distributionBehind, ["skills differ from the release: impeccable"]);
+    assert.deepEqual(withPins.standards.distributionBehind, ["skills differ from the release: site-art-direction"]);
     const pinnedMarkdown = markdownStatus({ ...report, sites: [withPins] });
     assert.match(pinnedMarkdown, /\| \[current-site\]\(sites\/current-site\.md\) \|.*\| current \| 1 differ \| none installed \|/);
-    assert.match(pinnedMarkdown, /### current-site\n\n- skills differ from the release: impeccable/);
+    assert.match(pinnedMarkdown, /### current-site\n\n- skills differ from the release: site-art-direction/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -179,7 +179,7 @@ test('fleet status reads pnpm-lock.yaml, honors optional hosting, and treats ups
 
     const manifest = {
       ...JSON.parse(readFileSync(new URL(`../standards/baselines/${STANDARD.version}.json`, import.meta.url), 'utf8')),
-      distribution: { skills: { 'upgrading-emdash': { files: 1, sha256: '0'.repeat(64) } }, optionalSkills: [], emdashOnlySkills: ['upgrading-emdash'], tools: {}, impeccable: {} },
+      distribution: { skills: { 'upgrading-emdash': { files: 1, sha256: '0'.repeat(64) } }, optionalSkills: [], emdashOnlySkills: ['upgrading-emdash'], tools: {} },
     };
     const [status] = loadFleet(config).map(site => siteStatus(site, manifest));
     assert.equal(status.hasLockfile, true);

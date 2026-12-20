@@ -1,10 +1,10 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
+<!-- product-schema 1 -->
 
 <!--
 Optional template for the site's one product brief. Copy it to PRODUCT.md when a site benefits
-from a durable brief; a small site can keep its facts in AGENTS.md instead. The `impeccable` skill
+from a durable brief; a small site can keep its facts in AGENTS.md instead. Baseline critique passes read
 reads and updates this same file (its `init` writes it in this schema), so there is never a second
 brief beside it. Keep existing facts in their current home until deliberately moving them here.
 Replace placeholders with known facts and omit irrelevant sections; a missing answer is unresolved,

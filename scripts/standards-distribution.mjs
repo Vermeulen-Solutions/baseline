@@ -15,7 +15,6 @@ export const PINNED_TOOLS = Object.freeze([
   'scripts/skill-sync.mjs',
   'scripts/sync-site-skills.mjs',
   'scripts/sync-emdash-skills.mjs',
-  'scripts/sync-impeccable-skill.mjs',
   'scripts/sync-baseline.mjs',
   'scripts/audit-ui.mjs',
   'scripts/check-quality.mjs',
@@ -28,8 +27,8 @@ export const EMDASH_ONLY_SKILLS = Object.freeze(['building-emdash-site', 'creati
 // Upstream-mirrored EmDash skills track emdash-cms/emdash main by commit rather than npm semver,
 // so a newer upstream snapshot in a site is reported as informational instead of release lag.
 export const EMDASH_UPSTREAM_SKILLS = Object.freeze(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
-// Local caches inside a skill folder that are never distributed (Impeccable's downloaded engine).
-const IGNORED = [/^impeccable\/scripts\/bin\//, /(^|\/)node_modules\//, /(^|\/)\.DS_Store$/];
+// Local caches inside a skill folder that are never distributed.
+const IGNORED = [/(^|\/)node_modules\//, /(^|\/)\.DS_Store$/];
 
 export function fileHash(file) {
   const bytes = fs.readFileSync(file);
@@ -63,13 +62,11 @@ export function distributionOf(baselineRoot) {
   }
   const tools = {};
   for (const tool of PINNED_TOOLS) if (fs.existsSync(path.join(baselineRoot, tool))) tools[tool] = fileHash(path.join(baselineRoot, tool));
-  const impeccable = JSON.parse(fs.readFileSync(path.join(baselineRoot, '.emdash/impeccable-source.json'), 'utf8'));
   return {
     skills,
     optionalSkills: [...OPTIONAL_SKILLS],
     emdashOnlySkills: [...EMDASH_ONLY_SKILLS],
     tools,
-    impeccable: { skillVersion: impeccable.declaredSkillVersion, launcherVersion: impeccable.launcherVersion, upstreamCommit: impeccable.upstreamCommitSha },
   };
 }
 
@@ -88,10 +85,12 @@ export function compareDistribution(siteDir, distribution, platform) {
     const file = path.join(siteDir, tool);
     if (fs.existsSync(file)) (fileHash(file) === pin ? result.tools.current : result.tools.differs).push(tool);
   }
-  try {
-    const source = JSON.parse(fs.readFileSync(path.join(siteDir, '.emdash/impeccable-source.json'), 'utf8'));
-    result.impeccable = { installed: source.declaredSkillVersion ?? null, release: distribution.impeccable?.skillVersion ?? null };
-  } catch { /* the site does not record Impeccable */ }
+  if (distribution.impeccable?.skillVersion) {
+    try {
+      const source = JSON.parse(fs.readFileSync(path.join(siteDir, '.emdash/impeccable-source.json'), 'utf8'));
+      result.impeccable = { installed: source.declaredSkillVersion ?? null, release: distribution.impeccable.skillVersion };
+    } catch { /* older release compatibility: site does not record Impeccable */ }
+  }
   return result;
 }
 

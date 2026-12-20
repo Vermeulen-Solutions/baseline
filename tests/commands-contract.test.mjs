@@ -13,7 +13,7 @@ function collectMarkdown(dir, results = []) {
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const rel = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
-      if (rel.includes('/references/upstream') || rel === '.agents/skills/impeccable') continue;
+      if (rel.includes('/references/upstream')) continue;
       collectMarkdown(rel, results);
     } else if (entry.name.endsWith('.md')) {
       results.push(rel);

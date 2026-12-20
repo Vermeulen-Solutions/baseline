@@ -2,7 +2,7 @@
 //
 //   npm run fleet:drift -- --config <private fleet.json> --out <private folder> [--site <id>]
 //
-// For every site in the fleet list it reads the Baseline-owned skills (not the EmDash or Impeccable
+// For every site in the fleet list it reads the Baseline-owned skills (not the EmDash
 // mirrors, whose fixes belong upstream) and the pinned helpers (standards-distribution.mjs), and sorts
 // each file it finds:
 // - known: the file equals a version Baseline has had at some commit (the site is current, behind, or
@@ -46,7 +46,7 @@ export function contentHash(bytes) {
 
 // Skills Baseline writes itself: everything under .agents/skills except the upstream mirrors.
 export function ownedSkills(baselineRoot = root) {
-  const mirrors = new Set([...sources.emdash.skills, 'impeccable']);
+  const mirrors = new Set([...sources.emdash.skills]);
   return fs.readdirSync(path.join(baselineRoot, SKILLS), { withFileTypes: true }).filter(e => e.isDirectory() && !mirrors.has(e.name)).map(e => e.name).sort();
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSitemap, sampleRoutes, aggregate, formatReport } from '../scripts/audit-ui.mjs';
+import { parseArgs, parseSitemap, sampleRoutes, aggregate, formatReport, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from '../scripts/audit-ui.mjs';
 
 // Portable: argument, sitemap, sampling and reporting logic only; no browser is launched.
 test('audit:ui arguments need an origin and a route source, and reject Git Bash path conversion', () => {
@@ -214,6 +214,26 @@ test('the empty-band limit follows the page section step unless --band fixes it'
   // --band is an explicit override; a page without the token keeps the earlier 160px limit.
   assert.deepEqual(bandThreshold({ band: 400, sectionStep: 144 }), { limit: 400, basis: 'fixed' });
   assert.deepEqual(bandThreshold({ band: null, sectionStep: 0 }), { limit: 160, basis: 'fallback' });
+});
+
+test('sticky bar control occlusion detects tall bars covering an interactive center point', () => {
+  const tallBar = { left: 0, right: 320, top: 380, bottom: 640, viewportWidth: 320, viewportHeight: 640 };
+  const covered = { left: 24, right: 200, top: 440, bottom: 488 };
+  const clear = { left: 24, right: 200, top: 100, bottom: 148 };
+  const thinBar = { left: 0, right: 320, top: 580, bottom: 640, viewportWidth: 320, viewportHeight: 640 };
+  assert.equal(coversActionControl(tallBar, covered), true);
+  assert.equal(coversActionControl(tallBar, clear), false);
+  assert.equal(coversActionControl(thinBar, covered), false);
+});
+
+test('reflow rect helpers detect wrapped numbers, mid-word heading breaks, and cover crop jumps', () => {
+  assert.equal(hasWrappedNumberRects([{ width: 20, height: 18, top: 10 }, { width: 14, height: 18, top: 30 }]), true);
+  assert.equal(hasWrappedNumberRects([{ width: 20, height: 18, top: 10 }, { width: 14, height: 18, top: 11 }]), false);
+  assert.equal(hasMidWordBreakRects([{ width: 40, height: 24, top: 10 }, { width: 32, height: 24, top: 38 }]), true);
+  assert.equal(hasMidWordBreakRects([{ width: 40, height: 24, top: 10 }, { width: 32, height: 24, top: 10 }]), false);
+  assert.equal(cropJumpDistance({ w: 300, h: 200, x: -20, y: 0 }, { w: 300, h: 200, x: -35, y: 0 }), 15);
+  assert.equal(cropJumpDistance({ w: 300, h: 200, x: -20, y: 0 }, { w: 300, h: 200, x: -22, y: 0 }), 0);
+  assert.equal(cropJumpDistance({ w: 300, h: 200, x: -20, y: 0 }, { w: 280, h: 200, x: -60, y: 0 }), 0);
 });
 
 // Opt-in browser run against a fixture page with one example of each defect class found by eye

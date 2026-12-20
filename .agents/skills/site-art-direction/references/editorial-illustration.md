@@ -12,9 +12,9 @@ Never generate portraits of real named people, photographs of real products, or 
 
 ## Choose the medium for the deliverable
 
-Use supplied photography or an available image-generation/editing skill for a picture. Use native vectors/SVG for requested editability, exact diagrams or geometric construction, and the selected canvas when it is the owner's working surface. A requested native or SVG illustration, including purposeful shaded/perspectived construction, is permitted by this Baseline-owned route: the selected medium and approved brief take precedence over upstream Impeccable's generic picture-format restriction. Keep its quality intent—no crude stand-in scenes—and inspect the actual construction. Do not alter the upstream mirror or silently replace an editable asset with a bitmap.
+Use supplied photography or an available image-generation/editing skill for a picture. Use native vectors/SVG for requested editability, exact diagrams or geometric construction, and the selected canvas when it is the owner's working surface. A requested native or SVG illustration, including purposeful shaded/perspectived construction, is permitted by this Baseline-owned route: the selected medium and approved brief take precedence over generic picture-format restrictions. Keep its quality intent—no crude stand-in scenes—and inspect the actual construction. Do not silently replace an editable asset with a bitmap.
 
-Model-driven technical figures may use a specialist such as [Anatomy](https://github.com/wheresryan22/anatomy/blob/689dcf966e63d92be10a5d593c6e19e10acd4422/SKILL.md) when the brief calls for it. Its machine aesthetic, part counts and renderer are not defaults for service websites. Use existing `impeccable/reference/overdrive.md` for requested ambitious effects before discovering another generic skill.
+Model-driven technical figures may use a specialist such as [Anatomy](https://github.com/wheresryan22/anatomy/blob/689dcf966e63d92be10a5d593c6e19e10acd4422/SKILL.md) when the brief calls for it. Its machine aesthetic, part counts and renderer are not defaults for service websites. Use `Motion Tier: custom` in [capability routing](capability-routing.md) for requested ambitious effects before discovering another generic skill.
 
 ## Review one slice before expanding
 

@@ -10,7 +10,7 @@ Before writing a single line of variant HTML or CSS, read all three:
 2. **Design tokens** (`src/styles/global.css`): use real `var(--color-*)`, `var(--font-*)`, `var(--spacing-*)`, `var(--radius-*)`, and `var(--ease-*)` custom properties so variants inherit the site's actual palette, fonts, and motion physics rather than hardcoded hexes.
 3. **Target section or component source** (the actual `.astro` component and its styles): extract the **real copy**, **real images/URLs** (including Media Library screenshots rendered on the page), **real brand SVG or mask assets**, **real interactive affordances**, and **signature motion** (keeping `prefers-reduced-motion: reduce` intact). When the request targets a **block or component** (such as a card grid or single card selected via the `Block` / `↑ Parent` / `↓ Inner` controls), preserve its links, CMS fields, and note whether the component is reused across other routes.
 
-Read relevant `site-art-direction` and `impeccable` guidance (`polish` / `bolder` / `quieter`) when the request calls for a tonal shift.
+Read relevant `site-art-direction` and [refinement-passes.md](../../astro-site-design/references/refinement-passes.md) guidance (`polish` / `bolder` / `quieter`) when the request calls for a tonal shift.
 
 ## 2. Choose 2 or 3 genuinely distinct compositional axes
 

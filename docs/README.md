@@ -169,4 +169,4 @@ Private site registry conventions for agencies managing multiple client deployme
 ## 📦 8. Plans & Third-Party Licenses
 
 - **[Fleet Management Roadmap](plans/fleet-management.md)** Direction from status reporting to fleet update tooling alongside `@emdash-cms/fleet`.
-- **[Third-Party Licenses](licenses/)** Attributions for included upstream libraries (EmDash, Noto Sans OFL, PhotoSwipe, Impeccable, OpenDesign, modern-web-guidance).
+- **[Third-Party Licenses](licenses/)** Attributions for included upstream libraries and adapted materials (EmDash, Noto Sans OFL, PhotoSwipe, OpenDesign, modern-web-guidance, and retained Apache-2.0 notice for adapted critique/refinement concepts).

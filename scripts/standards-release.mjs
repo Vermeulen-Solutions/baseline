@@ -118,7 +118,7 @@ export function prepareRelease({ root = defaultRoot, version, sourceCommit, date
 
   const sourceTree = git(root, ['rev-parse', `${sourceCommit}^{tree}`]);
   if (checkSource) {
-    const scope = ['.agents/skills', ...PINNED_TOOLS.filter(tool => fs.existsSync(path.join(root, tool))), '.emdash/impeccable-source.json'];
+    const scope = ['.agents/skills', ...PINNED_TOOLS.filter(tool => fs.existsSync(path.join(root, tool)))];
     const drift = git(root, ['diff', '--name-only', sourceCommit, '--', ...scope]);
     if (drift) throw new Error(`the working tree differs from ${sourceCommit.slice(0, 12)} in distributed files; release what was certified:\n${drift}`);
     const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '--', ...scope]);

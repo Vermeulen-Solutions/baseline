@@ -32,6 +32,114 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "docs/licenses/design-craft-MIT.txt": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/design-layout.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/layout-grammars/catalogue.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/layout-grammars/frame-desk.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/layout-grammars/frame-sites.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/layout-grammars/story-sequence.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/layout-grammars/styles.json": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/design-layout.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/design-craft.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/aperture-mask.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/aperture-plate.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/gradient-engine.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/ink-screen.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/ink-source.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/lathe.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/layout-engine.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/paint-engine.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/picture-lab.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/positions.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-draw.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-glyphs.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-motion.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-profile.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-source.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/sign-stamp.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/style-random.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/design-craft.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/check-artifact.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -418,10 +526,6 @@
     },
     "scripts/sync-emdash-skills.mjs": {
       "disposition": "emdash-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
-    "scripts/sync-impeccable-skill.mjs": {
-      "disposition": "adapt-before-static",
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/sync-r2-media.mjs": {

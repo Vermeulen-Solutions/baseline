@@ -111,14 +111,13 @@ See [Baseline updates](baseline-updates.md) for staging, conflict handling, repo
 
 ## Explicit skill updates
 
-Third-party skill updates (Impeccable and upstream EmDash mirrors) can also be checked and synced explicitly:
+Third-party skill updates (upstream EmDash mirrors) can also be checked and synced explicitly:
 
 ```sh
 npm run sync:upstream-skills -- --check
 npm run sync:upstream-skills
 npm run sync:emdash-skills -- --check
 npm run sync:site-skills -- --check
-node scripts/sync-impeccable-skill.mjs --check
 ```
 
-The EmDash/site helpers default to staging when invoked without `--check`; they do not silently replace managed skills. Follow [reviewed skill synchronization](skill-synchronization.md) for candidate review, exact-path conflict resolution, apply and recovery. Review Impeccable's provenance and license when intentionally refreshing its curated distribution. Static sites use their profile-filtered `sync:baseline` instead.
+The EmDash/site helpers default to staging when invoked without `--check`; they do not silently replace managed skills. Follow [reviewed skill synchronization](skill-synchronization.md) for candidate review, exact-path conflict resolution, apply and recovery. Static sites use their profile-filtered `sync:baseline` instead.

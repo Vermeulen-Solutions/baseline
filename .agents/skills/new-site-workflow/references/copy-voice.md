@@ -58,7 +58,8 @@ A visitor asks roughly: what is this, is it for me, why believe you, how does it
 - **The method in verb-led steps** persuades more than how good the result is.
 - **One admission a page**, said plainly, from the brief.
 - **Numbers in sentences with their unit**, uneven where real.
-- **Buttons:** a verb and the real object (*Demander un devis*, *Réserver une table*).
+- **Buttons:** a verb and the real object (*Demander un devis*, *Réserver une table*). Check that a single verb fits every object it governs (for example, stitch a number onto fabric, not "sew a colour").
+- **Draft mail and uncertain states:** for a form or link that prepares a draft (`mailto:`), state who actually sends it. Distinguish suggestions, chosen options, and saved results; when an outcome is uncertain after a timeout or network drop, tell the visitor to verify before retrying.
 - **Benefit-led headings:** lead `<h1>` to `<h3>` with what the visitor gets, not a raw specification (`"Lightweight shell"`, not `"2.6 kg Cabin Mass"`).
 - **Middle-dot cap:** keep at most one middle-dot (`·`) separator per line so metadata does not read as a template strip.
 - **Microcopy carries the voice too:** form labels and errors, the sent message, the 404 page. This is where a dry line is welcome.
@@ -127,5 +128,6 @@ Every rule breeds a habit; check for it after fixing.
 2. **French spacing:** in French copy, the space before `?`, `!`, `:`, `;` and `%` and the spaces inside `« »` are non-breaking ones (U+00A0, or the narrow U+202F), so a mark never opens a line without its word. Type them in copy written in the code; for text an editor types in the CMS or in Markdown, replace the ordinary space where the text is rendered. `npm run audit:composition` reports a mark that wrapped away from its word as `text-stranded`, at 390px and at 1440px.
 3. **A rival's name:** put a competitor, or the same trade in another town, into the h1, the line under it and each heading. A line that still reads true says nothing about this client; rewrite it from the fact sheet.
 4. **Sameness across pages:** read the headings of every page side by side. A cadence or joke that repeats is a habit; break it.
-5. **Read it aloud as the owner** and cut what they would not say about themselves.
-6. **A fresh reader,** when a sub-agent is available: give it only the page text and ask what this is, who it is for, why this over the alternative, what it costs, what would make it hesitate, and which three lines sound like any other website. Fix what it finds.
+5. **Hide the paragraph test:** cover body prose and check whether the heading, visual work, and buttons already tell the visitor what this is and how to act. Restore only the prose that helps make a decision. Read headings and buttons alone: if a paragraph names the change more clearly, promote that line and cut the echo.
+6. **Read it aloud as the owner** and cut what they would not say about themselves.
+7. **A fresh reader,** when a sub-agent is available: give it only the page text and ask what this is, who it is for, why this over the alternative, what it costs, what would make it hesitate, and which three lines sound like any other website. Fix what it finds.

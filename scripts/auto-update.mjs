@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { collectUpdates } from './check-upstream-updates.mjs';
 import { runSync } from './skill-sync.mjs';
-import { syncImpeccable } from './sync-impeccable-skill.mjs';
 import { applySveltiaPin, SVELTIA_PACKAGE } from './sveltia-pin.mjs';
 import { execNpmSync } from './process-runner.mjs';
 
@@ -14,7 +13,7 @@ function git(args, cwd = ROOT) {
 }
 
 export async function autoUpdate(root = ROOT, options = {}) {
-  console.log('🔍 Checking for upstream updates across packages, skills, Impeccable and pinned CDN scripts...');
+  console.log('🔍 Checking for upstream updates across packages, skills and pinned CDN scripts...');
   const report = await collectUpdates(root);
 
   const packageUpdates = report.packages.filter(p => p.upstreamStatus === 'update-available');
@@ -31,7 +30,7 @@ export async function autoUpdate(root = ROOT, options = {}) {
   }
 
   if (!options.apply) {
-    console.log('\nDry run only. Re-run with --apply to sync EmDash skills, Impeccable and the Sveltia CMS pin.');
+    console.log('\nDry run only. Re-run with --apply to sync EmDash skills and the Sveltia CMS pin.');
     return { updated: false, dryRun: true, changes: [] };
   }
 
@@ -55,22 +54,7 @@ export async function autoUpdate(root = ROOT, options = {}) {
     }
   }
 
-  // 2. Sync Impeccable skill if available
-  const impeccableSkill = skillUpdates.find(s => s.kind === 'impeccable');
-  if (impeccableSkill) {
-    console.log(`📥 Syncing Impeccable skill (${impeccableSkill.recordedVersion} -> ${impeccableSkill.availableVersion})...`);
-    try {
-      const result = await syncImpeccable(root);
-      if (result.status === 'applied') {
-        appliedChanges.push(`Impeccable skill -> ${result.version}`);
-        console.log('✔ Impeccable skill updated.');
-      }
-    } catch (err) {
-      console.warn('Failed to sync Impeccable skill:', err.message);
-    }
-  }
-
-  // 3. Move the Sveltia CMS pin (a CDN script that npm update never sees)
+  // 2. Move the Sveltia CMS pin (a CDN script that npm update never sees)
   let profilesAffected = false;
   const sveltiaPin = pinUpdates.find(p => p.name === SVELTIA_PACKAGE);
   if (sveltiaPin) {

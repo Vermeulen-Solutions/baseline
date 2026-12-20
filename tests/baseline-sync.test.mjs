@@ -75,11 +75,11 @@ test('older installed inventory preserves legacy primitives, calibrated tokens a
   assert.equal(await fs.readFile(cssPath,'utf8'),css);assert.equal(await fs.readFile(basePath,'utf8'),base);assert.deepEqual(await fs.readFile(packagePath),originalPackage);
   assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(managedPath,'utf8')).files).sort(),beforeMembership);
 }));
-test('historical four-skill sites remain valid and cannot acquire uninstalled skills through bounded sync', () => fixture(async root => {
+test('historical core-skill sites remain valid and cannot acquire uninstalled skills through bounded sync', () => fixture(async root => {
   const configPath = path.join(root, 'baseline.config.json');
   const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
   config.skills = config.skills.filter(skill => skill !== 'site-migration');
-  assert.equal(config.skills.length, 4);
+  assert.equal(config.skills.length, 3);
   await fs.writeFile(configPath, JSON.stringify(config));
   const originalConfig = await fs.readFile(configPath);
   const managedPath = path.join(root, '.baseline/managed-files.json');

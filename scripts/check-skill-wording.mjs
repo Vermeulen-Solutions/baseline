@@ -41,7 +41,7 @@ import YAML from 'yaml';
 
 export const DEBT_FILE = 'audit/skill-wording-debt.json';
 // Vendored skills keep their authors' wording; Baseline only checks what it writes.
-const VENDORED = new Set(['impeccable', 'building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
+const VENDORED = new Set(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'profiles/static/project/AGENTS.md'];
 
 const JUDGMENT = new RegExp([

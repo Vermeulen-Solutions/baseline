@@ -19,7 +19,7 @@ Optional discovery: `npm run baseline:inspect -- --json` reports the installed p
 
 ## Project context and resuming
 
-For durable client context, adapt [PRODUCT.example.md](PRODUCT.example.md) into `PRODUCT.md`, the one brief; the `impeccable` skill reads only that file. [Document scope](docs/project-context.md) separates the brief, working rules, selected design reference, implemented source and current handoff.
+For durable client context, adapt [PRODUCT.example.md](PRODUCT.example.md) into `PRODUCT.md`. [Document scope](docs/project-context.md) separates the brief, working rules, selected design reference, implemented source and current handoff.
 
 To resume an unfinished build, open this same project folder and ask:
 

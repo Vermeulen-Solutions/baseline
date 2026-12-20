@@ -23,7 +23,7 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 
 - `new-site-workflow`: required sequencing and handoffs for a complete new site or rebuild.
 - `site-art-direction`: brief-led visual direction before frontend implementation using HTML/browser concepts and live Astro previews served with `npm run design:review`. Compare two or three distinct directions side by side. Consult `references/design-iteration.md` for review mechanics and `references/aesthetic-lanes.md` for lane/metaphor selection.
-- `impeccable`: bounded visual critique and UI refinement after rendered pages are available.
+- `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md`: dual-assessment visual critique, craft floor, and scoped UI refinement passes after rendered pages are available.
 - `building-emdash-site`: content queries, schema, Portable Text, site features.
 - `emdash-cli`: current CLI operations and editing flow.
 - `creating-plugins`: plugin implementation when a site actually needs one.
@@ -32,7 +32,7 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 - `wordpress-to-emdash-content`: WordPress import, media, and form behavior.
 - `astro-site-design`: visual inspection and maintainable public Astro presentation. For existing-site rebuilds, read its migration visual-audit reference before implementing pages.
 
-For complete site work, the normal sequence is: brief and evidence → platform decisions → content and routes → art direction → representative Astro/EmDash implementation → Impeccable visual critique and refinement → full review and delivery. A scoped task may begin at the earliest affected stage, but must check whether its inputs are already established and update downstream decisions when they are invalidated.
+For complete site work, the normal sequence is: brief and evidence → platform decisions → content and routes → art direction → representative Astro/EmDash implementation → dual-assessment visual critique and refinement → full review and delivery. A scoped task may begin at the earliest affected stage, but must check whether its inputs are already established and update downstream decisions when they are invalidated.
 
 During new-site design setup, explain **layout spacing**. Express defaults to shared responsive spacing and brief-led density (balanced when unspecified), without a separate CSS-policy question. Standard asks about shared versus custom spacing only when it is a material unresolved decision. Use `new-site-workflow`'s persona-informed discovery questions and defaults, reuse prior answers and continue authorized work without mandatory checkpoint stops. Record visual density, exceptions and approved/assumed direction with the Art Direction Record in `AGENTS.md`; keep nonvisual decisions and content/maintenance ownership in the established context home. No settings panel or external-product terminology is needed.
 

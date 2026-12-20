@@ -7,7 +7,7 @@ import YAML from 'yaml';
 const ROOT = process.cwd();
 const EVALS_DIR = join(ROOT, 'evals/skills');
 const SKILLS_DIR = join(ROOT, '.agents/skills');
-const VENDORED = new Set(['impeccable', 'building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
+const VENDORED = new Set(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
 
 function maintainedSkills() {
   return readdirSync(SKILLS_DIR, { withFileTypes: true })

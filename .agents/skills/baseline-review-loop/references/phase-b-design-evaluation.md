@@ -28,7 +28,7 @@ Before asking the Owner Persona to inspect and again after the Implementer finis
    - `npm run audit:ui -- --base <origin> --routes <routes> --widths auto` (includes `dead-arbitrary-class`, `nav-weight-mismatch`, `control-misaligned`, `collapsed-focus-leak`, enlarged phone text, and explicit `notChecked`)
    - `npm run audit:composition -- --base <origin> --routes <routes>` (checks `hero-copy`, `closing-band`, `layout-grid`, `even-rhythm`, `text-cut`, `text-squeezed`, `placeholder-text`)
    - `npm run check:quality -- --base <origin> --routes <routes>` (weights, CLS, SERP meta, runtime glitch, pre-consent cleanliness)
-4. **Run Impeccable `critique` pass:** follow [Impeccable passes](../../new-site-workflow/references/impeccable-passes.md) (persist snapshot under `.impeccable/critique/`, record overall score, trend, P0/P1 findings, and specificity verdict — never substitute `detect` alone for `critique`).
+4. **Run dual-assessment design critique pass:** follow [design-critique.md](../../new-site-workflow/references/design-critique.md) (save report under `audit/critique/`, record overall score, P0/P1 findings, and specificity verdict rather than running automated audits alone).
 
 ## 3. Owner Persona visual defect rubric (`browser` subagent)
 
@@ -44,10 +44,10 @@ Give the `browser` subagent the review URL plus the cropped section defects flag
 
 After the Implementer finishes its `design:review -- wait`, `ack <id> --note "..."`, edit, and `resolve <id> --note "..."` cycle:
 
-1. **Run After `review:capture-sections`, `audit:ui`, `audit:composition`, and `impeccable critique`.** Wait for every background review or critique browser subagent to finish before stopping the Astro dev/preview server so late probes never hit `ERR_CONNECTION_REFUSED`.
+1. **Run After `review:capture-sections`, `audit:ui`, `audit:composition`, and the design critique.** Wait for every background review or critique browser subagent to finish before stopping the Astro dev/preview server so late probes never hit `ERR_CONNECTION_REFUSED`.
 2. Send the Owner Persona back into the live `design:review` browser session (Round 2) to inspect every resolved pin alongside adjacent sections at both `1440px` and `390px`.
 3. Grade each original pin in the report using exact statuses:
    - `fixed-cleanly`: requested change verified in before/after crops and metrics with zero side regressions.
    - `partially-fixed`: addressed one viewport or part of the pin while leaving an adjacent alignment, contrast, or spacing flaw.
    - `missed`: resolved in `design:review` without solving the visible symptom.
-   - `regressed`: fixed the target pin but introduced a new flag (`wrapped-header`, overflow, gap seam, or lower Impeccable rating).
+   - `regressed`: fixed the target pin but introduced a new flag (`wrapped-header`, overflow, gap seam, or lower critique rating).

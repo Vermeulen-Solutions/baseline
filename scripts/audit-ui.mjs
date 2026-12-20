@@ -82,7 +82,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
-export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
+export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false };
@@ -222,6 +222,84 @@ function bannerBoxes() {
   return { sig: 'header' + [...banner.classList].slice(0, 2).map(c => '.' + c).join(''), boxes };
 }
 
+// Runs in the page. Detects formatted numbers wrapping mid-number, Latin heading words breaking
+// mid-word, and tall sticky/fixed bars covering the center of visible or focused interactive controls.
+function reflowRiskCheck() {
+  const vw = document.documentElement.clientWidth, vh = innerHeight;
+  const sig = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const splitNumbers = [], wordBreaks = [], coveredActions = [];
+  const numRange = document.createRange();
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  let budget = 2000;
+  for (let n; budget-- > 0 && (n = walker.nextNode());) {
+    const el = n.parentElement;
+    if (!el || el.closest('script,style,noscript,svg,option,pre,textarea,[hidden],[inert],[aria-hidden="true"],[data-audit-ignore]')) continue;
+    const raw = n.data.slice(0, 1000);
+    if (!raw.trim()) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.65) continue;
+    if (splitNumbers.length < 6 && /\d.*\d/.test(raw)) {
+      for (const m of raw.matchAll(/\d(?:[\d.,’'\u202f\u00a0]*\d)?/gu)) {
+        if (m[0].length < 4 || !/^\d+(?:[.,’'\u202f\u00a0]\d+)*$/u.test(m[0])) continue;
+        numRange.setStart(n, m.index);
+        numRange.setEnd(n, m.index + m[0].length);
+        const pieces = [...numRange.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+        if (pieces.length >= 2 && pieces.some(r => r.top > pieces[0].top + pieces[0].height * 0.6)) {
+          splitNumbers.push({ sig: sig(el), text: m[0].slice(0, 30), note: `wrapped across ${pieces.length} lines` });
+          break;
+        }
+      }
+    }
+    const heading = wordBreaks.length < 6 && el.closest('h1,h2,h3');
+    if (heading && cs.writingMode === 'horizontal-tb') {
+      numRange.selectNodeContents(n);
+      if (numRange.getClientRects().length > 1) {
+        for (const m of raw.slice(0, 400).matchAll(/[\p{Script=Latin}\p{M}]{4,}/gu)) {
+          numRange.setStart(n, m.index);
+          numRange.setEnd(n, m.index + m[0].length);
+          const parts = [...numRange.getClientRects()].filter(r => r.width > 1 && r.height > 0);
+          if (parts.length > 1 && parts.every((r, i) => !i || r.top > parts[i - 1].top + parts[i - 1].height * 0.6)) {
+            wordBreaks.push({ sig: sig(heading), text: m[0].slice(0, 30), note: 'word broke across lines' });
+            break;
+          }
+        }
+      }
+    }
+  }
+  const controlSel = 'button:not([disabled]),a[href],input:not([type=hidden],[disabled]),select:not([disabled]),textarea:not([disabled]),summary,[role=button]';
+  if (!document.querySelector('dialog[open],[aria-modal="true"]:not([hidden]),:fullscreen')) {
+    const bars = [];
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.closest('dialog,nav,[role=navigation],[role=menu],[role=dialog],[popover],[data-audit-ignore]')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+      if (cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.65 || !el.querySelector(controlSel)) continue;
+      const r = el.getBoundingClientRect();
+      const depth = Math.min(vh, r.bottom) - Math.max(0, r.top);
+      const span = Math.min(vw, r.right) - Math.max(0, r.left);
+      if (depth >= vh * 0.39 && span >= vw * 0.74) bars.push({ el, r, depth: Math.round(depth) });
+    }
+    const focus = document.activeElement;
+    const controls = [focus, ...document.querySelectorAll(controlSel)].filter((c, i, arr) => c && c.matches?.(controlSel) && arr.indexOf(c) === i).slice(0, 240);
+    for (const bar of bars) {
+      for (const ctrl of controls) {
+        if (bar.el.contains(ctrl) || ctrl.contains(bar.el) || ctrl.closest('dialog,[inert],[hidden],[aria-disabled="true"],[aria-hidden="true"],[data-audit-ignore]')) continue;
+        const q = ctrl.getBoundingClientRect();
+        const left = Math.max(0, q.left), right = Math.min(vw, q.right), top = Math.max(0, q.top), bottom = Math.min(vh, q.bottom);
+        if (right - left < 12 || bottom - top < 12 || q.height > vh * 0.86) continue;
+        const cx = (left + right) / 2, cy = (top + bottom) / 2;
+        if (cx < bar.r.left || cx > bar.r.right || cy < bar.r.top || cy > bar.r.bottom) continue;
+        if (!bar.el.contains(document.elementFromPoint(cx, cy))) continue;
+        const through = document.elementsFromPoint(cx, cy).find(e => !bar.el.contains(e));
+        if (!through || !ctrl.contains(through)) continue;
+        coveredActions.push({ sig: sig(bar.el), text: (ctrl.textContent || ctrl.getAttribute('aria-label') || '').trim().slice(0, 40), note: `bar covers ${bar.depth}/${vh}px over ${ctrl === focus ? 'focused' : 'visible'} ${sig(ctrl)}` });
+        break;
+      }
+    }
+  }
+  return { splitNumbers, wordBreaks, coveredActions };
+}
+
 // Runs in the page. Enlarged text as phone users set it: "root" scales rem-based layout with the
 // text; "text" multiplies every computed font size and leaves boxes sized in px as they are.
 function applyTextScale({ kind, factor }) {
@@ -330,7 +408,7 @@ function imageClipCheck() {
   const out = [];
   for (const img of document.images) {
     const r = img.getBoundingClientRect();
-    if (r.width < 24 || r.height < 24 || img.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+    if (r.width < 24 || r.height < 24 || img.closest('[data-audit-ignore], [aria-hidden="true"], .ts-cut, .craft-cut, [data-craft-cut], taste-aperture')) continue;
     let frame = img.parentElement;
     for (let i = 0; i < 3 && frame && frame !== document.body; i++, frame = frame.parentElement) {
       const s = getComputedStyle(frame);
@@ -799,6 +877,10 @@ export async function audit(options, hooks = {}) {
             for (const hit of scaled.squeezed) note('large-text-squeezed', { ...hit, detail });
             const header = rowsAtRest ? await page.evaluate(bannerBoxes) : null, rows = header ? countRows(header.boxes) : 0;
             if (rows > rowsAtRest) note('large-text-header-wrapped', { sig: header.sig, detail, note: `controls on ${rows} rows, ${rowsAtRest} at the normal size` });
+            const risks = await page.evaluate(reflowRiskCheck).catch(() => ({ splitNumbers: [], wordBreaks: [], coveredActions: [] }));
+            for (const hit of risks.splitNumbers) note('large-text-number-split', { ...hit, detail });
+            for (const hit of risks.wordBreaks) note('large-text-word-break', { ...hit, detail });
+            for (const hit of risks.coveredActions) note('covered-action', { ...hit, detail });
           }
           if (width === widest) { await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {}); await walkPage(); }
         }

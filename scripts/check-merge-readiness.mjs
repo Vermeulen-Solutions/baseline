@@ -20,7 +20,7 @@ const SHIPPED_PATH_PATTERNS = [
   /^package(-lock)?\.json$/,
   /^astro\.config\.mjs$/,
   /^AGENTS\.md$/,
-  /^\.emdash\/(upstream-skills|impeccable-source|site-skills)\.json$/,
+  /^\.emdash\/(upstream-skills|site-skills)\.json$/,
 ];
 
 function isClientSiteCheckout(cwd) {

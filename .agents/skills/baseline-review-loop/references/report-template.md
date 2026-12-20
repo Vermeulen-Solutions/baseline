@@ -23,7 +23,7 @@ Produce one structured report at the end of every Phase A or Phase B iteration b
 - Exact skill/reference path + line or section where Implementer hesitated, misread a schema, or bypassed a check: ...
 
 ## 4. Component & section metrics (Phase B; summary in Phase A)
-| Stage | `review:capture-sections` crops / flagged | `audit:ui` errors / notChecked | `audit:composition` floor | `check:quality` issues | Impeccable `critique` score & verdict |
+| Stage | `review:capture-sections` crops / flagged | `audit:ui` errors / notChecked | `audit:composition` floor | `check:quality` issues | Design critique score & verdict |
 | --- | --- | --- | --- | --- | --- |
 | Before Owner review | ... | ... | ... | ... | ... |
 | After Implementer fixes | ... | ... | ... | ... | ... |
@@ -39,7 +39,7 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 - Worktree branch: `fix/<slug>` (tests updated: ..., standards note: `standards/changes/<slug>.md`)
 
 ## 7. Harness meta-audit (proposed, awaiting owner approval)
-- **Owner Persona recall vs. objective audits:** <defects caught by `review:capture-sections` / `audit:ui` / Impeccable that Owner Persona missed, or noisy low-value pins>
+- **Owner Persona recall vs. objective audits:** <defects caught by `review:capture-sections` / `audit:ui` / design critique that Owner Persona missed, or noisy low-value pins>
 - **Metric gaps in `scripts/capture-sections.mjs`:** <missing automated flags worth adding to `evaluateSectionMetrics()`>
 - **Orchestrator & fixture friction:** <server PID, port, fixture setup, or `wait` timing snags>
 - **Role-isolation integrity:** <verified blind Implementer + browser-only Owner Persona>

@@ -4,8 +4,6 @@ import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { sources, inventory, hash, review, stageSync, applySync, recoverSync } from '../scripts/skill-sync.mjs';
-import { readLauncherVersion, syncImpeccable } from '../scripts/sync-impeccable-skill.mjs';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -245,59 +243,4 @@ test('apply keeps CRLF line endings of installed text files and lists new skill 
     assert.ok(written.includes('\r\n'), 'manifest line endings are kept');
     assert.deepEqual(JSON.parse(written).skillFiles, ['.agents/skills/demo/SKILL.md', '.agents/skills/demo/references/added.md']);
   } finally { assert.ok(path.basename(root).startsWith('emdash-sync-test-')); await fs.rm(root, { recursive: true, force: true }); }
-});
-
-test('impeccable provenance records the launcher version from the synced snapshot', async () => {
-  assert.equal(readLauncherVersion({ 'impeccable/scripts/VERSION': { bytes: Buffer.from('0.1.20\n') } }), '0.1.20');
-  assert.equal(readLauncherVersion({ 'impeccable/scripts/VERSION': { bytes: Buffer.from('not-a-version') } }), null);
-  assert.equal(readLauncherVersion({}), null, 'a snapshot without scripts/VERSION reports no launcher version');
-
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-impeccable-test-'));
-  try {
-    await fs.mkdir(path.join(root, '.emdash'), { recursive: true });
-    await fs.mkdir(path.join(root, '.agents', 'skills', 'impeccable'), { recursive: true });
-    await fs.writeFile(path.join(root, '.emdash', 'impeccable-source.json'), JSON.stringify({ formatVersion: 1, declaredSkillVersion: '4.8.0', launcherVersion: '0.1.5', upstreamCommitSha: 'a'.repeat(40) }));
-    const skillMd = '---\nname: impeccable\n---\n';
-    const candidate = {
-      commitSha: 'b'.repeat(40),
-      files: {
-        'impeccable/SKILL.md': { bytes: Buffer.from(skillMd), mode: '100644' },
-        'impeccable/scripts/VERSION': { bytes: Buffer.from('0.1.20\n'), mode: '100644' },
-        'impeccable/reference/new-file.md': { bytes: Buffer.from('new\n'), mode: '100644' }
-      }
-    };
-    await fs.mkdir(path.join(root, 'profiles', 'manifests'), { recursive: true });
-    await fs.writeFile(path.join(root, 'profiles', 'manifests', 'shared.json'), JSON.stringify({ skillFiles: ['.agents/skills/impeccable/SKILL.md', '.agents/skills/impeccable/scripts/VERSION'] }));
-    const result = await syncImpeccable(root, { candidate, version: '4.8.1' });
-    assert.deepEqual(result.profileManifestAdded, ['.agents/skills/impeccable/reference/new-file.md'], 'a file new in the release is listed for static profiles');
-    const shared = JSON.parse(await fs.readFile(path.join(root, 'profiles', 'manifests', 'shared.json'), 'utf8'));
-    assert.ok(shared.skillFiles.includes('.agents/skills/impeccable/reference/new-file.md'));
-    const source = JSON.parse(await fs.readFile(path.join(root, '.emdash', 'impeccable-source.json'), 'utf8'));
-    const provenance = JSON.parse(await fs.readFile(path.join(root, '.agents', 'skills', 'impeccable', 'PROVENANCE.json'), 'utf8'));
-    assert.equal(source.launcherVersion, '0.1.20', 'a carried-over launcher version is replaced by the synced VERSION');
-    assert.equal(source.declaredSkillVersion, '4.8.1');
-    assert.equal(source.upstreamCommitSha, 'b'.repeat(40));
-    assert.equal(source.skillSha256, createHash('sha256').update(skillMd).digest('hex'));
-    assert.deepEqual(provenance, source, 'PROVENANCE.json mirrors the recorded source');
-  } finally { assert.ok(path.basename(root).startsWith('emdash-impeccable-test-')); await fs.rm(root, { recursive: true, force: true }); }
-});
-
-test('in a site, Impeccable comes with the site skills and its record follows the applied provenance', async () => {
-  const { recordImpeccableSource } = await import('../scripts/skill-sync.mjs');
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-impeccable-site-'));
-  try {
-    await fs.mkdir(path.join(root, '.agents', 'skills', 'impeccable'), { recursive: true });
-    await fs.mkdir(path.join(root, '.emdash'), { recursive: true });
-    const record = { formatVersion: 1, declaredSkillVersion: '4.9.2', upstreamCommitSha: 'c'.repeat(40) };
-    await fs.writeFile(path.join(root, '.agents', 'skills', 'impeccable', 'PROVENANCE.json'), JSON.stringify(record, null, 2).replaceAll('\n', '\r\n') + '\r\n');
-    assert.equal(await recordImpeccableSource(root, ['new-site-workflow']), false, 'only when the site skills include Impeccable');
-    assert.equal(await recordImpeccableSource(root, ['impeccable']), true);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, '.emdash', 'impeccable-source.json'), 'utf8')), record);
-    assert.doesNotMatch(await fs.readFile(path.join(root, '.emdash', 'impeccable-source.json'), 'utf8'), /\r/, 'the record is written with LF, like Baseline\'s');
-
-    await fs.writeFile(path.join(root, '.emdash', 'site-skills.json'), JSON.stringify({ skills: ['impeccable'] }));
-    const candidate = { commitSha: 'd'.repeat(40), files: { 'impeccable/SKILL.md': { bytes: Buffer.from('x'), mode: '100644' } } };
-    await assert.rejects(syncImpeccable(root, { candidate, version: '4.9.3' }), /managed by this site's skill sync/);
-    assert.equal((await syncImpeccable(root, { candidate, version: '4.9.3', check: true })).status, 'update-available', 'a read-only check still reports');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
