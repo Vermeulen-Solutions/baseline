@@ -408,7 +408,7 @@ function imageClipCheck() {
   const out = [];
   for (const img of document.images) {
     const r = img.getBoundingClientRect();
-    if (r.width < 24 || r.height < 24 || img.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+    if (r.width < 24 || r.height < 24 || img.closest('[data-audit-ignore], [aria-hidden="true"], .ts-cut, .craft-cut, [data-craft-cut], taste-aperture')) continue;
     let frame = img.parentElement;
     for (let i = 0; i < 3 && frame && frame !== document.body; i++, frame = frame.parentElement) {
       const s = getComputedStyle(frame);

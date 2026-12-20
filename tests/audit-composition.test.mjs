@@ -771,3 +771,23 @@ test('opening fold hygiene reports split controls, thin contrasting strips, peek
     assert.equal(clean.some((f) => f.code === code), false, `unexpected ${code}`);
   }
 });
+
+test('composition rules flag heavy hero scrims, stranded caption dots, and 4-section flat rhythm', async () => {
+  const { assessComposition } = await import('../scripts/audit-composition.mjs');
+  const flagged = assessComposition({
+    width: 1440,
+    sectionGaps: [96, 96, 100],
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, heavyScrim: 88, leadingCaptionDot: true },
+  });
+  for (const code of ['hero-scrim-heavy', 'caption-leading-dot', 'even-rhythm']) {
+    assert.ok(flagged.some((f) => f.code === code), `expected ${code}`);
+  }
+  const clean = assessComposition({
+    width: 1440,
+    sectionGaps: [144, 48, 120],
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, heavyScrim: 45, leadingCaptionDot: false },
+  });
+  for (const code of ['hero-scrim-heavy', 'caption-leading-dot', 'even-rhythm']) {
+    assert.equal(clean.some((f) => f.code === code), false, `unexpected ${code}`);
+  }
+});

@@ -15,14 +15,16 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('runSign writes four cuts with proof.html, CSS, and contrast ratio', () => {
+test('runSign writes four cuts with layered CSS, proof.html, warnings, and contrast ratio', () => {
   const dir = makeTempDir('baseline-craft-sign-');
   try {
     const result = runSign(['Northbound', '--ink', '162b44', '--paper', 'f4f3ef', '--out', dir]);
     assert.equal(result.tool, 'sign');
     assert.equal(result.choices.length, 4);
+    assert.ok(result.warnings.length === 4);
     assert.ok(fs.existsSync(path.join(dir, 'proof.html')));
-    assert.ok(fs.existsSync(path.join(dir, 'sign.css')));
+    const signCss = fs.readFileSync(path.join(dir, 'sign.css'), 'utf8');
+    assert.match(signCss, /^@layer components \{/);
     for (const cut of ['stamp', 'block', 'arch', 'loop']) {
       assert.ok(fs.existsSync(path.join(dir, cut, 'wide.svg')), `missing ${cut}/wide.svg`);
       assert.ok(fs.existsSync(path.join(dir, cut, 'sign.html')), `missing ${cut}/sign.html`);
@@ -33,22 +35,29 @@ test('runSign writes four cuts with proof.html, CSS, and contrast ratio', () => 
   }
 });
 
-test('runGradient writes desktop and phone PNGs, surface.css, and safe contrast metadata', () => {
+test('runGradient writes WebP by default, supports --format png, wraps surface.css in @layer components', async () => {
   const dir = makeTempDir('baseline-craft-grad-');
+  const pngDir = makeTempDir('baseline-craft-grad-png-');
   try {
-    const result = runGradient(['121d21,046c74,66d8bf,faf8bf', '--shape', 'fold', '--at', 'low-left', '--seed', '11', '--out', dir]);
+    const result = await runGradient(['121d21,046c74,66d8bf,faf8bf', '--shape', 'fold', '--at', 'low-left', '--seed', '11', '--out', dir]);
     assert.equal(result.tool, 'gradient');
+    assert.equal(result.format, 'webp');
     assert.equal(result.views.wide.width, 1440);
     assert.equal(result.views.wide.height, 900);
     assert.equal(result.views.phone.width, 780);
     assert.equal(result.views.phone.height, 1688);
     assert.ok(result.views.wide.safe.contrast >= 4.5);
-    const pngBytes = fs.readFileSync(path.join(dir, 'wide.png'));
-    assert.ok(isValidImageSignature(pngBytes, 'png'));
-    assert.ok(fs.existsSync(path.join(dir, 'surface.css')));
+    const webpBytes = fs.readFileSync(path.join(dir, 'wide.webp'));
+    assert.ok(isValidImageSignature(webpBytes, 'webp'));
+    assert.match(fs.readFileSync(path.join(dir, 'surface.css'), 'utf8'), /^@layer components \{/);
     assert.ok(fs.existsSync(path.join(dir, 'gradient.json')));
+
+    const pngRes = await runGradient(['121d21,046c74,66d8bf,faf8bf', '--shape', 'fold', '--at', 'low-left', '--seed', '11', '--format', 'png', '--out', pngDir]);
+    assert.equal(pngRes.format, 'png');
+    assert.ok(isValidImageSignature(fs.readFileSync(path.join(pngDir, 'wide.png')), 'png'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(pngDir, { recursive: true, force: true });
   }
 });
 

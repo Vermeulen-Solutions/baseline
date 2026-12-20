@@ -548,4 +548,11 @@ test('validateCritiqueReport rejects freeform summaries and accepts structured d
     'Questions skipped: 0 priority issues',
   ].join('\n');
   assert.deepEqual(validateCritiqueReport(valid), []);
+
+  const degraded = valid.replace('Method: dual-agent (A: rev-1, B: aud-1)', '⚠️ DEGRADED: single-context (no subagent available)');
+  assert.ok(validateCritiqueReport(degraded).some((m) => /independent blind reviewer/i.test(m)));
+  assert.deepEqual(validateCritiqueReport(degraded, { allowDegraded: true }), []);
+
+  const inflated = degraded + '\n**Normalized total:** 33 / 36 (**92% — Excellent**)\n';
+  assert.ok(validateCritiqueReport(inflated, { allowDegraded: true }).some((m) => /Excellent/i.test(m)));
 });

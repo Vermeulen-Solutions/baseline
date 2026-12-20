@@ -136,7 +136,7 @@ export function plateFiles({report,w,h,mask,src,alt,paper},css,js) {
     const sel='.ts-cut.'+className;
     const [x,y,r,b]=box,W=r-x,H=b-y;
     const pct=v=>+(v*100).toFixed(5)+'%';
-    cutout='<span class="ts-cut '+className+'">'+picture+'</span>\n';
+    cutout='<span class="ts-cut craft-cut '+className+'" data-craft-cut="true">'+picture+'</span>\n';
     style=scope+','+sel+'{--ts-mask:'+url+'}\n'+
       sel+'{display:block;width:100%}\n'+
       sel+' > img{display:block;width:100%;height:auto;margin:0}\n'+

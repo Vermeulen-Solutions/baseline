@@ -98,6 +98,12 @@ export function assessComposition(model) {
   if (photographic && !sections.some((s) => s.fullBleedMedia)) add('no-full-width-media', 'The page has photographs but none spans the viewport. One photograph at full width (MediaStage) usually says more than many small ones.');
   const last = sections.at(-1);
   if (evenRhythm(model.sectionGaps)) add('even-rhythm', `The ${model.sectionGaps.length + 1} sections are spaced evenly (${Math.min(...model.sectionGaps)} to ${Math.max(...model.sectionGaps)}px apart): one even beat from top to bottom. Pause before the page's signature moment (data-pause) and run on where a section continues the one above (data-join="tight").`, { gaps: model.sectionGaps });
+  else if ((model.sectionGaps?.length ?? 0) === 3) {
+    const sorted = [...model.sectionGaps].sort((a, b) => a - b);
+    if (sorted.at(-1) - sorted[0] <= Math.max(12, sorted[1] * 0.1)) {
+      add('even-rhythm', `All 4 sections share nearly identical spacing (${sorted[0]} to ${sorted.at(-1)}px). Vary pacing with data-pause before the signature moment and data-join="tight" where sections continue each other.`, { gaps: model.sectionGaps });
+    }
+  }
   if ((model.arrowActions ?? 0) >= ARROW_LIMIT) add('arrow-links', `${model.arrowActions} links and buttons end on an arrow. An arrow on every action reads as a generated page: keep one on the page's single next step and ↗ on links that leave the site.`, { count: model.arrowActions });
   if (last && last.centered && last.action && last.ground && sections.length >= 4) add('closing-band', 'The page ends on a centred heading and button on a band of its own: the most common template ending. End on something that belongs to the subject, or a quieter, specific next step.');
   if (model.splitHero) add('split-hero', 'The page opens with its heading beside a photograph: the opening of the template, however good the photograph. Put the words on the picture (MediaStage), let one line carry the first screen, or open with the content itself.');
@@ -147,7 +153,9 @@ export function assessComposition(model) {
     const share = Math.round((model.narrow.h1Top / model.narrow.viewportHeight) * 100);
     add('hero-dead-top', `At ${model.narrow.width}px the page heading sits ${model.narrow.h1Top}px down (${share}% of the screen), leaving empty space above it. Let the hero fit its content on narrow viewports instead of aligning copy to the bottom of 100svh.`);
   }
-  if (hero?.foldCutControl) add('hero-fold-cut', 'A button or link in the opening lands across the bottom edge of the first screen. Adjust opening height or spacing so the full control sits cleanly above or below the fold.');
+  if (hero?.foldCutControl) add('hero-fold-cut', 'A button, link, or first content row lands across the bottom edge of the first screen. Adjust opening height or spacing so the item sits cleanly above or below the fold.');
+  if ((hero?.heavyScrim ?? 0) >= 72) add('hero-scrim-heavy', `A dark overlay scrim reaches ${hero.heavyScrim}% opacity over the hero artwork, muting the image or gradient behind it. Lower scrim opacity below 65% or place copy inside a dedicated calm zone (design:craft layout).`, { opacity: hero.heavyScrim });
+  if (hero?.leadingCaptionDot) add('caption-leading-dot', 'A wrapped caption line starts with a stranded middle dot or bullet. Join the separator with a non-breaking space or break into two clean lines.');
   if (hero?.openingStripGap) add('hero-opening-strip', `A ${hero.openingStripGap}px strip of contrasting surface peeks below the opening at the bottom of the first screen. Size header and hero together with a minimum height so the opening settles cleanly.`, { gap: hero.openingStripGap });
   if (hero?.nextHeadingFold) add('hero-next-heading', 'The next section heading lands across the bottom fold of the first screen. Give the opening room to settle, or show enough of the next section so the title reads clearly.');
   if ((hero?.svgLabels ?? 0) >= 6) add('hero-art-labels', `${hero.svgLabels} text labels compete inside the opening SVG illustration. Keep only essential marks on the first screen and move detailed annotations beside the explanation.`, { count: hero.svgLabels });

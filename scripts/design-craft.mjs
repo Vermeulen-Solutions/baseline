@@ -42,7 +42,7 @@ function usage() {
     '  gradient <c1,c2,...>  Smooth 2-6 color gradient + safe text area (pure Node, no browser)',
     '                        [--shape fold|sky|glass|fan|pleat|tide|veil|prism] [--angle 0-359] [--focus x,y]',
     '                        [--at none|low-left|...] [--ink auto|dark|light] [--grain 0-8] [--seed N] [--large]',
-    '                        [--out dir] [--json]',
+    '                        [--format webp|png] [--out dir] [--json]',
     '  ink                   Two-ink duotone/overprint separation (Playwright offline)',
     '                        (--image <file> | --plate <dark> --plate <bright>) [--inks darkHex,brightHex]',
     '                        [--paper hex] [--screen dots|lines|grain|flat] [--pitch 4-28] [--grain 0-100]',
@@ -57,10 +57,18 @@ function usage() {
   ].join('\n');
 }
 
+function wrapCssLayer(css) {
+  const text = String(css ?? '').trim();
+  if (!text || /^@layer\b/m.test(text)) return text + '\n';
+  const indented = text.split('\n').map((line) => (line ? `  ${line}` : '')).join('\n');
+  return `@layer components {\n${indented}\n}\n`;
+}
+
 function writeOutFiles(dir, files) {
   const out = resolve(dir);
   mkdirSync(out, { recursive: true });
-  for (const [rel, value] of Object.entries(files)) {
+  for (const [rel, rawValue] of Object.entries(files)) {
+    const value = rel.endsWith('.css') && typeof rawValue === 'string' ? wrapCssLayer(rawValue) : rawValue;
     const target = resolve(out, rel);
     mkdirSync(join(target, '..'), { recursive: true });
     writeFileSync(target, value);
@@ -126,19 +134,22 @@ export function runSign(args) {
   });
   const outDir = values.out ?? join('audit', 'craft', 'sign', opts.cut ?? 'compare');
   const written = writeOutFiles(outDir, files);
-  return { tool: 'sign', folder: written.replaceAll('\\', '/'), choices: summary, files: Object.keys(files), json: values.json };
+  const warnings = summary.map((s) => `${s.cut}: SVG wordmark falls back to plain text below ${s.min}rem container width.`);
+  return { tool: 'sign', folder: written.replaceAll('\\', '/'), choices: summary, warnings, files: Object.keys(files), json: values.json };
 }
 
-export function runGradient(args) {
+export async function runGradient(args) {
   const { positionals, values: v } = parseArgs({
     args,
     allowPositionals: true,
     options: {
-      ...Object.fromEntries(['shape', 'angle', 'focus', 'seed', 'at', 'ink', 'grain', 'out'].map((k) => [k, { type: 'string' }])),
+      ...Object.fromEntries(['shape', 'angle', 'focus', 'seed', 'at', 'ink', 'grain', 'format', 'out'].map((k) => [k, { type: 'string' }])),
       json: { type: 'boolean' },
       large: { type: 'boolean' },
     },
   });
+  const format = (v.format ?? 'webp').toLowerCase();
+  if (!['webp', 'png'].includes(format)) throw new Error('Use --format webp or png.');
   const colors = positionals[0]?.toLowerCase().split(',').map((s) => s.trim().replace(/^#/, ''));
   if (positionals.length !== 1 || !colors || colors.length < 2 || colors.length > 6 || !colors.every((c) => /^[0-9a-f]{6}$/.test(c)) || new Set(colors).size < 2) {
     throw new Error('Provide 2 to 6 comma-separated 6-digit hex colors, e.g. 121d21,046c74,66d8bf,faf8bf.');
@@ -162,12 +173,21 @@ export function runGradient(args) {
   const recipe = { colors, shape, seed, angle: num('angle', v.angle, 359), grain: num('grain', v.grain, 8), focus, at, ink };
   const sizes = v.large ? { wide: [2560, 1600], phone: [1170, 2532] } : { wide: [1440, 900], phone: [780, 1688] };
   const files = { 'surface.css': gradientEngine.surfaceCSS(recipe) };
-  const report = { tool: 'gradient', recipe, views: {} };
+  const report = { tool: 'gradient', format, recipe, views: {} };
+  let sharpMod = null;
+  if (format === 'webp') {
+    try { sharpMod = (await import('sharp')).default; } catch { /* fall back to PNG below */ }
+  }
+  const outFormat = format === 'webp' && sharpMod ? 'webp' : 'png';
+  report.format = outFormat;
   for (const [view, dims] of Object.entries(sizes)) {
     const field = gradientEngine.paint(recipe, ...dims);
     const pngBytes = encodePng(field);
-    files[`${view}.png`] = pngBytes;
-    report.views[view] = { width: field.width, height: field.height, focus: field.focus, safe: field.safe, bytes: pngBytes.length };
+    const outBytes = outFormat === 'webp'
+      ? await sharpMod(pngBytes).webp({ quality: 86, effort: 4 }).toBuffer()
+      : pngBytes;
+    files[`${view}.${outFormat}`] = outBytes;
+    report.views[view] = { width: field.width, height: field.height, focus: field.focus, safe: field.safe, bytes: outBytes.length, format: outFormat };
   }
   files['gradient.json'] = JSON.stringify(report, null, 2) + '\n';
   const outDir = v.out ?? join('audit', 'craft', 'gradient', shape);
@@ -329,13 +349,16 @@ async function main() {
   }
   let result;
   if (tool === 'sign') result = runSign(rest);
-  else if (tool === 'gradient') result = runGradient(rest);
+  else if (tool === 'gradient') result = await runGradient(rest);
   else if (tool === 'ink') result = await runInk(rest);
   else if (tool === 'layout') result = await runLayout(rest);
   else if (tool === 'aperture') result = await runAperture(rest);
   else throw new Error(`Unknown craft tool "${tool}". Use: sign, gradient, ink, layout, aperture.`);
   const { json, ...summary } = result;
   console.log(json ? JSON.stringify(summary, null, 2) : `${tool}: wrote ${summary.files.length} file(s) to ${summary.folder}`);
+  if (!json && summary.warnings?.length) {
+    for (const w of summary.warnings) console.warn(`  note: ${w}`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && existsSync(process.argv[1])) {

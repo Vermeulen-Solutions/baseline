@@ -822,14 +822,20 @@ export function measurePage() {
   const headings = [...main.querySelectorAll('h1, h2')].filter((heading) => heading.getClientRects().length && (heading.textContent || '').trim());
   const accents = headings.map(accentIn).filter(Boolean);
   const accent = (h1 && accentIn(h1)) ?? accents[0] ?? null;
-  // Split hero: the first section holds the h1 and its largest picture beside it, narrower than 60%.
+  // Split hero: the first section holds the h1 and a foreground picture/cutout beside it, narrower than 60%.
   let splitHero = false;
   const first = sections[0];
   if (first && h1 && first.contains(h1)) {
     const hr = h1.getBoundingClientRect();
-    const pictures = [...first.querySelectorAll('img, video')].filter(visible).map((m) => m.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height);
-    const pic = pictures[0];
-    if (pic && pic.width < vw * 0.6 && pic.width > vw * 0.2) splitHero = (pic.left >= hr.right - 8 || pic.right <= hr.left + 8) && pic.top < hr.bottom + 200 && pic.bottom > hr.top;
+    const candidates = [
+      ...[...first.querySelectorAll('.ts-cut, .craft-cut, [data-craft-cut], taste-aperture')].filter(visible),
+      ...[...first.querySelectorAll('img, video')].filter(visible).filter((m) => !m.closest('[aria-hidden="true"], .ts-cut, .craft-cut, [data-craft-cut], taste-aperture')),
+    ]
+      .map((m) => m.getBoundingClientRect())
+      .filter((r) => r.width > vw * 0.1 && r.width < vw * 0.6)
+      .sort((a, b) => b.width * b.height - a.width * a.height);
+    const pic = candidates[0];
+    if (pic) splitHero = (pic.left >= hr.right - 8 || pic.right <= hr.left + 8) && pic.top < hr.bottom + 200 && pic.bottom > hr.top;
   }
   // The opening as a hero: the first section when it holds the page heading, other sections follow and it is
   // at most 1.6 screens tall (a taller first section is the page's reading text, not an opening). Its copy is
@@ -870,12 +876,24 @@ export function measurePage() {
     let foldCutControl = false;
     let openingStripGap = 0;
     let nextHeadingFold = false;
+    let heavyScrim = 0;
+    let leadingCaptionDot = false;
     if (scrollY < 2 && innerHeight >= 480 && heroBox.top < innerHeight * 0.28 && heroBox.width > vw * 0.7) {
       foldCutControl = [...first.querySelectorAll('a[href], button, [role="button"]')].filter(visible)
         .some((el) => {
           const b = el.getBoundingClientRect();
           return b.height >= 34 && b.height < 90 && b.width > 66 && b.top < innerHeight - 2 && b.bottom > innerHeight + 2;
         });
+      if (!foldCutControl) {
+        const nextSection = sections[1];
+        if (nextSection && nextSection.getBoundingClientRect().top < innerHeight - 24) {
+          foldCutControl = [...nextSection.querySelectorAll('tbody tr, ul > li, ol > li')].filter(visible)
+            .some((el) => {
+              const b = el.getBoundingClientRect();
+              return b.height >= 28 && b.height <= 160 && b.width > vw * 0.3 && b.top < innerHeight - 6 && b.bottom > innerHeight + 6;
+            });
+        }
+      }
       const gap = innerHeight - heroBox.bottom;
       if (heroBox.top < innerHeight * 0.24 && heroBox.width > vw * 0.72 && heroBox.height > innerHeight * 0.43 && gap >= 4 && gap < innerHeight * 0.36) {
         const nextHeading = [...document.querySelectorAll('h2, [role="heading"][aria-level="2"]')].filter(visible).find((el) => !first.contains(el));
@@ -910,7 +928,43 @@ export function measurePage() {
       && (Math.max(...svgLabelBoxes.map((b) => b.right)) - Math.min(...svgLabelBoxes.map((b) => b.left)) > vw * 0.24)
       ? svgLabelBoxes.length
       : 0;
-    hero = { words: copy.reduce((sum, p) => sum + (said(p).match(/\S+/g) ?? []).length, 0), actions: actions.length, filled: actions.filter(filledGround).length, strip, foldCutControl, openingStripGap, nextHeadingFold, svgLabels };
+    const hasBackdropArt = [...first.querySelectorAll('[aria-hidden="true"] img, picture img')].some((img) => {
+      const b = img.getBoundingClientRect();
+      return b.width >= vw * 0.75 && b.height >= innerHeight * 0.4;
+    });
+    if (hasBackdropArt) {
+      const parseMaxAlpha = (str) => {
+        let max = 0;
+        for (const m of String(str).matchAll(/(?:rgba|hsla|oklch|oklab|lab|lch|color)\([^)]*?(?:\/|,)\s*([\d.]+)(%)?\s*\)/gi)) {
+          const val = m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+          if (Number.isFinite(val)) max = Math.max(max, val);
+        }
+        return max;
+      };
+      for (const el of first.querySelectorAll('[class*="scrim"], [style*="linear-gradient"], [style*="radial-gradient"]')) {
+        const s = getComputedStyle(el);
+        const b = el.getBoundingClientRect();
+        if (b.width < vw * 0.6 || b.height < innerHeight * 0.4 || s.pointerEvents !== 'none') continue;
+        const alpha = Math.max(parseMaxAlpha(s.backgroundImage), parseMaxAlpha(s.backgroundColor));
+        if (alpha >= 0.72) heavyScrim = Math.max(heavyScrim, Math.round(alpha * 100));
+      }
+    }
+    for (const cap of document.querySelectorAll('figcaption')) {
+      if (!visible(cap)) continue;
+      const walker = document.createTreeWalker(cap, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walker.nextNode());) {
+        const idx = n.data.search(/[·•]/);
+        if (idx < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, idx);
+        range.setEnd(n, Math.min(n.data.length, idx + 1));
+        const dotRect = range.getBoundingClientRect();
+        if (dotRect.width > 0 && dotRect.left <= cap.getBoundingClientRect().left + 12 && idx > 0) {
+          leadingCaptionDot = true;
+        }
+      }
+    }
+    hero = { words: copy.reduce((sum, p) => sum + (said(p).match(/\S+/g) ?? []).length, 0), actions: actions.length, filled: actions.filter(filledGround).length, strip, foldCutControl, openingStripGap, nextHeadingFold, svgLabels, heavyScrim, leadingCaptionDot };
   }
   // Uniform gallery: six or more pictures in equal frames in one grid, none at least 1.5 times larger.
   let uniformGallery = 0;

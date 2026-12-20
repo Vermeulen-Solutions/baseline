@@ -592,11 +592,17 @@ export function formatRecordDiagnostics(markdown, errors) {
   ].join('\n');
 }
 
-export function validateCritiqueReport(markdown) {
+export function validateCritiqueReport(markdown, { allowDegraded = false } = {}) {
   const text = String(markdown ?? '');
   const problems = [];
-  if (!/(?:^|\n)(?:Method:\s*dual-agent|⚠️?\s*DEGRADED:\s*single-context)/i.test(text)) {
+  const isDegraded = /(?:^|\n)⚠️?\s*DEGRADED:\s*single-context/i.test(text);
+  const isDualAgent = /(?:^|\n)Method:\s*dual-agent/i.test(text);
+  if (!isDualAgent && !isDegraded) {
     problems.push('missing provenance line ("Method: dual-agent (...)" or "⚠️ DEGRADED: single-context (<reason>)")');
+  } else if (isDegraded && !allowDegraded) {
+    problems.push('single-context critique cannot certify quality without an independent blind reviewer subagent (run dual-agent Assessment A + B, or pass --allow-degraded for offline single-agent fallback)');
+  } else if (isDegraded && /\b(?:9\d|100)%\s*[—-]\s*Excellent\b|\bExcellent\b/i.test(text)) {
+    problems.push('single-context critique may not self-certify as "Excellent" without an independent reviewer');
   }
   if (!/\|\s*Heuristic\s*\|/i.test(text)) {
     problems.push('missing Nielsen heuristic scoring table (| # | Heuristic | Score | ... |)');
@@ -703,6 +709,7 @@ function main() {
   // and follows the design-critique.md structure for each representative route in the comparison table
   // (or audit/critique/home.md when none is listed).
   if (args.includes('--require-critique')) {
+    const allowDegraded = args.includes('--allow-degraded');
     const pages = comparisonPages(referencesText);
     const expected = pages.length ? pages : ['/'];
     for (const route of expected) {
@@ -711,7 +718,7 @@ function main() {
       if (!existsSync(critiquePath)) {
         errors.push(`Critique report is missing for ${route}: write ${critiquePath} (new-site-workflow/references/design-critique.md).`);
       } else {
-        for (const issue of validateCritiqueReport(readFileSync(critiquePath, 'utf8'))) {
+        for (const issue of validateCritiqueReport(readFileSync(critiquePath, 'utf8'), { allowDegraded })) {
           errors.push(`${critiquePath}: ${issue} (new-site-workflow/references/design-critique.md).`);
         }
       }

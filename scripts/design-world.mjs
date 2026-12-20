@@ -25,7 +25,7 @@ const PHOTO = /\.(jpe?g|png|webp|avif)$/i;
 
 export function parseArgs(argv) {
   const [command, subject, ...rest] = argv;
-  if (command === '--help' || command === '-h' || !command) return { help: true };
+  if (command === '--help' || command === '-h' || subject === '--help' || subject === '-h' || !command) return { help: true };
   if (!['search', 'get', 'palette', 'faces', 'layers'].includes(command)) throw Error('Command must be search, get, palette, faces or layers');
   // layers reads a page, not the archive: a wider default, more rows, and no file unless --out names one.
   const out = command === 'layers'
