@@ -33,6 +33,7 @@ import {
   routeToUrlPath,
   filterOverviewCards,
   applyTokenToCssFile,
+  loadOverlayBundle,
   createReviewServer,
 } from '../scripts/design-review.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
@@ -1024,10 +1025,11 @@ test('formatText prints resolved/dismissed count hint when no open comments rema
 });
 
 test('review overlay layers popovers above drawers and tuners so Send/Composer never hide behind open Notes', () => {
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
-  const vpZ = Number(overlaySrc.match(/(?:^|\n)\s*\.top-vp-bar\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
-  const drawerZ = Number(overlaySrc.match(/(?:^|\n)\s*\.drawer,\s*\.tuner\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
-  const popoverZ = Number(overlaySrc.match(/(?:^|\n)\s*\.popover\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const overlaySrc = loadOverlayBundle();
+  const overlayCss = readFileSync(new URL('../scripts/lib/review-overlay.css', import.meta.url), 'utf8');
+  const vpZ = Number(overlayCss.match(/(?:^|\n)\s*\.top-vp-bar\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const drawerZ = Number(overlayCss.match(/(?:^|\n)\s*\.drawer,\s*\.tuner\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const popoverZ = Number(overlayCss.match(/(?:^|\n)\s*\.popover\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
   assert.ok(Number.isFinite(vpZ) && Number.isFinite(drawerZ) && Number.isFinite(popoverZ));
   assert.ok(drawerZ > vpZ, `drawer z-index (${drawerZ}) should exceed top-vp-bar (${vpZ})`);
   assert.ok(popoverZ > drawerZ, `popover z-index (${popoverZ}) should exceed drawer/tuner (${drawerZ})`);
@@ -1063,7 +1065,7 @@ test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostic
     /--compare-url/,
   );
 
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   assert.match(overlaySrc, /baseline-review:shell-ready/);
   assert.match(overlaySrc, /baseline-review:diagnostics/);
   assert.match(overlaySrc, /baseline-review:scroll/);
@@ -1193,7 +1195,7 @@ test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, ca
   assert.throws(() => parseArgs(['snapshot', '--id', 'c-3', '--url', 'https://example.com']), /loopback/);
   assert.equal(parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--no-capture']).noCapture, true);
 
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   assert.match(overlaySrc, /function sectionContextFor\(/);
   assert.match(overlaySrc, /_setGuides\(/);
   assert.match(overlaySrc, /guidesOn:/);
@@ -1228,7 +1230,7 @@ test('phase 3 Mood and Token Studio renders outer drawer, live WCAG contrast, ma
   assert.deepEqual(clean.mediaAssets, ['/images/brand/orbital-logo.webp', 'https://example.com/a.png']);
   assert.match(formatText([{ id: 'c-12', status: 'open', ...clean }]), /media:\s+\/images\/brand\/orbital-logo\.webp \| https:\/\/example\.com\/a\.png/);
 
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   assert.match(overlaySrc, /_postMoodBaseline\(/);
   assert.match(overlaySrc, /_applyMood\(/);
   assert.match(overlaySrc, /_resetMood\(/);
@@ -1501,7 +1503,7 @@ test('MVP polish fixes: unsent calculation, Dual tool broadcast, leaf copy guard
   assert.match(shellHtml, /Dismiss/);
   assert.match(shellHtml, /id="mode-hint"/);
 
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   assert.match(overlaySrc, /CONTAINER_TAGS = new Set/);
   assert.match(overlaySrc, /BLOCK_CHILD_SEL/);
   assert.match(overlaySrc, /action === 'pause-motion' \? .* :|act === 'pause-motion'\).*typeof data\.enabled/);
@@ -1662,7 +1664,7 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(shellHtml, /!isSharedNote && c\.selector/);
   assert.match(shellHtml, /stage\.clientWidth < 100/);
 
-  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   assert.doesNotThrow(() => new Function(overlaySrc));
   assert.match(overlaySrc, /const STRESS_COPY = \{/);
   assert.match(overlaySrc, /fr: \{/);
