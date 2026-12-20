@@ -9,7 +9,7 @@ database: no
 
 # Point AGENTS.md at `baseline:index`, trim AGENTS.md, add size budget check, and add `code:map`
 
-Added a concise pointer to `npm run baseline:index` (`audit/project-index.md`) in both `AGENTS.md` and `profiles/static/project/AGENTS.md` and trimmed duplicated prose in `AGENTS.md` (18,109 B to ~11.6 KB) and the shared `Design iteration surface` section in `profiles/static/project/AGENTS.md` so both stay under the 16 KB warn threshold. Added `checkAgentsBudget` to `scripts/check-docs-format.mjs` (warn >16 KB, fail >20 KB), plus a maintainer-only read-only AST module map (`npm run code:map`) hard-capped at 16,000 chars for both text and JSON output.
+Added a concise pointer to `npm run baseline:index` (`audit/project-index.md`) in both `AGENTS.md` and `profiles/static/project/AGENTS.md` and trimmed duplicated prose in both files (`AGENTS.md`: 18,109 B to ~11.6 KB; `profiles/static/project/AGENTS.md`: 16,015 B to ~10.3 KB) so both stay well below the 16 KB warn threshold. Added `checkAgentsBudget` to `scripts/check-docs-format.mjs` (warn >16 KB, fail >20 KB), plus a maintainer-only read-only AST module map (`npm run code:map`) hard-capped at 16,000 chars for both text and JSON output.
 
 ## For sites
 
