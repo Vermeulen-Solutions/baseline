@@ -84,3 +84,19 @@ test('code-map caps both text and JSON output to MAX_OUTPUT_CHARS and rejects es
   assert.equal(escapeRes.status, 1);
   assert.match(escapeRes.stderr, /escapes project root/);
 }));
+
+test('code-map supports positional dirs after --summary and normalizes Windows backslash paths', () => fixture((dir, write) => {
+  write('scripts/lib/nested.mjs', 'export function ping() { return "pong"; }\n');
+  write('src/lib/other.ts', 'export const answer = 42;\n');
+
+  const summaryRes = spawnSync(process.execPath, [script, '--root', dir, '--summary', 'scripts/lib', '--json'], { encoding: 'utf8' });
+  assert.equal(summaryRes.status, 0, summaryRes.stderr);
+  const parsed = JSON.parse(summaryRes.stdout);
+  assert.equal(parsed.fileCount, 1);
+  assert.equal(parsed.files[0].file, 'scripts/lib/nested.mjs');
+
+  const map = buildCodeMap(dir);
+  assert.equal(inspectFile(map, '.\\scripts\\lib\\nested.mjs').found, true);
+  assert.equal(inspectFile(map, 'scripts\\..\\scripts\\lib\\nested.mjs').found, true);
+  assert.equal(sliceSymbol(map, 'scripts\\lib\\nested.mjs', 'ping').found, true);
+}));

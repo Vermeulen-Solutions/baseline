@@ -123,21 +123,25 @@ const defaultVal = defaultValue && seenValues.has(defaultValue) ? defaultValue :
   }
 </script>
 
-<style>
+<style is:global>
+  /* The default look has zero specificity so a site stylesheet restyles .tabs, .tabs__list,
+     .tabs__tab and .tabs__tab[aria-selected="true"] from @layer components with plain selectors,
+     regardless of bundle order. Scoped styles carried Astro's [data-astro-cid-*] attribute and
+     beat site rules in the same layer, forcing the starter's bordered tab box onto restyled sites. */
   @layer components {
-    .tabs {
+    :where(.tabs) {
       display: flex;
       flex-direction: column;
       gap: calc(var(--spacing-content) * 0.5);
       margin-block: var(--spacing-content);
     }
 
-    .tabs[data-orientation="vertical"] {
+    :where(.tabs[data-orientation="vertical"]) {
       flex-direction: row;
       align-items: flex-start;
     }
 
-    .tabs__list {
+    :where(.tabs__list) {
       display: flex;
       flex-wrap: wrap;
       gap: calc(var(--spacing-content) * 0.25);
@@ -145,7 +149,7 @@ const defaultVal = defaultValue && seenValues.has(defaultValue) ? defaultValue :
       padding-bottom: calc(var(--spacing-content) * 0.25);
     }
 
-    .tabs[data-orientation="vertical"] .tabs__list {
+    :where(.tabs[data-orientation="vertical"]) > :where(.tabs__list) {
       flex-direction: column;
       border-bottom: none;
       border-right: 1px solid var(--color-border);
@@ -153,7 +157,7 @@ const defaultVal = defaultValue && seenValues.has(defaultValue) ? defaultValue :
       padding-bottom: 0;
     }
 
-    .tabs__tab {
+    :where(.tabs__tab) {
       padding: calc(var(--spacing-content) * 0.25) calc(var(--spacing-content) * 0.5);
       background: transparent;
       border: 1px solid transparent;
@@ -163,27 +167,32 @@ const defaultVal = defaultValue && seenValues.has(defaultValue) ? defaultValue :
       font-size: var(--text-step--1);
       font-weight: 500;
       cursor: pointer;
-      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.tabs__tab) {
+        transition: background-color var(--duration-fast) var(--ease-smooth), border-color var(--duration-fast) var(--ease-smooth);
+      }
     }
 
     @media (hover: hover) {
-      .tabs__tab:hover {
+      :where(.tabs__tab:hover) {
         background: color-mix(in oklch, currentColor 8%, transparent);
       }
     }
 
-    .tabs__tab[aria-selected="true"] {
+    :where(.tabs__tab[aria-selected="true"]) {
       background: var(--color-surface);
       border-color: var(--color-border);
     }
 
-    .tabs__panels {
+    :where(.tabs__panels) {
       display: flex;
       flex-direction: column;
       flex: 1;
     }
 
-    .tabs__panel {
+    :where(.tabs__panel) {
       padding: calc(var(--spacing-content) * 0.25) 0;
     }
 

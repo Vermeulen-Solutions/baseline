@@ -52,16 +52,24 @@ export function inkSource(){
   height: auto;
   mix-blend-mode: screen;
 }
-@media (prefers-reduced-motion: no-preference) and (hover: hover) {
-  .ts-ink-pull > span { transition: transform 390ms cubic-bezier(.15,.83,.2,1.13) }
-  .ts-ink-pull:hover > span:first-child,
+@media (prefers-reduced-motion: no-preference) {
+  .ts-ink-pull > span { transition: transform var(--duration-slower, 380ms) var(--ease-smooth, cubic-bezier(.15,.83,.2,1.13)) }
   :is(a,button):focus-visible .ts-ink-pull > span:first-child,
-  section:has(> .action > .ts-button:is(:hover,:focus-visible)) > .work > .ts-ink-pull > span:first-child {
+  section:has(> .action > .ts-button:focus-visible) > .work > .ts-ink-pull > span:first-child {
+    transform: translate(-1.25%, .3%) rotate(-.8deg);
+  }
+  :is(a,button):focus-visible .ts-ink-pull > span + span,
+  section:has(> .action > .ts-button:focus-visible) > .work > .ts-ink-pull > span + span {
+    transform: translate(1.25%, -.3%) rotate(.8deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .ts-ink-pull:hover > span:first-child,
+  section:has(> .action > .ts-button:hover) > .work > .ts-ink-pull > span:first-child {
     transform: translate(-1.25%, .3%) rotate(-.8deg);
   }
   .ts-ink-pull:hover > span + span,
-  :is(a,button):focus-visible .ts-ink-pull > span + span,
-  section:has(> .action > .ts-button:is(:hover,:focus-visible)) > .work > .ts-ink-pull > span + span {
+  section:has(> .action > .ts-button:hover) > .work > .ts-ink-pull > span + span {
     transform: translate(1.25%, -.3%) rotate(.8deg);
   }
 }

@@ -2,7 +2,7 @@
 // Uses Baseline's installed Playwright runtime and blocks all network requests inside the tab.
 import { lstatSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { extname, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 
 const MAX_BYTES = 12 * 2 ** 20;
 const MAX_PIXELS = 50e6;
@@ -68,12 +68,14 @@ async function decodeNormalized(uri) {
 }
 
 function loadPlaywright() {
-  const require = createRequire(import.meta.url);
-  for (const mod of ['@playwright/test', 'playwright', 'playwright-core']) {
-    try {
-      return require(mod);
-    } catch {
-      // try next installed package
+  for (const base of [join(process.cwd(), 'package.json'), import.meta.url]) {
+    const require = createRequire(base);
+    for (const mod of ['@playwright/test', 'playwright', 'playwright-core']) {
+      try {
+        return require(mod);
+      } catch {
+        // try next installed package
+      }
     }
   }
   throw new Error('Playwright is not installed. Run npm install (or install @playwright/test + npx playwright install chromium).');

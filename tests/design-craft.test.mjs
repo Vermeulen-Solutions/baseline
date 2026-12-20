@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runSign, runGradient } from '../scripts/design-craft.mjs';
+import { inkSource } from '../scripts/lib/craft/ink-source.mjs';
 import { validateLocalPicture, isValidImageSignature } from '../scripts/lib/craft/picture-lab.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -49,12 +50,18 @@ test('runGradient writes WebP by default, supports --format png, wraps surface.c
     assert.ok(result.views.wide.safe.contrast >= 4.5);
     const webpBytes = fs.readFileSync(path.join(dir, 'wide.webp'));
     assert.ok(isValidImageSignature(webpBytes, 'webp'));
-    assert.match(fs.readFileSync(path.join(dir, 'surface.css'), 'utf8'), /^@layer components \{/);
+    const webpCss = fs.readFileSync(path.join(dir, 'surface.css'), 'utf8');
+    assert.match(webpCss, /^@layer components \{/);
+    assert.match(webpCss, /url\("\.\/wide\.webp"\)/);
+    assert.match(webpCss, /url\("\.\/phone\.webp"\)/);
     assert.ok(fs.existsSync(path.join(dir, 'gradient.json')));
 
     const pngRes = await runGradient(['121d21,046c74,66d8bf,faf8bf', '--shape', 'fold', '--at', 'low-left', '--seed', '11', '--format', 'png', '--out', pngDir]);
     assert.equal(pngRes.format, 'png');
     assert.ok(isValidImageSignature(fs.readFileSync(path.join(pngDir, 'wide.png')), 'png'));
+    const pngCss = fs.readFileSync(path.join(pngDir, 'surface.css'), 'utf8');
+    assert.match(pngCss, /url\("\.\/wide\.png"\)/);
+    assert.match(pngCss, /url\("\.\/phone\.png"\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(pngDir, { recursive: true, force: true });
@@ -96,4 +103,13 @@ test('design-craft CLI prints usage and rejects unknown tools', () => {
   const unknown = spawnSync(process.execPath, [cli, 'bogus'], { encoding: 'utf8' });
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown craft tool/);
+});
+
+test('ink CSS keeps focus-visible outside (hover: hover) and uses defined duration tokens', () => {
+  const { styles } = inkSource();
+  assert.match(styles, /var\(--duration-slower/);
+  const hoverMedia = /@media[^{]*hover:\s*hover[^{]*\{([\s\S]*?)\n\}/.exec(styles)?.[1] ?? '';
+  assert.ok(hoverMedia.includes(':hover'));
+  assert.ok(!hoverMedia.includes(':focus-visible'), ':focus-visible must not be gated inside @media (hover: hover)');
+  assert.match(styles, /@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*:focus-visible/);
 });

@@ -204,7 +204,8 @@ export function paint(o, width, height) {
 }
 
 // Select by viewport shape. Ink values apply only inside the measured edges.
-export function surfaceCSS(o) {
+export function surfaceCSS(o, ext = 'png') {
+  const format = ext === 'webp' ? 'webp' : 'png';
   const safe = reserve(o, false);
   const fill = safe ? safe.matte.map(v=>v.toString(16).padStart(2,'0')).join('') : o.colors[0];
   const bounds = narrow => {
@@ -215,11 +216,11 @@ export function surfaceCSS(o) {
   };
   return `/* Give the section its own height.${safe ? ' Keep type inside the bounds below.' : ''} */
 .taste-surface {
-  background: #${fill} url("./wide.png") center / 100% 100% no-repeat;${safe ? '\n  --ink-color: '+safe.ink+';'+bounds(false) : ''}
+  background: #${fill} url("./wide.${format}") center / 100% 100% no-repeat;${safe ? '\n  --ink-color: '+safe.ink+';'+bounds(false) : ''}
 }
 @media (orientation: portrait) {
   .taste-surface {
-    background-image: url("./phone.png");${bounds(true).replaceAll('\n  ','\n    ')}
+    background-image: url("./phone.${format}");${bounds(true).replaceAll('\n  ','\n    ')}
   }
 }
 `;

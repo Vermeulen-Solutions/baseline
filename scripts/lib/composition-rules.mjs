@@ -153,7 +153,12 @@ export function assessComposition(model) {
     const share = Math.round((model.narrow.h1Top / model.narrow.viewportHeight) * 100);
     add('hero-dead-top', `At ${model.narrow.width}px the page heading sits ${model.narrow.h1Top}px down (${share}% of the screen), leaving empty space above it. Let the hero fit its content on narrow viewports instead of aligning copy to the bottom of 100svh.`);
   }
-  if (hero?.foldCutControl) add('hero-fold-cut', 'A button, link, or first content row lands across the bottom edge of the first screen. Adjust opening height or spacing so the item sits cleanly above or below the fold.');
+  const foldCutAt = [
+    hero?.foldCutControl ? `${model.width ?? 1440}px` : null,
+    model.laptop?.foldCutControl ? `${model.laptop.width}x${model.laptop.viewportHeight}` : null,
+    model.narrow?.foldCutControl ? `${model.narrow.width}x${model.narrow.viewportHeight}` : null,
+  ].filter(Boolean);
+  if (foldCutAt.length) add('hero-fold-cut', `A button, link, stat item, or first content row lands across the bottom edge of the first screen (${foldCutAt.join(', ')}). Adjust opening height or spacing so the item sits cleanly above or below the fold.`, { at: foldCutAt });
   if ((hero?.heavyScrim ?? 0) >= 72) add('hero-scrim-heavy', `A dark overlay scrim reaches ${hero.heavyScrim}% opacity over the hero artwork, muting the image or gradient behind it. Lower scrim opacity below 65% or place copy inside a dedicated calm zone (design:craft layout).`, { opacity: hero.heavyScrim });
   if (hero?.leadingCaptionDot) add('caption-leading-dot', 'A wrapped caption line starts with a stranded middle dot or bullet. Join the separator with a non-breaking space or break into two clean lines.');
   if (hero?.openingStripGap) add('hero-opening-strip', `A ${hero.openingStripGap}px strip of contrasting surface peeks below the opening at the bottom of the first screen. Size header and hero together with a minimum height so the opening settles cleanly.`, { gap: hero.openingStripGap });

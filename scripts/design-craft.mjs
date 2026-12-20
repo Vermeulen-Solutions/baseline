@@ -172,14 +172,13 @@ export async function runGradient(args) {
   if (focus && focus.length !== 2) throw new Error('Use --focus x,y in percent.');
   const recipe = { colors, shape, seed, angle: num('angle', v.angle, 359), grain: num('grain', v.grain, 8), focus, at, ink };
   const sizes = v.large ? { wide: [2560, 1600], phone: [1170, 2532] } : { wide: [1440, 900], phone: [780, 1688] };
-  const files = { 'surface.css': gradientEngine.surfaceCSS(recipe) };
-  const report = { tool: 'gradient', format, recipe, views: {} };
   let sharpMod = null;
   if (format === 'webp') {
     try { sharpMod = (await import('sharp')).default; } catch { /* fall back to PNG below */ }
   }
   const outFormat = format === 'webp' && sharpMod ? 'webp' : 'png';
-  report.format = outFormat;
+  const files = { 'surface.css': gradientEngine.surfaceCSS(recipe, outFormat) };
+  const report = { tool: 'gradient', format: outFormat, recipe, views: {} };
   for (const [view, dims] of Object.entries(sizes)) {
     const field = gradientEngine.paint(recipe, ...dims);
     const pngBytes = encodePng(field);
