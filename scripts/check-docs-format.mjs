@@ -276,6 +276,23 @@ export const LINK_SKIP = [
   '.agents/skills/emdash-cli/', '.agents/skills/upgrading-emdash/',
 ];
 
+// Single-file budget for always-loaded instruction files so client Art Direction Records,
+// Decisions and Settled Treatments retain headroom inside a 24 KB rule ceiling.
+export const AGENTS_BUDGET_TARGETS = ['AGENTS.md', 'profiles/static/project/AGENTS.md'];
+export const DEFAULT_AGENTS_WARN_BYTES = 16 * 1024;
+export const DEFAULT_AGENTS_MAX_BYTES = 20 * 1024;
+
+export function checkAgentsBudget(targets = AGENTS_BUDGET_TARGETS, { warnBytes = DEFAULT_AGENTS_WARN_BYTES, maxBytes = DEFAULT_AGENTS_MAX_BYTES } = {}) {
+  const results = [];
+  for (const target of targets) {
+    if (!fs.existsSync(target)) continue;
+    const bytes = fs.statSync(target).size;
+    const status = bytes > maxBytes ? 'fail' : bytes > warnBytes ? 'warn' : 'pass';
+    results.push({ target, bytes, estTokens: Math.round(bytes / 4), status });
+  }
+  return { results, warnBytes, maxBytes, failed: results.some(r => r.status === 'fail'), warned: results.some(r => r.status === 'warn') };
+}
+
 if (process.argv[1] && process.argv[1].endsWith('check-docs-format.mjs')) {
   const isWrite = process.argv.includes('--write');
   const customTargets = process.argv.slice(2).filter(a => !a.startsWith('--'));
@@ -305,5 +322,23 @@ if (process.argv[1] && process.argv[1].endsWith('check-docs-format.mjs')) {
     process.exitCode = 1;
   } else if (!isWrite) {
     console.log('Docs link check: PASS.');
+  }
+
+  if (!isWrite && customTargets.length === 0) {
+    const budget = checkAgentsBudget();
+    if (budget.failed) {
+      console.error(`AGENTS.md budget check: FAILED (max ${budget.maxBytes} B, warn ${budget.warnBytes} B). Move deep prose into docs/ with a task-linked pointer or replace prose rules with checks:`);
+      for (const item of budget.results) {
+        if (item.status !== 'pass') console.error(`  - ${item.target}: ${item.bytes} B (~${item.estTokens} tok) [${item.status.toUpperCase()}]`);
+      }
+      process.exitCode = 1;
+    } else if (budget.warned) {
+      console.log(`AGENTS.md budget check: WARN (max ${budget.maxBytes} B, warn ${budget.warnBytes} B). Leave headroom for site Art Direction Records:`);
+      for (const item of budget.results) {
+        if (item.status === 'warn') console.log(`  - ${item.target}: ${item.bytes} B (~${item.estTokens} tok)`);
+      }
+    } else {
+      console.log(`AGENTS.md budget check: PASS (${budget.results.length} file(s) <= ${budget.warnBytes} B).`);
+    }
   }
 }

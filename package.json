@@ -113,6 +113,7 @@
     "check:cache": "node tests/cache.integration.mjs",
     "baseline:inspect": "node scripts/inspect-project.mjs",
     "baseline:index": "node scripts/inspect-project.mjs --write-index",
+    "code:map": "node scripts/code-map.mjs",
     "workflow:replay": "node scripts/workflow-replay.mjs",
     "design:watch": "node scripts/watch-design-artifacts.mjs",
     "design:review": "node scripts/design-review.mjs",
