@@ -308,6 +308,18 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/design-system-lanes.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/design-system-fluid.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/design-system-color.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/dev-tools-integration.mjs": {
       "disposition": "shared",
       "static": "copy"
