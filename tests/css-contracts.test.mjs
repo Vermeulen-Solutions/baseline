@@ -228,3 +228,82 @@ test('global.css degrades translucent glass surfaces under reduced-transparency,
   assert.match(globalCss, /@media \(prefers-reduced-transparency: reduce\), \(prefers-contrast: more\) \{[^}]*\.surface-glass,\s*:where\(\[data-sticky-header\]\[data-scrolled\]\)[^}]*backdrop-filter:\s*none/);
   assert.match(globalCss, /@media \(forced-colors: active\) \{[\s\S]*?\.surface-glass,\s*:where\(\[data-sticky-header\]\[data-scrolled\]\)[^}]*background:\s*Canvas !important/);
 });
+
+test('advisory CSS AST guardrails report scale(0), starting-style without allow-discrete, missing transform-origin, height transitions, cursors and backdrop-filter hazards', async () => {
+  const { inspectCssGuardrails } = await import('../scripts/css-contracts.mjs');
+  const rulesOf = css => inspectCssGuardrails(css).map(item => [item.line, item.rule]);
+
+  assert.deepEqual(rulesOf([
+    '@keyframes pop-in { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }',
+    '@keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }',
+    '@keyframes modal-close { from { transform: scale(1); } to { transform: scale(0); } }',
+    '[popover] { @starting-style { scale: 0; } }',
+  ].join('\n')), [
+    [1, 'scale-zero-entrance'],
+    [4, 'scale-zero-entrance'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    'dialog { transition: opacity var(--duration-base), display var(--duration-base); @starting-style { opacity: 0; } }',
+    'dialog.ok[open] { transition: opacity var(--duration-base), display var(--duration-base) allow-discrete; @starting-style { opacity: 0; } }',
+    '.panel { transition: opacity var(--duration-base); @starting-style { opacity: 0; } }',
+  ].join('\n')), [
+    [1, 'starting-style-discrete'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    '.dropdown { transform: scale(0.96); }',
+    '.tooltip { transform-origin: bottom center; transform: scale(0.96); }',
+    '.card { transform: scale(0.98); }',
+    '.popover { /* token-exempt: centered modal */ scale: 0.95; }',
+  ].join('\n')), [
+    [1, 'missing-transform-origin'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    '.accordion { transition: max-height var(--duration-base); }',
+    '.drawer { transition: height var(--duration-base); }',
+    '.text-row { transition: line-height var(--duration-fast); }',
+    '.grid-fold { transition: grid-template-rows var(--duration-base); }',
+  ].join('\n')), [
+    [1, 'height-transition'],
+    [2, 'height-transition'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    ':root { interpolate-size: allow-keywords; }',
+    '.drawer { transition: height var(--duration-base); }',
+    '.accordion { transition: max-height var(--duration-base); }',
+  ].join('\n')), [
+    [3, 'height-transition'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    '.canvas { cursor: none; }',
+    '@media (hover: hover) and (pointer: fine) { .custom { cursor: none; } }',
+    '.bad-url { cursor: url("/pointer.png"); }',
+    '.good-url { cursor: url("/pointer.png") 4 4, pointer; }',
+    '.handle { cursor: grab; }',
+  ].join('\n')), [
+    [1, 'cursor-none-ungated'],
+    [3, 'cursor-url-no-fallback'],
+    [5, 'cursor-grab-no-grabbing'],
+  ]);
+
+  assert.deepEqual(rulesOf([
+    '.handle { cursor: grab; }',
+    '.handle:active { cursor: grabbing; }',
+  ].join('\n')), []);
+
+  assert.deepEqual(rulesOf([
+    '.glass { backdrop-filter: blur(8px); }',
+    '.glass .chip { backdrop-filter: blur(4px); }',
+    '.panel { transition: backdrop-filter var(--duration-fast); }',
+    '@keyframes shimmer { from { backdrop-filter: blur(0px); } to { backdrop-filter: blur(8px); } }',
+  ].join('\n')), [
+    [4, 'animated-backdrop-filter'],
+    [4, 'animated-backdrop-filter'],
+    [2, 'glass-on-glass'],
+    [3, 'animated-backdrop-filter'],
+  ]);
+});

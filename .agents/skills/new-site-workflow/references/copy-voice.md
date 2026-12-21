@@ -65,6 +65,18 @@ A visitor asks roughly: what is this, is it for me, why believe you, how does it
 - **Microcopy carries the voice too:** form labels and errors, the sent message, the 404 page. This is where a dry line is welcome.
 - **Repeat the name** instead of cycling through "the studio, the team, the house".
 
+## 4b. Interface microcopy and casing
+
+Keep *vous* or *tu* (and *je* or *nous*) consistent with the client's voice card, preserve French narrow non-breaking spaces (`\u202f`) before `?`, `!`, `:`, `;`, and `%` and inside `« »`, and avoid em-dashes in external user-facing copy.
+
+- **Destructive confirmations:** name the action and quoted target in the title (`Delete "Q4 report"?` / `Supprimer « Rapport T4 » ?`), state what disappears and for whom plus `"You can't undo this."` / `"Cette action est définitive."`, and repeat the verb on the confirm button (`Delete report` / `Supprimer le rapport`). Skip `"Are you sure?"` / `"Êtes-vous sûr ?"`. For reversible actions, apply the change immediately and offer an Undo toast (5 to 8 seconds) instead of a modal.
+- **Errors:** state what happened and how to fix it in at most two sentences (under about 140 characters). Put any diagnostic code on a quieter detail line below the message. Keep raw `error.message` strings out of the UI, omit blame words (`invalid`, `wrong`, `you forgot`, `invalide`, `erreur de votre part`), and drop exclamation marks.
+- **Toasts and confirmations:** lead with the object, then a past-tense verb and destination (`Ada Lin removed from Design` / `Ada Lin retirée de Design`), adding Undo when reversible. Replace vague labels (`Success!`, `Saved`, `Enregistré !`).
+- **Empty states:** distinguish first-use (`No projects yet` / `Aucun projet pour l'instant` + purpose + primary create action) from filtered-empty (`No projects match "zoom"` / `Aucun projet ne correspond à « zoom »` + `Clear filters` / `Effacer les filtres`).
+- **Placeholders:** show an example value (`name@company.com`, `nom@entreprise.ch`), not an instruction (`Enter your email` / `Saisissez votre e-mail`), and pair every field with a persistent label.
+- **Distinct verbs:** use `delete` / `supprimer` for permanent removal, `remove` / `retirer` for taking an item out of a container, and `archive` / `archiver` for reversible hiding. Pick one term per concept across the whole site and record it under `copyTerms` (or `glossary`) in `page-budget.json`.
+- **Casing and punctuation:** write all UI labels in source sentence case (keep German noun capitalization intact). Apply `text-transform: uppercase` in CSS only for short metadata labels, skip `text-transform: capitalize` (it breaks minor words and French particles such as `de` and `la`), and pass an explicit locale to `toLocaleUpperCase(locale)` / `toLocaleLowerCase(locale)`. Buttons, tabs, titles, and labels take no trailing period; full-sentence errors and toasts take one.
+
 ## 5. The device budget, per page
 
 None of these is banned; each works once.

@@ -109,6 +109,13 @@ Pick one relationship per pair: **Together** (same start and timing family, the 
 - Use one entrance per container: when a panel slides in, its inner items are already visible.
 - Vary stagger delays and travel by importance rather than uniform metronome spacing; keep product UI staggers at `30–80 ms` per step and under `~300 ms` total (cap long lists after the first handful).
 - Scale container resize duration by distance when deltas vary (`clamp(150ms, deltaHeight / 500, 270ms)`).
+- For spatial surface morphs over variable distances `d` (pixels), scale duration with `clamp(160 + 7 * Math.sqrt(d), 240, 520)` ms. When an in-flight transition is interrupted mid-way at `progress`, scale the replacement duration by `D * Math.max(0.2, Math.min(1, progress))` so short reversals stay brisk without snapping.
+- Let opacity lead geometry on entering surfaces and hold longer on exit: menus reach full opacity by about 60% of the entrance duration, while dialogs and expanding cards reach full opacity by about 25% and stay opaque until the final 40% of their exit.
+- When animating a surface with `clip-path`, end the keyframe just short of settlement (`offset: 0.995`) with `inset(-S)` matching the outer shadow reach before finishing at `inset(0px)` so outer box shadows are not clipped mid-flight or popped on completion. Draw borders with `box-shadow: inset 0 0 0 1px` on clip-animated surfaces so crisp edges survive clipping.
+- For size-changing FLIP morphs containing text, animate uniform `scale()` paired with `clip-path` rather than non-uniform `scale(sx, sy)`, so glyphs never stretch during travel. If the originating trigger scrolled offscreen or disappeared before exit, shrink gently to `scale(0.96)` and fade in place.
+- Collapse variable-height disclosures with a CSS grid wrapper (`display: grid; grid-template-rows: 0fr` to `1fr`) around an inner element with `min-height: 0; overflow: hidden`, or rely on `interpolate-size: allow-keywords` where supported. Avoid `max-height: 1000px` hacks that distort easing across short and tall content.
+- Keep two-state action labels (`Save` / `Saving…`, `Copy` / `Copied!`) stable by stacking both spans in the same CSS grid cell (`grid-area: 1 / 1`) so button width stays reserved while the visible label swaps.
+- When serious, civic, or financial surfaces need physical settling with zero overshoot, use a critically damped curve `x(t) = 1 - (1 + ωt) * e^(-ωt)` (`ω ≈ 9.2`) rather than an under-damped spring.
 - Make exits simultaneous, shorter, and simpler than entrances; avoid reverse-staggering items out.
 - Pause idle attention loops while the user interacts and resume only after reset animations finish.
 

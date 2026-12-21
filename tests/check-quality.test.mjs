@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_LIMITS, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
-  formatIssue, parseCopyRules, copyMatches, jsonLdGraphIssues, metadataIssues, duplicateIssues,
+  formatIssue, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, jsonLdGraphIssues, metadataIssues, duplicateIssues,
   artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches,
   runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues,
 } from '../scripts/check-quality.mjs';
@@ -101,6 +101,32 @@ test('a budget refuses unknown keys and bad values instead of falling back to a 
   assert.throws(() => parseBudget('{"pages":{"gallery":{}}}'), /must start with \//);
   assert.throws(() => parseBudget('{"jsonLd":{"/":"Organization"}}'), /list of type names/);
   assert.throws(() => parseBudget('not json', 'page-budget.json'), /page-budget.json is not valid JSON/);
+});
+
+test('copyTerms and glossary alias enforce one term per concept across languages', () => {
+  const budget = parseBudget(JSON.stringify({
+    glossary: {
+      'sign in': ['log in', 'login'],
+      'se connecter': ['connexion'],
+    },
+  }));
+  assert.deepEqual(budget.copyTerms, {
+    'sign in': ['log in', 'login'],
+    'se connecter': ['connexion'],
+  });
+  assert.throws(() => parseBudget(JSON.stringify({ copyTerms: { a: ['b'] }, glossary: { c: ['d'] } })), /not both/);
+  assert.throws(() => parseCopyTerms({ 'sign in': 'log in' }), /list of non-empty synonyms/);
+  const hits = glossaryIssues('Please log in to check your login details, not blogging.', budget.copyTerms);
+  assert.deepEqual(hits.map(h => [h.avoided, h.preferred, h.count]), [
+    ['log in', 'sign in', 1],
+    ['login', 'sign in', 1],
+  ]);
+  const issues = budgetIssues({
+    route: '/account',
+    copyText: 'Cliquez sur Connexion pour ouvrir votre compte.',
+    copyLang: 'fr',
+  }, budget);
+  assert.ok(issues.some(i => i.kind === 'copy-glossary' && i.value.includes('se connecter')));
 });
 
 test('limits layer defaults, site limits and one route, with or without a trailing slash', () => {
