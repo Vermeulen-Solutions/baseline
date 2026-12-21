@@ -119,6 +119,9 @@
 		1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%,
 		0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
 	);
+	/* Critically damped spring (zero overshoot) for controls, presses and serious UIs.
+	   Upgraded to a linear() spring curve inside @supports below. */
+	--ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
 	/* Leaving: starts slowly and accelerates away, for closing dialogs and dismissed panels.
 	   Entrances use --ease-smooth; an exit is shorter than its entrance (--duration-fast). */
 	--ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -173,7 +176,7 @@
 		color: var(--color-text);
 		background: var(--color-page);
 		font-synthesis: none;
-		text-rendering: optimizeLegibility;
+		font-kerning: normal;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
 		--measure-reading: 68ch;
@@ -195,6 +198,21 @@
 		box-sizing: border-box;
 	}
 
+	@supports (transition-timing-function: linear(0, 1)) {
+		:where(:root) {
+			--ease-settle: linear(
+				0, 0.015 2%, 0.078 5%, 0.169 8%, 0.303 12%, 0.433 16%, 0.55 20%,
+				0.67 25%, 0.763 30%, 0.844 36%, 0.899 42%, 0.945 50%, 0.975 60%,
+				0.989 70%, 0.997 82%, 1
+			);
+		}
+	}
+
+	:where(html) {
+		text-size-adjust: 100%;
+		-webkit-text-size-adjust: 100%;
+	}
+
 	html {
 		scroll-behavior: smooth;
 		overflow-x: hidden;
@@ -214,6 +232,7 @@
 
 	body {
 		min-block-size: 100vh;
+		min-block-size: 100dvb;
 		margin: 0;
 		inline-size: 100%;
 		min-inline-size: 0;
@@ -358,6 +377,28 @@
 		height: auto;
 	}
 
+	:where(h1, h2, h3, h4, h5, h6, button, a, label, th, nav) {
+		hyphens: manual;
+	}
+
+	:where(sup, sub) {
+		line-height: 0;
+	}
+
+	:where(code, pre, kbd, samp) {
+		font-variant-ligatures: none;
+		font-feature-settings: normal;
+	}
+
+	:where(table, time, output, kbd) {
+		font-variant-numeric: tabular-nums;
+	}
+
+	:where(a) {
+		text-decoration-thickness: max(1px, 0.06em);
+		text-decoration-skip-ink: auto;
+	}
+
 	a {
 		color: var(--color-link, var(--color-action));
 		text-underline-offset: 0.18em;
@@ -400,7 +441,14 @@
 		cursor: pointer;
 	}
 
-	button:disabled {
+	@media (pointer: coarse) {
+		:where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+			font-size: max(16px, 1em);
+		}
+	}
+
+	button:disabled,
+	button[aria-disabled="true"] {
 		opacity: 0.55;
 		cursor: not-allowed;
 	}
@@ -507,31 +555,33 @@
 	}
 
 	@keyframes vt-slide-out-left {
-		from { transform: translateX(0); opacity: 1; }
-		to { transform: translateX(-1.5rem); opacity: 0; }
+		0% { transform: translateX(0); opacity: 1; }
+		35% { opacity: 0; }
+		100% { transform: translateX(-1.5rem); opacity: 0; }
 	}
 	@keyframes vt-slide-in-right {
-		from { transform: translateX(1.5rem); opacity: 0; }
-		to { transform: translateX(0); opacity: 1; }
+		0%, 35% { transform: translateX(1.5rem); opacity: 0; }
+		100% { transform: translateX(0); opacity: 1; }
 	}
 	@keyframes vt-slide-out-right {
-		from { transform: translateX(0); opacity: 1; }
-		to { transform: translateX(1.5rem); opacity: 0; }
+		0% { transform: translateX(0); opacity: 1; }
+		35% { opacity: 0; }
+		100% { transform: translateX(1.5rem); opacity: 0; }
 	}
 	@keyframes vt-slide-in-left {
-		from { transform: translateX(-1.5rem); opacity: 0; }
-		to { transform: translateX(0); opacity: 1; }
+		0%, 35% { transform: translateX(-1.5rem); opacity: 0; }
+		100% { transform: translateX(0); opacity: 1; }
 	}
 
 	:root[data-vt-direction="forward"]::view-transition-old(root) {
-		animation: var(--duration-base) var(--ease-smooth) both vt-slide-out-left;
+		animation: var(--duration-slow) var(--ease-smooth) both vt-slide-out-left;
 	}
 	:root[data-vt-direction="forward"]::view-transition-new(root) {
 		animation: var(--duration-slow) var(--ease-smooth) both vt-slide-in-right;
 	}
 
 	:root[data-vt-direction="back"]::view-transition-old(root) {
-		animation: var(--duration-base) var(--ease-smooth) both vt-slide-out-right;
+		animation: var(--duration-slow) var(--ease-smooth) both vt-slide-out-right;
 	}
 	:root[data-vt-direction="back"]::view-transition-new(root) {
 		animation: var(--duration-slow) var(--ease-smooth) both vt-slide-in-left;
@@ -1349,7 +1399,7 @@
 		}
 	}
 
-	:where(.btn:active:not(:disabled)) {
+	:where(.btn:active:not(:disabled, [aria-disabled="true"])) {
 		transform: translateY(1px) scale(0.99);
 	}
 
@@ -1847,6 +1897,19 @@
 			-webkit-backdrop-filter: none;
 			border-color: var(--color-border);
 		}
+		:where(dialog)::backdrop {
+			background: color-mix(in oklch, var(--color-text) 62%, transparent);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
+	}
+
+	@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+		.surface-glass,
+		:where([data-sticky-header][data-scrolled]) {
+			background: var(--color-surface);
+			border-color: var(--color-border);
+		}
 	}
 
 	/* High-contrast forced-colors mode contracts: use system colors for interactive boundaries */
@@ -1869,6 +1932,11 @@
 			backdrop-filter: none !important;
 			-webkit-backdrop-filter: none !important;
 			border-color: CanvasText !important;
+		}
+		:where(dialog)::backdrop {
+			background: color-mix(in oklch, CanvasText 62%, transparent) !important;
+			backdrop-filter: none !important;
+			-webkit-backdrop-filter: none !important;
 		}
 	}
 }

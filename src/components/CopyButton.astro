@@ -46,7 +46,11 @@ if (!targetId) {
   data-exclude-selector={excludeSelector}
   aria-label={label}
 >
-  <span class="copy-button__text" data-copy-text>{label}</span>
+  <span class="copy-button__labels">
+    <span class="copy-button__text copy-button__label copy-button__label--idle" data-copy-text>{label}</span>
+    <span class="copy-button__label copy-button__label--copied" aria-hidden="true">{copiedLabel}</span>
+    <span class="copy-button__label copy-button__label--error" aria-hidden="true">{errorMessage}</span>
+  </span>
 </button>
 
 <script>
@@ -74,11 +78,6 @@ if (!targetId) {
   function resetCopyButton(button: CopyButtonElement) {
     cancelPendingOperations(button);
     button.removeAttribute('data-state');
-    const initialLabel = button.getAttribute('data-initial-label') || 'Copy to clipboard';
-    const textSpan = button.querySelector<HTMLElement>('[data-copy-text]');
-    if (textSpan && textSpan.textContent !== initialLabel) {
-      textSpan.textContent = initialLabel;
-    }
   }
 
   function initCopyButtons() {
@@ -95,8 +94,6 @@ if (!targetId) {
         const announcerId = button.getAttribute('data-announcer-id') || 'site-announcer';
         const source = (button.getAttribute('data-source') as 'text' | 'value') || 'text';
         const timeoutMs = parseInt(button.getAttribute('data-timeout') || '2000', 10);
-        const textSpan = button.querySelector<HTMLElement>('[data-copy-text]');
-        const copiedLabel = button.getAttribute('data-copied-label') || 'Copied!';
         const excludeSelector = button.getAttribute('data-exclude-selector') || undefined;
 
         if (!targetId) return;
@@ -119,7 +116,6 @@ if (!targetId) {
           if (button._opToken !== opToken || !button.isConnected) return;
 
           button.setAttribute('data-state', 'copied');
-          if (textSpan) textSpan.textContent = copiedLabel;
           announce(announcerId, copiedMessage, { priority: 'polite', signal: ac.signal });
 
           button._resetTimer = window.setTimeout(() => {
@@ -130,7 +126,6 @@ if (!targetId) {
           if (ac.signal.aborted || button._opToken !== opToken || !button.isConnected) return;
 
           button.setAttribute('data-state', 'error');
-          if (textSpan) textSpan.textContent = errorMessage;
           announce(announcerId, errorMessage, { priority: 'assertive', signal: ac.signal });
 
           button._resetTimer = window.setTimeout(() => {
@@ -201,7 +196,39 @@ if (!targetId) {
       border-radius: var(--radius-control);
       cursor: pointer;
       user-select: none;
-      transition: background 150ms ease, border-color 150ms ease;
+      transition: background-color var(--duration-fast) var(--ease-smooth), border-color var(--duration-fast) var(--ease-smooth);
+    }
+
+    .copy-button__labels {
+      display: inline-grid;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .copy-button__label {
+      grid-area: 1 / 1;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .copy-button:not([data-state]) .copy-button__label--idle,
+    .copy-button[data-state="copied"] .copy-button__label--copied,
+    .copy-button[data-state="error"] .copy-button__label--error {
+      opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .copy-button {
+        transition: transform var(--duration-fast) var(--ease-settle), background-color var(--duration-fast) var(--ease-smooth), border-color var(--duration-fast) var(--ease-smooth);
+      }
+
+      .copy-button:active:not(:disabled, [aria-disabled="true"]) {
+        transform: translateY(1px) scale(0.98);
+      }
+
+      .copy-button__label {
+        transition: opacity var(--duration-fast) var(--ease-smooth);
+      }
     }
 
     @media (hover: hover) {

@@ -21,8 +21,8 @@ const {
   action: actionProp,
   method = 'POST',
   enhance = true,
-  successMessage = 'Thank you! Your submission has been received.',
-  errorMessage = 'An error occurred while submitting the form. Please try again.',
+  successMessage = 'Thanks. Your submission has been received.',
+  errorMessage = 'Your form could not be sent. Check your connection and try again.',
   class: className,
   ...rest
 } = Astro.props;
@@ -127,7 +127,7 @@ const transport = resolveFormTransport(actionProp, installedProfile);
       const container = form.closest('[data-form-container]');
       const successBox = container?.querySelector<HTMLElement>('[data-form-success]');
       const errorsSlot = form.querySelector<HTMLElement>('[data-form-errors-slot]');
-      const defaultErrorMsg = form.dataset.errorMessage || 'An error occurred while submitting the form. Please try again.';
+      const defaultErrorMsg = form.dataset.errorMessage || 'Your form could not be sent. Check your connection and try again.';
 
       form.addEventListener('submit', async (event) => {
         // Native constraint validation
@@ -169,19 +169,13 @@ const transport = resolveFormTransport(actionProp, installedProfile);
         );
         const priorStates = submitControls.map((ctrl) => ({
           ctrl,
-          disabled: ctrl.disabled,
           ariaDisabled: ctrl.getAttribute('aria-disabled'),
         }));
 
         function restoreControls() {
           form.removeAttribute('aria-busy');
           delete form.dataset.formSubmitting;
-          priorStates.forEach(({ ctrl, disabled, ariaDisabled }) => {
-            if (disabled) {
-              ctrl.setAttribute('disabled', 'true');
-            } else {
-              ctrl.removeAttribute('disabled');
-            }
+          priorStates.forEach(({ ctrl, ariaDisabled }) => {
             if (ariaDisabled !== null) {
               ctrl.setAttribute('aria-disabled', ariaDisabled);
             } else {
@@ -194,9 +188,9 @@ const transport = resolveFormTransport(actionProp, installedProfile);
         form.dataset.formSubmitting = 'true';
 
         try {
-          // Disable controls to prevent duplicate keyboard/pointer submissions
+          // Keep focus on the submit button using aria-disabled instead of native disabled;
+          // the formSubmitting guard above blocks duplicate keyboard/pointer submissions.
           submitControls.forEach((ctrl) => {
-            ctrl.setAttribute('disabled', 'true');
             ctrl.setAttribute('aria-disabled', 'true');
           });
 
@@ -335,16 +329,21 @@ const transport = resolveFormTransport(actionProp, installedProfile);
   /* Inline field messages are inserted by the script, so they are not scoped. */
   .form-container :global(.field-error) {
     margin-block-start: var(--spacing-3xs, 0.25rem);
-    color: var(--color-accent, #c00);
+    min-block-size: 1lh;
+    color: var(--color-error, var(--color-text));
     font-size: var(--text-step--1, 0.875rem);
+  }
+
+  .form-container :global(.field-error:empty::before) {
+    content: "\200b";
   }
 
   .form-errors {
     padding: var(--spacing-content, 1rem);
-    border: 1px solid var(--color-accent, #c00);
+    border: 1px solid var(--color-error, var(--color-border-strong));
     border-radius: var(--radius-control, 0.25rem);
-    background: var(--color-surface-elevated, #fff0f0);
-    color: var(--color-accent, #c00);
+    background: var(--color-elevated);
+    color: var(--color-error, var(--color-text));
   }
 }
 </style>

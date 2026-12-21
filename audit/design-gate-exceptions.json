@@ -46,8 +46,8 @@
   },
   {
     "path": "src/components/CopyButton.astro",
-    "reason": "Functional interaction primitive: accessible copy-to-clipboard button targeting element text/value with timeout cleanup. Exact LF-normalized source hash.",
-    "sha256": "864552ce21f50253c49021879e2e08282a1c777e8ef807fb51f6773af8b05ff1"
+    "reason": "Functional interaction primitive: accessible copy-to-clipboard button targeting element text/value with timeout cleanup. Stacked grid-cell label swap keeps button width stable, keeps data-copy-text on the idle label, uses shared motion tokens, and gates :active press feedback behind prefers-reduced-motion: no-preference. Exact LF-normalized source hash.",
+    "sha256": "43de00d0159d491231df73d9753abeb56916bb6aa9190b286a6cb6ad442d1ffe"
   },
   {
     "path": "src/lib/headings.ts",
@@ -101,8 +101,8 @@
   },
   {
     "path": "src/components/Form.astro",
-    "reason": "Functional starter infrastructure: accessible dual-transport form primitive with 0 KB JS baseline and inline progressive enhancement. Exact LF-normalized source hash. Inline field errors after interaction (:user-invalid), localized through data-error-* attributes, linked with aria-describedby and aria-invalid.",
-    "sha256": "662e181ae712cde326bf4dbd5df0e74d77c6babe19a1077e107f9030ce679656"
+    "reason": "Functional starter infrastructure: accessible dual-transport form primitive with 0 KB JS baseline and inline progressive enhancement. Keeps keyboard focus on submit via aria-disabled (with formSubmitting guard), uses Baseline error/surface tokens (--color-error fallback to --color-text/--color-border-strong and --color-elevated), reserves 1lh for inline field errors, and ships direct default messages. Exact LF-normalized source hash. Inline field errors after interaction (:user-invalid), localized through data-error-* attributes, linked with aria-describedby and aria-invalid.",
+    "sha256": "dd43e23de0b2ae1ea3e1ec7bb339188a90075ec60cc5b4c77b49d67489078cc8"
   },
   {
     "path": "src/lib/publication-feed.ts",
@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause (1.75 steps across same-ground shared joins, 2.5 steps across ground changes) and data-join=\"tight\" (0.5 step) vary section rhythm under either spacing policy without creating half-screen voids; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Moves horizontal container gutters inside automatic-v2 main when direct [data-ground] or [data-surface] sections opt into full-bleed bands; retains .site-main class specificity on the grounded full-bleed override so it wins over .site-main while pages without grounded sections remain unchanged. Scopes .site-menu[open] > .site-menu__panel entrance transition below 48rem with translate-only motion (no opacity fade bleed-through), provides a fallback --header-height for :has([data-sticky-header]) so [id] anchors clear sticky headers without JS, and gates :where([data-sticky-header]) transitions under prefers-reduced-motion: no-preference. Exact LF-normalized source hash.",
-    "sha256": "36049aaecaa24a21944b07924a49878e1a1e3833781bbeb27a30d56d2eb2c09e"
+    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause (1.75 steps across same-ground shared joins, 2.5 steps across ground changes) and data-join=\"tight\" (0.5 step) vary section rhythm under either spacing policy without creating half-screen voids; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast, forced-colors and @supports not (backdrop-filter) opaque fallbacks for .surface-glass, :where([data-sticky-header][data-scrolled]) and :where(dialog)::backdrop. Added critically damped --ease-settle (cubic-bezier fallback with linear() upgrade), button[aria-disabled=\"true\"] parity, sequential 35%/65% vt-slide-* fades, 100dvb body min-block-size, coarse-pointer 16px input minimum, and base microtypography defaults (font-kerning: normal, text-size-adjust, hyphens: manual, sup/sub line-height, code ligatures off, tabular-nums on data elements, link decoration thickness/skip-ink). Moves horizontal container gutters inside automatic-v2 main when direct [data-ground] or [data-surface] sections opt into full-bleed bands; retains .site-main class specificity on the grounded full-bleed override so it wins over .site-main while pages without grounded sections remain unchanged. Scopes .site-menu[open] > .site-menu__panel entrance transition below 48rem with translate-only motion (no opacity fade bleed-through), provides a fallback --header-height for :has([data-sticky-header]) so [id] anchors clear sticky headers without JS, and gates :where([data-sticky-header]) transitions under prefers-reduced-motion: no-preference. Exact LF-normalized source hash.",
+    "sha256": "4c0322999474e53184ae759fde80cc6544f42d8c5cc76f712b11933a719bb61c"
   },
   {
     "path": "src/styles/registry-aliases.css",
@@ -848,8 +848,8 @@
   },
   {
     "path": "src/lib/page-transition-script.ts",
-    "reason": "Functional starter infrastructure: the inline head script behind SiteShell transitionStyle on cross-document view transitions (direction through pageswap/pagereveal, the click point as --vt-x/--vt-y for the iris style, and the picked card's parts named hero-<part> with their matches on the detail page and back on history Back; [data-arrive] elements named arrive-<n> on the arriving page because generated names never pair across documents). Only the picked card is named; part names are validated lower-case words. Emitted only when a site sets transitionStyle; no presentation of its own.",
-    "sha256": "0f25f45a99dfe38c0426f3100202d40f34efde4e6ac0fe1b381d59a12105c7b8"
+    "reason": "Functional starter infrastructure: the inline head script behind SiteShell transitionStyle on cross-document view transitions (direction through pageswap/pagereveal, the click point as --vt-x/--vt-y for the iris style, and the picked card's parts named hero-<part> with their matches on the detail page and back on history Back; [data-arrive] elements named arrive-<n> on the arriving page because generated names never pair across documents). Only the picked card is named; part names are validated lower-case words. Guards hasUAVisualTransition, skips slow fresh cross-document reveals past 1000ms (never skipping BFCache restores), and wraps depth(url) in try/catch. Emitted only when a site sets transitionStyle; no presentation of its own.",
+    "sha256": "b03fa3da994a6119defa239e8c9292ebf556a025881f9832a569934d11163047"
   },
   {
     "path": "src/components/MediaStage.astro",

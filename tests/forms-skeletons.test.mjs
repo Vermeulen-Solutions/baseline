@@ -345,6 +345,23 @@ test('Form.astro primitive complies with 0 KB JS fallback, unique error summary 
   // CSS contracts
   assert.ok(component.includes('@layer components'), 'Styles must belong to @layer components');
   assert.ok(component.includes(':where([aria-busy="true"])'), 'Contextual styles must use :where()');
+  assert.doesNotMatch(component, /ctrl\.setAttribute\('disabled'/, 'Submit must keep focus using aria-disabled instead of native disabled');
+  assert.match(component, /ctrl\.setAttribute\('aria-disabled', 'true'\)/, 'Submit must set aria-disabled="true" during flight');
+  assert.doesNotMatch(component, /--color-accent\b|--color-surface-elevated\b/, 'Form must not use alias or undefined error tokens');
+  assert.match(component, /min-block-size:\s*1lh;/, 'Inline field errors must reserve 1 line height');
+  assert.match(component, /\.field-error:empty::before\)\s*\{\s*content:\s*"\\200b";/s, 'Empty inline field error slot must hold line height');
+  assert.equal((component.match(/Your form could not be sent\. Check your connection and try again\./g) ?? []).length, 2, 'Prop default and JS fallback error copy must match');
+});
+
+test('CopyButton.astro stacks labels in one grid cell, uses tokens, and adds reduced-motion press feedback', () => {
+  const component = readFileSync('src/components/CopyButton.astro', 'utf8').replace(/\r\n/g, '\n');
+  assert.match(component, /display:\s*inline-grid;/, 'Labels must share an inline-grid container');
+  assert.match(component, /grid-area:\s*1\s*\/\s*1;/, 'Stacked labels must occupy the same grid cell');
+  assert.match(component, /data-copy-text/, 'Idle label keeps data-copy-text attribute for stable DOM queries');
+  assert.doesNotMatch(component, /textSpan\.textContent\s*=/, 'State changes must not swap textContent and jump button width');
+  assert.doesNotMatch(component, /150ms ease/, 'Transitions must use duration and easing tokens');
+  assert.match(component, /var\(--duration-fast\)\s+var\(--ease-smooth\)/, 'Color transitions use shared fast/smooth tokens');
+  assert.match(component, /@media \(prefers-reduced-motion: no-preference\)[\s\S]*\.copy-button:active:not\(:disabled, \[aria-disabled="true"\]\)/, 'Press feedback stays inside prefers-reduced-motion: no-preference');
 });
 
 test('enhanced forms show inline field errors only after interaction, in the page language', () => {
