@@ -79,6 +79,13 @@ export function pageTransitionScript(): string {
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');
   };
+  const skipVt = (vt) => {
+    if (!vt || typeof vt.skipTransition !== 'function') return;
+    if (vt.ready && typeof vt.ready.catch === 'function') vt.ready.catch(() => {});
+    if (vt.finished && typeof vt.finished.catch === 'function') vt.finished.catch(() => {});
+    if (vt.updateCallbackDone && typeof vt.updateCallbackDone.catch === 'function') vt.updateCallbackDone.catch(() => {});
+    vt.skipTransition();
+  };
   let source = null;
   let point = null;
   let revealed = false;
@@ -95,7 +102,7 @@ export function pageTransitionScript(): string {
     if (!event.viewTransition || !to) return;
     if (event.hasUAVisualTransition || event.activation.hasUAVisualTransition || uaTransition) {
       uaTransition = false;
-      if (typeof event.viewTransition.skipTransition === 'function') event.viewTransition.skipTransition();
+      skipVt(event.viewTransition);
       return;
     }
     const link = source && same(source.href, to) ? source : null;
@@ -123,12 +130,14 @@ export function pageTransitionScript(): string {
     const activation = window.navigation && navigation.activation;
     if (event.hasUAVisualTransition || (activation && activation.hasUAVisualTransition) || uaTransition) {
       uaTransition = false;
-      if (typeof event.viewTransition.skipTransition === 'function') event.viewTransition.skipTransition();
+      skipVt(event.viewTransition);
       clear();
       return;
     }
-    if (isFirstReveal && typeof performance !== 'undefined' && typeof performance.now === 'function' && performance.now() > MPA_BUDGET) {
-      if (typeof event.viewTransition.skipTransition === 'function') event.viewTransition.skipTransition();
+    const nav = typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function' ? performance.getEntriesByType('navigation')[0] : null;
+    const elapsed = nav && nav.responseStart > 0 ? nav.responseStart - (nav.startTime || 0) : (typeof performance !== 'undefined' && typeof performance.getEntriesByType !== 'function' && typeof performance.now === 'function' ? performance.now() : 0);
+    if (isFirstReveal && elapsed > MPA_BUDGET) {
+      skipVt(event.viewTransition);
       clear();
       return;
     }
