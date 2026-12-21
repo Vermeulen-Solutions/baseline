@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateWorld, worldMotionNames, WORLD_BAR } from '../scripts/check-art-direction.mjs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { hasWorldBlock, tactileLane, validateWorld, worldMotionNames, WORLD_BAR } from '../scripts/check-art-direction.mjs';
 
 // A neutral brief: a beekeeper who sells honey at the market.
 const inventory = 'frame of comb; smoker; jar; lid paper; veil; hive record card; harvest label; market price board; wax; kraft paper; queen dot; batch stamp';
@@ -158,6 +163,11 @@ test('a new direction names the photographs and saved pictures its world is take
   assert.match(validateSources(withSources(clientOnly), { exists: () => true }).join('\n'), /names 4 of the client's photographs and 0 saved pictures under audit\/world\//);
   // Windows separators and a leading ./ are read as the same path; words in backticks without an extension are not files.
   assert.deepEqual(worldSources(withSources('`.\\src\\assets\\a.jpg`: x → y; `audit/world/b.png`: the `enamel` sign → z')), ['src/assets/a.jpg', 'audit/world/b.png']);
+  // Contact sheets and face specimen sheets cannot stand in for downloaded world photographs in Sources.
+  const sheetCheat = '`src/assets/photos/hives.jpg`: a -> b; `src/assets/photos/jars.jpg`: c -> d; `audit/world/search-a-hive.png`: contact sheet -> ground; `audit/world/faces-1.png`: specimen -> type';
+  const sheetErrors = validateSources(withSources(sheetCheat), { required: true, exists: () => true }).join('\n');
+  assert.match(sheetErrors, /Sources cites generated sheets `audit\/world\/search-a-hive\.png`, `audit\/world\/faces-1\.png` instead of saved photographs/);
+  assert.match(sheetErrors, /and 0 saved pictures under audit\/world\//);
 });
 
 test('a new direction chooses its display face from a specimen sheet', async () => {
@@ -215,4 +225,160 @@ test('backticked CSS selectors are not treated as placeholders and greenfield si
     '  - Sources: no client photographs; `audit/world/a.jpg`: x → y; `audit/world/b.jpg`: p → q\n  - Inventory:',
   );
   assert.match(validateSources(tooFewWorld, { required: true, exists: () => true }).join('\n'), /save and name at least 4 pictures under audit\/world\//);
+});
+
+test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-references), while non-tactile lanes omit World cleanly', () => {
+  assert.equal(tactileLane(record()), 'Atelier & Craft');
+  assert.equal(tactileLane(record().replace('Atelier & Craft', 'Club & Fixture')), 'Club & Fixture');
+  assert.equal(tactileLane(record().replace('Atelier & Craft', 'Technical Systems')), null);
+  assert.equal(hasWorldBlock(record()), true);
+  assert.equal(hasWorldBlock(record({ world: false })), false);
+
+  assert.match(validateWorld(record({ world: false }), { requireWorld: true }).join('\n'), /lane "Atelier & Craft" requires a "- \*\*World:\*\*" block/);
+
+  const dir = mkdtempSync(join(tmpdir(), 'world-gate-'));
+  const script = fileURLToPath(new URL('../scripts/check-art-direction.mjs', import.meta.url));
+  const run = () => spawnSync(process.execPath, [script, '--require-record', '--require-references'], { cwd: dir, encoding: 'utf8' });
+  const row = (id, source, kind, scores, verdict) => `| ${id} | ${source} | ${kind} | ${scores.join(' | ')} | ${scores.reduce((a, b) => a + b, 0)} | ${verdict} |`;
+  const refsMd = [
+    '## Reference research',
+    '- **Brief:** an independent woodshop building oak tables',
+    '- **Traits & analogs:** stepped notch rule (joinery tally), numbered timber lots (botanical specimen), bare ink typography',
+    '- **Searches:** "timber workshop case study", "furniture maker studio", "craft gallery wood"',
+    '- **Judged by:** a reviewer sub-agent given only the screenshots and the card',
+    '',
+    '### Candidates',
+    '| id | source | kind | first screen | specificity | type | photographs | composition | craft | phone | fit | total | verdict |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    row('a', 'https://one.test', 'site', [3, 3, 2, 3, 2, 3, 2, 3], 'selected'),
+    row('b', 'https://two.test', 'site', [2, 2, 3, 2, 2, 2, 3, 2], 'selected'),
+    row('c', 'https://three.test', 'study', [2, 2, 3, 2, 2, 3, 2, 2], 'selected'),
+    row('d', 'https://four.test', 'site', [1, 1, 1, 2, 1, 2, 2, 1], 'rejected: generic template'),
+    row('e', 'https://five.test', 'site', [1, 1, 1, 2, 1, 2, 2, 1], 'rejected: stock photos'),
+    row('f', 'https://six.test', 'site', [1, 1, 1, 2, 1, 2, 2, 1], 'rejected: broken phone'),
+    row('g', 'https://seven.test', 'site', [2, 2, 2, 2, 2, 2, 1, 1], 'rejected: wrong fit'),
+    row('h', 'https://eight.test', 'site', [1, 1, 1, 2, 1, 2, 2, 1], 'rejected: weak hierarchy'),
+    '',
+    '### Selected',
+    ...['a', 'b', 'c'].map(id => [
+      `#### ${id} — source`,
+      `- **Captured:** audit/references/${id}/`,
+      ...(id === 'a' ? ['- **Digest:** audit/references/a/digest/digest.md — 64px display, 16px body, charcoal ink'] : []),
+      '- **Idea we take:** full-bleed timber joinery register',
+      '- **What we refuse:** pale grey uppercase eyebrows',
+    ].join('\n')),
+    '',
+    '### Concepts against the bar',
+    '| concept | first screen | specificity | type | photographs | composition | craft | phone | fit | total | verdict |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| A | 2 | 2 | 3 | 2 | 2 | 2 | 3 | 2 | 18 | chosen |',
+    '| B | 1 | 1 | 1 | 2 | 1 | 2 | 2 | 1 | 11 | not chosen |',
+    '',
+  ].join('\n');
+
+  try {
+    for (const id of ['a', 'b', 'c']) {
+      mkdirSync(join(dir, 'audit', 'references', id), { recursive: true });
+      writeFileSync(join(dir, 'audit', 'references', id, 'desktop.png'), 'png');
+      writeFileSync(join(dir, 'audit', 'references', id, 'phone.png'), 'png');
+    }
+    mkdirSync(join(dir, 'audit', 'references', 'a', 'digest'), { recursive: true });
+    writeFileSync(join(dir, 'audit', 'references', 'a', 'digest', 'digest.md'), '# Digest\n');
+    writeFileSync(join(dir, 'audit', 'references', 'a', 'digest', 'digest.json'), JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Tektur', size: '64px' }], ink: [{ hex: '#141414' }], fill: [{ hex: '#f4f0e8' }] }));
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsMd);
+
+    // 1. Non-tactile lane without World passes when digest.json is present.
+    const techRecord = [
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Technical Systems — crisp utility schedule',
+      '- **Narrative Metaphor:** Instrument specification sheet',
+      '- **Typography Pairing:** Display: Tektur, Body: Work Sans',
+      '- **Token Physics:**',
+      '  - Canvas: stark cool grey',
+      '  - Action/Accent: signal blue',
+      '  - Borders: 1px hairline',
+      '  - Spatial Density: compact',
+      '- **Site Anti-Patterns:** decorative glass cards; rounded pill chrome',
+      '- **References:** audit/references/references.md',
+      '- **Decisions:**',
+      '  - Look. Easy: dark slate neon. Ours: daylight spec sheet',
+      '  - Feature. Easy: static table. Ours: filterable timetable',
+      '  - Content. Easy: marketing blurbs. Ours: live tolerances',
+      '',
+    ].join('\n');
+    writeFileSync(join(dir, 'AGENTS.md'), techRecord);
+    assert.equal(run().status, 0, 'non-tactile lane without World passes with valid digest.json');
+
+    // 2. Tactile lane omitting World fails at Stage 4.
+    writeFileSync(join(dir, 'AGENTS.md'), techRecord.replace('Technical Systems — crisp utility schedule', 'Atelier & Craft — woodshop bench'));
+    const noWorld = run();
+    assert.equal(noWorld.status, 1);
+    assert.match(noWorld.stderr, /lane "Atelier & Craft" requires a "- \*\*World:\*\*" block/);
+    assert.match(noWorld.stderr, /World: add "  - Sources:/);
+    assert.match(noWorld.stderr, /Type: no specimen sheet yet/);
+
+    // 3. Tactile lane with World, existing Sources, and faces.md passes cleanly.
+    mkdirSync(join(dir, 'audit', 'world'), { recursive: true });
+    for (const f of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']) writeFileSync(join(dir, 'audit', 'world', f), 'jpg');
+    writeFileSync(join(dir, 'audit', 'world', 'search-a-plane.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'world', 'faces.md'), '# Faces looked at\n\n## Sheet 1: stencil, "Oak"\n\n- Tektur (`tektur`): display, OFL-1.1\n');
+    const tactileComplete = techRecord
+      .replace('Technical Systems — crisp utility schedule', 'Atelier & Craft — woodshop bench')
+      .replace('- **Decisions:**', [
+        '- **World:**',
+        '  - Source object: stamped timber tag',
+        '  - Sources: no client photographs; `audit/world/a.jpg`: plane -> edge; `audit/world/b.jpg`: chisel -> divider; `audit/world/c.jpg`: bench -> ground; `audit/world/d.jpg`: tag -> card',
+        '  - Inventory: block plane; mortise chisel; timber tag',
+        '  - Objects: home: timber tag hero, ledger table',
+        '  - Surfaces: oiled oak and slate',
+        '  - Type: Tektur stencil display; Work Sans body',
+        '  - Motion: `tag-settles`: timber tag on scroll',
+        '  - Photographs: framed in joinery borders',
+        '  - Feature: table sizing calculator from real plank stock',
+        '- **Decisions:**',
+      ].join('\n'));
+    writeFileSync(join(dir, 'AGENTS.md'), tactileComplete);
+    const passTactile = run();
+    assert.equal(passTactile.status, 0, passTactile.stderr);
+
+    // 4. Settled Treatments exemplar + optional ### Anti-references end-to-end CLI verification.
+    mkdirSync(join(dir, 'src', 'components'), { recursive: true });
+    mkdirSync(join(dir, 'audit', 'settled'), { recursive: true });
+    mkdirSync(join(dir, 'audit', 'references', 'd'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'components', 'FixtureRow.astro'), '<div class="fixture-row"></div>\n');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-390.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-1440.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-avoid.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'references', 'd', 'desktop.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row.md'), [
+      '# Settled: Fixture row',
+      '',
+      '- **Source:** `src/components/FixtureRow.astro` (`.fixture-row`)',
+      '- **Tokens:** `--color-border`, `--spacing-sm`',
+      '- **Do:** `audit/settled/fixture-row-390.png`, `audit/settled/fixture-row-1440.png`',
+      '- **Avoid:** `audit/settled/fixture-row-avoid.png` — nested cards hid the kick-off time on phone',
+      '',
+      '```astro',
+      '<FixtureRow match={item} />',
+      '```',
+      '',
+    ].join('\n'));
+    const refsWithAnti = refsMd.replace(
+      '### Concepts against the bar',
+      '### Anti-references\n#### d — generic template\n- **Captured:** audit/references/d/\n- **Why not:** equal card soup with decorative eyebrow chips\n\n### Concepts against the bar',
+    );
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsWithAnti);
+    const withSettled = `${tactileComplete.trimEnd()}\n- **Settled Treatments:**\n  - Fixture row: hairline border + tabular time (owner, 2026-12-01) -> \`audit/settled/fixture-row.md\`\n`;
+    writeFileSync(join(dir, 'AGENTS.md'), withSettled);
+    const passSettled = run();
+    assert.equal(passSettled.status, 0, passSettled.stderr);
+
+    // Removing the Avoid screenshot fails the CLI gate with an actionable path error.
+    rmSync(join(dir, 'audit', 'settled', 'fixture-row-avoid.png'));
+    const failAvoid = run();
+    assert.equal(failAvoid.status, 1);
+    assert.match(failAvoid.stderr, /audit\/settled\/fixture-row\.md: Avoid cites `audit\/settled\/fixture-row-avoid\.png`, which does not exist on disk/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
