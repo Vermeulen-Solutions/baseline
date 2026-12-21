@@ -1,6 +1,6 @@
 # WordPress importer fidelity matrix
 
-Rehearsed continuously in `npm test` / `npm run verify` against the pinned runtime (currently **Astro 7.5.1** and **EmDash 1.8.0**, asserted by `scripts/emdash-reviewed.mjs`). This is evidence for the installed executable and the synthetic cases below, not certification of arbitrary WordPress themes, plugins or client exports.
+Rehearsed continuously in `npm test` / `npm run verify` against the pinned runtime (currently **Astro 7.5.2** and **EmDash 1.8.0**, asserted by `scripts/emdash-reviewed.mjs`). This is evidence for the installed executable and the synthetic cases below, not certification of arbitrary WordPress themes, plugins or client exports.
 
 The installed package's bundled `.mjs` behavior can differ from accompanying documentation: notably, the executed paths preserve published status and schedule the future-dated fixture. Do not infer behavior from a source-only read or version string. Each run records executable, fixture and harness SHA-256 values in `receipt.json`; an earlier baseline [verification record](../audit/importer-fidelity-rehearsal-2026-10-18.json) is retained for historical comparison. Review this matrix whenever those artifacts or importer versions change.
 
