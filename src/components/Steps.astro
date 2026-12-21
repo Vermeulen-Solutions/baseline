@@ -33,6 +33,7 @@ if (!items || items.length === 0) {
   aria-label={label}
   start={start}
   role="list"
+  data-editorial-island
   style={start !== 1 ? `--steps-start: ${start};` : undefined}
 >
   {items.map((item, index) => {
@@ -53,9 +54,11 @@ if (!items || items.length === 0) {
   })}
 </ol>
 
-<style>
+<style is:global>
+  /* Zero-specificity default rules so site stylesheets in @layer components can restyle .steps,
+     .steps__marker, or custom step variants with plain selectors without fighting [data-astro-cid-*]. */
   @layer components {
-    .steps {
+    :where(.steps) {
       --steps-marker-size: 1.75rem;
       --steps-line-width: 2px;
       --steps-line-color: var(--color-border, #e5e7eb);
@@ -69,7 +72,7 @@ if (!items || items.length === 0) {
       flex-direction: column;
     }
 
-    .steps__item {
+    :where(.steps__item) {
       display: grid;
       grid-template-columns: var(--steps-marker-size) 1fr;
       column-gap: calc(var(--spacing-content, 1.5rem) * 0.75);
@@ -77,12 +80,12 @@ if (!items || items.length === 0) {
       padding-block-end: var(--spacing-content, 1.5rem);
     }
 
-    .steps__item:last-child {
+    :where(.steps__item:last-child) {
       padding-block-end: 0;
     }
 
     /* Vertical connector line between step markers, using CSS logical properties for RTL alignment */
-    .steps__item::before {
+    :where(.steps__item)::before {
       content: '';
       position: absolute;
       inset-inline-start: calc(var(--steps-marker-size) / 2 - var(--steps-line-width) / 2);
@@ -92,11 +95,11 @@ if (!items || items.length === 0) {
       background: var(--steps-line-color);
     }
 
-    .steps__item:last-child::before {
+    :where(.steps__item:last-child)::before {
       display: none;
     }
 
-    .steps__marker {
+    :where(.steps__marker) {
       inline-size: var(--steps-marker-size);
       block-size: var(--steps-marker-size);
       border-radius: 50%;
@@ -113,14 +116,14 @@ if (!items || items.length === 0) {
       flex-shrink: 0;
     }
 
-    .steps__body {
+    :where(.steps__body) {
       display: flex;
       flex-direction: column;
       gap: 0.35rem;
       min-width: 0;
     }
 
-    .steps__title {
+    :where(.steps__title) {
       font-weight: 600;
       font-size: var(--text-step-0, 1rem);
       color: var(--color-text, currentColor);
@@ -128,27 +131,27 @@ if (!items || items.length === 0) {
       line-height: 1.35;
     }
 
-    .steps__content {
+    :where(.steps__content) {
       font-size: var(--text-step--1, 0.9375rem);
       line-height: 1.6;
       color: var(--color-text, currentColor);
     }
 
-    .steps__content > :first-child {
+    :where(.steps__content > :first-child) {
       margin-top: 0;
     }
 
-    .steps__content > :last-child {
+    :where(.steps__content > :last-child) {
       margin-bottom: 0;
     }
 
     @media (forced-colors: active) {
-      .steps__marker {
+      :where(.steps__marker) {
         border-color: Highlight !important;
         color: Highlight !important;
         background: Canvas !important;
       }
-      .steps__item::before {
+      :where(.steps__item)::before {
         background: CanvasText !important;
       }
     }

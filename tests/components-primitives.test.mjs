@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolvePublicCapabilities } from '../src/lib/capabilities.ts';
 import { resolveLocale, getLocaleDirection } from '../src/lib/locale.ts';
 import {
@@ -458,4 +458,71 @@ test('Tabs: the default look has no specificity and token-bound motion, so a sit
   const selectors = [...style.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^\s@{}\n][^{}\n]*?)\s*\{/gm)].map((m) => m[1].trim());
   assert.ok(selectors.length >= 8);
   assert.ok(selectors.every((sel) => sel.startsWith(':where(')), `Every Tabs default selector must be zero-specificity :where(), found: ${selectors.join(', ')}`);
+});
+
+test('Card, Callout, Steps, IndexList, Cluster, and Sidebar: default styles use global zero-specificity :where() in @layer components without Astro :global() leftovers', () => {
+  for (const name of ['Card', 'Callout', 'Steps', 'IndexList', 'Cluster', 'Sidebar']) {
+    const source = readFileSync(new URL(`../src/components/${name}.astro`, import.meta.url), 'utf8');
+    const style = /<style is:global>([\s\S]*?)<\/style>/.exec(source)?.[1];
+    assert.ok(style, `${name}.astro styles must use <style is:global> so [data-astro-cid-*] never traps site @layer components overrides`);
+    assert.doesNotMatch(source, /<style>\s*@layer/, `${name}.astro must not retain scoped <style> blocks`);
+    assert.doesNotMatch(style, /:global\(/, `${name}.astro <style is:global> must not emit literal Astro :global() pseudo-classes`);
+    assert.match(style, /@layer components \{/);
+    const selectors = [...style.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^\s@{}\n][^{}\n]*?)\s*\{/gm)]
+      .map((m) => m[1].trim())
+      .flatMap((group) => {
+        const parts = [];
+        let depth = 0, start = 0;
+        for (let i = 0; i < group.length; i++) {
+          if (group[i] === '(') depth++;
+          else if (group[i] === ')') depth--;
+          else if (group[i] === ',' && depth === 0) { parts.push(group.slice(start, i).trim()); start = i + 1; }
+        }
+        parts.push(group.slice(start).trim());
+        return parts.filter(Boolean);
+      });
+    const minRules = name === 'Cluster' ? 2 : name === 'Sidebar' ? 4 : 5;
+    assert.ok(selectors.length >= minRules, `${name}.astro expected component rules`);
+    for (const sel of selectors) {
+      const stripped = sel.replace(/::(?:before|after)$/, '').trim();
+      assert.ok(stripped.startsWith(':where('), `${name}.astro selector "${sel}" must use zero-specificity :where()`);
+      // Strip top-level :where(...) balanced groups and verify no bare class/attribute/type specificity remains outside :where()
+      let rest = '', depth = 0;
+      for (let i = 0; i < stripped.length; i++) {
+        if (stripped.startsWith(':where(', i) && depth === 0) { depth = 1; i += 6; continue; }
+        if (depth > 0) {
+          if (stripped[i] === '(') depth++;
+          else if (stripped[i] === ')') depth--;
+          continue;
+        }
+        rest += stripped[i];
+      }
+      assert.doesNotMatch(rest, /[.#[\]A-Za-z]/, `${name}.astro selector "${sel}" leaked specificity outside :where(): "${rest}"`);
+    }
+  }
+});
+
+test('layout and content primitives align on gap tokens, readonly data props, criticalFonts forwarding, and wrapped button clearance', () => {
+  const cluster = readFileSync(new URL('../src/components/Cluster.astro', import.meta.url), 'utf8');
+  const sidebar = readFileSync(new URL('../src/components/Sidebar.astro', import.meta.url), 'utf8');
+  assert.match(cluster, /layoutStyle\(style,\s*'--cluster-gap',\s*gap\)/);
+  assert.match(sidebar, /layoutStyle\(style,\s*'--sidebar-gap',\s*gap\)/);
+
+  const indexList = readFileSync(new URL('../src/components/IndexList.astro', import.meta.url), 'utf8');
+  assert.match(indexList, /meta\?:\s*readonly string\[\];/);
+  assert.match(indexList, /items:\s*readonly IndexListItem\[\];/);
+
+  for (const rel of ['../src/layouts/Base.astro', '../profiles/static/project/src/layouts/Base.astro']) {
+    const url = new URL(rel, import.meta.url);
+    if (!existsSync(url)) continue;
+    const base = readFileSync(url, 'utf8');
+    assert.match(base, /criticalFonts\?:\s*string\[\]/, `${rel} must accept criticalFonts`);
+    assert.match(base, /criticalFonts=\{criticalFonts\}/, `${rel} must forward criticalFonts to SiteShell`);
+  }
+
+  const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+  const btnBlock = /:where\(\.btn\)\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? '';
+  assert.match(btnBlock, /padding-block:\s*0\.5rem;/, '.btn must include block padding so wrapped two-line labels keep edge clearance');
+  assert.match(btnBlock, /max-inline-size:\s*100%;/, '.btn must constrain inline size under 200% text zoom');
+  assert.match(btnBlock, /overflow-wrap:\s*break-word;/, '.btn must wrap long words or addresses under 200% text zoom');
 });

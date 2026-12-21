@@ -49,9 +49,12 @@ const hasDescription = Boolean(description || Astro.slots.has('default') || Obje
   </div>
   </div>
 </article>
-<style>
+<style is:global>
+/* Zero-specificity default rules so site stylesheets in @layer components can restyle .card,
+   custom card classes, .card-title, or .card-action with plain selectors without fighting
+   Astro's [data-astro-cid-*] attribute specificity. */
 @layer components {
-.card {
+:where(.card) {
   --card-bg: var(--color-surface);
   --card-text: var(--color-text);
   --card-muted: var(--color-muted);
@@ -82,43 +85,43 @@ const hasDescription = Boolean(description || Astro.slots.has('default') || Obje
   overflow: hidden;
   transition: border-color var(--duration-base, 200ms) var(--ease-smooth, ease), box-shadow var(--duration-base, 200ms) var(--ease-smooth, ease);
 }
-.card-link { color: inherit; text-decoration: none; }
+/* The layout wrapper adds no box for a stacked card: media and body stay flex children of the card. */
+:where(.card-layout) { display: contents; }
+:where(.card-media) { aspect-ratio: var(--card-aspect); border-radius: var(--card-media-radius); overflow: hidden; }
+:where(.card-media) :where(img, picture) { width: 100%; height: 100%; object-fit: var(--card-fit); display: block; }
+:where(.card-body) { display: flex; flex: 1; flex-direction: column; gap: var(--card-gap); padding: var(--card-padding); min-width: 0; }
+:where(.card-title-row) { display: flex; justify-content: space-between; align-items: center; gap: var(--card-gap); }
+:where(.card) :where(h2, h3, h4) { font-size: var(--text-step-0); overflow-wrap: anywhere; }
+:where(.card-metadata, .card-description) { color: var(--card-muted); }
+:where(.card-action) { margin-top: auto; font-weight: 700; color: var(--color-action); }
+:where(.card-link) { color: inherit; text-decoration: none; }
 @media (hover: hover) {
-  .card-link:hover { text-decoration: none; }
+  :where(.card-link:hover) { text-decoration: none; }
 }
-.card-link::after { content: ""; position: absolute; inset: 0; z-index: var(--z-raised, 1); }
-.card :global(a:not(.card-link), button, [data-emdash-field]) { position: relative; z-index: calc(var(--z-raised, 1) + 1); }
-.card--clickable:focus-within:has(:focus-visible) { border-color: var(--color-action); }
-.card--clickable:focus-within:has(:focus-visible) .card-action { text-decoration: underline; }
+:where(.card-link)::after { content: ""; position: absolute; inset: 0; z-index: var(--z-raised, 1); }
+:where(.card) :where(a:not(.card-link), button, [data-emdash-field]) { position: relative; z-index: calc(var(--z-raised, 1) + 1); }
+:where(.card--clickable:focus-within:has(:focus-visible)) { border-color: var(--color-action); }
+:where(.card--clickable:focus-within:has(:focus-visible) .card-action) { text-decoration: underline; }
 @media (hover: hover) and (pointer: fine) {
-  .card--clickable:hover { border-color: var(--color-action); }
-  .card--clickable:hover .card-action { text-decoration: underline; }
+  :where(.card--clickable:hover) { border-color: var(--color-action); }
+  :where(.card--clickable:hover .card-action) { text-decoration: underline; }
 }
 /* The media zoom is a composited scale inside the clipped media box: no layout moves. Pointer
    hover and keyboard focus share it, and it is off with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .card--clickable .card-media :global(img) { transition: scale var(--duration-slower, 380ms) var(--ease-world, var(--ease-smooth, ease)); }
-  .card--clickable:focus-within:has(:focus-visible) .card-media :global(img) { scale: var(--card-media-hover-scale); }
+  :where(.card--clickable .card-media img) { transition: scale var(--duration-slower, 380ms) var(--ease-world, var(--ease-smooth, ease)); }
+  :where(.card--clickable:focus-within:has(:focus-visible) .card-media img) { scale: var(--card-media-hover-scale); }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .card--clickable:hover .card-media :global(img) { scale: var(--card-media-hover-scale); }
+  :where(.card--clickable:hover .card-media img) { scale: var(--card-media-hover-scale); }
 }
-/* The layout wrapper adds no box for a stacked card: media and body stay flex children of the card. */
-.card-layout { display: contents; }
-.card-media { aspect-ratio: var(--card-aspect); border-radius: var(--card-media-radius); overflow: hidden; }
-.card-media :global(img), .card-media :global(picture) { width: 100%; height: 100%; object-fit: var(--card-fit); display: block; }
-.card-body { display: flex; flex: 1; flex-direction: column; gap: var(--card-gap); padding: var(--card-padding); min-width: 0; }
-.card-title-row { display: flex; justify-content: space-between; align-items: center; gap: var(--card-gap); }
-.card h2, .card h3, .card h4 { font-size: var(--text-step-0); overflow-wrap: anywhere; }
-.card-metadata, .card-description { color: var(--card-muted); }
-.card-action { margin-top: auto; font-weight: 700; color: var(--color-action); }
 /* Narrow-first: a horizontal card is stacked by default and goes side by side only when the card
    itself is at least 32rem wide, wherever it is placed (a grid cell, a sidebar or a full-width
    feature). The card is its own named query container, so it measures its own inline size; give
    a horizontal card a definite width when it sits in a flex row. */
-.card--horizontal { container: card / inline-size; }
+:where(.card--horizontal) { container: card / inline-size; }
 @container card (min-width: 32rem) {
-  .card--horizontal > .card-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  :where(.card--horizontal > .card-layout) { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 }
 </style>

@@ -17,7 +17,7 @@ export interface IndexListItem {
   /** A number, code or date before the title: only when it carries information (an order, a course code, a date). */
   lead?: string;
   /** Short facts after the title, such as a place, a year or a material. */
-  meta?: string[];
+  meta?: readonly string[];
   description?: string;
   /** A picture for the hover preview (decorative: it repeats what the linked page shows). */
   image?: ResponsiveImageProps['src'];
@@ -26,7 +26,7 @@ export interface IndexListItem {
 }
 
 interface Props extends HTMLAttributes<'ol'> {
-  items: IndexListItem[];
+  items: readonly IndexListItem[];
   /** `ol` when the order carries meaning, `ul` otherwise. */
   ordered?: boolean;
   headingLevel?: 2 | 3 | 4;
@@ -63,9 +63,12 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
   </List>
 )}
 
-<style>
+<style is:global>
+/* Zero-specificity default rules so site stylesheets in @layer components can restyle
+   .index-list, .index-list__row, or custom index classes with plain selectors without fighting
+   Astro's [data-astro-cid-*] attribute specificity. */
 @layer components {
-  .index-list {
+  :where(.index-list) {
     list-style: none;
     /* Block margins belong to the parent's flow or gap; only the indent is removed. */
     margin-inline: 0;
@@ -74,7 +77,7 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
     container: index-list / inline-size;
   }
 
-  .index-list__row {
+  :where(.index-list__row) {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -85,41 +88,41 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
     border-block-end: 1px solid var(--color-border-strong);
   }
 
-  .index-list__lead,
-  .index-list__meta {
+  :where(.index-list__lead),
+  :where(.index-list__meta) {
     margin: 0;
     font-size: var(--text-step--1);
     color: var(--color-muted);
     max-inline-size: none;
   }
 
-  .index-list__title {
+  :where(.index-list__title) {
     margin: 0;
     font-size: var(--index-title-size, var(--text-step-1));
     line-height: 1.15;
     text-wrap: balance;
   }
 
-  .index-list__title a {
+  :where(.index-list__title a) {
     color: inherit;
     text-decoration: none;
   }
 
-  .index-list__description {
+  :where(.index-list__description) {
     margin: var(--spacing-3xs) 0 0;
     color: var(--color-muted);
   }
 
   @container index-list (min-width: 40rem) {
-    .index-list__row {
+    :where(.index-list__row) {
       grid-template-columns: minmax(var(--index-lead-size, 3ch), max-content) minmax(0, 1fr) minmax(0, 14rem);
     }
 
-    .index-list__row:not(:has(.index-list__lead)) .index-list__main { grid-column: 1 / 3; }
-    .index-list__meta { text-align: end; }
+    :where(.index-list__row:not(:has(.index-list__lead)) .index-list__main) { grid-column: 1 / 3; }
+    :where(.index-list__meta) { text-align: end; }
   }
 
-  .index-list__preview {
+  :where(.index-list__preview) {
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: 0;
@@ -135,7 +138,7 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
     display: none;
   }
 
-  .index-list__preview :global(img) {
+  :where(.index-list__preview img) {
     inline-size: 100%;
     block-size: 100%;
     object-fit: cover;
@@ -143,40 +146,40 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
 
   /* Hover and focus: the preview appears beside the row and the title is underlined. */
   @media (hover: hover) and (pointer: fine) {
-    .index-list__preview { display: block; }
+    :where(.index-list__preview) { display: block; }
 
     @container index-list (min-width: 54rem) {
-      .index-list[data-preview] .index-list__row:has(.index-list__preview) {
+      :where(.index-list[data-preview] .index-list__row:has(.index-list__preview)) {
         padding-inline-end: calc(var(--index-preview-size, 14rem) + var(--spacing-grid));
       }
     }
 
-    .index-list__row:hover .index-list__preview,
-    .index-list__row:focus-within .index-list__preview {
+    :where(.index-list__row:hover .index-list__preview),
+    :where(.index-list__row:focus-within .index-list__preview) {
       opacity: 1;
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      .index-list__preview {
+      :where(.index-list__preview) {
         scale: 0.96;
         transition: opacity var(--duration-fast) var(--ease-smooth), scale var(--duration-base) var(--ease-smooth);
       }
 
-      .index-list__row:hover .index-list__preview,
-      .index-list__row:focus-within .index-list__preview {
+      :where(.index-list__row:hover .index-list__preview),
+      :where(.index-list__row:focus-within .index-list__preview) {
         scale: 1;
       }
     }
 
     /* No movement on the title: a transform would make it the containing block of the stretched
        link and shrink the hover area under the pointer. */
-    .index-list__row:has(a):hover .index-list__title {
+    :where(.index-list__row:has(a):hover .index-list__title) {
       text-decoration: underline;
       text-underline-offset: 0.15em;
     }
   }
 
-  .index-list__row:has(a:focus-visible) .index-list__title {
+  :where(.index-list__row:has(a:focus-visible) .index-list__title) {
     text-decoration: underline;
     text-underline-offset: 0.15em;
   }

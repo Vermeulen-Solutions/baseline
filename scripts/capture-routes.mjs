@@ -260,14 +260,14 @@ async function capture(options) {
         await page.evaluate(async () => {
           await document.fonts.ready;
           // Slow enough for pages that load their pictures when they come into view (studio case studies).
-          for (let y = 0; y < document.documentElement.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 220)); }
+          for (let y = 0; y < document.documentElement.scrollHeight; y += 400) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 220)); }
           // Only images still waiting are made eager. An image with sizes="auto, …" must stay lazy: turning it eager
           // makes "auto" invalid, the browser picks another source, and a full-page capture paints the photograph blank.
           document.querySelectorAll('img[loading="lazy"]').forEach(img => { if (!img.complete && !/^\s*auto\b/i.test(img.getAttribute('sizes') ?? '')) img.loading = 'eager'; });
           await Promise.all([...document.images].map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; setTimeout(r, 8000); })));
           // A lazy image kept lazy (sizes="auto, …") that is not near the screen never decodes: wait four seconds at most.
           await Promise.all([...document.images].map(img => Promise.race([img.decode().catch(() => null), new Promise(r => setTimeout(r, 4000))])));
-          window.scrollTo(0, 0);
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         });
         await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
         // Scroll-driven entrances are measured against the viewport at scroll 0, so a full-page shot shows
@@ -291,7 +291,7 @@ async function capture(options) {
         }) : null;
         const shots = [['full', () => page.screenshot({ fullPage: true, timeout: 45000, clip: { x: 0, y: 0, width: viewportWidth, height } })]];
         if (loadShot) shots.unshift(['load', async () => loadShot]);
-        for (const y of options.frames) if (y === 0 || y < height) shots.push([`frame-${y}`, async () => { await page.evaluate(v => window.scrollTo(0, v), y); await page.waitForTimeout(250); return page.screenshot(); }]);
+        for (const y of options.frames) if (y === 0 || y < height) shots.push([`frame-${y}`, async () => { await page.evaluate(v => window.scrollTo({ top: v, left: 0, behavior: 'instant' }), y); await page.waitForTimeout(250); return page.screenshot(); }]);
         for (const [kind, take] of shots) {
           let buffer;
           try { buffer = await take(); } catch (error) {

@@ -202,10 +202,10 @@ export async function captureSections(options) {
             if (document.fonts?.ready) await document.fonts.ready;
             const totalH = document.documentElement.scrollHeight;
             for (let y = 0; y < totalH; y += Math.max(300, window.innerHeight * 0.8)) {
-              window.scrollTo(0, y);
+              window.scrollTo({ top: y, left: 0, behavior: 'instant' });
               await new Promise((r) => setTimeout(r, 80));
             }
-            window.scrollTo(0, 0);
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             for (const img of document.querySelectorAll('img')) {
               if (!img.complete) {
                 await new Promise((resolve) => {

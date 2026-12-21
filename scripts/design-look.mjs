@@ -236,7 +236,7 @@ async function capture(options) {
           let last = -1;
           let foot = false;
           for (const top of tops) {
-            await page.evaluate((y) => scrollTo(0, y), top);
+            await page.evaluate((y) => scrollTo({ top: y, left: 0, behavior: 'instant' }), top);
             await page.waitForTimeout(250);
             const step = screenStep(top, await page.evaluate(() => Math.round(scrollY)), last);
             if (step.stop) { foot = true; break; }

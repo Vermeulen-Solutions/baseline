@@ -81,13 +81,13 @@ See [native details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference
 ## Cluster
 
 ```astro
-<Cluster class="article-actions" style="--cluster-gap: var(--spacing-grid)">
+<Cluster class="article-actions" gap="grid">
   <a href="/posts">All articles</a>
   <button type="button">Copy this address</button>
 </Cluster>
 ```
 
-Cluster is a `div` with wrapping flex siblings, centered cross-axis alignment and a content-token gap. It replaces the existing repeated action-row relationship; it is not a menu or a toolbar and supplies no extra role. Native div attributes pass through. Its only contextual tuning property is `--cluster-gap`; `gap-*` utilities override the default because the component CSS is layered. Wrap related editor-owned inline content in a stable child when it should remain one flex item. DOM order controls keyboard order; `dir="rtl"` follows writing direction without `order`, `row-reverse` or a duplicate localized tree.
+Cluster is a `div` with wrapping flex siblings, centered cross-axis alignment and a content-token gap. It replaces the existing repeated action-row relationship; it is not a menu or a toolbar and supplies no extra role. Native div attributes pass through, and `gap` accepts a spacing token name (`xs`, `s`, `m`, `grid`, `content` …) or CSS length to set `--cluster-gap`; `gap-*` utilities override the default because the component CSS is zero-specificity in `@layer components`. Wrap related editor-owned inline content in a stable child when it should remain one flex item. DOM order controls keyboard order; `dir="rtl"` follows writing direction without `order`, `row-reverse` or a duplicate localized tree.
 
 ## Sidebar
 
@@ -102,7 +102,7 @@ Use at most two direct elements: main content first, optional supporting content
 
 The main region grows into remaining space and requires 60% of the available inline size before wrapping. Supporting content uses one third of the reading measure as its initial basis; both regions can shrink and wrap long text inside narrow hosts. When wrapped, each region fills its line, in DOM order. A single main child fills the host without a phantom second column. Logical properties respect RTL; this API does not visually reverse the order of meaningful content.
 
-`--sidebar-gap`, `--sidebar-basis` and `--sidebar-main-min` are contextual CSS tuning properties, defaulting to the grid gap, reading-measure fraction and 60%. Keep the last value between 0% and 100%; smaller shares allow a narrower main region. These are layout relationships, not new global brand tokens. Do not overwrite client-calibrated `@theme` values to adopt them. `gap-*` utilities override the component gap because the styles are layered. Intrinsic minimums, wrapping and normal HTML are the fallback; there are no viewport breakpoints or query containers. Existing Grid narrow-host containment is unchanged.
+`--sidebar-gap` (also settable via the `gap` prop), `--sidebar-basis` and `--sidebar-main-min` are contextual CSS tuning properties, defaulting to the grid gap, reading-measure fraction and 60%. Keep the last value between 0% and 100%; smaller shares allow a narrower main region. These are layout relationships, not new global brand tokens. Do not overwrite client-calibrated `@theme` values to adopt them. `gap-*` utilities and plain class selectors override the component gap because the styles use zero-specificity `:where()` rules in `@layer components`. Intrinsic minimums, wrapping and normal HTML are the fallback; there are no viewport breakpoints or query containers. Existing Grid narrow-host containment is unchanged.
 
 The unequal-region relationship follows the intrinsic flexbox principle described by [Every Layout](https://every-layout.dev/layouts/sidebar/) and the [W3C design system](https://design-system.w3.org/layouts/sidebar.html). It solves a different need from Grid's equal flexible columns and Card's semantic article API.
 

@@ -65,7 +65,7 @@ async function record(options) {
     for (const file of options.css) await page.addStyleTag({ content: readFileSync(file, 'utf8') });
     for (const selector of options.click) { const target = page.locator(selector).first(); if (await target.count()) await target.click(); }
     if (options.speed !== 1) { const cdp = await context.newCDPSession(page); await cdp.send('Animation.enable'); await cdp.send('Animation.setPlaybackRate', { playbackRate: options.speed }); }
-    await page.evaluate(y => window.scrollTo(0, y), options.scroll);
+    await page.evaluate(y => window.scrollTo({ top: y, left: 0, behavior: 'instant' }), options.scroll);
     if (options.navigate) {
       // A real mouse press on the link, so a style that opens from the click point opens from it.
       await page.waitForTimeout(1000);

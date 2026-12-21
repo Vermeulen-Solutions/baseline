@@ -541,7 +541,7 @@ function bandBlocks() {
     }
     // Sections often share their classes: the first heading tells the joins apart.
     const heading = block.querySelector('h1, h2, h3, h4')?.textContent.trim().replace(/\s+/g, ' ').slice(0, 24);
-    return { sig: block.tagName.toLowerCase() + [...block.classList].slice(0, 2).map(c => '.' + c).join('') + (heading ? ` "${heading}"` : ''), top: top === Infinity ? null : top, bottom: top === Infinity ? null : bottom, ground: own, edgeTop: edge(s, 'Top'), edgeBottom: edge(s, 'Bottom'), ignored: !!block.closest('[data-audit-ignore]') };
+    return { sig: block.tagName.toLowerCase() + [...block.classList].slice(0, 2).map(c => '.' + c).join('') + (heading ? ` "${heading}"` : ''), top: top === Infinity ? null : top, bottom: top === Infinity ? null : bottom, ground: own, edgeTop: edge(s, 'Top'), edgeBottom: edge(s, 'Bottom'), pause: block.hasAttribute('data-pause'), ignored: !!block.closest('[data-audit-ignore]') };
   });
 }
 
@@ -824,7 +824,7 @@ export async function audit(options, hooks = {}) {
             for (const sel of folds.selectors) if (closedDetails.selectors.length < 5 && !closedDetails.selectors.includes(sel)) closedDetails.selectors.push(sel);
           }
         }
-        await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+        await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 60)); } window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
         await page.waitForTimeout(300);
         for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge })) note('edge-at-rest', hit);
         const overflow = await page.evaluate(overflowCheck);
@@ -850,7 +850,7 @@ export async function audit(options, hooks = {}) {
         for (const c of [...new Set(consoleErrors)]) note('console-error', { sig: c.slice(0, 140) });
         for (const f of [...new Set(failed)]) note('failed-request', { sig: f.slice(0, 160) });
         // Text fit at the normal size, measured per element so a clipping shell cannot hide it.
-        const walkPage = () => page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 40)); } window.scrollTo(0, 0); });
+        const walkPage = () => page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 40)); } window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
         const fit = await page.evaluate(textFitCheck);
         for (const hit of fit.off) note('text-offscreen', hit);
         for (const hit of fit.squeezed) note('text-squeezed', hit);
@@ -977,7 +977,7 @@ export async function audit(options, hooks = {}) {
         }
         await page.mouse.move(0, 0);
         // Keyboard focus: Tab through, wait for transitions, require a visible indicator.
-        await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
+        await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
         const misses = new Set();
         for (let t = 0; t < options.tabs; t++) {
           await page.keyboard.press('Tab'); await page.waitForTimeout(250);

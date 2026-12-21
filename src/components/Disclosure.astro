@@ -31,7 +31,9 @@ const id = typeof rawId === 'string' && /^[A-Za-z][\w:.-]*$/.test(rawId) ? rawId
 /* The default look has no specificity, so a site's stylesheet restyles `.disclosure`, `.disclosure > summary`
    and `.disclosure__body` from `@layer components` with a plain selector, wherever its rules come in the
    page. Scoped rules carried the component's attribute and won over a one-class rule in the same layer:
-   a trial builder gave up skinning the component and wrote its own `details` instead. */
+   a trial builder gave up skinning the component and wrote its own `details` instead.
+   Note: Astro emits the module `<script>` right after the first rendered `<Disclosure>`, so space stacked
+   disclosures with parent flex/grid `gap` or `.flow` rather than adjacent `.disclosure + .disclosure`. */
 @layer components {
   :where(.disclosure) {
     min-inline-size: 0;

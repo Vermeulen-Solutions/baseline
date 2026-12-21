@@ -11,8 +11,11 @@ import { resolveStaticMetadata, routePath, type PageMetadata } from '../lib/meta
 import { gatedRoutes } from '../lib/posts';
 type Props = PageMetadata & {
   surface?: 'light' | 'dark' | 'system';
+  skipLinkLabel?: string;
+  /** Optional root-relative WOFF2 font paths to preload in `<head>` for above-the-fold text. */
+  criticalFonts?: string[];
 };
-const { surface, ...pageProps } = Astro.props;
+const { surface, skipLinkLabel, criticalFonts, ...pageProps } = Astro.props;
 const metadata = resolveStaticMetadata(pageProps, site, { siteUrl: Astro.site, url: Astro.url, routing });
 // Sections with nothing published yet stay out of the menu (src/lib/posts.ts gatedRoutes).
 const gated = new Set(await gatedRoutes());
@@ -20,7 +23,7 @@ const navigation = site.navigation
   .map(item => ({ ...item, href: item.href.startsWith('/') && !item.href.startsWith('//') ? routePath(item.href, routing) : item.href }))
   .filter(item => !gated.has(item.href));
 ---
-<SiteShell spacingPolicy="automatic-v2" sectionJoins="shared" pageTransitions="cross-document" prefetch="moderate" title={metadata.title} metadataOwner="platform" lang={metadata.language} surface={surface}>
+<SiteShell spacingPolicy="automatic-v2" sectionJoins="shared" pageTransitions="cross-document" prefetch="moderate" title={metadata.title} metadataOwner="platform" lang={metadata.language} surface={surface} skipLinkLabel={skipLinkLabel} criticalFonts={criticalFonts}>
   <Fragment slot="head">
     <StaticMetadata metadata={metadata} />
     <link rel="icon" type="image/svg+xml" href={routePath('/favicon.svg', routing)} />

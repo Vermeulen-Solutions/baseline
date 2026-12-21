@@ -349,10 +349,10 @@ export function strandedMarks({ limit = 40 } = {}) {
   return found;
 }
 
-/** The lines worth holding against what is behind them: solid, with a known colour, wide enough to sample. */
+/** The lines worth holding against what is behind them: every wrapped visual line that is solid, with a known colour, and wide enough to sample. */
 export function linesToSample(boxes = [], { minAlpha = 0.6, limit = 500 } = {}) {
-  return oncePerNode(solidLines(boxes, minAlpha).filter((b) => b.rgb && !b.turned && b.chars >= 3 && b.w >= 20 && b.h >= 6)).slice(0, limit)
-    .map((b) => ({ text: b.text, x: b.x, y: b.y, w: b.w, h: b.h, rgb: b.rgb, alpha: Math.min(1, b.alpha), need: b.size >= 24 ? 2 : 3, ...(b.letters && b.size < 72 ? { letters: b.letters } : {}) }));
+  return solidLines(boxes, minAlpha).filter((b) => b.rgb && !b.turned && b.chars >= 3 && b.w >= 20 && b.h >= 6).slice(0, limit)
+    .map((b) => ({ ...(b.node !== undefined ? { node: b.node } : {}), text: b.text, x: b.x, y: b.y, w: b.w, h: b.h, rgb: b.rgb, alpha: Math.min(1, b.alpha), need: b.size >= 24 ? 2 : 3, ...(b.letters && b.size < 72 ? { letters: b.letters } : {}) }));
 }
 
 /**
@@ -467,7 +467,7 @@ export function coveringShown(points) {
   const [left, top] = [scrollX, scrollY];
   const flat = (text) => text.replace(/\s+/g, ' ');
   const shown = points.map((point) => {
-    scrollTo(0, Math.max(0, point.y - innerHeight / 2));
+    scrollTo({ top: Math.max(0, point.y - innerHeight / 2), left: 0, behavior: 'instant' });
     const [x, y] = [point.x - scrollX, point.y - scrollY];
     if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return false;
     const over = document.elementFromPoint(x, y);
@@ -475,7 +475,7 @@ export function coveringShown(points) {
     for (let el = over; el && el.nodeType === 1; el = el.parentElement) { const position = getComputedStyle(el).position; if (position === 'fixed' || position === 'sticky') return false; }
     return Boolean(over) && !flat(over.textContent ?? '').includes(point.text.slice(0, 16));
   });
-  scrollTo(left, top);
+  scrollTo({ top, left, behavior: 'instant' });
   return shown;
 }
 
@@ -495,7 +495,7 @@ export async function sceneHold({ top, height, stage, inset }) {
   let any = false;
   for (let i = 0; i <= steps; i++) {
     const y = Math.round(start + ((end - start) * i) / steps);
-    scrollTo(0, y);
+    scrollTo({ top: y, left: 0, behavior: 'instant' });
     await frame();
     const animations = driven();
     if (animations.length) any = true;
@@ -1148,13 +1148,13 @@ export async function loadPendingImages() {
   const pending = [...document.querySelectorAll('img')].filter((img) => !img.complete || !img.currentSrc);
   for (const img of pending.slice(0, 60)) {
     if (!img.getClientRects().length) continue;
-    img.scrollIntoView({ block: 'center' });
+    img.scrollIntoView({ block: 'center', behavior: 'instant' });
     await Promise.race([
       new Promise((resolve) => { img.addEventListener('load', resolve, { once: true }); img.addEventListener('error', resolve, { once: true }); }),
       new Promise((resolve) => setTimeout(resolve, 4000)),
     ]);
   }
-  if (pending.length) scrollTo(0, 0);
+  if (pending.length) scrollTo({ top: 0, left: 0, behavior: 'instant' });
   return pending.length;
 }
 
@@ -1204,7 +1204,7 @@ export async function readLegibility(browser, page, { maxCutSize = 72 } = {}) {
     // Hidden in both pictures (a shadow that shows where the letters do not is still something to read by).
     const least = (a, b) => ({ ...(a.hidden <= b.hidden ? a : b), struck: (a.struck ?? []).filter((index) => (b.struck ?? []).includes(index)) });
     const hidden = grounds.length === 2 ? coveredText(lines, lines.map((_, i) => (grounds[0][i] && grounds[1][i] ? least(grounds[0][i], grounds[1][i]) : null))) : [];
-    if (hidden.length) { const shown = await page.evaluate(coveringShown, hidden); covered = hidden.filter((_, i) => shown[i]).map(({ text, hidden: share, letters, y }) => ({ text, hidden: share, ...(letters ? { letters } : {}), y })); }
+    if (hidden.length) { const shown = await page.evaluate(coveringShown, hidden); covered = oncePerNode(hidden.filter((_, i) => shown[i])).map(({ text, hidden: share, letters, y }) => ({ text, hidden: share, ...(letters ? { letters } : {}), y })); }
   }
   const stranded = await page.evaluate(strandedMarks).catch(() => []);
   return { collisions: collidingText(boxes), legibility: { cut: cutText(boxes, { maxSize: maxCutSize }), squeezed: squeezedText(boxes), tiny: tinyText(boxes), unreadable, covered, edge, placeholder: placeholderText(boxes), stranded } };
@@ -1231,13 +1231,13 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       let most = 0;
       const names = new Set(window.__animationsStarted ?? []);
       for (let y = 0; y < height; y += 600) {
-        scrollTo(0, y);
+        scrollTo({ top: y, left: 0, behavior: 'instant' });
         await new Promise((resolve) => setTimeout(resolve, 100));
         const running = document.getAnimations();
         most = Math.max(most, running.length);
         for (const animation of running) if (animation.animationName || animation.id) names.add(animation.animationName || animation.id);
       }
-      scrollTo(0, 0);
+      scrollTo({ top: 0, left: 0, behavior: 'instant' });
       // What an impression site must carry, read while motion is allowed (a pinned scene is an ordinary block under reduced motion).
       const vh = innerHeight;
       const pinnedScenes = [...document.querySelectorAll('body *')].filter((el) => {
@@ -1272,14 +1272,14 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       const frames = [];
       const over = new Map();
       for (const at of [0.08, 0.5, 0.92]) {
-        await page.evaluate((y) => scrollTo(0, y), Math.round(top + (trackHeight - 900) * at));
+        await page.evaluate((y) => scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.round(top + (trackHeight - 900) * at));
         await page.waitForTimeout(700);
         frames.push('data:image/png;base64,' + (await page.screenshot()).toString('base64'));
         for (const pair of collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))) over.set(`${pair.over}|${pair.under}`, pair);
       }
       motion.impression.sceneCollisions = [...over.values()];
       motion.impression.sceneHold = await page.evaluate(sceneHold, motion.impression.sceneTrack).catch(() => null);
-      await page.evaluate(() => scrollTo(0, 0));
+      await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
       const differ = await browser.newPage();
       try { motion.impression.sceneChange = Math.max(await differ.evaluate(changedFraction, [frames[0], frames[1]]), await differ.evaluate(changedFraction, [frames[1], frames[2]]), await differ.evaluate(changedFraction, [frames[0], frames[2]])); }
       finally { await differ.close(); }
@@ -1288,7 +1288,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
     await page.evaluate(loadPendingImages);
     const model = await page.evaluate(measurePage);
     model.width = width;
-    await page.evaluate(() => scrollTo(0, 0));
+    await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
     await page.waitForTimeout(150);
     Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });
     for (const section of model.sections) { section.itemRun = longestItemRun(section.itemRows); delete section.itemRows; }
@@ -1373,7 +1373,7 @@ async function main() {
         });
         await laptop.emulateMedia({ reducedMotion: 'reduce' });
         await laptop.evaluate(loadPendingImages);
-        await laptop.evaluate(() => scrollTo(0, 0));
+        await laptop.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
         await laptop.waitForTimeout(150);
         Object.assign(model.laptop, await readLegibility(browser, laptop));
         await laptop.close();
@@ -1404,7 +1404,7 @@ async function main() {
         });
         await phone.emulateMedia({ reducedMotion: 'reduce' });
         await phone.evaluate(loadPendingImages);
-        await phone.evaluate(() => scrollTo(0, 0));
+        await phone.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
         await phone.waitForTimeout(150);
         Object.assign(model.narrow, await readLegibility(browser, phone, { maxCutSize: 200 }));
         await phone.close();

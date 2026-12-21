@@ -1,22 +1,29 @@
 ---
 import type { HTMLAttributes } from 'astro/types';
+import { layoutStyle, type LayoutGap } from '../lib/layout-style';
 
-type Props = HTMLAttributes<'div'>;
-const { class: className, ...attributes } = Astro.props;
+interface Props extends HTMLAttributes<'div'> {
+  /** Token name (`grid`, `content`, `s`, `m`, `l` …) or a CSS length. */
+  gap?: LayoutGap;
+}
+const { gap, class: className, style, ...attributes } = Astro.props;
 ---
-<div {...attributes} class:list={['sidebar', className]}><slot /></div>
-<style>
+<div {...attributes} class:list={['sidebar', className]} style={layoutStyle(style, '--sidebar-gap', gap)}><slot /></div>
+<style is:global>
+/* Zero-specificity default rules so site stylesheets in @layer components can restyle
+   .sidebar or custom sidebar classes with plain selectors without fighting Astro's
+   [data-astro-cid-*] attribute specificity. */
 @layer components {
-  .sidebar { display: flex; flex-wrap: wrap; gap: var(--sidebar-gap, var(--spacing-grid)); }
-  .sidebar > :global(*) { min-inline-size: 0; overflow-wrap: anywhere; }
+  :where(.sidebar) { display: flex; flex-wrap: wrap; gap: var(--sidebar-gap, var(--spacing-grid)); }
+  :where(.sidebar > *) { min-inline-size: 0; overflow-wrap: anywhere; }
   /* Main content stays first in DOM and reading order, including in RTL. */
-  .sidebar > :global(:first-child) {
+  :where(.sidebar > :first-child) {
     flex: 999 1 0;
     min-inline-size: min(100%, var(--sidebar-main-min, 60%));
   }
-  .sidebar > :global(:nth-child(2)) {
+  :where(.sidebar > :nth-child(2)) {
     flex: 1 1 var(--sidebar-basis, calc(var(--measure-reading) / 3));
   }
-  .sidebar > :global(:only-child) { flex-basis: 100%; }
+  :where(.sidebar > :only-child) { flex-basis: 100%; }
 }
 </style>

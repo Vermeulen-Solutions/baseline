@@ -9,7 +9,7 @@ export const SOURCED_FLOOR = Object.freeze([]);
 export const floorCodes = () => [...FLOOR];
 /**
  * Five or more sections whose gaps all lie within the larger of 16px and a tenth of the middle gap: an even beat.
- * A page with a pause (data-pause gives three steps) or a tight join (half a step) breaks it.
+ * A page with a pause (data-pause gives 1.75 steps on shared ground, 2.5 across a ground change) or a tight join (half a step) breaks it.
  */
 export function evenRhythm(gaps = []) {
   if (gaps.length < 4 || gaps.some((gap) => gap < 0)) return false;
@@ -225,7 +225,7 @@ export function collidingText(boxes = [], { minAlpha = 0.6 } = {}) {
 }
 
 export const solidLines = (boxes, minAlpha) => boxes.filter((b) => b.alpha >= minAlpha && b.upright !== false);
-export const oncePerNode = (boxes) => { const seen = new Set(); return boxes.filter((b) => !seen.has(b.node) && seen.add(b.node)); };
+export const oncePerNode = (boxes) => { const seen = new Set(); return boxes.filter((b) => b.node === undefined || (!seen.has(b.node) && seen.add(b.node))); };
 
 /**
  * Lines of text that a frame or the edge of the screen cuts off: solid, up to 72px (a word set larger may
@@ -277,17 +277,18 @@ export function edgeText(boxes = [], { minAlpha = 0.6, maxSize = 72 } = {}) {
 
 /** Lines that cannot be told from the picture behind them: `grounds` is what groundsBehind returned for `lines`. */
 export function unreadableText(lines = [], grounds = [], { minLow = 0.3, minSpread = 8, worstFactor = 0.85, maxLumaStd = 0.12 } = {}) {
-  return lines.map((line, i) => ({ line, ground: grounds[i] })).map(({ line, ground }) => {
+  const failed = lines.map((line, i) => ({ line, ground: grounds[i] })).map(({ line, ground }) => {
     if (!ground || ground.spread < minSpread || (ground.painted !== undefined && ground.painted < 0.02)) return null;
-    if (ground.low >= minLow) return { text: line.text, low: ground.low, y: line.y };
+    if (ground.low >= minLow) return { node: line.node, hit: { text: line.text, low: ground.low, y: line.y } };
     if (ground.worstCellMed !== undefined && ground.worstCellMed < line.need * worstFactor) {
-      return { text: line.text, low: ground.low, y: line.y, reason: 'pocket', worstCellMed: ground.worstCellMed, ...(ground.worstP15 !== undefined ? { worstP15: ground.worstP15 } : {}) };
+      return { node: line.node, hit: { text: line.text, low: ground.low, y: line.y, reason: 'pocket', worstCellMed: ground.worstCellMed, ...(ground.worstP15 !== undefined ? { worstP15: ground.worstP15 } : {}) } };
     }
     if (line.h >= 28 && ground.lastLineP20 !== undefined && ground.bgStd !== undefined && ground.bgStd >= maxLumaStd && ground.lastLineP20 < line.need * worstFactor) {
-      return { text: line.text, low: ground.low, y: line.y, reason: 'last-line', lastLineP20: ground.lastLineP20, bgStd: ground.bgStd };
+      return { node: line.node, hit: { text: line.text, low: ground.low, y: line.y, reason: 'last-line', lastLineP20: ground.lastLineP20, bgStd: ground.bgStd } };
     }
     return null;
   }).filter(Boolean);
+  return oncePerNode(failed).map(({ hit }) => hit);
 }
 
 /**
@@ -307,10 +308,10 @@ export function coveredText(lines = [], grounds = [], { minShare = 1 / 16, minWi
         const [struck, count] = [ground.struck ?? [], line.letters?.length ?? 0];
         if (ground.painted < minPainted || !struck.length || count < 4 || struck.length > maxStruck * count) return null;
         const [at, wide] = line.letters[struck[0]];
-        return { text: line.text, hidden: Math.max(0.01, Math.round(100 * struck.length / count) / 100), letters: struck.length, x: Math.round(at + wide / 2), y: Math.round(line.y + line.h / 2) };
+        return { ...(line.node !== undefined ? { node: line.node } : {}), text: line.text, hidden: Math.max(0.01, Math.round(100 * struck.length / count) / 100), letters: struck.length, x: Math.round(at + wide / 2), y: Math.round(line.y + line.h / 2) };
       }
       const x = whole ? line.x + line.w / 2 : ground.side === 'left' ? line.x + width / 2 : line.x + line.w - width / 2;
-      return { text: line.text, hidden: whole ? 1 : Math.round(100 * ground.hidden) / 100, x: Math.round(x), y: Math.round(line.y + line.h / 2) };
+      return { ...(line.node !== undefined ? { node: line.node } : {}), text: line.text, hidden: whole ? 1 : Math.round(100 * ground.hidden) / 100, x: Math.round(x), y: Math.round(line.y + line.h / 2) };
     }).filter(Boolean);
 }
 

@@ -486,7 +486,7 @@ test('text-collision reports the places with the width or the scene they were se
 test('the collision measure reads the page from its top, skips unpainted text and leaves a sticky bar out of scene frames', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  assert.ok(source.includes('await page.evaluate(() => scrollTo(0, 0));\n    await page.waitForTimeout(150);\n    Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });'));
+  assert.ok(source.includes("await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));\n    await page.waitForTimeout(150);\n    Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });"));
   assert.ok(source.includes('el.checkVisibility?.({ visibilityProperty: true }) === false'));
   assert.ok(source.includes('if (f.fixed || f.unknown || (viewportOnly && f.bar)) continue;'));
   assert.ok(source.includes('collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))'));
@@ -536,6 +536,20 @@ test('a line that cannot be told from the picture behind it is found from its gr
   assert.deepEqual(unreadableText(lines, [{ low: 0.12, spread: 40, lastLineP20: 1.5, bgStd: 0.18 }, { low: 0.12, spread: 40, lastLineP20: 1.5, bgStd: 0.18 }]), [
     { text: 'La terrasse, sous la glycine', low: 0.12, y: 2244, reason: 'last-line', lastLineP20: 1.5, bgStd: 0.18 },
   ]);
+
+  // Multi-line wrapped text node: line 1 sits in calm dark shadow, line 2 crosses bright jersey highlights, line 3 also fails.
+  // linesToSample must sample every visual line of the wrapped node, and unreadableText reports once at the first failing line.
+  const wrappedHeading = [
+    { el: 0, node: 9, chars: 38, text: 'Le hockey sur gazon au bord du Léman', x: 80, y: 180, w: 520, h: 44, alpha: 1, size: 52, upright: true, turned: false, rgb: [245, 245, 245] },
+    { el: 0, node: 9, chars: 38, text: 'Le hockey sur gazon au bord du Léman', x: 80, y: 236, w: 410, h: 44, alpha: 1, size: 52, upright: true, turned: false, rgb: [245, 245, 245] },
+    { el: 0, node: 9, chars: 38, text: 'Le hockey sur gazon au bord du Léman', x: 80, y: 292, w: 260, h: 44, alpha: 1, size: 52, upright: true, turned: false, rgb: [245, 245, 245] },
+  ];
+  const wrappedSampled = linesToSample(wrappedHeading);
+  assert.equal(wrappedSampled.length, 3, 'every wrapped visual line of a multi-line node must be sampled');
+  assert.deepEqual(
+    unreadableText(wrappedSampled, [{ low: 0.04, spread: 28 }, { low: 0.62, spread: 46 }, { low: 0.75, spread: 42 }]),
+    [{ text: 'Le hockey sur gazon au bord du Léman', low: 0.62, y: 236 }],
+  );
 });
 
 test('short-height laptop (1366x768) legibility and heading clearance findings are merged without double-counting wide failures', async () => {
@@ -608,7 +622,7 @@ test('a line whose letters do not show at one end, or at all, is a candidate for
   assert.deepEqual(coveredText(lines, [{ low: 0, spread: 3 }, null, null, null]), []);
   const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   // A candidate counts only when something else than its own element lies on top at that point, and a bar that rides over the page is not that.
-  assert.match(source, /covered = hidden\.filter\(\(_, i\) => shown\[i\]\)/);
+  assert.match(source, /covered = oncePerNode\(hidden\.filter\(\(_, i\) => shown\[i\]\)\)/);
   assert.match(source, /position === 'fixed' \|\| position === 'sticky'\) return false/);
 });
 

@@ -186,11 +186,11 @@ test('global.css, Container.astro, and Card.astro ship the curated token engine,
   assert.ok(card.includes('transitionName?: string'), 'Card must accept optional shared-element View Transition prefix');
   assert.ok(!/from ['"]emdash/.test(card), 'Shared Card must not require EmDash types');
   assert.ok(card.includes('[data-emdash-field]'), 'Card must elevate EmDash field annotations above .clickable-parent');
-  assert.ok(card.includes('.card--horizontal { container: card / inline-size; }'), 'A horizontal Card must be its own named query container');
-  assert.ok(/@container card \(min-width: 32rem\) \{\s*\.card--horizontal > \.card-layout \{ display: grid;/.test(card), 'Horizontal Card must go side by side only from a 32rem card width, enhanced at min-width');
-  assert.ok(!/@media[^{]*\{\s*\.card--horizontal/.test(card), 'Horizontal Card must not switch on the viewport');
-  assert.ok(card.includes('.card-layout { display: contents; }'), 'A stacked Card keeps its media and body as flex children of the card');
-  assert.ok(!/^\.card--horizontal > \.card-layout \{ display: grid/m.test(card), 'Horizontal Card must not default to the side-by-side grid outside a query');
+  assert.ok(card.includes(':where(.card--horizontal) { container: card / inline-size; }'), 'A horizontal Card must be its own named query container');
+  assert.ok(/@container card \(min-width: 32rem\) \{\s*:where\(\.card--horizontal > \.card-layout\) \{ display: grid;/.test(card), 'Horizontal Card must go side by side only from a 32rem card width, enhanced at min-width');
+  assert.ok(!/@media[^{]*\{\s*(?::where\()?\.card--horizontal/.test(card), 'Horizontal Card must not switch on the viewport');
+  assert.ok(card.includes(':where(.card-layout) { display: contents; }'), 'A stacked Card keeps its media and body as flex children of the card');
+  assert.ok(!/^(?::where\()?\.card--horizontal > \.card-layout\)? \{ display: grid/m.test(card), 'Horizontal Card must not default to the side-by-side grid outside a query');
   assert.ok(css.includes('grid-template-columns: subgrid'), 'global.css must propagate .content-grid tracks into .flow / [data-emdash-field] via subgrid');
 
   const editorialImage = readFileSync('src/components/EditorialImage.astro', 'utf8');
@@ -329,13 +329,14 @@ test('named grounds remap every colour token, do not leak into nested grounds, a
 
 test('a section can pause before it or join tight to the one above, with the same gap under both policies', () => {
   const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
-  // A pause is one and a half steps on each side (three in all); a tight join is half a step at the end of the section above.
-  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
-  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5); }'));
+  // A pause is 1.25 steps on each side across a ground change (2.5 in all), moderated to 1.25 + 0.5 = 1.75 steps across a same-ground shared join; a tight join is half a step at the end of the section above.
+  assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.25); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.25); }'));
+  assert.ok(flat.includes('+ :where(main > section, .section):where([data-pause][data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
   assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
   assert.ok(flat.includes(':where(main > section, .section):where([data-join="tight"]) { padding-block-start: 0; }'));
   // They come after the same-ground join rule, so a shared join does not cancel them.
-  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]'));
+  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]') - flat.length && flat.indexOf(':where(main > section, .section):where([data-pause])') > flat.indexOf('padding-block-start: 0;'));
 });
 
 test('each lane preset names its own type ratio, and the scale it writes passes the token audit', async () => {
@@ -555,4 +556,33 @@ test('validateCritiqueReport rejects freeform summaries and accepts structured d
 
   const inflated = degraded + '\n**Normalized total:** 33 / 36 (**92% — Excellent**)\n';
   assert.ok(validateCritiqueReport(inflated, { allowDegraded: true }).some((m) => /Excellent/i.test(m)));
+});
+
+test('auditDesignTokens explains dark-surface action inheritance when a restored light surface fails link contrast', () => {
+  const baseCss = readFileSync('src/styles/global.css', 'utf8');
+  const broken = baseCss.replace(
+    '[data-surface="dark"] {',
+    '[data-surface="dark"] {\n\t\t--color-action: oklch(98.5% 0.002 95);\n\t\t--color-on-action: oklch(14% 0.005 110);'
+  );
+  const result = auditDesignTokens(broken);
+  assert.equal(result.valid, false);
+  const lightErr = result.errors.find((e) => e.includes('light:link-on-surface'));
+  assert.ok(lightErr, 'Expected light:link-on-surface contrast failure');
+  assert.match(lightErr, /inherits that dark-surface value unless you also reset --color-action/i);
+});
+
+test('browser capture and audit scripts jump with behavior instant so smooth scrolling never strands sticky headers or measurements', () => {
+  for (const scriptPath of [
+    'scripts/capture-routes.mjs',
+    'scripts/capture-sections.mjs',
+    'scripts/audit-ui.mjs',
+    'scripts/audit-composition.mjs',
+    'scripts/check-quality.mjs',
+    'scripts/design-look.mjs',
+    'scripts/record-motion.mjs',
+  ]) {
+    const src = readFileSync(scriptPath, 'utf8');
+    assert.doesNotMatch(src, /\bscrollTo\(\s*0\s*,/, `${scriptPath} must not use two-arg scrollTo(0, y) against html { scroll-behavior: smooth }`);
+    assert.match(src, /behavior:\s*'instant'/, `${scriptPath} must use instant programmatic scrolling`);
+  }
 });

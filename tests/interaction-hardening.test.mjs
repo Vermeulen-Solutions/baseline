@@ -155,8 +155,8 @@ test('card media zoom is a tokenized, composited, motion-gated hover and focus e
   // Off by default: the same zoom on every card of every site is template chrome; a world sets its own.
   assert.match(card, /--card-media-hover-scale: 1;/);
   assert.match(card, /transition: scale var\(--duration-slower, 380ms\) var\(--ease-world, var\(--ease-smooth, ease\)\);/);
-  assert.match(card, /@media \(hover: hover\) and \(pointer: fine\) and \(prefers-reduced-motion: no-preference\) \{\n  \.card--clickable:hover \.card-media :global\(img\) \{ scale: var\(--card-media-hover-scale\); \}/);
-  assert.match(card, /\.card--clickable:focus-within:has\(:focus-visible\) \.card-media :global\(img\) \{ scale: var\(--card-media-hover-scale\); \}/);
+  assert.match(card, /@media \(hover: hover\) and \(pointer: fine\) and \(prefers-reduced-motion: no-preference\) \{\n  :where\(\.card--clickable:hover \.card-media img\) \{ scale: var\(--card-media-hover-scale\); \}/);
+  assert.match(card, /:where\(\.card--clickable:focus-within:has\(:focus-visible\) \.card-media img\) \{ scale: var\(--card-media-hover-scale\); \}/);
   assert.doesNotMatch(card, /transition:[^;]*\b(?:width|height|margin|padding)\b/, 'no layout-property transitions');
 });
 
