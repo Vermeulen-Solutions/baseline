@@ -620,7 +620,7 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
         lcp: window.__qualityLcp,
         title: document.title,
         description: document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '',
-        robots: [...document.querySelectorAll('meta[name="robots"]')].map(el => el.getAttribute('content') ?? ''),
+        robots: [...document.querySelectorAll('meta[name="robots" i]')].map(el => el.getAttribute('content') ?? ''),
         shareImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? '',
         canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? '',
         ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') ?? '',

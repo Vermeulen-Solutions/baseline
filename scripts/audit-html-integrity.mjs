@@ -63,24 +63,49 @@ function schemaValid(value, inherited = false) {
 
 const leaked = relative => relative.split('/').some(part => /^(?:_styleguide|_form-recovery)(?:[._-]|$)|^(?:__fixtures__|fixtures?|tests?|__tests__|dev-fixtures)(?:\.|$)/i.test(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(relative);
 
-// Count document-level <title> tags while skipping inline <svg><title> elements, comments, raw text, and quiet containers.
+// Count document-level <title> tags while skipping inline <svg><title> elements, comments,
+// raw-text elements, quiet containers (including nested ones), and quoted tag attributes.
 function countDocumentTitles(html) {
-  const stripped = html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(/<(script|style|textarea|template|noscript|code|pre)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const RAW_SKIP = new Set(['script', 'style', 'textarea']);
+  const QUIET_SKIP = new Set(['template', 'noscript', 'code', 'pre']);
+  const pattern = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
   let count = 0;
   let svgDepth = 0;
-  const tagRe = /<(\/?)(svg|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
   let match;
-  while ((match = tagRe.exec(stripped))) {
+  while ((match = pattern.exec(html))) {
+    if (!match[2]) continue;
     const isClose = match[1] === '/';
     const tag = match[2].toLowerCase();
-    const selfClose = /\/\s*>$/.test(match[0]);
+    const selfClose = /\/\s*$/.test(match[3]);
+    if (!isClose && RAW_SKIP.has(tag)) {
+      const closing = new RegExp(`</${tag}\\s*>`, 'gi');
+      closing.lastIndex = pattern.lastIndex;
+      const end = closing.exec(html);
+      pattern.lastIndex = end ? closing.lastIndex : html.length;
+      continue;
+    }
+    if (!isClose && QUIET_SKIP.has(tag) && !selfClose) {
+      const boundary = new RegExp(`<(\\/?)${tag}\\b((?:[^>"']|"[^"]*"|'[^']*')*)>`, 'gi');
+      boundary.lastIndex = pattern.lastIndex;
+      let depth = 1;
+      let next;
+      while ((next = boundary.exec(html))) {
+        if (next[1]) depth -= 1;
+        else if (!/\/\s*$/.test(next[2])) depth += 1;
+        if (depth === 0) break;
+      }
+      pattern.lastIndex = next ? boundary.lastIndex : html.length;
+      continue;
+    }
     if (tag === 'svg') {
       if (isClose) svgDepth = Math.max(0, svgDepth - 1);
       else if (!selfClose) svgDepth += 1;
     } else if (tag === 'title' && !isClose && svgDepth === 0) {
       count += 1;
+      const closing = /<\/title\s*>/gi;
+      closing.lastIndex = pattern.lastIndex;
+      const end = closing.exec(html);
+      pattern.lastIndex = end ? closing.lastIndex : html.length;
     }
   }
   return count;

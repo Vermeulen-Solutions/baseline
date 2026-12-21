@@ -58,7 +58,7 @@ export function serve({ dir, port }) {
   const server = createServer((req, res) => {
     const rawUrl = req.url ?? '/';
     const boundPort = server.address()?.port ?? port;
-    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//')) {
+    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//') || rawUrl.startsWith('/\\')) {
       res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Bad request');
       return;
@@ -69,7 +69,7 @@ export function serve({ dir, port }) {
       res.end('Bad request');
       return;
     }
-    if (parsed.protocol !== 'http:') {
+    if (parsed.protocol !== 'http:' || parsed.origin !== 'http://127.0.0.1' || parsed.pathname.startsWith('//')) {
       res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Bad request');
       return;
@@ -100,8 +100,7 @@ export function serve({ dir, port }) {
     createReadStream(file).pipe(res);
   });
   server.on('connect', (_req, socket) => {
-    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n');
-    socket.destroy();
+    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n', () => socket.destroy());
   });
   server.listen(port, '127.0.0.1');
   return server;

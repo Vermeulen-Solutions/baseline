@@ -309,7 +309,7 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
   const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
     const contentType = String(upstreamRes.headers['content-type'] ?? '');
     const isHtml = /\btext\/html\b/i.test(contentType);
-    const outHeaders = { ...upstreamRes.headers, 'cache-control': 'no-store' };
+    const outHeaders = { 'x-content-type-options': 'nosniff', ...upstreamRes.headers, 'cache-control': 'no-store' };
     for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
       if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
     }
@@ -332,7 +332,7 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
 
   upstream.on('error', (error) => {
     if (!res.headersSent) {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end(`Upstream proxy error: ${error.message}`);
     }
   });
@@ -714,7 +714,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
   server = createServer(async (req, res) => {
     const rawUrl = req.url || '/';
-    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//')) {
+    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//') || rawUrl.startsWith('/\\')) {
       res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Bad request');
       return;
@@ -725,7 +725,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       res.end('Bad request');
       return;
     }
-    if (url.protocol !== 'http:') {
+    if (url.protocol !== 'http:' || url.origin !== 'http://127.0.0.1' || url.pathname.startsWith('//')) {
       res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Bad request');
       return;
@@ -733,6 +733,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     const boundPort = server.address()?.port ?? port;
     if (!isLoopbackHost(req.headers.host, boundPort)) {
       sendJson(res, 403, { error: 'Forbidden host' });
+      return;
+    }
+    if (isCrossSiteFetch(req)) {
+      sendJson(res, 403, { error: 'Forbidden cross-site request' });
       return;
     }
 
@@ -765,8 +769,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   });
 
   server.on('connect', (_req, socket) => {
-    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n');
-    socket.destroy();
+    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n', () => socket.destroy());
   });
 
   server.on('close', () => {
@@ -785,9 +788,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     });
     server.on('upgrade', (req, socket, head) => {
       const boundPort = server.address()?.port ?? port;
-      if (!isLoopbackHost(req.headers.host, boundPort)) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+      if (!isLoopbackHost(req.headers.host, boundPort) || (req.headers.origin && !isLoopbackOrigin(req.headers.origin, boundPort)) || isCrossSiteFetch(req)) {
+        if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
         return;
       }
       upgradeSockets.add(socket);

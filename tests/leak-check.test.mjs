@@ -48,7 +48,7 @@ test('scanDirectoryForLeaks detects expanded token prefixes, DB URIs, credential
       ['sk', 'ant', `api03-${alpha}`].join('-'),
       ['sk', 'proj', alpha].join('-'),
       ['rk', 'live', alpha].join('_'),
-      ['pk', 'live', alpha].join('_'),
+      ['rk', 'test', alpha].join('_'),
       ['glpat', alpha.slice(0, 24)].join('-'),
       ['glrt', alpha.slice(0, 24)].join('-'),
       ['hf', alpha].join('_'),
@@ -77,7 +77,6 @@ test('scanDirectoryForLeaks detects expanded token prefixes, DB URIs, credential
       'Anthropic API key',
       'OpenAI project API key',
       'Stripe restricted key',
-      'Stripe publishable live key',
       'GitLab token',
       'Hugging Face token',
       'SendGrid API key',
@@ -94,11 +93,12 @@ test('scanDirectoryForLeaks detects expanded token prefixes, DB URIs, credential
       assert.ok(findings.some((msg) => msg.includes(label)), `expected finding for ${label}; got ${JSON.stringify(findings)}`);
     }
 
-    // Benign placeholders and JS property access must not trigger false positives.
+    // Benign placeholders, client-side Stripe publishable keys, and JS property access must not trigger false positives.
     const cleanRoot = mkdtempSync(join(tmpdir(), 'leak-check-clean-'));
     try {
       const placeholder = ['postgres://user', 'pass@example.com/db'].join(':');
-      writeFileSync(join(cleanRoot, 'app.js'), `const dsn = "${placeholder}"; const x = this.internal; const y = obj.internal;`);
+      const publishable = ['pk', 'live', alpha].join('_');
+      writeFileSync(join(cleanRoot, 'app.js'), `const dsn = "${placeholder}"; const pk = "${publishable}"; const x = this.internal; const y = obj.internal;`);
       assert.deepEqual(scanDirectoryForLeaks(cleanRoot), []);
     } finally {
       rmSync(cleanRoot, { recursive: true, force: true });
@@ -114,6 +114,21 @@ test('hasSensitiveFilename flags credential and key files while allowing safe te
   }
   for (const ok of ['index.html', '.env.example', '.env.sample', '.env.template', 'id_rsa.pub', 'notes.md', 'src/env.ts', '']) {
     assert.equal(hasSensitiveFilename(ok), false, `expected safe: ${ok}`);
+  }
+
+  // scanDirectoryForLeaks enforces hasSensitiveFilename even for non-text extensions like .env and .key.
+  const dir = mkdtempSync(join(tmpdir(), 'leak-check-files-'));
+  try {
+    mkdirSync(join(dir, '.ssh'), { recursive: true });
+    writeFileSync(join(dir, '.env'), 'PORT=4321\n');
+    writeFileSync(join(dir, 'server.key'), 'not-even-a-pem-header');
+    writeFileSync(join(dir, '.ssh', 'config'), 'Host internal');
+    writeFileSync(join(dir, '.env.example'), 'SITE_URL=https://example.com\n');
+    writeFileSync(join(dir, 'id_rsa.pub'), 'ssh-rsa AAAA');
+    const flagged = scanDirectoryForLeaks(dir).map((f) => f.file).sort();
+    assert.deepEqual(flagged, ['.env', '.ssh/config', 'server.key']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

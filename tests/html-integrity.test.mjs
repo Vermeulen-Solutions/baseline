@@ -334,10 +334,13 @@ test('HTML auditor flags duplicate head metadata while ignoring inline SVG title
   </head><body></body></html>`,
   'clean/index.html': `<!doctype html><html><head>
     <title>Clean</title>
-    <meta name="description" content="Only one">
+    <meta name="description" content="How to write a <title> tag safely">
     <link rel="canonical" href="https://example.com/clean/">
     <meta name="robots" content="index, follow">
   </head><body>
+    <div data-snippet="<title>Not a real title</title>"></div>
+    <template><template></template><title>Nested template title</title></template>
+    <noscript><title>Noscript title</title></noscript>
     <svg><title>Icon A</title></svg>
     <svg><title>Icon B</title></svg>
   </body></html>`,
@@ -354,6 +357,9 @@ test('HTML auditor validates twitter:image and twitter:image:src use absolute HT
   'index.html': `<!doctype html><html><head>
     <title>Card</title>
     <meta name="twitter:image" content="/relative.png">
+    <meta name="twitter:image" content="//cdn.example.com/proto-rel.png">
+    <meta name="twitter:image" content="data:image/png;base64,AAAA">
+    <meta name="twitter:image" content="https://user:pass@example.com/cred.png">
     <meta property="twitter:image:src" content="javascript:alert(1)">
     <meta name="twitter:image" content="">
   </head><body></body></html>`,
@@ -364,6 +370,6 @@ test('HTML auditor validates twitter:image and twitter:image:src use absolute HT
   </head><body></body></html>`,
 }, root => {
   const errors = auditHTMLIntegrity(root).errors;
-  assert.equal(errors.filter(e => e.file === 'index.html' && e.rule === 'twitter-card').length, 3);
+  assert.equal(errors.filter(e => e.file === 'index.html' && e.rule === 'twitter-card').length, 6);
   assert.deepEqual(errors.filter(e => e.file === 'ok/index.html'), []);
 }));

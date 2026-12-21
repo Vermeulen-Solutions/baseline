@@ -15,8 +15,7 @@ const SECRET_PATTERNS = [
   { rule: 'secret-leak', label: 'AWS key ID', re: /\b(?:ASIA|AIDA|AROA)[0-9A-Z]{16}\b/ },
   { rule: 'secret-leak', label: 'Stripe live key', re: /\bsk_live_[A-Za-z0-9]{20,}\b/ },
   { rule: 'secret-leak', label: 'Stripe test key', re: /\bsk_test_[A-Za-z0-9]{20,}\b/ },
-  { rule: 'secret-leak', label: 'Stripe restricted key', re: /\brk_live_[A-Za-z0-9]{20,}\b/ },
-  { rule: 'secret-leak', label: 'Stripe publishable live key', re: /\bpk_live_[A-Za-z0-9]{20,}\b/ },
+  { rule: 'secret-leak', label: 'Stripe restricted key', re: /\brk_(?:live|test)_[A-Za-z0-9]{20,}\b/ },
   { rule: 'secret-leak', label: 'webhook signing secret', re: /\bwhsec_[A-Za-z0-9]{20,}\b/ },
   { rule: 'secret-leak', label: 'Anthropic API key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/ },
   { rule: 'secret-leak', label: 'OpenAI project API key', re: /\bsk-proj-[A-Za-z0-9_-]{20,}\b/ },
@@ -113,8 +112,12 @@ export function scanDirectoryForLeaks(rootDir, {
         visit(path.join(dir, entry.name), relative);
         continue;
       }
-      if (!entry.isFile() || !TEXT_FILE.test(entry.name)) continue;
+      if (!entry.isFile()) continue;
       if (skipPath?.(relative)) continue;
+      if (hasSensitiveFilename(relative)) {
+        findings.push({ file: relative, rule: 'secret-leak', message: `Sensitive credential or environment file emitted in ${relative}` });
+      }
+      if (!TEXT_FILE.test(entry.name)) continue;
       const full = path.join(dir, entry.name);
       const stat = fs.statSync(full);
       if (stat.size > MAX_BYTES) continue;

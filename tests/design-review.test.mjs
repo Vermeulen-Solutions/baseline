@@ -1811,13 +1811,22 @@ test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on
     const staticHtmlRes = await fetch(`${staticBase}/`);
     assert.equal(staticHtmlRes.headers.get('x-content-type-options'), 'nosniff');
 
-    // sec-fetch-site rejects cross-site, allows same-origin / same-site / none / absent.
+    // sec-fetch-site rejects cross-site across review, static, and proxy routes; allows same-origin / same-site / none / absent.
     const crossSite = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
     assert.equal(crossSite.status, 403);
+    assert.equal((await fetch(`${staticBase}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     for (const allowed of ['same-origin', 'same-site', 'none']) {
       const ok = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': allowed } });
       assert.equal(ok.status, 200, `sec-fetch-site ${allowed} should be allowed`);
     }
+
+    // WebSocket upgrade rejects forged Origin (CSWSH guard).
+    const badWsOrigin = await sendRawHttp(
+      proxyPort,
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nOrigin: https://evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+    );
+    assert.match(badWsOrigin, /^HTTP\/1\.1 403 /);
 
     // Host check enforced on static and proxy paths, not only /__review/*.
     const staticBadHost = await sendRawHttp(staticPort, `GET / HTTP/1.1\r\nHost: evil.example:${staticPort}\r\nConnection: close\r\n\r\n`);
@@ -1844,6 +1853,8 @@ test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on
     const payloads = [
       `GET // HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
       `GET ///x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET /\\evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET http://evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
       `GET http://[::1 HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
       `GET /%zz HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
       `OPTIONS * HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,

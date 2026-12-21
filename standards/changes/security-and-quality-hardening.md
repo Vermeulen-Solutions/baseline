@@ -11,7 +11,7 @@ database: no
 
 `scripts/design-review.mjs` and `scripts/serve-static.mjs` now validate request URLs and `Host` headers across all routes (including static and proxy paths), reject protocol-relative `//` targets, `OPTIONS *`, and `CONNECT`, return `400` on invalid `decodeURIComponent` sequences, reject `Sec-Fetch-Site: cross-site` with `403` while allowing absent headers for CLI clients, and emit `X-Content-Type-Options: nosniff` (plus `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, and `frame-ancestors 'none'` on `/__review/shell`).
 
-`scripts/leak-check.mjs` expands secret and private-host scanning (additional API token prefixes, AWS temporary/IAM key IDs, database URIs, credentialed URLs skipping benign placeholders, Slack/Discord/Teams webhook URLs, and internal host suffixes scoped to avoid JS property false positives), and exports `hasSensitiveFilename()`.
+`scripts/leak-check.mjs` expands secret and private-host scanning (additional API token prefixes, AWS temporary/IAM key IDs, database URIs, credentialed URLs skipping benign placeholders, Slack/Discord/Teams webhook URLs, and internal host suffixes scoped to avoid JS property false positives), exports `hasSensitiveFilename()`, and flags sensitive credential/environment files emitted into scanned output directories.
 
 `scripts/lib/quality-rules.mjs` and `scripts/check-quality.mjs` now verify `og:url` matches `<link rel="canonical">` (`canonicalOgUrlIssues` / `og-url-mismatch`) and inspect every `<meta name="robots">` tag via `querySelectorAll` (`hasNoindexMeta`) so a conflicting `noindex` tag is never ignored.
 
