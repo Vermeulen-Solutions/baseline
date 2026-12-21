@@ -3,8 +3,8 @@
 // open archives (Wikimedia Commons, The Met, Cleveland Museum of Art, V&A, NASA), the colours of the
 // client's own photographs, rendered style digests, and pixel-accurate image inspection helpers.
 //
-//   npm run design:world -- search "enamel sign" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--sheet] [--out audit/world]
-//   npm run design:world -- get 12345,met:436524 [--out audit/world] [--width 1600]
+//   npm run design:world -- search "enamel sign; pressure gauge" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--no-sheet] [--out audit/world]
+//   npm run design:world -- get A3,B5,met:436524 [--out audit/world] [--width 1600]
 //   npm run design:world -- palette src/assets/photos [--colours 6]
 //   npm run design:world -- faces stencil --text "<the site's display line>" [--count 8] [--include "<family>"]
 //   npm run design:world -- layers https://example.org/ [--at ".hero"] [--width 1440] [--limit 24] [--out audit/references/a/layers.md]
@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API = 'https://commons.wikimedia.org/w/api.php';
 const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
+const MET_SEARCH_API = 'https://collectionapi.metmuseum.org/public/collection/v1.1/search';
 const CMA_API = 'https://openaccess-api.clevelandart.org/api/artworks/';
 const VAM_API = 'https://api.vam.ac.uk/v2';
 const NASA_API = 'https://images-api.nasa.gov';
@@ -127,7 +128,7 @@ export function parseArgs(argv) {
     ? { command, subject, limit: 24, out: null, width: 1440, colours: 6, count: 8, line: null, include: [], at: null }
     : command === 'digest'
       ? { command, subject, limit: 12, out: 'audit/references/digest', width: 1440, colours: 6, count: 8, line: null, include: [] }
-      : { command, subject, limit: 12, out: command === 'grid' || command === 'crop' ? null : 'audit/world', width: 1600, colours: 6, count: 8, line: null, include: [], source: 'commons', sheet: false, step: 50, x: null, y: null, w: null, h: null, zoom: 1 };
+      : { command, subject, limit: 12, out: command === 'grid' || command === 'crop' ? null : 'audit/world', width: 1600, colours: 6, count: 8, line: null, include: [], source: 'commons', sheet: true, step: 50, x: null, y: null, w: null, h: null, zoom: 1 };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => { const v = rest[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
@@ -141,6 +142,7 @@ export function parseArgs(argv) {
     else if (flag === '--include') out.include = value().split(',').map((s) => s.trim()).filter(Boolean);
     else if (flag === '--source' && command === 'search') out.source = value().toLowerCase();
     else if (flag === '--sheet' && command === 'search') out.sheet = true;
+    else if (flag === '--no-sheet' && command === 'search') out.sheet = false;
     else if (flag === '--step' && command === 'grid') out.step = Number(value());
     else if (flag === '--x' && (command === 'crop' || command === 'pick')) out.x = Number(value());
     else if (flag === '--y' && (command === 'crop' || command === 'pick')) out.y = Number(value());
@@ -150,16 +152,21 @@ export function parseArgs(argv) {
     else throw Error('Unknown option: ' + flag);
   }
   if (!subject || subject.startsWith('--')) {
-    throw Error(command === 'search' ? 'search needs the words to look for, in quotes: "enamel sign"'
-      : command === 'get' ? 'get needs the numbers or prefixed IDs search printed, comma-separated: 12345,met:436524'
+    throw Error(command === 'search' ? 'search needs the words to look for, in quotes: "enamel sign" (separate multiple things with semicolons)'
+      : command === 'get' ? 'get needs tile refs (A3,B5) or archive IDs from search, comma-separated: A3,met:436524'
         : command === 'faces' ? `faces needs the kind of lettering: ${FACE_CATEGORIES.join(', ')}`
           : command === 'layers' ? 'layers needs the address of the page: https://example.org/'
             : command === 'digest' ? 'digest needs an http(s) URL or local HTML path'
               : command === 'grid' || command === 'crop' || command === 'pick' ? `${command} needs an image file path`
                 : 'palette needs a folder of photographs or photograph files, comma-separated');
   }
-  if (command === 'search' && !SEARCH_SOURCES.includes(out.source)) {
-    throw Error(`--source must be one of: ${SEARCH_SOURCES.join(', ')}`);
+  if (command === 'search') {
+    if (!SEARCH_SOURCES.includes(out.source)) {
+      throw Error(`--source must be one of: ${SEARCH_SOURCES.join(', ')}`);
+    }
+    out.queries = subject.split(';').map((s) => s.trim()).filter(Boolean);
+    if (!out.queries.length) throw Error('search needs the words to look for, in quotes: "enamel sign"');
+    if (out.queries.length > 8) throw Error('search takes at most 8 semicolon-separated queries at once');
   }
   if (command === 'layers') {
     if (!/^https?:\/\/\S+$/i.test(subject)) throw Error('layers needs an http(s) address: https://example.org/');
@@ -178,8 +185,8 @@ export function parseArgs(argv) {
   if (command === 'get') {
     out.ids = subject.split(',').map((s) => s.trim()).filter(Boolean);
     for (const id of out.ids) {
-      if (!/^\d+$/.test(id) && !/^(met|cma|vam|nasa):[A-Za-z0-9._-]+$/i.test(id)) {
-        throw Error(`"${id}" is not a number from search`);
+      if (!/^\d+$/.test(id) && !/^(met|cma|vam|nasa):[A-Za-z0-9._-]+$/i.test(id) && !/^[A-Z]{1,2}\d+$/i.test(id)) {
+        throw Error(`"${id}" is not a number from search (pass tile refs like A1,B3 or archive IDs)`);
       }
     }
     if (out.ids.length > 12) throw Error('get takes at most 12 pictures at a time');
@@ -410,12 +417,14 @@ export async function searchSource(source, words, limit, { fetchImpl = fetch } =
       .sort((a, b) => a.index - b.index);
   }
   if (source === 'met') {
-    const searchUrl = `${MET_API}/search?${new URLSearchParams({ hasImages: 'true', isPublicDomain: 'true', q: words })}`;
+    // Met retired /v1/search on 2026-10-01 (HTTP 410); /v1.1/search is paginated via offset/limit while /v1/objects stays active.
+    const fetchLimit = Math.min(Math.max(limit * 2, limit), 40);
+    const searchUrl = `${MET_SEARCH_API}?${new URLSearchParams({ hasImages: 'true', isPublicDomain: 'true', q: words, limit: String(fetchLimit), offset: '0' })}`;
     const res = await patient(searchUrl, HEADERS, { fetchImpl, sourceLabel: 'The Met' });
     if (!res.ok) throw Error(`The Met answered HTTP ${res.status}.`);
     const data = await res.json();
-    // Slice objectIDs before parallel detail fetches so broad queries never hammer the API.
-    const candidateIds = (Array.isArray(data?.objectIDs) ? data.objectIDs : []).slice(0, Math.min(Math.max(limit * 2, limit), 40));
+    // Slice objectIDs defensively before parallel detail fetches so broad queries never hammer the API.
+    const candidateIds = (Array.isArray(data?.objectIDs) ? data.objectIDs : []).slice(0, fetchLimit);
     const records = await mapPool(candidateIds, MAX_CONCURRENCY, async (objectId, idx) => {
       try {
         const objRes = await patient(`${MET_API}/objects/${encodeURIComponent(String(objectId))}`, HEADERS, { fetchImpl, timeoutMs: 15000, sourceLabel: 'The Met' });
@@ -485,9 +494,71 @@ export async function searchAllSources(words, limit, { fetchImpl = fetch } = {})
   return { pictures: combined, warnings };
 }
 
+/** Convert a zero-based sheet index to Excel-style prefix letters (0 -> A, 25 -> Z, 26 -> AA). */
+export function sheetLabel(index) {
+  let n = Math.max(0, Math.floor(Number(index) || 0));
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+}
+
+/** Return a collision-safe PNG path so repeated searches never silently overwrite reviewed contact sheets. */
+export function uniqueSheetPath(outDir, baseName) {
+  const first = path.join(outDir, `${baseName}.png`);
+  if (!existsSync(first)) return first;
+  for (let suffix = 2; suffix < 1000; suffix++) {
+    const candidate = path.join(outDir, `${baseName}-${suffix}.png`);
+    if (!existsSync(candidate)) return candidate;
+  }
+  return path.join(outDir, `${baseName}-${Date.now()}.png`);
+}
+
+const SEARCH_INDEX_FILE = 'search-index.json';
+
+/** Read or initialize the tile-ref index stored beside contact sheets. */
+export function readSearchIndex(outDir) {
+  const file = path.join(outDir, SEARCH_INDEX_FILE);
+  if (!existsSync(file)) return { nextPrefixIndex: 0, refs: {}, sheets: [] };
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return {
+      nextPrefixIndex: Number.isInteger(parsed?.nextPrefixIndex) && parsed.nextPrefixIndex >= 0 ? parsed.nextPrefixIndex : 0,
+      refs: parsed?.refs && typeof parsed.refs === 'object' ? parsed.refs : {},
+      sheets: Array.isArray(parsed?.sheets) ? parsed.sheets : [],
+    };
+  } catch {
+    return { nextPrefixIndex: 0, refs: {}, sheets: [] };
+  }
+}
+
+/** Persist the tile-ref index so `get A3,B5` resolves contact-sheet picks back to archive IDs. */
+export function writeSearchIndex(outDir, index) {
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(path.join(outDir, SEARCH_INDEX_FILE), JSON.stringify(index, null, 2) + '\n');
+}
+
+/** Resolve short tile refs (A3, B12) through `<outDir>/search-index.json` while keeping raw IDs unchanged. */
+export function resolveTileRefs(ids, outDir) {
+  const tileRef = /^[A-Z]{1,2}\d+$/i;
+  if (!ids.some((id) => tileRef.test(id))) return ids;
+  const index = readSearchIndex(outDir);
+  return ids.map((raw) => {
+    if (!tileRef.test(raw)) return raw;
+    const key = raw.toUpperCase();
+    const entry = index.refs?.[key];
+    if (!entry?.id) {
+      throw Error(`Tile ref "${key}" was not found in ${path.join(outDir, SEARCH_INDEX_FILE).split(path.sep).join('/')}. Run "npm run design:world -- search" first or pass the raw archive ID.`);
+    }
+    return entry.id;
+  });
+}
+
 /** Build an SVG overlay for a single numbered contact-sheet tile. */
-export function buildContactSheetTileSvg({ tile, width, height, caption, use, id }) {
-  const badge = String(tile);
+export function buildContactSheetTileSvg({ tile, label = null, width, height, caption, use, id }) {
+  const badge = String(label ?? tile);
   const badgeW = Math.max(28, 12 + badge.length * 10);
   const mark = use === 'site' ? '✓' : '·';
   const fill = use === 'site' ? '#0f766e' : '#374151';
@@ -506,7 +577,7 @@ export function buildContactSheetTileSvg({ tile, width, height, caption, use, id
 }
 
 /** Download thumbnails with bounded concurrency and composite a numbered PNG contact sheet via sharp. */
-export async function buildContactSheet(pictures, { output, cols = 4, tileWidth = 280, tileHeight = 200, labelHeight = 38, gap = 12, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+export async function buildContactSheet(pictures, { output, prefix = '', cols = 4, tileWidth = 280, tileHeight = 200, labelHeight = 38, gap = 12, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   if (!pictures?.length) throw Error('Contact sheet needs at least one picture');
   const { default: sharp } = await import('sharp');
   const fullTileH = tileHeight + labelHeight;
@@ -517,6 +588,7 @@ export async function buildContactSheet(pictures, { output, cols = 4, tileWidth 
 
   const tiles = await mapPool(pictures, MAX_CONCURRENCY, async (picture, idx) => {
     const tile = idx + 1;
+    const ref = `${prefix}${tile}`;
     const thumbUrl = picture.thumb || picture.file;
     try {
       assertSafeRemoteUrl(thumbUrl, 'thumbnail URL');
@@ -534,11 +606,11 @@ export async function buildContactSheet(pictures, { output, cols = 4, tileWidth 
         .resize(tileWidth, tileHeight, { fit: 'contain', background: '#1e1e1e' })
         .png()
         .toBuffer();
-      return { tile, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: true, image: resized };
+      return { tile, ref, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: true, image: resized };
     } catch (error) {
       const errMsg = String(error?.message ?? error).slice(0, 60);
-      const placeholderSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}"><rect width="100%" height="100%" fill="#27272a"/><text x="${tileWidth / 2}" y="${tileHeight / 2 - 4}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#a1a1aa">#${tile} unavailable</text><text x="${tileWidth / 2}" y="${tileHeight / 2 + 16}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#71717a">${escapeXml(errMsg.slice(0, 34))}</text></svg>`;
-      return { tile, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: false, error: errMsg, image: await sharp(Buffer.from(placeholderSvg)).png().toBuffer() };
+      const placeholderSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}"><rect width="100%" height="100%" fill="#27272a"/><text x="${tileWidth / 2}" y="${tileHeight / 2 - 4}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#a1a1aa">${escapeXml(prefix ? ref : `#${tile}`)} unavailable</text><text x="${tileWidth / 2}" y="${tileHeight / 2 + 16}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#71717a">${escapeXml(errMsg.slice(0, 34))}</text></svg>`;
+      return { tile, ref, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: false, error: errMsg, image: await sharp(Buffer.from(placeholderSvg)).png().toBuffer() };
     }
   });
 
@@ -551,6 +623,7 @@ export async function buildContactSheet(pictures, { output, cols = 4, tileWidth 
     const top = gap + row * (fullTileH + gap);
     const overlay = buildContactSheetTileSvg({
       tile: entry.tile,
+      label: entry.ref,
       width: tileWidth,
       height: fullTileH,
       caption: entry.title,
@@ -576,12 +649,18 @@ export async function buildContactSheet(pictures, { output, cols = 4, tileWidth 
   };
 }
 
-async function search(asked, { limit, source = 'commons', sheet = false, out = 'audit/world', fetchImpl = fetch } = {}) {
+async function runSingleQuery(asked, { limit, source = 'commons', fetchImpl = fetch } = {}) {
   let words = asked;
   let pictures = [];
   let warnings = [];
   if (source === 'all') {
     ({ pictures, warnings } = await searchAllSources(words, limit, { fetchImpl }));
+    for (const shorter of pictures.length ? [] : broaderSearches(asked)) {
+      console.log(`No picture for "${words}"; looking for "${shorter}".`);
+      words = shorter;
+      ({ pictures, warnings } = await searchAllSources(words, limit, { fetchImpl }));
+      if (pictures.length) break;
+    }
   } else {
     pictures = await searchSource(source, words, limit, { fetchImpl });
     for (const shorter of pictures.length ? [] : broaderSearches(asked)) {
@@ -591,29 +670,59 @@ async function search(asked, { limit, source = 'commons', sheet = false, out = '
       if (pictures.length) break;
     }
   }
-  for (const w of warnings) console.error(`Source warning: ${w}`);
-  if (!pictures.length) {
-    console.log(`No picture for "${asked}" in ${source}. Use one or two words, in English or in the client's language: the thing itself, not an adjective.`);
-    return;
-  }
+  return { asked, words, pictures, warnings };
+}
+
+export async function search(asked, { queries = null, limit = 12, source = 'commons', sheet = true, out = 'audit/world', fetchImpl = fetch } = {}) {
+  const list = (queries && queries.length ? queries : String(asked).split(';').map((s) => s.trim()).filter(Boolean));
+  const index = sheet ? readSearchIndex(out) : null;
+  const startPrefix = index ? index.nextPrefixIndex : 0;
+  const plan = list.map((q, i) => ({ query: q, prefix: sheet ? sheetLabel(startPrefix + i) : '' }));
   const sourceLabel = source === 'all' ? 'open archives (all)' : source;
-  console.log(`"${words}": ${pictures.length} pictures from ${sourceLabel} (✓ may be shown on the site, · look only)`);
-  pictures.forEach((picture, idx) => {
-    const num = String(idx + 1).padStart(2);
-    const dims = picture.width && picture.height ? `${picture.width}x${picture.height}` : '-';
-    console.log(`${num}. ${picture.licence.use === 'site' ? '✓' : '·'} ${picture.id.padEnd(16)} ${dims.padEnd(11)} ${picture.licence.label.slice(0, 22).padEnd(22)} ${picture.date.slice(0, 10).padEnd(10)} ${picture.title.slice(0, 72)}`);
+
+  const results = await mapPool(plan, Math.min(4, plan.length), async ({ query: q, prefix }) => {
+    const found = await runSingleQuery(q, { limit, source, fetchImpl });
+    return { ...found, prefix };
   });
-  if (sheet) {
-    const sheetPath = path.join(out, `search-${slug(words)}.png`);
-    const result = await buildContactSheet(pictures, { output: sheetPath, fetchImpl });
-    const shownPath = result.output.split(path.sep).join('/');
-    console.log(`Contact sheet: ${shownPath} (${result.width}x${result.height}, ${result.tiles.length} tiles${result.failed ? `, ${result.failed} unavailable` : ''})`);
-    console.log('Tile map:');
-    for (const t of result.tiles) {
-      console.log(`  #${t.tile} -> ${t.id}${t.ok ? '' : ` (unavailable: ${t.error})`}`);
+
+  const writtenSheets = [];
+  for (const entry of results) {
+    for (const w of entry.warnings) console.error(`Source warning (${entry.words}): ${w}`);
+    if (!entry.pictures.length) {
+      console.log(`No picture for "${entry.asked}" in ${source}. Use one or two plain nouns, in English or in the client's language: the thing itself, not an adjective.`);
+      continue;
+    }
+    const usable = entry.pictures.filter((p) => p.licence.use === 'site').length;
+    const lookOnly = entry.pictures.length - usable;
+    if (sheet) {
+      const sheetPath = uniqueSheetPath(out, `search-${entry.prefix.toLowerCase()}-${slug(entry.words)}`);
+      const built = await buildContactSheet(entry.pictures, { output: sheetPath, prefix: entry.prefix, fetchImpl });
+      const shownPath = built.output.split(path.sep).join('/');
+      writtenSheets.push({ prefix: entry.prefix, query: entry.words, path: shownPath, count: built.tiles.length });
+      for (const t of built.tiles) {
+        index.refs[t.ref] = { id: t.id, source: t.source, title: t.title, use: t.licence?.use ?? 'look', sheet: shownPath };
+      }
+      index.sheets.push({ prefix: entry.prefix, query: entry.words, source, path: shownPath, tiles: built.tiles.length, createdAt: new Date().toISOString() });
+      console.log(`[${entry.prefix}] "${entry.words}": ${entry.pictures.length} pictures from ${sourceLabel} (${usable} ✓ site, ${lookOnly} · look only) -> ${shownPath} (${built.width}x${built.height}${built.failed ? `, ${built.failed} unavailable` : ''})`);
+    } else {
+      console.log(`"${entry.words}": ${entry.pictures.length} pictures from ${sourceLabel} (✓ may be shown on the site, · look only)`);
+      entry.pictures.forEach((picture, idx) => {
+        const num = String(idx + 1).padStart(2);
+        const dims = picture.width && picture.height ? `${picture.width}x${picture.height}` : '-';
+        console.log(`${num}. ${picture.licence.use === 'site' ? '✓' : '·'} ${picture.id.padEnd(16)} ${dims.padEnd(11)} ${picture.licence.label.slice(0, 22).padEnd(22)} ${picture.date.slice(0, 10).padEnd(10)} ${picture.title.slice(0, 72)}`);
+      });
     }
   }
-  console.log(`Save the ones worth looking at: npm run design:world -- get ${pictures.slice(0, 3).map((p) => p.id).join(',')}\nThen open the saved files and look at them: a title does not show what a picture holds.`);
+
+  if (sheet && writtenSheets.length) {
+    index.nextPrefixIndex = startPrefix + plan.length;
+    writeSearchIndex(out, index);
+    const sampleRefs = writtenSheets.slice(0, 2).map((s) => `${s.prefix}1`).join(',');
+    console.log(`Open the contact sheet(s) above and pick by eye (tile badges match ${path.join(out, SEARCH_INDEX_FILE).split(path.sep).join('/')}), then download chosen picks:\n  npm run design:world -- get ${sampleRefs}  (replace with the tile refs or archive IDs you picked by eye)`);
+  } else if (!sheet && results.some((r) => r.pictures.length)) {
+    console.log('Re-run without --no-sheet to pick visually from a contact sheet, or pass chosen IDs to: npm run design:world -- get <id1,id2>');
+  }
+  return { results, sheets: writtenSheets };
 }
 
 /** Resolve picture metadata for mixed Commons numeric IDs and source-prefixed IDs. */
@@ -682,9 +791,10 @@ export async function getPicturesBySource(ids, width, { fetchImpl = fetch } = {}
 }
 
 async function get(ids, outDir, width, { fetchImpl = fetch } = {}) {
-  const pictures = await getPicturesBySource(ids, width, { fetchImpl });
-  const missing = ids.filter((id) => !pictures.some((picture) => picture.id.toLowerCase() === id.toLowerCase()));
-  if (missing.length) throw Error(`No picture with id ${missing.join(', ')}: copy the IDs from search.`);
+  const resolvedIds = resolveTileRefs(ids, outDir);
+  const pictures = await getPicturesBySource(resolvedIds, width, { fetchImpl });
+  const missing = resolvedIds.filter((id) => !pictures.some((picture) => picture.id.toLowerCase() === id.toLowerCase()));
+  if (missing.length) throw Error(`No picture with id ${missing.join(', ')}: copy the tile refs or IDs from search.`);
   mkdirSync(outDir, { recursive: true });
   const record = path.join(outDir, 'sources.md');
   if (!existsSync(record)) writeFileSync(record, '# World sources\n\nPictures of the subject\'s own things, from open archives. They are looked at to build the world; one is shown on the site only when its line says it may be.\n\n');
@@ -773,12 +883,22 @@ export function vividColours(points, count = 3) {
     .sort((p, q) => q.share - p.share);
 }
 
+// Generated tool outputs stored alongside downloaded world photos must not skew `palette <dir>`.
+const GENERATED_SHEET = /^(?:search-[a-z]+-.+\.png|faces-\d+\.png|.+-grid\.png|.+-crop-\d+-\d+-\d+x\d+\.png)$/i;
+
+export function isGeneratedWorldArtifact(filePath) {
+  return GENERATED_SHEET.test(path.basename(String(filePath ?? '')));
+}
+
 export function photoFiles(subject) {
   const files = [];
   for (const entry of subject.split(',').map((s) => s.trim()).filter(Boolean)) {
     if (!existsSync(entry)) throw Error(`${entry} does not exist`);
     if (statSync(entry).isDirectory()) {
-      for (const name of readdirSync(entry, { recursive: true })) if (PHOTO.test(String(name))) files.push(path.join(entry, String(name)));
+      for (const name of readdirSync(entry, { recursive: true })) {
+        const str = String(name);
+        if (PHOTO.test(str) && !isGeneratedWorldArtifact(str)) files.push(path.join(entry, str));
+      }
     } else if (PHOTO.test(entry)) files.push(entry);
   }
   if (!files.length) throw Error(`No photograph (jpg, png, webp, avif) in ${subject}`);
@@ -1355,6 +1475,13 @@ export async function pickPixel(input, { x, y } = {}) {
 
 // ---- digest: page-wide rendered style digest + 2x hover pair capture ----
 
+function portableLocalLabel(filePath) {
+  const abs = path.resolve(filePath);
+  const rel = path.relative(process.cwd(), abs);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+  return abs.split(path.sep).join('/');
+}
+
 /** Validate a digest target (public http(s) URL, existing file:// URL, or existing local path). */
 export function parseDigestTarget(target) {
   const raw = String(target ?? '').trim();
@@ -1366,12 +1493,12 @@ export function parseDigestTarget(target) {
     let filePath;
     try { filePath = fileURLToPath(raw); } catch { throw Error(`Invalid file:// URL: ${raw}`); }
     if (!existsSync(filePath) || !statSync(filePath).isFile()) throw Error(`Local file not found: ${filePath}`);
-    return { url: pathToFileURL(filePath).href, local: true, label: filePath };
+    return { url: pathToFileURL(filePath).href, local: true, label: portableLocalLabel(filePath) };
   }
   if (raw.includes('://')) throw Error('digest needs an http(s) address, file:// URL, or local file path');
   const resolved = path.resolve(raw);
   if (!existsSync(resolved) || !statSync(resolved).isFile()) throw Error(`Local file not found: ${raw}`);
-  return { url: pathToFileURL(resolved).href, local: true, label: resolved };
+  return { url: pathToFileURL(resolved).href, local: true, label: portableLocalLabel(resolved) };
 }
 
 /** Format an RGBA byte array (plus optional opacity) to hex string. */
@@ -1712,16 +1839,16 @@ export async function digest(target, { width = 1440, out = 'audit/references/dig
       if (isBotWall(await page.title(), await page.evaluate(() => document.body?.innerText ?? ''))) {
         throw Error('A bot wall answered instead of the page. Capture it manually or use a local copy.');
       }
-      for (const frame of page.frames()) {
-        const button = frame.locator('button, [role="button"], a, input[type="button"], input[type="submit"]').filter({ hasText: DECLINE }).first();
-        if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) {
-          await button.click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(500);
-          break;
-        }
-      }
     } else {
       await page.goto(resolved.url, { waitUntil: 'load', timeout: 30000 });
+    }
+    for (const frame of page.frames()) {
+      const button = frame.locator('button, [role="button"], a, input[type="button"], input[type="submit"]').filter({ hasText: DECLINE }).first();
+      if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) {
+        await button.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        break;
+      }
     }
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     await page.waitForTimeout(300);
@@ -1805,7 +1932,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) {
-      console.log('Usage:\n  npm run design:world -- search "<the thing>" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--sheet] [--out audit/world]\n  npm run design:world -- get <id>[,<id>] [--out audit/world] [--width 1600]\n  npm run design:world -- palette <folder or photographs> [--colours 6]\n  npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n  npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\n  npm run design:world -- digest <url|path> [--width 1440] [--out audit/references/digest]\n  npm run design:world -- grid <image> [--step 50] [--out <file.png>]\n  npm run design:world -- crop <image> --x <n> --y <n> --w <n> --h <n> [--zoom 1..8] [--out <file.png>]\n  npm run design:world -- pick <image> --x <n> --y <n>');
+      console.log('Usage:\n  npm run design:world -- search "<thing1>; <thing2>" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--no-sheet] [--out audit/world]\n  npm run design:world -- get <A3,B5|id>[,...] [--out audit/world] [--width 1600]\n  npm run design:world -- palette <folder or photographs> [--colours 6]\n  npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n  npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\n  npm run design:world -- digest <url|path> [--width 1440] [--out audit/references/digest]\n  npm run design:world -- grid <image> [--step 50] [--out <file.png>]\n  npm run design:world -- crop <image> --x <n> --y <n> --w <n> --h <n> [--zoom 1..8] [--out <file.png>]\n  npm run design:world -- pick <image> --x <n> --y <n>');
     } else if (options.command === 'search') await search(options.subject, options);
     else if (options.command === 'get') await get(options.ids, options.out, options.width);
     else if (options.command === 'faces') await faces(options.subject, options);

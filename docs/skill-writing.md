@@ -70,6 +70,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | --- | --- | --- |
 | The Art Direction Record comes before visual work | `AGENTS.md` › "Before client-specific visual implementation" | `check:art-direction` |
 | Reference research and its bar | `.agents/skills/site-art-direction/references/reference-research.md` › "Select at least three above the bar" | `check:art-direction` |
+| Optional visual anti-references | `.agents/skills/site-art-direction/references/reference-research.md` › "### Anti-references" | `check:art-direction` |
 | Interactive widget behavior research and evidence tags | `.agents/skills/site-art-direction/references/interaction-research.md` › "Check the same six axes on every reference" | review only |
 | Every device has a source | `.agents/skills/site-art-direction/references/world-building.md` › "Every device has a source" | `check:art-direction` |
 | Two type voices, a third only from a picture, the display face from a specimen sheet | `.agents/skills/site-art-direction/references/world-building.md` › "Type in two voices, and a third only when the world has one" | `check:art-direction` |
@@ -90,7 +91,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Nothing stands in for a fact the client has not given | `.agents/skills/site-art-direction/references/world-building.md` › "Nothing on the page stands in for a fact the client has not given" | `audit:composition` `placeholder-text` |
 | The patterns that read as a generated page | `.agents/skills/astro-site-design/SKILL.md` › "generic-fingerprint check" | `audit:composition` |
 | Browser design review surface (`npm run design:review`) | `.agents/skills/site-art-direction/references/design-iteration.md` › "Review surface" | review only |
-| Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | review only |
+| Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | `check:art-direction` + review |
 | Interaction CSS: hover, focus, reduced motion, tokens | `AGENTS.md` › "Interaction CSS stays zero-JS and token-bound" | `check:css` |
 | Motion properties, easing and durations | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Properties, easing and duration" | `check:css` `transition-all` |
 | Who owns which spacing | `docs/design-framework.md` › "Cascade and layout spacing contract" | `check:css` |
@@ -137,6 +138,10 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Self-contained per-change design plan template | `.agents/skills/new-site-workflow/references/design-plan-template.md` › "Template" | review only |
 | Read-only three-proof visual-drift gate, falsification pass, and top-3 cap | `.agents/skills/new-site-workflow/references/decisions-and-release.md` › "Visual-drift audits (three-proof gate)" | review only |
 | Single-variable variant isolation on `/_styleguide` | `.agents/skills/astro-site-design/references/component-quarantine.md` › "Single-variable variant isolation" | review only |
+| Structured data tables, sticky headers, locale sorting, row actions and `role="grid"` | `.agents/skills/astro-site-design/references/data-tables.md` › "Structure, sticky headers, and layering" | `audit:ui` `table-sticky-collapse` `table-sticky-transparent` `table-grid-no-keyboard` `table-numeric-unaligned` `table-hover-only-action` |
+| Locale-aware `Intl` formatting, calendar dates vs UTC instants, and machine values | `docs/internationalization.md` › "Intl Formatting Sheet" | `intl-no-locale` `glued-currency` `money-to-fixed` `manual-percent` `naive-plural` `binary-byte-label` `intl-in-loop` `date-iso-parse` `date-utc-today` `date-month-overflow` `date-ms-day-math` `time-missing-datetime` (run scripts/check-i18n-format.mjs) |
+| Advisory CSS motion, starting-style, transform-origin, height, cursor and blur guardrails | `scripts/css-contracts.mjs` › "inspectCssGuardrails" | `check:css` `scale-zero-entrance` `starting-style-discrete` `missing-transform-origin` `height-transition` `cursor-none-ungated` `cursor-url-no-fallback` `cursor-grab-no-grabbing` `glass-on-glass` `animated-backdrop-filter` |
+| Interface microcopy formulas, glossary consistency, and locale-safe casing | `.agents/skills/new-site-workflow/references/copy-voice.md` › "4b. Interface microcopy and casing" | `check:quality` `copy-tell` `copy-glossary` |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

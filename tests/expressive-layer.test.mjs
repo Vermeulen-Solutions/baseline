@@ -101,6 +101,8 @@ function fakePage(build) {
       if (one === 'a[href]') return tag === 'a' && 'href' in node.attrs;
       const cls = one.match(/^\.([\w-]+)$/);
       if (cls) return (node.attrs.class || '').split(/\s+/).includes(cls[1]);
+      const attrSub = one.match(/^\[([\w-]+)\*="([^"]*)"\]$/);
+      if (attrSub) return attrSub[1] in node.attrs && String(node.attrs[attrSub[1]]).includes(attrSub[2]);
       const attr = one.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
       if (attr) return attr[1] in node.attrs && (attr[2] === undefined || node.attrs[attr[1]] === attr[2]);
       throw Error('selector not supported by the fake: ' + one);
@@ -350,4 +352,56 @@ test('a cross-document site ships no client-router code', () => {
 test('the transition script is a classic inline script with no module syntax', () => {
   assert.doesNotMatch(scriptSource.slice(scriptSource.indexOf('return `')), /\bimport\b|\bexport\b/);
   assert.match(scriptSource, /if \(!\('onpagereveal' in window\)\) return;/);
+});
+
+test('the transition script guards UA visual transitions, skips slow fresh reveals, preserves BFCache reveals, and handles invalid URLs', async () => {
+  // 1. Slow first cross-document reveal (> 1000ms) skips the view transition and absorbs skip rejections.
+  const slow = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
+  slow.context.performance = { getEntriesByType: () => [{ startTime: 0, responseStart: 1500 }], now: () => 1500 };
+  let skipped = 0;
+  slow.listeners.pagereveal({
+    viewTransition: {
+      ready: Promise.reject(new Error('skipped')),
+      finished: Promise.reject(new Error('skipped')),
+      updateCallbackDone: Promise.reject(new Error('skipped')),
+      skipTransition: () => { skipped++; },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(skipped, 1, 'slow fresh cross-document reveal skips transition');
+  assert.equal(slow.attributes.get('data-vt-direction'), undefined);
+
+  // 2. Subsequent BFCache reveal (after first reveal) is never skipped even when performance.now() > 1000.
+  slow.listeners.pageshow({ persisted: true });
+  let bfcacheSkipped = 0;
+  slow.listeners.pagereveal({ viewTransition: { finished: new Promise(() => {}), skipTransition: () => { bfcacheSkipped++; } } });
+  assert.equal(bfcacheSkipped, 0, 'BFCache restore reveal is never skipped by the MPA budget');
+  assert.equal(slow.attributes.get('data-vt-direction'), 'forward');
+
+  // 3. Fast first reveal (<= 1000ms) runs normally.
+  const fast = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
+  fast.context.performance = { getEntriesByType: () => [{ startTime: 0, responseStart: 250 }], now: () => 250 };
+  let fastSkipped = 0;
+  fast.listeners.pagereveal({ viewTransition: { finished: new Promise(() => {}), skipTransition: () => { fastSkipped++; } } });
+  assert.equal(fastSkipped, 0);
+  assert.equal(fast.attributes.get('data-vt-direction'), 'forward');
+
+  // 4. hasUAVisualTransition on popstate/pagereveal skips the scripted transition to prevent double animation.
+  const swipe = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
+  let swipeSkipped = 0;
+  swipe.listeners.popstate({ hasUAVisualTransition: true });
+  swipe.listeners.pagereveal({ viewTransition: { finished: new Promise(() => {}), skipTransition: () => { swipeSkipped++; } } });
+  assert.equal(swipeSkipped, 1, 'Safari swipe-back UA visual transition skips scripted transition');
+  assert.equal(swipe.attributes.get('data-vt-direction'), undefined);
+
+  const eventUa = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
+  let eventUaSkipped = 0;
+  eventUa.listeners.pagereveal({ hasUAVisualTransition: true, viewTransition: { finished: new Promise(() => {}), skipTransition: () => { eventUaSkipped++; } } });
+  assert.equal(eventUaSkipped, 1);
+
+  // 5. Malformed URL in pageswap does not throw inside depth().
+  const safe = await runScript({ href: 'https://site.test/works/', page: list });
+  assert.doesNotThrow(() => {
+    safe.listeners.pageswap({ viewTransition: {}, activation: { navigationType: 'push', entry: { url: 'http://[::1' } } });
+  });
 });

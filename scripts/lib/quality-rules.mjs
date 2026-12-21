@@ -43,7 +43,7 @@ export function parseBudget(text, source = BUDGET_FILE) {
     }
     return limits;
   };
-  for (const key of Object.keys(data)) if (!key.startsWith('_') && !['limits', 'pages', 'jsonLd', 'islands', 'copy', 'copyAllow', 'copyTells'].includes(key)) throw Error(`${source}: unknown key "${key}"`);
+  for (const key of Object.keys(data)) if (!key.startsWith('_') && !['limits', 'pages', 'jsonLd', 'islands', 'copy', 'copyAllow', 'copyTells', 'copyTerms', 'glossary'].includes(key)) throw Error(`${source}: unknown key "${key}"`);
   const pages = {};
   if (data.pages !== undefined) {
     if (!plainObject(data.pages)) throw Error(`${source}: pages must be an object`);
@@ -63,7 +63,44 @@ export function parseBudget(text, source = BUDGET_FILE) {
   if (data.islands !== undefined && (!Array.isArray(data.islands) || data.islands.some(r => typeof r !== 'string' || !r.startsWith('/')))) throw Error(`${source}: islands must be a list of routes`);
   if (data.copyAllow !== undefined && (!Array.isArray(data.copyAllow) || data.copyAllow.some(w => typeof w !== 'string' || !w.trim()))) throw Error(`${source}: copyAllow must be a list of words`);
   if (data.copyTells !== undefined && typeof data.copyTells !== 'boolean') throw Error(`${source}: copyTells must be true or false`);
-  return { limits: limitsOf(data.limits, 'limits'), pages, jsonLd, islands: (data.islands ?? []).map(normalRoute), copy: parseCopyRules(data.copy, source), copyAllow: data.copyAllow ?? [], copyTells: data.copyTells ?? true };
+  if (data.copyTerms !== undefined && data.glossary !== undefined) throw Error(`${source}: use copyTerms or glossary, not both`);
+  const copyTerms = parseCopyTerms(data.copyTerms ?? data.glossary, source);
+  return { limits: limitsOf(data.limits, 'limits'), pages, jsonLd, islands: (data.islands ?? []).map(normalRoute), copy: parseCopyRules(data.copy, source), copyAllow: data.copyAllow ?? [], copyTells: data.copyTells ?? true, copyTerms };
+}
+
+// Site glossary consistency map: { "<preferred term>": ["<avoided synonym>", ...] }.
+export function parseCopyTerms(terms, source = BUDGET_FILE) {
+  if (terms === undefined) return {};
+  if (!plainObject(terms)) throw Error(`${source}: copyTerms must be an object mapping preferred terms to lists of avoided synonyms`);
+  const out = {};
+  for (const [preferred, avoid] of Object.entries(terms)) {
+    if (preferred.startsWith('_')) continue;
+    if (!preferred.trim()) throw Error(`${source}: copyTerms preferred term must be non-empty`);
+    if (!Array.isArray(avoid) || avoid.some(item => typeof item !== 'string' || !item.trim())) {
+      throw Error(`${source}: copyTerms["${preferred}"] must be a list of non-empty synonyms`);
+    }
+    out[preferred.trim()] = avoid.map(item => item.trim());
+  }
+  return out;
+}
+
+// Reports any avoided glossary synonym present in rendered page text.
+export function glossaryIssues(text, terms = {}) {
+  const source = String(text ?? '');
+  if (!source) return [];
+  const found = [];
+  for (const [preferred, avoidedList] of Object.entries(terms ?? {})) {
+    for (const avoided of avoidedList) {
+      const escaped = avoided.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped})(?![\\p{L}\\p{N}])`, 'giu');
+      const matches = [...source.matchAll(regex)];
+      if (!matches.length) continue;
+      const first = matches[0];
+      const context = source.slice(Math.max(0, first.index - 25), first.index + first[0].length + 25).replace(/\s+/g, ' ').trim();
+      found.push({ preferred, avoided, count: matches.length, match: first[0], context });
+    }
+  }
+  return found;
 }
 
 // Site wording rules checked on the rendered text: [{ "pattern": "\\bwe\\b", "flags": "i", "why": "..." }].
@@ -169,6 +206,31 @@ export function jsonLdGraphIssues(values) {
   return problems;
 }
 
+// Raw markdown markers left unstripped in a meta description (e.g. **bold**, leading # heading, [text](url)).
+const DESCRIPTION_MARKDOWN_PATTERNS = [
+  ['bold', /\*\*[^*\s]/],
+  ['heading', /^\s{0,3}#{1,6}\s+\S/],
+  ['link', /\[[^\]\n]+\]\((?:https?:\/\/|\/|#)[^)\s]*\)/i],
+];
+
+export function descriptionMarkdownIssues({ route, description = '' }) {
+  const text = String(description ?? '');
+  if (!text.trim()) return [];
+  const issues = [];
+  for (const [label, re] of DESCRIPTION_MARKDOWN_PATTERNS) {
+    const match = text.match(re);
+    if (match) {
+      issues.push({
+        kind: 'description-markdown',
+        route,
+        value: label,
+        detail: `raw markdown in meta description: "${match[0].slice(0, 60)}"`,
+      });
+    }
+  }
+  return issues;
+}
+
 // Title and description against the route's limits. Noindex pages only need a title.
 export function metadataIssues(measurement, limits) {
   const { route, title = '', description = '', noindex = false } = measurement;
@@ -179,6 +241,7 @@ export function metadataIssues(measurement, limits) {
   if (!description.trim()) issues.push({ kind: 'description', route, value: 'missing' });
   else if (description.length > limits.descriptionMaxChars) issues.push({ kind: 'description', route, value: description.length, limit: limits.descriptionMaxChars, detail: 'too long for search results' });
   else if (description.length < limits.descriptionMinChars) issues.push({ kind: 'description', route, value: `${description.length} < ${limits.descriptionMinChars}`, detail: 'too short to say what the page offers' });
+  issues.push(...descriptionMarkdownIssues({ route, description }));
   return issues;
 }
 
@@ -497,6 +560,7 @@ export function initBudget(measurements, existing = null) {
     islands: existing?.islands ?? [],
     ...(existing?.copy?.length ? { copy: existing.copy.map(({ pattern, flags, why }) => ({ pattern, flags, ...(why ? { why } : {}) })) } : {}),
     ...(existing?.copyAllow?.length ? { copyAllow: existing.copyAllow } : {}),
+    ...(existing?.copyTerms && Object.keys(existing.copyTerms).length ? { copyTerms: existing.copyTerms } : {}),
     ...(existing?.copyTells === false ? { copyTells: false } : {}),
   };
 }

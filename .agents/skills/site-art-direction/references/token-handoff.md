@@ -48,7 +48,7 @@ npm run design:tokens -- --set "--color-page=<ground>" --set "--color-surface=<r
 ## Adding tokens and atmospheric grounds
 
 - **New colour tokens are styleguide specimens too.** A site that lists its colour tokens for the styleguide (for example `specimenTokens` in `src/dev/styleguide-fixtures.ts`) fails its tests until the new token is listed there; add it in the same change.
-- **Change a token's value instead of bypassing it.** When a refinement needs a larger display size or a new spacing, update the token and keep its consumers; inlining a literal `clamp()` leaves the token without a consumer (a test catches it) and splits the scale.
+- **Change a token's value instead of bypassing it.** When a refinement needs a larger display size or a new spacing, update the token and keep its consumers; inlining a literal `clamp()` leaves the token without a consumer (a test catches it) and splits the scale. When renaming or replacing a shared token, sweep every form across stylesheets and templates (`var(--old)`, raw color literals, and Tailwind utility aliases) so no stale reference remains.
 - **Check text on atmospheric grounds.** Stripes, gradients and washes are not single tokens, so the token contrast matrix cannot see them. Declare the text that sits on each stop in `global.css`, and `design:tokens` checks it like any other pair:
   ```css
   /* @contrast-pair --color-on-supporter on #6a9762 min 4.5 */

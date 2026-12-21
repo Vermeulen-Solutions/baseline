@@ -546,5 +546,9 @@
   "design-craft.test.mjs": {
     "tier": "unit",
     "reason": "Procedural craft CLI and pure helpers: sign four-cut SVG generation, gradient PNG/safe-contrast generation, local image signature validation and CLI usage/error handling; no network"
+  },
+  "check-i18n-format.test.mjs": {
+    "tier": "unit",
+    "reason": "Static language-independent JS/TS/Astro locale formatting and date-bug checks with temporary directory traversal; no network or browser"
   }
 }

@@ -21,11 +21,13 @@ export async function readFormRecovery(session:Session,form:string):Promise<Form
   session.delete(keyFor(form)); return state;
 }
 /** Native ISO date input, plus optional imported DD-MM-YYYY/DD/MM/YYYY compatibility. */
+// i18n-format-exempt: documented UTC fallback; callers pass today explicitly for non-UTC timezones
 export function birthDate(value:string,today=new Date().toISOString().slice(0,10)):string|null {
   const native=/^(\d{4})-(\d{2})-(\d{2})$/.test(value);
   const legacy=/^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(value);
   const iso=native?value:legacy?`${legacy[3]}-${legacy[2]}-${legacy[1]}`:'';
   if(!iso||iso>today) return null;
   const parsed=new Date(`${iso}T12:00:00Z`);
+  // i18n-format-exempt: noon-UTC roundtrip validates calendar date existence, not "today"
   return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso?iso:null;
 }

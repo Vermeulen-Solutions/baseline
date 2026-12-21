@@ -36,8 +36,9 @@ export function pageTransitionScript(): string {
   if (!('onpagereveal' in window)) return;
   const KEY = ${JSON.stringify(PAGE_TRANSITION_KEY)};
   const root = document.documentElement;
+  const MPA_BUDGET = 1000;
   const PART = /^[a-z][a-z0-9-]{0,30}$/;
-  const depth = (url) => new URL(url, location.href).pathname.replace(/\\/+$/, '').split('/').filter(Boolean).length;
+  const depth = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '').split('/').filter(Boolean).length; } catch { return 0; } };
   const path = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '') || '/'; } catch { return ''; } };
   const same = (a, b) => { try { const x = new URL(a, location.href), y = new URL(b, location.href); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; } };
   // The parts of a card, and the hero parts of a detail page, as [part name, element] pairs.
@@ -78,8 +79,20 @@ export function pageTransitionScript(): string {
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');
   };
+  const skipVt = (vt) => {
+    if (!vt || typeof vt.skipTransition !== 'function') return;
+    if (vt.ready && typeof vt.ready.catch === 'function') vt.ready.catch(() => {});
+    if (vt.finished && typeof vt.finished.catch === 'function') vt.finished.catch(() => {});
+    if (vt.updateCallbackDone && typeof vt.updateCallbackDone.catch === 'function') vt.updateCallbackDone.catch(() => {});
+    vt.skipTransition();
+  };
   let source = null;
   let point = null;
+  let revealed = false;
+  let uaTransition = false;
+  addEventListener('popstate', (event) => {
+    if (event && event.hasUAVisualTransition) uaTransition = true;
+  });
   addEventListener('click', (event) => {
     source = event.target instanceof Element ? event.target.closest('a[href]') : null;
     point = event.clientX || event.clientY ? { x: Math.round((event.clientX / innerWidth) * 100), y: Math.round((event.clientY / innerHeight) * 100) } : null;
@@ -87,6 +100,11 @@ export function pageTransitionScript(): string {
   addEventListener('pageswap', (event) => {
     const to = event.activation && event.activation.entry && event.activation.entry.url;
     if (!event.viewTransition || !to) return;
+    if (event.hasUAVisualTransition || event.activation.hasUAVisualTransition || uaTransition) {
+      uaTransition = false;
+      skipVt(event.viewTransition);
+      return;
+    }
     const link = source && same(source.href, to) ? source : null;
     const override = link && link.closest('[data-vt-direction]');
     const traverse = event.activation.navigationType === 'traverse';
@@ -106,9 +124,24 @@ export function pageTransitionScript(): string {
   addEventListener('pagereveal', (event) => {
     let note = null;
     try { note = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch {}
-    if (!event.viewTransition) return;
-    const mine = note && note.to === path(location.href) ? note : null;
+    const isFirstReveal = !revealed;
+    revealed = true;
+    if (!event.viewTransition) { uaTransition = false; return; }
     const activation = window.navigation && navigation.activation;
+    if (event.hasUAVisualTransition || (activation && activation.hasUAVisualTransition) || uaTransition) {
+      uaTransition = false;
+      skipVt(event.viewTransition);
+      clear();
+      return;
+    }
+    const nav = typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function' ? performance.getEntriesByType('navigation')[0] : null;
+    const elapsed = nav && nav.responseStart > 0 ? nav.responseStart - (nav.startTime || 0) : (typeof performance !== 'undefined' && typeof performance.getEntriesByType !== 'function' && typeof performance.now === 'function' ? performance.now() : 0);
+    if (isFirstReveal && elapsed > MPA_BUDGET) {
+      skipVt(event.viewTransition);
+      clear();
+      return;
+    }
+    const mine = note && note.to === path(location.href) ? note : null;
     let dir = mine ? mine.dir : 'forward';
     if (activation && activation.navigationType === 'traverse' && activation.from && activation.entry) dir = activation.entry.index < activation.from.index ? 'back' : 'forward';
     root.setAttribute('data-vt-direction', dir);
@@ -133,6 +166,8 @@ export function pageTransitionScript(): string {
   });
   addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
+    revealed = true;
+    uaTransition = false;
     clear();
     document.querySelectorAll('[style*="view-transition-name: hero-"]').forEach((el) => { el.style.viewTransitionName = ''; el.style.viewTransitionClass = ''; });
   });

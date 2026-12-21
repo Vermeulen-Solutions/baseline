@@ -81,8 +81,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
-import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
-export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
+import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
+export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, parseTextScale, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false };
@@ -579,6 +579,105 @@ function deadArbitraryClassData() {
   return { selectors, usages };
 }
 
+// Runs in the page. Inspects <table> and [role="grid"] elements for sticky surface/collapse,
+// keyboard grid signals, numeric alignment/tabular-nums, and hover-only row actions.
+function tableProbeData() {
+  const roots = [...document.querySelectorAll('table, [role="grid"]')].filter(el => !el.closest('[data-audit-ignore], [aria-hidden="true"]'));
+  if (!roots.length) return [];
+  const alpha = c => {
+    const m = String(c).match(/rgba?\(([^)]+)\)|oklab\(([^)]+)\)|oklch\(([^)]+)\)/);
+    if (!m) return c === 'transparent' ? 0 : 1;
+    const parts = (m[1] || m[2] || m[3]).split(/[ ,/]+/).filter(Boolean);
+    return parts.length > 3 ? parseFloat(parts[parts.length - 1]) : 1;
+  };
+  const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const numericRe = /^(?:[+-−]|CHF\s*|Fr\.\s*|[$€£¥]\s*)?\d[\d.,’'\u202f\u00a0 ]*(?:\s*(?:%|CHF|Fr\.|[$€£¥]))?$/i;
+  let hasFocusWithinRule = false;
+  let hasHoverMediaActionGate = false;
+  const walkRules = (rules, inFineHover = false) => {
+    for (const rule of rules) {
+      try {
+        if (rule.media?.mediaText) {
+          const mt = rule.media.mediaText.toLowerCase();
+          const fineHover = inFineHover || (mt.includes('hover: hover') && mt.includes('pointer: fine'));
+          if (rule.cssRules) walkRules(rule.cssRules, fineHover);
+          continue;
+        }
+        if (rule.selectorText) {
+          if (/:focus-within\b/.test(rule.selectorText) && /(?:tr|row|td|gridcell|action)/i.test(rule.selectorText)) hasFocusWithinRule = true;
+          if (inFineHover && /(?:tr|row|td|gridcell|action)/i.test(rule.selectorText) && /(?:opacity|visibility|display)/.test(rule.cssText || '')) hasHoverMediaActionGate = true;
+        }
+        if (rule.cssRules) walkRules(rule.cssRules, inFineHover);
+      } catch {}
+    }
+  };
+  for (const sheet of document.styleSheets) { try { walkRules(sheet.cssRules); } catch {} }
+  const results = [];
+  for (const el of roots.slice(0, 20)) {
+    const cs = getComputedStyle(el);
+    const role = (el.getAttribute('role') || (el.tagName === 'TABLE' ? 'table' : '')).toLowerCase();
+    const stickyParts = [];
+    for (const part of el.querySelectorAll('thead, thead th, th, td, [role="columnheader"]')) {
+      const pcs = getComputedStyle(part);
+      if (pcs.position !== 'sticky') continue;
+      stickyParts.push({
+        sig: sigOf(part),
+        tag: part.tagName.toLowerCase(),
+        bgAlpha: alpha(pcs.backgroundColor),
+        zIndex: pcs.zIndex,
+        position: pcs.position,
+      });
+      if (stickyParts.length >= 6) break;
+    }
+    const grid = role === 'grid' ? {
+      hasTabindex: el.hasAttribute('tabindex'),
+      hasActiveDescendant: el.hasAttribute('aria-activedescendant'),
+      hasRovingCell: Boolean(el.querySelector('[role="gridcell"][tabindex], [role="row"][tabindex], td[tabindex], th[tabindex]')),
+    } : null;
+    const numericCols = [];
+    if (el.tagName === 'TABLE') {
+      const headers = [...(el.tHead?.rows?.[0]?.cells ?? [])].map(c => (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24));
+      const bodyRows = [...el.tBodies].flatMap(tb => [...tb.rows]).slice(0, 40);
+      const colStats = new Map();
+      for (const row of bodyRows) {
+        [...row.cells].forEach((cell, idx) => {
+          const text = (cell.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!text || text === '—' || text === '-') return;
+          const entry = colStats.get(idx) ?? { total: 0, numeric: 0, aligned: 0, tabular: 0 };
+          entry.total++;
+          if (numericRe.test(text)) {
+            entry.numeric++;
+            const ccs = getComputedStyle(cell);
+            if (ccs.textAlign === 'right' || ccs.textAlign === 'end') entry.aligned++;
+            if (ccs.fontVariantNumeric.includes('tabular-nums')) entry.tabular++;
+          }
+          colStats.set(idx, entry);
+        });
+      }
+      for (const [colIndex, st] of colStats) {
+        if (st.numeric >= 2 && st.numeric / st.total >= 0.75) {
+          numericCols.push({ colIndex, header: headers[colIndex] || '', count: st.numeric, alignedCount: st.aligned, tabularCount: st.tabular });
+        }
+      }
+    }
+    const hiddenActions = [];
+    for (const ctrl of el.querySelectorAll('tbody button, tbody a[href], [role="gridcell"] button, [role="gridcell"] a[href]')) {
+      const ccs = getComputedStyle(ctrl);
+      const hiddenAtRest = parseFloat(ccs.opacity) === 0 || ccs.visibility === 'hidden';
+      if (hiddenAtRest) {
+        hiddenActions.push({
+          sig: sigOf(ctrl),
+          hasFocusWithinRule,
+          visibleOnCoarse: hasHoverMediaActionGate,
+        });
+        if (hiddenActions.length >= 4) break;
+      }
+    }
+    results.push({ sig: sigOf(el), role, borderCollapse: cs.borderCollapse, stickyParts, grid, numericCols, hiddenActions });
+  }
+  return results;
+}
+
 // Runs in the page. Groups visible header navigation links by their list/nav container.
 export function headerNavGroups() {
   const alpha = c => { const m = String(c).match(/rgba?\(([^)]+)\)|oklab\(([^)]+)\)|oklch\(([^)]+)\)/); if (!m) return c === 'transparent' ? 0 : 1; const parts = (m[1] || m[2] || m[3]).split(/[ ,/]+/).filter(Boolean); return parts.length > 3 ? parseFloat(parts[parts.length - 1]) : 1; };
@@ -857,6 +956,7 @@ export async function audit(options, hooks = {}) {
         for (const hit of navWeightMismatch(await page.evaluate(headerNavGroups))) note('nav-weight-mismatch', hit);
         for (const hit of controlMisalignment(await page.evaluate(singleLineControls))) note('control-misaligned', hit);
         for (const hit of collapsedFocusLeaks(await page.evaluate(collapsedPanelFocusData))) note('collapsed-focus-leak', hit);
+        for (const hit of tableProbeIssues(await page.evaluate(tableProbeData))) note(hit.kind, hit);
         if (width === widest) {
           const arbData = await page.evaluate(deadArbitraryClassData);
           if (!arbData.selectors.length && arbData.usages.length) {

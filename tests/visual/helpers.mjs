@@ -12,11 +12,11 @@ export function observe(page) {
 }
 export async function settlePage(page, { scripts = true } = {}) {
   for (let y = 0, height = await page.evaluate(() => document.documentElement.scrollHeight); y < height; y += 600) {
-    await page.evaluate(y => scrollTo(0, y), y);
+    await page.evaluate(y => scrollTo({ top: y, behavior: 'instant' }), y);
     if (scripts) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     else await page.screenshot(); // Native paint without scheduling blocked page-JS callbacks.
   }
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
 }
 export async function prepare(page, route, problems = [], { scripts = true } = {}) {
   const response = await page.goto(process.env.VISUAL_ORIGIN + route.path, { waitUntil: 'load' });
@@ -43,7 +43,7 @@ export async function prepare(page, route, problems = [], { scripts = true } = {
   expect(problems, 'capture network/runtime readiness').toEqual([]);
   expect(broken, 'decoded image readiness').toEqual([]);
   await expect(page.locator('[data-emdash-ref]')).toHaveCount(0);
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
 }
 export async function noOverflow(page) {
   const dimensions = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth,

@@ -31,6 +31,7 @@
 //   rating or review on the site's own organization (self-serving: Google never shows it);
 // - title / description: a missing title or one over `titleChars` (60), and on indexable pages a
 //   description missing, under `descriptionMinChars` (70) or over `descriptionMaxChars` (160);
+// - description-markdown: unstripped markdown syntax (`**`, leading `# `, `[text](url)`) in meta description;
 // - title-pixels / description-pixels: SERP pixel width measured via Canvas 2D `measureText`
 //   (`<title>` in `20px Arial` > 600px, meta description in `14px Arial` > 920px);
 // - duplicate-title / duplicate-description: the same text on more than one indexable route;
@@ -99,8 +100,8 @@ import { pathToFileURL } from 'node:url';
 import { parseSitemap, sampleRoutes } from './audit-ui.mjs';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { copyTells } from './copy-tells.mjs';
-import { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
-export { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+import { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+export { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, allowOrigins: [], allowCookies: [] };
@@ -228,13 +229,16 @@ function visibleCopy() {
   return lines.join('\n');
 }
 
-// The page language and its visible headings, for the copy tells.
+// The page language, its visible headings, and visible button/link labels for the copy tells.
 function copyFrame() {
   const skip = 'script, style, noscript, template, blockquote, q, [data-copy-ignore], [hidden], [aria-hidden="true"]';
   const headings = [...document.querySelectorAll('h1, h2, h3, h4')]
     .filter(h => !h.closest(skip) && (!h.checkVisibility || h.checkVisibility({ visibilityProperty: true })))
     .map(h => (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-  return { copyLang: document.documentElement.lang || '', copyHeadings: headings };
+  const controls = [...document.querySelectorAll('button, a[href], [role="button"]')]
+    .filter(c => !c.closest(skip) && (!c.checkVisibility || c.checkVisibility({ visibilityProperty: true })))
+    .map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return { copyLang: document.documentElement.lang || '', copyHeadings: headings, copyControls: controls };
 }
 
 function runtimeGlitchData() {
@@ -753,7 +757,10 @@ export function artifactTextIssues({ route, title = '', description = '', copyTe
 export function budgetIssues(measurement, budget) {
   const copyIssues = (budget?.copy?.length && measurement.copyText ? copyMatches(measurement.copyText, budget.copy) : [])
     .map(found => ({ kind: 'copy-rule', route: measurement.route, value: `"${found.match}"${found.count > 1 ? ` (${found.count}x)` : ''}`, detail: `${found.rule.why || found.rule.pattern}: …${found.context}…` }));
-  const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: measurement.copyHeadings, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
+  for (const found of (budget?.copyTerms && measurement.copyText ? glossaryIssues(measurement.copyText, budget.copyTerms) : [])) {
+    copyIssues.push({ kind: 'copy-glossary', route: measurement.route, value: `"${found.match}" -> "${found.preferred}"${found.count > 1 ? ` (${found.count}x)` : ''}`, detail: `use "${found.preferred}" consistently instead of "${found.avoided}": …${found.context}…` });
+  }
+  const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: measurement.copyHeadings, controls: measurement.copyControls, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
   for (const found of tells) copyIssues.push({ kind: 'copy-tell', route: measurement.route, value: `${found.tell} ${found.value}${found.count > 1 && !found.value.endsWith('on the page') ? ` (${found.count}x)` : ''}`, detail: found.detail });
   for (const found of artifactTextIssues(measurement)) copyIssues.push(found);
   const limits = limitsFor(budget, measurement.route);
@@ -820,6 +827,7 @@ export async function checkQuality(options, hooks = {}) {
         for (const item of result.notChecked ?? []) addNotChecked(item.check, item.reason);
         delete result.measurement.copyText; // page text stays out of the report
         delete result.measurement.copyHeadings;
+        delete result.measurement.copyControls;
         delete result.measurement.copyLang;
       }
       if (wantsPreConsent) {

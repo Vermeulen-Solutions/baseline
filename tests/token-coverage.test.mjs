@@ -61,6 +61,7 @@ const PUBLIC_CONTRACT_TOKENS = new Set([
   '--ease-smooth',
   '--ease-snappy',
   '--ease-spring',
+  '--ease-settle',
   '--duration-entrance',
   '--duration-dramatic',
   '--measure-content-safe',

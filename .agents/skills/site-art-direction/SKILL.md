@@ -9,6 +9,8 @@ Define what the site should look and feel like before applying the direction acr
 
 ## When to read which reference
 
+Open only the references matching the current step (typically 1 workflow, 1 specialist, and at most 3 reference files in context at once) so session context stays lean.
+
 | Read when | Reference |
 | --- | --- |
 | Every new site, direction, or substantial overhaul (8+ candidates, 3+ above the bar) | [references/reference-research.md](references/reference-research.md) |
@@ -31,9 +33,9 @@ Define what the site should look and feel like before applying the direction acr
 
 Read the brief (`PRODUCT.md` when present), audience/task evidence, route inventory, real copy, imagery, brand assets, and visual references. Reuse `new-site-workflow` outputs instead of repeating settled discovery. Do not invent facts, testimonials, clients, metrics, team members, or pseudo-real stock content: missing proof calls for an honest alternative or omitted section.
 
-For every new site, new direction, or overhaul, complete [reference research](references/reference-research.md) before concepts: find at least eight candidates, capture them, score each on one card, and select at least three above the bar (`npm run check:art-direction -- --require-record --require-references`). Break the brief into literal visible traits with cross-field analogs before searching, and run `npm run design:world -- digest` to measure rendered typography, colours, keyframes, and hover states on key references. Use `npm run design:review` for the side-by-side comparison of two or three structurally distinct directions before Astro implementation. Then read [distinctive direction](references/distinctive-direction.md) to name the **governing idea** and record at least three `Decisions` (`Easy: ... Ours: ...`).
+For every new site, new direction, or overhaul, complete [reference research](references/reference-research.md) before concepts: decompose the brief into 3 to 5 literal visible traits with cross-field analogs, find at least eight candidates, capture them, score each on one card, select at least three above the bar, and measure at least one selected real site with `npm run design:world -- digest` (plus `layers` on layered craft worlds), verified by `npm run check:art-direction -- --require-record --require-references`. Use `npm run design:review` for the side-by-side comparison of two or three structurally distinct directions before Astro implementation. Then read [distinctive direction](references/distinctive-direction.md) to name the **governing idea** and record at least three `Decisions` (`Easy: ... Ours: ...`).
 
-Scope `world-building.md` strictly to tactile, hospitality, craft, venue, heritage, or club briefs (`Atelier & Craft`, `Civic & Community`, `Club & Fixture`), using `npm run design:world -- search --sheet` across open archives (`commons`, `met`, `cma`, `vam`, `nasa`, `all`). Software, utility, documentation, editorial-minimal, brutalist, and bespoke 2.5D/WebGL briefs omit the `World` block cleanly and let typography, proportion, color, and the chosen runtime carry the design.
+Scope `world-building.md` to tactile, hospitality, craft, venue, heritage, or club briefs (`Atelier & Craft`, `Civic & Community`, `Club & Fixture`), gathering numbered contact sheets in one batch with `npm run design:world -- search "<thing1>; <thing2>; <thing3>; <thing4>" --source all` and choosing faces from `npm run design:world -- faces`; `check:art-direction -- --require-references` checks `World`, `Sources`, and `audit/world/faces.md` on those three lanes and on any record that declares a `World` block. Software, utility, documentation, editorial-minimal, brutalist, and bespoke 2.5D/WebGL briefs omit the `World` block cleanly and let typography, proportion, color, and the chosen runtime carry the design.
 
 ## Opening format (decide per page archetype, before the hero)
 
@@ -111,7 +113,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Look. Easy: [generic sector default]. Ours: [what this site does]
   - Feature. Easy: [generic sector default]. Ours: [what this site does]
   - Content. Easy: [generic sector default]. Ours: [what this site does]
-- **World:** [optional; for tactile/craft/place lanes using world-building.md]
+- **World:** [required for Atelier & Craft, Civic & Community, Club & Fixture using world-building.md; omit for non-tactile lanes]
   - Source object: [physical anchor and picture]
   - Sources: [`<file>`: `<what it shows>` -> `<what the site builds>`]
   - Inventory: [three or more entries]
@@ -121,7 +123,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Motion: [motion notes and `@keyframes` names]
   - Photographs: [frames and `data-tone` treatment]
   - Feature: [working feature, job and material]
-- **Settled Treatments:** [optional; "<component>: <treatment> (owner, <date>)"]
+- **Settled Treatments:** [optional; "<component>: <treatment> (owner, <date>) -> `audit/settled/<slug>.md`"]
 ```
 
 ### Token calibration (`npm run design:tokens` & `/_styleguide`)

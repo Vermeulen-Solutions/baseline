@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Offline procedural craft generators for wordmarks, two-ink prints, photo-text layouts,
-// cutouts/bottle turns, and smooth anti-banding gradients.
+// cutouts/bottle turns, isometric SVG spot illustrations, and smooth anti-banding gradients.
 //
 //   npm run design:craft -- sign "Bramley" [--cut arch|block|loop|stamp] [--ink 1a2b3c] [--paper f4f5f6] [--out audit/craft/sign]
 //   npm run design:craft -- gradient 121d21,046c74,66d8bf,faf8bf [--shape fold] [--at low-left] [--out audit/craft/gradient]
 //   npm run design:craft -- ink --image photo.jpg [--inks 172d94,f74528] [--screen dots|lines|grain|flat] [--out audit/craft/ink]
 //   npm run design:craft -- layout photo.jpg --keep 35,20,61,73 --title "Heading" [--out audit/craft/layout]
 //   npm run design:craft -- aperture product.jpg --mode studio --largest [--alt "Product"] [--out audit/craft/aperture]
+//   npm run design:craft -- iso drawing.json [--static] [--sheet] [--stroke 1] [--out audit/craft/iso]
 //
-// Pure Node for `sign` and `gradient`; Playwright offline canvas lab (zero network) for `ink`, `layout`, and `aperture`.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// Pure Node for `sign`, `gradient`, and `iso`; Playwright offline canvas lab (zero network) for `ink`, `layout`, and `aperture`.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { randomInt } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
@@ -24,16 +25,18 @@ import { ranked } from './lib/craft/style-random.mjs';
 import { inkScreen } from './lib/craft/ink-screen.mjs';
 import { inkSource } from './lib/craft/ink-source.mjs';
 import { makeStudy } from './lib/craft/layout-engine.mjs';
-import { aperture } from './lib/craft/aperture-mask.mjs';
+import { aperture, buildCheckStrip, refineCutout } from './lib/craft/aperture-mask.mjs';
 import { expose, plateCSS, plateFiles } from './lib/craft/aperture-plate.mjs';
 import { bottle, turnFiles } from './lib/craft/lathe.mjs';
+import { expandParts } from './lib/craft/iso-shapes.mjs';
+import { hashIllustrationId, renderIllustration, renderReviewSheet, slugify, validateIllustration } from './lib/craft/iso-render.mjs';
 import * as gradientEngine from './lib/craft/gradient-engine.mjs';
 import { positions } from './lib/craft/positions.mjs';
 import { readPictureDataUri, validateLocalPicture, withPictureLab } from './lib/craft/picture-lab.mjs';
 
 function usage() {
   return [
-    'Usage: npm run design:craft -- <sign|gradient|ink|layout|aperture> [options]',
+    'Usage: npm run design:craft -- <sign|gradient|ink|layout|aperture|iso> [options]',
     '',
     '  sign "<Name>"         Vector wordmark (4 cuts: arch, block, loop, stamp; pure Node, no browser)',
     '                        [--cut arch|block|loop|stamp] [--layout auto|line|stack|1,3] [--align left|center|right]',
@@ -53,7 +56,11 @@ function usage() {
     '  aperture <photo>      Subject cutout, window reveal, or round-bottle lathe (Playwright offline)',
     '                        [--mode light|dark|studio|bottle] [--box l,t,r,b] [--sample x,y] [--level 1-255]',
     '                        [--min 0.01-40] [--fill holes|hull|none] [--omit x,y] [--largest]',
+    '                        [--no-defringe] [--no-hole-check] [--contact-shadow] [--shadow-spill]',
+    '                        [--optical-size 64-2048] [--pad 0-0.4] [--no-check-strip]',
     '                        [--alt "..."] [--paper hex] [--out dir] [--json]',
+    '  iso <spec.json>       Declarative 2:1 isometric SVG spot illustration (pure Node, no browser)',
+    '                        [--static] [--sheet] [--stroke 0.5-4] [--id prefix] [--out dir] [--json]',
   ].join('\n');
 }
 
@@ -288,10 +295,15 @@ export async function runAperture(args) {
     args,
     allowPositionals: true,
     options: {
-      ...Object.fromEntries(['box', 'mode', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out'].map((k) => [k, { type: 'string' }])),
+      ...Object.fromEntries(['box', 'mode', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out', 'optical-size', 'pad'].map((k) => [k, { type: 'string' }])),
       omit: { type: 'string', multiple: true },
       json: { type: 'boolean' },
       largest: { type: 'boolean' },
+      'no-defringe': { type: 'boolean' },
+      'no-hole-check': { type: 'boolean' },
+      'contact-shadow': { type: 'boolean' },
+      'shadow-spill': { type: 'boolean' },
+      'no-check-strip': { type: 'boolean' },
     },
   });
   if (positionals.length !== 1) throw new Error('Provide one local photo path for `aperture`.');
@@ -301,6 +313,14 @@ export async function runAperture(args) {
   if (!['holes', 'none', 'hull'].includes(fill)) throw new Error('Use holes, none, or hull for --fill.');
   if (v.mode !== undefined && (!['light', 'dark', 'studio', 'bottle'].includes(v.mode) || v.sample !== undefined)) {
     throw new Error('Use light, dark, studio, bottle, or --sample x,y.');
+  }
+  const opticalSize = v['optical-size'] === undefined ? null : Number(v['optical-size']);
+  if (opticalSize !== null && (!Number.isInteger(opticalSize) || opticalSize < 64 || opticalSize > 2048)) {
+    throw new Error('Use a whole number from 64 to 2048 for --optical-size.');
+  }
+  const pad = v.pad === undefined ? 0.1 : Number(v.pad);
+  if (!Number.isFinite(pad) || pad < 0 || pad > 0.4) {
+    throw new Error('Use a number from 0 to 0.4 for --pad.');
   }
   const parseNums = (raw, size) => {
     const nums = raw.split(',').map(Number);
@@ -335,11 +355,161 @@ export async function runAperture(args) {
   const js = `(${expose.toString()})();\n`;
   const { files } = plateFiles(data, plateCSS, js);
   if (data.shape) turnFiles(data, files);
-  files['photo.webp'] = Buffer.from(data.src.split(',')[1], 'base64');
+  const photoBuf = Buffer.from(data.src.split(',')[1], 'base64');
+  files['photo.webp'] = photoBuf;
+
+  let refinement = null;
+  if (data.report.bounds && data.report.percent < 100) {
+    let sharpMod = null;
+    try { sharpMod = (await import('sharp')).default; } catch { /* sharp optional */ }
+    if (sharpMod) {
+      const maskBuf = Buffer.from(data.mask.split(',')[1], 'base64');
+      const maskMeta = await sharpMod(maskBuf).metadata();
+      const mw = maskMeta.width ?? data.w;
+      const mh = maskMeta.height ?? data.h;
+      const srcRaw = await sharpMod(photoBuf).resize(mw, mh, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
+      const maskRaw = await sharpMod(maskBuf).resize(mw, mh, { fit: 'fill', kernel: 'nearest' }).ensureAlpha().raw().toBuffer();
+      const alphaMask = new Uint8Array(mw * mh);
+      for (let i = 0; i < mw * mh; i++) alphaMask[i] = maskRaw[i * 4 + 3];
+
+      const refined = refineCutout(
+        { width: mw, height: mh, data: srcRaw },
+        alphaMask,
+        {
+          defringe: !v['no-defringe'],
+          holeCheck: !v['no-hole-check'],
+          contactShadow: Boolean(v['contact-shadow']),
+          shadowSpill: Boolean(v['shadow-spill']),
+          opticalSize,
+          pad,
+        },
+      );
+      const { cutout } = refined;
+      files['cutout.png'] = await sharpMod(
+        Buffer.from(cutout.data.buffer, cutout.data.byteOffset, cutout.data.byteLength),
+        { raw: { width: cutout.width, height: cutout.height, channels: 4 } },
+      ).png().toBuffer();
+
+      let checkStrip = null;
+      if (!v['no-check-strip']) {
+        const stripMaxW = 480;
+        const stripScale = Math.min(1, stripMaxW / cutout.width);
+        const sw = Math.max(1, Math.round(cutout.width * stripScale));
+        const sh = Math.max(1, Math.round(cutout.height * stripScale));
+        const stripSrc = stripScale < 1
+          ? await sharpMod(files['cutout.png']).resize(sw, sh).ensureAlpha().raw().toBuffer()
+          : cutout.data;
+        const strip = buildCheckStrip({ width: sw, height: sh, data: stripSrc });
+        files['cutout.check.png'] = await sharpMod(
+          Buffer.from(strip.data.buffer, strip.data.byteOffset, strip.data.byteLength),
+          { raw: { width: strip.width, height: strip.height, channels: 4 } },
+        ).png().toBuffer();
+        checkStrip = 'cutout.check.png';
+      }
+
+      data.report.haloScore = refined.haloScore;
+      data.report.haloBefore = refined.haloBefore;
+      data.report.holesDetected = refined.holesDetected;
+      data.report.highlightsKept = refined.highlightsKept;
+      if (refined.scale !== null) {
+        data.report.opticalSize = opticalSize;
+        data.report.opticalScale = refined.scale;
+        data.report.shadowClipped = refined.shadowClipped;
+      }
+      if (checkStrip) data.report.checkStrip = checkStrip;
+      refinement = {
+        haloScore: refined.haloScore,
+        haloBefore: refined.haloBefore,
+        holesDetected: refined.holesDetected,
+        highlightsKept: refined.highlightsKept,
+        checkStrip,
+      };
+      files['use.txt'] += '\nInspect cutout.check.png on black, mid-grey and white before shipping cutout.png.\n';
+    }
+  }
+
   files['aperture.json'] = JSON.stringify({ report: data.report, paper: data.paper, width: data.w, height: data.h, files: Object.keys(files) }, null, 2) + '\n';
   const outDir = v.out ?? join('audit', 'craft', 'aperture', opts.mode ?? 'cutout');
   const written = writeOutFiles(outDir, files);
-  return { tool: 'aperture', folder: written.replaceAll('\\', '/'), files: Object.keys(files), json: v.json };
+  return {
+    tool: 'aperture',
+    folder: written.replaceAll('\\', '/'),
+    ...(refinement ? refinement : {}),
+    files: Object.keys(files),
+    json: v.json,
+  };
+}
+
+export function runIso(args) {
+  const { positionals, values: v } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      out: { type: 'string' },
+      stroke: { type: 'string' },
+      id: { type: 'string' },
+      static: { type: 'boolean' },
+      sheet: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
+  });
+  if (positionals.length !== 1) throw new Error('Provide one JSON spec path for `iso`.');
+  const specPath = resolve(positionals[0]);
+  if (!existsSync(specPath)) throw new Error(`Spec file not found: ${positionals[0]}`);
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(specPath, 'utf8'));
+  } catch (err) {
+    throw new Error(`Invalid JSON in ${positionals[0]}: ${err.message}`);
+  }
+  const strokeWidth = v.stroke === undefined ? 1 : Number(v.stroke);
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 0.5 || strokeWidth > 4) {
+    throw new Error('Use a number from 0.5 to 4 for --stroke.');
+  }
+  const animate = !v.static;
+  const isSet = Array.isArray(raw);
+  const entries = (isSet ? raw : [raw]).map((item) => (
+    item && typeof item === 'object' && item.illustration
+      ? item
+      : { title: item?.subject ?? 'drawing', illustration: item }
+  ));
+  if (!entries.length) throw new Error('Spec array must contain at least one illustration.');
+
+  const rendered = entries.map((entry, idx) => {
+    const illustration = expandParts(entry.illustration);
+    const errors = validateIllustration(illustration);
+    if (errors.length) {
+      throw new Error(`Invalid iso spec "${entry.title ?? `#${idx + 1}`}": ${errors.join('; ')}`);
+    }
+    const id = v.id
+      ? `${v.id.replace(/[^a-zA-Z0-9_-]/g, '')}${isSet ? `-${idx}` : ''}`
+      : hashIllustrationId(illustration, isSet ? `${idx}` : '');
+    const svg = renderIllustration(illustration, { id, strokeWidth, animate });
+    return { title: entry.title ?? illustration.subject, id, illustration, svg };
+  });
+
+  const files = {};
+  if (!isSet && rendered.length === 1) {
+    const name = `${slugify(basename(specPath, extname(specPath)))}.svg`;
+    files[name] = rendered[0].svg;
+  } else {
+    rendered.forEach((r, idx) => {
+      files[`${String(idx + 1).padStart(2, '0')}-${slugify(r.title)}.svg`] = r.svg;
+    });
+  }
+  if (isSet || v.sheet) {
+    files['index.html'] = renderReviewSheet(rendered);
+  }
+  const summary = rendered.map((r) => ({
+    id: r.id,
+    subject: r.illustration.subject,
+    paths: r.illustration.paths.length,
+    animated: animate,
+  }));
+  files['iso.json'] = JSON.stringify({ tool: 'iso', animated: animate, strokeWidth, items: summary, files: Object.keys(files) }, null, 2) + '\n';
+  const outDir = v.out ?? join('audit', 'craft', 'iso', slugify(basename(specPath, extname(specPath))));
+  const written = writeOutFiles(outDir, files);
+  return { tool: 'iso', folder: written.replaceAll('\\', '/'), animated: animate, items: summary, files: Object.keys(files), json: v.json };
 }
 
 async function main() {
@@ -354,7 +524,8 @@ async function main() {
   else if (tool === 'ink') result = await runInk(rest);
   else if (tool === 'layout') result = await runLayout(rest);
   else if (tool === 'aperture') result = await runAperture(rest);
-  else throw new Error(`Unknown craft tool "${tool}". Use: sign, gradient, ink, layout, aperture.`);
+  else if (tool === 'iso') result = runIso(rest);
+  else throw new Error(`Unknown craft tool "${tool}". Use: sign, gradient, ink, layout, aperture, iso.`);
   const { json, ...summary } = result;
   console.log(json ? JSON.stringify(summary, null, 2) : `${tool}: wrote ${summary.files.length} file(s) to ${summary.folder}`);
   if (!json && summary.warnings?.length) {

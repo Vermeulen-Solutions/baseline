@@ -12,6 +12,8 @@ For a migration classify preserve/refine/overhaul using the existing migration a
 
 When measuring coordinates, details, or colours on a flat mockup or capture, use the zero-browser Sharp helpers in `scripts/design-world.mjs`: run `npm run design:world -- grid <image> [--step 50]` to overlay a labeled pixel grid, `npm run design:world -- crop <image> --x <n> --y <n> --w <n> --h <n> [--zoom 1..8]` to inspect a region up close with nearest-neighbor zoom, and `npm run design:world -- pick <image> --x <n> --y <n>` to read the 3×3 mean RGB, hex, OKLab, and OKLCH values.
 
+Compare a built route against a target mockup in six passes from coarse to fine so small polish never masks a structural mismatch: (1) outer viewport, aspect, and frame bounds; (2) page ground and surface tier contrast; (3) primary heading scale, weight, and reading measure; (4) media crops and anchor placement; (5) interactive control alignment and state styling; (6) fine spacing, hairlines, and micro-detail.
+
 ## Translation order
 
 1. Identify actual fonts, legally available files, supported weights, line height and reading measure. Metric trimming is optional progressive enhancement; check clipping and the unsupported fallback.

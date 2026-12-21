@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareByListThenTitle, compareByTermRankThenName, compareByWeekdayAndTime, startMinutes, termRanker, weekdayIndex } from '../src/lib/derived-order.ts';
 import { dropIndex, move, orderChanges, orderRows } from '../src/plugins/editorial-order/order.ts';
+import { TEXT as ORDER_TEXT } from '../src/plugins/editorial-order/config.ts';
 import { choiceLabel, choiceOptions, entryLocale } from '../src/plugins/editor-ui/labels.ts';
 import { parseArgs, planChanges, readbackMatches, validatePlan } from '../scripts/cms-admin-metadata.mjs';
 
@@ -142,4 +143,23 @@ test('admin plugin templates use container queries, readable alert text and an a
   assert.match(uiCss, /@container\s*\(max-width:/);
   assert.match(orderTsx, /if\s*\(!dirty\s*\|\|\s*saving\)\s*return;/);
   assert.match(orderTsx, /addEventListener\('beforeunload'/);
+});
+
+test('editorial order caches row rects at pointerdown, enforces drag slop, cancels cleanly and announces moves politely', async () => {
+  const { readFileSync } = await import('node:fs');
+  const orderTsx = readFileSync(new URL('../src/plugins/editorial-order/admin.tsx', import.meta.url), 'utf8');
+  const orderCss = readFileSync(new URL('../src/plugins/editorial-order/styles.css', import.meta.url), 'utf8');
+
+  assert.equal(ORDER_TEXT.moved('Alpha', 2, 4), 'Moved Alpha to position 2 of 4.');
+  assert.match(orderTsx, /const DRAG_SLOP_PX = 4;/);
+  assert.match(orderTsx, /onLostPointerCapture=/);
+  assert.match(orderTsx, /event\.key === 'Escape' && dragState\.current/);
+  assert.match(orderTsx, /role="status" aria-live="polite" aria-atomic="true"/);
+  assert.match(orderTsx, /TEXT\.moved\(titleOf\(item\), to \+ 1, rows\.length\)/);
+  assert.match(orderCss, /\.site-order-sr-only\s*\{/);
+
+  // Ensure moveDrag reads cached rects and does not call getBoundingClientRect per pointermove.
+  const moveDragMatch = orderTsx.match(/const moveDrag = [\s\S]*?\n  \};/);
+  assert.ok(moveDragMatch, 'moveDrag handler must exist');
+  assert.doesNotMatch(moveDragMatch[0], /getBoundingClientRect/);
 });

@@ -220,3 +220,168 @@ test('backticked route paths in comparison and text-outcome tables pass column 1
   ]);
   assert.deepEqual(validateTextOutcomes(txt, { pages: comparisonPages(cmp) }), []);
 });
+
+test('cited digest and layers paths must exist on disk, and requireMeasured checks real evidence on at least one selected real site', () => {
+  const validDigest = JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Inter', size: '16px' }], ink: [{ hex: '#111111' }], fill: [{ hex: '#fafafa' }] });
+  const withDigest = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** audit/references/a/digest/digest.md — Inter 16px body, dark charcoal ink\n- **Idea we take:**',
+  );
+
+  // Missing cited digest file fails even when requireMeasured is false.
+  const missingDigest = validateReferences(withDigest, { ...images(2), exists: () => false });
+  assert.match(missingDigest.join('\n'), /Digest cites audit\/references\/a\/digest\/digest\.md, which does not exist/);
+
+  // Missing cited layers.md file fails even when requireMeasured is false.
+  const withLayers = file().replace(
+    '- **What we refuse:** its grey sans-serif labels',
+    '- **What we refuse:** its grey sans-serif labels\n- **How it is made:** stacked grain and gradient, from audit/references/a/layers.md',
+  );
+  const missingLayers = validateReferences(withLayers, { ...images(2), exists: () => false });
+  assert.match(missingLayers.join('\n'), /How it is made cites audit\/references\/a\/layers\.md, which does not exist/);
+
+  // requireMeasured fails when no selected real site has digest.json, layers.md, or a concrete blocked reason.
+  const unmeasured = validateReferences(file(), { ...images(2), exists: () => false, readFile: () => '', requireMeasured: true });
+  assert.match(unmeasured.join('\n'), /Measure at least one selected real site before concepts/);
+
+  // Malformed or stub digest.json does not satisfy requireMeasured.
+  const stubDigest = validateReferences(withDigest, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: () => '{}',
+    requireMeasured: true,
+  });
+  assert.match(stubDigest.join('\n'), /Measure at least one selected real site before concepts/);
+
+  // Valid digest.json passes requireMeasured and logs an advisory when Traits & analogs is omitted.
+  const notes = [];
+  const measuredDigest = validateReferences(withDigest, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: (p) => (p.endsWith('digest.json') ? validDigest : '# Digest'),
+    requireMeasured: true,
+    notes,
+  });
+  assert.deepEqual(measuredDigest, []);
+  assert.match(notes.join('\n'), /Advisory: record "- \*\*Traits & analogs:\*\*"/);
+
+  // Valid non-empty layers.md passes requireMeasured.
+  const measuredLayers = validateReferences(withLayers, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/layers.md',
+    readFile: () => '# Layers behind the first screen\n\n1. `section.hero`: 1440 x 900px, radial-gradient background.',
+    requireMeasured: true,
+  });
+  assert.deepEqual(measuredLayers, []);
+
+  // Single-site blocked reason on only 1 of 3 real sites fails while other selected real sites remain unmeasured.
+  const oneBlocked = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** blocked: Cloudflare challenge returned 403 on site a\n- **Idea we take:**',
+  );
+  assert.match(
+    validateReferences(oneBlocked, { ...images(2), exists: () => false, requireMeasured: true }).join('\n'),
+    /recorded "blocked:", but b, c remain unmeasured/,
+  );
+
+  // Blocking every selected real site OR recording a session-wide environment block passes requireMeasured.
+  const allBlocked = file().replaceAll(
+    '- **Idea we take:**',
+    '- **Digest:** blocked: Cloudflare bot wall returned 403 on live fetch\n- **Idea we take:**',
+  );
+  assert.deepEqual(validateReferences(allBlocked, { ...images(2), exists: () => false, requireMeasured: true }), []);
+
+  const offlineSession = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** blocked: offline session without Chromium installed\n- **Idea we take:**',
+  );
+  assert.deepEqual(validateReferences(offlineSession, { ...images(2), exists: () => false, requireMeasured: true }), []);
+
+  // Windows backslash paths and trailing periods in Digest and How it is made are normalized and verified.
+  const winPaths = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:** the work at full width, then a dated register\n- **What we refuse:** its grey sans-serif labels',
+    '- **Captured:** audit/references/a/\n- **Digest:** audit\\references\\a\\digest\\missing.md.\n- **Idea we take:** the work at full width, then a dated register\n- **What we refuse:** its grey sans-serif labels\n- **How it is made:** stacked grain from audit\\references\\a\\missing-layers.md.',
+  );
+  const winPathErrors = validateReferences(winPaths, { ...images(2), exists: () => false }).join('\n');
+  assert.match(winPathErrors, /Digest cites audit\/references\/a\/digest\/missing\.md, which does not exist/);
+  assert.match(winPathErrors, /How it is made cites audit\/references\/a\/missing-layers\.md, which does not exist/);
+
+  // Placeholder Traits & analogs fails; concrete Traits & analogs clears the advisory.
+  const placeholderTraits = withDigest.replace('- **Brief:**', '- **Traits & analogs:** <3-5 traits>\n- **Brief:**');
+  assert.match(validateReferences(placeholderTraits, images(2)).join('\n'), /Traits & analogs needs 3-5 concrete visible traits/);
+
+  const concreteTraits = withDigest.replace('- **Brief:**', '- **Traits & analogs:** mortised frame rule (joinery ledger), numbered timber cuts (botanical plate), stark black ink on raw birch\n- **Brief:**');
+  const concreteNotes = [];
+  assert.deepEqual(validateReferences(concreteTraits, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: (p) => (p.endsWith('digest.json') ? validDigest : '# Digest'),
+    requireMeasured: true,
+    notes: concreteNotes,
+  }), []);
+  assert.doesNotMatch(concreteNotes.join('\n'), /Traits & analogs/);
+});
+
+test('optional ### Anti-references stays non-blocking when omitted and validates Captured paths when present', () => {
+  // Omitted ### Anti-references passes cleanly (backwards compatible).
+  assert.deepEqual(validateReferences(file(), images(2)), []);
+
+  const antiRefFolder = `\n### Anti-references\n#### d — generic studio template\n- **Captured:** audit/references/d/\n- **Why not:** repeated eyebrow chips over equal three-column cards\n`;
+  const withFolder = file().replace('\n### Concepts against the bar', `${antiRefFolder}\n### Concepts against the bar`);
+
+  // Existing folder with >= 1 screenshot passes.
+  assert.deepEqual(validateReferences(withFolder, {
+    capturedImages: (dir) => (dir === 'audit/references/d/' ? 1 : 2),
+  }), []);
+
+  // Missing folder or 0 screenshots fails with actionable message.
+  const emptyFolder = validateReferences(withFolder, {
+    capturedImages: (dir) => (dir === 'audit/references/d/' ? 0 : 2),
+  });
+  assert.match(emptyFolder.join('\n'), /Anti-references: Captured folder audit\/references\/d\/ needs at least one screenshot/);
+
+  // Single screenshot file path passes when it exists and fails when missing.
+  const antiRefFile = `\n### Anti-references\n#### d — rejected concept\n- **Captured:** \`audit/references/d/desktop.png\`\n- **Why not:** dark glass panels obscured the product photography\n`;
+  const withFile = file().replace('\n### Concepts against the bar', `${antiRefFile}\n### Concepts against the bar`);
+  assert.deepEqual(validateReferences(withFile, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/d/desktop.png',
+  }), []);
+  const missingFile = validateReferences(withFile, {
+    ...images(2),
+    exists: () => false,
+  });
+  assert.match(missingFile.join('\n'), /Anti-references: Captured cites audit\/references\/d\/desktop\.png, which does not exist/);
+
+  // Placeholder Captured or Why not fails cleanly.
+  const placeholderAnti = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — rejected\n- **Captured:** audit/references/<id>/\n- **Why not:** <reason>\n\n### Concepts against the bar`,
+  );
+  const placeholderErrors = validateReferences(placeholderAnti, images(2)).join('\n');
+  assert.match(placeholderErrors, /Captured needs a concrete screenshot file or folder path/);
+  assert.match(placeholderErrors, /Why not needs a concrete one-line reason/);
+
+  // Anti-reference entries omitting Captured: or Why not: fail instead of silently passing.
+  const missingCapturedLine = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — generic card soup\n- **Why not:** equal three-column cards flatten the portfolio\n\n### Concepts against the bar`,
+  );
+  assert.match(validateReferences(missingCapturedLine, images(2)).join('\n'), /Anti-references: d — generic card soup needs a Captured screenshot file or folder path/);
+
+  const missingWhyLine = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — generic card soup\n- **Captured:** audit/references/d/\n\n### Concepts against the bar`,
+  );
+  assert.match(
+    validateReferences(missingWhyLine, { capturedImages: () => 2 }).join('\n'),
+    /Anti-references: d — generic card soup needs a concrete Why not one-line reason/,
+  );
+
+  // Empty ### Anti-references heading fails instead of silently passing.
+  const emptyAnti = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n\n### Concepts against the bar`,
+  );
+  assert.match(validateReferences(emptyAnti, images(2)).join('\n'), /Anti-references: Captured needs a concrete screenshot file or folder path/);
+});

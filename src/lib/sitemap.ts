@@ -25,6 +25,7 @@ export interface SitemapOptions {
 export function formatW3cDate(dateInput: Date | string | number): string {
   const date = new Date(dateInput);
   if (!Number.isFinite(date.getTime())) throw new Error('Invalid date for sitemap.');
+  // i18n-format-exempt: XML sitemap lastmod uses W3C UTC YYYY-MM-DD date
   return date.toISOString().slice(0, 10); // YYYY-MM-DD
 }
 
