@@ -274,12 +274,37 @@ test('cited digest and layers paths must exist on disk, and requireMeasured chec
   });
   assert.deepEqual(measuredLayers, []);
 
-  // Concrete blocked reason passes requireMeasured when a site cannot be measured automatically.
-  const blocked = file().replace(
+  // Single-site blocked reason on only 1 of 3 real sites fails while other selected real sites remain unmeasured.
+  const oneBlocked = file().replace(
     '- **Captured:** audit/references/a/\n- **Idea we take:**',
-    '- **Captured:** audit/references/a/\n- **Digest:** blocked: Cloudflare challenge blocked headless browser capture\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** blocked: Cloudflare challenge returned 403 on site a\n- **Idea we take:**',
   );
-  assert.deepEqual(validateReferences(blocked, { ...images(2), exists: () => false, requireMeasured: true }), []);
+  assert.match(
+    validateReferences(oneBlocked, { ...images(2), exists: () => false, requireMeasured: true }).join('\n'),
+    /recorded "blocked:", but b, c remain unmeasured/,
+  );
+
+  // Blocking every selected real site OR recording a session-wide environment block passes requireMeasured.
+  const allBlocked = file().replaceAll(
+    '- **Idea we take:**',
+    '- **Digest:** blocked: Cloudflare bot wall returned 403 on live fetch\n- **Idea we take:**',
+  );
+  assert.deepEqual(validateReferences(allBlocked, { ...images(2), exists: () => false, requireMeasured: true }), []);
+
+  const offlineSession = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** blocked: offline session without Chromium installed\n- **Idea we take:**',
+  );
+  assert.deepEqual(validateReferences(offlineSession, { ...images(2), exists: () => false, requireMeasured: true }), []);
+
+  // Windows backslash paths and trailing periods in Digest and How it is made are normalized and verified.
+  const winPaths = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:** the work at full width, then a dated register\n- **What we refuse:** its grey sans-serif labels',
+    '- **Captured:** audit/references/a/\n- **Digest:** audit\\references\\a\\digest\\missing.md.\n- **Idea we take:** the work at full width, then a dated register\n- **What we refuse:** its grey sans-serif labels\n- **How it is made:** stacked grain from audit\\references\\a\\missing-layers.md.',
+  );
+  const winPathErrors = validateReferences(winPaths, { ...images(2), exists: () => false }).join('\n');
+  assert.match(winPathErrors, /Digest cites audit\/references\/a\/digest\/missing\.md, which does not exist/);
+  assert.match(winPathErrors, /How it is made cites audit\/references\/a\/missing-layers\.md, which does not exist/);
 
   // Placeholder Traits & analogs fails; concrete Traits & analogs clears the advisory.
   const placeholderTraits = withDigest.replace('- **Brief:**', '- **Traits & analogs:** <3-5 traits>\n- **Brief:**');
@@ -334,6 +359,29 @@ test('optional ### Anti-references stays non-blocking when omitted and validates
     `\n### Anti-references\n#### d — rejected\n- **Captured:** audit/references/<id>/\n- **Why not:** <reason>\n\n### Concepts against the bar`,
   );
   const placeholderErrors = validateReferences(placeholderAnti, images(2)).join('\n');
-  assert.match(placeholderErrors, /Anti-references: Captured needs a concrete screenshot file or folder path/);
-  assert.match(placeholderErrors, /Anti-references: Why not needs a concrete one-line reason/);
+  assert.match(placeholderErrors, /Captured needs a concrete screenshot file or folder path/);
+  assert.match(placeholderErrors, /Why not needs a concrete one-line reason/);
+
+  // Anti-reference entries omitting Captured: or Why not: fail instead of silently passing.
+  const missingCapturedLine = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — generic card soup\n- **Why not:** equal three-column cards flatten the portfolio\n\n### Concepts against the bar`,
+  );
+  assert.match(validateReferences(missingCapturedLine, images(2)).join('\n'), /Anti-references: d — generic card soup needs a Captured screenshot file or folder path/);
+
+  const missingWhyLine = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — generic card soup\n- **Captured:** audit/references/d/\n\n### Concepts against the bar`,
+  );
+  assert.match(
+    validateReferences(missingWhyLine, { capturedImages: () => 2 }).join('\n'),
+    /Anti-references: d — generic card soup needs a concrete Why not one-line reason/,
+  );
+
+  // Empty ### Anti-references heading fails instead of silently passing.
+  const emptyAnti = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n\n### Concepts against the bar`,
+  );
+  assert.match(validateReferences(emptyAnti, images(2)).join('\n'), /Anti-references: Captured needs a concrete screenshot file or folder path/);
 });

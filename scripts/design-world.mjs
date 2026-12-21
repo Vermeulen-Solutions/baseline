@@ -186,7 +186,7 @@ export function parseArgs(argv) {
     out.ids = subject.split(',').map((s) => s.trim()).filter(Boolean);
     for (const id of out.ids) {
       if (!/^\d+$/.test(id) && !/^(met|cma|vam|nasa):[A-Za-z0-9._-]+$/i.test(id) && !/^[A-Z]{1,2}\d+$/i.test(id)) {
-        throw Error(`"${id}" is not a number from search`);
+        throw Error(`"${id}" is not a number from search (pass tile refs like A1,B3 or archive IDs)`);
       }
     }
     if (out.ids.length > 12) throw Error('get takes at most 12 pictures at a time');
@@ -883,12 +883,22 @@ export function vividColours(points, count = 3) {
     .sort((p, q) => q.share - p.share);
 }
 
+// Generated tool outputs stored alongside downloaded world photos must not skew `palette <dir>`.
+const GENERATED_SHEET = /^(?:search-[a-z]+-.+\.png|faces-\d+\.png|.+-grid\.png|.+-crop-\d+-\d+-\d+x\d+\.png)$/i;
+
+export function isGeneratedWorldArtifact(filePath) {
+  return GENERATED_SHEET.test(path.basename(String(filePath ?? '')));
+}
+
 export function photoFiles(subject) {
   const files = [];
   for (const entry of subject.split(',').map((s) => s.trim()).filter(Boolean)) {
     if (!existsSync(entry)) throw Error(`${entry} does not exist`);
     if (statSync(entry).isDirectory()) {
-      for (const name of readdirSync(entry, { recursive: true })) if (PHOTO.test(String(name))) files.push(path.join(entry, String(name)));
+      for (const name of readdirSync(entry, { recursive: true })) {
+        const str = String(name);
+        if (PHOTO.test(str) && !isGeneratedWorldArtifact(str)) files.push(path.join(entry, str));
+      }
     } else if (PHOTO.test(entry)) files.push(entry);
   }
   if (!files.length) throw Error(`No photograph (jpg, png, webp, avif) in ${subject}`);
@@ -1465,6 +1475,13 @@ export async function pickPixel(input, { x, y } = {}) {
 
 // ---- digest: page-wide rendered style digest + 2x hover pair capture ----
 
+function portableLocalLabel(filePath) {
+  const abs = path.resolve(filePath);
+  const rel = path.relative(process.cwd(), abs);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+  return abs.split(path.sep).join('/');
+}
+
 /** Validate a digest target (public http(s) URL, existing file:// URL, or existing local path). */
 export function parseDigestTarget(target) {
   const raw = String(target ?? '').trim();
@@ -1476,12 +1493,12 @@ export function parseDigestTarget(target) {
     let filePath;
     try { filePath = fileURLToPath(raw); } catch { throw Error(`Invalid file:// URL: ${raw}`); }
     if (!existsSync(filePath) || !statSync(filePath).isFile()) throw Error(`Local file not found: ${filePath}`);
-    return { url: pathToFileURL(filePath).href, local: true, label: filePath };
+    return { url: pathToFileURL(filePath).href, local: true, label: portableLocalLabel(filePath) };
   }
   if (raw.includes('://')) throw Error('digest needs an http(s) address, file:// URL, or local file path');
   const resolved = path.resolve(raw);
   if (!existsSync(resolved) || !statSync(resolved).isFile()) throw Error(`Local file not found: ${raw}`);
-  return { url: pathToFileURL(resolved).href, local: true, label: resolved };
+  return { url: pathToFileURL(resolved).href, local: true, label: portableLocalLabel(resolved) };
 }
 
 /** Format an RGBA byte array (plus optional opacity) to hex string. */
@@ -1822,16 +1839,16 @@ export async function digest(target, { width = 1440, out = 'audit/references/dig
       if (isBotWall(await page.title(), await page.evaluate(() => document.body?.innerText ?? ''))) {
         throw Error('A bot wall answered instead of the page. Capture it manually or use a local copy.');
       }
-      for (const frame of page.frames()) {
-        const button = frame.locator('button, [role="button"], a, input[type="button"], input[type="submit"]').filter({ hasText: DECLINE }).first();
-        if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) {
-          await button.click({ timeout: 3000 }).catch(() => {});
-          await page.waitForTimeout(500);
-          break;
-        }
-      }
     } else {
       await page.goto(resolved.url, { waitUntil: 'load', timeout: 30000 });
+    }
+    for (const frame of page.frames()) {
+      const button = frame.locator('button, [role="button"], a, input[type="button"], input[type="submit"]').filter({ hasText: DECLINE }).first();
+      if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) {
+        await button.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        break;
+      }
     }
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     await page.waitForTimeout(300);

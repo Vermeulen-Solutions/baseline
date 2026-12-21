@@ -18,6 +18,7 @@ import {
   getPicturesBySource,
   gridImage,
   hex,
+  isGeneratedWorldArtifact,
   isPrivateIp,
   isSafeHttpUrl,
   licenceUse,
@@ -29,6 +30,7 @@ import {
   parseArgs,
   parseDigestTarget,
   patient,
+  photoFiles,
   pickPixel,
   pictureFrom,
   plain,
@@ -604,6 +606,32 @@ test('search defaults to contact sheets, supports semicolon-batched queries, col
     // Collision-safe filename helper never clobbers an existing sheet path.
     const nextPath = uniqueSheetPath(dir, 'search-a-jug');
     assert.match(nextPath.split(path.sep).join('/'), /search-a-jug-2\.png$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('photoFiles excludes generated contact sheets, face specimens, and grid/crop overlays during directory scans', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dw-palette-filter-'));
+  try {
+    writeFileSync(path.join(dir, 'met-10-limestone.jpg'), 'jpg');
+    writeFileSync(path.join(dir, '12345-chisel.png'), 'png');
+    writeFileSync(path.join(dir, 'search-a-limestone.png'), 'png');
+    writeFileSync(path.join(dir, 'search-aa-quarry-2.png'), 'png');
+    writeFileSync(path.join(dir, 'faces-1.png'), 'png');
+    writeFileSync(path.join(dir, 'shot-grid.png'), 'png');
+    writeFileSync(path.join(dir, 'shot-crop-10-20-60x40.png'), 'png');
+
+    assert.equal(isGeneratedWorldArtifact('search-a-limestone.png'), true);
+    assert.equal(isGeneratedWorldArtifact('faces-1.png'), true);
+    assert.equal(isGeneratedWorldArtifact('met-10-limestone.jpg'), false);
+
+    const found = photoFiles(dir).map((f) => path.basename(f));
+    assert.deepEqual(found, ['12345-chisel.png', 'met-10-limestone.jpg']);
+
+    // Explicitly passing a single crop or sheet file still works when requested directly.
+    const explicitCrop = path.join(dir, 'shot-crop-10-20-60x40.png');
+    assert.deepEqual(photoFiles(explicitCrop), [explicitCrop]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

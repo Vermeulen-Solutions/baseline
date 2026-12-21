@@ -151,4 +151,40 @@ test('validateSettledExemplar verifies Source, Do, and optional Avoid paths insi
     validateSettledExemplar('audit/settled/schedule-row.md', validExemplar, { exists: (p) => p !== 'audit/settled/schedule-row-avoid.png' }).join('\n'),
     /Avoid cites `audit\/settled\/schedule-row-avoid\.png`, which does not exist on disk/,
   );
+
+  // Bare Windows backslash paths, sentence-ending periods, and file:// URLs are handled strictly.
+  const winRecord = `${record.trimEnd()}\n- **Settled Treatments:** Schedule row settled, see audit\\settled\\missing-win.md.\n`;
+  assert.match(
+    validateSettledTreatments(winRecord, { exists: () => false }).join('\n'),
+    /Settled Treatments cites `audit\/settled\/missing-win\.md`, which does not exist on disk/,
+  );
+  const fileUrlRecord = `${record.trimEnd()}\n- **Settled Treatments:** Schedule row -> file:///C:/repo/audit/settled/schedule-row.md\n`;
+  assert.match(validateSettledTreatments(fileUrlRecord, { exists: () => true }).join('\n'), /file:\/\/ URL/);
+
+  const winExemplar = [
+    '# Settled: Schedule row',
+    '- **Source:** src\\components\\MissingWin.astro',
+    '- **Do:** audit\\settled\\missing-390.png, audit\\settled\\missing-1440.png.',
+    '- **Avoid:** audit\\settled\\missing-avoid.png — nested cards hid times',
+  ].join('\n');
+  const winErrors = validateSettledExemplar('audit/settled/schedule-row.md', winExemplar, { exists: () => false }).join('\n');
+  assert.match(winErrors, /Source cites `src\/components\/MissingWin\.astro`, which does not exist on disk/);
+  assert.match(winErrors, /Do cites `audit\/settled\/missing-390\.png`, which does not exist on disk/);
+  assert.match(winErrors, /Do cites `audit\/settled\/missing-1440\.png`, which does not exist on disk/);
+  assert.match(winErrors, /Avoid cites `audit\/settled\/missing-avoid\.png`, which does not exist on disk/);
+
+  const fileUrlExemplar = [
+    '# Settled: Schedule row',
+    '- **Source:** file:///C:/repo/src/components/ScheduleRow.astro',
+    '- **Do:** file:///C:/repo/audit/settled/schedule-row-390.png',
+    '- **Avoid:** file:///C:/repo/audit/settled/schedule-row-avoid.png',
+  ].join('\n');
+  const fileUrlErrors = validateSettledExemplar('audit/settled/schedule-row.md', fileUrlExemplar, { exists: () => true }).join('\n');
+  assert.match(fileUrlErrors, /Source must use a repo-relative path/);
+  assert.match(fileUrlErrors, /Do must use repo-relative capture paths/);
+  assert.match(fileUrlErrors, /Avoid must use a repo-relative capture path/);
+
+  // A fenced example ## Art Direction Record earlier in AGENTS.md does not shadow the real record.
+  const withFencedExample = `\`\`\`markdown\n## Art Direction Record\n- **Settled Treatments:** Example -> \`audit/settled/example.md\`\n\`\`\`\n\n${linkedRecord}`;
+  assert.deepEqual(validateSettledTreatments(withFencedExample, { exists, readFile }), []);
 });
