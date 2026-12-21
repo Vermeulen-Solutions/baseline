@@ -48,21 +48,25 @@ export function escapeXml(value) {
 function isPrivateIpv4(ip) {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
-    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+    || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && (b === 18 || b === 19))
+    || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) || a >= 224;
 }
 
 /** True when an IPv4 or IPv6 literal points to loopback, link-local, unspecified or private ranges. */
 export function isPrivateIp(address) {
-  const raw = String(address ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  let raw = String(address ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
   const v = isIP(raw);
   if (v === 4) return isPrivateIpv4(raw);
   if (v === 6) {
+    try { raw = new URL(`http://[${raw}]`).hostname.slice(1, -1).toLowerCase(); } catch { /* keep raw */ }
     if (raw === '::' || raw === '::1') return true;
     const mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
     if (mapped) return isPrivateIpv4(mapped[1]);
     if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(raw)) return true;
+    if (raw.startsWith('64:ff9b:') || raw.startsWith('100::')) return true; // NAT64 / discard
     const first = raw.split(':')[0] || '0';
     const hextet = parseInt(first, 16);
     if (hextet >= 0xfc00 && hextet <= 0xfdff) return true; // unique local fc00::/7
@@ -78,13 +82,20 @@ export function isSafeHttpUrl(raw) {
   try { parsed = new URL(String(raw)); } catch { return false; }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
   if (parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')
+    || host.endsWith('.corp') || host.endsWith('.intranet') || host.endsWith('.home.arpa')) return false;
   if (isIP(host)) return !isPrivateIp(host);
   // Reject numeric-only obfuscated IPv4 hosts like 2130706433 or 0x7f000001.
   if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^(?:0x[0-9a-f]+|0\d+|\d+)(?:\.(?:0x[0-9a-f]+|0\d+|\d+)){1,3}$/i.test(host)) return false;
   return true;
+}
+
+function isSameFilePath(a, b) {
+  const pa = path.resolve(a);
+  const pb = path.resolve(b);
+  return process.platform === 'win32' ? pa.toLowerCase() === pb.toLowerCase() : pa === pb;
 }
 
 /** Throws when a remote URL is not a safe public http(s) address. */
@@ -348,17 +359,33 @@ export function retryDelay(attempt, retryAfter) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A request that waits and asks again when an archive is busy (HTTP 429 or 503), up to three times. */
-async function patient(url, headers, { fetchImpl = fetch, timeoutMs = 20000, sourceLabel = 'Archive' } = {}) {
-  assertSafeRemoteUrl(url, 'download URL');
-  for (let attempt = 0; ; attempt++) {
-    const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
-    const res = await fetchImpl(url, { headers, ...(signal ? { signal } : {}) });
-    if (res.ok || ![429, 503].includes(res.status)) return res;
-    const wait = retryDelay(attempt, res.headers?.get?.('retry-after'));
-    if (wait === null) return res;
-    console.error(`${sourceLabel} is busy (HTTP ${res.status}); waiting ${Math.round(wait / 1000)} seconds and asking again.`);
-    await pause(wait);
+const MAX_REDIRECTS = 5;
+const MAX_THUMB_BYTES = 25 * 1024 * 1024;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** A request that validates every redirect hop before following and retries HTTP 429/503 up to three times. */
+export async function patient(url, headers, { fetchImpl = fetch, timeoutMs = 20000, sourceLabel = 'Archive' } = {}) {
+  let currentUrl = assertSafeRemoteUrl(url, 'download URL');
+  for (let redirects = 0; ; ) {
+    let res;
+    for (let attempt = 0; ; attempt++) {
+      const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
+      res = await fetchImpl(currentUrl, { headers, redirect: 'manual', ...(signal ? { signal } : {}) });
+      if (res.ok || ![429, 503].includes(res.status)) break;
+      const wait = retryDelay(attempt, res.headers?.get?.('retry-after'));
+      if (wait === null) break;
+      console.error(`${sourceLabel} is busy (HTTP ${res.status}); waiting ${Math.round(wait / 1000)} seconds and asking again.`);
+      await pause(wait);
+    }
+    const location = REDIRECT_STATUSES.has(res.status) ? res.headers?.get?.('location') : null;
+    if (!location) return res;
+    if (redirects >= MAX_REDIRECTS) throw Error(`${sourceLabel}: too many redirects.`);
+    let nextUrl;
+    try { nextUrl = new URL(location, currentUrl).href; } catch {
+      throw Error(`${sourceLabel}: invalid redirect Location header.`);
+    }
+    currentUrl = assertSafeRemoteUrl(nextUrl, 'redirect URL');
+    redirects += 1;
   }
 }
 
@@ -496,7 +523,10 @@ export async function buildContactSheet(pictures, { output, cols = 4, tileWidth 
       const res = await patient(thumbUrl, { 'user-agent': USER_AGENT }, { fetchImpl, timeoutMs, sourceLabel: picture.source || 'Archive' });
       if (!res.ok) throw Error(`HTTP ${res.status}`);
       if (res.url && !isSafeHttpUrl(res.url)) throw Error('Redirected to unsafe URL');
+      const declaredLen = Number(res.headers?.get?.('content-length') ?? 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_THUMB_BYTES) throw Error('Thumbnail too large');
       const rawBuf = Buffer.from(await res.arrayBuffer());
+      if (rawBuf.length > MAX_THUMB_BYTES) throw Error('Thumbnail too large');
       const meta = await sharp(rawBuf).metadata();
       if (!meta.width || !meta.height) throw Error('Unreadable image bytes');
       const resized = await sharp(rawBuf)
@@ -1232,7 +1262,7 @@ export async function gridImage(input, { step = 50, out = null } = {}) {
   if (!Number.isInteger(step) || step < 10 || step > 500) throw Error('--step must be an integer between 10 and 500');
   const parsed = path.parse(inputPath);
   const outputPath = path.resolve(out ?? path.join(parsed.dir, `${parsed.name}-grid.png`));
-  if (outputPath === inputPath) throw Error('--out must differ from the input image');
+  if (isSameFilePath(outputPath, inputPath)) throw Error('--out must differ from the input image');
   const { default: sharp } = await import('sharp');
   const oriented = await sharp(inputPath).rotate().toBuffer();
   const { width, height } = await sharp(oriented).metadata();
@@ -1255,7 +1285,7 @@ export async function cropImage(input, { x, y, w, h, zoom = 1, out = null } = {}
   const safeZoom = Math.min(8, Math.max(1, zoom));
   const parsed = path.parse(inputPath);
   const outputPath = path.resolve(out ?? path.join(parsed.dir, `${parsed.name}-crop-${x}-${y}-${w}x${h}.png`));
-  if (outputPath === inputPath) throw Error('--out must differ from the input image');
+  if (isSameFilePath(outputPath, inputPath)) throw Error('--out must differ from the input image');
   const { default: sharp } = await import('sharp');
   const oriented = await sharp(inputPath).rotate().toBuffer();
   const { width, height } = await sharp(oriented).metadata();
@@ -1294,14 +1324,18 @@ export async function pickPixel(input, { x, y } = {}) {
   const sampleH = bottom - top + 1;
   const { data, info } = await sharp(oriented)
     .extract({ left, top, width: sampleW, height: sampleH })
+    .toColourspace('srgb')
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
   let sr = 0; let sg = 0; let sb = 0; let count = 0;
   for (let i = 0; i < data.length; i += info.channels) {
-    sr += data[i];
-    sg += data[i + 1];
-    sb += data[i + 2];
+    const r = data[i];
+    const g = info.channels >= 3 ? data[i + 1] : r;
+    const b = info.channels >= 3 ? data[i + 2] : r;
+    sr += r;
+    sg += g;
+    sb += b;
     count += 1;
   }
   const rgb = [Math.round(sr / count), Math.round(sg / count), Math.round(sb / count)];
@@ -1329,13 +1363,14 @@ export function parseDigestTarget(target) {
     return { url: assertSafeRemoteUrl(raw, 'digest URL'), local: false, label: raw };
   }
   if (/^file:\/\//i.test(raw)) {
-    const filePath = fileURLToPath(raw);
-    if (!existsSync(filePath)) throw Error(`Local file not found: ${filePath}`);
+    let filePath;
+    try { filePath = fileURLToPath(raw); } catch { throw Error(`Invalid file:// URL: ${raw}`); }
+    if (!existsSync(filePath) || !statSync(filePath).isFile()) throw Error(`Local file not found: ${filePath}`);
     return { url: pathToFileURL(filePath).href, local: true, label: filePath };
   }
   if (raw.includes('://')) throw Error('digest needs an http(s) address, file:// URL, or local file path');
   const resolved = path.resolve(raw);
-  if (!existsSync(resolved)) throw Error(`Local file not found: ${raw}`);
+  if (!existsSync(resolved) || !statSync(resolved).isFile()) throw Error(`Local file not found: ${raw}`);
   return { url: pathToFileURL(resolved).href, local: true, label: resolved };
 }
 
@@ -1528,7 +1563,7 @@ export function collectStyleDigest() {
 
   const drawnMediaShare = Math.min(100, Math.round((mediaRect / screenArea) * 100));
   const drawnSvgShare = Math.min(100, Math.round((largeSvgRect / screenArea) * 100));
-  const drawnTotalShare = Math.min(100, drawnMediaShare + drawnSvgShare);
+  const drawnTotalShare = Math.min(100, Math.round(((mediaRect + largeSvgRect) / screenArea) * 100));
 
   const fontsLoaded = [...(document.fonts ?? [])]
     .filter((f) => f.status === 'loaded')
@@ -1662,7 +1697,18 @@ export async function digest(target, { width = 1440, out = 'audit/references/dig
     const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
     const page = await context.newPage();
     if (!resolved.local) {
-      await page.goto(resolved.url, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => page.waitForTimeout(2500));
+      await page.route('**/*', (route) => {
+        const reqUrl = route.request().url();
+        if (/^(?:data|blob|about):/i.test(reqUrl) || isSafeHttpUrl(reqUrl)) return route.continue();
+        return route.abort('blockedbyclient');
+      });
+      try {
+        await page.goto(resolved.url, { waitUntil: 'networkidle', timeout: 60000 });
+      } catch (err) {
+        if (page.url() === 'about:blank' || !/timeout/i.test(String(err?.message ?? ''))) throw err;
+        await page.waitForTimeout(2500);
+      }
+      assertSafeRemoteUrl(page.url(), 'digest final URL');
       if (isBotWall(await page.title(), await page.evaluate(() => document.body?.innerText ?? ''))) {
         throw Error('A bot wall answered instead of the page. Capture it manually or use a local copy.');
       }
@@ -1709,9 +1755,13 @@ export async function digest(target, { width = 1440, out = 'audit/references/dig
       }
       const chosen = [];
       const firstFilled = list.find((c) => c.filled);
-      const firstOther = list.find((c) => c !== firstFilled && c.filled !== firstFilled?.filled) ?? list.find((c) => c !== firstFilled);
-      if (firstFilled) chosen.push(firstFilled);
-      if (firstOther) chosen.push(firstOther);
+      if (firstFilled) {
+        chosen.push(firstFilled);
+        const firstOther = list.find((c) => c !== firstFilled && !c.filled) ?? list.find((c) => c !== firstFilled);
+        if (firstOther) chosen.push(firstOther);
+      } else {
+        chosen.push(...list.slice(0, 2));
+      }
       return chosen.slice(0, 2);
     });
 

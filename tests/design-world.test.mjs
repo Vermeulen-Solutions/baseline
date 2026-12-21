@@ -28,6 +28,7 @@ import {
   oklchText,
   parseArgs,
   parseDigestTarget,
+  patient,
   pickPixel,
   pictureFrom,
   plain,
@@ -265,17 +266,27 @@ test('URL safety blocks loopback, private ranges, credentials and non-http schem
     'ftp://example.org/file.png',
     'https://user:pass@example.org/a.png',
     'http://localhost:3000/secret',
+    'http://localhost./secret',
     'http://sub.localhost/a',
     'http://printer.local/a',
+    'http://printer.local./a',
     'http://api.internal/a',
+    'http://api.internal./a',
+    'http://db.corp/a',
+    'http://wiki.intranet/a',
+    'http://nas.home.arpa/a',
     'http://127.0.0.1/a',
     'http://10.0.0.5/a',
     'http://169.254.169.254/latest/meta-data/',
     'http://172.16.1.2/a',
     'http://192.168.1.10/a',
+    'http://198.18.0.1/a',
+    'http://224.0.0.1/a',
     'http://0.0.0.0/a',
     'http://[::1]/a',
+    'http://[0:0:0:0:0:0:0:1]/a',
     'http://[::ffff:127.0.0.1]/a',
+    'http://[64:ff9b::1]/a',
     'http://[fd00::1]/a',
     'http://[fe80::1]/a',
     'http://2130706433/a',
@@ -283,8 +294,30 @@ test('URL safety blocks loopback, private ranges, credentials and non-http schem
   ]) assert.equal(isSafeHttpUrl(bad), false, bad);
 
   assert.equal(isPrivateIp('127.0.0.1'), true);
+  assert.equal(isPrivateIp('0:0:0:0:0:0:0:1'), true);
   assert.equal(isPrivateIp('8.8.8.8'), false);
   assert.throws(() => assertSafeRemoteUrl('http://127.0.0.1/x', 'test'), /Blocked unsafe test/);
+});
+
+test('patient validates redirect hops before following to prevent SSRF', async () => {
+  const requested = [];
+  const mockFetch = async (url, init) => {
+    requested.push({ url: String(url), redirect: init?.redirect });
+    if (String(url) === 'https://public.example/hop') {
+      return new Response('', { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
+    }
+    if (String(url) === 'https://public.example/safe-hop') {
+      return new Response('', { status: 302, headers: { location: '/final.json' } });
+    }
+    return new Response('{"ok":true}', { status: 200 });
+  };
+
+  await assert.rejects(() => patient('https://public.example/hop', {}, { fetchImpl: mockFetch }), /Blocked unsafe redirect URL/);
+  assert.deepEqual(requested, [{ url: 'https://public.example/hop', redirect: 'manual' }]);
+
+  const okRes = await patient('https://public.example/safe-hop', {}, { fetchImpl: mockFetch });
+  assert.equal(okRes.status, 200);
+  assert.equal(requested.at(-1).url, 'https://public.example/final.json');
 });
 
 test('mapPool enforces bounded concurrency and preserves result order', async () => {
@@ -446,6 +479,17 @@ test('sharp helpers: buildContactSheet tolerates partial failure, grid/crop/pick
     const outCorner = await pickPixel(inputPath, { x: 999, y: 999 });
     assert.equal(outCorner.clamped, true);
     assert.deepEqual([outCorner.x, outCorner.y], [119, 79]);
+
+    // Pick handles 1-channel grayscale PNGs cleanly without NaN RGB values.
+    const grayPath = path.join(dir, 'gray.png');
+    await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 128, g: 128, b: 128 } } })
+      .grayscale()
+      .toColourspace('b-w')
+      .png()
+      .toFile(grayPath);
+    const grayPick = await pickPixel(grayPath, { x: 10, y: 10 });
+    assert.deepEqual(grayPick.rgb, [128, 128, 128]);
+    assert.equal(grayPick.hex, '#808080');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -455,6 +499,8 @@ test('digest helpers validate targets, format OKLCH colours, keep font weight se
   assert.equal(parseDigestTarget('https://example.org/').local, false);
   assert.throws(() => parseDigestTarget('http://192.168.1.1/'), /Blocked unsafe/);
   assert.throws(() => parseDigestTarget('missing-file-12345.html'), /Local file not found/);
+  assert.throws(() => parseDigestTarget(tmpdir()), /Local file not found/);
+  assert.throws(() => parseDigestTarget('file://%zz'), /Invalid file:\/\/ URL/);
   assert.equal(rgbaArrayToHex([255, 0, 128, 1]), '#ff0080');
   assert.equal(rgbaArrayToHex([0, 0, 0, 0.5]), '#000000@50%');
   assert.equal(escapeXml('a\u0007<b>&"c\''), 'a&lt;b&gt;&amp;&quot;c&apos;');
