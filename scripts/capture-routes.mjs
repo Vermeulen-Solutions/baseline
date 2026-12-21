@@ -102,6 +102,8 @@ export function parseArgs(argv) {
     else if (flag === '--click') out.click = value().split(',').map(s => s.trim()).filter(Boolean);
     else if (flag === '--decline-consent') out.declineConsent = true;
     else if (flag === '--motion') out.motion = true;
+    else if (flag === '--mobile-emulation') out.mobileEmulation = true;
+    else if (flag === '--dpr') out.dpr = Number(value());
     else if (flag === '--record-requests') out.recordRequests = true;
     else if (flag === '--wait') out.wait = Number(value());
     else if (flag === '--route-timeout') out.routeTimeout = Number(value()) * 1000;
@@ -124,7 +126,24 @@ export function parseArgs(argv) {
   if (!Number.isInteger(out.repeat) || out.repeat < 1 || out.repeat > 3) throw Error('--repeat must be 1, 2 or 3');
   if (!(Number.isInteger(out.routeTimeout) && out.routeTimeout >= 10000 && out.routeTimeout <= 900000)) throw Error('--route-timeout must be seconds between 10 and 900');
   if (out.wait !== undefined && !(Number.isInteger(out.wait) && out.wait >= 0 && out.wait <= 30000)) throw Error('--wait must be milliseconds between 0 and 30000');
+  if (out.dpr !== undefined && !(Number.isFinite(out.dpr) && out.dpr >= 1 && out.dpr <= 4)) throw Error('--dpr must be a number between 1 and 4');
   return out;
+}
+
+/** Build Playwright context options for a capture width, keeping 1x desktop defaults unless opted in. */
+export function contextOptionsForWidth(width, options = {}) {
+  const ctx = {
+    viewport: { width, height: width < 500 ? 844 : 900 },
+    reducedMotion: options.motion ? 'no-preference' : 'reduce',
+  };
+  const isMobileWidth = Boolean(options.mobileEmulation) && width < 500;
+  if (isMobileWidth) {
+    ctx.isMobile = true;
+    ctx.hasTouch = true;
+  }
+  const dpr = options.dpr ?? (isMobileWidth ? 2 : undefined);
+  if (dpr !== undefined) ctx.deviceScaleFactor = dpr;
+  return ctx;
 }
 
 // The privacy-preserving answer on a consent banner, in the languages Baseline sites are built in.
@@ -227,7 +246,7 @@ async function capture(options) {
   let currentRoute = null;
   try {
     for (const width of options.widths) {
-      const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, reducedMotion: options.motion ? 'no-preference' : 'reduce' });
+      const context = await browser.newContext(contextOptionsForWidth(width, options));
       // On the context, so a page reopened after a skipped route is still recorded.
       if (options.recordRequests) context.on('request', request => { if (currentRoute) requestEvents.push({ route: currentRoute, resourceType: request.resourceType(), url: request.url() }); });
       let page = await context.newPage();
@@ -326,7 +345,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
     if (options.help) {
-      console.log('Usage: capture:routes -- --base <origin> --routes /,/contact --out <dir> [--widths 390,768,1440] [--frames 0,900,1800] [--repeat 2] [--hide "#dev-panel"] [--css overlay.css] [--click "[data-pause]"] [--decline-consent] [--wait 8000] [--route-timeout 180] [--motion] [--record-requests]\n       capture:routes -- --compare <before-dir> <after-dir>\n--record-requests writes requests.json: hosts and URLs requested per route for images, fonts, media, scripts and stylesheets.\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when a route is "/".');
+      console.log('Usage: capture:routes -- --base <origin> --routes /,/contact --out <dir> [--widths 390,768,1440] [--frames 0,900,1800] [--repeat 2] [--hide "#dev-panel"] [--css overlay.css] [--click "[data-pause]"] [--decline-consent] [--wait 8000] [--route-timeout 180] [--motion] [--mobile-emulation] [--dpr 2] [--record-requests]\n       capture:routes -- --compare <before-dir> <after-dir>\n--record-requests writes requests.json: hosts and URLs requested per route for images, fonts, media, scripts and stylesheets.\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when a route is "/".');
     } else if (options.compare) {
       const [a, b] = options.compare.map(dir => { const file = path.join(dir, 'summary.json'); if (!existsSync(file)) throw Error('No summary.json in ' + dir); return JSON.parse(readFileSync(file, 'utf8')); });
       const result = compareSummaries(a, b);

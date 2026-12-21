@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API = 'https://commons.wikimedia.org/w/api.php';
 const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
+const MET_SEARCH_API = 'https://collectionapi.metmuseum.org/public/collection/v1.1/search';
 const CMA_API = 'https://openaccess-api.clevelandart.org/api/artworks/';
 const VAM_API = 'https://api.vam.ac.uk/v2';
 const NASA_API = 'https://images-api.nasa.gov';
@@ -410,12 +411,14 @@ export async function searchSource(source, words, limit, { fetchImpl = fetch } =
       .sort((a, b) => a.index - b.index);
   }
   if (source === 'met') {
-    const searchUrl = `${MET_API}/search?${new URLSearchParams({ hasImages: 'true', isPublicDomain: 'true', q: words })}`;
+    // Met retired /v1/search on 2026-10-01 (HTTP 410); /v1.1/search is paginated via offset/limit while /v1/objects stays active.
+    const fetchLimit = Math.min(Math.max(limit * 2, limit), 40);
+    const searchUrl = `${MET_SEARCH_API}?${new URLSearchParams({ hasImages: 'true', isPublicDomain: 'true', q: words, limit: String(fetchLimit), offset: '0' })}`;
     const res = await patient(searchUrl, HEADERS, { fetchImpl, sourceLabel: 'The Met' });
     if (!res.ok) throw Error(`The Met answered HTTP ${res.status}.`);
     const data = await res.json();
-    // Slice objectIDs before parallel detail fetches so broad queries never hammer the API.
-    const candidateIds = (Array.isArray(data?.objectIDs) ? data.objectIDs : []).slice(0, Math.min(Math.max(limit * 2, limit), 40));
+    // Slice objectIDs defensively before parallel detail fetches so broad queries never hammer the API.
+    const candidateIds = (Array.isArray(data?.objectIDs) ? data.objectIDs : []).slice(0, fetchLimit);
     const records = await mapPool(candidateIds, MAX_CONCURRENCY, async (objectId, idx) => {
       try {
         const objRes = await patient(`${MET_API}/objects/${encodeURIComponent(String(objectId))}`, HEADERS, { fetchImpl, timeoutMs: 15000, sourceLabel: 'The Met' });

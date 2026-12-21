@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, routeSlug, shotName, summarize, compareSummaries, msysToNative, diffBox, DECLINE, isBotWall } from '../scripts/capture-routes.mjs';
+import { parseArgs, contextOptionsForWidth, routeSlug, shotName, summarize, compareSummaries, msysToNative, diffBox, DECLINE, isBotWall } from '../scripts/capture-routes.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -145,4 +145,31 @@ test('--record-requests is off by default and aggregates unique hosts and URLs p
   const capped = aggregateRequests(many).routes[0].byType.image;
   assert.equal(capped.urls.length, 1000);
   assert.equal(capped.truncated, true);
+});
+
+test('--mobile-emulation and --dpr are opt-in and leave the 1x default untouched', () => {
+  const base = ['--base', 'http://127.0.0.1:4321', '--routes', '/', '--out', 'x'];
+  const defaults = parseArgs(base);
+  assert.equal(defaults.mobileEmulation, undefined);
+  assert.equal(defaults.dpr, undefined);
+  assert.deepEqual(contextOptionsForWidth(390, defaults), { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  assert.deepEqual(contextOptionsForWidth(1440, defaults), { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+  const mobile = parseArgs([...base, '--mobile-emulation']);
+  assert.deepEqual(contextOptionsForWidth(390, mobile), {
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  assert.deepEqual(contextOptionsForWidth(1440, mobile), { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+
+  const customDpr = parseArgs([...base, '--mobile-emulation', '--dpr', '3']);
+  assert.equal(contextOptionsForWidth(390, customDpr).deviceScaleFactor, 3);
+  assert.equal(contextOptionsForWidth(1440, customDpr).deviceScaleFactor, 3);
+  assert.equal(contextOptionsForWidth(1440, customDpr).isMobile, undefined);
+
+  assert.throws(() => parseArgs([...base, '--dpr', '0']), /--dpr must be a number between 1 and 4/);
+  assert.throws(() => parseArgs([...base, '--dpr', '5']), /--dpr must be a number between 1 and 4/);
 });
