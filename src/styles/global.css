@@ -1754,6 +1754,7 @@
 		:where(dialog) {
 			opacity: 0;
 			transform: translateY(0.5rem) scale(0.98);
+			transform-origin: center;
 			transition:
 				opacity var(--duration-fast) var(--ease-exit),
 				transform var(--duration-fast) var(--ease-exit),
@@ -1772,6 +1773,7 @@
 			:where(dialog[open]) {
 				opacity: 0;
 				transform: translateY(0.5rem) scale(0.98);
+				transform-origin: center;
 			}
 		}
 

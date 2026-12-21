@@ -355,11 +355,19 @@ test('the transition script is a classic inline script with no module syntax', (
 });
 
 test('the transition script guards UA visual transitions, skips slow fresh reveals, preserves BFCache reveals, and handles invalid URLs', async () => {
-  // 1. Slow first cross-document reveal (> 1000ms) skips the view transition.
+  // 1. Slow first cross-document reveal (> 1000ms) skips the view transition and absorbs skip rejections.
   const slow = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
-  slow.context.performance = { now: () => 1500 };
+  slow.context.performance = { getEntriesByType: () => [{ startTime: 0, responseStart: 1500 }], now: () => 1500 };
   let skipped = 0;
-  slow.listeners.pagereveal({ viewTransition: { finished: new Promise(() => {}), skipTransition: () => { skipped++; } } });
+  slow.listeners.pagereveal({
+    viewTransition: {
+      ready: Promise.reject(new Error('skipped')),
+      finished: Promise.reject(new Error('skipped')),
+      updateCallbackDone: Promise.reject(new Error('skipped')),
+      skipTransition: () => { skipped++; },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(skipped, 1, 'slow fresh cross-document reveal skips transition');
   assert.equal(slow.attributes.get('data-vt-direction'), undefined);
 
@@ -372,7 +380,7 @@ test('the transition script guards UA visual transitions, skips slow fresh revea
 
   // 3. Fast first reveal (<= 1000ms) runs normally.
   const fast = await runScript({ href: 'https://site.test/works/dusk/', page: detail });
-  fast.context.performance = { now: () => 250 };
+  fast.context.performance = { getEntriesByType: () => [{ startTime: 0, responseStart: 250 }], now: () => 250 };
   let fastSkipped = 0;
   fast.listeners.pagereveal({ viewTransition: { finished: new Promise(() => {}), skipTransition: () => { fastSkipped++; } } });
   assert.equal(fastSkipped, 0);
