@@ -10,6 +10,8 @@ For a migration classify preserve/refine/overhaul using the existing migration a
 
 **Screenshot estimate honesty:** convert screenshot dimensions to CSS pixels using the assumed device scale factor and state the assumption, and label color or contrast calls read from flat images as visual estimates until verified against computed styles.
 
+When measuring coordinates, details, or colours on a flat mockup or capture, use the zero-browser Sharp helpers in `scripts/design-world.mjs`: run `npm run design:world -- grid <image> [--step 50]` to overlay a labeled pixel grid, `npm run design:world -- crop <image> --x <n> --y <n> --w <n> --h <n> [--zoom 1..8]` to inspect a region up close with nearest-neighbor zoom, and `npm run design:world -- pick <image> --x <n> --y <n>` to read the 3×3 mean RGB, hex, OKLab, and OKLCH values.
+
 ## Translation order
 
 1. Identify actual fonts, legally available files, supported weights, line height and reading measure. Metric trimming is optional progressive enhancement; check clipping and the unsupported fallback.

@@ -1,6 +1,46 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { USER_AGENT, clusterColours, hex, licenceUse, oklabToRgb, oklchText, parseArgs, pictureFrom, plain, rgbToOklab, slug, sourceLine, vividColours } from '../scripts/design-world.mjs';
+import sharp from 'sharp';
+import {
+  USER_AGENT,
+  assertSafeRemoteUrl,
+  buildContactSheet,
+  buildGridSvg,
+  clusterColours,
+  cmaPictureFrom,
+  cropImage,
+  enrichDigestColours,
+  escapeXml,
+  formatDigest,
+  getPicturesBySource,
+  gridImage,
+  hex,
+  isPrivateIp,
+  isSafeHttpUrl,
+  licenceUse,
+  mapPool,
+  metPictureFrom,
+  nasaPictureFrom,
+  oklabToRgb,
+  oklchText,
+  parseArgs,
+  parseDigestTarget,
+  patient,
+  pickPixel,
+  pictureFrom,
+  plain,
+  rgbToOklab,
+  rgbaArrayToHex,
+  searchAllSources,
+  searchSource,
+  slug,
+  sourceLine,
+  vamPictureFrom,
+  vividColours,
+} from '../scripts/design-world.mjs';
 
 test('USER_AGENT complies with Wikimedia User-Agent policy by naming tool and repository URL', () => {
   assert.match(USER_AGENT, /^BaselineDesignWorld\/\d+\.\d+ \(https:\/\/github\.com\/Vermeulen-Solutions\/baseline\)$/);
@@ -15,7 +55,7 @@ test('arguments: search takes words, get takes numbers, palette takes photograph
   assert.throws(() => parseArgs(['get', 'owl']), /not a number from search/);
   assert.throws(() => parseArgs(['search']), /words to look for/);
   assert.throws(() => parseArgs(['palette']), /folder of photographs/);
-  assert.throws(() => parseArgs(['draw', 'x']), /search, get, palette, faces or layers/);
+  assert.throws(() => parseArgs(['draw', 'x']), /search, get, palette, faces, layers, digest, grid, crop or pick/);
   assert.throws(() => parseArgs(['search', 'x', '--limit', '0']), /--limit/);
   assert.equal(parseArgs([]).help, true);
 });
@@ -181,4 +221,315 @@ test('fontFallbackSnippet builds category-matched and canvas-measured CLS fallba
   assert.match(measured.css, /local\(Georgia\)/);
   assert.match(measured.preload, /@fontsource-variable\/fraunces\/files\/fraunces-latin-wght-normal\.woff2\?url/);
   assert.equal(fallbackPresetFor({ category: 'monospace' }, '').generic, 'monospace');
+});
+
+test('parseArgs validates --source, --sheet, prefixed get IDs, digest, grid, crop and pick', () => {
+  const s = parseArgs(['search', 'ceramic jug', '--source', 'met', '--sheet', '--out', 'audit/world']);
+  assert.equal(s.source, 'met');
+  assert.equal(s.sheet, true);
+  assert.equal(s.out, 'audit/world');
+  assert.throws(() => parseArgs(['search', 'jug', '--source', 'flickr']), /--source must be one of/);
+  assert.deepEqual(parseArgs(['get', '123,met:456,cma:789,vam:O123,nasa:PIA001']).ids, ['123', 'met:456', 'cma:789', 'vam:O123', 'nasa:PIA001']);
+  assert.throws(() => parseArgs(['get', 'flickr:123']), /not a number from search/);
+
+  const d = parseArgs(['digest', 'https://example.org/work', '--width', '1280', '--out', 'audit/references/x']);
+  assert.deepEqual([d.command, d.subject, d.width, d.out], ['digest', 'https://example.org/work', 1280, 'audit/references/x']);
+  assert.throws(() => parseArgs(['digest']), /http\(s\) URL or local HTML path/);
+  assert.throws(() => parseArgs(['digest', 'ftp://example.org/a.html']), /http\(s\) address/);
+
+  const g = parseArgs(['grid', 'shot.png', '--step', '80']);
+  assert.deepEqual([g.command, g.subject, g.step], ['grid', 'shot.png', 80]);
+  assert.throws(() => parseArgs(['grid', 'shot.png', '--step', '5']), /--step/);
+
+  const c = parseArgs(['crop', 'shot.png', '--x', '10', '--y', '20', '--w', '30', '--h', '40', '--zoom', '4']);
+  assert.deepEqual([c.x, c.y, c.w, c.h, c.zoom], [10, 20, 30, 40, 4]);
+  assert.throws(() => parseArgs(['crop', 'shot.png', '--x', '-1', '--y', '0', '--w', '10', '--h', '10']), /--x/);
+  assert.throws(() => parseArgs(['crop', 'shot.png', '--x', '0', '--y', '0', '--w', '0', '--h', '10']), /--w/);
+  assert.throws(() => parseArgs(['crop', 'shot.png', '--x', '0', '--y', '0', '--w', '10', '--h', '10', '--zoom', '16']), /--zoom/);
+
+  const p = parseArgs(['pick', 'shot.png', '--x', '5', '--y', '6']);
+  assert.deepEqual([p.command, p.x, p.y], ['pick', 5, 6]);
+  assert.throws(() => parseArgs(['pick', 'shot.png', '--x', '5']), /--y/);
+});
+
+test('URL safety blocks loopback, private ranges, credentials and non-http schemes', () => {
+  for (const ok of [
+    'https://collectionapi.metmuseum.org/public/collection/v1/search?q=cup',
+    'https://images.metmuseum.org/CRDImages/dp/web-large/DP1.jpg',
+    'https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg',
+    'http://example.org/page',
+  ]) assert.equal(isSafeHttpUrl(ok), true, ok);
+
+  for (const bad of [
+    'javascript:alert(1)',
+    'file:///etc/passwd',
+    'ftp://example.org/file.png',
+    'https://user:pass@example.org/a.png',
+    'http://localhost:3000/secret',
+    'http://localhost./secret',
+    'http://sub.localhost/a',
+    'http://printer.local/a',
+    'http://printer.local./a',
+    'http://api.internal/a',
+    'http://api.internal./a',
+    'http://db.corp/a',
+    'http://wiki.intranet/a',
+    'http://nas.home.arpa/a',
+    'http://127.0.0.1/a',
+    'http://10.0.0.5/a',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://172.16.1.2/a',
+    'http://192.168.1.10/a',
+    'http://198.18.0.1/a',
+    'http://224.0.0.1/a',
+    'http://0.0.0.0/a',
+    'http://[::1]/a',
+    'http://[0:0:0:0:0:0:0:1]/a',
+    'http://[::ffff:127.0.0.1]/a',
+    'http://[64:ff9b::1]/a',
+    'http://[fd00::1]/a',
+    'http://[fe80::1]/a',
+    'http://2130706433/a',
+    'http://0x7f000001/a',
+  ]) assert.equal(isSafeHttpUrl(bad), false, bad);
+
+  assert.equal(isPrivateIp('127.0.0.1'), true);
+  assert.equal(isPrivateIp('0:0:0:0:0:0:0:1'), true);
+  assert.equal(isPrivateIp('8.8.8.8'), false);
+  assert.throws(() => assertSafeRemoteUrl('http://127.0.0.1/x', 'test'), /Blocked unsafe test/);
+});
+
+test('patient validates redirect hops before following to prevent SSRF', async () => {
+  const requested = [];
+  const mockFetch = async (url, init) => {
+    requested.push({ url: String(url), redirect: init?.redirect });
+    if (String(url) === 'https://public.example/hop') {
+      return new Response('', { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
+    }
+    if (String(url) === 'https://public.example/safe-hop') {
+      return new Response('', { status: 302, headers: { location: '/final.json' } });
+    }
+    return new Response('{"ok":true}', { status: 200 });
+  };
+
+  await assert.rejects(() => patient('https://public.example/hop', {}, { fetchImpl: mockFetch }), /Blocked unsafe redirect URL/);
+  assert.deepEqual(requested, [{ url: 'https://public.example/hop', redirect: 'manual' }]);
+
+  const okRes = await patient('https://public.example/safe-hop', {}, { fetchImpl: mockFetch });
+  assert.equal(okRes.status, 200);
+  assert.equal(requested.at(-1).url, 'https://public.example/final.json');
+});
+
+test('mapPool enforces bounded concurrency and preserves result order', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const out = await mapPool([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3, async (n) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 8));
+    active -= 1;
+    return n * 10;
+  });
+  assert.deepEqual(out, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  assert.ok(maxActive <= 3, `expected maxActive <= 3, got ${maxActive}`);
+});
+
+test('source normalizers enforce honest licensing including V&A look-only', () => {
+  const metPd = metPictureFrom({ objectID: 10, title: 'Pitcher', isPublicDomain: true, primaryImageSmall: 'https://images.metmuseum.org/s.jpg', primaryImage: 'https://images.metmuseum.org/l.jpg', artistDisplayName: 'Potter', objectDate: '1890' });
+  assert.equal(metPd.id, 'met:10');
+  assert.equal(metPd.licence.use, 'site');
+
+  const metLocked = metPictureFrom({ objectID: 11, title: 'Lamp', isPublicDomain: false, primaryImageSmall: 'https://images.metmuseum.org/s2.jpg' });
+  assert.equal(metLocked.licence.use, 'look');
+
+  const cmaCc0 = cmaPictureFrom({ id: 99, title: 'Bowl', share_license_status: 'CC0', creation_date: '1912', creators: [{ description: 'Studio A' }], images: { web: { url: 'https://openaccess-cdn.clevelandart.org/99.jpg', width: 900, height: 700 } } });
+  assert.equal(cmaCc0.id, 'cma:99');
+  assert.equal(cmaCc0.licence.use, 'site');
+  assert.equal(cmaCc0.author, 'Studio A');
+
+  const cmaUnknown = cmaPictureFrom({ id: 100, title: 'Chair', images: { web: { url: 'https://openaccess-cdn.clevelandart.org/100.jpg' } } });
+  assert.equal(cmaUnknown.licence.use, 'look');
+
+  const vam = vamPictureFrom({ systemNumber: 'O12345', _primaryTitle: 'Teapot', _primaryImageId: '2006AN1234', _primaryMaker: { name: 'Wedgwood' }, _primaryDate: '1785', licence: 'CC0' });
+  assert.equal(vam.id, 'vam:O12345');
+  assert.equal(vam.licence.use, 'look');
+  assert.equal(vam.licence.credit, false);
+  assert.match(vam.licence.label, /non-commercial/i);
+  assert.match(vam.thumb, /framemark\.vam\.ac\.uk\/collections\/2006AN1234\/full\/!330,330\/0\/default\.jpg/);
+
+  const nasa = nasaPictureFrom({ data: [{ nasa_id: 'PIA001', title: 'Moon rock', center: 'JSC', date_created: '1969-07-21T00:00:00Z' }], links: [{ rel: 'preview', href: 'https://images-assets.nasa.gov/image/PIA001/PIA001~thumb.png' }] });
+  assert.equal(nasa.id, 'nasa:PIA001');
+  assert.equal(nasa.licence.use, 'site');
+  assert.equal(nasa.file, 'https://images-assets.nasa.gov/image/PIA001/PIA001~thumb.png');
+});
+
+test('searchSource slices Met objectIDs before detail fetches and handles all open archives via mocked fetch', async () => {
+  const metCalls = [];
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://collectionapi.metmuseum.org/public/collection/v1/search')) {
+      return new Response(JSON.stringify({ objectIDs: Array.from({ length: 100 }, (_, i) => i + 1) }), { status: 200 });
+    }
+    if (u.includes('collectionapi.metmuseum.org/public/collection/v1/objects/')) {
+      const id = Number(u.split('/').pop());
+      metCalls.push(id);
+      return new Response(JSON.stringify({ objectID: id, title: `Obj ${id}`, isPublicDomain: true, primaryImageSmall: `https://images.metmuseum.org/${id}-s.jpg`, primaryImage: `https://images.metmuseum.org/${id}.jpg` }), { status: 200 });
+    }
+    if (u.startsWith('https://openaccess-api.clevelandart.org/api/artworks/')) {
+      return new Response(JSON.stringify({ data: [{ id: 55, title: 'Vase', share_license_status: 'CC0', images: { web: { url: 'https://openaccess-cdn.clevelandart.org/55.jpg', width: 800, height: 600 } } }] }), { status: 200 });
+    }
+    if (u.startsWith('https://api.vam.ac.uk/v2/objects/search')) {
+      return new Response(JSON.stringify({ records: [{ systemNumber: 'O7', _primaryTitle: 'Tile', _primaryImageId: 'IMG7' }] }), { status: 200 });
+    }
+    if (u.startsWith('https://images-api.nasa.gov/search')) {
+      return new Response(JSON.stringify({ collection: { items: [{ data: [{ nasa_id: 'NASA1', title: 'Valve' }], links: [{ rel: 'preview', href: 'https://images-assets.nasa.gov/image/NASA1/NASA1~thumb.jpg' }] }] } }), { status: 200 });
+    }
+    if (u.startsWith('https://images-api.nasa.gov/asset/NASA1')) {
+      return new Response(JSON.stringify({ collection: { items: [{ href: 'https://images-assets.nasa.gov/image/NASA1/NASA1~medium.jpg' }] } }), { status: 200 });
+    }
+    if (u.startsWith('https://commons.wikimedia.org/w/api.php')) {
+      return new Response('busy', { status: 500 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const metResults = await searchSource('met', 'enamel', 3, { fetchImpl: mockFetch });
+  assert.equal(metResults.length, 3);
+  assert.ok(metCalls.length <= 6, `Met fetched ${metCalls.length} objects instead of slicing first`);
+
+  const cmaResults = await searchSource('cma', 'vase', 4, { fetchImpl: mockFetch });
+  assert.equal(cmaResults[0].id, 'cma:55');
+  assert.equal(cmaResults[0].licence.use, 'site');
+
+  const vamResults = await searchSource('vam', 'tile', 4, { fetchImpl: mockFetch });
+  assert.equal(vamResults[0].id, 'vam:O7');
+  assert.equal(vamResults[0].licence.use, 'look');
+
+  const nasaResults = await searchSource('nasa', 'valve', 4, { fetchImpl: mockFetch });
+  assert.equal(nasaResults[0].id, 'nasa:NASA1');
+
+  const all = await searchAllSources('ceramic', 8, { fetchImpl: mockFetch });
+  assert.equal(all.warnings.length, 1);
+  assert.match(all.warnings[0], /commons/);
+  assert.ok(all.pictures.length >= 4);
+
+  const fetchedById = await getPicturesBySource(['met:10', 'nasa:NASA1'], 1200, { fetchImpl: mockFetch });
+  assert.equal(fetchedById.length, 2);
+  assert.equal(fetchedById.find((p) => p.id === 'nasa:NASA1').file, 'https://images-assets.nasa.gov/image/NASA1/NASA1~medium.jpg');
+});
+
+test('sharp helpers: buildContactSheet tolerates partial failure, grid/crop/pick inspect pixels accurately', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dw-test-'));
+  try {
+    const redPng = await sharp({ create: { width: 120, height: 80, channels: 4, background: { r: 200, g: 40, b: 60, alpha: 1 } } }).png().toBuffer();
+    const bluePng = await sharp({ create: { width: 120, height: 80, channels: 4, background: { r: 30, g: 120, b: 220, alpha: 1 } } }).png().toBuffer();
+    const inputPath = path.join(dir, 'sample.png');
+    writeFileSync(inputPath, redPng);
+
+    // Contact sheet with 2 valid thumbnails, 1 HTTP 500, and 1 unsafe URL.
+    const sheetPath = path.join(dir, 'sheet.png');
+    const mockFetch = async (url) => {
+      if (String(url).includes('ok-red')) return new Response(redPng, { status: 200 });
+      if (String(url).includes('ok-blue')) return new Response(bluePng, { status: 200 });
+      return new Response('err', { status: 500 });
+    };
+    const sheet = await buildContactSheet([
+      { id: '1', source: 'commons', title: 'Red <tile>', thumb: 'https://upload.example/ok-red.png', licence: licenceUse('CC0') },
+      { id: 'met:2', source: 'met', title: 'Blue tile', thumb: 'https://images.metmuseum.org/ok-blue.png', licence: licenceUse('CC0') },
+      { id: 'vam:3', source: 'vam', title: 'Broken tile', thumb: 'https://framemark.vam.ac.uk/fail.png', licence: licenceUse('V&A non-commercial use') },
+      { id: '4', source: 'commons', title: 'Unsafe', thumb: 'http://127.0.0.1/secret.png', licence: licenceUse('CC0') },
+    ], { output: sheetPath, fetchImpl: mockFetch });
+    assert.equal(sheet.tiles.length, 4);
+    assert.equal(sheet.failed, 2);
+    assert.equal(sheet.tiles[0].ok, true);
+    assert.equal(sheet.tiles[2].ok, false);
+    assert.equal(sheet.tiles[3].ok, false);
+    const sheetMeta = await sharp(sheetPath).metadata();
+    assert.equal(sheetMeta.format, 'png');
+    assert.ok(sheetMeta.width > 500 && sheetMeta.height > 200);
+
+    // Grid overlay preserves input dimensions and leaves original file untouched.
+    const beforeBytes = readFileSync(inputPath);
+    const gridResult = await gridImage(inputPath, { step: 40 });
+    assert.equal(gridResult.width, 120);
+    assert.equal(gridResult.height, 80);
+    assert.deepEqual(readFileSync(inputPath), beforeBytes);
+    assert.match(buildGridSvg(120, 80, 40), /<svg/);
+
+    // Crop extracts region and zooms cleanly with nearest neighbor.
+    const cropResult = await cropImage(inputPath, { x: 10, y: 10, w: 20, h: 15, zoom: 3, out: path.join(dir, 'crop.png') });
+    assert.equal(cropResult.width, 60);
+    assert.equal(cropResult.height, 45);
+    const cropMeta = await sharp(cropResult.output).metadata();
+    assert.equal(cropMeta.width, 60);
+    assert.equal(cropMeta.height, 45);
+    await assert.rejects(() => cropImage(inputPath, { x: 100, y: 0, w: 40, h: 10 }), /exceeds image bounds/);
+    await assert.rejects(() => gridImage(inputPath, { out: inputPath }), /must differ/);
+
+    // Pick returns 3x3 mean RGB, hex, OKLab and OKLCH, clamping corners safely.
+    const center = await pickPixel(inputPath, { x: 60, y: 40 });
+    assert.deepEqual(center.rgb, [200, 40, 60]);
+    assert.equal(center.hex, '#c8283c');
+    assert.equal(center.window, '3x3');
+    assert.equal(center.clamped, false);
+    assert.match(center.oklch, /^oklch\(/);
+
+    const corner = await pickPixel(inputPath, { x: 0, y: 0 });
+    assert.equal(corner.window, '2x2');
+    const outCorner = await pickPixel(inputPath, { x: 999, y: 999 });
+    assert.equal(outCorner.clamped, true);
+    assert.deepEqual([outCorner.x, outCorner.y], [119, 79]);
+
+    // Pick handles 1-channel grayscale PNGs cleanly without NaN RGB values.
+    const grayPath = path.join(dir, 'gray.png');
+    await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 128, g: 128, b: 128 } } })
+      .grayscale()
+      .toColourspace('b-w')
+      .png()
+      .toFile(grayPath);
+    const grayPick = await pickPixel(grayPath, { x: 10, y: 10 });
+    assert.deepEqual(grayPick.rgb, [128, 128, 128]);
+    assert.equal(grayPick.hex, '#808080');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('digest helpers validate targets, format OKLCH colours, keep font weight separate from char count, and warn on >=15% drawn share', () => {
+  assert.equal(parseDigestTarget('https://example.org/').local, false);
+  assert.throws(() => parseDigestTarget('http://192.168.1.1/'), /Blocked unsafe/);
+  assert.throws(() => parseDigestTarget('missing-file-12345.html'), /Local file not found/);
+  assert.throws(() => parseDigestTarget(tmpdir()), /Local file not found/);
+  assert.throws(() => parseDigestTarget('file://%zz'), /Invalid file:\/\/ URL/);
+  assert.equal(rgbaArrayToHex([255, 0, 128, 1]), '#ff0080');
+  assert.equal(rgbaArrayToHex([0, 0, 0, 0.5]), '#000000@50%');
+  assert.equal(escapeXml('a\u0007<b>&"c\''), 'a&lt;b&gt;&amp;&quot;c&apos;');
+
+  const enriched = enrichDigestColours({
+    viewport: { width: 1440, height: 900 },
+    fontsLoaded: ['Inter 400 normal'],
+    type: [{ family: 'Inter', size: '16px', weight: '600', lineHeight: '24px', letterSpacing: '0px', textTransform: 'none', fontStyle: 'normal', tag: 'p', sample: 'Hello', score: 120 }],
+    ink: [{ rgba: [20, 20, 20, 1], score: 120 }],
+    fill: [{ rgba: [245, 245, 240, 1], score: 900 }],
+    borders: [{ width: '1px', style: 'solid', rgba: [200, 200, 200, 1], score: 4 }],
+    radii: [{ key: '8px', tag: 'div', score: 5 }],
+    shadows: [],
+    spacing: [{ key: '16px', score: 10 }],
+    maxWidths: [{ key: '1200px', score: 2 }],
+    transitions: [{ key: 'color 0.2s ease', score: 3 }],
+    keyframes: { used: ['fadeIn'], unused: ['deadSpin'], crossOriginSheetsSkipped: 1 },
+    media: { img: 2, svg: 1, video: 0, canvas: 1, iframe: 0 },
+    drawn: { mediaShare: 22, svgShare: 0, totalShare: 22, blindSpot: true },
+  });
+  const md = formatDigest(enriched, { target: 'https://example.org/', date: '2026-12-21', hovers: [{ index: 1, label: 'button "Buy"', transition: 'background-color 0.2s ease', rest: 'hover-1-rest.png', hover: 'hover-1-hover.png' }] });
+  assert.match(md, /Blind-spot warning.*22%/);
+  assert.match(md, /`Inter` 16px \/ 24px, w600, ls 0px \(`p`, ~120 chars\)/);
+  assert.match(md, /`#141414` \(`oklch\(/);
+  assert.match(md, /\*\*Used \(1\):\*\* `fadeIn`/);
+  assert.match(md, /\*\*Unused \(1\):\*\* `deadSpin`/);
+  assert.match(md, /Cross-origin stylesheets skipped \(CORS\): 1/);
+  assert.match(md, /hover-1-rest\.png/);
+
+  const quiet = formatDigest({ ...enriched, drawn: { mediaShare: 5, svgShare: 0, totalShare: 5, blindSpot: false } }, { target: 'https://example.org/', date: '2026-12-21' });
+  assert.doesNotMatch(quiet, /Blind-spot warning/);
 });
