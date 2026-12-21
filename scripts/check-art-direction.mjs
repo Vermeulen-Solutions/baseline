@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -70,11 +70,7 @@ export function validateRecord(markdown) {
  * structurally valid until the site's own decisions replace them. Checked by every --require-* run.
  */
 export function validateRecordDecided(markdown) {
-  const lines = String(markdown ?? '').split(/\r?\n/);
-  const start = lines.findIndex(line => /^## Art Direction Record\s*$/.test(line));
-  if (start < 0) return [];
-  const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
-  const marked = lines.slice(start + 1, end < 0 ? undefined : end).some(line => /<!--\s*art-direction-record:\s*lane defaults\b/i.test(line));
+  const marked = recordSection(markdown).some(line => /<!--\s*art-direction-record:\s*lane defaults\b/i.test(line));
   return marked ? ['The Art Direction Record still holds the lane\'s defaults written by design:tokens (the marker comment under its heading). Replace every line with this site\'s decisions (site-art-direction/references/world-building.md), then delete the comment.'] : [];
 }
 
@@ -120,7 +116,7 @@ const motionNamesIn = value => {
 export const MOTION_TIERS = Object.freeze(['task', 'editorial', 'impression', 'custom']);
 
 const recordSection = markdown => {
-  const lines = String(markdown ?? '').split(/\r?\n/);
+  const lines = stripFences(markdown).split(/\r?\n/);
   const start = lines.findIndex(line => /^## Art Direction Record\s*$/.test(line));
   if (start < 0) return [];
   const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
@@ -204,6 +200,142 @@ export function validateHeader(markdown, { required = false } = {}) {
 // those files, and the gate checks that they are there.
 export const SOURCE_BAR = Object.freeze({ total: 4, client: 2, world: 2 });
 export const WORLD_SOURCES_DIR = 'audit/world/';
+export const SETTLED_DIR = 'audit/settled/';
+
+const KNOWN_REPO_ROOTS = '(?:src|audit|public|profiles|docs|scripts|tests)';
+
+function stripFences(markdown) {
+  let fence = null;
+  return String(markdown ?? '').split(/\r?\n/).filter(line => {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      return false;
+    }
+    return !fence;
+  }).join('\n');
+}
+
+function normalizeRepoPath(raw) {
+  return String(raw ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/[.,;:]+$/, '');
+}
+
+function extractRepoPaths(line, { bareSettledOnly = false } = {}) {
+  const paths = [];
+  const seen = new Set();
+  const add = raw => {
+    const clean = normalizeRepoPath(raw);
+    if (!clean || /^(?:https?|file):\/\//i.test(clean) || clean.startsWith('/') || clean.startsWith('.')) return;
+    if (!clean.includes('/') || !/\.[A-Za-z0-9]{1,8}$/.test(clean)) return;
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    paths.push(clean);
+  };
+  const text = String(line ?? '');
+  for (const match of text.matchAll(/`([^`\s]+)`/g)) {
+    const normalized = normalizeRepoPath(match[1]);
+    if (/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]{1,8}$/.test(normalized)) add(normalized);
+  }
+  const slashText = text.replaceAll('\\', '/');
+  const barePattern = bareSettledOnly
+    ? /(?:^|[\s(,;:>→—–-])((?:\.\/)?audit\/settled\/[^\s`),;]+\.md)(?=$|[\s),;:>—–-]|[.,;:](?:$|\s))/g
+    : new RegExp(`(?:^|[\\s(,;:>→—–-])((?:\\.\\/)?${KNOWN_REPO_ROOTS}\\/[^\\s\`),;]+\\.[A-Za-z0-9]{1,8})(?=$|[\\s),;:>—–-]|[.,;:](?:$|\\s))`, 'g');
+  for (const match of slashText.matchAll(barePattern)) add(match[1]);
+  return paths;
+}
+
+/** Entries under `- **Settled Treatments:**` inside `## Art Direction Record` (inline and/or indented bullets). */
+export function settledTreatments(markdown) {
+  const section = recordSection(markdown);
+  const at = section.findIndex(line => /^\s*- \*\*Settled Treatments:\*\*/.test(line));
+  if (at < 0) return [];
+  const entries = [];
+  const inline = section[at].replace(/^\s*- \*\*Settled Treatments:\*\*/, '').trim();
+  if (inline) entries.push(inline);
+  for (const line of section.slice(at + 1)) {
+    if (/^\s*- \*\*/.test(line) || !/^\s+- /.test(line)) break;
+    const item = line.replace(/^\s+- /, '').trim();
+    if (item) entries.push(item);
+  }
+  return entries;
+}
+
+/** Validates structural file references inside an `audit/settled/<slug>.md` exemplar record. */
+export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = () => true } = {}) {
+  const prose = stripFences(exemplarMarkdown);
+  const field = name => (prose.match(new RegExp(`^\\s*- (?:\\*\\*)?${name}:(?:\\*\\*)?[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
+  const errors = [];
+
+  const sourceVal = field('Source');
+  const sourcePaths = extractRepoPaths(sourceVal);
+  if (/file:\/\//i.test(sourceVal)) {
+    errors.push(`${filePath}: Source must use a repo-relative path (not a file:// URL).`);
+  } else if (!sourceVal || isUndecided(sourceVal) || !sourcePaths.length) {
+    errors.push(`${filePath}: Source must cite an existing component or template file (for example \`src/components/Card.astro\`).`);
+  } else {
+    for (const p of sourcePaths) {
+      if (!exists(p)) errors.push(`${filePath}: Source cites \`${p}\`, which does not exist on disk.`);
+    }
+  }
+
+  const doVal = field('Do');
+  const doPaths = extractRepoPaths(doVal);
+  if (/file:\/\//i.test(doVal)) {
+    errors.push(`${filePath}: Do must use repo-relative capture paths (not a file:// URL).`);
+  } else if (!doVal || isUndecided(doVal) || !doPaths.length) {
+    errors.push(`${filePath}: Do must cite at least one existing capture path (390 and 1440 screenshots).`);
+  } else {
+    for (const p of doPaths) {
+      if (!exists(p)) errors.push(`${filePath}: Do cites \`${p}\`, which does not exist on disk.`);
+    }
+  }
+
+  const avoidLineMatch = prose.match(/^\s*- (?:\*\*)?Avoid:(?:\*\*)?[ \t]*(.*)$/mi);
+  if (avoidLineMatch) {
+    const avoidVal = avoidLineMatch[1].trim();
+    if (/file:\/\//i.test(avoidVal)) {
+      errors.push(`${filePath}: Avoid must use a repo-relative capture path (not a file:// URL).`);
+    } else if (!avoidVal || isUndecided(avoidVal)) {
+      errors.push(`${filePath}: Avoid needs a concrete capture path or one-line note (omit the line when no failed variant exists).`);
+    } else {
+      for (const p of extractRepoPaths(avoidVal)) {
+        if (!exists(p)) errors.push(`${filePath}: Avoid cites \`${p}\`, which does not exist on disk.`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+/** Validates cited repo paths and `audit/settled/<slug>.md` exemplars under `- **Settled Treatments:**`. */
+export function validateSettledTreatments(markdown, { exists = () => true, readFile = null } = {}) {
+  const entries = settledTreatments(markdown);
+  if (!entries.length) return [];
+  const errors = [];
+  const checkedExemplars = new Set();
+  for (const entry of entries) {
+    if (isUndecided(entry)) {
+      errors.push(`Settled Treatments contains an unresolved placeholder: ${entry}`);
+      continue;
+    }
+    if (/file:\/\//i.test(entry)) {
+      errors.push(`Settled Treatments must use repo-relative paths instead of a file:// URL: ${entry}`);
+      continue;
+    }
+    for (const file of extractRepoPaths(entry, { bareSettledOnly: true })) {
+      if (!exists(file)) {
+        errors.push(`Settled Treatments cites \`${file}\`, which does not exist on disk. Save the exemplar or update the path.`);
+        continue;
+      }
+      if (file.startsWith(SETTLED_DIR) && file.endsWith('.md') && readFile && !checkedExemplars.has(file)) {
+        checkedExemplars.add(file);
+        errors.push(...validateSettledExemplar(file, readFile(file), { exists }));
+      }
+    }
+  }
+  return errors;
+}
 
 /** The files the record's World › Sources line names, in backticks. */
 export function worldSources(markdown) {
@@ -221,7 +353,12 @@ export function validateSources(markdown, { required = false, exists = () => tru
   const errors = [];
   const missing = sources.filter(file => !exists(file));
   if (missing.length) errors.push(`World: Sources names ${missing.map(file => `\`${file}\``).join(', ')}, which ${missing.length === 1 ? 'is' : 'are'} not in the site. Write each path from the site's folder, as the file is saved.`);
-  const found = sources.filter(file => exists(file));
+  const isSheetArtifact = file => /^audit\/world\/(?:search-[a-z]+-.+\.png|faces-\d+\.png)$/i.test(file);
+  const sheetsCited = sources.filter(isSheetArtifact);
+  if (sheetsCited.length) {
+    errors.push(`World: Sources cites generated sheet${sheetsCited.length === 1 ? '' : 's'} ${sheetsCited.map(file => `\`${file}\``).join(', ')} instead of saved photographs. Download picked images with "npm run design:world -- get <tile refs>" and cite those files.`);
+  }
+  const found = sources.filter(file => exists(file) && !isSheetArtifact(file));
   const world = found.filter(file => file.startsWith(WORLD_SOURCES_DIR));
   const client = found.filter(file => !file.startsWith(WORLD_SOURCES_DIR));
   const noClientPhotos = /\bno\s+client\s+photo(?:graph)?s?\b/i.test(line ?? '');
@@ -274,20 +411,13 @@ export function validateFaces(markdown, { required = false, facesText = null } =
 
 /** The @keyframes names the record's World › Motion line promises (audit:composition checks they run). */
 export function worldMotionNames(markdown) {
-  const lines = String(markdown ?? '').split(/\r?\n/);
-  const start = lines.findIndex(line => /^## Art Direction Record\s*$/.test(line));
-  if (start < 0) return [];
-  const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
-  const line = lines.slice(start + 1, end < 0 ? undefined : end).find(entry => /^\s+- Motion:/.test(entry));
+  const line = recordSection(markdown).find(entry => /^\s+- Motion:/.test(entry));
   return line ? motionNamesIn(line.replace(/^\s+- Motion:/, '')) : [];
 }
 
 export function validateWorld(markdown, { requireWorld = false } = {}) {
-  const lines = String(markdown ?? '').split(/\r?\n/);
-  const start = lines.findIndex(line => /^## Art Direction Record\s*$/.test(line));
-  if (start < 0) return ['World: no ## Art Direction Record section.'];
-  const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
-  const section = lines.slice(start + 1, end < 0 ? undefined : end);
+  const section = recordSection(markdown);
+  if (!section.length) return ['World: no ## Art Direction Record section.'];
   const block = name => {
     const at = section.findIndex(line => new RegExp(`^\\s*- \\*\\*${name}:\\*\\*\\s*$`).test(line));
     if (at < 0) return null;
@@ -437,7 +567,11 @@ export function validateReferences(markdown, io = {}) {
     if (!io.readFile) return true;
     try { return io.readFile(filePath).trim().length >= 40; } catch { return false; }
   };
-  let measuredRealSites = 0;
+  let measuredByArtifact = 0;
+  const blockedRealSites = [];
+  const unmeasuredRealSites = [];
+  const SESSION_BLOCK_PATTERN = /\b(?:offline|no\s+(?:network|internet|chromium|playwright|browser)|chromium\s+(?:missing|unavailable|not\s+installed)|browser\s+(?:missing|unavailable)|headless\s+(?:unavailable|disabled)|air-?gapped|sandbox\s+blocks?\s+(?:network|outbound)|network\s+(?:disabled|unavailable|blocked))\b/i;
+  let hasSessionBlock = false;
   for (const c of selected) {
     if (!c.score) continue;
     if (c.score.total < REFERENCE_BAR.total) errors.push(`Candidate ${c.id} is selected with ${c.score.total}/24; the bar is ${REFERENCE_BAR.total}.`);
@@ -455,8 +589,12 @@ export function validateReferences(markdown, io = {}) {
     // Verify cited digest/layers files exist whenever named, and track measured evidence on selected real sites.
     const digestLine = sub('Digest');
     const howMadeLine = sub('How it is made');
-    const citedDigest = digestLine.match(/`?(audit\/references\/[^\s`),;]+)`?/)?.[1]?.replaceAll('\\', '/') ?? null;
-    const citedLayers = howMadeLine.match(/`?(audit\/references\/[^\s`),;]+\.md)`?/)?.[1]?.replaceAll('\\', '/') ?? null;
+    const digestSlash = digestLine.replaceAll('\\', '/');
+    const howMadeSlash = howMadeLine.replaceAll('\\', '/');
+    const rawCitedDigest = digestSlash.match(/`?(?:\.\/)?(audit\/references\/[^\s`),;]+)`?/)?.[1] ?? null;
+    const rawCitedLayers = howMadeSlash.match(/`?(?:\.\/)?(audit\/references\/[^\s`),;]+\.md)`?/)?.[1] ?? null;
+    const citedDigest = rawCitedDigest ? rawCitedDigest.replace(/[.,;:]+$/, '') : null;
+    const citedLayers = rawCitedLayers ? rawCitedLayers.replace(/[.,;:]+$/, '') : null;
     if (digestLine && isUndecided(digestLine)) errors.push(`Selected ${c.id}: Digest has an unresolved placeholder.`);
     if (citedDigest && io.exists && !io.exists(citedDigest)) {
       errors.push(`Selected ${c.id}: Digest cites ${citedDigest}, which does not exist. Run "npm run design:world -- digest <url> --out audit/references/${c.id}/digest".`);
@@ -475,15 +613,84 @@ export function validateReferences(markdown, io = {}) {
         ...(capturedDir ? [`${capturedDir}/layers.md`] : []),
         `audit/references/${c.id}/layers.md`,
       ];
-      const blockedReason = [digestLine, howMadeLine].some(line => /^blocked:\s*\S.{11,}/i.test(line) && !isUndecided(line));
-      if (digestJsonCandidates.some(isValidDigestJson) || layersCandidates.some(isNonEmptyFile) || blockedReason) {
-        measuredRealSites += 1;
+      const blockedLines = [digestLine, howMadeLine]
+        .map(line => line.replace(/^`+|`+$/g, '').trim())
+        .filter(line => /^blocked:\s*\S.{11,}/i.test(line) && !isUndecided(line));
+      if (digestJsonCandidates.some(isValidDigestJson) || layersCandidates.some(isNonEmptyFile)) {
+        measuredByArtifact += 1;
+      } else if (blockedLines.length) {
+        blockedRealSites.push(c.id);
+        if (blockedLines.some(line => SESSION_BLOCK_PATTERN.test(line))) hasSessionBlock = true;
+      } else {
+        unmeasuredRealSites.push(c.id);
       }
     }
   }
-  if (io.requireMeasured && selected.some(realSite) && measuredRealSites === 0) {
-    const firstId = (exemplar[0] ?? selected.find(realSite))?.id ?? 'a';
-    errors.push(`Measure at least one selected real site before concepts: run "npm run design:world -- digest <url> --out audit/references/${firstId}/digest" (or "layers" for layered craft worlds) and record "- **Digest:** audit/references/${firstId}/digest/digest.md — <measured facts>" under #### ${firstId} (or "- **Digest:** blocked: <reason>" when a bot wall or offline session prevents capture).`);
+  if (io.requireMeasured && selected.some(realSite) && measuredByArtifact === 0) {
+    if (blockedRealSites.length > 0 && unmeasuredRealSites.length > 0 && !hasSessionBlock) {
+      const nextId = unmeasuredRealSites[0];
+      errors.push(`Selected real site${blockedRealSites.length === 1 ? '' : 's'} (${blockedRealSites.join(', ')}) recorded "blocked:", but ${unmeasuredRealSites.join(', ')} remain unmeasured: run "npm run design:world -- digest <url> --out audit/references/${nextId}/digest" on another selected real site, record "blocked: <reason>" on each unmeasurable site, or state a session-wide block (offline / browser unavailable).`);
+    } else if (blockedRealSites.length === 0) {
+      const firstId = (exemplar[0] ?? selected.find(realSite))?.id ?? 'a';
+      errors.push(`Measure at least one selected real site before concepts: run "npm run design:world -- digest <url> --out audit/references/${firstId}/digest" (or "layers" for layered craft worlds) and record "- **Digest:** audit/references/${firstId}/digest/digest.md — <measured facts>" under #### ${firstId} (or "- **Digest:** blocked: <reason>" when a bot wall or offline session prevents capture).`);
+    }
+  }
+
+  // Optional visual anti-references (reusing already-captured rejected candidates or rejected concepts).
+  // Strictly non-blocking when omitted; when present, every entry must cite an existing Captured screenshot/folder and a concrete Why not reason.
+  const antiRefMatch = text.match(/^###\s+Anti-references\s*$/mi);
+  if (antiRefMatch) {
+    const antiBody = text.slice(antiRefMatch.index + antiRefMatch[0].length).split(/^#{1,3}\s/m)[0];
+    const checkAntiCaptured = (rawValue, prefix = 'Anti-references') => {
+      const cleaned = normalizeRepoPath(rawValue.trim().replace(/`/g, '').split(/\s+[—–-]\s+/)[0]);
+      if (!cleaned || isUndecided(cleaned)) {
+        errors.push(`${prefix}: Captured needs a concrete screenshot file or folder path.`);
+        return;
+      }
+      const isImageFile = /\.(png|jpe?g|webp|avif)$/i.test(cleaned);
+      if (isImageFile) {
+        if (io.exists && !io.exists(cleaned)) {
+          errors.push(`${prefix}: Captured cites ${cleaned}, which does not exist.`);
+        }
+      } else if (io.capturedImages) {
+        if (io.capturedImages(cleaned) < 1) {
+          errors.push(`${prefix}: Captured folder ${cleaned} needs at least one screenshot.`);
+        }
+      } else if (io.exists && !io.exists(cleaned)) {
+        errors.push(`${prefix}: Captured cites ${cleaned}, which does not exist.`);
+      }
+    };
+    const subEntries = [...antiBody.matchAll(/^####\s+([^\n]+)\n([\s\S]*?)(?=^####\s|(?![\s\S]))/gm)];
+    if (subEntries.length) {
+      for (const [, heading, body] of subEntries) {
+        const label = heading.trim();
+        const capMatches = [...body.matchAll(/^\s*- (?:\*\*)?Captured:(?:\*\*)?[ \t]*(.*)$/gmi)];
+        if (!capMatches.length) {
+          errors.push(`Anti-references: ${label} needs a Captured screenshot file or folder path.`);
+        } else {
+          for (const m of capMatches) checkAntiCaptured(m[1], 'Anti-references');
+        }
+        const whyMatches = [...body.matchAll(/^\s*- (?:\*\*)?Why not:(?:\*\*)?[ \t]*(.*)$/gmi)];
+        if (!whyMatches.length) {
+          errors.push(`Anti-references: ${label} needs a concrete Why not one-line reason.`);
+        } else {
+          for (const m of whyMatches) {
+            const reason = m[1].trim();
+            if (!reason || isUndecided(reason)) errors.push('Anti-references: Why not needs a concrete one-line reason.');
+          }
+        }
+      }
+    } else {
+      const capMatches = [...antiBody.matchAll(/^\s*- (?:\*\*)?Captured:(?:\*\*)?[ \t]*(.*)$/gmi)];
+      const whyMatches = [...antiBody.matchAll(/^\s*- (?:\*\*)?Why not:(?:\*\*)?[ \t]*(.*)$/gmi)];
+      if (!capMatches.length) errors.push('Anti-references: Captured needs a concrete screenshot file or folder path.');
+      for (const m of capMatches) checkAntiCaptured(m[1]);
+      if (!whyMatches.length) errors.push('Anti-references: Why not needs a concrete one-line reason.');
+      for (const m of whyMatches) {
+        const reason = m[1].trim();
+        if (!reason || isUndecided(reason)) errors.push('Anti-references: Why not needs a concrete one-line reason.');
+      }
+    }
   }
 
   const bar = median(selected.filter(c => c.score && c.kind !== 'owner').map(c => designTotal(c.score)));
@@ -623,7 +830,7 @@ export function matchesDeletionException(file, previousContent, exceptions) {
     && matchesException(file, previousContent, exceptions);
 }
 
-export function formatRecordDiagnostics(markdown, errors) {
+export function formatRecordDiagnostics(markdown, errors, { recheck = 'npm run check:art-direction -- --require-record' } = {}) {
   const expected = [
     '## Art Direction Record',
     '- **Aesthetic Lane:** <reference lane, or Custom / existing brand — rationale>',
@@ -659,7 +866,7 @@ export function formatRecordDiagnostics(markdown, errors) {
     ...expected.map(line => '+ ' + line),
     'Invalid fields:', ...errors.map(error => `  - ${error}`),
     'Remediation: edit AGENTS.md with concrete decisions in this structure; angle-bracket examples are not valid decisions.',
-    'Recheck: npm run check:art-direction -- --require-record',
+    `Recheck: ${recheck}`,
   ].join('\n');
 }
 
@@ -751,7 +958,13 @@ function main() {
   if (requireRefs || namesReferences) {
     if (!existsSync(REFERENCES_FILE)) errors.push(`Reference research is missing: write ${REFERENCES_FILE} (site-art-direction/references/reference-research.md).`);
     else {
-      const capturedImages = dir => existsSync(dir) ? readdirSync(dir, { recursive: true }).filter(name => /\.(png|jpe?g|webp)$/i.test(String(name))).length : 0;
+      const capturedImages = dir => {
+        if (!existsSync(dir)) return 0;
+        try {
+          if (!statSync(dir).isDirectory()) return /\.(png|jpe?g|webp|avif)$/i.test(dir) ? 1 : 0;
+        } catch { return 0; }
+        return readdirSync(dir, { recursive: true }).filter(name => /\.(png|jpe?g|webp|avif)$/i.test(String(name))).length;
+      };
       const text = readFileSync(REFERENCES_FILE, 'utf8');
       // Before Stage 5 (no --require-comparison and no comparison table yet) the concept bar is reported, not failed.
       const deferBar = !args.includes('--require-comparison') && !/^###\s+Built against the references\s*$/m.test(text);
@@ -776,6 +989,7 @@ function main() {
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateFaces(agentsMd, { required: requireRefs && worldExpected, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateSettledTreatments(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8') }).map(error => (error.startsWith(SETTLED_DIR) ? error : `AGENTS.md: ${error}`)));
   if (requireRefs && worldExpected) {
     const citedWorld = (worldSources(agentsMd) ?? []).some(file => file.startsWith(WORLD_SOURCES_DIR));
     const hasContactSheet = existsSync('audit/world') && readdirSync('audit/world').some(name => /^search-.*\.png$/i.test(name));
@@ -812,9 +1026,10 @@ function main() {
       }
     }
   }
-  if (recordErrors.length) { console.error(formatRecordDiagnostics(agentsMd, errors)); process.exitCode = 1; }
+  const recheckFlags = requireRefs ? '--require-record --require-references' : '--require-record';
+  if (recordErrors.length) { console.error(formatRecordDiagnostics(agentsMd, errors, { recheck: `npm run check:art-direction -- ${recheckFlags}` })); process.exitCode = 1; }
   else if (errors.length) {
-    console.error(['Art direction gate: FAIL', ...errors.map(error => `  - ${error}`), 'Recheck: npm run check:art-direction -- --require-record --require-references'].join('\n'));
+    console.error(['Art direction gate: FAIL', ...errors.map(error => `  - ${error}`), `Recheck: npm run check:art-direction -- ${recheckFlags}`].join('\n'));
     process.exitCode = 1;
   }
   else {

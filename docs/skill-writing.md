@@ -70,6 +70,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | --- | --- | --- |
 | The Art Direction Record comes before visual work | `AGENTS.md` › "Before client-specific visual implementation" | `check:art-direction` |
 | Reference research and its bar | `.agents/skills/site-art-direction/references/reference-research.md` › "Select at least three above the bar" | `check:art-direction` |
+| Optional visual anti-references | `.agents/skills/site-art-direction/references/reference-research.md` › "### Anti-references" | `check:art-direction` |
 | Interactive widget behavior research and evidence tags | `.agents/skills/site-art-direction/references/interaction-research.md` › "Check the same six axes on every reference" | review only |
 | Every device has a source | `.agents/skills/site-art-direction/references/world-building.md` › "Every device has a source" | `check:art-direction` |
 | Two type voices, a third only from a picture, the display face from a specimen sheet | `.agents/skills/site-art-direction/references/world-building.md` › "Type in two voices, and a third only when the world has one" | `check:art-direction` |
@@ -90,7 +91,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Nothing stands in for a fact the client has not given | `.agents/skills/site-art-direction/references/world-building.md` › "Nothing on the page stands in for a fact the client has not given" | `audit:composition` `placeholder-text` |
 | The patterns that read as a generated page | `.agents/skills/astro-site-design/SKILL.md` › "generic-fingerprint check" | `audit:composition` |
 | Browser design review surface (`npm run design:review`) | `.agents/skills/site-art-direction/references/design-iteration.md` › "Review surface" | review only |
-| Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | review only |
+| Settle one section with the owner, then carry it across | `.agents/skills/site-art-direction/references/design-iteration.md` › "Settle one section, then carry it across the site" | `check:art-direction` + review |
 | Interaction CSS: hover, focus, reduced motion, tokens | `AGENTS.md` › "Interaction CSS stays zero-JS and token-bound" | `check:css` |
 | Motion properties, easing and durations | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Properties, easing and duration" | `check:css` `transition-all` |
 | Who owns which spacing | `docs/design-framework.md` › "Cascade and layout spacing contract" | `check:css` |
