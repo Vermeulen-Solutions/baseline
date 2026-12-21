@@ -134,6 +134,9 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Interruption testing, multi-element choreography, and motion-removal hazards | `.agents/skills/astro-site-design/references/interaction-motion.md` › "Interruption test protocol" | review only |
 | Enlarged-text number/word breaks and sticky bars covering actions | `scripts/audit-ui.mjs` › "reflowRiskCheck" | `audit:ui` `large-text-number-split` `large-text-word-break` `covered-action` |
 | Opening fold cuts, thin contrasting strips, and crowded hero SVG labels | `scripts/lib/composition-rules.mjs` › "assessComposition" | `audit:composition` `hero-fold-cut` `hero-opening-strip` `hero-next-heading` `hero-art-labels` |
+| Self-contained per-change design plan template | `.agents/skills/new-site-workflow/references/design-plan-template.md` › "Template" | review only |
+| Read-only three-proof visual-drift gate, falsification pass, and top-3 cap | `.agents/skills/new-site-workflow/references/decisions-and-release.md` › "Visual-drift audits (three-proof gate)" | review only |
+| Single-variable variant isolation on `/_styleguide` | `.agents/skills/astro-site-design/references/component-quarantine.md` › "Single-variable variant isolation" | review only |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

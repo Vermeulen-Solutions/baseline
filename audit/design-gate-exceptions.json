@@ -297,8 +297,8 @@
   },
   {
     "path": "src/dev/styleguide-fixtures.ts",
-    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "fc9806ca8fe78ce821d3e2849f4a036a9f17d0e06549c2ced96ea29f81af1190"
+    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including the Button action-role state matrix and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "0dd212118ecdc0ff6e80ff08556c2df1e099d5a0b632408bb8f1e86391dc4b43"
   },
   {
     "path": "src/pages/_styleguide.astro",
@@ -307,8 +307,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), pass explicit fixture dimensions to PartnersPanel marks, pass the platform-owned body slot with native Markdown fallback and replace repeated control-row CSS with Cluster; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "f5dab5a496efc938dcb29b4eb707f18048807b2334bd53471aaad37218ad37cb"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback and Cluster control rows; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "1ad92395b5983e05ee75bf3a3e5f857bc636d6055faa8fd8bcbc1ec8175ed5ed"
   },
   {
     "path": "src/utils/grid-guide.ts",

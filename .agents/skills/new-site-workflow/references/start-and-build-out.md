@@ -48,3 +48,5 @@ You build what the blueprint lists, from the pieces the designer made. You do no
 5. Hand off with: the sections and pages built, every place you left the blueprint and why, every repair to a fixed part, the checks actually run with their results, and what remains.
 
 When a blueprint line cannot be built at all, or the blueprint is silent on something the page needs, do the plainest thing the system allows and note it. Do not stop to ask the designer: that session is over.
+
+For a single delegated design or UI fix rather than a full-site build-out, use [design-plan-template.md](design-plan-template.md) instead of writing a new `audit/blueprint.md`.
