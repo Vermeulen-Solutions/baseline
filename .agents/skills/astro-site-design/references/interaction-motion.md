@@ -132,10 +132,11 @@ Name the cause before changing code. Work down this list, in order of how often 
 
 1. **Wrong property.** Layout properties first, then paint-heavy ones such as `box-shadow` and `border-radius`. Swap down: `scale()` for size, `translate()` for position, `opacity` for visibility, and `filter: drop-shadow()` for an animated shadow.
 2. **A busy main thread.** Jank only during navigation or loading means script-driven animation is competing with page work; move it to CSS or WAAPI.
-3. **Per-frame script work.** A handler on `scroll`, `pointermove` or `requestAnimationFrame` that changes inherited state or writes many styles per frame.
-4. **Inherited custom properties.** Driving a child's transform from a CSS variable set on a large parent recalculates styles for every descendant each frame; set `transform` on the moving element directly. Suspect this when the effect slows down as content grows.
-5. **Blur.** Keep animated `blur()` under about 20 px; 2–5 px is usually enough to soften a crossfade. Bound blur, backdrop and shadow effects to small regions.
-6. **Layer hand-off.** Only when a one-pixel shift or first-frame stutter remains, add `will-change: transform` to the animating element itself, never to a container or `*`.
+3. **Per-frame script work.** A handler on `scroll`, `pointermove` or `requestAnimationFrame` that changes inherited state or writes many styles per frame. Batch DOM reads before writes (measure geometry in one pass, then apply `transform` in the next, as FLIP transitions do) so the browser avoids forced synchronous layout. Give every `requestAnimationFrame` loop an explicit stop condition and pass an `AbortSignal` to window/document listeners so teardown cancels both cleanly.
+4. **Off-screen animations.** Decorative loops that keep ticking outside the viewport drain battery on phones; pause them with `IntersectionObserver` when off screen and resume only on entry.
+5. **Inherited custom properties.** Driving a child's transform from a CSS variable set on a large parent recalculates styles for every descendant each frame; set `transform` on the moving element directly. Suspect this when the effect slows down as content grows.
+6. **Blur.** Keep one-time `blur()` transitions at `8px` or less on small regions; avoid continuous animated blur, because large per-frame blur kernels stall software and mobile GPUs.
+7. **Layer hand-off.** Only when a one-pixel shift or first-frame stutter remains, add `will-change: transform` to the animating element itself, never to a container or `*`, and clear `will-change` after the transition finishes so idle layers release GPU memory.
 
 A fast development laptop hides most of these. State which findings are verified from code and which need a recording on a representative phone.
 
