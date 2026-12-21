@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.19.0",
+  "recordedAt": "2026-12-21T22:56:21.507Z",
+  "sourceCommit": "b4abda14175adb975cacf5c9f0ea63445938d0b4",
+  "sourceTree": "338fd2f9ed6fef8ba0a8557e65bcdb75abe8a8b6",
+  "scope": "Minor release after 0.18.0 updating Astro 7.5.2, @astrojs/node 11.2.1, Playwright 1.66.1 (Chromium 1260), eslint 10.17.0, @typescript-eslint/parser 8.76.0, Sveltia CMS 5.15.1 (static-sveltia profile), and EmDash upstream skill mirrors, alongside design-workflow, reference-research, settle-one-section, craft, security, audit, and module-split improvements (PRs #355-#374, #376). EmDash 1.8.0 and its database schema are unchanged.",
+  "cleanCheckout": {
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "b4abda14",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 131
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 167
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 13
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 46
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 49
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 8
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "48eacb73",
+      "reverifiedOn": "b4abda14",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 147
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 177
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 14
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 50
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 64,
+          "note": "All inner checks passed; total 63.79s exceeded the 60s local budget by 3.79s."
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2,
+          "note": "Failed on 48eacb73 due to leak-check.mjs matching C# keyword list in EmDash client bundle; fixed in PR #376 (b4abda14) and re-verified PASS (9 HTML files, 2165.7ms) plus leak-check.test.mjs 5/5."
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "48eacb73",
+      "reverifiedOn": "b4abda14",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 132
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 166
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 14
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 53
+        },
+        "ci-fast": {
+          "exit": 1,
+          "seconds": 61,
+          "note": "All inner checks passed; total 60.732s exceeded the 60s local budget by 0.732s."
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2,
+          "note": "Failed on 48eacb73 due to leak-check.mjs matching C# keyword list in EmDash client bundle; fixed in PR #376 (b4abda14) and re-verified PASS (9 HTML files, 1971.0ms) plus leak-check.test.mjs 5/5."
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub with the machine's global core.autocrlf=true, one Node version at a time: the CI pin (26.15.0) ran all eleven steps on b4abda14; engine minimum (22.23.4) and visual renderer (24.22.3) ran all eleven steps on 48eacb73 and re-verified leak-check.test.mjs (5/5) and audit:html (PASS) on b4abda14 after PR #376. Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "playwright": "1.66.1",
+    "chromiumRevision": "1260",
+    "commit": "72c1cf30",
+    "result": "124 passed, 59 skipped by design, 0 failed (5.9 minutes) with zero PNG diffs; only win32/manifest.json updated from 1.66.0/1259 to 1.66.1/1260 (PR #374). Sensitivity self-test on 48eacb73: 10 passed, 14 skipped, 0 failed (1.2 minutes)."
+  },
+  "emdashRehearsals": {
+    "node": "24.22.3",
+    "commit": "48eacb73",
+    "reusedFrom": "0.15.0",
+    "rerun": {
+      "rehearse:importer": "passed (astro 7.5.2, emdash 1.8.0, 0 external network requests)",
+      "check:cache": "passed (9 checks)"
+    },
+    "note": "Because Astro moved to 7.5.2 and @astrojs/node to 11.2.1, rehearse:importer and check:cache were rerun. EmDash 1.8.0, @emdash-cms/auth 1.8.0, schema tables and editor runtime are unchanged since Standards 0.15.0 (audit/certification-2026-11-18/verification-0.15.0.json)."
+  },
+  "versionDecision": "check:upstream on 21 December: Astro 7.5.2, @astrojs/node 11.2.1, @astrojs/react 7.1.10, EmDash 1.8.0, @emdash-cms/auth 1.8.0, React 19.3.1, Playwright 1.66.1 (Chromium 1260), Sveltia CMS 5.15.1, eslint 10.17.0, @typescript-eslint/parser 8.76.0 and Node 26.15.0 are current and certified here. Releases published on 21 December (Astro 7.5.3, @astrojs/node 11.2.2, @astrojs/react 7.1.11, @sveltia/cms 5.16.0, @typescript-eslint/parser 8.77.0) are left to Renovate and the next weekly upstream review. @cloudflare/kumo 2.22.0 stays held at 2.19.0 (pinned by EmDash 1.8.0). TypeScript 7.1.2 stays held at 6.0.3.",
+  "findings": [
+    "Clean-clone certification of 48eacb73 caught a false positive in scripts/leak-check.mjs: INTERNAL_HOST_PATTERN matched the dot-joined C# syntax-highlighter keyword string inside EmDash's compiled client bundle (_astro/lib.*.js). Fixed in PR #376 (b4abda14) by rejecting trailing identifier labels on non-URL matches, with a regression test in tests/leak-check.test.mjs.",
+    "Visual suite on Chromium 1260 (PR #374) caught one loading=lazy image inside the primary animated .logo-ticker staying incomplete at 390px under reducedMotion: no-preference and instant scroll; fixed in tests/visual/helpers.mjs without changing Styleguide.astro or inert hidden clones.",
+    "tests/visual/baselines/linux/manifest.json was updated to Playwright 1.66.1 / Chromium 1260 to match the contract, pending verification on Linux.",
+    "Node 26.15.0 passed all eleven clean-checkout steps on b4abda14 including check:ci-fast (49 s, inside the 60 s local budget). Node 22.23.4 and 24.22.3 passed all checks on 48eacb73 (ci-fast inner checks all passed; 63.79 s and 60.732 s exceeded 60 s) and passed leak-check.test.mjs and audit:html on b4abda14."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.1 / Chromium 1260 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
