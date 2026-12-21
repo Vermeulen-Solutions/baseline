@@ -167,6 +167,8 @@
     "scripts/lib/craft/gradient-engine.mjs",
     "scripts/lib/craft/ink-screen.mjs",
     "scripts/lib/craft/ink-source.mjs",
+    "scripts/lib/craft/iso-render.mjs",
+    "scripts/lib/craft/iso-shapes.mjs",
     "scripts/lib/craft/lathe.mjs",
     "scripts/lib/craft/layout-engine.mjs",
     "scripts/lib/craft/paint-engine.mjs",

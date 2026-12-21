@@ -88,6 +88,14 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/craft/iso-render.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/craft/iso-shapes.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/craft/lathe.mjs": {
       "disposition": "shared",
       "static": "copy"

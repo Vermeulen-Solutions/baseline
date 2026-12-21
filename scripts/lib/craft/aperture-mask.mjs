@@ -1,5 +1,6 @@
 // Separate connected regions of light, shadow or one sampled colour.
-// This function also runs inside the local editor and the blank measurement tab.
+// The `aperture` entry point runs inside the local editor and the blank measurement tab,
+// so this module stays dependency-free and self-contained.
 
 export function aperture(input) {
   function pixels(img) {
@@ -268,4 +269,642 @@ export function aperture(input) {
     return {report:output.report,mask:matte(output),w:img.naturalWidth,h:img.naturalHeight};
   }
   return input?measure(input):{pixels,cut,matte};
+}
+
+// Pure-pixel refinement helpers (usable directly in Node with sharp raw RGBA buffers).
+
+function channelMedian(values) {
+  values.sort((a, b) => a - b);
+  return values[values.length >> 1] ?? 0;
+}
+
+export function estimateEdgeBackground({ width: w, height: h, data }) {
+  const patch = Math.max(1, Math.min(12, Math.floor(Math.min(w, h) / 4)));
+  const corners = [
+    [0, 0],
+    [w - patch, 0],
+    [0, h - patch],
+    [w - patch, h - patch],
+  ];
+  const samples = [[], [], []];
+  for (const [cx, cy] of corners) {
+    for (let y = cy; y < cy + patch; y++) {
+      for (let x = cx; x < cx + patch; x++) {
+        const o = (y * w + x) * 4;
+        if (data[o + 3] < 128) continue;
+        samples[0].push(data[o]);
+        samples[1].push(data[o + 1]);
+        samples[2].push(data[o + 2]);
+      }
+    }
+  }
+  if (!samples[0].length) return [255, 255, 255];
+  return [channelMedian(samples[0]), channelMedian(samples[1]), channelMedian(samples[2])];
+}
+
+function backgroundDistance(data, bg, n) {
+  const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const chroma = Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(b - r)) * 0.6;
+    const delta = Math.max(
+      Math.abs(bg[0] - r),
+      Math.abs(bg[1] - g),
+      Math.abs(bg[2] - b),
+    );
+    dist[i] = Math.max(delta, chroma);
+  }
+  return dist;
+}
+
+function closeBinaryMask(src, w, h, radius = 2) {
+  const n = w * h;
+  const r2Max = radius * radius + 1;
+  const step = (input, grow) => {
+    const out = new Uint8Array(n);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let val = grow ? 0 : 1;
+        for (let dy = -radius; dy <= radius && (grow ? !val : val); dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (dx * dx + dy * dy > r2Max) continue;
+            const xx = x + dx;
+            const yy = y + dy;
+            const sample = xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : input[yy * w + xx];
+            if (grow ? sample : !sample) {
+              val = grow ? 1 : 0;
+              break;
+            }
+          }
+        }
+        out[y * w + x] = val;
+      }
+    }
+    return out;
+  };
+  return step(step(src, true), false);
+}
+
+// Flood smooth, neutral-chroma pixels reachable from the background in small tonal steps.
+export function detectContactShade({ width: w, height: h, data }, bgMask, bg, options = {}) {
+  const { tolerance = 28, spill = false } = options;
+  const n = w * h;
+  const maxChroma = spill ? 48 : 7;
+  const maxDark = tolerance * 2.7;
+  const shade = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  const darkOf = (i) => {
+    const o = i * 4;
+    return Math.max(0, bg[0] - data[o], bg[1] - data[o + 1], bg[2] - data[o + 2]);
+  };
+  const isNeutral = (i) => {
+    const o = i * 4;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    return Math.max(r, g, b) - Math.min(r, g, b) < maxChroma;
+  };
+  for (let i = 0; i < n; i++) {
+    if (bgMask[i]) queue[tail++] = i;
+  }
+  while (head < tail) {
+    const i = queue[head++];
+    const x = i % w;
+    const y = (i / w) | 0;
+    const di = darkOf(i);
+    const neighbours = [
+      x > 0 ? i - 1 : -1,
+      x < w - 1 ? i + 1 : -1,
+      y > 0 ? i - w : -1,
+      y < h - 1 ? i + w : -1,
+    ];
+    for (const j of neighbours) {
+      if (j < 0 || bgMask[j] || shade[j]) continue;
+      if (!isNeutral(j)) continue;
+      const dj = darkOf(j);
+      if (dj <= maxDark && Math.abs(dj - di) < 4) {
+        shade[j] = 1;
+        queue[tail++] = j;
+      }
+    }
+  }
+  return shade;
+}
+
+// Distinguish genuine enclosed background openings (e.g. handles) from glossy highlights
+// by checking whether pixels 3 px outside the region have strong contrast against the background.
+export function detectRingHoles({ width: w, height: h, data }, bgMask, bg, options = {}) {
+  const { tolerance = 28, minHoleRatio = 0.0004, ringOffset = 3, ringRatio = 2.3 } = options;
+  const n = w * h;
+  const dist = backgroundDistance(data, bg, n);
+  const seen = new Uint8Array(n);
+  const holesMask = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  const minHole = Math.max(4, Math.round(n * minHoleRatio));
+  const maxInnerDist = tolerance * 0.5;
+  const maxMeanDist = tolerance * 0.25;
+  const ringThreshold = tolerance * ringRatio;
+  let holesDetected = 0;
+  let highlightsKept = 0;
+  const inComp = new Uint8Array(n);
+
+  for (let start = 0; start < n; start++) {
+    if (bgMask[start] || seen[start] || dist[start] > maxInnerDist) continue;
+    const comp = [];
+    let sum = 0;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    seen[start] = 1;
+    while (head < tail) {
+      const i = queue[head++];
+      comp.push(i);
+      sum += dist[i];
+      const x = i % w;
+      const y = (i / w) | 0;
+      const neighbours = [
+        x > 0 ? i - 1 : -1,
+        x < w - 1 ? i + 1 : -1,
+        y > 0 ? i - w : -1,
+        y < h - 1 ? i + w : -1,
+      ];
+      for (const j of neighbours) {
+        if (j >= 0 && !seen[j] && !bgMask[j] && dist[j] <= maxInnerDist) {
+          seen[j] = 1;
+          queue[tail++] = j;
+        }
+      }
+    }
+    if (comp.length < minHole) continue;
+    if (sum / comp.length >= maxMeanDist) {
+      highlightsKept++;
+      continue;
+    }
+    for (const i of comp) inComp[i] = 1;
+    let ringSum = 0;
+    let ringCount = 0;
+    for (const i of comp) {
+      const x = i % w;
+      const y = (i / w) | 0;
+      const probes = [
+        [x + ringOffset, y],
+        [x - ringOffset, y],
+        [x, y + ringOffset],
+        [x, y - ringOffset],
+      ];
+      for (const [px, py] of probes) {
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        const j = py * w + px;
+        if (!inComp[j] && !bgMask[j]) {
+          ringSum += dist[j];
+          ringCount++;
+        }
+      }
+    }
+    for (const i of comp) inComp[i] = 0;
+    if (ringCount > 0 && ringSum / ringCount > ringThreshold) {
+      holesDetected++;
+      for (const i of comp) holesMask[i] = 1;
+    } else {
+      highlightsKept++;
+    }
+  }
+  return { holesMask, holesDetected, highlightsKept };
+}
+
+function computeDistanceMaps(solid, w, h, maxOutDist) {
+  const n = w * h;
+  const distIn = new Uint8Array(n).fill(9);
+  const queueIn = new Int32Array(n);
+  let hIn = 0;
+  let tIn = 0;
+  for (let i = 0; i < n; i++) {
+    if (!solid[i]) {
+      distIn[i] = 0;
+      queueIn[tIn++] = i;
+    }
+  }
+  while (hIn < tIn) {
+    const i = queueIn[hIn++];
+    const d = distIn[i];
+    if (d >= 3) continue;
+    const x = i % w;
+    const y = (i / w) | 0;
+    if (x > 0 && distIn[i - 1] > d + 1) { distIn[i - 1] = d + 1; queueIn[tIn++] = i - 1; }
+    if (x < w - 1 && distIn[i + 1] > d + 1) { distIn[i + 1] = d + 1; queueIn[tIn++] = i + 1; }
+    if (y > 0 && distIn[i - w] > d + 1) { distIn[i - w] = d + 1; queueIn[tIn++] = i - w; }
+    if (y < h - 1 && distIn[i + w] > d + 1) { distIn[i + w] = d + 1; queueIn[tIn++] = i + w; }
+  }
+
+  const distOut = new Float32Array(n).fill(1e9);
+  const queueOut = new Int32Array(n);
+  let hOut = 0;
+  let tOut = 0;
+  for (let i = 0; i < n; i++) {
+    if (solid[i]) {
+      distOut[i] = 0;
+      queueOut[tOut++] = i;
+    }
+  }
+  while (hOut < tOut) {
+    const i = queueOut[hOut++];
+    const d = distOut[i];
+    if (d > maxOutDist) continue;
+    const x = i % w;
+    const y = (i / w) | 0;
+    if (x > 0 && distOut[i - 1] > d + 1) { distOut[i - 1] = d + 1; queueOut[tOut++] = i - 1; }
+    if (x < w - 1 && distOut[i + 1] > d + 1) { distOut[i + 1] = d + 1; queueOut[tOut++] = i + 1; }
+    if (y > 0 && distOut[i - w] > d + 1) { distOut[i - w] = d + 1; queueOut[tOut++] = i - w; }
+    if (y < h - 1 && distOut[i + w] > d + 1) { distOut[i + w] = d + 1; queueOut[tOut++] = i + w; }
+  }
+  return { distIn, distOut };
+}
+
+// Project edge pixels onto the background-to-interior RGB vector so anti-aliased rims
+// keep foreground colour instead of showing a bright halo on dark grounds.
+export function unmixRim({ width: w, height: h, data }, solid, bg, options = {}) {
+  const { contactShadow = false, shadowRadius = 90 } = options;
+  const n = w * h;
+  const { distIn, distOut } = computeDistanceMaps(solid, w, h, shadowRadius);
+  const out = new Uint8Array(n * 4);
+  const naive = new Uint8Array(n * 4);
+  const bgLuma = Math.max(1, bg[1]);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const o = i * 4;
+      const cr = data[o];
+      const cg = data[o + 1];
+      const cb = data[o + 2];
+      const isRim = solid[i] ? distIn[i] <= 3 : distOut[i] <= 2;
+
+      if (!isRim) {
+        if (solid[i]) {
+          out[o] = naive[o] = cr;
+          out[o + 1] = naive[o + 1] = cg;
+          out[o + 2] = naive[o + 2] = cb;
+          out[o + 3] = naive[o + 3] = 255;
+        } else if (contactShadow && distOut[i] < shadowRadius) {
+          const dk = Math.max(0, bg[0] - cr, bg[1] - cg, bg[2] - cb) - 2;
+          if (dk > 0) {
+            const alpha = Math.round(Math.min(255, (dk / bgLuma) * 255) * (1 - distOut[i] / shadowRadius));
+            out[o + 3] = alpha;
+            naive[o + 3] = alpha;
+          }
+        }
+        continue;
+      }
+
+      let fr = 0;
+      let fg = 0;
+      let fb = 0;
+      let cnt = 0;
+      for (let dy = -6; dy <= 6; dy++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          const r2 = dx * dx + dy * dy;
+          if (r2 < 4 || r2 > 36) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const idx = yy * w + xx;
+          if (solid[idx] && distIn[idx] > 3) {
+            const k = idx * 4;
+            fr += data[k];
+            fg += data[k + 1];
+            fb += data[k + 2];
+            cnt++;
+          }
+        }
+      }
+
+      if (!cnt) {
+        if (solid[i]) {
+          out[o] = naive[o] = cr;
+          out[o + 1] = naive[o + 1] = cg;
+          out[o + 2] = naive[o + 2] = cb;
+          out[o + 3] = naive[o + 3] = 255;
+        }
+        continue;
+      }
+
+      fr /= cnt;
+      fg /= cnt;
+      fb /= cnt;
+      const bfr = bg[0] - fr;
+      const bfg = bg[1] - fg;
+      const bfb = bg[2] - fb;
+      const bcr = bg[0] - cr;
+      const bcg = bg[1] - cg;
+      const bcb = bg[2] - cb;
+      const len2 = bfr * bfr + bfg * bfg + bfb * bfb;
+      let a = len2 > 400
+        ? (bcr * bfr + bcg * bfg + bcb * bfb) / len2
+        : Math.max(bcr, bcg, bcb) / Math.max(8, Math.max(bfr, bfg, bfb));
+      a = Math.max(0, Math.min(1, a));
+      if (solid[i] && distIn[i] >= 3) a = Math.max(a, 0.6);
+      if (a < 0.02) continue;
+
+      const alphaByte = Math.round(a * 255);
+      naive[o] = cr;
+      naive[o + 1] = cg;
+      naive[o + 2] = cb;
+      naive[o + 3] = alphaByte;
+
+      const ur = bg[0] - bcr / a;
+      const ug = bg[1] - bcg / a;
+      const ub = bg[2] - bcb / a;
+      const mix = (u, f) => Math.round(Math.max(0, Math.min(255, a > 0.85 ? u : f + (u - f) * a)));
+      out[o] = mix(ur, fr);
+      out[o + 1] = mix(ug, fg);
+      out[o + 2] = mix(ub, fb);
+      out[o + 3] = alphaByte;
+    }
+  }
+  return { width: w, height: h, data: out, background: bg, naiveData: naive };
+}
+
+// Quantify bright fringe remaining on semi-transparent rim pixels relative to the opaque interior edge.
+export function computeHaloScore({ width: w, height: h, data }) {
+  let excess = 0;
+  let count = 0;
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const o = (y * w + x) * 4;
+      const a = data[o + 3];
+      if (a < 40 || a > 215) continue;
+      let inner = -1;
+      for (const [dx, dy] of dirs) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const k = (yy * w + xx) * 4;
+        if (data[k + 3] === 255) {
+          inner = k;
+          break;
+        }
+      }
+      if (inner < 0) continue;
+      const rimLuma = (data[o] + data[o + 1] + data[o + 2]) / 3;
+      const innerLuma = (data[inner] + data[inner + 1] + data[inner + 2]) / 3;
+      excess += Math.max(0, rimLuma - innerLuma - 12);
+      count++;
+    }
+  }
+  return count ? +(excess / count).toFixed(2) : 0;
+}
+
+function alphaBounds({ width: w, height: h, data }, threshold) {
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  let area = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const a = data[(y * w + x) * 4 + 3];
+      if (a >= threshold) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      if (a > 128) area++;
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1, area };
+}
+
+function resamplePremultiplied(img, sx, sy, sw, sh, dw, dh) {
+  const { width: w, height: h, data } = img;
+  const lanczos3 = (x) => {
+    if (x === 0) return 1;
+    if (Math.abs(x) >= 3) return 0;
+    return (3 * Math.sin(Math.PI * x) * Math.sin((Math.PI * x) / 3)) / (Math.PI * Math.PI * x * x);
+  };
+  const tapsFor = (srcLen, dstLen, start, span) => {
+    const ratio = span / dstLen;
+    const scale = Math.max(1, ratio);
+    const support = 3 * scale;
+    const taps = [];
+    for (let d = 0; d < dstLen; d++) {
+      const center = start + (d + 0.5) * ratio - 0.5;
+      const lo = Math.floor(center - support);
+      const hi = Math.ceil(center + support);
+      const entries = [];
+      let total = 0;
+      for (let k = lo; k <= hi; k++) {
+        const wt = lanczos3((k - center) / scale);
+        if (wt) {
+          entries.push([Math.min(srcLen - 1, Math.max(0, k)), wt]);
+          total += wt;
+        }
+      }
+      taps.push(entries.map(([k, wt]) => [k, wt / (total || 1)]));
+    }
+    return taps;
+  };
+
+  const tx = tapsFor(w, dw, sx, sw);
+  const ty = tapsFor(h, dh, sy, sh);
+  const rowsNeeded = new Set(ty.flatMap((t) => t.map(([k]) => k)));
+  const mid = new Map();
+  for (const y of rowsNeeded) {
+    const row = new Float32Array(dw * 4);
+    for (let x = 0; x < dw; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (const [k, wt] of tx[x]) {
+        const o = (y * w + k) * 4;
+        const alpha = data[o + 3] / 255;
+        r += data[o] * alpha * wt;
+        g += data[o + 1] * alpha * wt;
+        b += data[o + 2] * alpha * wt;
+        a += alpha * wt;
+      }
+      row[x * 4] = r;
+      row[x * 4 + 1] = g;
+      row[x * 4 + 2] = b;
+      row[x * 4 + 3] = a;
+    }
+    mid.set(y, row);
+  }
+  const out = new Uint8Array(dw * dh * 4);
+  for (let y = 0; y < dh; y++) {
+    for (let x = 0; x < dw; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (const [k, wt] of ty[y]) {
+        const row = mid.get(k);
+        r += row[x * 4] * wt;
+        g += row[x * 4 + 1] * wt;
+        b += row[x * 4 + 2] * wt;
+        a += row[x * 4 + 3] * wt;
+      }
+      const o = (y * dw + x) * 4;
+      a = Math.max(0, Math.min(1, a));
+      out[o + 3] = Math.round(a * 255);
+      if (a > 1e-4) {
+        out[o] = Math.max(0, Math.min(255, Math.round(r / a)));
+        out[o + 1] = Math.max(0, Math.min(255, Math.round(g / a)));
+        out[o + 2] = Math.max(0, Math.min(255, Math.round(b / a)));
+      }
+    }
+  }
+  return out;
+}
+
+// Centre the cutout on a square canvas with balanced optical weight (dense shapes sit
+// slightly smaller than airy silhouettes so a set reads at consistent visual scale).
+export function opticalFit(img, { size = 1024, pad = 0.1 } = {}) {
+  const ob = alphaBounds(img, 128);
+  const all = alphaBounds(img, 6);
+  if (!ob) throw new Error('Nothing left after cutout refinement.');
+  const target = size * (1 - 2 * pad);
+  const side = Math.max(ob.x1 - ob.x0, ob.y1 - ob.y0);
+  const optical = Math.sqrt(side * Math.sqrt(ob.area / 0.7));
+  const scale = Math.min(target / side, target / optical);
+  const cx = (ob.x0 + ob.x1) / 2;
+  const cy = (ob.y0 + ob.y1) / 2;
+  const half = size / 2 / scale;
+  const data = resamplePremultiplied(img, cx - half, cy - half, half * 2, half * 2, size, size);
+  return {
+    width: size,
+    height: size,
+    data,
+    scale: +scale.toFixed(5),
+    fill: +((side * scale) / size).toFixed(4),
+    optical: +optical.toFixed(2),
+    shadowClipped: Boolean(all && (all.y1 - cy) * scale > size / 2),
+  };
+}
+
+// Composite an RGBA cutout onto near-black, mid-grey, and white panels side by side.
+export function buildCheckStrip(img) {
+  const { width: w, height: h, data } = img;
+  const grounds = [
+    [17, 17, 19],
+    [128, 128, 132],
+    [255, 255, 255],
+  ];
+  const out = new Uint8Array(w * 3 * h * 4);
+  for (let k = 0; k < grounds.length; k++) {
+    const bg = grounds[k];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const s = (y * w + x) * 4;
+        const d = (y * w * 3 + k * w + x) * 4;
+        const a = data[s + 3] / 255;
+        out[d] = Math.round(data[s] * a + bg[0] * (1 - a));
+        out[d + 1] = Math.round(data[s + 1] * a + bg[1] * (1 - a));
+        out[d + 2] = Math.round(data[s + 2] * a + bg[2] * (1 - a));
+        out[d + 3] = 255;
+      }
+    }
+  }
+  return { width: w * 3, height: h, data: out };
+}
+
+// Full pure-pixel cutout refinement pipeline on top of an RGBA image and its binary/alpha mask.
+export function refineCutout(img, rawMask, options = {}) {
+  const {
+    defringe = true,
+    holeCheck = true,
+    contactShadow = false,
+    shadowSpill = false,
+    tolerance = 28,
+    minHoleRatio = 0.0004,
+    ringOffset = 3,
+    ringRatio = 2.3,
+    opticalSize = null,
+    pad = 0.1,
+    closeRadius = 2,
+  } = options;
+
+  const { width: w, height: h, data } = img;
+  const n = w * h;
+  const bg = options.background ?? estimateEdgeBackground(img);
+  const bgMask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (rawMask[i] < 128) bgMask[i] = 1;
+  }
+
+  let holesDetected = 0;
+  let highlightsKept = 0;
+  if (holeCheck) {
+    const holeResult = detectRingHoles(img, bgMask, bg, { tolerance, minHoleRatio, ringOffset, ringRatio });
+    holesDetected = holeResult.holesDetected;
+    highlightsKept = holeResult.highlightsKept;
+    for (let i = 0; i < n; i++) {
+      if (holeResult.holesMask[i]) bgMask[i] = 1;
+    }
+  }
+
+  if (contactShadow) {
+    const shade = detectContactShade(img, bgMask, bg, { tolerance, spill: shadowSpill });
+    for (let i = 0; i < n; i++) {
+      if (shade[i]) bgMask[i] = 1;
+    }
+  }
+
+  const obj = new Uint8Array(n);
+  for (let i = 0; i < n; i++) obj[i] = bgMask[i] ? 0 : 1;
+  const solid = closeRadius > 0 ? closeBinaryMask(obj, w, h, closeRadius) : obj;
+
+  let cutout;
+  let haloBefore = 0;
+  let haloAfter = 0;
+  if (defringe) {
+    const unmixed = unmixRim(img, solid, bg, { contactShadow });
+    haloBefore = computeHaloScore({ width: w, height: h, data: unmixed.naiveData });
+    haloAfter = computeHaloScore({ width: w, height: h, data: unmixed.data });
+    cutout = { width: w, height: h, data: unmixed.data };
+  } else {
+    const direct = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      if (solid[i]) {
+        direct[o] = data[o];
+        direct[o + 1] = data[o + 1];
+        direct[o + 2] = data[o + 2];
+        direct[o + 3] = 255;
+      }
+    }
+    cutout = { width: w, height: h, data: direct };
+    haloBefore = computeHaloScore(cutout);
+    haloAfter = haloBefore;
+  }
+
+  let scale = null;
+  let shadowClipped = false;
+  let optical = null;
+  if (opticalSize !== null && opticalSize !== undefined) {
+    const fitted = opticalFit(cutout, { size: opticalSize, pad });
+    cutout = { width: fitted.width, height: fitted.height, data: fitted.data };
+    scale = fitted.scale;
+    shadowClipped = fitted.shadowClipped;
+    optical = fitted.optical;
+  }
+
+  return {
+    cutout,
+    background: bg,
+    haloBefore,
+    haloScore: haloAfter,
+    holesDetected,
+    highlightsKept,
+    scale,
+    optical,
+    shadowClipped,
+  };
 }
