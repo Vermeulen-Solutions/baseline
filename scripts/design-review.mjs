@@ -84,6 +84,21 @@ export function isLoopbackOrigin(originHeader, port) {
   return isLoopbackHost(url.host, port);
 }
 
+const REVIEW_SECURITY_HEADERS = Object.freeze({
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'same-origin',
+});
+
+function isCrossSiteFetch(req) {
+  const value = req.headers['sec-fetch-site'];
+  return typeof value === 'string' && value.trim().toLowerCase() === 'cross-site';
+}
+
+function safeDecodeURIComponent(value) {
+  try { return decodeURIComponent(value); } catch { return null; }
+}
+
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
@@ -233,7 +248,7 @@ export function openBrowserCommand(url, platform = process.platform) {
 }
 
 function sendJson(res, status, payload) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...REVIEW_SECURITY_HEADERS });
   res.end(JSON.stringify(payload));
 }
 
@@ -274,8 +289,19 @@ function readJsonBody(req) {
   });
 }
 
-function proxyRequest(req, res, targetOrigin) {
-  const target = new URL(req.url || '/', targetOrigin);
+function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
+  const originUrl = new URL(targetOrigin);
+  let target;
+  if (parsedUrl) {
+    target = new URL(parsedUrl.pathname + parsedUrl.search, originUrl);
+  } else {
+    target = new URL(req.url || '/', originUrl);
+  }
+  if (target.origin !== originUrl.origin) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+    res.end('Bad request');
+    return;
+  }
   const headers = { ...req.headers, host: target.host };
   delete headers['accept-encoding'];
   delete headers.connection;
@@ -283,7 +309,7 @@ function proxyRequest(req, res, targetOrigin) {
   const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
     const contentType = String(upstreamRes.headers['content-type'] ?? '');
     const isHtml = /\btext\/html\b/i.test(contentType);
-    const outHeaders = { ...upstreamRes.headers, 'cache-control': 'no-store' };
+    const outHeaders = { 'x-content-type-options': 'nosniff', ...upstreamRes.headers, 'cache-control': 'no-store' };
     for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
       if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
     }
@@ -306,7 +332,7 @@ function proxyRequest(req, res, targetOrigin) {
 
   upstream.on('error', (error) => {
     if (!res.headersSent) {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end(`Upstream proxy error: ${error.message}`);
     }
   });
@@ -413,12 +439,13 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   const handleApi = async (req, res, url, boundPort) => {
     const pathname = url.pathname;
     if (!isLoopbackHost(req.headers.host, boundPort)) return sendJson(res, 403, { error: 'Forbidden host' });
+    if (isCrossSiteFetch(req)) return sendJson(res, 403, { error: 'Forbidden cross-site request' });
     if (req.method === 'GET' && pathname === '/__review/events') {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
         connection: 'keep-alive',
-        'x-content-type-options': 'nosniff',
+        ...REVIEW_SECURITY_HEADERS,
       });
       res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(readStore(resolvedStore))}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
       sseClients.add(res);
@@ -436,13 +463,18 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         stress: normalizeStressPreset(url.searchParams.get('stress') ?? 'real'),
         compareUrl,
       });
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "frame-ancestors 'none'",
+        ...REVIEW_SECURITY_HEADERS,
+      });
       res.end(html);
       return;
     }
     if (req.method === 'GET' && pathname === OVERLAY_URL) {
       const script = loadOverlayBundle();
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', ...REVIEW_SECURITY_HEADERS });
       res.end(script);
       return;
     }
@@ -516,8 +548,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       res.writeHead(200, {
         'content-type': 'image/png',
         'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
         'x-br-thumb-cached': result.cached ? '1' : '0',
+        ...REVIEW_SECURITY_HEADERS,
       });
       createReadStream(result.file).pipe(res);
       return;
@@ -527,7 +559,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if (!/^[a-zA-Z0-9_-]{1,64}\.png$/.test(file)) return sendJson(res, 400, { error: 'Invalid capture name' });
       const fullPath = path.join(storeDir, CAPTURE_DIR_NAME, file);
       if (!existsSync(fullPath)) return sendJson(res, 404, { error: 'Capture not found' });
-      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', ...REVIEW_SECURITY_HEADERS });
       createReadStream(fullPath).pipe(res);
       return;
     }
@@ -536,8 +568,9 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
     const varMatch = /^\/__review\/variants\/([^/]+)\/([^/]+)$/.exec(pathname);
     if (req.method === 'GET' && varMatch) {
-      const id = decodeURIComponent(varMatch[1]);
-      const key = decodeURIComponent(varMatch[2]);
+      const id = safeDecodeURIComponent(varMatch[1]);
+      const key = safeDecodeURIComponent(varMatch[2]);
+      if (id === null || key === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
       if (!isValidRemixId(id) || !isValidVariantKey(key)) return sendJson(res, 400, { error: 'Invalid variant identifier' });
       const bundle = readVariantBundle(storeDir, id, key);
       if (!bundle) return sendJson(res, 404, { error: 'Variant not found' });
@@ -599,7 +632,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     const decMatch = /^\/__review\/variants\/([^/]+)\/decision$/.exec(pathname);
     if (req.method === 'POST' && decMatch) {
-      const id = decodeURIComponent(decMatch[1]);
+      const id = safeDecodeURIComponent(decMatch[1]);
+      if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
       let manifest;
       try {
         manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '' });
@@ -636,7 +670,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
     if (!match) return sendJson(res, 404, { error: 'Unknown review endpoint' });
-    const id = decodeURIComponent(match[1]);
+    const id = safeDecodeURIComponent(match[1]);
+    if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
     const index = store.comments.findIndex((item) => item.id === id);
     if (index === -1) return sendJson(res, 404, { error: `Unknown comment ${id}` });
 
@@ -678,8 +713,32 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   };
 
   server = createServer(async (req, res) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const rawUrl = req.url || '/';
+    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//') || rawUrl.startsWith('/\\')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
+    let url;
+    try { url = new URL(rawUrl, 'http://127.0.0.1'); } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
+    if (url.protocol !== 'http:' || url.origin !== 'http://127.0.0.1' || url.pathname.startsWith('//')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
     const boundPort = server.address()?.port ?? port;
+    if (!isLoopbackHost(req.headers.host, boundPort)) {
+      sendJson(res, 403, { error: 'Forbidden host' });
+      return;
+    }
+    if (isCrossSiteFetch(req)) {
+      sendJson(res, 403, { error: 'Forbidden cross-site request' });
+      return;
+    }
 
     if (url.pathname.startsWith('/__review/')) {
       try { await handleApi(req, res, url, boundPort); } catch (error) {
@@ -688,12 +747,12 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return;
     }
 
-    if (proxy) return proxyRequest(req, res, proxy);
+    if (proxy) return proxyRequest(req, res, proxy, url);
 
     let file = resolveRequest(root, url.pathname);
     if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Not found');
       return;
     }
@@ -701,12 +760,16 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     const contentType = TYPES[ext] ?? 'application/octet-stream';
     if (ext === '.html' || ext === '.htm') {
       const html = injectOverlay(readFileSync(file, 'utf8'));
-      res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       res.end(html);
       return;
     }
-    res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     createReadStream(file).pipe(res);
+  });
+
+  server.on('connect', (_req, socket) => {
+    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n', () => socket.destroy());
   });
 
   server.on('close', () => {
@@ -725,9 +788,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     });
     server.on('upgrade', (req, socket, head) => {
       const boundPort = server.address()?.port ?? port;
-      if (!isLoopbackHost(req.headers.host, boundPort)) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+      if (!isLoopbackHost(req.headers.host, boundPort) || (req.headers.origin && !isLoopbackOrigin(req.headers.origin, boundPort)) || isCrossSiteFetch(req)) {
+        if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
         return;
       }
       upgradeSockets.add(socket);

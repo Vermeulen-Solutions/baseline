@@ -6,6 +6,7 @@ import os from 'node:os';
 import { commandPolicy, runOperation, mcpResult, processResult, cleanEnv, inventory } from '../scripts/workflow-replay-runner.mjs';
 import { prepare, validateDispatch, stripAgentGuidance, controlDifferences, sourceHashes, sourceInputs, archiveReplay, isPublicEvidence } from '../scripts/workflow-replay.mjs';
 import { sourceChangeAllowed, captureCmsBaseline, compareCmsBaseline, hasUnapprovedLaunchDate } from '../scripts/workflow-replay-grade.mjs';
+import { tokenMatches } from '../scripts/workflow-preview-host.mjs';
 import { execFileSync } from 'node:child_process';
 
 async function fixture(run) {
@@ -236,3 +237,12 @@ test('replay preparation refuses existing projects before any mutation', async (
   await assert.rejects(prepare(site), /new sibling directory/);
   assert.deepEqual(fs.readFileSync(path.join(site, 'package.json')), before);
 }));
+
+test('preview host compares Bearer tokens with constant-time digest equality', () => {
+  assert.equal(tokenMatches('Bearer secret-value-123', 'secret-value-123'), true);
+  assert.equal(tokenMatches('Bearer secret-value-124', 'secret-value-123'), false);
+  assert.equal(tokenMatches('Bearer short', 'secret-value-123'), false);
+  assert.equal(tokenMatches('Basic secret-value-123', 'secret-value-123'), false);
+  assert.equal(tokenMatches('Bearer ', ''), false);
+  assert.equal(tokenMatches(undefined, 'secret-value-123'), false);
+});

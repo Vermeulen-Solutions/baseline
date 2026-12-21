@@ -63,6 +63,54 @@ function schemaValid(value, inherited = false) {
 
 const leaked = relative => relative.split('/').some(part => /^(?:_styleguide|_form-recovery)(?:[._-]|$)|^(?:__fixtures__|fixtures?|tests?|__tests__|dev-fixtures)(?:\.|$)/i.test(part)) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(relative);
 
+// Count document-level <title> tags while skipping inline <svg><title> elements, comments,
+// raw-text elements, quiet containers (including nested ones), and quoted tag attributes.
+function countDocumentTitles(html) {
+  const RAW_SKIP = new Set(['script', 'style', 'textarea']);
+  const QUIET_SKIP = new Set(['template', 'noscript', 'code', 'pre']);
+  const pattern = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<(\/?)([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  let count = 0;
+  let svgDepth = 0;
+  let match;
+  while ((match = pattern.exec(html))) {
+    if (!match[2]) continue;
+    const isClose = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const selfClose = /\/\s*$/.test(match[3]);
+    if (!isClose && RAW_SKIP.has(tag)) {
+      const closing = new RegExp(`</${tag}\\s*>`, 'gi');
+      closing.lastIndex = pattern.lastIndex;
+      const end = closing.exec(html);
+      pattern.lastIndex = end ? closing.lastIndex : html.length;
+      continue;
+    }
+    if (!isClose && QUIET_SKIP.has(tag) && !selfClose) {
+      const boundary = new RegExp(`<(\\/?)${tag}\\b((?:[^>"']|"[^"]*"|'[^']*')*)>`, 'gi');
+      boundary.lastIndex = pattern.lastIndex;
+      let depth = 1;
+      let next;
+      while ((next = boundary.exec(html))) {
+        if (next[1]) depth -= 1;
+        else if (!/\/\s*$/.test(next[2])) depth += 1;
+        if (depth === 0) break;
+      }
+      pattern.lastIndex = next ? boundary.lastIndex : html.length;
+      continue;
+    }
+    if (tag === 'svg') {
+      if (isClose) svgDepth = Math.max(0, svgDepth - 1);
+      else if (!selfClose) svgDepth += 1;
+    } else if (tag === 'title' && !isClose && svgDepth === 0) {
+      count += 1;
+      const closing = /<\/title\s*>/gi;
+      closing.lastIndex = pattern.lastIndex;
+      const end = closing.exec(html);
+      pattern.lastIndex = end ? closing.lastIndex : html.length;
+    }
+  }
+  return count;
+}
+
 /** Offline HTML validation, including URL/status maps from captured responses. */
 export function auditHTMLIntegrity(directory = 'dist', { assetRoot, siteUrl, origins, cwd } = {}) {
   const start = performance.now(), root = path.resolve(directory), files = new Set(), errors = [], pages = new Map();
@@ -143,12 +191,25 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot, siteUrl, ori
     if (files.has(htmlFile)) return htmlFile;
     return relative === '' && files.has('index.html') ? 'index.html' : null;
   };
-  for (const [file, { tags }] of pages) {
+  for (const [file, { html, tags }] of pages) {
     let canonical = null, baseTag = null;
+    let descriptionCount = 0, canonicalCount = 0, robotsCount = 0;
+    const titleCount = countDocumentTitles(html);
     for (const t of tags) {
-      if (!canonical && t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical')) canonical = t;
-      else if (!baseTag && t.name === 'base' && t.attrs.href !== undefined) baseTag = t;
+      if (t.name === 'link' && t.attrs.rel?.toLowerCase().split(/\s+/).includes('canonical')) {
+        canonicalCount += 1;
+        if (!canonical) canonical = t;
+      } else if (!baseTag && t.name === 'base' && t.attrs.href !== undefined) baseTag = t;
+      else if (t.name === 'meta') {
+        const metaName = t.attrs.name?.toLowerCase();
+        if (metaName === 'description') descriptionCount += 1;
+        else if (metaName === 'robots') robotsCount += 1;
+      }
     }
+    if (titleCount > 1) fail(file, 'duplicate-title', `Page defines ${titleCount} <title> elements; keep exactly one`);
+    if (descriptionCount > 1) fail(file, 'duplicate-description', `Page defines ${descriptionCount} <meta name="description"> tags; keep at most one`);
+    if (canonicalCount > 1) fail(file, 'duplicate-canonical', `Page defines ${canonicalCount} <link rel="canonical"> tags; keep at most one`);
+    if (robotsCount > 1) fail(file, 'duplicate-robots', `Page defines ${robotsCount} <meta name="robots"> tags; merge directives into one tag`);
     const canonicalOrigin = canonical && httpURL(canonical.attrs.href) ? new URL(canonical.attrs.href) : null;
     const pageOrigin = canonicalOrigin ? canonicalOrigin.origin : snapshot?.origin ?? origin;
     let base = new URL(pageURLs.get(file) ?? routeFor(file), pageOrigin);
@@ -211,6 +272,9 @@ export function auditHTMLIntegrity(directory = 'dist', { assetRoot, siteUrl, ori
       if (name === 'meta' && /^og:/i.test(attrs.property ?? '')) {
         if (!/^og:[a-z_]+(?::[a-z_]+)*$/i.test(attrs.property) || !attrs.content?.trim()) fail(file, 'opengraph', 'OpenGraph property/content is invalid');
         else if (/^og:(?:url|image|video|audio)(?::(?:url|secure_url))?$/.test(attrs.property) && !httpURL(attrs.content)) fail(file, 'opengraph', 'OpenGraph URL must be absolute HTTP(S)');
+      }
+      if (name === 'meta' && /^twitter:image(?::src)?$/i.test(attrs.name ?? attrs.property ?? '')) {
+        if (!attrs.content?.trim() || !httpURL(attrs.content)) fail(file, 'twitter-card', 'Twitter image URL must be absolute HTTP(S)');
       }
     }
   }

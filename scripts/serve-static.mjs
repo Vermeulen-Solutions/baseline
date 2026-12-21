@@ -46,18 +46,61 @@ export function resolveRequest(root, urlPath) {
   return target;
 }
 
+/** True only when the Host header names loopback on the server's bound port. */
+export function isLoopbackHost(hostHeader, port) {
+  if (!hostHeader || !Number.isInteger(port)) return false;
+  const normalized = String(hostHeader).trim().toLowerCase();
+  return normalized === `127.0.0.1:${port}` || normalized === `localhost:${port}` || normalized === `[::1]:${port}`;
+}
+
 export function serve({ dir, port }) {
   const root = path.resolve(dir);
   const server = createServer((req, res) => {
-    let file = resolveRequest(root, req.url ?? '/');
+    const rawUrl = req.url ?? '/';
+    const boundPort = server.address()?.port ?? port;
+    if (req.method === 'CONNECT' || rawUrl === '*' || rawUrl.startsWith('//') || rawUrl.startsWith('/\\')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
+    let parsed;
+    try { parsed = new URL(rawUrl, 'http://127.0.0.1'); } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
+    if (parsed.protocol !== 'http:' || parsed.origin !== 'http://127.0.0.1' || parsed.pathname.startsWith('//')) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Bad request');
+      return;
+    }
+    if (!isLoopbackHost(req.headers.host, boundPort)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Forbidden host');
+      return;
+    }
+    const secFetchSite = req.headers['sec-fetch-site'];
+    if (typeof secFetchSite === 'string' && secFetchSite.trim().toLowerCase() === 'cross-site') {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end('Forbidden cross-site request');
+      return;
+    }
+    let file = resolveRequest(root, parsed.pathname);
     if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Not found');
       return;
     }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, {
+      'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
     createReadStream(file).pipe(res);
+  });
+  server.on('connect', (_req, socket) => {
+    if (!socket.destroyed) socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n', () => socket.destroy());
   });
   server.listen(port, '127.0.0.1');
   return server;

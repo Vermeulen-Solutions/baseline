@@ -1757,3 +1757,126 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /suppressClsForSwap/);
   assert.match(overlaySrc, /img\.decoding = 'sync'/);
 });
+
+async function sendRawHttp(port, rawRequest) {
+  return new Promise((resolve, reject) => {
+    const socket = netConnect(port, '127.0.0.1', () => socket.write(rawRequest));
+    let data = '';
+    socket.setTimeout(2000, () => { socket.destroy(); reject(Error('Raw HTTP timeout')); });
+    socket.on('data', (chunk) => { data += chunk.toString('utf8'); });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+}
+
+test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on static/proxy, and malformed HTTP', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-hardening-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hardened</h1></body></html>');
+  const upstream = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body><h1>Upstream</h1></body></html>');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const staticServer = createReviewServer({ dir, port: 0, store: storePath });
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
+  try {
+    await Promise.all([
+      staticServer.listening ? Promise.resolve() : new Promise((resolve) => staticServer.once('listening', resolve)),
+      proxyServer.listening ? Promise.resolve() : new Promise((resolve) => proxyServer.once('listening', resolve)),
+    ]);
+    const staticPort = staticServer.address().port;
+    const proxyPort = proxyServer.address().port;
+    const staticBase = `http://127.0.0.1:${staticPort}`;
+
+    // Security headers on /__review/shell, /__review/overlay.js, and JSON endpoints.
+    const shellRes = await fetch(`${staticBase}/__review/shell`);
+    assert.equal(shellRes.status, 200);
+    assert.equal(shellRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(shellRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(shellRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(shellRes.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+
+    const overlayRes = await fetch(`${staticBase}/__review/overlay.js`);
+    assert.equal(overlayRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(overlayRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(overlayRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    const commentsRes = await fetch(`${staticBase}/__review/comments`);
+    assert.equal(commentsRes.status, 200);
+    assert.equal(commentsRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(commentsRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(commentsRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    const staticHtmlRes = await fetch(`${staticBase}/`);
+    assert.equal(staticHtmlRes.headers.get('x-content-type-options'), 'nosniff');
+
+    // sec-fetch-site rejects cross-site across review, static, and proxy routes; allows same-origin / same-site / none / absent.
+    const crossSite = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(crossSite.status, 403);
+    assert.equal((await fetch(`${staticBase}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    for (const allowed of ['same-origin', 'same-site', 'none']) {
+      const ok = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': allowed } });
+      assert.equal(ok.status, 200, `sec-fetch-site ${allowed} should be allowed`);
+    }
+
+    // WebSocket upgrade rejects forged Origin (CSWSH guard).
+    const badWsOrigin = await sendRawHttp(
+      proxyPort,
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nOrigin: https://evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+    );
+    assert.match(badWsOrigin, /^HTTP\/1\.1 403 /);
+
+    // Host check enforced on static and proxy paths, not only /__review/*.
+    const staticBadHost = await sendRawHttp(staticPort, `GET / HTTP/1.1\r\nHost: evil.example:${staticPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(staticBadHost, /^HTTP\/1\.1 403 /);
+    const proxyBadHost = await sendRawHttp(proxyPort, `GET / HTTP/1.1\r\nHost: evil.example:${proxyPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(proxyBadHost, /^HTTP\/1\.1 403 /);
+
+    // Malformed percent-encoding in handleApi returns 400 instead of 500.
+    const badVar = await fetch(`${staticBase}/__review/variants/%E0%A4%A/a`);
+    assert.equal(badVar.status, 400);
+    const badDecision = await fetch(`${staticBase}/__review/variants/%E0%A4%A/decision`, {
+      method: 'POST',
+      headers: { Origin: staticBase, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'discard' }),
+    });
+    assert.equal(badDecision.status, 400);
+    const badComment = await fetch(`${staticBase}/__review/comments/%E0%A4%A`, {
+      method: 'DELETE',
+      headers: { Origin: staticBase, 'Content-Type': 'application/json' },
+    });
+    assert.equal(badComment.status, 400);
+
+    // Raw malformed HTTP payloads must not crash the server or proxy to external origins.
+    const payloads = [
+      `GET // HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET ///x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET /\\evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET http://evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET http://[::1 HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET /%zz HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `OPTIONS * HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `CONNECT example.com:443 HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+    ];
+    for (const raw of payloads) {
+      const resp = await sendRawHttp(staticPort, raw);
+      assert.match(resp, /^HTTP\/1\.1 (?:400|404|405) /, `unexpected response for ${JSON.stringify(raw)}: ${resp.slice(0, 60)}`);
+    }
+    const proxyProtoRel = await sendRawHttp(proxyPort, `GET //evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(proxyProtoRel, /^HTTP\/1\.1 400 /);
+
+    // Server remains healthy after malformed traffic.
+    assert.equal((await fetch(`${staticBase}/`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/`)).status, 200);
+  } finally {
+    staticServer.closeAllConnections?.();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    staticServer.close();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

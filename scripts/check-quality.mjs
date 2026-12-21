@@ -37,6 +37,7 @@
 // - title-suffix: when most routes share a suffix after ` | `, ` - `, ` — `, or ` · `, flags
 //   routes with a missing or different suffix, and any route with a doubled suffix (`A | B | B`);
 // - canonical-preview-host: canonical or `og:url` pointing at `*.workers.dev` or `*.pages.dev`;
+// - og-url-mismatch: `og:url` and `<link rel="canonical">` disagree when both are present;
 // - runtime-glitch: visible text, title, meta content, alt, title, aria-label or placeholder
 //   containing `undefined`, `null`, `[object Object]` or `NaN` as whole words;
 // - empty-control: `<a href>` or `<button>` with no visible text and no accessible name;
@@ -98,8 +99,8 @@ import { pathToFileURL } from 'node:url';
 import { parseSitemap, sampleRoutes } from './audit-ui.mjs';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { copyTells } from './copy-tells.mjs';
-import { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
-export { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+import { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+export { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, allowOrigins: [], allowCookies: [] };
@@ -619,7 +620,7 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
         lcp: window.__qualityLcp,
         title: document.title,
         description: document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '',
-        noindex: /\bnoindex\b/i.test(document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? ''),
+        robots: [...document.querySelectorAll('meta[name="robots" i]')].map(el => el.getAttribute('content') ?? ''),
         shareImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? '',
         canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? '',
         ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') ?? '',
@@ -643,8 +644,9 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       for (const problem of jsonLdGraphIssues(parsed)) issues.push({ kind: 'json-ld', route, value: problem });
       measurement.jsonLdTypes = [...types].sort();
       const noindexHeader = /\bnoindex\b/i.test(documentResponse.headers()['x-robots-tag'] ?? '');
-      Object.assign(measurement, { title: page_.title.trim(), description: page_.description.trim(), noindex: page_.noindex || noindexHeader || documentResponse.status() >= 400 });
+      Object.assign(measurement, { title: page_.title.trim(), description: page_.description.trim(), noindex: hasNoindexMeta(page_.robots) || noindexHeader || documentResponse.status() >= 400 });
       for (const issue of previewHostIssues({ route, canonical: page_.canonical, ogUrl: page_.ogUrl })) issues.push(issue);
+      for (const issue of canonicalOgUrlIssues({ route, canonical: page_.canonical, ogUrl: page_.ogUrl })) issues.push(issue);
       const serpWidths = await page.evaluate(({ t, d }) => {
         const ctx = document.createElement('canvas').getContext('2d');
         if (!ctx) return null;

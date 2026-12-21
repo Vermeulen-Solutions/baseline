@@ -324,3 +324,52 @@ test('HTML auditor flags editorial-absolute-link on own origin and preview hosts
     assert.deepEqual(flagged.map(e => e.rule), ['editorial-absolute-link']);
   } finally { fs.rmSync(noCanonical, { recursive: true, force: true }); }
 }));
+
+test('HTML auditor flags duplicate head metadata while ignoring inline SVG titles', () => fixture({
+  'index.html': `<!doctype html><html><head>
+    <title>One</title><title>Two</title>
+    <meta name="description" content="First"><meta name="description" content="Second">
+    <link rel="canonical" href="https://example.com/"><link rel="canonical" href="https://example.com/alt/">
+    <meta name="robots" content="index, follow"><meta name="robots" content="noindex">
+  </head><body></body></html>`,
+  'clean/index.html': `<!doctype html><html><head>
+    <title>Clean</title>
+    <meta name="description" content="How to write a <title> tag safely">
+    <link rel="canonical" href="https://example.com/clean/">
+    <meta name="robots" content="index, follow">
+  </head><body>
+    <div data-snippet="<title>Not a real title</title>"></div>
+    <template><template></template><title>Nested template title</title></template>
+    <noscript><title>Noscript title</title></noscript>
+    <svg><title>Icon A</title></svg>
+    <svg><title>Icon B</title></svg>
+  </body></html>`,
+}, root => {
+  const errors = auditHTMLIntegrity(root).errors;
+  assert.deepEqual(
+    errors.filter(e => e.file === 'index.html').map(e => e.rule).sort(),
+    ['duplicate-canonical', 'duplicate-description', 'duplicate-robots', 'duplicate-title'],
+  );
+  assert.deepEqual(errors.filter(e => e.file === 'clean/index.html'), []);
+}));
+
+test('HTML auditor validates twitter:image and twitter:image:src use absolute HTTP(S) URLs', () => fixture({
+  'index.html': `<!doctype html><html><head>
+    <title>Card</title>
+    <meta name="twitter:image" content="/relative.png">
+    <meta name="twitter:image" content="//cdn.example.com/proto-rel.png">
+    <meta name="twitter:image" content="data:image/png;base64,AAAA">
+    <meta name="twitter:image" content="https://user:pass@example.com/cred.png">
+    <meta property="twitter:image:src" content="javascript:alert(1)">
+    <meta name="twitter:image" content="">
+  </head><body></body></html>`,
+  'ok/index.html': `<!doctype html><html><head>
+    <title>Card OK</title>
+    <meta name="twitter:image" content="https://example.com/share.jpg">
+    <meta property="twitter:image:src" content="https://example.com/share-src.jpg">
+  </head><body></body></html>`,
+}, root => {
+  const errors = auditHTMLIntegrity(root).errors;
+  assert.equal(errors.filter(e => e.file === 'index.html' && e.rule === 'twitter-card').length, 6);
+  assert.deepEqual(errors.filter(e => e.file === 'ok/index.html'), []);
+}));
