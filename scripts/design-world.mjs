@@ -363,6 +363,56 @@ export function specimenHtml(faces, line) {
 
 export const faceLine = (font) => `- ${font.family} (\`${font.id}\`): ${font.category}, ${font.license}, weights ${(font.weights ?? []).join(' ')}${font.variable ? ', variable' : ''}; install with \`npm install @fontsource${font.variable ? '-variable' : ''}/${font.id}\``;
 
+const FALLBACK_PRESETS = Object.freeze({
+  condensed: { local: ["'Arial Narrow'", "'Helvetica Neue'", 'Arial'], generic: 'sans-serif', sizeAdjust: 84, ascent: 112, descent: 28 },
+  serif: { local: ['Georgia', "'Times New Roman'"], generic: 'serif', sizeAdjust: 98, ascent: 96, descent: 24 },
+  slab: { local: ['Georgia', "'Times New Roman'"], generic: 'serif', sizeAdjust: 104, ascent: 94, descent: 24 },
+  mono: { local: ['Consolas', "'Courier New'"], generic: 'monospace', sizeAdjust: 100, ascent: 94, descent: 24 },
+  sans: { local: ['Arial', "'Segoe UI'"], generic: 'sans-serif', sizeAdjust: 100, ascent: 95, descent: 24 },
+});
+
+/** Choose category-matched fallback metrics for CLS-safe font swapping. */
+export function fallbackPresetFor(font, styleKind = '') {
+  const kind = `${styleKind} ${font?.category ?? ''}`.toLowerCase();
+  if (/condensed|compressed|narrow/.test(kind)) return FALLBACK_PRESETS.condensed;
+  if (/slab/.test(kind)) return FALLBACK_PRESETS.slab;
+  if (/serif|didone|old-style|inscribed/.test(kind)) return FALLBACK_PRESETS.serif;
+  if (/mono|typewriter/.test(kind)) return FALLBACK_PRESETS.mono;
+  return FALLBACK_PRESETS.sans;
+}
+
+/** Generate a metric-matched fallback @font-face and Base.astro criticalFonts preload snippet. */
+export function fontFallbackSnippet(font, { styleKind = '', measuredSizeAdjust = null } = {}) {
+  const preset = fallbackPresetFor(font, styleKind);
+  const weight = displayWeight(font);
+  const pkg = `@fontsource${font.variable ? '-variable' : ''}/${font.id}`;
+  const woff2 = font.variable
+    ? `${pkg}/files/${font.id}-latin-wght-normal.woff2?url`
+    : `${pkg}/files/${font.id}-latin-${weight}-normal.woff2?url`;
+  const sizeAdjust = Number.isFinite(measuredSizeAdjust) && measuredSizeAdjust >= 60 && measuredSizeAdjust <= 140
+    ? Math.round(measuredSizeAdjust * 10) / 10
+    : preset.sizeAdjust;
+  const fallbackName = `${font.family} Fallback`;
+  const localList = preset.local.map((name) => `local(${name})`).join(', ');
+  const css = [
+    '@font-face {',
+    `  font-family: "${fallbackName}";`,
+    `  src: ${localList};`,
+    `  size-adjust: ${sizeAdjust}%;`,
+    `  ascent-override: ${preset.ascent}%;`,
+    `  descent-override: ${preset.descent}%;`,
+    '  line-gap-override: 0%;',
+    '}',
+    `/* --font-display: "${font.family}", "${fallbackName}", ${preset.generic}; */`,
+  ].join('\n');
+  const preload = [
+    `import displayFontUrl from "${woff2}";`,
+    '// Pass criticalFonts={[displayFontUrl]} to <Base ...> in your layout.',
+  ].join('\n');
+  const source = Number.isFinite(measuredSizeAdjust) ? 'canvas-measured width ratio' : 'category default; verify in check:quality';
+  return { fallbackName, sizeAdjust, source, pkg, woff2, css, preload };
+}
+
 /** The families a faces record holds, lower case. */
 export function facesInRecord(recordText) {
   return [...String(recordText).matchAll(/^- (.+?) \(`[a-z0-9-]+`\):/gm)].map((match) => match[1].toLowerCase());
@@ -387,6 +437,7 @@ async function faces(category, { line, count, include, out }) {
   const png = path.join(out, `faces-${round}.png`);
   writeFileSync(html, specimenHtml(sheet, line));
   let pictured = false;
+  const measuredAdjust = new Map();
   try {
     const { createRequire } = await import('node:module');
     let chromium;
@@ -398,16 +449,49 @@ async function faces(category, { line, count, include, out }) {
         await page.goto(pathToFileURL(path.resolve(html)).href);
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(400);
+        const ratios = await page.evaluate((entries) => {
+          const sample = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz 0123456789';
+          const ctx = document.createElement('canvas').getContext('2d');
+          const out = {};
+          for (const { id, weight, generic } of entries) {
+            ctx.font = `${weight} 100px "f-${id}", ${generic}`;
+            const webW = ctx.measureText(sample).width;
+            ctx.font = `${weight} 100px ${generic}`;
+            const sysW = ctx.measureText(sample).width;
+            if (sysW > 0 && webW > 0 && Math.abs(webW - sysW) > 0.5) out[id] = (webW / sysW) * 100;
+          }
+          return out;
+        }, sheet.map((font) => ({ id: font.id, weight: displayWeight(font), generic: fallbackPresetFor(font, category).generic })));
+        for (const [id, ratio] of Object.entries(ratios)) measuredAdjust.set(id, ratio);
         await page.screenshot({ path: png, fullPage: true });
         pictured = true;
       } finally { await browser.close(); }
     }
   } catch (error) { console.error(`The sheet could not be pictured (${error.message.split('\n')[0]}); open ${html} in a browser.`); }
-  writeFileSync(record, `${before}\n## Sheet ${round}: ${category}, "${line}"\n\n${sheet.map(faceLine).join('\n')}\n`);
+  const firstSnippet = fontFallbackSnippet(sheet[0], { styleKind: category, measuredSizeAdjust: measuredAdjust.get(sheet[0].id) ?? null });
+  const snippetBlock = [
+    '',
+    '### Fallback & preload snippet (first face, CLS prevention)',
+    '',
+    `Metrics for **${sheet[0].family}** (${firstSnippet.source}). Adjust \`size-adjust\` if picking another face from the sheet; verify CLS in \`npm run check:quality\`.`,
+    '',
+    '```css',
+    firstSnippet.css,
+    '```',
+    '',
+    '```astro',
+    firstSnippet.preload,
+    '```',
+  ].join('\n');
+  writeFileSync(record, `${before}\n## Sheet ${round}: ${category}, "${line}"\n\n${sheet.map(faceLine).join('\n')}\n${snippetBlock}\n`);
   const shown = (file) => file.split(path.sep).join('/');
   console.log(`${sheet.length} ${category} faces with the line "${line}": ${pictured ? shown(png) : shown(html)}`);
-  for (const [index, font] of sheet.entries()) console.log(`  ${String(index + 1).padStart(2)}. ${font.family}${asked.includes(font) ? ' (asked for)' : ''}`);
-  console.log(`Open ${pictured ? shown(png) : shown(html)} and look. Choose the face whose letters are built like the lettering in your pictures (audit/world/notes.md), not the one you already knew. If none fits, run the command again for a new sheet, or with another kind of lettering (${FACE_CATEGORIES.join(', ')}). The faces are recorded in ${shown(record)}; check:art-direction checks that the display face in the record is one of them.`);
+  for (const [index, font] of sheet.entries()) {
+    const adj = measuredAdjust.get(font.id);
+    const note = Number.isFinite(adj) ? ` (size-adjust ~${adj.toFixed(1)}%)` : '';
+    console.log(`  ${String(index + 1).padStart(2)}. ${font.family}${asked.includes(font) ? ' (asked for)' : ''}${note}`);
+  }
+  console.log(`Open ${pictured ? shown(png) : shown(html)} and look. Choose the face whose letters are built like the lettering in your pictures (audit/world/notes.md), not the one you already knew. If none fits, run the command again for a new sheet, or with another kind of lettering (${FACE_CATEGORIES.join(', ')}). The faces and CLS fallback/preload snippet are recorded in ${shown(record)}; check:art-direction checks that the display face in the record is one of them.`);
 }
 
 // ---- layers: how one region of a page someone else built is painted ----
