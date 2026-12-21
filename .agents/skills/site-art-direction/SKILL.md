@@ -9,6 +9,8 @@ Define what the site should look and feel like before applying the direction acr
 
 ## When to read which reference
 
+Open only the references matching the current step (typically 1 workflow, 1 specialist, and at most 3 reference files in context at once) so session context stays lean.
+
 | Read when | Reference |
 | --- | --- |
 | Every new site, direction, or substantial overhaul (8+ candidates, 3+ above the bar) | [references/reference-research.md](references/reference-research.md) |
