@@ -282,6 +282,38 @@ export function previewHostIssues({ route, canonical = '', ogUrl = '' }) {
   return issues;
 }
 
+function normalizeComparableUrl(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return null;
+  try {
+    const u = new URL(value);
+    if (!['http:', 'https:'].includes(u.protocol)) return value;
+    u.hash = '';
+    u.hostname = u.hostname.toLowerCase();
+    return u.href;
+  } catch {
+    return value;
+  }
+}
+
+// Verify og:url matches <link rel="canonical"> when both are present.
+export function canonicalOgUrlIssues({ route, canonical = '', ogUrl = '' }) {
+  const normCanonical = normalizeComparableUrl(canonical);
+  const normOgUrl = normalizeComparableUrl(ogUrl);
+  if (!normCanonical || !normOgUrl || normCanonical === normOgUrl) return [];
+  return [{
+    kind: 'og-url-mismatch',
+    route,
+    value: 'og:url != canonical',
+    detail: `canonical "${String(canonical).trim().slice(0, 120)}" vs og:url "${String(ogUrl).trim().slice(0, 120)}"`,
+  }];
+}
+
+// True when any <meta name="robots"> content attribute contains noindex.
+export function hasNoindexMeta(robotsContents = []) {
+  return robotsContents.some((content) => /\bnoindex\b/i.test(String(content ?? '')));
+}
+
 const RUNTIME_GLITCH_RE = /(?<![\p{L}\p{N}_])(?:undefined|null|NaN)(?![\p{L}\p{N}_])|\[object Object\]/gu;
 
 export function runtimeGlitchMatches(text) {

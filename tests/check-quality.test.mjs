@@ -6,7 +6,7 @@ import {
   DEFAULT_LIMITS, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
   formatIssue, parseCopyRules, copyMatches, jsonLdGraphIssues, metadataIssues, duplicateIssues,
-  artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, runtimeGlitchMatches,
+  artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches,
   runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues,
 } from '../scripts/check-quality.mjs';
 
@@ -269,6 +269,24 @@ test('previewHostIssues flags workers.dev and pages.dev canonical or og:url link
       ['canonical-preview-host', 'og:url -> preview.my-site.pages.dev'],
     ],
   );
+});
+
+test('canonicalOgUrlIssues compares normalized canonical and og:url values', () => {
+  assert.deepEqual(canonicalOgUrlIssues({ route: '/', canonical: 'https://Example.COM/about/', ogUrl: 'https://example.com/about/#top' }), []);
+  assert.deepEqual(canonicalOgUrlIssues({ route: '/', canonical: 'https://example.com', ogUrl: 'https://example.com/' }), []);
+  assert.deepEqual(canonicalOgUrlIssues({ route: '/', canonical: '', ogUrl: 'https://example.com/' }), []);
+  assert.deepEqual(canonicalOgUrlIssues({ route: '/', canonical: 'https://example.com/', ogUrl: '' }), []);
+  const slashMismatch = canonicalOgUrlIssues({ route: '/about', canonical: 'https://example.com/about/', ogUrl: 'https://example.com/about' });
+  assert.deepEqual(slashMismatch.map(i => [i.kind, i.value]), [['og-url-mismatch', 'og:url != canonical']]);
+  const hostMismatch = canonicalOgUrlIssues({ route: '/about', canonical: 'https://example.com/about/', ogUrl: 'https://other.example/about/' });
+  assert.deepEqual(hostMismatch.map(i => [i.kind, i.value]), [['og-url-mismatch', 'og:url != canonical']]);
+});
+
+test('hasNoindexMeta inspects every robots meta tag instead of only the first', () => {
+  assert.equal(hasNoindexMeta([]), false);
+  assert.equal(hasNoindexMeta(['index, follow']), false);
+  assert.equal(hasNoindexMeta(['index, follow', 'noindex, nofollow']), true);
+  assert.equal(hasNoindexMeta(['NOINDEX']), true);
 });
 
 test('runtimeGlitchMatches and runtimeGlitchIssues catch JS glitches with Unicode word boundaries', () => {
