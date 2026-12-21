@@ -620,14 +620,23 @@
 		/* Keyboard navigation must paint above the sticky header (--z-sticky). */
 		z-index: var(--z-skip);
 		transform: translateY(-150%);
+		border: 1px solid var(--color-on-action);
 		border-radius: var(--radius-control);
 		padding: 0.75rem 1rem;
 		color: var(--color-on-action);
 		background: var(--color-action);
+		box-shadow: var(--shadow-sm);
 	}
 
 	.skip-link:focus {
 		transform: translateY(0);
+	}
+
+	/* Double halo so the focus ring stays legible whether the header behind it is light or dark. */
+	.skip-link:focus-visible {
+		box-shadow:
+			0 0 0 var(--focus-ring-offset) var(--color-on-action),
+			0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-width)) var(--color-focus);
 	}
 
 	.site-header,
@@ -1316,6 +1325,8 @@
 		justify-content: center;
 		gap: 0.5rem;
 		min-block-size: 2.75rem;
+		max-inline-size: 100%;
+		padding-block: 0.5rem;
 		padding-inline: 1.125rem;
 		border: 1px solid var(--color-action);
 		border-radius: var(--radius-control);
@@ -1323,6 +1334,7 @@
 		color: var(--color-on-action);
 		font-weight: 600;
 		text-decoration: none;
+		overflow-wrap: break-word;
 		box-shadow: var(--surface-highlight), var(--shadow-sm);
 		cursor: pointer;
 		transition: transform var(--duration-fast) var(--ease-snappy), background-color var(--duration-fast) var(--ease-smooth), border-color var(--duration-fast) var(--ease-smooth), box-shadow var(--duration-fast) var(--ease-smooth);
@@ -1796,16 +1808,26 @@
 
 	/* Section rhythm. One step between every section is an even beat, and designed pages are not even:
 	   they pause before what matters and run on where one section continues another. data-pause opens a
-	   three-step gap before a section (one and a half steps on each side), for the page's signature moment;
-	   data-join="tight" closes the gap to half a step, for a section that continues the one above (a
-	   heading's list, a story's second half). Both give the same gap under either spacing policy and with
-	   or without same-ground joins, and each side keeps its own ground's colour. */
+	   wider gap before a section (1.25 steps on each side across a ground change = 2.5 steps, or 1.25 + 0.5
+	   = 1.75 steps across a same-ground shared join so unbroken whitespace never balloons to half a screen),
+	   for the page's signature moment; data-join="tight" closes the gap to half a step, for a section that
+	   continues the one above (a heading's list, a story's second half). Both give the same gap under either
+	   spacing policy, and each side keeps its own ground's colour. */
 	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) {
-		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.25);
 	}
 
 	:where(main > section, .section):where([data-pause]) {
-		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.5);
+		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.25);
+	}
+
+	:where([data-section-joins="shared"]) :where(main > section, .section):where(:not([data-surface], [data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
+		+ :where(main > section, .section):where([data-pause]):where(:not([data-surface], [data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
+	:where([data-section-joins="shared"]) :where(main > section, .section):where([data-surface="dark"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
+		+ :where(main > section, .section):where([data-pause][data-surface="dark"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
+	:where([data-section-joins="shared"]) :where(main > section, .section):where([data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
+		+ :where(main > section, .section):where([data-pause][data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) {
+		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 0.5);
 	}
 
 	:where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) {

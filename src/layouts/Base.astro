@@ -29,9 +29,12 @@ interface Props {
 	/** Pass content reference for plugin page contributions on content pages */
 	content?: { collection: string; id: string; slug?: string | null };
 	surface?: 'light' | 'dark' | 'system';
+	skipLinkLabel?: string;
+	/** Optional root-relative WOFF2 font paths to preload in `<head>` for above-the-fold text. */
+	criticalFonts?: string[];
 }
 
-const { title, pageTitle, description, image, canonical, content, pageType = 'website', articleMeta, seo, breadcrumbs, surface } = Astro.props;
+const { title, pageTitle, description, image, canonical, content, pageType = 'website', articleMeta, seo, breadcrumbs, surface, skipLinkLabel, criticalFonts } = Astro.props;
 const [
 	{ data: settings, cacheHint: settingsCacheHint },
 	{ data: menu, cacheHint: menuCacheHint },
@@ -80,7 +83,7 @@ const pageCtx = createPublicPageContext({
 });
 ---
 
-<SiteShell spacingPolicy="automatic-v2" sectionJoins="shared" pageTransitions={pageTransitions} prefetch={prefetch} title={fullTitle} metadataOwner="platform" lang={Astro.currentLocale ?? 'en'} surface={surface}>
+<SiteShell spacingPolicy="automatic-v2" sectionJoins="shared" pageTransitions={pageTransitions} prefetch={prefetch} title={fullTitle} metadataOwner="platform" lang={Astro.currentLocale ?? 'en'} surface={surface} skipLinkLabel={skipLinkLabel} criticalFonts={criticalFonts}>
 		<Fragment slot="head">
 			<EmDashHead page={pageCtx} />
 			{!settings.favicon?.url && <link rel="icon" type="image/svg+xml" href={fallbackFavicon} />}

@@ -160,7 +160,8 @@ export function emptyBands(blocks, threshold) {
     if (block.top == null) { if (prev && (block.ground !== prev.ground || block.edgeTop || block.edgeBottom)) prev = null; continue; }
     if (prev && prev.ground === block.ground && !prev.edgeBottom && !block.edgeTop) {
       const gap = block.top - prev.bottom;
-      if (gap > threshold) out.push({ sig: `${prev.sig} → ${block.sig}`, gap: Math.round(gap) });
+      const allowed = block.pause ? Math.round(threshold * 1.5) : threshold;
+      if (gap > allowed) out.push({ sig: `${prev.sig} → ${block.sig}`, gap: Math.round(gap) });
     }
     prev = block;
   }

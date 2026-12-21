@@ -27,6 +27,7 @@ const normalizedKind: CalloutKind = validKinds.has(kind) ? kind : 'note';
   id={id}
   class:list={['callout', `callout--${normalizedKind}`, className]}
   data-callout-kind={normalizedKind}
+  data-editorial-island
 >
   <p class="callout__title">
     <span class="callout__icon" aria-hidden="true">
@@ -50,9 +51,11 @@ const normalizedKind: CalloutKind = validKinds.has(kind) ? kind : 'note';
   </div>
 </aside>
 
-<style>
+<style is:global>
+  /* Zero-specificity default rules so site stylesheets in @layer components can restyle .callout
+     and its parts with plain selectors without fighting Astro's [data-astro-cid-*] attribute. */
   @layer components {
-    .callout {
+    :where(.callout) {
       --callout-accent: var(--color-callout-accent, var(--color-link, var(--color-action)));
       --callout-bg: var(--color-callout-bg, color-mix(in oklch, var(--callout-accent) 6%, var(--color-surface)));
       --callout-border: var(--color-callout-border, color-mix(in oklch, var(--callout-accent) 25%, var(--color-border)));
@@ -68,23 +71,23 @@ const normalizedKind: CalloutKind = validKinds.has(kind) ? kind : 'note';
       gap: calc(var(--spacing-content, 1.5rem) * 0.5);
     }
 
-    .callout--note {
+    :where(.callout--note) {
       --callout-accent: var(--color-callout-note, var(--color-link, var(--color-action)));
     }
 
-    .callout--tip {
+    :where(.callout--tip) {
       --callout-accent: var(--color-callout-tip, color-mix(in oklch, var(--color-action) 60%, oklch(65% 0.18 145)));
     }
 
-    .callout--caution {
+    :where(.callout--caution) {
       --callout-accent: var(--color-callout-caution, color-mix(in oklch, var(--color-action) 35%, oklch(70% 0.17 75)));
     }
 
-    .callout--danger {
+    :where(.callout--danger) {
       --callout-accent: var(--color-callout-danger, color-mix(in oklch, var(--color-text) 30%, oklch(58% 0.22 28)));
     }
 
-    .callout__title {
+    :where(.callout__title) {
       font-weight: 600;
       font-size: var(--text-step-0, 1rem);
       color: var(--color-text, currentColor);
@@ -95,7 +98,7 @@ const normalizedKind: CalloutKind = validKinds.has(kind) ? kind : 'note';
       line-height: 1.25;
     }
 
-    .callout__icon {
+    :where(.callout__icon) {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -103,27 +106,27 @@ const normalizedKind: CalloutKind = validKinds.has(kind) ? kind : 'note';
       flex-shrink: 0;
     }
 
-    .callout__content {
+    :where(.callout__content) {
       font-size: var(--text-step--1, 0.9375rem);
       line-height: 1.6;
       color: var(--color-text, currentColor);
     }
 
-    .callout__content > :first-child {
+    :where(.callout__content > :first-child) {
       margin-top: 0;
     }
 
-    .callout__content > :last-child {
+    :where(.callout__content > :last-child) {
       margin-bottom: 0;
     }
 
     @media (forced-colors: active) {
-      .callout {
+      :where(.callout) {
         border: 2px solid CanvasText !important;
         border-inline-start-width: 4px !important;
         background: Canvas !important;
       }
-      .callout__icon {
+      :where(.callout__icon) {
         color: CanvasText !important;
       }
     }

@@ -76,13 +76,13 @@
   },
   {
     "path": "src/components/Callout.astro",
-    "reason": "Functional content primitive: semantic aside element without alert role, styled paragraph title, and default slot. Exact LF-normalized source hash.",
-    "sha256": "b8add50ef92cf0551f04900aabd4c07ef5ff281bb3cee2bbe091b83a09009a7c"
+    "reason": "Functional content primitive: semantic aside element without alert role, styled paragraph title, data-editorial-island boundary, and zero-specificity global :where() rules in @layer components so site overrides never lose to [data-astro-cid-*]. Exact LF-normalized source hash.",
+    "sha256": "47c7b24e389ce7ddd46ed8a48279e860679f2b59d2f3badcf886d479ec3f7e4b"
   },
   {
     "path": "src/components/Steps.astro",
-    "reason": "Functional content primitive: semantic ol with role=list, CSS counter badges, and named item slots. Marker layering uses the z-raised token. Exact LF-normalized source hash.",
-    "sha256": "089b53feda199f5a7fb2b89a49bc0627c4702e587bdb50afb6b29bcb6ff990c4"
+    "reason": "Functional content primitive: semantic ol with role=list, data-editorial-island boundary, CSS counter badges, named item slots, and zero-specificity global :where() rules in @layer components so site overrides never lose to [data-astro-cid-*]. Marker layering uses the z-raised token. Exact LF-normalized source hash.",
+    "sha256": "ebfffedd9869148c5868acf4fcff971a8e30e89e9ae6d3249cfe996e27971690"
   },
   {
     "path": "src/components/PortableTextHeading.astro",
@@ -145,8 +145,8 @@
   },
   {
     "path": "src/styles/global.css",
-    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause and data-join=\"tight\" give a section a three-step or half-step gap under either spacing policy; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Moves horizontal container gutters inside automatic-v2 main when direct [data-ground] or [data-surface] sections opt into full-bleed bands; retains .site-main class specificity on the grounded full-bleed override so it wins over .site-main while pages without grounded sections remain unchanged. Scopes .site-menu[open] > .site-menu__panel entrance transition below 48rem with translate-only motion (no opacity fade bleed-through), provides a fallback --header-height for :has([data-sticky-header]) so [id] anchors clear sticky headers without JS, and gates :where([data-sticky-header]) transitions under prefers-reduced-motion: no-preference. Exact LF-normalized source hash.",
-    "sha256": "3d6eecf63d889c84acb233a35c4874244534648c98107b659675cd27d852c656"
+    "reason": "Starter layout, ground, rhythm, motion and plugin primitives: .column-grid places unequal pieces on a 4, 8 and 12 column page grid by non-inheriting registered placements; [data-ground] remaps every colour token and color-scheme from a site's declared, non-inheriting --ground-* values; data-pause (1.75 steps across same-ground shared joins, 2.5 steps across ground changes) and data-join=\"tight\" (0.5 step) vary section rhythm under either spacing policy without creating half-screen voids; the shared entrance takes --reveal-name and --ease-world (a smooth curve until a site sets its own); the root maps Baseline's action, focus and radius tokens onto the Eventual plugins' style hooks. Added Tailwind @source not exclusions for docs/audit/scripts/tests/markdown and optional choreography duration tokens (--duration-entrance, --duration-dramatic). Added reduced-transparency, high-contrast and forced-colors opaque fallbacks for .surface-glass and :where([data-sticky-header][data-scrolled]). Moves horizontal container gutters inside automatic-v2 main when direct [data-ground] or [data-surface] sections opt into full-bleed bands; retains .site-main class specificity on the grounded full-bleed override so it wins over .site-main while pages without grounded sections remain unchanged. Scopes .site-menu[open] > .site-menu__panel entrance transition below 48rem with translate-only motion (no opacity fade bleed-through), provides a fallback --header-height for :has([data-sticky-header]) so [id] anchors clear sticky headers without JS, and gates :where([data-sticky-header]) transitions under prefers-reduced-motion: no-preference. Exact LF-normalized source hash.",
+    "sha256": "36049aaecaa24a21944b07924a49878e1a1e3833781bbeb27a30d56d2eb2c09e"
   },
   {
     "path": "src/styles/registry-aliases.css",
@@ -156,7 +156,7 @@
   {
     "path": "src/layouts/Base.astro",
     "reason": "Functional neutral starter asset delivery: preserve native metadata/configured favicon ownership and supply the prepared public SVG fallback only when no CMS favicon URL exists. Neutral starter header markup: the menu links and the single search field sit in one native Menu disclosure so the phone header stays on one row. No theme, client brand or editor target change. Starter Base opts into same-ground section joins. Opts into SiteShell cross-document page transitions except in EmDash visual edit mode (getRequestContext().editMode) and holds the sticky header with data-vt-header; markup otherwise unchanged. Passes prefetch=\"moderate\" to SiteShell outside EmDash visual edit mode. Links the apple-touch-icon and the web manifest. Renders Analytics and ConsentBanner in body-end (nothing without analytics ids). Imports the opt-in expressive layer stylesheet, which applies nothing until a page uses its attributes. EmDash 1.6: the primary menu is read in the page locale (Astro.currentLocale); no markup or style change. EmDash 1.8: hook-only UI imports move from emdash/ui to emdash/ui/hooks; markup and presentation unchanged.",
-    "sha256": "0b55e8b4a6d6cae2898b5907cca204d469481f31ead71e072de30132b3d1461d"
+    "sha256": "01e448fe8a0fa3f084c226b9d0a58dfc2a6eb336e0e0f77935b209ca2cdc0a30"
   },
   {
     "path": "src/components/Container.astro",
@@ -245,8 +245,8 @@
   },
   {
     "path": "src/components/Card.astro",
-    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; layout=\"horizontal\" rules reordered narrow-first (stacked default, side by side above a 40rem viewport, restacked in a query container of 32rem or less) with the same breakpoints and outcomes and no new visual values; no client theme or page implementation. transitionName now resolves through the shared ident-safe view-transition helper and adds the vt-media class to the media; unchanged output for ident-safe prefixes apart from that class. Any source edit invalidates this exact LF-normalized exception. Horizontal layout is a named card container query from a 32rem card width inside a display: contents layout wrapper; z and duration tokens with fallbacks. Clickable cards zoom their media by --card-media-hover-scale on pointer hover and keyboard focus, off by default (1) so a world sets its own, eased by --ease-world: a composited scale inside the clipped media box, gated on reduced motion; no layout change.",
-    "sha256": "dd82df836c1534a4003ffcd2e723bd361a0bcb74e6a7e08bca34a889dcbdb6e3"
+    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; layout=\"horizontal\" rules reordered narrow-first (stacked default, side by side from a 32rem card container query inside a display: contents layout wrapper) with zero-specificity global :where() rules in @layer components so site card overrides never lose to [data-astro-cid-*]; no client theme or page implementation. transitionName resolves through the shared ident-safe view-transition helper and adds the vt-media class to the media. Clickable cards zoom their media by --card-media-hover-scale on pointer hover and keyboard focus, off by default (1), eased by --ease-world, gated on reduced motion. Exact LF-normalized source hash.",
+    "sha256": "9b2c870a14fa5fe31fc9656b0fa8b3ffc1c5491493dbfa9f0b073a2d63cb3822"
   },
   {
     "path": "src/components/PartnersPanel.astro",
@@ -373,7 +373,7 @@
   {
     "path": "src/layouts/SiteShell.astro",
     "reason": "Functional starter infrastructure: add NoScroll, dynamic click-time card-to-hero view transition morphing with lifecycle-safe cleanup, directional slide transitions (TurnSignal), targeted replacement swap (ReplacementSwap), persistent element preservation (data-vt-persist), deterministic latency/failure testing hooks (?_vt_delay, ?_vt_fail), dir attribute support, and system/cross-tab surface sync, and an inert data-pagefind-body marker on main for optional search indexing; preserve document/title/landmarks and surface contracts. Sticky header controller adds a data-compact size state with hysteresis and per-header offsets; data-scrolled is unchanged. An opt-in darkReaderLock prop emits the documented <meta name=\"darkreader-lock\"> for dark-by-design sites; it is off by default. Opt-in transitionStyle prop (fade, lift, curtain, wipe, iris, blinds, slide, stack) writes data-transition-style for the expressive layer and, with cross-document transitions only, an inline head script for direction, the click point and picked-card part morphs; omitted, the document is unchanged. The client-router support script is written only when pageTransitions is not cross-document, and Astro's swap helpers load on demand only on a page with ClientRouter, so cross-document pages carry neither. Any source edit invalidates this exact LF-normalized exception. Opt-in sectionJoins root attribute; scroll reveal observer runs only without CSS scroll-driven animations. Opt-in pageTransitions=\"cross-document\" prop emits an inline @view-transition rule inside prefers-reduced-motion: no-preference; default none keeps existing sites unchanged. Opt-in prefetch prop (off by default) emits a static speculation-rules JSON block for same-origin document prefetch; no script, no prerender. Opt-in criticalFonts prop emits <link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin> entries in head and defaults to empty. EmDash 1.8: keep root dark/light class synchronized with data-surface so EmDash dark-variant images follow Baseline surface switches. Adds progressive syncSiteMenu() and mobile Escape dismissal for details.site-menu so desktop navigation links sit inside an open disclosure across webviews and assistive technology, plus syncStickyHeaderHeight() to sync --header-height on load and resize for sticky-header scroll-margin clearance. Exact LF-normalized source hash.",
-    "sha256": "29edb932020ecea0a7c7ffeb42881a6e4e89bf7b93338019eb5d3e5a1784243c"
+    "sha256": "d30da0e2eb9e75ba2a650e7c643b20e5e2ba047df514d2d6d1c947d9a1050cc1"
   },
   {
     "path": "src/components/EmDashImage.astro",
@@ -438,7 +438,7 @@
   {
     "path": "profiles/static/project/src/layouts/Base.astro",
     "reason": "Functional static starter asset delivery: add a real prepared neutral SVG favicon with the existing deploy-base/file-suffix URL policy; preserve metadata ownership, content and navigation. Neutral starter header markup: the navigation links sit in one native Menu disclosure so the phone header stays on one row; desktop layout unchanged. Generated static Base opts into same-ground section joins. Opts into SiteShell cross-document page transitions and holds the sticky header with data-vt-header; markup otherwise unchanged. Passes prefetch=\"moderate\" to SiteShell. Links the apple-touch-icon and the web manifest. Navigation skips gated sections. Renders Analytics and ConsentBanner in body-end (nothing without analytics ids). Imports the opt-in expressive layer stylesheet, which applies nothing until a page uses its attributes.",
-    "sha256": "2fd0889cb1776dacf7c8185c28e2e5e57ae321cca4805846fff4093000b3b250"
+    "sha256": "50188757270d050a505ad30ef1c8c4506e0799192cb8a07c53f9cd130fe8d2f4"
   },
   {
     "path": "profiles/static/project/src/lib/posts.ts",
@@ -503,7 +503,7 @@
   {
     "path": "profiles/static/project/src/lib/metadata.ts",
     "reason": "Functional static starter metadata infrastructure: single metadata owner, safe data serialization, actual post/image facts and consistent deploy-base URL policy. Existing neutral visual system and content schema preserved; not a client implementation. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "b525bb8e9c8272ff33de1f5293622ed6f97de54715c5ff8080f9b06ddef61d6c"
+    "sha256": "8e6b14692627af7312c0f70cd01500cdbb4000ea96a6e6745c755171e77cb278"
   },
   {
     "path": "profiles/static/project/src/lib/json-ld.ts",
@@ -523,17 +523,17 @@
   {
     "path": "src/components/Disclosure.astro",
     "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. The default look carries no specificity so a site stylesheet can restyle it; the rendered look is unchanged. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "4001024db33ea4bd3f1d54d845269afde1cf5f9d84e104815262bc568954890b"
+    "sha256": "6410dfb13d7e664529b63ba2841dcbce3c6c253fb091b4953abd8cdbf19cf944"
   },
   {
     "path": "src/components/Cluster.astro",
     "reason": "Reusable neutral starter infrastructure: open-slot wrapping sibling alignment using the existing content gap; native attributes and DOM order retained, no client styling. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "df613f5b1bbeb8c4015ccfa757471db77413e795ee8f916a11a92be66a52e690"
+    "sha256": "6ff2869db8d3a6c2a215bc7dc1909f2faf8ffb10487e1fb1a076c28163a8157d"
   },
   {
     "path": "src/components/Sidebar.astro",
     "reason": "Reusable neutral starter infrastructure: open-slot main-first unequal intrinsic regions using the existing reading measure and grid gap, narrow-host wrapping and optional-support fallback; no client template. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "db706fa26acf6712520b51cf721bf9c35b696256adb562e91cbf94d058020eeb"
+    "sha256": "ce294391df6f4b566e2e325cf97eb8d6b59af41bb20a7109cbc43a3ed39788a4"
   },
   {
     "path": "src/components/dev/CompositionSpecimens.astro",
@@ -829,7 +829,7 @@
   {
     "path": "src/components/ConsentBanner.astro",
     "reason": "Shared presentation primitive: a non-modal consent banner (accept, reject, choose per category; reopened by data-consent-open) in token colours with visible focus; hidden until a consent tag is configured. Exact LF-normalized source hash.",
-    "sha256": "9b693d41e49034ba061a98a77436e046b8bf953ee63eaeb1920dccbe9bf55efb"
+    "sha256": "a4ea5e485eb36cacbe758ae02d64f61995cfbef87f696304068ef6276b807fa1"
   },
   {
     "path": "src/components/VideoEmbed.astro",
@@ -858,8 +858,8 @@
   },
   {
     "path": "src/components/IndexList.astro",
-    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row, optional lead/preview custom properties, and an optional decorative hover preview for fine pointers that reserves inline-end clearance on wide lists so row metadata is never occluded; token colours, focus on the row. Exact LF-normalized source hash.",
-    "sha256": "c3cf79e2d0f8a06fb5a704f0fd69dd77699c6c892f70430d6a12bfc4e1be289f"
+    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row, optional lead/preview custom properties, zero-specificity global :where() rules in @layer components so site index overrides never lose to [data-astro-cid-*], and an optional decorative hover preview for fine pointers that reserves inline-end clearance on wide lists so row metadata is never occluded; token colours, focus on the row. Exact LF-normalized source hash.",
+    "sha256": "c92930227f242694106c4a63f378508207488d9b89f9b5d8a272800cf5198e23"
   },
   {
     "path": "src/components/dev/ExpressiveDemo.astro",

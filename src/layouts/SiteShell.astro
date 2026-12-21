@@ -48,7 +48,18 @@ interface Props {
   criticalFonts?: string[];
 }
 
-const { title, description, canonical, metadataOwner = 'shell', lang = 'en', dir, skipLinkLabel = 'Skip to content', spacingPolicy = 'legacy', sectionJoins, surface, darkReaderLock = false, pageTransitions = 'none', prefetch = 'off', transitionStyle: rawTransitionStyle, criticalFonts = [] } = Astro.props;
+const DEFAULT_SKIP_LINK_LABELS: Record<string, string> = {
+  en: 'Skip to content',
+  fr: 'Aller au contenu principal',
+  de: 'Zum Hauptinhalt springen',
+  it: 'Vai al contenuto principale',
+  es: 'Saltar al contenido principal',
+  nl: 'Ga naar hoofdinhoud',
+  pt: 'Ir para o conteúdo principal',
+};
+const { title, description, canonical, metadataOwner = 'shell', lang = 'en', dir, skipLinkLabel: rawSkipLinkLabel, spacingPolicy = 'legacy', sectionJoins, surface, darkReaderLock = false, pageTransitions = 'none', prefetch = 'off', transitionStyle: rawTransitionStyle, criticalFonts = [] } = Astro.props;
+const primaryLang = String(lang || 'en').trim().toLowerCase().split(/[-_]/)[0] || 'en';
+const skipLinkLabel = rawSkipLinkLabel ?? DEFAULT_SKIP_LINK_LABELS[primaryLang] ?? 'Skip to content';
 const preloadFonts = Array.isArray(criticalFonts)
   ? [...new Set(criticalFonts.map((entry) => typeof entry === 'string' ? entry.trim() : '').filter(Boolean))]
   : [];
@@ -248,7 +259,7 @@ const routerSupport = pageTransitions !== 'cross-document';
             const active = document.activeElement;
             menu.open = false;
             menu.removeAttribute('data-menu-auto-open');
-            if (toggle instanceof HTMLElement && (!active || menu.contains(active))) toggle.focus();
+            if (toggle instanceof HTMLElement && (!active || active === document.body || menu.contains(active))) toggle.focus();
           });
         });
 

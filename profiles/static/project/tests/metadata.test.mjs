@@ -24,6 +24,7 @@ test('website identity has a public base URL and does not duplicate an identical
   const routing = { base: '/studio/', trailingSlash: 'always', build: { format: 'directory' } };
   const page = resolveStaticMetadata({ title: 'Example' }, site, context({ routing, url: new URL('https://preview.test/studio/Posts/'), siteUrl: new URL('https://public.example.test/studio/') }));
   assert.equal(page.title, 'Example'); assert.equal(page.canonical, 'https://public.example.test/studio/Posts/');
+  assert.equal(resolveStaticMetadata({ title: 'Schedule · Example' }, site, context()).title, 'Schedule · Example');
   assert.equal(page.graphs[0]['@type'], 'WebSite'); assert.equal(page.graphs[0].url, 'https://public.example.test/studio/');
   assert.equal(routePath('/Posts/', routing), '/studio/Posts/');
   assert.equal(withBasePath('/studio/Posts/?q=x#part', routing.base), '/studio/Posts/?q=x#part');

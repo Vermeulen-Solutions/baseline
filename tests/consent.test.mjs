@@ -43,9 +43,10 @@ test('Analytics loads only on production hosts, with Consent Mode defaults befor
   assert.match(source, /replace\(\/<\/g, '\\\\u003c'\)/);
 });
 
-test('the banner never takes the page, offers accept, reject and choose, and reopens from data-consent-open', () => {
+test('the banner renders only when consent-requiring analytics is configured, never takes the page, offers accept, reject and choose, and reopens from data-consent-open', () => {
   const source = read('src/components/ConsentBanner.astro');
-  assert.match(source, /aria-labelledby="consent-banner-heading" data-consent-banner hidden/);
+  assert.match(source, /const shouldRender = alwaysRender === true \|\| Boolean\(config\?\.needsConsent\);/);
+  assert.match(source, /\{shouldRender && \(\s*<section class="consent-banner" aria-labelledby="consent-banner-heading" data-consent-banner hidden>/);
   for (const hook of ['data-consent-accept', 'data-consent-reject', 'data-consent-save']) assert.ok(source.includes(hook), hook);
   assert.match(source, /closest\('\[data-consent-open\]'\)/);
   assert.match(source, /if \(!api\.decided\) banner\.hidden = false;/);

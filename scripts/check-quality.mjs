@@ -516,8 +516,8 @@ async function settle(page, ms = 600) {
 async function scrollThrough(page) {
   await page.evaluate(async () => {
     const step = Math.max(200, Math.round(innerHeight * 0.8));
-    for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo(0, y); await new Promise(r => setTimeout(r, 120)); }
-    scrollTo(0, document.documentElement.scrollHeight);
+    for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 120)); }
+    scrollTo({ top: document.documentElement.scrollHeight, left: 0, behavior: 'instant' });
     await new Promise(r => setTimeout(r, 400));
   });
 }
@@ -672,9 +672,9 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       for (const v of await page.evaluate(() => window.__qualityCsp ?? [])) issues.push({ kind: 'csp-violation', route, value: `${v.directive} ${v.blocked}`, detail: `${v.disposition === 'report' ? 'report-only' : 'blocked'}${v.source ? ` at ${v.source}` : ''}` });
       for (const target of crowdedTargets(await page.evaluate(targetBoxes))) issues.push({ kind: 'target-size', route, width: viewport.width, value: `${target.sig} ${target.width}x${target.height}`, detail: `24px circle reaches ${target.neighbour}` });
     }
-    await page.evaluate(() => scrollTo(0, 0));
+    await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
     await tabThrough(page, route, viewport.width, tabs, issues);
-    await page.evaluate(() => { document.activeElement?.blur?.(); scrollTo(0, 0); });
+    await page.evaluate(() => { document.activeElement?.blur?.(); scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
     await scrollThrough(page);
     const shift = largestShiftWindow(await page.evaluate(() => window.__qualityShifts ?? []));
     measurement[viewport === PHONE ? 'layoutShiftPhone' : 'layoutShiftDesktop'] = shift;

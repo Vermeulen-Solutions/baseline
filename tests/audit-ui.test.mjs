@@ -211,6 +211,9 @@ test('the empty-band limit follows the page section step unless --band fixes it'
   const limit = bandThreshold({ sectionStep: 144 }).limit;
   assert.deepEqual(emptyBands([block('a', 0, 300), block('b', 300 + 144 + 20, 900)], limit), []);
   assert.deepEqual(emptyBands([block('a', 0, 300), block('b', 300 + 288 + 20, 900)], limit), [{ sig: 'a → b', gap: 308 }]);
+  // An intentional same-ground [data-pause] join (1.75 steps = 252px + leading) passes up to 1.5x threshold (324px), while a runaway 380px void still fails.
+  assert.deepEqual(emptyBands([block('a', 0, 300), { ...block('b', 300 + 252 + 12, 900), pause: true }], limit), []);
+  assert.deepEqual(emptyBands([block('a', 0, 300), { ...block('b', 300 + 380, 900), pause: true }], limit), [{ sig: 'a → b', gap: 380 }]);
   // --band is an explicit override; a page without the token keeps the earlier 160px limit.
   assert.deepEqual(bandThreshold({ band: 400, sectionStep: 144 }), { limit: 400, basis: 'fixed' });
   assert.deepEqual(bandThreshold({ band: null, sectionStep: 0 }), { limit: 160, basis: 'fallback' });

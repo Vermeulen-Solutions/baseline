@@ -7,7 +7,7 @@
  * Every label is a prop, so the banner speaks the page's language. Without JavaScript no tag
  * loads, so the banner stays hidden.
  */
-import type { ConsentCategory } from '../lib/consent';
+import { analyticsConfig, type ConsentCategory } from '../lib/consent';
 
 interface Props {
   heading?: string;
@@ -19,8 +19,13 @@ interface Props {
   privacyHref?: string;
   privacyLabel?: string;
   categoryLabels?: Partial<Record<ConsentCategory, { label: string; description: string }>>;
+  gaId?: string;
+  gtmId?: string;
+  /** Render the hidden banner shell even when GA4 or GTM environment variables are unset. */
+  alwaysRender?: boolean;
 }
 
+const env = import.meta.env;
 const {
   heading = 'Your privacy',
   text = 'We use cookies to measure visits and improve the site. You choose which ones.',
@@ -31,12 +36,21 @@ const {
   privacyHref,
   privacyLabel = 'Privacy notice',
   categoryLabels = {},
+  gaId,
+  gtmId,
+  alwaysRender = false,
 } = Astro.props;
+const config = analyticsConfig({
+  gaId: gaId ?? env.PUBLIC_GA_ID,
+  gtmId: gtmId ?? env.PUBLIC_GTM_ID,
+});
+const shouldRender = alwaysRender === true || Boolean(config?.needsConsent);
 const labels: Record<ConsentCategory, { label: string; description: string }> = {
   analytics: { label: 'Statistics', description: 'Visits and pages viewed, to improve the site.', ...categoryLabels.analytics },
   marketing: { label: 'Marketing', description: 'Measuring ads and personalising them.', ...categoryLabels.marketing },
 };
 ---
+{shouldRender && (
 <section class="consent-banner" aria-labelledby="consent-banner-heading" data-consent-banner hidden>
   <h2 id="consent-banner-heading" class="consent-banner__heading">{heading}</h2>
   <p class="consent-banner__text">{text} {privacyHref && <a href={privacyHref}>{privacyLabel}</a>}</p>
@@ -55,6 +69,7 @@ const labels: Record<ConsentCategory, { label: string; description: string }> = 
     <button type="button" class="consent-banner__button" data-consent-accept>{acceptLabel}</button>
   </div>
 </section>
+)}
 
 <script>
   type Choice = Record<string, boolean>;
