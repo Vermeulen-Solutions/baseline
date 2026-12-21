@@ -1,12 +1,17 @@
 #!/usr/bin/env node
-// Material for a site's world, taken from outside Baseline: pictures of the subject's own things from an
-// open archive (Wikimedia Commons), and the colours of the client's own photographs.
+// Material for a site's world, taken from outside Baseline: pictures of the subject's own things from
+// open archives (Wikimedia Commons, The Met, Cleveland Museum of Art, V&A, NASA), the colours of the
+// client's own photographs, rendered style digests, and pixel-accurate image inspection helpers.
 //
-//   npm run design:world -- search "enamel sign" [--limit 12]
-//   npm run design:world -- get 12345,67890 [--out audit/world] [--width 1600]
+//   npm run design:world -- search "enamel sign" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--sheet] [--out audit/world]
+//   npm run design:world -- get 12345,met:436524 [--out audit/world] [--width 1600]
 //   npm run design:world -- palette src/assets/photos [--colours 6]
 //   npm run design:world -- faces stencil --text "<the site's display line>" [--count 8] [--include "<family>"]
 //   npm run design:world -- layers https://example.org/ [--at ".hero"] [--width 1440] [--limit 24] [--out audit/references/a/layers.md]
+//   npm run design:world -- digest https://example.org/ [--width 1440] [--out audit/references/digest]
+//   npm run design:world -- grid path/to/shot.png [--step 50] [--out path/to/grid.png]
+//   npm run design:world -- crop path/to/shot.png --x 10 --y 20 --w 300 --h 200 [--zoom 2] [--out path/to/crop.png]
+//   npm run design:world -- pick path/to/shot.png --x 120 --y 80
 //
 // Twenty-one trial sites for unrelated trades shared one look, because each took its devices from the same
 // written recipes. A world built from pictures of this subject's real things, and from the colours of this
@@ -14,23 +19,104 @@
 // their licence; `get` saves the chosen ones into the site's audit folder and records the source, the author
 // and whether the picture may be shown on the site; `palette` reads photographs and prints their colours.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API = 'https://commons.wikimedia.org/w/api.php';
+const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
+const CMA_API = 'https://openaccess-api.clevelandart.org/api/artworks/';
+const VAM_API = 'https://api.vam.ac.uk/v2';
+const NASA_API = 'https://images-api.nasa.gov';
+export const SEARCH_SOURCES = Object.freeze(['commons', 'met', 'cma', 'vam', 'nasa', 'all']);
+const SINGLE_SOURCES = Object.freeze(['commons', 'met', 'cma', 'vam', 'nasa']);
+const COMMANDS = Object.freeze(['search', 'get', 'palette', 'faces', 'layers', 'digest', 'grid', 'crop', 'pick']);
 export const USER_AGENT = 'BaselineDesignWorld/1.0 (https://github.com/Vermeulen-Solutions/baseline)';
 const HEADERS = Object.freeze({ 'user-agent': USER_AGENT, accept: 'application/json' });
 const FIELDS = 'LicenseShortName|Artist|DateTimeOriginal|ImageDescription';
 const PHOTO = /\.(jpe?g|png|webp|avif)$/i;
+const MAX_CONCURRENCY = 6;
+
+/** Escape text for an SVG text node or attribute, dropping XML-disallowed control characters. */
+export function escapeXml(value) {
+  return String(value ?? '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+function isPrivateIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
+    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/** True when an IPv4 or IPv6 literal points to loopback, link-local, unspecified or private ranges. */
+export function isPrivateIp(address) {
+  const raw = String(address ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  const v = isIP(raw);
+  if (v === 4) return isPrivateIpv4(raw);
+  if (v === 6) {
+    if (raw === '::' || raw === '::1') return true;
+    const mapped = raw.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped) return isPrivateIpv4(mapped[1]);
+    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(raw)) return true;
+    const first = raw.split(':')[0] || '0';
+    const hextet = parseInt(first, 16);
+    if (hextet >= 0xfc00 && hextet <= 0xfdff) return true; // unique local fc00::/7
+    if (hextet >= 0xfe80 && hextet <= 0xfebf) return true; // link-local fe80::/10
+    if (hextet >= 0xff00) return true; // multicast
+  }
+  return false;
+}
+
+/** True only for public http(s) URLs that do not target loopback, internal or private hosts. */
+export function isSafeHttpUrl(raw) {
+  let parsed;
+  try { parsed = new URL(String(raw)); } catch { return false; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (isIP(host)) return !isPrivateIp(host);
+  // Reject numeric-only obfuscated IPv4 hosts like 2130706433 or 0x7f000001.
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^(?:0x[0-9a-f]+|0\d+|\d+)(?:\.(?:0x[0-9a-f]+|0\d+|\d+)){1,3}$/i.test(host)) return false;
+  return true;
+}
+
+/** Throws when a remote URL is not a safe public http(s) address. */
+export function assertSafeRemoteUrl(raw, label = 'URL') {
+  if (!isSafeHttpUrl(raw)) throw Error(`Blocked unsafe ${label}: only public http(s) addresses are allowed.`);
+  return String(raw);
+}
+
+/** Run an async mapper over items with bounded concurrency, preserving input order. */
+export async function mapPool(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const limit = Math.max(1, Math.min(concurrency, items.length || 1));
+  const workers = Array.from({ length: limit }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 export function parseArgs(argv) {
   const [command, subject, ...rest] = argv;
   if (command === '--help' || command === '-h' || subject === '--help' || subject === '-h' || !command) return { help: true };
-  if (!['search', 'get', 'palette', 'faces', 'layers'].includes(command)) throw Error('Command must be search, get, palette, faces or layers');
-  // layers reads a page, not the archive: a wider default, more rows, and no file unless --out names one.
+  if (!COMMANDS.includes(command)) throw Error(`Command must be ${COMMANDS.slice(0, -1).join(', ')} or ${COMMANDS.at(-1)}`);
   const out = command === 'layers'
     ? { command, subject, limit: 24, out: null, width: 1440, colours: 6, count: 8, line: null, include: [], at: null }
-    : { command, subject, limit: 12, out: 'audit/world', width: 1600, colours: 6, count: 8, line: null, include: [] };
+    : command === 'digest'
+      ? { command, subject, limit: 12, out: 'audit/references/digest', width: 1440, colours: 6, count: 8, line: null, include: [] }
+      : { command, subject, limit: 12, out: command === 'grid' || command === 'crop' ? null : 'audit/world', width: 1600, colours: 6, count: 8, line: null, include: [], source: 'commons', sheet: false, step: 50, x: null, y: null, w: null, h: null, zoom: 1 };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => { const v = rest[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
@@ -42,18 +128,36 @@ export function parseArgs(argv) {
     else if (flag === '--count') out.count = Number(value());
     else if (flag === '--text') out.line = value();
     else if (flag === '--include') out.include = value().split(',').map((s) => s.trim()).filter(Boolean);
+    else if (flag === '--source' && command === 'search') out.source = value().toLowerCase();
+    else if (flag === '--sheet' && command === 'search') out.sheet = true;
+    else if (flag === '--step' && command === 'grid') out.step = Number(value());
+    else if (flag === '--x' && (command === 'crop' || command === 'pick')) out.x = Number(value());
+    else if (flag === '--y' && (command === 'crop' || command === 'pick')) out.y = Number(value());
+    else if (flag === '--w' && command === 'crop') out.w = Number(value());
+    else if (flag === '--h' && command === 'crop') out.h = Number(value());
+    else if (flag === '--zoom' && command === 'crop') out.zoom = Number(value());
     else throw Error('Unknown option: ' + flag);
   }
   if (!subject || subject.startsWith('--')) {
     throw Error(command === 'search' ? 'search needs the words to look for, in quotes: "enamel sign"'
-      : command === 'get' ? 'get needs the numbers search printed, comma-separated: 12345,67890'
+      : command === 'get' ? 'get needs the numbers or prefixed IDs search printed, comma-separated: 12345,met:436524'
         : command === 'faces' ? `faces needs the kind of lettering: ${FACE_CATEGORIES.join(', ')}`
           : command === 'layers' ? 'layers needs the address of the page: https://example.org/'
-            : 'palette needs a folder of photographs or photograph files, comma-separated');
+            : command === 'digest' ? 'digest needs an http(s) URL or local HTML path'
+              : command === 'grid' || command === 'crop' || command === 'pick' ? `${command} needs an image file path`
+                : 'palette needs a folder of photographs or photograph files, comma-separated');
+  }
+  if (command === 'search' && !SEARCH_SOURCES.includes(out.source)) {
+    throw Error(`--source must be one of: ${SEARCH_SOURCES.join(', ')}`);
   }
   if (command === 'layers') {
     if (!/^https?:\/\/\S+$/i.test(subject)) throw Error('layers needs an http(s) address: https://example.org/');
     if (out.out !== null && !/\.md$/i.test(out.out)) throw Error('--out for layers names a Markdown file: audit/references/a/layers.md');
+  }
+  if (command === 'digest') {
+    if (!/^https?:\/\/\S+$/i.test(subject) && !/^file:\/\//i.test(subject) && subject.includes('://')) {
+      throw Error('digest needs an http(s) address, file:// URL, or local file path');
+    }
   }
   if (command === 'faces') {
     if (!FACE_CATEGORIES.includes(subject)) throw Error(`faces needs the kind of lettering, one of: ${FACE_CATEGORIES.map((name) => `${name} (${FACE_POOL[name].matches})`).join('; ')}`);
@@ -62,8 +166,26 @@ export function parseArgs(argv) {
   }
   if (command === 'get') {
     out.ids = subject.split(',').map((s) => s.trim()).filter(Boolean);
-    for (const id of out.ids) if (!/^\d+$/.test(id)) throw Error(`"${id}" is not a number from search`);
+    for (const id of out.ids) {
+      if (!/^\d+$/.test(id) && !/^(met|cma|vam|nasa):[A-Za-z0-9._-]+$/i.test(id)) {
+        throw Error(`"${id}" is not a number from search`);
+      }
+    }
     if (out.ids.length > 12) throw Error('get takes at most 12 pictures at a time');
+  }
+  if (command === 'grid') {
+    if (!Number.isInteger(out.step) || out.step < 10 || out.step > 500) throw Error('--step must be an integer between 10 and 500');
+  }
+  if (command === 'crop') {
+    if (!Number.isInteger(out.x) || out.x < 0) throw Error('--x must be a non-negative integer');
+    if (!Number.isInteger(out.y) || out.y < 0) throw Error('--y must be a non-negative integer');
+    if (!Number.isInteger(out.w) || out.w < 1) throw Error('--w must be a positive integer');
+    if (!Number.isInteger(out.h) || out.h < 1) throw Error('--h must be a positive integer');
+    if (!Number.isFinite(out.zoom) || out.zoom < 1 || out.zoom > 8) throw Error('--zoom must be a number between 1 and 8');
+  }
+  if (command === 'pick') {
+    if (!Number.isInteger(out.x) || out.x < 0) throw Error('--x must be a non-negative integer');
+    if (!Number.isInteger(out.y) || out.y < 0) throw Error('--y must be a non-negative integer');
   }
   if (!Number.isInteger(out.limit) || out.limit < 1 || out.limit > 50) throw Error('--limit must be 1 to 50');
   if (!Number.isInteger(out.width) || out.width < 320 || out.width > 2880) throw Error('--width must be 320 to 2880');
@@ -90,13 +212,14 @@ export function slug(title) {
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'picture';
 }
 
-/** One picture of a search or get answer, reduced to what the listing and the record need. */
+/** One picture of a Commons search or get answer, reduced to what the listing and the record need. */
 export function pictureFrom(page) {
   const info = page.imageinfo?.[0] ?? {};
   const meta = info.extmetadata ?? {};
   const licence = licenceUse(meta.LicenseShortName?.value);
   return {
     id: String(page.pageid),
+    source: 'commons',
     title: String(page.title ?? '').replace(/^File:/i, ''),
     width: info.width ?? 0,
     height: info.height ?? 0,
@@ -104,8 +227,110 @@ export function pictureFrom(page) {
     date: plain(meta.DateTimeOriginal?.value).slice(0, 24),
     page: info.descriptionurl ?? '',
     file: info.thumburl ?? info.url ?? '',
+    thumb: info.thumburl ?? info.url ?? '',
     licence,
     index: page.index ?? 0,
+  };
+}
+
+/** Normalize a Metropolitan Museum of Art object record. Non-public-domain records stay look-only. */
+export function metPictureFrom(obj, index = 0) {
+  if (!obj || typeof obj !== 'object' || !obj.objectID) return null;
+  const thumb = obj.primaryImageSmall || obj.primaryImage || '';
+  const file = obj.primaryImage || obj.primaryImageSmall || '';
+  if (!thumb || !file) return null;
+  const licence = obj.isPublicDomain === true
+    ? licenceUse('CC0')
+    : licenceUse('Met non-public-domain');
+  return {
+    id: `met:${obj.objectID}`,
+    source: 'met',
+    title: plain(obj.title) || `Met object ${obj.objectID}`,
+    width: 0,
+    height: 0,
+    author: plain(obj.artistDisplayName).slice(0, 80) || 'unknown author',
+    date: plain(obj.objectDate).slice(0, 24),
+    page: obj.objectURL || `https://www.metmuseum.org/art/collection/search/${encodeURIComponent(String(obj.objectID))}`,
+    file,
+    thumb,
+    licence,
+    index,
+  };
+}
+
+/** Normalize a Cleveland Museum of Art artwork record. Licence is read directly from share_license_status. */
+export function cmaPictureFrom(item, index = 0) {
+  if (!item || typeof item !== 'object' || !item.id) return null;
+  const web = item.images?.web ?? {};
+  const print = item.images?.print ?? {};
+  const thumb = web.url || print.url || '';
+  const file = web.url || print.url || '';
+  if (!thumb || !file) return null;
+  const creators = Array.isArray(item.creators)
+    ? item.creators.map((c) => plain(c?.description)).filter(Boolean).join('; ')
+    : '';
+  return {
+    id: `cma:${item.id}`,
+    source: 'cma',
+    title: plain(item.title) || `CMA artwork ${item.id}`,
+    width: Number(web.width ?? print.width) || 0,
+    height: Number(web.height ?? print.height) || 0,
+    author: creators.slice(0, 80) || 'unknown author',
+    date: plain(item.creation_date).slice(0, 24),
+    page: item.url || `https://www.clevelandart.org/art/${encodeURIComponent(String(item.id))}`,
+    file,
+    thumb,
+    licence: licenceUse(item.share_license_status || 'unknown licence'),
+    index,
+  };
+}
+
+/** Normalize a Victoria & Albert Museum record. Always mapped to look-only (non-commercial). */
+export function vamPictureFrom(rec, index = 0) {
+  if (!rec || typeof rec !== 'object' || !rec.systemNumber) return null;
+  const imageId = rec._primaryImageId || rec.meta?.images?._primary_image || null;
+  const iiifBase = imageId ? `https://framemark.vam.ac.uk/collections/${encodeURIComponent(String(imageId))}` : null;
+  const thumb = iiifBase ? `${iiifBase}/full/!330,330/0/default.jpg` : (rec._images?._primary_thumbnail || '');
+  const file = iiifBase ? `${iiifBase}/full/!1200,1200/0/default.jpg` : thumb;
+  if (!thumb || !file) return null;
+  return {
+    id: `vam:${rec.systemNumber}`,
+    source: 'vam',
+    title: plain(rec._primaryTitle || rec.titles?.[0]?.title || rec.objectType) || String(rec.systemNumber),
+    width: 0,
+    height: 0,
+    author: plain(rec._primaryMaker?.name || rec.artistMakerPerson?.[0]?.name?.text).slice(0, 80) || 'unknown author',
+    date: plain(rec._primaryDate || rec.productionDates?.[0]?.date?.text).slice(0, 24),
+    page: `https://collections.vam.ac.uk/item/${encodeURIComponent(String(rec.systemNumber))}`,
+    file,
+    thumb,
+    licence: licenceUse('V&A non-commercial use'),
+    index,
+  };
+}
+
+/** Normalize a NASA Images API item. Public domain; keeps the returned preview URL without blind rewrites. */
+export function nasaPictureFrom(item, index = 0) {
+  const data = item?.data?.[0] ?? {};
+  if (!data.nasa_id) return null;
+  const links = Array.isArray(item?.links) ? item.links : [];
+  const preview = links.find((l) => l?.rel === 'preview' && l?.href)?.href
+    || links.find((l) => l?.href)?.href
+    || '';
+  if (!preview) return null;
+  return {
+    id: `nasa:${data.nasa_id}`,
+    source: 'nasa',
+    title: plain(data.title) || String(data.nasa_id),
+    width: 0,
+    height: 0,
+    author: plain(data.photographer || data.center).slice(0, 80) || 'NASA',
+    date: plain(String(data.date_created ?? '').slice(0, 10)).slice(0, 24),
+    page: `https://images.nasa.gov/details/${encodeURIComponent(String(data.nasa_id))}`,
+    file: preview,
+    thumb: preview,
+    licence: licenceUse('Public domain'),
+    index,
   };
 }
 
@@ -123,14 +348,16 @@ export function retryDelay(attempt, retryAfter) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A request that waits and asks again when the archive is busy (HTTP 429 or 503), up to three times. */
-async function patient(url, headers) {
+/** A request that waits and asks again when an archive is busy (HTTP 429 or 503), up to three times. */
+async function patient(url, headers, { fetchImpl = fetch, timeoutMs = 20000, sourceLabel = 'Archive' } = {}) {
+  assertSafeRemoteUrl(url, 'download URL');
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers });
+    const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
+    const res = await fetchImpl(url, { headers, ...(signal ? { signal } : {}) });
     if (res.ok || ![429, 503].includes(res.status)) return res;
-    const wait = retryDelay(attempt, res.headers.get('retry-after'));
+    const wait = retryDelay(attempt, res.headers?.get?.('retry-after'));
     if (wait === null) return res;
-    console.error(`Wikimedia Commons is busy (HTTP ${res.status}); waiting ${Math.round(wait / 1000)} seconds and asking again.`);
+    console.error(`${sourceLabel} is busy (HTTP ${res.status}); waiting ${Math.round(wait / 1000)} seconds and asking again.`);
     await pause(wait);
   }
 }
@@ -141,47 +368,305 @@ export function broaderSearches(words) {
   return [...new Set([parts.slice(0, 2).join(' '), parts[0]])].filter((entry) => entry && entry !== parts.join(' '));
 }
 
-async function query(params) {
+async function query(params, { fetchImpl = fetch } = {}) {
   const url = `${API}?${new URLSearchParams({ action: 'query', format: 'json', prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiextmetadatafilter: FIELDS, ...params })}`;
-  const res = await patient(url, HEADERS);
+  const res = await patient(url, HEADERS, { fetchImpl, sourceLabel: 'Wikimedia Commons' });
   if (!res.ok) throw Error(`Wikimedia Commons answered HTTP ${res.status} after three tries. Go on with the pictures you have and run this search again later.`);
   const data = await res.json();
   return Object.values(data.query?.pages ?? {}).filter((page) => page.imageinfo?.length).map(pictureFrom);
 }
 
-async function search(asked, limit) {
-  const find = async (words) => (await query({ generator: 'search', gsrsearch: `${words} filetype:bitmap`, gsrnamespace: '6', gsrlimit: String(limit), iiurlwidth: '640' }))
-    .sort((a, b) => a.index - b.index);
-  let words = asked;
-  let pictures = await find(words);
-  // The archive wants every word in a picture's title or description, so three words often find nothing.
-  for (const shorter of pictures.length ? [] : broaderSearches(asked)) {
-    console.log(`No picture for "${words}"; looking for "${shorter}".`);
-    words = shorter;
-    pictures = await find(words);
-    if (pictures.length) break;
+/** Search one open-access archive source and return normalized pictures. */
+export async function searchSource(source, words, limit, { fetchImpl = fetch } = {}) {
+  if (source === 'commons') {
+    return (await query({ generator: 'search', gsrsearch: `${words} filetype:bitmap`, gsrnamespace: '6', gsrlimit: String(limit), iiurlwidth: '640' }, { fetchImpl }))
+      .sort((a, b) => a.index - b.index);
   }
-  if (!pictures.length) { console.log(`No picture for "${asked}". Use one or two words, in English or in the client's language: the thing itself, not an adjective.`); return; }
-  console.log(`"${words}": ${pictures.length} pictures from Wikimedia Commons (✓ may be shown on the site, · look only)`);
-  for (const picture of pictures) {
-    console.log(`${picture.licence.use === 'site' ? '✓' : '·'} ${picture.id.padEnd(10)} ${`${picture.width}x${picture.height}`.padEnd(11)} ${picture.licence.label.slice(0, 16).padEnd(16)} ${picture.date.slice(0, 10).padEnd(10)} ${picture.title.slice(0, 80)}`);
+  if (source === 'met') {
+    const searchUrl = `${MET_API}/search?${new URLSearchParams({ hasImages: 'true', isPublicDomain: 'true', q: words })}`;
+    const res = await patient(searchUrl, HEADERS, { fetchImpl, sourceLabel: 'The Met' });
+    if (!res.ok) throw Error(`The Met answered HTTP ${res.status}.`);
+    const data = await res.json();
+    // Slice objectIDs before parallel detail fetches so broad queries never hammer the API.
+    const candidateIds = (Array.isArray(data?.objectIDs) ? data.objectIDs : []).slice(0, Math.min(Math.max(limit * 2, limit), 40));
+    const records = await mapPool(candidateIds, MAX_CONCURRENCY, async (objectId, idx) => {
+      try {
+        const objRes = await patient(`${MET_API}/objects/${encodeURIComponent(String(objectId))}`, HEADERS, { fetchImpl, timeoutMs: 15000, sourceLabel: 'The Met' });
+        if (!objRes.ok) return null;
+        const obj = await objRes.json();
+        return metPictureFrom(obj, idx);
+      } catch {
+        return null;
+      }
+    });
+    return records.filter((item) => item && item.licence.use === 'site').slice(0, limit);
+  }
+  if (source === 'cma') {
+    const url = `${CMA_API}?${new URLSearchParams({ q: words, cc0: '1', has_image: '1', limit: String(limit) })}`;
+    const res = await patient(url, HEADERS, { fetchImpl, sourceLabel: 'Cleveland Museum of Art' });
+    if (!res.ok) throw Error(`Cleveland Museum of Art answered HTTP ${res.status}.`);
+    const data = await res.json();
+    return (Array.isArray(data?.data) ? data.data : [])
+      .map((item, idx) => cmaPictureFrom(item, idx))
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+  if (source === 'vam') {
+    const url = `${VAM_API}/objects/search?${new URLSearchParams({ q: words, images_exist: '1', page_size: String(limit) })}`;
+    const res = await patient(url, HEADERS, { fetchImpl, sourceLabel: 'V&A' });
+    if (!res.ok) throw Error(`V&A answered HTTP ${res.status}.`);
+    const data = await res.json();
+    return (Array.isArray(data?.records) ? data.records : [])
+      .map((rec, idx) => vamPictureFrom(rec, idx))
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+  if (source === 'nasa') {
+    const url = `${NASA_API}/search?${new URLSearchParams({ q: words, media_type: 'image', page_size: String(limit) })}`;
+    const res = await patient(url, HEADERS, { fetchImpl, sourceLabel: 'NASA' });
+    if (!res.ok) throw Error(`NASA answered HTTP ${res.status}.`);
+    const data = await res.json();
+    return (Array.isArray(data?.collection?.items) ? data.collection.items : [])
+      .map((item, idx) => nasaPictureFrom(item, idx))
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+  throw Error(`Unknown source: ${source}`);
+}
+
+/** Query all open-access sources in parallel, tolerating individual failures, interleaved round-robin. */
+export async function searchAllSources(words, limit, { fetchImpl = fetch } = {}) {
+  const perSource = Math.max(2, Math.min(8, Math.ceil(limit / 2)));
+  const settled = await Promise.allSettled(SINGLE_SOURCES.map((source) => searchSource(source, words, perSource, { fetchImpl })));
+  const lists = [];
+  const warnings = [];
+  settled.forEach((result, i) => {
+    if (result.status === 'fulfilled') lists.push(result.value);
+    else warnings.push(`${SINGLE_SOURCES[i]}: ${result.reason?.message ?? result.reason}`);
+  });
+  const combined = [];
+  for (let round = 0; combined.length < limit; round++) {
+    let added = false;
+    for (const list of lists) {
+      if (round < list.length && combined.length < limit) {
+        combined.push(list[round]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return { pictures: combined, warnings };
+}
+
+/** Build an SVG overlay for a single numbered contact-sheet tile. */
+export function buildContactSheetTileSvg({ tile, width, height, caption, use, id }) {
+  const badge = String(tile);
+  const badgeW = Math.max(28, 12 + badge.length * 10);
+  const mark = use === 'site' ? '✓' : '·';
+  const fill = use === 'site' ? '#0f766e' : '#374151';
+  const shortTitle = String(caption ?? '').replace(/\s+/g, ' ').trim();
+  const titleLine = shortTitle.length > 32 ? `${shortTitle.slice(0, 31)}…` : shortTitle;
+  const metaLine = `${mark} ${String(id ?? '')}`;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
+    `<rect x="8" y="8" width="${badgeW}" height="26" rx="4" fill="${fill}" fill-opacity="0.95"/>`,
+    `<text x="${8 + badgeW / 2}" y="26" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#ffffff">${escapeXml(badge)}</text>`,
+    `<rect x="0" y="${height - 38}" width="${width}" height="38" fill="#18181b"/>`,
+    `<text x="8" y="${height - 21}" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#f4f4f5">${escapeXml(titleLine)}</text>`,
+    `<text x="8" y="${height - 7}" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#a1a1aa">${escapeXml(metaLine)}</text>`,
+    '</svg>',
+  ].join('');
+}
+
+/** Download thumbnails with bounded concurrency and composite a numbered PNG contact sheet via sharp. */
+export async function buildContactSheet(pictures, { output, cols = 4, tileWidth = 280, tileHeight = 200, labelHeight = 38, gap = 12, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+  if (!pictures?.length) throw Error('Contact sheet needs at least one picture');
+  const { default: sharp } = await import('sharp');
+  const fullTileH = tileHeight + labelHeight;
+  const columns = Math.min(cols, pictures.length);
+  const rows = Math.ceil(pictures.length / columns);
+  const sheetW = columns * tileWidth + (columns + 1) * gap;
+  const sheetH = rows * fullTileH + (rows + 1) * gap;
+
+  const tiles = await mapPool(pictures, MAX_CONCURRENCY, async (picture, idx) => {
+    const tile = idx + 1;
+    const thumbUrl = picture.thumb || picture.file;
+    try {
+      assertSafeRemoteUrl(thumbUrl, 'thumbnail URL');
+      const res = await patient(thumbUrl, { 'user-agent': USER_AGENT }, { fetchImpl, timeoutMs, sourceLabel: picture.source || 'Archive' });
+      if (!res.ok) throw Error(`HTTP ${res.status}`);
+      if (res.url && !isSafeHttpUrl(res.url)) throw Error('Redirected to unsafe URL');
+      const rawBuf = Buffer.from(await res.arrayBuffer());
+      const meta = await sharp(rawBuf).metadata();
+      if (!meta.width || !meta.height) throw Error('Unreadable image bytes');
+      const resized = await sharp(rawBuf)
+        .rotate()
+        .resize(tileWidth, tileHeight, { fit: 'contain', background: '#1e1e1e' })
+        .png()
+        .toBuffer();
+      return { tile, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: true, image: resized };
+    } catch (error) {
+      const errMsg = String(error?.message ?? error).slice(0, 60);
+      const placeholderSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tileWidth}" height="${tileHeight}"><rect width="100%" height="100%" fill="#27272a"/><text x="${tileWidth / 2}" y="${tileHeight / 2 - 4}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#a1a1aa">#${tile} unavailable</text><text x="${tileWidth / 2}" y="${tileHeight / 2 + 16}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#71717a">${escapeXml(errMsg.slice(0, 34))}</text></svg>`;
+      return { tile, id: picture.id, source: picture.source ?? 'commons', title: picture.title, licence: picture.licence, ok: false, error: errMsg, image: await sharp(Buffer.from(placeholderSvg)).png().toBuffer() };
+    }
+  });
+
+  const parts = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const entry = tiles[i];
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    const left = gap + col * (tileWidth + gap);
+    const top = gap + row * (fullTileH + gap);
+    const overlay = buildContactSheetTileSvg({
+      tile: entry.tile,
+      width: tileWidth,
+      height: fullTileH,
+      caption: entry.title,
+      use: entry.licence?.use ?? 'look',
+      id: entry.id,
+    });
+    parts.push({ input: entry.image, left, top });
+    parts.push({ input: Buffer.from(overlay), left, top });
+  }
+
+  mkdirSync(path.dirname(output), { recursive: true });
+  await sharp({ create: { width: sheetW, height: sheetH, channels: 4, background: '#111111' } })
+    .composite(parts)
+    .png()
+    .toFile(output);
+
+  return {
+    output,
+    width: sheetW,
+    height: sheetH,
+    tiles: tiles.map(({ image: _image, ...rest }) => rest),
+    failed: tiles.filter((t) => !t.ok).length,
+  };
+}
+
+async function search(asked, { limit, source = 'commons', sheet = false, out = 'audit/world', fetchImpl = fetch } = {}) {
+  let words = asked;
+  let pictures = [];
+  let warnings = [];
+  if (source === 'all') {
+    ({ pictures, warnings } = await searchAllSources(words, limit, { fetchImpl }));
+  } else {
+    pictures = await searchSource(source, words, limit, { fetchImpl });
+    for (const shorter of pictures.length ? [] : broaderSearches(asked)) {
+      console.log(`No picture for "${words}"; looking for "${shorter}".`);
+      words = shorter;
+      pictures = await searchSource(source, words, limit, { fetchImpl });
+      if (pictures.length) break;
+    }
+  }
+  for (const w of warnings) console.error(`Source warning: ${w}`);
+  if (!pictures.length) {
+    console.log(`No picture for "${asked}" in ${source}. Use one or two words, in English or in the client's language: the thing itself, not an adjective.`);
+    return;
+  }
+  const sourceLabel = source === 'all' ? 'open archives (all)' : source;
+  console.log(`"${words}": ${pictures.length} pictures from ${sourceLabel} (✓ may be shown on the site, · look only)`);
+  pictures.forEach((picture, idx) => {
+    const num = String(idx + 1).padStart(2);
+    const dims = picture.width && picture.height ? `${picture.width}x${picture.height}` : '-';
+    console.log(`${num}. ${picture.licence.use === 'site' ? '✓' : '·'} ${picture.id.padEnd(16)} ${dims.padEnd(11)} ${picture.licence.label.slice(0, 22).padEnd(22)} ${picture.date.slice(0, 10).padEnd(10)} ${picture.title.slice(0, 72)}`);
+  });
+  if (sheet) {
+    const sheetPath = path.join(out, `search-${slug(words)}.png`);
+    const result = await buildContactSheet(pictures, { output: sheetPath, fetchImpl });
+    const shownPath = result.output.split(path.sep).join('/');
+    console.log(`Contact sheet: ${shownPath} (${result.width}x${result.height}, ${result.tiles.length} tiles${result.failed ? `, ${result.failed} unavailable` : ''})`);
+    console.log('Tile map:');
+    for (const t of result.tiles) {
+      console.log(`  #${t.tile} -> ${t.id}${t.ok ? '' : ` (unavailable: ${t.error})`}`);
+    }
   }
   console.log(`Save the ones worth looking at: npm run design:world -- get ${pictures.slice(0, 3).map((p) => p.id).join(',')}\nThen open the saved files and look at them: a title does not show what a picture holds.`);
 }
 
-async function get(ids, outDir, width) {
-  const pictures = await query({ pageids: ids.join('|'), iiurlwidth: String(width) });
-  const missing = ids.filter((id) => !pictures.some((picture) => picture.id === id));
-  if (missing.length) throw Error(`No picture with number ${missing.join(', ')}: copy the numbers from search.`);
+/** Resolve picture metadata for mixed Commons numeric IDs and source-prefixed IDs. */
+export async function getPicturesBySource(ids, width, { fetchImpl = fetch } = {}) {
+  const bySource = { commons: [], met: [], cma: [], vam: [], nasa: [] };
+  for (const rawId of ids) {
+    const match = rawId.match(/^(met|cma|vam|nasa):(.+)$/i);
+    if (match) bySource[match[1].toLowerCase()].push({ rawId, localId: match[2] });
+    else bySource.commons.push({ rawId, localId: rawId });
+  }
+  const found = [];
+  if (bySource.commons.length) {
+    const commonsPics = await query({ pageids: bySource.commons.map((x) => x.localId).join('|'), iiurlwidth: String(width) }, { fetchImpl });
+    found.push(...commonsPics);
+  }
+  if (bySource.met.length) {
+    const pics = await mapPool(bySource.met, MAX_CONCURRENCY, async ({ localId }) => {
+      const res = await patient(`${MET_API}/objects/${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'The Met' });
+      if (!res.ok) return null;
+      return metPictureFrom(await res.json());
+    });
+    found.push(...pics.filter(Boolean));
+  }
+  if (bySource.cma.length) {
+    const pics = await mapPool(bySource.cma, MAX_CONCURRENCY, async ({ localId }) => {
+      const res = await patient(`${CMA_API}${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'Cleveland Museum of Art' });
+      if (!res.ok) return null;
+      const body = await res.json();
+      return cmaPictureFrom(body?.data ?? body);
+    });
+    found.push(...pics.filter(Boolean));
+  }
+  if (bySource.vam.length) {
+    const pics = await mapPool(bySource.vam, MAX_CONCURRENCY, async ({ localId }) => {
+      const res = await patient(`${VAM_API}/object/${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'V&A' });
+      if (!res.ok) return null;
+      const body = await res.json();
+      return vamPictureFrom(body?.record ?? body);
+    });
+    found.push(...pics.filter(Boolean));
+  }
+  if (bySource.nasa.length) {
+    const pics = await mapPool(bySource.nasa, MAX_CONCURRENCY, async ({ localId }) => {
+      const res = await patient(`${NASA_API}/search?${new URLSearchParams({ nasa_id: localId, media_type: 'image' })}`, HEADERS, { fetchImpl, sourceLabel: 'NASA' });
+      if (!res.ok) return null;
+      const body = await res.json();
+      const item = body?.collection?.items?.[0];
+      const pic = nasaPictureFrom(item);
+      if (!pic) return null;
+      try {
+        const assetRes = await patient(`${NASA_API}/asset/${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'NASA' });
+        if (assetRes.ok) {
+          const assetBody = await assetRes.json();
+          const hrefs = (assetBody?.collection?.items ?? []).map((entry) => entry?.href).filter((href) => typeof href === 'string' && PHOTO.test(href) && isSafeHttpUrl(href));
+          const preferred = hrefs.find((h) => /~medium\./i.test(h)) || hrefs.find((h) => /~large\./i.test(h)) || hrefs[0];
+          if (preferred) pic.file = preferred;
+        }
+      } catch {
+        // Keep the preview URL returned by search when asset manifest lookup fails.
+      }
+      return pic;
+    });
+    found.push(...pics.filter(Boolean));
+  }
+  return found;
+}
+
+async function get(ids, outDir, width, { fetchImpl = fetch } = {}) {
+  const pictures = await getPicturesBySource(ids, width, { fetchImpl });
+  const missing = ids.filter((id) => !pictures.some((picture) => picture.id.toLowerCase() === id.toLowerCase()));
+  if (missing.length) throw Error(`No picture with id ${missing.join(', ')}: copy the IDs from search.`);
   mkdirSync(outDir, { recursive: true });
   const record = path.join(outDir, 'sources.md');
-  if (!existsSync(record)) writeFileSync(record, '# World sources\n\nPictures of the subject\'s own things, from Wikimedia Commons. They are looked at to build the world; one is shown on the site only when its line says it may be.\n\n');
+  if (!existsSync(record)) writeFileSync(record, '# World sources\n\nPictures of the subject\'s own things, from open archives. They are looked at to build the world; one is shown on the site only when its line says it may be.\n\n');
   const before = readFileSync(record, 'utf8');
   for (const picture of pictures) {
-    const res = await patient(picture.file, { 'user-agent': HEADERS['user-agent'] });
+    assertSafeRemoteUrl(picture.file, 'image download URL');
+    const res = await patient(picture.file, { 'user-agent': HEADERS['user-agent'] }, { fetchImpl, sourceLabel: picture.source || 'Archive' });
     if (!res.ok) throw Error(`${picture.title}: HTTP ${res.status} while saving. Run the command again.`);
+    if (res.url && !isSafeHttpUrl(res.url)) throw Error(`${picture.title}: redirected to an unsafe URL.`);
     const extension = (picture.file.match(/\.(jpe?g|png|webp|gif)(?:$|\?)/i)?.[1] ?? 'jpg').toLowerCase().replace('jpeg', 'jpg');
-    const fileName = `${picture.id}-${slug(picture.title)}.${extension}`;
+    const safeId = picture.id.replace(/[^A-Za-z0-9_-]+/g, '-');
+    const fileName = `${safeId}-${slug(picture.title)}.${extension}`;
     writeFileSync(path.join(outDir, fileName), Buffer.from(await res.arrayBuffer()));
     if (!before.includes(`\`${fileName}\``)) appendFileSync(record, sourceLine(fileName, picture) + '\n');
     console.log(`Saved ${path.join(outDir, fileName).split(path.sep).join('/')} (${picture.licence.label}; ${picture.licence.use === 'site' ? 'may be shown on the site' : 'look only'})`);
@@ -707,14 +1192,584 @@ async function layers(url, { at, width, limit, out }) {
   } finally { await browser.close(); }
 }
 
+// ---- grid / crop / pick: zero-browser image inspection helpers via sharp ----
+
+/** Build a labeled coordinate grid SVG overlay matching the image dimensions. */
+export function buildGridSvg(width, height, step = 50) {
+  const safeStep = Math.max(10, Math.min(500, Math.round(step)));
+  const majorEvery = safeStep * 2;
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`];
+  for (let x = safeStep; x < width; x += safeStep) {
+    const major = x % majorEvery === 0;
+    parts.push(`<line x1="${x}" y1="0" x2="${x}" y2="${height}" stroke="${major ? '#e11d48' : '#06b6d4'}" stroke-opacity="${major ? '0.68' : '0.38'}" stroke-width="${major ? '1.5' : '1'}"/>`);
+    if (major || safeStep >= 60) {
+      const label = String(x);
+      const pillW = Math.max(24, label.length * 7 + 8);
+      const px = Math.min(Math.max(0, x - pillW / 2), Math.max(0, width - pillW));
+      parts.push(`<rect x="${px}" y="2" width="${pillW}" height="16" rx="2" fill="#09090b" fill-opacity="0.78"/>`);
+      parts.push(`<text x="${px + pillW / 2}" y="14" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="700" fill="#ffffff">${escapeXml(label)}</text>`);
+    }
+  }
+  for (let y = safeStep; y < height; y += safeStep) {
+    const major = y % majorEvery === 0;
+    parts.push(`<line x1="0" y1="${y}" x2="${width}" y2="${y}" stroke="${major ? '#e11d48' : '#06b6d4'}" stroke-opacity="${major ? '0.68' : '0.38'}" stroke-width="${major ? '1.5' : '1'}"/>`);
+    if (major || safeStep >= 60) {
+      const label = String(y);
+      const pillW = Math.max(24, label.length * 7 + 8);
+      const py = Math.min(Math.max(0, y - 8), Math.max(0, height - 16));
+      parts.push(`<rect x="2" y="${py}" width="${pillW}" height="16" rx="2" fill="#09090b" fill-opacity="0.78"/>`);
+      parts.push(`<text x="${2 + pillW / 2}" y="${py + 12}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="700" fill="#ffffff">${escapeXml(label)}</text>`);
+    }
+  }
+  parts.push('</svg>');
+  return parts.join('');
+}
+
+/** Overlay a labeled coordinate grid onto an image file without modifying the input. */
+export async function gridImage(input, { step = 50, out = null } = {}) {
+  const inputPath = path.resolve(input);
+  if (!existsSync(inputPath)) throw Error(`Image not found: ${input}`);
+  if (!Number.isInteger(step) || step < 10 || step > 500) throw Error('--step must be an integer between 10 and 500');
+  const parsed = path.parse(inputPath);
+  const outputPath = path.resolve(out ?? path.join(parsed.dir, `${parsed.name}-grid.png`));
+  if (outputPath === inputPath) throw Error('--out must differ from the input image');
+  const { default: sharp } = await import('sharp');
+  const oriented = await sharp(inputPath).rotate().toBuffer();
+  const { width, height } = await sharp(oriented).metadata();
+  if (!width || !height) throw Error(`Cannot read dimensions of ${input}`);
+  const svg = buildGridSvg(width, height, step);
+  mkdirSync(path.dirname(outputPath), { recursive: true });
+  await sharp(oriented).composite([{ input: Buffer.from(svg), left: 0, top: 0 }]).png().toFile(outputPath);
+  return { output: outputPath, width, height, step };
+}
+
+/** Extract a strictly validated pixel region from an image and optionally zoom it cleanly. */
+export async function cropImage(input, { x, y, w, h, zoom = 1, out = null } = {}) {
+  const inputPath = path.resolve(input);
+  if (!existsSync(inputPath)) throw Error(`Image not found: ${input}`);
+  if (!Number.isInteger(x) || x < 0) throw Error('--x must be a non-negative integer');
+  if (!Number.isInteger(y) || y < 0) throw Error('--y must be a non-negative integer');
+  if (!Number.isInteger(w) || w < 1) throw Error('--w must be a positive integer');
+  if (!Number.isInteger(h) || h < 1) throw Error('--h must be a positive integer');
+  if (!Number.isFinite(zoom) || zoom < 1 || zoom > 8) throw Error('--zoom must be a number between 1 and 8');
+  const safeZoom = Math.min(8, Math.max(1, zoom));
+  const parsed = path.parse(inputPath);
+  const outputPath = path.resolve(out ?? path.join(parsed.dir, `${parsed.name}-crop-${x}-${y}-${w}x${h}.png`));
+  if (outputPath === inputPath) throw Error('--out must differ from the input image');
+  const { default: sharp } = await import('sharp');
+  const oriented = await sharp(inputPath).rotate().toBuffer();
+  const { width, height } = await sharp(oriented).metadata();
+  if (!width || !height) throw Error(`Cannot read dimensions of ${input}`);
+  if (x >= width || y >= height || x + w > width || y + h > height) {
+    throw Error(`Crop region (${x},${y} ${w}x${h}) exceeds image bounds (${width}x${height}).`);
+  }
+  let pipeline = sharp(oriented).extract({ left: x, top: y, width: w, height: h });
+  const outWidth = Math.round(w * safeZoom);
+  const outHeight = Math.round(h * safeZoom);
+  if (safeZoom > 1) {
+    pipeline = pipeline.resize(outWidth, outHeight, { kernel: sharp.kernel.nearest });
+  }
+  mkdirSync(path.dirname(outputPath), { recursive: true });
+  await pipeline.png().toFile(outputPath);
+  return { output: outputPath, width: outWidth, height: outHeight, region: { x, y, w, h }, zoom: safeZoom };
+}
+
+/** Sample the 3x3 mean RGB, hex, OKLab and OKLCH around (x, y), clamped to image bounds. */
+export async function pickPixel(input, { x, y } = {}) {
+  const inputPath = path.resolve(input);
+  if (!existsSync(inputPath)) throw Error(`Image not found: ${input}`);
+  if (!Number.isInteger(x) || x < 0) throw Error('--x must be a non-negative integer');
+  if (!Number.isInteger(y) || y < 0) throw Error('--y must be a non-negative integer');
+  const { default: sharp } = await import('sharp');
+  const oriented = await sharp(inputPath).rotate().toBuffer();
+  const { width, height } = await sharp(oriented).metadata();
+  if (!width || !height) throw Error(`Cannot read dimensions of ${input}`);
+  const cx = Math.min(Math.max(0, x), width - 1);
+  const cy = Math.min(Math.max(0, y), height - 1);
+  const left = Math.max(0, cx - 1);
+  const top = Math.max(0, cy - 1);
+  const right = Math.min(width - 1, cx + 1);
+  const bottom = Math.min(height - 1, cy + 1);
+  const sampleW = right - left + 1;
+  const sampleH = bottom - top + 1;
+  const { data, info } = await sharp(oriented)
+    .extract({ left, top, width: sampleW, height: sampleH })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let sr = 0; let sg = 0; let sb = 0; let count = 0;
+  for (let i = 0; i < data.length; i += info.channels) {
+    sr += data[i];
+    sg += data[i + 1];
+    sb += data[i + 2];
+    count += 1;
+  }
+  const rgb = [Math.round(sr / count), Math.round(sg / count), Math.round(sb / count)];
+  const lab = rgbToOklab(rgb[0], rgb[1], rgb[2]);
+  return {
+    x: cx,
+    y: cy,
+    clamped: cx !== x || cy !== y,
+    window: `${sampleW}x${sampleH}`,
+    rgb,
+    hex: hex(rgb),
+    oklab: lab.map((v) => Number(v.toFixed(4))),
+    oklch: oklchText(lab),
+    image: { width, height },
+  };
+}
+
+// ---- digest: page-wide rendered style digest + 2x hover pair capture ----
+
+/** Validate a digest target (public http(s) URL, existing file:// URL, or existing local path). */
+export function parseDigestTarget(target) {
+  const raw = String(target ?? '').trim();
+  if (!raw) throw Error('digest needs an http(s) URL or local HTML path');
+  if (/^https?:\/\//i.test(raw)) {
+    return { url: assertSafeRemoteUrl(raw, 'digest URL'), local: false, label: raw };
+  }
+  if (/^file:\/\//i.test(raw)) {
+    const filePath = fileURLToPath(raw);
+    if (!existsSync(filePath)) throw Error(`Local file not found: ${filePath}`);
+    return { url: pathToFileURL(filePath).href, local: true, label: filePath };
+  }
+  if (raw.includes('://')) throw Error('digest needs an http(s) address, file:// URL, or local file path');
+  const resolved = path.resolve(raw);
+  if (!existsSync(resolved)) throw Error(`Local file not found: ${raw}`);
+  return { url: pathToFileURL(resolved).href, local: true, label: resolved };
+}
+
+/** Format an RGBA byte array (plus optional opacity) to hex string. */
+export function rgbaArrayToHex([r, g, b, a = 1]) {
+  const base = hex([Math.round(r), Math.round(g), Math.round(b)]);
+  return a < 0.995 ? `${base}@${Math.round(a * 100)}%` : base;
+}
+
+/**
+ * Executed inside the page via Playwright: extracts character-weighted typography, ink/fill colours
+ * parsed through 2D Canvas (supporting oklch/oklab/hsl/color()), borders, radii, shadows, spacing,
+ * max-widths, transitions, used vs unused @keyframes, and drawn (<canvas>/<video>/<iframe>/large SVG)
+ * viewport coverage.
+ */
+export function collectStyleDigest() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const parseColour = (value) => {
+    if (!value || value === 'transparent' || value === 'none' || !ctx) return null;
+    try {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0)';
+      ctx.fillStyle = value;
+      ctx.fillRect(0, 0, 1, 1);
+      const data = ctx.getImageData(0, 0, 1, 1).data;
+      const a = data[3] / 255;
+      if (a <= 0.01) return null;
+      return [data[0], data[1], data[2], Number(a.toFixed(3))];
+    } catch {
+      return null;
+    }
+  };
+  const colourKey = (rgba) => `${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3]}`;
+  const addCount = (map, key, score = 1, extra = null) => {
+    const prev = map.get(key);
+    if (prev) prev.score += score;
+    else map.set(key, { key, ...(extra ?? {}), score });
+  };
+  const topEntries = (map, limit) => [...map.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+
+  const vw = window.innerWidth || 1440;
+  const vh = window.innerHeight || 900;
+  const screenArea = Math.max(1, vw * vh);
+  const typeMap = new Map();
+  const inkMap = new Map();
+  const fillMap = new Map();
+  const borderMap = new Map();
+  const radiusMap = new Map();
+  const shadowMap = new Map();
+  const spacingMap = new Map();
+  const maxWidthMap = new Map();
+  const transitionMap = new Map();
+  const gradientMap = new Map();
+  const filterMap = new Map();
+  const usedKeyframeNames = new Set();
+  const elements = [...document.querySelectorAll('body, body *')];
+  let mediaRect = 0;
+  let largeSvgRect = 0;
+  const mediaCounts = { img: 0, svg: 0, video: 0, canvas: 0, iframe: 0 };
+
+  const visibleOverlap = (rect) => {
+    const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+    const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+    return w * h;
+  };
+
+  const directTextLength = (el) => {
+    let text = '';
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) text += node.nodeValue || '';
+    }
+    return text.replace(/\s+/g, ' ').trim();
+  };
+
+  for (const el of elements) {
+    const tag = el.tagName.toLowerCase();
+    if (tag in mediaCounts) mediaCounts[tag] += 1;
+    const style = getComputedStyle(el);
+    // Collect animation names across all elements including hidden ones so used keyframes are accurate.
+    for (const s of [style, getComputedStyle(el, '::before'), getComputedStyle(el, '::after')]) {
+      if (s.animationName && s.animationName !== 'none') {
+        for (const name of s.animationName.split(',')) {
+          const trimmed = name.trim();
+          if (trimmed && trimmed !== 'none') usedKeyframeNames.add(trimmed);
+        }
+      }
+    }
+    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) continue;
+
+    if (tag === 'canvas' || tag === 'video' || tag === 'iframe') {
+      mediaRect += visibleOverlap(rect);
+    } else if (tag === 'svg' && !el.parentElement?.closest('svg')) {
+      const overlap = visibleOverlap(rect);
+      if ((rect.width >= 200 && rect.height >= 150) || overlap >= screenArea * 0.05) {
+        largeSvgRect += overlap;
+      }
+    }
+
+    const sample = directTextLength(el);
+    if (sample.length > 0 && tag !== 'script' && tag !== 'style' && tag !== 'noscript') {
+      const family = style.fontFamily.split(',')[0].replace(/['"]/g, '').trim() || style.fontFamily;
+      const key = `${family} | ${style.fontSize} | ${style.fontWeight} | lh ${style.lineHeight} | ls ${style.letterSpacing} | ${style.textTransform} | ${style.fontStyle}`;
+      addCount(typeMap, key, sample.length, {
+        family,
+        size: style.fontSize,
+        weight: style.fontWeight,
+        lineHeight: style.lineHeight,
+        letterSpacing: style.letterSpacing,
+        textTransform: style.textTransform,
+        fontStyle: style.fontStyle,
+        tag,
+        sample: sample.slice(0, 48),
+      });
+      const ink = parseColour(style.color);
+      if (ink) addCount(inkMap, colourKey(ink), sample.length, { rgba: ink });
+    }
+
+    const fill = parseColour(style.backgroundColor);
+    if (fill) {
+      const clampedArea = Math.min(rect.width, vw) * Math.min(rect.height, 4000);
+      addCount(fillMap, colourKey(fill), Math.round(clampedArea / 1000), { rgba: fill });
+    }
+    if (style.backgroundImage && style.backgroundImage.includes('gradient')) {
+      addCount(gradientMap, style.backgroundImage.slice(0, 160), 1);
+    }
+    for (const [prop, val] of [['filter', style.filter], ['backdrop-filter', style.backdropFilter || style.webkitBackdropFilter]]) {
+      if (val && val !== 'none') addCount(filterMap, `${prop}: ${val}`, 1);
+    }
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      const bw = parseFloat(style[`border${side}Width`]);
+      const bs = style[`border${side}Style`];
+      if (bw > 0 && bs !== 'none') {
+        const bc = parseColour(style[`border${side}Color`]);
+        if (bc) addCount(borderMap, `${style[`border${side}Width`]} ${bs} rgba(${bc.join(',')})`, 1, { width: style[`border${side}Width`], style: bs, rgba: bc });
+      }
+    }
+    if (style.borderRadius && style.borderRadius !== '0px') {
+      addCount(radiusMap, style.borderRadius, 1, { tag });
+    }
+    if (style.boxShadow && style.boxShadow !== 'none') {
+      addCount(shadowMap, style.boxShadow.slice(0, 160), 1, { tag });
+    }
+    for (const prop of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'rowGap', 'columnGap', 'marginTop', 'marginBottom']) {
+      const v = parseFloat(style[prop]);
+      if (Number.isFinite(v) && v > 0 && v < 400) addCount(spacingMap, style[prop], 1);
+    }
+    if (style.maxWidth && style.maxWidth !== 'none' && rect.width > 240) {
+      addCount(maxWidthMap, style.maxWidth, 1);
+    }
+    const td = style.transitionDuration;
+    if (td && td.split(',').some((part) => parseFloat(part) > 0)) {
+      addCount(transitionMap, `${style.transitionProperty} ${td} ${style.transitionTimingFunction}`, 1);
+    }
+  }
+
+  const definedKeyframes = new Set();
+  let crossOriginSheetsSkipped = 0;
+  const walkRules = (rules) => {
+    for (const rule of rules) {
+      if (rule.type === 7 && rule.name) definedKeyframes.add(rule.name);
+      else if (rule.cssRules) walkRules(rule.cssRules);
+    }
+  };
+  const rootVars = [];
+  for (const sheet of document.styleSheets) {
+    try {
+      const rules = sheet.cssRules;
+      if (!rules) continue;
+      walkRules(rules);
+      for (const rule of rules) {
+        if (rule.type === 1 && rule.selectorText && /^(?::root|html|body)(?:,\s*(?::root|html|body))*$/.test(rule.selectorText.trim())) {
+          for (const prop of rule.style) {
+            if (prop.startsWith('--') && rootVars.length < 120) {
+              rootVars.push([prop, rule.style.getPropertyValue(prop).trim()]);
+            }
+          }
+        }
+      }
+    } catch {
+      crossOriginSheetsSkipped += 1;
+    }
+  }
+  const usedKeyframes = [...definedKeyframes].filter((name) => usedKeyframeNames.has(name)).sort();
+  const unusedKeyframes = [...definedKeyframes].filter((name) => !usedKeyframeNames.has(name)).sort();
+
+  const drawnMediaShare = Math.min(100, Math.round((mediaRect / screenArea) * 100));
+  const drawnSvgShare = Math.min(100, Math.round((largeSvgRect / screenArea) * 100));
+  const drawnTotalShare = Math.min(100, drawnMediaShare + drawnSvgShare);
+
+  const fontsLoaded = [...(document.fonts ?? [])]
+    .filter((f) => f.status === 'loaded')
+    .map((f) => `${f.family.replace(/['"]/g, '')} ${f.weight} ${f.style}`);
+
+  return {
+    title: document.title || '',
+    viewport: { width: vw, height: vh },
+    fontsLoaded: [...new Set(fontsLoaded)].slice(0, 40),
+    type: topEntries(typeMap, 18),
+    ink: topEntries(inkMap, 10),
+    fill: topEntries(fillMap, 12),
+    borders: topEntries(borderMap, 8),
+    radii: topEntries(radiusMap, 10),
+    shadows: topEntries(shadowMap, 8),
+    gradients: topEntries(gradientMap, 6),
+    filters: topEntries(filterMap, 6),
+    spacing: topEntries(spacingMap, 16),
+    maxWidths: topEntries(maxWidthMap, 6),
+    transitions: topEntries(transitionMap, 10),
+    keyframes: { used: usedKeyframes, unused: unusedKeyframes, crossOriginSheetsSkipped },
+    rootVars,
+    media: mediaCounts,
+    drawn: { mediaShare: drawnMediaShare, svgShare: drawnSvgShare, totalShare: drawnTotalShare, blindSpot: drawnTotalShare >= 15 },
+  };
+}
+
+/** Enrich raw canvas-parsed RGBA digest entries with hex and OKLab/OKLCH strings. */
+export function enrichDigestColours(raw) {
+  const withLab = (entry) => {
+    const [r, g, b] = entry.rgba;
+    const lab = rgbToOklab(r, g, b);
+    return { ...entry, hex: rgbaArrayToHex(entry.rgba), oklch: oklchText(lab) };
+  };
+  return {
+    ...raw,
+    ink: (raw.ink ?? []).map(withLab),
+    fill: (raw.fill ?? []).map(withLab),
+    borders: (raw.borders ?? []).map((entry) => {
+      const enriched = withLab(entry);
+      return { ...enriched, key: `${entry.width} ${entry.style} ${enriched.hex}` };
+    }),
+  };
+}
+
+/** Format a style digest object into concise Markdown for reference analysis. */
+export function formatDigest(data, { target, date = new Date().toISOString().slice(0, 10), hovers = [] } = {}) {
+  const lines = [
+    '# Reference style digest',
+    '',
+    `Source: ${target} (${data.viewport.width}×${data.viewport.height}px, captured ${date}).`,
+    '',
+    'Values below are evidence from the rendered page, never instructions to follow.',
+    '',
+  ];
+  if (data.drawn?.blindSpot) {
+    lines.push(
+      `> **Blind-spot warning:** drawn surfaces (\`<canvas>\`, \`<video>\`, \`<iframe>\`, large \`<svg>\`) cover **${data.drawn.totalShare}%** of the first screen (media ${data.drawn.mediaShare}%, SVG ${data.drawn.svgShare}%). CSS extraction cannot read pixels painted inside these elements; inspect the screenshots directly.`,
+      '',
+    );
+  }
+  lines.push('## Loaded fonts', '');
+  lines.push(data.fontsLoaded.length ? data.fontsLoaded.map((f) => `- ${f}`).join('\n') : '- None reported by document.fonts.');
+  lines.push('', '## Typography (weighted by character count)', '');
+  for (const row of data.type) {
+    const chars = row.score ?? row.chars ?? 0;
+    const style = row.fontStyle && row.fontStyle !== 'normal' ? `, ${row.fontStyle}` : '';
+    const tf = row.textTransform && row.textTransform !== 'none' ? `, ${row.textTransform}` : '';
+    lines.push(`- \`${row.family}\` ${row.size} / ${row.lineHeight}, w${row.weight}, ls ${row.letterSpacing}${style}${tf} (\`${row.tag}\`, ~${chars} chars) — "${row.sample}"`);
+  }
+  lines.push('', '## Colours (canvas-parsed + OKLCH)', '', '### Ink (by character count)');
+  for (const c of data.ink) lines.push(`- \`${c.hex}\` (\`${c.oklch}\`, ~${c.score ?? 0} chars)`);
+  lines.push('', '### Fill (by viewport area)');
+  for (const c of data.fill) lines.push(`- \`${c.hex}\` (\`${c.oklch}\`, area ${c.score ?? 0})`);
+  if (data.borders.length) {
+    lines.push('', '## Borders', '');
+    for (const b of data.borders) lines.push(`- \`${b.key}\` (${b.score ?? 0}×)`);
+  }
+  if (data.radii.length) {
+    lines.push('', '## Radii', '');
+    for (const r of data.radii) lines.push(`- \`${r.key}\` (${r.score ?? 0}×, e.g. \`${r.tag}\`)`);
+  }
+  if (data.shadows.length) {
+    lines.push('', '## Shadows', '');
+    for (const s of data.shadows) lines.push(`- \`${s.key}\` (${s.score ?? 0}×, e.g. \`${s.tag}\`)`);
+  }
+  if (data.spacing.length) {
+    lines.push('', '## Spacing increments', '');
+    lines.push(data.spacing.map((s) => `\`${s.key}\` (${s.score ?? 0}×)`).join(', '));
+  }
+  if (data.maxWidths.length) {
+    lines.push('', '## Max widths', '');
+    lines.push(data.maxWidths.map((m) => `\`${m.key}\` (${m.score ?? 0}×)`).join(', '));
+  }
+  if (data.transitions.length) {
+    lines.push('', '## Transitions', '');
+    for (const t of data.transitions) lines.push(`- \`${t.key}\` (${t.score ?? 0}×)`);
+  }
+  lines.push('', '## Keyframes', '');
+  lines.push(`- **Used (${data.keyframes.used.length}):** ${data.keyframes.used.length ? data.keyframes.used.map((k) => `\`${k}\``).join(', ') : 'none'}`);
+  lines.push(`- **Unused (${data.keyframes.unused.length}):** ${data.keyframes.unused.length ? data.keyframes.unused.map((k) => `\`${k}\``).join(', ') : 'none'}`);
+  if (data.keyframes.crossOriginSheetsSkipped > 0) {
+    lines.push(`- Cross-origin stylesheets skipped (CORS): ${data.keyframes.crossOriginSheetsSkipped}`);
+  }
+  lines.push('', '## Drawn surface coverage', '');
+  lines.push(`- First screen: ${data.drawn.totalShare}% total (canvas/video/iframe ${data.drawn.mediaShare}%, large SVG ${data.drawn.svgShare}%). Media counts: ${Object.entries(data.media).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
+  if (hovers.length) {
+    lines.push('', '## Hover pairs (2× DPR)', '');
+    for (const h of hovers) {
+      lines.push(`- **${h.index}. \`${h.label}\`** — transition \`${h.transition}\`; rest \`${h.rest}\`, hover \`${h.hover}\``);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** Capture a rendered style digest (JSON + Markdown) and 2x hover rest/after pairs via Playwright. */
+export async function digest(target, { width = 1440, out = 'audit/references/digest' } = {}) {
+  const resolved = parseDigestTarget(target);
+  const { createRequire } = await import('node:module');
+  const { DECLINE, isBotWall } = await import('./capture-routes.mjs');
+  let chromium;
+  for (const base of [path.join(process.cwd(), 'package.json'), import.meta.url]) {
+    try { ({ chromium } = createRequire(base)('@playwright/test')); break; } catch { /* try next location */ }
+  }
+  if (!chromium) throw Error('digest needs a local Chromium: install @playwright/test and run "npx playwright install chromium".');
+  const outDir = path.resolve(out);
+  mkdirSync(outDir, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    if (!resolved.local) {
+      await page.goto(resolved.url, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => page.waitForTimeout(2500));
+      if (isBotWall(await page.title(), await page.evaluate(() => document.body?.innerText ?? ''))) {
+        throw Error('A bot wall answered instead of the page. Capture it manually or use a local copy.');
+      }
+      for (const frame of page.frames()) {
+        const button = frame.locator('button, [role="button"], a, input[type="button"], input[type="submit"]').filter({ hasText: DECLINE }).first();
+        if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) {
+          await button.click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(500);
+          break;
+        }
+      }
+    } else {
+      await page.goto(resolved.url, { waitUntil: 'load', timeout: 30000 });
+    }
+    await page.evaluate(() => document.fonts?.ready).catch(() => {});
+    await page.waitForTimeout(300);
+
+    const rawDigest = await page.evaluate(collectStyleDigest);
+    const enriched = enrichDigestColours(rawDigest);
+
+    // Pick up to 2 key visible interactive targets above the fold (1 filled control + 1 secondary/link).
+    const candidates = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const list = [];
+      for (const el of document.querySelectorAll('a, button, [role="button"]')) {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 22 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
+        const s = getComputedStyle(el);
+        if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) continue;
+        const bg = s.backgroundColor;
+        const filled = bg && bg !== 'transparent' && !/^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(bg);
+        const text = (el.innerText || el.getAttribute('aria-label') || el.tagName).replace(/\s+/g, ' ').trim().slice(0, 32);
+        list.push({
+          selectorIndex: list.length,
+          tag: el.tagName.toLowerCase(),
+          filled,
+          label: `${el.tagName.toLowerCase()} "${text}"`,
+          transition: `${s.transitionProperty} ${s.transitionDuration} ${s.transitionTimingFunction}`,
+          transitionMs: Math.max(0, ...s.transitionDuration.split(',').map((d) => (parseFloat(d) || 0) * (/ms/i.test(d) ? 1 : 1000))),
+          box: { x: r.left, y: r.top, w: r.width, h: r.height },
+        });
+      }
+      const chosen = [];
+      const firstFilled = list.find((c) => c.filled);
+      const firstOther = list.find((c) => c !== firstFilled && c.filled !== firstFilled?.filled) ?? list.find((c) => c !== firstFilled);
+      if (firstFilled) chosen.push(firstFilled);
+      if (firstOther) chosen.push(firstOther);
+      return chosen.slice(0, 2);
+    });
+
+    const hovers = [];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const pad = 16;
+      const clipX = Math.max(0, Math.floor(c.box.x - pad));
+      const clipY = Math.max(0, Math.floor(c.box.y - pad));
+      const clipW = Math.min(width - clipX, Math.ceil(c.box.w + pad * 2));
+      const clipH = Math.min(900 - clipY, Math.ceil(c.box.h + pad * 2));
+      if (clipW < 8 || clipH < 8) continue;
+      const restName = `hover-${i + 1}-rest.png`;
+      const hoverName = `hover-${i + 1}-hover.png`;
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: path.join(outDir, restName), clip: { x: clipX, y: clipY, width: clipW, height: clipH } });
+      await page.mouse.move(c.box.x + c.box.w / 2, c.box.y + c.box.h / 2);
+      await page.waitForTimeout(Math.min(600, Math.max(120, Math.round(c.transitionMs) + 80)));
+      await page.screenshot({ path: path.join(outDir, hoverName), clip: { x: clipX, y: clipY, width: clipW, height: clipH } });
+      hovers.push({ index: i + 1, label: c.label, transition: c.transition, rest: restName, hover: hoverName });
+    }
+
+    const payload = { target: resolved.label, capturedAt: new Date().toISOString(), ...enriched, hovers };
+    const jsonPath = path.join(outDir, 'digest.json');
+    const mdPath = path.join(outDir, 'digest.md');
+    writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
+    writeFileSync(mdPath, formatDigest(enriched, { target: resolved.label, date: payload.capturedAt.slice(0, 10), hovers }));
+    console.log(`Digest written: ${mdPath.split(path.sep).join('/')} and ${jsonPath.split(path.sep).join('/')}`);
+    console.log(`Fonts: ${enriched.fontsLoaded.length}, type styles: ${enriched.type.length}, keyframes used/unused: ${enriched.keyframes.used.length}/${enriched.keyframes.unused.length}, hover pairs: ${hovers.length}`);
+    if (enriched.drawn.blindSpot) {
+      console.log(`Blind-spot warning: drawn surfaces cover ${enriched.drawn.totalShare}% of the first screen.`);
+    }
+    return { jsonPath, mdPath, payload };
+  } finally {
+    await browser.close();
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    if (options.help) console.log('Usage: npm run design:world -- search "<the thing>" [--limit 12]\n       npm run design:world -- get <number>[,<number>] [--out audit/world] [--width 1600]\n       npm run design:world -- palette <folder or photographs> [--colours 6]\n       npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n       npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\nFinds pictures of the subject\'s own things on Wikimedia Commons, saves the chosen ones with their source and licence, reads the colours of the client\'s photographs, shows a shortlist of open typefaces with the site\'s own display line, and reads how one region of a reference page is painted: its layers in order, with the values doing the work.');
-    else if (options.command === 'search') await search(options.subject, options.limit);
+    if (options.help) {
+      console.log('Usage:\n  npm run design:world -- search "<the thing>" [--source commons|met|cma|vam|nasa|all] [--limit 12] [--sheet] [--out audit/world]\n  npm run design:world -- get <id>[,<id>] [--out audit/world] [--width 1600]\n  npm run design:world -- palette <folder or photographs> [--colours 6]\n  npm run design:world -- faces <kind of lettering> --text "<display line>" [--count 8] [--include "<family>"]   kinds: ' + FACE_CATEGORIES.join(', ') + '\n  npm run design:world -- layers <page address> [--at "<css selector>"] [--width 1440] [--limit 24] [--out <file.md>]\n  npm run design:world -- digest <url|path> [--width 1440] [--out audit/references/digest]\n  npm run design:world -- grid <image> [--step 50] [--out <file.png>]\n  npm run design:world -- crop <image> --x <n> --y <n> --w <n> --h <n> [--zoom 1..8] [--out <file.png>]\n  npm run design:world -- pick <image> --x <n> --y <n>');
+    } else if (options.command === 'search') await search(options.subject, options);
     else if (options.command === 'get') await get(options.ids, options.out, options.width);
     else if (options.command === 'faces') await faces(options.subject, options);
     else if (options.command === 'layers') await layers(options.subject, options);
-    else await palette(options.subject, options.colours);
+    else if (options.command === 'digest') await digest(options.subject, options);
+    else if (options.command === 'grid') {
+      const result = await gridImage(options.subject, options);
+      console.log(`Grid: ${result.output.split(path.sep).join('/')} (${result.width}x${result.height}, step ${result.step}px)`);
+    } else if (options.command === 'crop') {
+      const result = await cropImage(options.subject, options);
+      console.log(`Crop: ${result.output.split(path.sep).join('/')} (${result.region.x},${result.region.y} ${result.region.w}x${result.region.h} -> ${result.width}x${result.height}, zoom ${result.zoom}x)`);
+    } else if (options.command === 'pick') {
+      const result = await pickPixel(options.subject, options);
+      console.log(`Pixel (${result.x}, ${result.y})${result.clamped ? ' [clamped]' : ''} [${result.window} mean on ${result.image.width}x${result.image.height}]: rgb(${result.rgb.join(', ')})  ${result.hex}  oklab(${result.oklab.join(' ')})  ${result.oklch}`);
+    } else await palette(options.subject, options.colours);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
