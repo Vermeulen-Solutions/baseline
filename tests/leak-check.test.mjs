@@ -98,7 +98,7 @@ test('scanDirectoryForLeaks detects expanded token prefixes, DB URIs, credential
     try {
       const placeholder = ['postgres://user', 'pass@example.com/db'].join(':');
       const publishable = ['pk', 'live', alpha].join('_');
-      writeFileSync(join(cleanRoot, 'app.js'), `const dsn = "${placeholder}"; const pk = "${publishable}"; const x = this.internal; const y = obj.internal;`);
+      writeFileSync(join(cleanRoot, 'app.js'), `const dsn = "${placeholder}"; const pk = "${publishable}"; const x = this.internal; const y = obj.internal; const kw = "for.foreach.goto.if.implicit.in.interface.internal.is.lock.namespace";`);
       assert.deepEqual(scanDirectoryForLeaks(cleanRoot), []);
     } finally {
       rmSync(cleanRoot, { recursive: true, force: true });
