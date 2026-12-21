@@ -125,10 +125,28 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
     catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
   };
   const entries = [], retired = [], payloads = new Map();
+  const skillQueue = [], skillSeen = new Set();
+  const skillLinkPattern = /(?:\[[^\]]*\]\(([^)#?\s]+)(?:[#?][^)]*)?\)|`((?:\.\.?\/|references\/|agents\/)[^`\s*<>]+)`)/g;
+  const enqueueSkillLinks = (fromTarget, contentBytes) => {
+    if (!fromTarget.startsWith('.agents/skills/') || !/\.(?:md|html)$/.test(fromTarget)) return;
+    const text = String(contentBytes);
+    for (const match of text.matchAll(skillLinkPattern)) {
+      const raw = match[1] || match[2];
+      if (!raw || /^(?:https?:|mailto:|#)/.test(raw) || /[<>*{}$\s\\]/.test(raw)) continue;
+      let candidate;
+      try { candidate = safe(path.posix.normalize(path.posix.join(path.posix.dirname(fromTarget), raw))); } catch { continue; }
+      if (!/\.(?:md|html|ya?ml)$/.test(candidate) || /(?:^|\/)(?:node_modules|\.DS_Store)(?:\/|$)/.test(candidate)) continue;
+      if (Object.hasOwn(managed.files, candidate) || skillSeen.has(candidate)) continue;
+      if (!selected(candidate, { ownership: 'shared', source: candidate }, config.skills)) continue;
+      skillSeen.add(candidate);
+      skillQueue.push(candidate);
+    }
+  };
   for (const [target, record] of Object.entries(managed.files)) {
     if (!selected(target, record, config.skills)) continue;
     const incoming = await readIncoming(record.source);
     if (incoming === null) { retired.push({ target, source: record.source, baseHash: record.sha256, present: await bytes(root, target) !== null }); continue; }
+    enqueueSkillLinks(target, incoming);
     const incomingHash = hash(incoming);
     if (incomingHash === record.sha256) continue;
     const current = await bytes(root, target);
@@ -136,6 +154,19 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
     const migration = await migrationReasons(root, target, incoming);
     entries.push({ target, source: record.source, baseHash: record.sha256, currentHash, incomingHash, migrationReasons: migration, conflict: migration.length > 0 || currentHash !== record.sha256 && currentHash !== incomingHash });
     payloads.set(`.baseline/updates/${commit}/files/${target}`, incoming);
+  }
+  // Discover newly added/split reference files linked from already-installed skills without
+  // widening membership to uninstalled skills or non-skill paths.
+  while (skillQueue.length) {
+    const candidate = skillQueue.shift();
+    const incoming = await readIncoming(candidate);
+    if (incoming === null) continue;
+    enqueueSkillLinks(candidate, incoming);
+    const incomingHash = hash(incoming);
+    const current = await bytes(root, candidate);
+    const currentHash = current === null ? null : localHash(current, incomingHash);
+    entries.push({ target: candidate, source: candidate, baseHash: null, currentHash, incomingHash, added: true, migrationReasons: [], conflict: currentHash !== null && currentHash !== incomingHash });
+    payloads.set(`.baseline/updates/${commit}/files/${candidate}`, incoming);
   }
   const stage = { schemaVersion: 1, commit, platformProfile: config.platformProfile, managedHash: hash(await bytes(root, '.baseline/managed-files.json')), configHash: hash(await bytes(root, 'baseline.config.json')), exceptionsHash: hash(await bytes(root, 'audit/design-gate-exceptions.json')), entries, retired };
   // All reads and validation finish before any staging writes.
@@ -159,17 +190,19 @@ export async function applyBaseline({ root = process.cwd(), commit } = {}) {
   const writes = [], conflicts = [], migrations = {}, seen = new Set(), retired = [];
   for (const entry of stage.entries) {
     safe(entry.target);
-    const record = managed.files[entry.target];
-    if (seen.has(entry.target) || !record || !selected(entry.target, record, config.skills) || entry.source !== record.source || entry.baseHash !== record.sha256 || !digest(entry.incomingHash)) throw new Error('Stage exceeds installed profile membership');
+    const isAddedSkill = entry.added === true;
+    const record = isAddedSkill ? { ownership: 'shared', source: entry.target } : managed.files[entry.target];
+    if (seen.has(entry.target) || !record || !selected(entry.target, record, config.skills) || entry.source !== record.source || !digest(entry.incomingHash)) throw new Error('Stage exceeds installed profile membership');
+    if (isAddedSkill ? (entry.baseHash !== null || Object.hasOwn(managed.files, entry.target) || !entry.target.startsWith('.agents/skills/')) : entry.baseHash !== record.sha256) throw new Error('Stage exceeds installed profile membership');
     seen.add(entry.target);
     const current = await bytes(root, entry.target);
-    const currentHash = current === null ? null : localHash(current, record.sha256, entry.incomingHash);
+    const currentHash = current === null ? null : localHash(current, isAddedSkill ? null : record.sha256, entry.incomingHash);
     if (entry.currentHash !== currentHash) throw new Error('Local file changed after staging: ' + entry.target);
     const incoming = await bytes(root, `.baseline/updates/${commit}/files/${entry.target}`);
     if (!incoming || hash(incoming) !== entry.incomingHash) throw new Error('Staged bytes changed: ' + entry.target);
     const migration = await migrationReasons(root, entry.target, incoming);
     if (migration.length) { conflicts.push(entry.target); migrations[entry.target] = migration; continue; }
-    if (currentHash !== record.sha256 && currentHash !== entry.incomingHash) { conflicts.push(entry.target); continue; }
+    if (isAddedSkill ? (currentHash !== null && currentHash !== entry.incomingHash) : (currentHash !== record.sha256 && currentHash !== entry.incomingHash)) { conflicts.push(entry.target); continue; }
     writes.push([entry.target, incoming]);
     managed.files[entry.target] = { ...record, sha256: entry.incomingHash, lastUpdateCommit: commit };
     const gate = exceptions.find(e => e.path === entry.target);
@@ -190,7 +223,11 @@ export async function applyBaseline({ root = process.cwd(), commit } = {}) {
     retired.push({ target: item.target, source: item.source, present, record: present ? 'kept' : 'removed' });
   }
   // Preflight every path/hash before applying any update; no force overwrite option.
-  for (const [relative, incoming] of writes) await fs.writeFile(await file(root, relative), incoming);
+  for (const [relative, incoming] of writes) {
+    const target = await file(root, relative);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, incoming);
+  }
   managed.lastSync = { commit, applied: writes.map(([f]) => f), conflicts, migrations, ...(retired.length ? { retired } : {}) };
   const exceptionBytes = json(exceptions);
   if (managed.files['audit/design-gate-exceptions.json']) managed.files['audit/design-gate-exceptions.json'].sha256 = hash(exceptionBytes);

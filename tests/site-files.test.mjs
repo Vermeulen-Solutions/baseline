@@ -105,3 +105,23 @@ test('--files adopts exactly the named files and leaves other behind files alone
     assert.deepEqual(plan(site, { files: ['src/components/Hours.astro', 'src/lib/opening-hours.ts'] }).adopting, ['src/components/Hours.astro', 'src/lib/opening-hours.ts']);
   } finally { fs.rmSync(site, { recursive: true, force: true }); }
 });
+
+test('without --files, behind scripts transitively adopt missing Baseline-owned scripts/lib siblings', () => {
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'site-files-'));
+  try {
+    const pkg = JSON.parse(head('package.json').toString('utf8'));
+    fs.writeFileSync(path.join(site, 'package.json'), JSON.stringify({ dependencies: pkg.dependencies, devDependencies: pkg.devDependencies }));
+    const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true }); fs.writeFileSync(path.join(site, file), bytes); };
+    const older = file => execFileSync('git', ['show', `${execFileSync('git', ['log', '--format=%H', '-2', '--', file]).toString().trim().split('\n')[1]}:${file}`]);
+    write('scripts/audit-ui.mjs', older('scripts/audit-ui.mjs'));
+    write('scripts/capture-routes.mjs', head('scripts/capture-routes.mjs'));
+    const result = plan(site);
+    assert.ok(result.adopting.includes('scripts/audit-ui.mjs'));
+    assert.ok(result.adopting.includes('scripts/lib/audit-ui-rules.mjs'));
+    assert.equal(result.entries.find(entry => entry.target === 'scripts/audit-ui.mjs').status, 'behind');
+    const written = apply(result);
+    assert.ok(written.includes('scripts/audit-ui.mjs'));
+    assert.ok(written.includes('scripts/lib/audit-ui-rules.mjs'));
+    assert.ok(fs.readFileSync(path.join(site, 'scripts/lib/audit-ui-rules.mjs')).equals(head('scripts/lib/audit-ui-rules.mjs')));
+  } finally { fs.rmSync(site, { recursive: true, force: true }); }
+});
