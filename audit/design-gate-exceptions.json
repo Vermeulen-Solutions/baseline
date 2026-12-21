@@ -658,13 +658,13 @@
   },
   {
     "path": "src/plugins/editorial-order/admin.tsx",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "039dd6db07354380863b2cb8fb4bab559adb87ec56777c5b812a1aabd1ac66b1"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard, cached pointerdown row rects, 4px drag slop, lostpointercapture/Escape cancel, and polite live-region announcements; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "d1540d4c4d899a49a1f17fc77cb28fdf4161b95df713154fc9e107cca728ce7e"
   },
   {
     "path": "src/plugins/editorial-order/config.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "404a6102d63d819d03dd5cf70235e0ba0f7e25f2457c0b43360f94d07d5a0af4"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes polite move announcement template; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "da1215c6cbfb4411a71fe95db89e98d53cbcc9a34a3e95178ad04f8b1b410d7a"
   },
   {
     "path": "src/plugins/editorial-order/index.ts",
@@ -683,8 +683,8 @@
   },
   {
     "path": "src/plugins/editorial-order/styles.css",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow fallback and readable Kumo danger text token; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "dd1da760540f95e774fa8990272280fcb0e993ad0ab889df676405d7757c54d3"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow fallback, readable Kumo danger text token, and visually hidden live-region class; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "86e49a986b829c6d0bff961780045148d122cbc2ea7836432764bd1af75b966b"
   },
   {
     "path": "src/plugins/editor-ui/admin.tsx",

@@ -492,11 +492,13 @@ iframe {
 .compare-stage iframe { position: absolute; inset: 0; width: 100% !important; height: 100% !important; border-radius: 0; outline: 0; box-shadow: none; }
 .compare-top { position: absolute; inset: 0; clip-path: inset(0 50% 0 0); z-index: 2; }
 .compare-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; background: var(--accent); z-index: 5; cursor: ew-resize; touch-action: none; }
+.compare-divider::before { content: ""; position: absolute; inset-block: 0; left: 50%; width: 12px; transform: translateX(-50%); background: transparent; cursor: ew-resize; }
 .compare-divider::after {
   content: "⇄"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: 28px; height: 28px; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
   font-weight: 700; display: grid; place-items: center;
 }
+.compare-divider:focus-visible, .resize-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compare-badge {
   position: absolute; top: 10px; z-index: 6; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   background: rgba(17, 17, 20, 0.9); border: 1px solid var(--line-strong); pointer-events: none;
@@ -507,6 +509,10 @@ iframe {
 .resize-handle { width: 14px; margin-left: 4px; flex: 0 0 auto; cursor: ew-resize; display: grid; place-items: center; border-radius: 999px; touch-action: none; }
 .resize-grip { width: 4px; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.22); }
 .resize-handle:hover .resize-grip, .resize-handle[data-dragging="true"] .resize-grip { background: var(--accent); }
+@media (pointer: coarse) {
+  .compare-divider::before { width: 24px; }
+  .resize-handle { width: 24px; }
+}
 
 /* Compact floating interaction mode bar */
 .mode-pill {

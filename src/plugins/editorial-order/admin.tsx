@@ -38,8 +38,17 @@ function EditorialOrderPage() {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
-  // The drag origin lives in a ref: a quick drag can end before React re-renders with the new state.
-  const dragFrom = useRef<number | null>(null);
+  // Drag state lives in a ref so fast drags stay consistent and cached row rects avoid per-move layout reads.
+  const dragState = useRef<{
+    from: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    rects: Array<{ top: number; height: number }>;
+    active: boolean;
+    over: number;
+    element: HTMLLIElement | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,35 +75,81 @@ function EditorialOrderPage() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty, saving]);
+  const cancelDrag = useCallback(() => {
+    const state = dragState.current;
+    if (!state) return false;
+    dragState.current = null;
+    try { state.element?.releasePointerCapture(state.pointerId); } catch {}
+    setDragging(null);
+    setOver(null);
+    return true;
+  }, []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && dragState.current) {
+        event.preventDefault();
+        cancelDrag();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cancelDrag]);
   const shift = (from: number, to: number, focus = false) => {
+    if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) return;
+    const item = rows[from];
     setRows(current => move(current, from, to));
-    setMessage(null);
+    setMessage({ kind: 'status', text: TEXT.moved(titleOf(item), to + 1, rows.length) });
     if (focus) requestAnimationFrame(() => listRef.current?.querySelectorAll<HTMLElement>('[data-handle]')[to]?.focus());
   };
 
   // Pointer events cover mouse, pen and touch; HTML5 drag-and-drop does not fire on touch screens.
   // A mouse grabs a row anywhere; touch grabs only the ⠿ handle (touch-action: none) so the page still scrolls.
-  const targetIndex = (clientY: number) => dropIndex([...(listRef.current?.children ?? [])].map(item => item.getBoundingClientRect()), clientY);
+  const DRAG_SLOP_PX = 4;
   const startDrag = (event: React.PointerEvent<HTMLLIElement>, index: number) => {
     const target = event.target as HTMLElement;
     const onHandle = Boolean(target.closest('[data-handle]'));
     if (saving || event.button !== 0 || (!onHandle && (event.pointerType !== 'mouse' || target.closest('button, a')))) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragFrom.current = index;
-    setDragging(index);
-    setOver(index);
+    const scrollY = window.scrollY || 0;
+    const rects = [...(listRef.current?.children ?? [])].map(item => {
+      const rect = item.getBoundingClientRect();
+      return { top: rect.top + scrollY, height: rect.height };
+    });
+    dragState.current = {
+      from: index,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      rects,
+      active: false,
+      over: index,
+      element: event.currentTarget,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
   };
   const moveDrag = (event: React.PointerEvent<HTMLLIElement>) => {
-    if (dragFrom.current === null) return;
-    const next = targetIndex(event.clientY);
-    if (next !== over) setOver(next);
+    const state = dragState.current;
+    if (!state || event.pointerId !== state.pointerId) return;
+    if (!state.active) {
+      if (Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < DRAG_SLOP_PX) return;
+      state.active = true;
+      setDragging(state.from);
+    }
+    const next = dropIndex(state.rects, event.clientY + (window.scrollY || 0));
+    if (next !== state.over) {
+      state.over = next;
+      setOver(next);
+    }
   };
   const endDrag = (event: React.PointerEvent<HTMLLIElement>, commit: boolean) => {
-    const from = dragFrom.current;
-    if (from === null) return;
-    dragFrom.current = null;
-    if (commit) shift(from, targetIndex(event.clientY));
+    const state = dragState.current;
+    if (!state || event.pointerId !== state.pointerId) return;
+    dragState.current = null;
+    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch {}
+    if (commit && state.active) {
+      const next = dropIndex(state.rects, event.clientY + (window.scrollY || 0));
+      if (next !== state.from) shift(state.from, next);
+    }
     setDragging(null);
     setOver(null);
   };
@@ -149,6 +204,7 @@ function EditorialOrderPage() {
         onPointerMove={moveDrag}
         onPointerUp={event => endDrag(event, true)}
         onPointerCancel={event => endDrag(event, false)}
+        onLostPointerCapture={event => endDrag(event, false)}
       >
         <button
           type="button" data-handle className="site-order-handle" disabled={saving}
@@ -175,7 +231,10 @@ function EditorialOrderPage() {
       <Button type="button" variant="secondary" disabled={!dirty || saving} onClick={restore}>{TEXT.restore}</Button>
       {dirty && !saving && <span className="site-order-unsaved">{TEXT.unsaved}</span>}
     </div>
-    {message && <p role={message.kind} className={`site-order-message is-${message.kind}`}>{message.text}</p>}
+    <div role="status" aria-live="polite" aria-atomic="true" className={message?.kind === 'status' ? 'site-order-message is-status' : 'site-order-sr-only'}>
+      {message?.kind === 'status' ? message.text : ''}
+    </div>
+    {message?.kind === 'alert' && <p role="alert" className="site-order-message is-alert">{message.text}</p>}
   </section>;
 }
 

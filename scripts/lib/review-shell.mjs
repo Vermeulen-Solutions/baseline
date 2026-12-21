@@ -176,7 +176,7 @@ ${SHELL_CSS}
           <div class="compare-top" id="compare-top">
             <iframe id="compare-frame-left" title="Local branch preview" src="about:blank"></iframe>
           </div>
-          <div class="compare-divider" id="compare-divider" role="separator" aria-orientation="vertical" aria-label="Drag to compare" tabindex="0"></div>
+          <div class="compare-divider" id="compare-divider" role="separator" aria-orientation="vertical" aria-label="Drag to compare" aria-controls="compare-top" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
         </div>` : ''}
       </main>
 

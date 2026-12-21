@@ -2002,6 +2002,28 @@
         this._syncComposerQuickKeep();
       });
 
+      const updateRegionDragBox = (drag) => {
+        if (!drag || !drag.active) return;
+        const sx = window.scrollX || 0;
+        const sy = window.scrollY || 0;
+        const left = Math.min(drag.startPageX, drag.curPageX) - sx;
+        const top = Math.min(drag.startPageY, drag.curPageY) - sy;
+        const width = Math.abs(drag.curPageX - drag.startPageX);
+        const height = Math.abs(drag.curPageY - drag.startPageY);
+        this.els.regionDragBox.hidden = false;
+        this.els.regionDragBox.style.left = `${left}px`;
+        this.els.regionDragBox.style.top = `${top}px`;
+        this.els.regionDragBox.style.width = `${width}px`;
+        this.els.regionDragBox.style.height = `${height}px`;
+      };
+
+      const cancelDrag = () => {
+        if (!this._drag) return false;
+        this._drag = null;
+        this.els.regionDragBox.hidden = true;
+        return true;
+      };
+
       const onPointerMove = (event) => {
         if (this.state.pickMode && this.state.selected.length > 0 && !this.els.selectBar.hidden) {
           const rect = this.els.selectBar.getBoundingClientRect();
@@ -2041,10 +2063,14 @@
         if (!activePickTool) return;
         if (this._activeCopyEdit) return;
         if (this.state.pickMode && this._drag) {
-          this._drag.curX = event.clientX;
-          this._drag.curY = event.clientY;
-          const dx = event.clientX - this._drag.startX;
-          const dy = event.clientY - this._drag.startY;
+          const sx = window.scrollX || 0;
+          const sy = window.scrollY || 0;
+          const curPageX = event.clientX + sx;
+          const curPageY = event.clientY + sy;
+          this._drag.curPageX = curPageX;
+          this._drag.curPageY = curPageY;
+          const dx = curPageX - this._drag.startPageX;
+          const dy = curPageY - this._drag.startPageY;
           if (!this._drag.active && Math.hypot(dx, dy) > 12) {
             this._drag.active = true;
             this.state.hoverEl = null;
@@ -2052,15 +2078,7 @@
             this.els.hoverTip.hidden = true;
           }
           if (this._drag.active) {
-            const left = Math.min(this._drag.startX, event.clientX);
-            const top = Math.min(this._drag.startY, event.clientY);
-            const width = Math.abs(dx);
-            const height = Math.abs(dy);
-            this.els.regionDragBox.hidden = false;
-            this.els.regionDragBox.style.left = `${left}px`;
-            this.els.regionDragBox.style.top = `${top}px`;
-            this.els.regionDragBox.style.width = `${width}px`;
-            this.els.regionDragBox.style.height = `${height}px`;
+            updateRegionDragBox(this._drag);
             return;
           }
         }
@@ -2084,11 +2102,14 @@
         event.preventDefault();
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
         if (this.state.pickMode && event.type === 'pointerdown' && event.button === 0 && !event.shiftKey) {
+          const sx = window.scrollX || 0;
+          const sy = window.scrollY || 0;
           this._drag = {
-            startX: event.clientX,
-            startY: event.clientY,
-            curX: event.clientX,
-            curY: event.clientY,
+            pointerId: event.pointerId,
+            startPageX: event.clientX + sx,
+            startPageY: event.clientY + sy,
+            curPageX: event.clientX + sx,
+            curPageY: event.clientY + sy,
             active: false,
           };
         }
@@ -2100,24 +2121,27 @@
         this._drag = null;
         this.els.regionDragBox.hidden = true;
         if (!this.state.pickMode || !drag.active) return;
-        const endX = Number.isFinite(event.clientX) ? event.clientX : drag.curX;
-        const endY = Number.isFinite(event.clientY) ? event.clientY : drag.curY;
-        const left = Math.min(drag.startX, endX);
-        const top = Math.min(drag.startY, endY);
-        const width = Math.round(Math.abs(endX - drag.startX));
-        const height = Math.round(Math.abs(endY - drag.startY));
+        const sx = window.scrollX || 0;
+        const sy = window.scrollY || 0;
+        const endPageX = Number.isFinite(event.clientX) ? event.clientX + sx : drag.curPageX;
+        const endPageY = Number.isFinite(event.clientY) ? event.clientY + sy : drag.curPageY;
+        const left = Math.min(drag.startPageX, endPageX) - sx;
+        const top = Math.min(drag.startPageY, endPageY) - sy;
+        const width = Math.round(Math.abs(endPageX - drag.startPageX));
+        const height = Math.round(Math.abs(endPageY - drag.startPageY));
         if (width >= 12 && height >= 12) {
           this._suppressNextClick = true;
           window.setTimeout(() => { this._suppressNextClick = false; }, 200);
           event.preventDefault();
           event.stopPropagation();
-          this._openRegionComposer({ left, top, width, height }, endX, endY);
+          this._openRegionComposer({ left, top, width, height }, endPageX - sx, endPageY - sy);
         }
       };
 
-      const onPointerCancel = () => {
-        this._drag = null;
-        this.els.regionDragBox.hidden = true;
+      const onPointerCancel = (event) => {
+        if (!this._drag) return;
+        if (event && typeof event.pointerId === 'number' && typeof this._drag.pointerId === 'number' && event.pointerId !== this._drag.pointerId) return;
+        cancelDrag();
       };
 
       const onClickCapture = (event) => {
@@ -2201,6 +2225,10 @@
           if (this._activeCopyEdit) {
             event.preventDefault();
             return this._cancelActiveCopyEdit(true);
+          }
+          if (this._drag) {
+            event.preventDefault();
+            return cancelDrag();
           }
           if (!this.els.sendPopover.hidden) {
             event.preventDefault();
@@ -2295,7 +2323,10 @@
         }
       };
 
-      const onScrollOrResize = () => this._scheduleLayout();
+      const onScrollOrResize = () => {
+        if (this._drag?.active) updateRegionDragBox(this._drag);
+        this._scheduleLayout();
+      };
       const onRouteChange = () => {
         this.state.activeId = null;
         this._cancelActiveCopyEdit(true);
@@ -2310,6 +2341,7 @@
       window.addEventListener('mousedown', onPointerDownCapture, true);
       window.addEventListener('pointerup', onPointerUpCapture, true);
       window.addEventListener('pointercancel', onPointerCancel, true);
+      window.addEventListener('lostpointercapture', onPointerCancel, true);
       window.addEventListener('click', onClickCapture, true);
       window.addEventListener('keydown', onKeyDown, true);
       window.addEventListener('keyup', onKeyUp, true);
@@ -2331,6 +2363,7 @@
         window.removeEventListener('mousedown', onPointerDownCapture, true);
         window.removeEventListener('pointerup', onPointerUpCapture, true);
         window.removeEventListener('pointercancel', onPointerCancel, true);
+        window.removeEventListener('lostpointercapture', onPointerCancel, true);
         window.removeEventListener('click', onClickCapture, true);
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keyup', onKeyUp, true);
@@ -2454,7 +2487,7 @@
 
       let finished = false;
       const cleanup = () => {
-        el.removeEventListener('keydown', onKeyDown);
+        el.removeEventListener('keydown', onKeyDown, true);
         el.removeEventListener('blur', onBlur);
         if (hadAttr && prevAttr !== null) el.setAttribute('contenteditable', prevAttr);
         else el.removeAttribute('contenteditable');
@@ -2514,11 +2547,12 @@
       };
 
       const onKeyDown = (event) => {
-        if (event.key === 'Escape') {
+        const composing = event.isComposing || event.keyCode === 229;
+        if (event.key === 'Escape' && !composing) {
           event.preventDefault();
           event.stopPropagation();
           finish(true);
-        } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        } else if (event.key === 'Enter' && !event.shiftKey && !composing) {
           event.preventDefault();
           event.stopPropagation();
           finish(false);
