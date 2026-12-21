@@ -35,8 +35,9 @@ const PLACEHOLDER_PASS_RE = /^(?:pass(?:word|wd)?|secret|token|example|xxx+|\*+|
 
 const PRIVATE_HOST_PATTERN = /\b[\w-]+\.ts\.net\b/i;
 // Match URL-scoped *.internal, multi-label *.internal (e.g. api.prod.internal, host.docker.internal),
-// and *.corp / *.intranet / *.home.arpa without flagging JS property reads like `obj.internal`.
-const INTERNAL_HOST_PATTERN = /(?:https?:\/\/[A-Za-z0-9-]{1,63}\.internal\b|\b[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}\.internal\b|\b[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,6}\.(?:corp|intranet|home\.arpa)\b)/i;
+// and *.corp / *.intranet / *.home.arpa without flagging JS property reads like `obj.internal`
+// or dot-joined keyword/identifier chains like `...interface.internal.is.lock...`.
+const INTERNAL_HOST_PATTERN = /(?:https?:\/\/[A-Za-z0-9-]{1,63}\.internal\b|\b[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}\.internal(?![A-Za-z0-9_-]|\.[A-Za-z0-9-])|\b[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,6}\.(?:corp|intranet|home\.arpa)(?![A-Za-z0-9_-]|\.[A-Za-z0-9-]))/i;
 const LOCAL_USER_PATH_PATTERN = /(?:^|[\s"'=(`>])(?:\/Users\/[A-Za-z0-9._-]+\/|\/home\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\\\Users\\\\[A-Za-z0-9._-]+\\\\|[A-Za-z]:\/Users\/[A-Za-z0-9._-]+\/|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\)/;
 const LOOPBACK_ORIGIN_PATTERN = /https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?=[/"'\s<>`]|$)/i;
 
