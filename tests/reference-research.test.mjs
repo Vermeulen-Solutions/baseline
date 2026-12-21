@@ -296,3 +296,44 @@ test('cited digest and layers paths must exist on disk, and requireMeasured chec
   }), []);
   assert.doesNotMatch(concreteNotes.join('\n'), /Traits & analogs/);
 });
+
+test('optional ### Anti-references stays non-blocking when omitted and validates Captured paths when present', () => {
+  // Omitted ### Anti-references passes cleanly (backwards compatible).
+  assert.deepEqual(validateReferences(file(), images(2)), []);
+
+  const antiRefFolder = `\n### Anti-references\n#### d — generic studio template\n- **Captured:** audit/references/d/\n- **Why not:** repeated eyebrow chips over equal three-column cards\n`;
+  const withFolder = file().replace('\n### Concepts against the bar', `${antiRefFolder}\n### Concepts against the bar`);
+
+  // Existing folder with >= 1 screenshot passes.
+  assert.deepEqual(validateReferences(withFolder, {
+    capturedImages: (dir) => (dir === 'audit/references/d/' ? 1 : 2),
+  }), []);
+
+  // Missing folder or 0 screenshots fails with actionable message.
+  const emptyFolder = validateReferences(withFolder, {
+    capturedImages: (dir) => (dir === 'audit/references/d/' ? 0 : 2),
+  });
+  assert.match(emptyFolder.join('\n'), /Anti-references: Captured folder audit\/references\/d\/ needs at least one screenshot/);
+
+  // Single screenshot file path passes when it exists and fails when missing.
+  const antiRefFile = `\n### Anti-references\n#### d — rejected concept\n- **Captured:** \`audit/references/d/desktop.png\`\n- **Why not:** dark glass panels obscured the product photography\n`;
+  const withFile = file().replace('\n### Concepts against the bar', `${antiRefFile}\n### Concepts against the bar`);
+  assert.deepEqual(validateReferences(withFile, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/d/desktop.png',
+  }), []);
+  const missingFile = validateReferences(withFile, {
+    ...images(2),
+    exists: () => false,
+  });
+  assert.match(missingFile.join('\n'), /Anti-references: Captured cites audit\/references\/d\/desktop\.png, which does not exist/);
+
+  // Placeholder Captured or Why not fails cleanly.
+  const placeholderAnti = file().replace(
+    '\n### Concepts against the bar',
+    `\n### Anti-references\n#### d — rejected\n- **Captured:** audit/references/<id>/\n- **Why not:** <reason>\n\n### Concepts against the bar`,
+  );
+  const placeholderErrors = validateReferences(placeholderAnti, images(2)).join('\n');
+  assert.match(placeholderErrors, /Anti-references: Captured needs a concrete screenshot file or folder path/);
+  assert.match(placeholderErrors, /Anti-references: Why not needs a concrete one-line reason/);
+});

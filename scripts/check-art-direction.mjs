@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -204,6 +204,131 @@ export function validateHeader(markdown, { required = false } = {}) {
 // those files, and the gate checks that they are there.
 export const SOURCE_BAR = Object.freeze({ total: 4, client: 2, world: 2 });
 export const WORLD_SOURCES_DIR = 'audit/world/';
+export const SETTLED_DIR = 'audit/settled/';
+
+const KNOWN_REPO_ROOTS = '(?:src|audit|public|profiles|docs|scripts|tests)';
+
+function stripFences(markdown) {
+  let fence = null;
+  return String(markdown ?? '').split(/\r?\n/).filter(line => {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      return false;
+    }
+    return !fence;
+  }).join('\n');
+}
+
+function normalizeRepoPath(raw) {
+  return String(raw ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '');
+}
+
+function extractRepoPaths(line, { bareSettledOnly = false } = {}) {
+  const paths = [];
+  const seen = new Set();
+  const add = raw => {
+    const clean = normalizeRepoPath(raw);
+    if (!clean || /^https?:\/\//i.test(clean) || clean.startsWith('/') || clean.startsWith('.')) return;
+    if (!clean.includes('/') || !/\.[A-Za-z0-9]{1,8}$/.test(clean)) return;
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    paths.push(clean);
+  };
+  const text = String(line ?? '');
+  for (const match of text.matchAll(/`([^`\s]+)`/g)) {
+    const normalized = normalizeRepoPath(match[1]);
+    if (/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]{1,8}$/.test(normalized)) add(normalized);
+  }
+  const barePattern = bareSettledOnly
+    ? /(?:^|[\s(,;:>→—–-])((?:\.\/)?audit\/settled\/[^\s`),;]+\.md)(?=$|[\s),;:>—–-])/g
+    : new RegExp(`(?:^|[\\s(,;:>→—–-])((?:\\.\\/)?${KNOWN_REPO_ROOTS}\\/[^\\s\`),;]+\\.[A-Za-z0-9]{1,8})(?=$|[\\s),;:>—–-])`, 'g');
+  for (const match of text.matchAll(barePattern)) add(match[1]);
+  return paths;
+}
+
+/** Entries under `- **Settled Treatments:**` inside `## Art Direction Record` (inline and/or indented bullets). */
+export function settledTreatments(markdown) {
+  const section = recordSection(markdown);
+  const at = section.findIndex(line => /^\s*- \*\*Settled Treatments:\*\*/.test(line));
+  if (at < 0) return [];
+  const entries = [];
+  const inline = section[at].replace(/^\s*- \*\*Settled Treatments:\*\*/, '').trim();
+  if (inline) entries.push(inline);
+  for (const line of section.slice(at + 1)) {
+    if (/^\s*- \*\*/.test(line) || !/^\s+- /.test(line)) break;
+    const item = line.replace(/^\s+- /, '').trim();
+    if (item) entries.push(item);
+  }
+  return entries;
+}
+
+/** Validates structural file references inside an `audit/settled/<slug>.md` exemplar record. */
+export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = () => true } = {}) {
+  const prose = stripFences(exemplarMarkdown);
+  const field = name => (prose.match(new RegExp(`^\\s*- (?:\\*\\*)?${name}:(?:\\*\\*)?[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
+  const errors = [];
+
+  const sourceVal = field('Source');
+  const sourcePaths = extractRepoPaths(sourceVal);
+  if (!sourceVal || isUndecided(sourceVal) || !sourcePaths.length) {
+    errors.push(`${filePath}: Source must cite an existing component or template file (for example \`src/components/Card.astro\`).`);
+  } else {
+    for (const p of sourcePaths) {
+      if (!exists(p)) errors.push(`${filePath}: Source cites \`${p}\`, which does not exist on disk.`);
+    }
+  }
+
+  const doVal = field('Do');
+  const doPaths = extractRepoPaths(doVal);
+  if (!doVal || isUndecided(doVal) || !doPaths.length) {
+    errors.push(`${filePath}: Do must cite at least one existing capture path (390 and 1440 screenshots).`);
+  } else {
+    for (const p of doPaths) {
+      if (!exists(p)) errors.push(`${filePath}: Do cites \`${p}\`, which does not exist on disk.`);
+    }
+  }
+
+  const avoidLineMatch = prose.match(/^\s*- (?:\*\*)?Avoid:(?:\*\*)?[ \t]*(.*)$/mi);
+  if (avoidLineMatch) {
+    const avoidVal = avoidLineMatch[1].trim();
+    if (!avoidVal || isUndecided(avoidVal)) {
+      errors.push(`${filePath}: Avoid needs a concrete capture path or one-line note (omit the line when no failed variant exists).`);
+    } else {
+      for (const p of extractRepoPaths(avoidVal)) {
+        if (!exists(p)) errors.push(`${filePath}: Avoid cites \`${p}\`, which does not exist on disk.`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+/** Validates cited repo paths and `audit/settled/<slug>.md` exemplars under `- **Settled Treatments:**`. */
+export function validateSettledTreatments(markdown, { exists = () => true, readFile = null } = {}) {
+  const entries = settledTreatments(markdown);
+  if (!entries.length) return [];
+  const errors = [];
+  const checkedExemplars = new Set();
+  for (const entry of entries) {
+    if (isUndecided(entry)) {
+      errors.push(`Settled Treatments contains an unresolved placeholder: ${entry}`);
+      continue;
+    }
+    for (const file of extractRepoPaths(entry, { bareSettledOnly: true })) {
+      if (!exists(file)) {
+        errors.push(`Settled Treatments cites \`${file}\`, which does not exist on disk. Save the exemplar or update the path.`);
+        continue;
+      }
+      if (file.startsWith(SETTLED_DIR) && file.endsWith('.md') && readFile && !checkedExemplars.has(file)) {
+        checkedExemplars.add(file);
+        errors.push(...validateSettledExemplar(file, readFile(file), { exists }));
+      }
+    }
+  }
+  return errors;
+}
 
 /** The files the record's World › Sources line names, in backticks. */
 export function worldSources(markdown) {
@@ -486,6 +611,38 @@ export function validateReferences(markdown, io = {}) {
     errors.push(`Measure at least one selected real site before concepts: run "npm run design:world -- digest <url> --out audit/references/${firstId}/digest" (or "layers" for layered craft worlds) and record "- **Digest:** audit/references/${firstId}/digest/digest.md — <measured facts>" under #### ${firstId} (or "- **Digest:** blocked: <reason>" when a bot wall or offline session prevents capture).`);
   }
 
+  // Optional visual anti-references (reusing already-captured rejected candidates or rejected concepts).
+  // Strictly non-blocking when omitted; when present, verify every cited Captured path exists with >= 1 screenshot.
+  const antiRefMatch = text.match(/^###\s+Anti-references\s*$/mi);
+  if (antiRefMatch) {
+    const antiBody = text.slice(antiRefMatch.index + antiRefMatch[0].length).split(/^#{1,3}\s/m)[0];
+    for (const match of antiBody.matchAll(/^\s*- (?:\*\*)?Captured:(?:\*\*)?[ \t]*(.*)$/gmi)) {
+      const cleaned = normalizeRepoPath(match[1].trim().replace(/`/g, '').split(/\s+[—–-]\s+/)[0]);
+      if (!cleaned || isUndecided(cleaned)) {
+        errors.push('Anti-references: Captured needs a concrete screenshot file or folder path.');
+        continue;
+      }
+      const isImageFile = /\.(png|jpe?g|webp|avif)$/i.test(cleaned);
+      if (isImageFile) {
+        if (io.exists && !io.exists(cleaned)) {
+          errors.push(`Anti-references: Captured cites ${cleaned}, which does not exist.`);
+        }
+      } else if (io.capturedImages) {
+        if (io.capturedImages(cleaned) < 1) {
+          errors.push(`Anti-references: Captured folder ${cleaned} needs at least one screenshot.`);
+        }
+      } else if (io.exists && !io.exists(cleaned)) {
+        errors.push(`Anti-references: Captured cites ${cleaned}, which does not exist.`);
+      }
+    }
+    for (const match of antiBody.matchAll(/^\s*- (?:\*\*)?Why not:(?:\*\*)?[ \t]*(.*)$/gmi)) {
+      const reason = match[1].trim();
+      if (!reason || isUndecided(reason)) {
+        errors.push('Anti-references: Why not needs a concrete one-line reason.');
+      }
+    }
+  }
+
   const bar = median(selected.filter(c => c.score && c.kind !== 'owner').map(c => designTotal(c.score)));
   const concepts = tableRows(text, 'Concepts against the bar');
   if (!concepts) return [...errors, 'Missing the ### Concepts against the bar table: score each concept on the same card.'];
@@ -751,7 +908,13 @@ function main() {
   if (requireRefs || namesReferences) {
     if (!existsSync(REFERENCES_FILE)) errors.push(`Reference research is missing: write ${REFERENCES_FILE} (site-art-direction/references/reference-research.md).`);
     else {
-      const capturedImages = dir => existsSync(dir) ? readdirSync(dir, { recursive: true }).filter(name => /\.(png|jpe?g|webp)$/i.test(String(name))).length : 0;
+      const capturedImages = dir => {
+        if (!existsSync(dir)) return 0;
+        try {
+          if (!statSync(dir).isDirectory()) return /\.(png|jpe?g|webp|avif)$/i.test(dir) ? 1 : 0;
+        } catch { return 0; }
+        return readdirSync(dir, { recursive: true }).filter(name => /\.(png|jpe?g|webp|avif)$/i.test(String(name))).length;
+      };
       const text = readFileSync(REFERENCES_FILE, 'utf8');
       // Before Stage 5 (no --require-comparison and no comparison table yet) the concept bar is reported, not failed.
       const deferBar = !args.includes('--require-comparison') && !/^###\s+Built against the references\s*$/m.test(text);
@@ -776,6 +939,7 @@ function main() {
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateFaces(agentsMd, { required: requireRefs && worldExpected, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateSettledTreatments(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8') }).map(error => (error.startsWith(SETTLED_DIR) ? error : `AGENTS.md: ${error}`)));
   if (requireRefs && worldExpected) {
     const citedWorld = (worldSources(agentsMd) ?? []).some(file => file.startsWith(WORLD_SOURCES_DIR));
     const hasContactSheet = existsSync('audit/world') && readdirSync('audit/world').some(name => /^search-.*\.png$/i.test(name));

@@ -123,7 +123,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Motion: [motion notes and `@keyframes` names]
   - Photographs: [frames and `data-tone` treatment]
   - Feature: [working feature, job and material]
-- **Settled Treatments:** [optional; "<component>: <treatment> (owner, <date>)"]
+- **Settled Treatments:** [optional; "<component>: <treatment> (owner, <date>) -> `audit/settled/<slug>.md`"]
 ```
 
 ### Token calibration (`npm run design:tokens` & `/_styleguide`)

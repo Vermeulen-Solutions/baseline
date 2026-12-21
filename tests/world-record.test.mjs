@@ -335,6 +335,44 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     writeFileSync(join(dir, 'AGENTS.md'), tactileComplete);
     const passTactile = run();
     assert.equal(passTactile.status, 0, passTactile.stderr);
+
+    // 4. Settled Treatments exemplar + optional ### Anti-references end-to-end CLI verification.
+    mkdirSync(join(dir, 'src', 'components'), { recursive: true });
+    mkdirSync(join(dir, 'audit', 'settled'), { recursive: true });
+    mkdirSync(join(dir, 'audit', 'references', 'd'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'components', 'FixtureRow.astro'), '<div class="fixture-row"></div>\n');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-390.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-1440.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-avoid.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'references', 'd', 'desktop.png'), 'png');
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row.md'), [
+      '# Settled: Fixture row',
+      '',
+      '- **Source:** `src/components/FixtureRow.astro` (`.fixture-row`)',
+      '- **Tokens:** `--color-border`, `--spacing-sm`',
+      '- **Do:** `audit/settled/fixture-row-390.png`, `audit/settled/fixture-row-1440.png`',
+      '- **Avoid:** `audit/settled/fixture-row-avoid.png` — nested cards hid the kick-off time on phone',
+      '',
+      '```astro',
+      '<FixtureRow match={item} />',
+      '```',
+      '',
+    ].join('\n'));
+    const refsWithAnti = refsMd.replace(
+      '### Concepts against the bar',
+      '### Anti-references\n#### d — generic template\n- **Captured:** audit/references/d/\n- **Why not:** equal card soup with decorative eyebrow chips\n\n### Concepts against the bar',
+    );
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsWithAnti);
+    const withSettled = `${tactileComplete.trimEnd()}\n- **Settled Treatments:**\n  - Fixture row: hairline border + tabular time (owner, 2026-12-01) -> \`audit/settled/fixture-row.md\`\n`;
+    writeFileSync(join(dir, 'AGENTS.md'), withSettled);
+    const passSettled = run();
+    assert.equal(passSettled.status, 0, passSettled.stderr);
+
+    // Removing the Avoid screenshot fails the CLI gate with an actionable path error.
+    rmSync(join(dir, 'audit', 'settled', 'fixture-row-avoid.png'));
+    const failAvoid = run();
+    assert.equal(failAvoid.status, 1);
+    assert.match(failAvoid.stderr, /audit\/settled\/fixture-row\.md: Avoid cites `audit\/settled\/fixture-row-avoid\.png`, which does not exist on disk/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

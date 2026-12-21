@@ -52,5 +52,14 @@ Save `audit/component-calibration.md` (you can scaffold or refresh the verified 
 
 **Gate:** the calibration record identifies which patterns are ready for representative pages and why; relevant checks pass. No source cloning, un-quarantined React/palette bloat, invented APIs, fake CMS edit identities, or specimen-only CSS repairs.
 
+### Settle one seed section before broad page assembly
+
+After `/_styleguide` calibration passes and before assembling secondary sections or detail templates, follow [Settle one section, then carry it across the site](../../site-art-direction/references/design-iteration.md#settle-one-section-then-carry-it-across-the-site):
+
+1. Build the shell and one real seed section carrying representative site content and verified facts on a live local route.
+2. When the owner is reviewing interactively, serve that route through `npm run design:review -- serve --proxy http://127.0.0.1:<port>` (with `BASELINE_SOURCE_LOC=1`) so the owner marks the seed section directly; do not replace owner marks with autonomous critique rounds.
+3. Once settled, add a concise `Settled Treatments` line to `## Art Direction Record` in `AGENTS.md` linking `audit/settled/<slug>.md` (exact `.astro` source, selector/tokens, copyable minimal markup snippet, `Do` captures at `390` and `1440`, and an `Avoid` capture + one-line reason whenever a variant or earlier build failed), verified by `npm run check:art-direction`.
+4. Carry that settled styling across the remaining sections and detail templates one section at a time, closing each pass with `audit:ui --widths auto`.
+
 **Stage 4.5 handoff:**
-Report the checked components, viewports, surfaces/states and unresolved limitations from `audit/component-calibration.md`. A saved token table alone does not establish rendered acceptance. When the calibration gate passes, continue to the shell and the representative page archetypes that best exercise the actual route/content model. Use an established page priority; otherwise explain the selection and proceed without requiring the user to choose an implementation order.
+Report the checked components, viewports, surfaces/states and unresolved limitations from `audit/component-calibration.md`. A saved token table alone does not establish rendered acceptance. When the calibration gate passes, continue to the shell, the seed section settle step above, and the representative page archetypes that best exercise the actual route/content model. Use an established page priority; otherwise explain the selection and proceed without requiring the user to choose an implementation order.
