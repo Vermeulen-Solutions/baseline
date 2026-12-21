@@ -57,7 +57,7 @@ Status checked 2026-11-10 against `web-features` 3.45.0. Check a row's status ag
 
 ## Rendering and build choices
 
-Checked against the installed Astro 7.5.1. These choices decide what the first HTML holds and how long a static build takes, so read them before adding a client directive, a server island or a build cache.
+Checked against the installed Astro 7.5.2. These choices decide what the first HTML holds and how long a static build takes, so read them before adding a client directive, a server island or a build cache.
 
 **The hydration ladder.** Pick the lowest rung that does the job, and write the reason next to any rung above the first:
 

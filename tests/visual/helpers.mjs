@@ -11,7 +11,7 @@ export function observe(page) {
   return problems;
 }
 export async function settlePage(page, { scripts = true } = {}) {
-  for (let y = 0, height = await page.evaluate(() => document.documentElement.scrollHeight); y < height; y += 600) {
+  for (let y = 0; y < await page.evaluate(() => document.documentElement.scrollHeight); y += 600) {
     await page.evaluate(y => scrollTo({ top: y, behavior: 'instant' }), y);
     if (scripts) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     else await page.screenshot(); // Native paint without scheduling blocked page-JS callbacks.
@@ -30,8 +30,18 @@ export async function prepare(page, route, problems = [], { scripts = true } = {
   });
   expect(await page.evaluate(() => [...document.fonts].filter(font => font.family.replaceAll('"', '') === 'Noto Sans' && font.status === 'loaded').length), 'required local font faces').toBeGreaterThanOrEqual(2);
   await settlePage(page, { scripts });
+  // Animated marquee items can start horizontally clipped outside narrow viewports under instant scroll;
+  // trigger eager fetch for non-duplicate ticker images while leaving inert hidden clones untouched.
+  await page.evaluate(() => {
+    for (const image of document.querySelectorAll('.logo-ticker__group:not(.logo-ticker__duplicate) img[loading="lazy"]')) {
+      if (!image.complete) image.loading = 'eager';
+    }
+  });
   // Inert, display:none ticker clones are intentionally not fetched by native lazy loading.
-  await expect.poll(() => page.evaluate(() => [...document.images].filter(image => !image.closest('.logo-ticker__duplicate[aria-hidden="true"][inert]')).every(image => image.complete)), { timeout: 10000, message: 'visible image loading' }).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...document.images]
+    .filter(image => !image.closest('.logo-ticker__duplicate[aria-hidden="true"][inert]') && !image.complete)
+    .map(image => ({ src: image.getAttribute('src'), loading: image.loading, rect: image.getBoundingClientRect().toJSON(), inTicker: Boolean(image.closest('.logo-ticker')) }))),
+  { timeout: 10000, message: 'visible image loading' }).toEqual([]);
   const broken = await page.evaluate(async () => {
     const result = [];
     for (const image of document.images) {
