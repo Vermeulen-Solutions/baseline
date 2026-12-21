@@ -428,6 +428,7 @@
     ".agents/skills/site-migration/references/rendered-guardrails.md",
     ".agents/skills/site-migration/references/url-capture.md",
     ".agents/skills/new-site-workflow/references/design-critique.md",
+    ".agents/skills/new-site-workflow/references/design-plan-template.md",
     ".agents/skills/astro-site-design/references/refinement-passes.md"
   ]
 }

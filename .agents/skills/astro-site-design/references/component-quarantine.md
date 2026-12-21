@@ -37,9 +37,15 @@ Compose structural wrappers with slots, real headings and shared tokens:
 
 Use parent `gap`, container padding and editorial `.flow` for rhythm. Reusable semantic composites (Card, navigation, a repeated editorial section) are valid when their content/interaction contract recurs. Avoid opaque page-sized components with hardcoded content, nested hidden containers and per-instance spacing. Keep queries separate from presentation; accept/forward the field attributes needed by actual CMS owners. Do not duplicate IDs or edit proxies for visual repetition.
 
+## Single-variable variant isolation
+
+When comparing component variants or layout props on `/_styleguide`, change one variable at a time and hold everything else constant: same wrapper, same sample copy, same metadata, same icons, same theme, and same spacing. For example, every button in a role or surface comparison reads `"Continue"` and both cards in the `stacked` versus `horizontal` comparison share identical copy, metadata, image, and action text.
+
+Keep stress tests (long headings, empty bodies, missing media, narrow containers) in their own labelled subsection rather than mixing them into a variant comparison row. Verify hover, active, and `:focus-visible` states with real pointer and keyboard input rather than injected pseudo-class clones.
+
 ## Surface-aware actions
 
-Where the brief requires them, document three distinct action roles: primary solid action; secondary ghost/outline; and inverted contrast on a contrasting surface. Scope semantic foreground/background/border/focus tokens to the containing surface, not merely the root theme. Test text/control contrast and hover, active, focus, disabled and applicable loading states on each supported surface. An anchor navigates; a button performs an action. The starter ships semantic `.btn` / `.btn--secondary` / `.btn--ghost` classes and `[data-surface="dark"]` defaults, not a `<Button.astro>` component API or a finished client dark palette. Add patterns when required and test them; do not fabricate three variants solely for the specimen page.
+Where the brief requires them, document three distinct action roles: primary solid action; secondary ghost/outline; and inverted contrast on a contrasting surface. Scope semantic foreground/background/border/focus tokens to the containing surface, not merely the root theme. Test text/control contrast and hover, active, focus, disabled and applicable loading states on each supported surface. `/_styleguide#controls` renders the real `.btn`, `.btn--secondary`, and `.btn--ghost` classes (rest and `disabled`) across the default light ground, `data-surface="dark"`, and `data-ground="specimen-ground"`. An anchor navigates; a button performs an action. The starter ships semantic `.btn` / `.btn--secondary` / `.btn--ghost` classes and `[data-surface="dark"]` defaults, not a `<Button.astro>` component API or a finished client dark palette. Add patterns when required and test them; do not fabricate three variants solely for the specimen page.
 
 ## Asset boundary
 
