@@ -32,12 +32,17 @@ import {
   pickPixel,
   pictureFrom,
   plain,
+  readSearchIndex,
+  resolveTileRefs,
   rgbToOklab,
   rgbaArrayToHex,
+  search,
   searchAllSources,
   searchSource,
+  sheetLabel,
   slug,
   sourceLine,
+  uniqueSheetPath,
   vamPictureFrom,
   vividColours,
 } from '../scripts/design-world.mjs';
@@ -540,4 +545,66 @@ test('digest helpers validate targets, format OKLCH colours, keep font weight se
 
   const quiet = formatDigest({ ...enriched, drawn: { mediaShare: 5, svgShare: 0, totalShare: 5, blindSpot: false } }, { target: 'https://example.org/', date: '2026-12-21' });
   assert.doesNotMatch(quiet, /Blind-spot warning/);
+});
+
+test('search defaults to contact sheets, supports semicolon-batched queries, collision-safe filenames, and tile-ref resolution in get', async () => {
+  const def = parseArgs(['search', 'enamel sign']);
+  assert.equal(def.sheet, true);
+  assert.deepEqual(def.queries, ['enamel sign']);
+
+  const batched = parseArgs(['search', 'copper pipe; pressure gauge; enamel sign', '--no-sheet', '--source', 'all']);
+  assert.equal(batched.sheet, false);
+  assert.equal(batched.source, 'all');
+  assert.deepEqual(batched.queries, ['copper pipe', 'pressure gauge', 'enamel sign']);
+  assert.throws(() => parseArgs(['search', 'a; b; c; d; e; f; g; h; i']), /at most 8/);
+
+  assert.deepEqual(parseArgs(['get', 'A1,b12,met:456']).ids, ['A1', 'b12', 'met:456']);
+  assert.throws(() => parseArgs(['get', 'owl']), /not a number from search/);
+
+  assert.equal(sheetLabel(0), 'A');
+  assert.equal(sheetLabel(25), 'Z');
+  assert.equal(sheetLabel(26), 'AA');
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'dw-batch-'));
+  try {
+    const pngA = await sharp({ create: { width: 80, height: 80, channels: 4, background: { r: 180, g: 70, b: 40, alpha: 1 } } }).png().toBuffer();
+    const pngB = await sharp({ create: { width: 80, height: 80, channels: 4, background: { r: 40, g: 110, b: 170, alpha: 1 } } }).png().toBuffer();
+    const mockFetch = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://openaccess-api.clevelandart.org/api/artworks/')) {
+        const q = new URL(u).searchParams.get('q');
+        const id = q === 'jug' ? 101 : q === 'bowl' ? 202 : 303;
+        return new Response(JSON.stringify({
+          data: [{ id, title: `Ceramic ${q}`, share_license_status: 'CC0', images: { web: { url: `https://openaccess-cdn.clevelandart.org/${id}.png`, width: 80, height: 80 } } }],
+        }), { status: 200 });
+      }
+      if (u.includes('101.png') || u.includes('303.png')) return new Response(pngA, { status: 200 });
+      if (u.includes('202.png')) return new Response(pngB, { status: 200 });
+      return new Response('not found', { status: 404 });
+    };
+
+    const first = await search('jug; bowl', { source: 'cma', out: dir, fetchImpl: mockFetch });
+    assert.equal(first.sheets.length, 2);
+    assert.equal(first.sheets[0].prefix, 'A');
+    assert.equal(first.sheets[1].prefix, 'B');
+    assert.match(first.sheets[0].path, /search-a-jug\.png$/);
+    assert.match(first.sheets[1].path, /search-b-bowl\.png$/);
+
+    const index = readSearchIndex(dir);
+    assert.equal(index.nextPrefixIndex, 2);
+    assert.equal(index.refs.A1.id, 'cma:101');
+    assert.equal(index.refs.B1.id, 'cma:202');
+
+    // A second search continues lettering at C without overwriting earlier sheets or refs.
+    const second = await search('kettle', { source: 'cma', out: dir, fetchImpl: mockFetch });
+    assert.equal(second.sheets[0].prefix, 'C');
+    assert.deepEqual(resolveTileRefs(['A1', 'b1', 'c1', 'met:99'], dir), ['cma:101', 'cma:202', 'cma:303', 'met:99']);
+    assert.throws(() => resolveTileRefs(['Z9'], dir), /Tile ref "Z9" was not found/);
+
+    // Collision-safe filename helper never clobbers an existing sheet path.
+    const nextPath = uniqueSheetPath(dir, 'search-a-jug');
+    assert.match(nextPath.split(path.sep).join('/'), /search-a-jug-2\.png$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

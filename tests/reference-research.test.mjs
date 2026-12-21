@@ -220,3 +220,79 @@ test('backticked route paths in comparison and text-outcome tables pass column 1
   ]);
   assert.deepEqual(validateTextOutcomes(txt, { pages: comparisonPages(cmp) }), []);
 });
+
+test('cited digest and layers paths must exist on disk, and requireMeasured checks real evidence on at least one selected real site', () => {
+  const validDigest = JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Inter', size: '16px' }], ink: [{ hex: '#111111' }], fill: [{ hex: '#fafafa' }] });
+  const withDigest = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** audit/references/a/digest/digest.md — Inter 16px body, dark charcoal ink\n- **Idea we take:**',
+  );
+
+  // Missing cited digest file fails even when requireMeasured is false.
+  const missingDigest = validateReferences(withDigest, { ...images(2), exists: () => false });
+  assert.match(missingDigest.join('\n'), /Digest cites audit\/references\/a\/digest\/digest\.md, which does not exist/);
+
+  // Missing cited layers.md file fails even when requireMeasured is false.
+  const withLayers = file().replace(
+    '- **What we refuse:** its grey sans-serif labels',
+    '- **What we refuse:** its grey sans-serif labels\n- **How it is made:** stacked grain and gradient, from audit/references/a/layers.md',
+  );
+  const missingLayers = validateReferences(withLayers, { ...images(2), exists: () => false });
+  assert.match(missingLayers.join('\n'), /How it is made cites audit\/references\/a\/layers\.md, which does not exist/);
+
+  // requireMeasured fails when no selected real site has digest.json, layers.md, or a concrete blocked reason.
+  const unmeasured = validateReferences(file(), { ...images(2), exists: () => false, readFile: () => '', requireMeasured: true });
+  assert.match(unmeasured.join('\n'), /Measure at least one selected real site before concepts/);
+
+  // Malformed or stub digest.json does not satisfy requireMeasured.
+  const stubDigest = validateReferences(withDigest, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: () => '{}',
+    requireMeasured: true,
+  });
+  assert.match(stubDigest.join('\n'), /Measure at least one selected real site before concepts/);
+
+  // Valid digest.json passes requireMeasured and logs an advisory when Traits & analogs is omitted.
+  const notes = [];
+  const measuredDigest = validateReferences(withDigest, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: (p) => (p.endsWith('digest.json') ? validDigest : '# Digest'),
+    requireMeasured: true,
+    notes,
+  });
+  assert.deepEqual(measuredDigest, []);
+  assert.match(notes.join('\n'), /Advisory: record "- \*\*Traits & analogs:\*\*"/);
+
+  // Valid non-empty layers.md passes requireMeasured.
+  const measuredLayers = validateReferences(withLayers, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/layers.md',
+    readFile: () => '# Layers behind the first screen\n\n1. `section.hero`: 1440 x 900px, radial-gradient background.',
+    requireMeasured: true,
+  });
+  assert.deepEqual(measuredLayers, []);
+
+  // Concrete blocked reason passes requireMeasured when a site cannot be measured automatically.
+  const blocked = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** blocked: Cloudflare challenge blocked headless browser capture\n- **Idea we take:**',
+  );
+  assert.deepEqual(validateReferences(blocked, { ...images(2), exists: () => false, requireMeasured: true }), []);
+
+  // Placeholder Traits & analogs fails; concrete Traits & analogs clears the advisory.
+  const placeholderTraits = withDigest.replace('- **Brief:**', '- **Traits & analogs:** <3-5 traits>\n- **Brief:**');
+  assert.match(validateReferences(placeholderTraits, images(2)).join('\n'), /Traits & analogs needs 3-5 concrete visible traits/);
+
+  const concreteTraits = withDigest.replace('- **Brief:**', '- **Traits & analogs:** mortised frame rule (joinery ledger), numbered timber cuts (botanical plate), stark black ink on raw birch\n- **Brief:**');
+  const concreteNotes = [];
+  assert.deepEqual(validateReferences(concreteTraits, {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: (p) => (p.endsWith('digest.json') ? validDigest : '# Digest'),
+    requireMeasured: true,
+    notes: concreteNotes,
+  }), []);
+  assert.doesNotMatch(concreteNotes.join('\n'), /Traits & analogs/);
+});

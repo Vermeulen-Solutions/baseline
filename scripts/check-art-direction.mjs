@@ -83,6 +83,20 @@ export function validateRecordDecided(markdown) {
 // software, or bespoke WebGL/2.5D briefs are never forced to invent physical-world checklists.
 export const WORLD_PARTS = Object.freeze(['Source object', 'Inventory', 'Objects', 'Surfaces', 'Type', 'Motion', 'Photographs', 'Feature']);
 export const WORLD_BAR = Object.freeze({ inventory: 3, decisions: 3 });
+export const TACTILE_LANES = Object.freeze(['Atelier & Craft', 'Civic & Community', 'Club & Fixture']);
+
+/** Returns the matched tactile lane name when the Art Direction Record chooses a tactile world-building lane, else null. */
+export function tactileLane(markdown) {
+  const line = recordSection(markdown).find(entry => /^\s*- \*\*Aesthetic Lane:\*\*/.test(entry));
+  if (!line) return null;
+  const value = line.replace(/^\s*- \*\*Aesthetic Lane:\*\*/, '').trim();
+  return TACTILE_LANES.find(lane => value.startsWith(lane) && (value.length === lane.length || /^[\s—:;-]/.test(value.slice(lane.length)))) ?? null;
+}
+
+/** True when the Art Direction Record declares a `- **World:**` block. */
+export function hasWorldBlock(markdown) {
+  return recordSection(markdown).some(entry => /^\s*- \*\*World:\*\*\s*$/.test(entry));
+}
 
 // Words the starter and the platform own. A record often mentions them in backticks beside its world
 // motions (the page-transition style, the arrival attribute, the smooth-scroll library, the motion
@@ -216,7 +230,7 @@ export function validateSources(markdown, { required = false, exists = () => tru
       errors.push(`World: Sources records no client photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; save and name at least ${SOURCE_BAR.total} pictures under ${WORLD_SOURCES_DIR}.`);
     }
   } else if (found.length < SOURCE_BAR.total || world.length < SOURCE_BAR.world || client.length < SOURCE_BAR.client) {
-    errors.push(`World: Sources names ${client.length} of the client's photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; name at least ${SOURCE_BAR.client} and ${SOURCE_BAR.world}, each as a file in backticks. Find and save pictures of the trade's real things with "npm run design:world -- search" and "-- get", or state "no client photographs" if none were supplied.`);
+    errors.push(`World: Sources names ${client.length} of the client's photographs and ${world.length} saved pictures under ${WORLD_SOURCES_DIR}; name at least ${SOURCE_BAR.client} and ${SOURCE_BAR.world}, each as a file in backticks. Find and visually pick pictures of the trade's real things with "npm run design:world -- search \\"<thing1>; <thing2>\\" --source all" and "-- get <tile refs or IDs>", or state "no client photographs" if none were supplied.`);
   }
   return errors;
 }
@@ -268,7 +282,7 @@ export function worldMotionNames(markdown) {
   return line ? motionNamesIn(line.replace(/^\s+- Motion:/, '')) : [];
 }
 
-export function validateWorld(markdown) {
+export function validateWorld(markdown, { requireWorld = false } = {}) {
   const lines = String(markdown ?? '').split(/\r?\n/);
   const start = lines.findIndex(line => /^## Art Direction Record\s*$/.test(line));
   if (start < 0) return ['World: no ## Art Direction Record section.'];
@@ -296,6 +310,9 @@ export function validateWorld(markdown) {
         if (count < WORLD_BAR.inventory) errors.push(`World: the inventory lists ${count} things; list at least ${WORLD_BAR.inventory}, separated by semicolons.`);
       }
     }
+  } else if (requireWorld) {
+    const lane = tactileLane(markdown);
+    errors.push(`World: ${lane ? `lane "${lane}"` : 'this direction'} requires a "- **World:**" block built from real material (site-art-direction/references/world-building.md). Gather contact sheets with "npm run design:world -- search \\"<thing1>; <thing2>; <thing3>; <thing4>\\" --source all", pick by eye with "-- get", and record Source object, Sources, Inventory, Objects, Surfaces, Type, Motion, Photographs and Feature.`);
   }
   const decisions = block('Decisions');
   if (!decisions) errors.push('Decisions: add the "- **Decisions:**" block with the easy version and ours for the look, the feature and the content.');
@@ -362,7 +379,7 @@ const median = values => { const s = [...values].sort((a, b) => a - b); return s
 
 /**
  * @param {string} markdown the references file
- * @param {{ capturedImages?: (dir: string) => number }} [io] how many images a capture folder holds
+ * @param {{ capturedImages?: (dir: string) => number, exists?: (path: string) => boolean, readFile?: (path: string) => string, deferBar?: boolean, notes?: string[], requireMeasured?: boolean }} [io]
  */
 export function validateReferences(markdown, io = {}) {
   const text = String(markdown ?? '');
@@ -371,6 +388,12 @@ export function validateReferences(markdown, io = {}) {
   for (const name of ['Brief', 'Judged by']) {
     const value = field(name);
     if (!value || isUndecided(value)) errors.push(`${name} needs a concrete value.`);
+  }
+  const traitsLine = field('Traits & analogs');
+  if (traitsLine) {
+    if (isUndecided(traitsLine) || traitsLine.length < 12) errors.push('Traits & analogs needs 3-5 concrete visible traits paired with cross-field analogs (replace placeholders).');
+  } else if (io.requireMeasured && io.notes) {
+    io.notes.push('Advisory: record "- **Traits & analogs:**" (3-5 literal visible traits paired with cross-field analogs) before searching to avoid trade defaults.');
   }
   const searches = [...field('Searches').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
   if (searches.length < REFERENCE_BAR.searches) errors.push(`Searches needs at least ${REFERENCE_BAR.searches} quoted queries actually run.`);
@@ -401,6 +424,20 @@ export function validateReferences(markdown, io = {}) {
   // suited to the brief's genre — from stark typographic utility to rich layered visuals.
   const exemplar = selected.filter(realSite).filter(c => EXCELLENCE_DIMENSIONS.some(d => (c.score?.scores?.[d] ?? 0) >= REFERENCE_BAR.studyCraft));
   if (!exemplar.length) errors.push(`Select at least one real site that scores ${REFERENCE_BAR.studyCraft} on first screen, type, composition, or craft: it sets the level the design aims at for this genre.`);
+  const isValidDigestJson = (filePath) => {
+    if (!io.exists || !io.exists(filePath)) return false;
+    if (!io.readFile) return true;
+    try {
+      const parsedDigest = JSON.parse(io.readFile(filePath));
+      return Boolean(parsedDigest && typeof parsedDigest === 'object' && parsedDigest.viewport && Array.isArray(parsedDigest.type) && (Array.isArray(parsedDigest.ink) || Array.isArray(parsedDigest.fill)));
+    } catch { return false; }
+  };
+  const isNonEmptyFile = (filePath) => {
+    if (!io.exists || !io.exists(filePath)) return false;
+    if (!io.readFile) return true;
+    try { return io.readFile(filePath).trim().length >= 40; } catch { return false; }
+  };
+  let measuredRealSites = 0;
   for (const c of selected) {
     if (!c.score) continue;
     if (c.score.total < REFERENCE_BAR.total) errors.push(`Candidate ${c.id} is selected with ${c.score.total}/24; the bar is ${REFERENCE_BAR.total}.`);
@@ -411,8 +448,42 @@ export function validateReferences(markdown, io = {}) {
     if (!section) { errors.push(`Selected ${c.id} needs its own #### ${c.id} section.`); continue; }
     for (const name of ['Idea we take', 'What we refuse']) if (!sub(name) || isUndecided(sub(name))) errors.push(`Selected ${c.id}: ${name} needs a concrete value.`);
     const captured = sub('Captured').replace(/`/g, '');
+    const capturedDir = captured.replaceAll('\\', '/').replace(/\/+$/, '');
     if (!captured) errors.push(`Selected ${c.id}: Captured needs the folder of its screenshots.`);
     else if (io.capturedImages && io.capturedImages(captured) < 2) errors.push(`Selected ${c.id}: ${captured} needs at least two screenshots (wide and phone).`);
+
+    // Verify cited digest/layers files exist whenever named, and track measured evidence on selected real sites.
+    const digestLine = sub('Digest');
+    const howMadeLine = sub('How it is made');
+    const citedDigest = digestLine.match(/`?(audit\/references\/[^\s`),;]+)`?/)?.[1]?.replaceAll('\\', '/') ?? null;
+    const citedLayers = howMadeLine.match(/`?(audit\/references\/[^\s`),;]+\.md)`?/)?.[1]?.replaceAll('\\', '/') ?? null;
+    if (digestLine && isUndecided(digestLine)) errors.push(`Selected ${c.id}: Digest has an unresolved placeholder.`);
+    if (citedDigest && io.exists && !io.exists(citedDigest)) {
+      errors.push(`Selected ${c.id}: Digest cites ${citedDigest}, which does not exist. Run "npm run design:world -- digest <url> --out audit/references/${c.id}/digest".`);
+    }
+    if (citedLayers && io.exists && !io.exists(citedLayers)) {
+      errors.push(`Selected ${c.id}: How it is made cites ${citedLayers}, which does not exist. Run "npm run design:world -- layers <url> --out ${citedLayers}".`);
+    }
+    if (realSite(c)) {
+      const digestJsonCandidates = [
+        ...(citedDigest ? [citedDigest.endsWith('.json') ? citedDigest : citedDigest.endsWith('.md') ? citedDigest.replace(/[^/]+\.md$/, 'digest.json') : `${citedDigest.replace(/\/+$/, '')}/digest.json`] : []),
+        ...(capturedDir ? [`${capturedDir}/digest/digest.json`] : []),
+        `audit/references/${c.id}/digest/digest.json`,
+      ];
+      const layersCandidates = [
+        ...(citedLayers ? [citedLayers] : []),
+        ...(capturedDir ? [`${capturedDir}/layers.md`] : []),
+        `audit/references/${c.id}/layers.md`,
+      ];
+      const blockedReason = [digestLine, howMadeLine].some(line => /^blocked:\s*\S.{11,}/i.test(line) && !isUndecided(line));
+      if (digestJsonCandidates.some(isValidDigestJson) || layersCandidates.some(isNonEmptyFile) || blockedReason) {
+        measuredRealSites += 1;
+      }
+    }
+  }
+  if (io.requireMeasured && selected.some(realSite) && measuredRealSites === 0) {
+    const firstId = (exemplar[0] ?? selected.find(realSite))?.id ?? 'a';
+    errors.push(`Measure at least one selected real site before concepts: run "npm run design:world -- digest <url> --out audit/references/${firstId}/digest" (or "layers" for layered craft worlds) and record "- **Digest:** audit/references/${firstId}/digest/digest.md — <measured facts>" under #### ${firstId} (or "- **Digest:** blocked: <reason>" when a bot wall or offline session prevents capture).`);
   }
 
   const bar = median(selected.filter(c => c.score && c.kind !== 'owner').map(c => designTotal(c.score)));
@@ -673,8 +744,11 @@ function main() {
   const errors = [...recordErrors, ...validateCssAlignment(agentsMd, css)];
   if (args.some(arg => arg.startsWith('--require-'))) errors.push(...validateRecordDecided(agentsMd));
   // A new direction (Stage 4) needs judged references; a record that names the file keeps it valid.
+  const requireRefs = args.includes('--require-references');
   const namesReferences = /^\s*- \*\*References:\*\*[ \t]*\S/m.test(agentsMd);
-  if (args.includes('--require-references') || namesReferences) {
+  const tactile = Boolean(tactileLane(agentsMd));
+  const worldExpected = hasWorldBlock(agentsMd) || tactile;
+  if (requireRefs || namesReferences) {
     if (!existsSync(REFERENCES_FILE)) errors.push(`Reference research is missing: write ${REFERENCES_FILE} (site-art-direction/references/reference-research.md).`);
     else {
       const capturedImages = dir => existsSync(dir) ? readdirSync(dir, { recursive: true }).filter(name => /\.(png|jpe?g|webp)$/i.test(String(name))).length : 0;
@@ -682,19 +756,33 @@ function main() {
       // Before Stage 5 (no --require-comparison and no comparison table yet) the concept bar is reported, not failed.
       const deferBar = !args.includes('--require-comparison') && !/^###\s+Built against the references\s*$/m.test(text);
       const notes = [];
-      errors.push(...validateReferences(text, { capturedImages, deferBar, notes }).map(error => `${REFERENCES_FILE}: ${error}`));
+      errors.push(...validateReferences(text, {
+        capturedImages,
+        exists: existsSync,
+        readFile: (file) => readFileSync(file, 'utf8'),
+        deferBar,
+        notes,
+        requireMeasured: requireRefs,
+      }).map(error => `${REFERENCES_FILE}: ${error}`));
       for (const note of notes) console.log(note.startsWith('Advisory:') ? note : `Concept bar, enforced at Stage 5 (--require-comparison): ${note}`);
     }
-    // The same new direction builds its world and writes its decisions down.
-    errors.push(...validateWorld(agentsMd).map(error => `AGENTS.md: ${error}`));
+    // The same new direction writes its anti-template decisions and, for tactile lanes, builds its World.
+    errors.push(...validateWorld(agentsMd, { requireWorld: requireRefs && tactile }).map(error => `AGENTS.md: ${error}`));
   }
-  // When written or present, Motion Tier, Layout Grid, Header, World > Sources, and faces.md are validated,
-  // while stark utility, typographic, software, or 3D/shader briefs may omit them.
+  // When written or present, Motion Tier, Layout Grid, and Header are validated.
+  // On Stage 4 (--require-references), tactile lanes and records with a World block must also name verified Sources and choose faces from audit/world/faces.md.
   errors.push(...validateMotionTier(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateLayoutGrid(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
-  errors.push(...validateSources(agentsMd, { required: false, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
-  errors.push(...validateFaces(agentsMd, { required: false, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateFaces(agentsMd, { required: requireRefs && worldExpected, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
+  if (requireRefs && worldExpected) {
+    const citedWorld = (worldSources(agentsMd) ?? []).some(file => file.startsWith(WORLD_SOURCES_DIR));
+    const hasContactSheet = existsSync('audit/world') && readdirSync('audit/world').some(name => /^search-.*\.png$/i.test(name));
+    if (citedWorld && !hasContactSheet) {
+      console.log('Advisory: no contact sheet (audit/world/search-*.png) found; use "npm run design:world -- search" contact sheets to pick world objects by eye before downloading.');
+    }
+  }
   // Stage 5: the built pages compared with the references; a file that has the table keeps it valid.
   const referencesText = existsSync(REFERENCES_FILE) ? readFileSync(REFERENCES_FILE, 'utf8') : '';
   if (args.includes('--require-comparison') || /^###\s+Built against the references\s*$/m.test(referencesText)) {
