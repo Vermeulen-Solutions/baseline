@@ -32,6 +32,30 @@ test('titles and descriptions are sized for search results; noindex pages need o
   assert.deepEqual(metadataIssues({ ...ok, description: '', noindex: true }, limits), []);
 });
 
+test('metadataIssues flags raw markdown in meta descriptions without false positives on benign punctuation', () => {
+  const limits = { titleChars: 60, descriptionMinChars: 70, descriptionMaxChars: 160 };
+  const clean = [
+    'Rated #1 bakery in Geneva since 1998, baking fresh sourdough loaves every morning for local homes.',
+    'Studio note [sic] covering acoustic treatment, lighting layout, and timber acoustics for small rooms.',
+    'Clear pricing (CHF 120/hour) with zero surprise fees* and written estimates before work begins.',
+  ];
+  for (const description of clean) {
+    assert.deepEqual(metadataIssues({ route: '/', title: 'Home', description }, limits), [], description);
+  }
+  const bold = metadataIssues({ route: '/', title: 'Home', description: 'Learn about **custom joinery** and solid oak tables crafted in our workshop for family dining rooms.' }, limits);
+  assert.deepEqual(bold.map(i => [i.kind, i.value]), [['description-markdown', 'bold']]);
+  const heading = metadataIssues({ route: '/h', title: 'Home', description: '# Welcome to our studio, specializing in architectural lighting and bespoke timber installations.' }, limits);
+  assert.deepEqual(heading.map(i => [i.kind, i.value]), [['description-markdown', 'heading']]);
+  const subheading = metadataIssues({ route: '/h2', title: 'Home', description: '## Architectural lighting and bespoke timber installations designed for public civic spaces.' }, limits);
+  assert.deepEqual(subheading.map(i => [i.kind, i.value]), [['description-markdown', 'heading']]);
+  const link = metadataIssues({ route: '/l', title: 'Home', description: 'Discover our workshop services and [book a visit](https://example.test/contact) with our team today.' }, limits);
+  assert.deepEqual(link.map(i => [i.kind, i.value]), [['description-markdown', 'link']]);
+  const relLink = metadataIssues({ route: '/rl', title: 'Home', description: 'Discover our workshop services and [view projects](/projects) crafted across Switzerland.' }, limits);
+  assert.deepEqual(relLink.map(i => [i.kind, i.value]), [['description-markdown', 'link']]);
+  const noindex = metadataIssues({ route: '/404', title: 'Missing', description: '**ignored** on noindex', noindex: true }, limits);
+  assert.deepEqual(noindex, []);
+});
+
 test('the same title or description on two indexable routes is reported once with every route', () => {
   const m = (route, title, description, noindex = false) => ({ route, title, description, noindex });
   const issues = duplicateIssues([m('/', 'Home', 'Same words'), m('/about', 'About', 'Same words'), m('/contact', 'Contact', 'Same words'), m('/404', 'Home', 'Gone', true)]);

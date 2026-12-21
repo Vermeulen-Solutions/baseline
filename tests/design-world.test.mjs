@@ -365,10 +365,15 @@ test('source normalizers enforce honest licensing including V&A look-only', () =
 
 test('searchSource slices Met objectIDs before detail fetches and handles all open archives via mocked fetch', async () => {
   const metCalls = [];
+  const metSearchUrls = [];
   const mockFetch = async (url) => {
     const u = String(url);
     if (u.startsWith('https://collectionapi.metmuseum.org/public/collection/v1/search')) {
-      return new Response(JSON.stringify({ objectIDs: Array.from({ length: 100 }, (_, i) => i + 1) }), { status: 200 });
+      return new Response(JSON.stringify({ message: 'retired endpoint' }), { status: 410 });
+    }
+    if (u.startsWith('https://collectionapi.metmuseum.org/public/collection/v1.1/search')) {
+      metSearchUrls.push(u);
+      return new Response(JSON.stringify({ total: 100, objectIDs: Array.from({ length: 100 }, (_, i) => i + 1) }), { status: 200 });
     }
     if (u.includes('collectionapi.metmuseum.org/public/collection/v1/objects/')) {
       const id = Number(u.split('/').pop());
@@ -395,6 +400,9 @@ test('searchSource slices Met objectIDs before detail fetches and handles all op
 
   const metResults = await searchSource('met', 'enamel', 3, { fetchImpl: mockFetch });
   assert.equal(metResults.length, 3);
+  assert.equal(metSearchUrls.length, 1);
+  assert.match(metSearchUrls[0], /limit=6/);
+  assert.match(metSearchUrls[0], /offset=0/);
   assert.ok(metCalls.length <= 6, `Met fetched ${metCalls.length} objects instead of slicing first`);
 
   const cmaResults = await searchSource('cma', 'vase', 4, { fetchImpl: mockFetch });

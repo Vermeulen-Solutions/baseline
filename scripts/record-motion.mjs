@@ -11,7 +11,7 @@
 // a second, so the clip shows the page change (the transition style, the parts that travel, the arrival);
 // --back then returns by history two seconds after the new page arrives (give such a clip --seconds 8). Needs ffmpeg on PATH for the GIF; without
 // it the WebM recording is kept and reported. Keep clips outside Git unless they are review material.
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, existsSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,14 +30,15 @@ export function parseArgs(argv) {
     else if (flag === '--click') out.click = value().split(',').map(s => s.trim()).filter(Boolean);
     else if (flag === '--navigate') out.navigate = value().trim();
     else if (flag === '--back') out.back = true;
-    else if (['--width', '--height', '--seconds', '--speed', '--scroll', '--fps', '--gif-width'].includes(flag)) out[flag.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = Number(value());
+    else if (flag === '--fps') { out.fps = Number(value()); out.fpsSet = true; }
+    else if (['--width', '--height', '--seconds', '--speed', '--scroll', '--gif-width'].includes(flag)) out[flag.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = Number(value());
     else throw Error('Unknown option: ' + flag);
   }
   if (out.help) return out;
   if (!out.base || !/^https?:\/\//.test(out.base)) throw Error('--base must be an http(s) origin, for example http://127.0.0.1:4321');
   if (/^[A-Za-z]:[\\/]/.test(out.route)) throw Error(`Route "${out.route}" looks like a Windows path: Git Bash converted it. Re-run with MSYS_NO_PATHCONV=1.`);
   if (!out.route.startsWith('/')) throw Error('--route must start with /');
-  if (!out.out || !/\.(gif|webm)$/i.test(out.out)) throw Error('--out <file.gif|file.webm> is required');
+  if (!out.out || !/\.(gif|webm|mp4)$/i.test(out.out)) throw Error('--out <file.gif|file.webm|file.mp4> is required');
   for (const file of out.css) if (!existsSync(file)) throw Error(`--css file not found: ${file}`);
   if (!(out.seconds > 0 && out.seconds <= 30)) throw Error('--seconds must be between 0 and 30');
   if (out.back && !out.navigate) throw Error('--back needs --navigate: it returns from the page the clip navigated to');
@@ -49,6 +50,72 @@ export function parseArgs(argv) {
 export function ffmpegArgs(input, output, { fps, gifWidth, skip = 0.8, seconds }) {
   return ['-y', '-loglevel', 'error', '-ss', String(skip), '-t', String(seconds), '-i', input,
     '-vf', `fps=${fps},scale=${gifWidth}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer`, output];
+}
+
+/** Sibling temporary path preserving the output extension so ffmpeg selects the right muxer while writes stay atomic. */
+export function partPathFor(outputPath) {
+  const resolved = path.resolve(outputPath);
+  const ext = path.extname(resolved);
+  const base = path.basename(resolved, ext);
+  return path.join(path.dirname(resolved), `.${base}.part${ext}`);
+}
+
+export function mp4Args(input, output, { fps = 30, skip = 0.8, seconds }) {
+  return ['-y', '-loglevel', 'error', '-ss', String(skip), '-t', String(seconds), '-i', input,
+    '-vf', `fps=${fps},scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', '-an', output];
+}
+
+/** Verify encoded media timing and stream presence with ffprobe; skips gracefully when ffprobe is unavailable. */
+export function probeOutput(filePath, { run = spawnSync } = {}) {
+  const probe = run('ffprobe', [
+    '-v', 'error',
+    '-show_entries', 'format=duration',
+    '-show_entries', 'stream=codec_name,width,height,nb_frames',
+    '-of', 'json',
+    filePath,
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (probe?.error) {
+    return { verified: false, skipped: true, reason: `ffprobe unavailable (${probe.error.code || probe.error.message}); post-encode verification skipped.` };
+  }
+  if (probe.status !== 0) {
+    return { verified: false, skipped: false, reason: `ffprobe rejected ${path.basename(filePath)}: ${(probe.stderr || '').trim() || `exit ${probe.status}`}` };
+  }
+  let parsed;
+  try { parsed = JSON.parse(probe.stdout || '{}'); } catch {
+    return { verified: false, skipped: false, reason: 'ffprobe returned unreadable JSON.' };
+  }
+  const stream = Array.isArray(parsed.streams) ? parsed.streams[0] : null;
+  if (!stream || !(Number(stream.width) > 0) || !(Number(stream.height) > 0)) {
+    return { verified: false, skipped: false, reason: `ffprobe found no valid video stream in ${path.basename(filePath)}.` };
+  }
+  const duration = parsed.format?.duration !== undefined ? Number(parsed.format.duration) : null;
+  if (duration !== null && (!Number.isFinite(duration) || duration <= 0)) {
+    return { verified: false, skipped: false, reason: `ffprobe reported invalid duration (${parsed.format.duration}) for ${path.basename(filePath)}.` };
+  }
+  return {
+    verified: true,
+    skipped: false,
+    codec: stream.codec_name ?? null,
+    width: Number(stream.width),
+    height: Number(stream.height),
+    duration,
+    nbFrames: stream.nb_frames !== undefined && stream.nb_frames !== 'N/A' ? Number(stream.nb_frames) : null,
+  };
+}
+
+function moveFileAtomically(src, dest) {
+  const part = partPathFor(dest);
+  try {
+    try { renameSync(src, part); } catch (error) {
+      if (error?.code !== 'EXDEV') throw error;
+      copyFileSync(src, part);
+    }
+    renameSync(part, dest);
+  } catch (error) {
+    try { if (existsSync(part)) unlinkSync(part); } catch {}
+    throw error;
+  }
 }
 
 async function record(options) {
@@ -85,13 +152,32 @@ async function record(options) {
     if (!video) throw Error('No recording was produced');
     mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
     const webm = path.join(dir, video);
-    if (/\.webm$/i.test(options.out)) { renameSync(webm, options.out); return { out: options.out, format: 'webm' }; }
-    const ffmpeg = spawnSync('ffmpeg', ffmpegArgs(webm, options.out, options), { stdio: ['ignore', 'ignore', 'pipe'] });
-    if (ffmpeg.error || ffmpeg.status !== 0) {
-      const fallback = options.out.replace(/\.gif$/i, '.webm'); renameSync(webm, fallback);
-      return { out: fallback, format: 'webm', note: 'ffmpeg was not available or failed; kept the WebM recording. Install ffmpeg to produce a GIF.' };
+    if (/\.webm$/i.test(options.out)) {
+      moveFileAtomically(webm, options.out);
+      const probe = probeOutput(options.out);
+      if (!probe.verified && !probe.skipped) throw Error(probe.reason);
+      return { out: options.out, format: 'webm', probe, ...(probe.skipped ? { note: probe.reason } : {}) };
     }
-    return { out: options.out, format: 'gif' };
+    const wantMp4 = /\.mp4$/i.test(options.out);
+    const partOut = partPathFor(options.out);
+    const encodeArgs = wantMp4
+      ? mp4Args(webm, partOut, { ...options, fps: options.fpsSet ? options.fps : 30 })
+      : ffmpegArgs(webm, partOut, options);
+    const ffmpeg = spawnSync('ffmpeg', encodeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+    if (ffmpeg.error || ffmpeg.status !== 0) {
+      try { if (existsSync(partOut)) unlinkSync(partOut); } catch {}
+      const fallback = options.out.replace(/\.(gif|mp4)$/i, '.webm');
+      moveFileAtomically(webm, fallback);
+      const fmt = wantMp4 ? 'MP4' : 'GIF';
+      return { out: fallback, format: 'webm', note: `ffmpeg was not available or failed; kept the WebM recording. Install ffmpeg to produce a ${fmt}.` };
+    }
+    const probe = probeOutput(partOut);
+    if (!probe.verified && !probe.skipped) {
+      try { if (existsSync(partOut)) unlinkSync(partOut); } catch {}
+      throw Error(probe.reason);
+    }
+    renameSync(partOut, options.out);
+    return { out: options.out, format: wantMp4 ? 'mp4' : 'gif', probe, ...(probe.skipped ? { note: probe.reason } : {}) };
   } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -99,7 +185,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
-    if (options.help) console.log('Usage: record:motion -- --base <origin> --route / --out clip.gif [--css overlay.css] [--click selector] [--navigate a-selector [--back]] [--speed 4] [--seconds 6] [--scroll 0] [--width 1280 --height 720] [--fps 12 --gif-width 720]\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when the route is "/".');
+    if (options.help) console.log('Usage: record:motion -- --base <origin> --route / --out clip.<gif|mp4|webm> [--css overlay.css] [--click selector] [--navigate a-selector [--back]] [--speed 4] [--seconds 6] [--scroll 0] [--width 1280 --height 720] [--fps 12 --gif-width 720]\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when the route is "/".');
     else {
       const result = await record(options);
       console.log(`${result.format}: ${result.out}${options.speed !== 1 ? ` (animations ${options.speed}x faster: label the clip)` : ''}${result.note ? `\n${result.note}` : ''}`);

@@ -169,6 +169,31 @@ export function jsonLdGraphIssues(values) {
   return problems;
 }
 
+// Raw markdown markers left unstripped in a meta description (e.g. **bold**, leading # heading, [text](url)).
+const DESCRIPTION_MARKDOWN_PATTERNS = [
+  ['bold', /\*\*[^*\s]/],
+  ['heading', /^\s{0,3}#{1,6}\s+\S/],
+  ['link', /\[[^\]\n]+\]\((?:https?:\/\/|\/|#)[^)\s]*\)/i],
+];
+
+export function descriptionMarkdownIssues({ route, description = '' }) {
+  const text = String(description ?? '');
+  if (!text.trim()) return [];
+  const issues = [];
+  for (const [label, re] of DESCRIPTION_MARKDOWN_PATTERNS) {
+    const match = text.match(re);
+    if (match) {
+      issues.push({
+        kind: 'description-markdown',
+        route,
+        value: label,
+        detail: `raw markdown in meta description: "${match[0].slice(0, 60)}"`,
+      });
+    }
+  }
+  return issues;
+}
+
 // Title and description against the route's limits. Noindex pages only need a title.
 export function metadataIssues(measurement, limits) {
   const { route, title = '', description = '', noindex = false } = measurement;
@@ -179,6 +204,7 @@ export function metadataIssues(measurement, limits) {
   if (!description.trim()) issues.push({ kind: 'description', route, value: 'missing' });
   else if (description.length > limits.descriptionMaxChars) issues.push({ kind: 'description', route, value: description.length, limit: limits.descriptionMaxChars, detail: 'too long for search results' });
   else if (description.length < limits.descriptionMinChars) issues.push({ kind: 'description', route, value: `${description.length} < ${limits.descriptionMinChars}`, detail: 'too short to say what the page offers' });
+  issues.push(...descriptionMarkdownIssues({ route, description }));
   return issues;
 }
 
