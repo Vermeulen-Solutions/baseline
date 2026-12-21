@@ -23,6 +23,7 @@ export const TEXT = {
   handle: (title: string, position: number, total: number) => `Move ${title}, position ${position} of ${total}`,
   up: (title: string) => `Move ${title} up`,
   down: (title: string) => `Move ${title} down`,
+  moved: (title: string, position: number, total: number) => `Moved ${title} to position ${position} of ${total}.`,
   notPublished: 'not published yet',
   save: 'Save order',
   saving: 'Saving…',

@@ -1880,3 +1880,230 @@ test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('review shell splitters and overlay expose keyboard, IME, cancel and scroll-coord contracts', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 768, compareUrl: 'http://127.0.0.1:4321' });
+  const shellCss = readFileSync(new URL('../scripts/lib/review-shell.css', import.meta.url), 'utf8');
+  const shellClient = readFileSync(new URL('../scripts/lib/review-shell-client.js', import.meta.url), 'utf8');
+  const overlayJs = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+
+  // Compare divider ARIA and hit-area targets
+  assert.match(shellHtml, /id="compare-divider"[^>]*role="separator"[^>]*aria-valuemin="0"[^>]*aria-valuemax="100"[^>]*aria-valuenow="50"/);
+  assert.match(shellCss, /\.compare-divider::before\s*\{[^}]*width:\s*12px/);
+  assert.match(shellCss, /@media\s*\(pointer:\s*coarse\)\s*\{[^}]*\.compare-divider::before\s*\{\s*width:\s*24px;\s*\}/s);
+  assert.match(shellCss, /@media\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.resize-handle\s*\{\s*width:\s*24px;\s*\}/);
+
+  // Compare divider and resize handle drag hygiene
+  assert.match(shellClient, /compareDivider\.addEventListener\('pointercancel'/);
+  assert.match(shellClient, /compareDivider\.addEventListener\('lostpointercapture'/);
+  assert.match(shellClient, /compareDivider\.addEventListener\('keydown'/);
+  assert.match(shellClient, /handle\.addEventListener\('lostpointercapture'/);
+  assert.match(shellClient, /handle\.addEventListener\('dblclick'/);
+  assert.match(shellClient, /applyWidth\(next,\s*\{\s*deferCommit:\s*true\s*\}\)/);
+  assert.match(shellClient, /document\.documentElement\.style\.userSelect\s*=\s*'none'/);
+
+  // Overlay IME guard (both Escape and Enter), drag cancel, and scroll-adjusted page coords
+  assert.match(overlayJs, /const composing = event\.isComposing \|\| event\.keyCode === 229;/);
+  assert.match(overlayJs, /event\.key === 'Escape' && !composing/);
+  assert.match(overlayJs, /event\.key === 'Enter' && !event\.shiftKey && !composing/);
+  assert.match(overlayJs, /el\.removeEventListener\('keydown', onKeyDown, true\)/);
+  assert.match(overlayJs, /window\.addEventListener\('lostpointercapture', onPointerCancel, true\)/);
+  assert.match(overlayJs, /if \(this\._drag\) \{\s*event\.preventDefault\(\);\s*return cancelDrag\(\);\s*\}/);
+  assert.match(overlayJs, /startPageX:\s*event\.clientX \+ sx/);
+  assert.match(overlayJs, /startPageY:\s*event\.clientY \+ sy/);
+});
+
+// Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
+// Run locally with BASELINE_UI_BROWSER_TESTS=1.
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('browser: review shell splitters and overlay IME/drag interactions behave reliably', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-browser-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;height:2400px;font-family:sans-serif}h1{margin:40px}</style></head><body><h1>Editable title</h1><div style="height:2200px"></div></body></html>`,
+    );
+    const server = createReviewServer({ dir, port: 0, store: storePath, compareUrl: 'http://127.0.0.1:4399' });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+
+      // 1. Shell: #compare-divider & #resize-handle
+      await page.goto(`${base}/__review/shell?path=%2F&w=768`, { waitUntil: 'domcontentloaded' });
+      await page.click('#compare-btn');
+      const divider = page.locator('#compare-divider');
+      assert.equal(await divider.getAttribute('aria-valuemin'), '0');
+      assert.equal(await divider.getAttribute('aria-valuemax'), '100');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '50');
+      await divider.focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '52');
+      await page.keyboard.press('Shift+ArrowRight');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '62');
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '60');
+      await page.keyboard.press('Home');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '0');
+      await page.keyboard.press('End');
+      assert.equal(await divider.getAttribute('aria-valuenow'), '100');
+      await divider.dblclick();
+      assert.equal(await divider.getAttribute('aria-valuenow'), '50');
+
+      const cmpState = await page.evaluate(async () => {
+        const div = document.getElementById('compare-divider');
+        const stage = document.getElementById('compare-stage');
+        const left = document.getElementById('compare-frame-left');
+        const right = document.getElementById('compare-frame-right');
+        const r = stage.getBoundingClientRect();
+        div.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, pointerType: 'mouse', clientX: r.left + r.width * 0.5, clientY: r.top + 40, bubbles: true }));
+        const during = {
+          leftPe: left.style.pointerEvents,
+          rightPe: right.style.pointerEvents,
+          userSelect: document.documentElement.style.userSelect,
+        };
+        div.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: r.left + r.width * 0.8, clientY: r.top + 40, bubbles: true }));
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const moved = div.getAttribute('aria-valuenow');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const afterEsc = {
+          val: div.getAttribute('aria-valuenow'),
+          leftPe: left.style.pointerEvents,
+          rightPe: right.style.pointerEvents,
+          userSelect: document.documentElement.style.userSelect,
+          dragging: div.dataset.dragging || '',
+        };
+        // Verify lostpointercapture cleanup
+        div.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, button: 0, pointerType: 'mouse', clientX: r.left + r.width * 0.5, clientY: r.top + 40, bubbles: true }));
+        div.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 2, bubbles: true }));
+        const afterLost = {
+          leftPe: left.style.pointerEvents,
+          userSelect: document.documentElement.style.userSelect,
+          dragging: div.dataset.dragging || '',
+        };
+        return { during, moved, afterEsc, afterLost };
+      });
+      assert.equal(cmpState.during.leftPe, 'none');
+      assert.equal(cmpState.during.rightPe, 'none');
+      assert.equal(cmpState.during.userSelect, 'none');
+      assert.equal(cmpState.moved, '80');
+      assert.equal(cmpState.afterEsc.val, '50');
+      assert.equal(cmpState.afterEsc.leftPe, '');
+      assert.equal(cmpState.afterEsc.userSelect, '');
+      assert.equal(cmpState.afterLost.leftPe, '');
+      assert.equal(cmpState.afterLost.userSelect, '');
+      assert.equal(cmpState.afterLost.dragging, '');
+
+      // Return to single width mode and test #resize-handle
+      await page.click('[data-w="768"]');
+      const handle = page.locator('#resize-handle');
+      assert.equal(await handle.getAttribute('aria-valuenow'), '768');
+      await handle.focus();
+      await page.keyboard.press('Home');
+      assert.equal(await handle.getAttribute('aria-valuenow'), '320');
+      await page.keyboard.press('End');
+      assert.equal(await handle.getAttribute('aria-valuenow'), '1600');
+      await handle.dblclick();
+      assert.equal(await handle.getAttribute('aria-valuenow'), '768');
+
+      const resizeState = await page.evaluate(async () => {
+        const h = document.getElementById('resize-handle');
+        const f = document.getElementById('review-frame');
+        const origReplace = history.replaceState.bind(history);
+        let replaceCount = 0;
+        history.replaceState = (...args) => { replaceCount += 1; return origReplace(...args); };
+        h.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, button: 0, pointerType: 'mouse', clientX: 500, clientY: 200, bubbles: true }));
+        const duringSelect = document.documentElement.style.userSelect;
+        const duringFramePe = f.style.pointerEvents;
+        h.dispatchEvent(new PointerEvent('pointermove', { pointerId: 3, clientX: 550, clientY: 200, bubbles: true }));
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const replaceDuringMove = replaceCount;
+        const widthDuringMove = h.getAttribute('aria-valuenow');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const afterEsc = {
+          width: h.getAttribute('aria-valuenow'),
+          userSelect: document.documentElement.style.userSelect,
+          framePe: f.style.pointerEvents,
+          dragging: h.dataset.dragging || '',
+        };
+        h.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 4, button: 0, pointerType: 'mouse', clientX: 500, clientY: 200, bubbles: true }));
+        h.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 4, bubbles: true }));
+        const afterLost = {
+          userSelect: document.documentElement.style.userSelect,
+          framePe: f.style.pointerEvents,
+          dragging: h.dataset.dragging || '',
+        };
+        history.replaceState = origReplace;
+        return { duringSelect, duringFramePe, replaceDuringMove, widthDuringMove, afterEsc, afterLost };
+      });
+      assert.equal(resizeState.duringSelect, 'none');
+      assert.equal(resizeState.duringFramePe, 'none');
+      assert.equal(resizeState.replaceDuringMove, 0);
+      assert.notEqual(resizeState.widthDuringMove, '768');
+      assert.equal(resizeState.afterEsc.width, '768');
+      assert.equal(resizeState.afterEsc.userSelect, '');
+      assert.equal(resizeState.afterEsc.framePe, '');
+      assert.equal(resizeState.afterLost.userSelect, '');
+      assert.equal(resizeState.afterLost.framePe, '');
+
+      // 2. Overlay: IME guard on Escape & Enter, drag Escape/lostpointercapture cancel, scroll-adjusted coords
+      await page.goto(`${base}/`, { waitUntil: 'load' });
+      const overlayResult = await page.evaluate(async () => {
+        const host = document.querySelector('baseline-review-overlay');
+        const h1 = document.querySelector('h1');
+        // IME guards during inline copy edit
+        host._startCopyEdit(h1);
+        h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }));
+        const stillEditingAfterEscComposing = Boolean(host._activeCopyEdit);
+        h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
+        const stillEditingAfterEnter229 = Boolean(host._activeCopyEdit);
+        h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const closedAfterNormalEsc = !host._activeCopyEdit;
+
+        // Region drag cancel via Escape and lostpointercapture
+        host._setPickMode(true);
+        window.scrollTo(0, 100);
+        window.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 10, button: 0, clientX: 40, clientY: 50, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 10, clientX: 140, clientY: 160, bubbles: true }));
+        const dragActive = Boolean(host._drag && host._drag.active);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const cancelledByEsc = host._drag === null && host.els.regionDragBox.hidden === true;
+
+        window.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 11, button: 0, clientX: 40, clientY: 50, bubbles: true, cancelable: true }));
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 11, clientX: 120, clientY: 150, bubbles: true }));
+        window.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 11, bubbles: true }));
+        const cancelledByLost = host._drag === null && host.els.regionDragBox.hidden === true;
+
+        // Scroll mid-drag keeps page-coordinate origin exact
+        window.scrollTo(0, 100);
+        window.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 12, button: 0, clientX: 50, clientY: 60, bubbles: true, cancelable: true }));
+        window.scrollTo(0, 300);
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 12, clientX: 150, clientY: 80, bubbles: true }));
+        window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 12, clientX: 150, clientY: 80, bubbles: true, cancelable: true }));
+        const draftBox = host.state.draft?.region || null;
+        return { stillEditingAfterEscComposing, stillEditingAfterEnter229, closedAfterNormalEsc, dragActive, cancelledByEsc, cancelledByLost, draftBox };
+      });
+      assert.equal(overlayResult.stillEditingAfterEscComposing, true);
+      assert.equal(overlayResult.stillEditingAfterEnter229, true);
+      assert.equal(overlayResult.closedAfterNormalEsc, true);
+      assert.equal(overlayResult.dragActive, true);
+      assert.equal(overlayResult.cancelledByEsc, true);
+      assert.equal(overlayResult.cancelledByLost, true);
+      // Start: (50, 60 + 100 = 160), End: (150, 80 + 300 = 380) => box { x: 50, y: 160, width: 100, height: 220 }
+      assert.deepEqual(overlayResult.draftBox, { x: 50, y: 160, width: 100, height: 220 });
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

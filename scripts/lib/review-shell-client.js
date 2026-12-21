@@ -305,13 +305,19 @@
     paneChip.textContent = activePane === 'phone' ? '390' : '1440';
   };
 
-  const applyWidth = (next) => {
+  const defaultWidth = clampWidth(__BR_CFG__.width);
+  const applyWidth = (next, { deferCommit = false } = {}) => {
     fullMode = false;
     if (dualMode || compareMode) setMode({ dual: false, compare: false });
     curWidth = clampWidth(next);
     frame.style.width = curWidth + 'px';
     handle.setAttribute('aria-valuenow', String(curWidth));
     lastVariantRects.clear();
+    if (deferCommit) {
+      syncFit();
+      syncSize();
+      return;
+    }
     renderStagingStrips();
     syncFit();
     syncSize();
@@ -2471,6 +2477,11 @@
       return;
     }
     if (e.key === 'Escape') {
+      if (cancelActiveDrag()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       runShellShortcut('Escape');
       return;
     }
@@ -2581,47 +2592,159 @@
   if (fullBtn) fullBtn.addEventListener('click', () => setMode({ dual: false, compare: false, full: true }));
   for (const btn of btns) btn.addEventListener('click', () => applyWidth(Number(btn.dataset.w)));
 
+  let cancelCompareDrag = () => false;
   if (compareDivider && compareStage) {
-    let cmpDrag = false;
+    let cmpPct = 50;
+    let cmpDrag = null;
+    let cmpRaf = 0;
+    let cmpPendingPct = null;
     const setSplit = (pct) => {
-      const clamped = Math.max(5, Math.min(95, pct));
+      const clamped = Math.max(0, Math.min(100, pct));
+      cmpPct = clamped;
       compareTop.style.clipPath = 'inset(0 ' + (100 - clamped).toFixed(2) + '% 0 0)';
       compareDivider.style.left = clamped.toFixed(2) + '%';
+      compareDivider.setAttribute('aria-valuenow', String(Math.round(clamped)));
     };
-    compareDivider.addEventListener('pointerdown', (e) => { cmpDrag = true; try { compareDivider.setPointerCapture(e.pointerId); } catch {} });
+    const scheduleSplit = (pct) => {
+      cmpPendingPct = pct;
+      if (cmpRaf) return;
+      cmpRaf = window.requestAnimationFrame(() => {
+        cmpRaf = 0;
+        const next = cmpPendingPct;
+        cmpPendingPct = null;
+        if (next !== null) setSplit(next);
+      });
+    };
+    const endCmpDrag = (e, { restore = false } = {}) => {
+      if (!cmpDrag) return false;
+      const drag = cmpDrag;
+      cmpDrag = null;
+      const pending = cmpPendingPct;
+      cmpPendingPct = null;
+      if (cmpRaf) {
+        window.cancelAnimationFrame(cmpRaf);
+        cmpRaf = 0;
+      }
+      if (compareLeft) compareLeft.style.pointerEvents = drag.prevLeftPe;
+      if (compareRight) compareRight.style.pointerEvents = drag.prevRightPe;
+      document.documentElement.style.userSelect = drag.prevUserSelect;
+      delete compareDivider.dataset.dragging;
+      if (e && typeof e.pointerId === 'number') {
+        try { compareDivider.releasePointerCapture(e.pointerId); } catch {}
+      } else {
+        try { compareDivider.releasePointerCapture(drag.pointerId); } catch {}
+      }
+      if (restore) setSplit(drag.startPct);
+      else if (pending !== null) setSplit(pending);
+      return true;
+    };
+    cancelCompareDrag = () => endCmpDrag(null, { restore: true });
+    setSplit(50);
+    compareDivider.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const r = compareStage.getBoundingClientRect();
+      cmpDrag = {
+        pointerId: e.pointerId,
+        left: r.left,
+        width: Math.max(1, r.width),
+        startPct: cmpPct,
+        prevUserSelect: document.documentElement.style.userSelect,
+        prevLeftPe: compareLeft ? compareLeft.style.pointerEvents : '',
+        prevRightPe: compareRight ? compareRight.style.pointerEvents : '',
+      };
+      if (compareLeft) compareLeft.style.pointerEvents = 'none';
+      if (compareRight) compareRight.style.pointerEvents = 'none';
+      document.documentElement.style.userSelect = 'none';
+      compareDivider.dataset.dragging = 'true';
+      try { compareDivider.setPointerCapture(e.pointerId); } catch {}
+    });
     compareDivider.addEventListener('pointermove', (e) => {
       if (!cmpDrag) return;
-      const r = compareStage.getBoundingClientRect();
-      setSplit(((e.clientX - r.left) / Math.max(1, r.width)) * 100);
+      scheduleSplit(((e.clientX - cmpDrag.left) / cmpDrag.width) * 100);
     });
-    compareDivider.addEventListener('pointerup', () => { cmpDrag = false; });
+    compareDivider.addEventListener('pointerup', (e) => endCmpDrag(e));
+    compareDivider.addEventListener('pointercancel', (e) => endCmpDrag(e));
+    compareDivider.addEventListener('lostpointercapture', (e) => endCmpDrag(e));
+    compareDivider.addEventListener('dblclick', () => setSplit(50));
+    compareDivider.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 10 : 2;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); setSplit(cmpPct - step); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); setSplit(cmpPct + step); }
+      else if (e.key === 'Home') { e.preventDefault(); setSplit(0); }
+      else if (e.key === 'End') { e.preventDefault(); setSplit(100); }
+      else if (e.key === 'Escape' && cmpDrag) { e.preventDefault(); e.stopPropagation(); endCmpDrag(null, { restore: true }); }
+    });
   }
 
   let dragState = null;
+  let resizeRaf = 0;
+  let pendingWidth = null;
+  const endDrag = (e, { commit = false, restore = false } = {}) => {
+    if (!dragState) return false;
+    const drag = dragState;
+    dragState = null;
+    const queued = pendingWidth;
+    pendingWidth = null;
+    if (resizeRaf) {
+      window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+    frame.style.pointerEvents = drag.prevPointerEvents;
+    document.documentElement.style.userSelect = drag.prevUserSelect;
+    delete handle.dataset.dragging;
+    if (e && typeof e.pointerId === 'number') {
+      try { handle.releasePointerCapture(e.pointerId); } catch {}
+    } else {
+      try { handle.releasePointerCapture(drag.pointerId); } catch {}
+    }
+    if (restore) {
+      applyWidth(drag.startWidth);
+    } else if (commit) {
+      const target = queued !== null ? queued : curWidth;
+      if (drag.moved || target !== drag.startWidth) applyWidth(target);
+    }
+    return true;
+  };
+  const cancelActiveDrag = () => endDrag(null, { restore: true }) || cancelCompareDrag();
   handle.addEventListener('pointerdown', (e) => {
-    dragState = { startX: e.clientX, startWidth: curWidth, startScale: curScale || 1 };
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startWidth: curWidth,
+      startScale: curScale || 1,
+      prevPointerEvents: frame.style.pointerEvents,
+      prevUserSelect: document.documentElement.style.userSelect,
+      moved: false,
+    };
     frame.style.pointerEvents = 'none';
+    document.documentElement.style.userSelect = 'none';
     handle.dataset.dragging = 'true';
     try { handle.setPointerCapture(e.pointerId); } catch {}
   });
   handle.addEventListener('pointermove', (e) => {
     if (!dragState) return;
-    const nextWidth = clampWidth(Math.round(dragState.startWidth + ((e.clientX - dragState.startX) * 2) / dragState.startScale));
-    applyWidth(nextWidth);
+    dragState.moved = true;
+    pendingWidth = clampWidth(Math.round(dragState.startWidth + ((e.clientX - dragState.startX) * 2) / dragState.startScale));
+    if (resizeRaf) return;
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const next = pendingWidth;
+      pendingWidth = null;
+      if (next !== null) applyWidth(next, { deferCommit: true });
+    });
   });
-  const endDrag = (e) => {
-    if (!dragState) return;
-    dragState = null;
-    frame.style.pointerEvents = '';
-    delete handle.dataset.dragging;
-    try { handle.releasePointerCapture(e.pointerId); } catch {}
-  };
-  handle.addEventListener('pointerup', endDrag);
-  handle.addEventListener('pointercancel', endDrag);
+  handle.addEventListener('pointerup', (e) => endDrag(e, { commit: true }));
+  handle.addEventListener('pointercancel', (e) => endDrag(e, { commit: false }));
+  handle.addEventListener('lostpointercapture', (e) => endDrag(e, { commit: false }));
+  handle.addEventListener('dblclick', () => applyWidth(defaultWidth));
   handle.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 50 : 10;
     if (e.key === 'ArrowLeft') { e.preventDefault(); applyWidth(curWidth - step); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); applyWidth(curWidth + step); }
+    else if (e.key === 'Home') { e.preventDefault(); applyWidth(320); }
+    else if (e.key === 'End') { e.preventDefault(); applyWidth(1600); }
+    else if (e.key === 'Escape' && dragState) { e.preventDefault(); e.stopPropagation(); endDrag(null, { restore: true }); }
   });
 
   syncStressUi();
