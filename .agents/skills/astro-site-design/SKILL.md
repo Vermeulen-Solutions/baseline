@@ -28,6 +28,7 @@ Read the reference that matches the current task instead of loading all referenc
 | WordPress migration or existing-site visual redesign audit | [references/migration-visual-audit.md](references/migration-visual-audit.md) |
 | `Motion Tier: impression` (Lenis, Interlude, sticky) or `custom` fixed-stage/3D motion | [references/impression-motion.md](references/impression-motion.md), [references/smooth-scroll.md](references/smooth-scroll.md), [capability routing](../site-art-direction/references/capability-routing.md) |
 | Progressive-enhancement choreography (`src/lib/behaviours.ts`), UI motion physics, or micro-interactions | [references/motion-effects-toolbox.md](references/motion-effects-toolbox.md), [references/interaction-motion.md](references/interaction-motion.md), [references/interaction-techniques.md](references/interaction-techniques.md) |
+| Structured data tables, sticky headers, sorting, row actions, or `role="grid"` widgets | [references/data-tables.md](references/data-tables.md) |
 | WCAG landmarks, keyboard operation, focus states, forms, or screen-reader acceptance | [references/accessibility.md](references/accessibility.md), [references/screen-reader-checks.md](references/screen-reader-checks.md) |
 | Multi-route verification, enlarged-phone-text checks, Playwright captures, or redesign rollouts | [references/rollout-verification.md](references/rollout-verification.md) |
 

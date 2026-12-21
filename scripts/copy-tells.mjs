@@ -74,6 +74,21 @@ const NEGATION_RUN = {
   fr: /(?:^|(?<=[.!?]\s))(?:Pas d(?:e\s|')|Ni\s|Sans\s)[^.!?\n]{1,30}[.,]\s(?=Pas d(?:e\s|')|Ni\s|Sans\s)/gmu,
 };
 
+// Generic UX microcopy tells that leave the visitor guessing (EN and FR).
+const MICROCOPY_PHRASES = {
+  en: [/click here/giu, /learn more/giu, /are you sure\s*\?/giu, /something went wrong/giu, /an error occurred/giu],
+  fr: [/cliquez ici/giu, /en savoir plus/giu, /êtes-vous sûre?s?\s*\?/giu, /une erreur est survenue/giu, /une erreur s'est produite/giu],
+};
+
+// Vague labels checked only when matched against the full text of a button or link control.
+const VAGUE_CONTROL_LABELS = {
+  en: new Set(['ok', 'submit', 'click here', 'learn more']),
+  fr: new Set(['ok', 'cliquez ici', 'en savoir plus']),
+};
+
+// Naive parenthesized plurals such as "file(s)", "fichier(s)", "inscrit(e)s".
+const NAIVE_PLURAL_PARENS = /(?<![\p{L}\p{N}])[\p{L}]{2,}(?:\((?:ies|es|s)\)|\(e\)s)(?![\p{L}\p{N}])/gu;
+
 const NUMBERS = {
   en: '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|a hundred|\\d+)',
   fr: '(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|vingt|trente|quarante|cinquante|cent|mille|\\d+)',
@@ -106,10 +121,10 @@ export function isNumberPair(heading, language) {
 
 /**
  * The tells on one page.
- * @param {{ text: string, headings?: string[], lang?: string, year?: number, allow?: string[] }} page
+ * @param {{ text: string, headings?: string[], controls?: string[], lang?: string, year?: number, allow?: string[] }} page
  * @returns {{ tell: string, value: string, count: number, detail: string }[]}
  */
-export function copyTells({ text: raw, headings: rawHeadings = [], lang, year = new Date().getFullYear(), allow = [] }) {
+export function copyTells({ text: raw, headings: rawHeadings = [], controls: rawControls = [], lang, year = new Date().getFullYear(), allow = [] }) {
   // Typographic apostrophes and quotes read as plain ones, so one rule matches both.
   const plain = s => s.replace(/[‘’ʼ]/gu, "'").replace(/[“”]/gu, '"');
   const text = plain(raw);
@@ -129,10 +144,21 @@ export function copyTells({ text: raw, headings: rawHeadings = [], lang, year = 
     for (const [key, hit] of hits) found.push({ tell, value: `"${key}"`, count: hit.count, detail: `${fix}: …${context(text, hit.first.index, hit.first[0].length)}…` });
   };
   for (const regex of RESIDUE) each('residue', regex, 'template or conversation left on the page');
+  each('microcopy plural', NAIVE_PLURAL_PARENS, 'avoid parenthesized plurals; write the real singular and plural forms using Intl.PluralRules');
   if (language) {
     each('slop word', any(SLOP[language]), 'say the fact it stands in for (a figure, a step, a material)');
     for (const regex of STOCK[language]) each('stock line', regex, 'a line that fits any business: replace it with a fact from the brief');
     each('process word', any(PROCESS[language]), "a word from the design notes, not the visitor's: name the thing as the client and their customers would");
+    for (const regex of MICROCOPY_PHRASES[language]) each('microcopy tell', regex, 'replace generic interface copy with the specific action, consequence, or fix');
+    const vagueSet = VAGUE_CONTROL_LABELS[language];
+    const controlHits = new Map();
+    for (const rawLabel of rawControls) {
+      const label = plain(String(rawLabel ?? '')).replace(/\s+/g, ' ').trim();
+      const key = label.toLowerCase();
+      if (!key || allowed.has(key) || !vagueSet.has(key)) continue;
+      controlHits.set(key, (controlHits.get(key) ?? 0) + 1);
+    }
+    for (const [key, count] of controlHits) found.push({ tell: 'vague control', value: `"${key}"`, count, detail: `label the control with a verb and the real object instead of "${key}"` });
   }
   const copyright = [...text.matchAll(/(?:©|\(c\)|copyright)\s*(?:\d{4}\s*[–-]\s*)?(\d{4})/giu)].map(m => Number(m[1]));
   if (copyright.length && Math.max(...copyright) < year) found.push({ tell: 'stale year', value: `© ${Math.max(...copyright)}`, count: 1, detail: `the copyright line is older than ${year}` });

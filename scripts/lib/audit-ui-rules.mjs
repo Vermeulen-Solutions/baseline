@@ -498,3 +498,73 @@ export function cropJumpDistance(before, after, threshold = 3) {
   return dist > threshold ? Number(dist.toFixed(1)) : 0;
 }
 
+// Pure DOM table-contract checks for pages containing <table> or [role="grid"].
+export function tableProbeIssues(tables) {
+  const out = [];
+  for (const table of tables ?? []) {
+    if (!table) continue;
+    const stickyParts = table.stickyParts ?? [];
+    if (stickyParts.length && table.borderCollapse === 'collapse') {
+      out.push({
+        kind: 'table-sticky-collapse',
+        sig: table.sig,
+        detail: 'border-collapse: collapse',
+        note: 'use border-collapse: separate; border-spacing: 0 so sticky headers and borders stay attached',
+      });
+    }
+    for (const part of stickyParts) {
+      const reasons = [];
+      if (Number.isFinite(part.bgAlpha) && part.bgAlpha < 0.95) reasons.push(`background alpha ${part.bgAlpha.toFixed(2)}`);
+      const z = String(part.zIndex ?? 'auto').trim();
+      if (z === 'auto' || (Number.isFinite(Number(z)) && Number(z) <= 0)) reasons.push(`z-index: ${z}`);
+      if (reasons.length) {
+        out.push({
+          kind: 'table-sticky-transparent',
+          sig: `${table.sig} ${part.sig}`,
+          detail: reasons.join(', '),
+          note: 'give sticky table headers and pinned cells an opaque surface background and a positive z-index',
+        });
+      }
+    }
+    if (table.role === 'grid' && table.grid) {
+      const { hasTabindex, hasActiveDescendant, hasRovingCell } = table.grid;
+      if (!hasTabindex && !hasActiveDescendant && !hasRovingCell) {
+        out.push({
+          kind: 'table-grid-no-keyboard',
+          sig: table.sig,
+          detail: 'role="grid" without keyboard signal',
+          note: 'add roving tabindex or aria-activedescendant arrow navigation, or use a plain <table>',
+        });
+      }
+    }
+    for (const col of table.numericCols ?? []) {
+      if (!col || col.count < 2) continue;
+      const missing = [];
+      if (col.alignedCount < col.count) missing.push(`${col.count - col.alignedCount}/${col.count} not end-aligned`);
+      if (col.tabularCount < col.count) missing.push(`${col.count - col.tabularCount}/${col.count} missing tabular-nums`);
+      if (missing.length) {
+        out.push({
+          kind: 'table-numeric-unaligned',
+          sig: `${table.sig} col ${col.colIndex + 1}${col.header ? ` "${col.header}"` : ''}`,
+          detail: missing.join(', '),
+          note: 'set text-align: end and font-variant-numeric: tabular-nums on numeric columns',
+        });
+      }
+    }
+    for (const action of table.hiddenActions ?? []) {
+      if (!action.hasFocusWithinRule || !action.visibleOnCoarse) {
+        const gaps = [];
+        if (!action.hasFocusWithinRule) gaps.push('no :focus-within reveal');
+        if (!action.visibleOnCoarse) gaps.push('not visible on touch/coarse input');
+        out.push({
+          kind: 'table-hover-only-action',
+          sig: `${table.sig} ${action.sig}`,
+          detail: gaps.join(', '),
+          note: 'hide row actions only inside @media (hover: hover) and (pointer: fine) and reveal on :focus-within',
+        });
+      }
+    }
+  }
+  return out;
+}
+

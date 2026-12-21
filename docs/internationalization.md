@@ -186,6 +186,26 @@ Each translation is its own row, so a value kept as text is written the way that
 - **Print the value in the page's locale** (`19h30` on French pages, `19:30` on English ones), not in the default locale's form.
 - **Test against each locale's real rows.** A rehearsal copy or local database can hold older translations than production: check the deployed or preview version on every locale before calling it done.
 
+### Intl Formatting Sheet
+
+Use one resolved BCP-47 locale tag and one time zone per request across both server rendering and client scripts so hydration never flips between server defaults and browser settings. Keep the full region tag (`fr-CH` vs `fr-FR`, `de-CH` vs `de-DE`, `en-IN` vs `en-US`) because grouping separators, decimal marks, and apostrophes differ by country (`1’234.50` in `fr-CH` vs `1 234,50` in `fr-FR`). Pass that locale explicitly to every `Intl.*` constructor and cache formatter instances outside loops; constructing `new Intl.NumberFormat` per row is far slower than reusing one instance.
+
+| Value | Rule | Example / API |
+| --- | --- | --- |
+| Currency | The currency belongs to the amount, not the viewer's locale. Store minor units when precision matters, read `resolvedOptions().maximumFractionDigits` (JPY 0, CHF/EUR/USD 2, KWD 3), and switch `currencyDisplay` to `"code"` when two similar symbols appear together. | `new Intl.NumberFormat('fr-CH', { style: 'currency', currency: 'CHF' })` |
+| Compact counts | Use `Intl.NumberFormat` compact notation instead of hand-appending `K` or `M`. Combine `maximumSignificantDigits: 3`, `maximumFractionDigits: 1`, and `roundingPriority: 'lessPrecision'` so values read cleanly across locales (`1.2K`, `48.2K`, `123K`, `48.200`). | `new Intl.NumberFormat(locale, { notation: 'compact', maximumSignificantDigits: 3, maximumFractionDigits: 1, roundingPriority: 'lessPrecision' })` |
+| Percentages | Pass ratios (`0.123` for 12.3%) with at most 1 decimal digit. Use `roundingMode: 'floor'` for completion progress so `99.96%` stays `99.9%` until done, and `signDisplay: 'exceptZero'` for deltas so `-0%` never appears. | `new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })` |
+| File sizes (bytes) | Use base 1000 (`kB`, `MB`, `GB`) to match operating systems and storage hardware. Divide by 1024 only when displaying explicit binary units (`KiB`, `MiB`, `GiB`). | `size / 1000` with `unit: 'megabyte'` (or `1024` with `MiB`) |
+| Durations | Format durations in the two largest units with `Intl.DurationFormat`. On German locales prefer `style: 'short'` because `narrow` mixes units inconsistently (`2h` beside `3 Min.`). | `new Intl.DurationFormat('de-CH', { style: 'short' })` |
+| Lists | Format short enumerations with `Intl.ListFormat(locale)`. Cap inline name lists at two names followed by a pluralized remainder (`Ada, Noah, and 3 others`), avoiding `"and 1 other"`. | `new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })` |
+| Plurals | Select forms with `Intl.PluralRules(locale)` instead of `count > 1 ? 's' : ''`. Handle `count === 0` with a dedicated empty phrasing (`No rows` / `Aucun élément`) because French treats `0` as singular. | `new Intl.PluralRules('fr-CH').select(n)` |
+| Ranges and parts | Collapse shared units, months, or years using `formatRange()`. When styling currency symbols, units, or decimal places separately, use `formatToParts()` rather than splitting on `.` or `,`. | `fmt.formatRange(start, end)` / `fmt.formatToParts(value)` |
+| Non-Latin digits | Pass `numberingSystem: 'latn'` when reading numeric calendar parts via `formatToParts()` for arithmetic so locales such as `ar-EG` do not parse to `NaN`. | `new Intl.DateTimeFormat(locale, { numberingSystem: 'latn', ... })` |
+| Plain dates vs instants | Treat `YYYY-MM-DD` strings as calendar dates, never UTC instants (`new Date('2026-12-24')` shifts west of UTC). Convert UTC timestamps (`...Z`) only with an explicit display `timeZone`, avoid `toISOString().slice(0, 10)` for local "today", avoid adding `86400000` ms across DST boundaries, and clamp month math (`Jan 31 + 1 month` stays inside February). | Split `YYYY-MM-DD` parts or use `Intl.DateTimeFormat(locale, { timeZone })` |
+| Machine values and bidi | Keep raw machine values beside formatted prose using `<data value="1234.5">` and `<time datetime="2026-12-24">`. Wrap user-supplied or foreign-script names inside `<bdi>` (or `unicode-bidi: isolate`) so mixed-direction lines stay readable. Render missing values as a muted em dash with `.sr-only` text (`No value`), never `null`, `N/A`, or `?? 0`. | `<data value="600">600&nbsp;CHF</data>` |
+
+Preserve French narrow non-breaking spaces (`\u202f`) and ordinary non-breaking spaces (`\u00a0`) produced by `Intl` formatters; replacing them with plain spaces breaks line-wrapping rules and can strand currency symbols or punctuation at the start of a line. Run `node scripts/check-i18n-format.mjs` to scan JS/TS/Astro sources for missing locales, glued currency strings (`$`, `€`, `£`, `¥`, `CHF`, `fr.`), money `.toFixed(2)`, manual `* 100 + "%"` percentages, naive plurals, binary-divided SI byte labels, `new Intl.*` inside loops, date parsing/DST traps, and `<time>` elements missing `datetime`.
+
 ### Resolving Alternate Language URLs (Language Switcher)
 
 To provide an accurate language toggle link for the current page:

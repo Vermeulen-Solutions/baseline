@@ -191,6 +191,49 @@ const EXEMPT = /token-exempt:\s*\S/;
 const FIXED_LENGTH = /^-?\d*\.?\d+(?:px|rem)$/;
 // A selector that names the p element itself: `p`, `.prose p`, `article > p:first-child`. Not `.p-card` or `#top`.
 const PARAGRAPH_SELECTOR = /(?:^|[\s>+~,(])p(?=$|[\s.:#[>+~,)])/;
+const SCALE_ZERO_VALUE = /\bscale(?:3d)?\(\s*0(?:(?:\s*,\s*0(?:[a-z%]*)?){1,2})?\s*\)/i;
+const SCALING_SURFACE_SELECTOR = /(?:\[popover|popover|tooltip|dropdown|combobox|listbox|dialog|\bmenu\b)/i;
+const ENTRANCE_KEYFRAME_NAME = /(?:enter|entrance|reveal|open|pop|show|appear|mount|zoom|grow|expand|fade|rise|slide|dialog|menu|popover|tooltip|modal|drawer)/i;
+const EXIT_KEYFRAME_NAME = /(?:exit|out|close|hide|leave|dismiss|shrink|collapse)/i;
+const CURSOR_KEYWORDS = new Set(['auto', 'default', 'none', 'context-menu', 'help', 'pointer', 'progress', 'wait', 'cell', 'crosshair', 'text', 'vertical-text', 'alias', 'copy', 'move', 'no-drop', 'not-allowed', 'grab', 'grabbing', 'e-resize', 'n-resize', 'ne-resize', 'nw-resize', 's-resize', 'se-resize', 'sw-resize', 'w-resize', 'ew-resize', 'ns-resize', 'nesw-resize', 'nwse-resize', 'col-resize', 'row-resize', 'all-scroll', 'zoom-in', 'zoom-out']);
+const HEIGHT_TRANSITION_RE = /(?:^|[\s,])(max-height|max-block-size|height|block-size)(?=$|[\s,])/;
+const BACKDROP_TRANSITION_RE = /(?:^|[\s,])(?:-webkit-)?backdrop-filter(?=$|[\s,])/;
+
+function hasScaleTransform(decl) {
+  if (decl.prop === 'scale') {
+    const v = decl.value.trim().toLowerCase();
+    return v !== 'none' && v !== '1' && !/^1\s+1(?:\s+1)?$/.test(v);
+  }
+  if (decl.prop === 'transform') {
+    const matches = [...decl.value.matchAll(/\bscale(?:3d|[XY])?\(([^)]+)\)/gi)];
+    return matches.some(m => !/^\s*1(?:\s*,\s*1){0,2}\s*$/.test(m[1]));
+  }
+  return false;
+}
+
+function isInsideFineHoverMedia(node) {
+  for (let p = node.parent; p; p = p.parent) {
+    if (p.type === 'atrule' && p.name === 'media') {
+      const params = p.params.toLowerCase();
+      if (/\bhover\s*:\s*hover\b/.test(params) && /\bpointer\s*:\s*fine\b/.test(params)) return true;
+    }
+  }
+  return false;
+}
+
+function isInsideStartingStyle(node) {
+  for (let p = node.parent; p; p = p.parent) {
+    if (p.type === 'atrule' && p.name === 'starting-style') return true;
+  }
+  return false;
+}
+
+function baseSelectorOf(sel) {
+  return String(sel || '')
+    .replace(/:(?:hover|focus(?:-visible|-within)?|active|open|popover-open|closed|disabled|checked|target|not\([^)]*\))/gi, '')
+    .replace(/\[(?:open|data-[\w-]+(?:=[^\]]*)?)\]/gi, '')
+    .trim();
+}
 
 /** Class names of one class attribute value or class:list expression, without variants or !. */
 export function classTokens(text) {
@@ -372,15 +415,119 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
   // Collect :focus-visible and :has(:focus-visible) recovery rules so outline: none overrides on base or parent-focus targets are not flagged.
   const focusVisibleRecoveryBases = new Set();
   const hasFocusParentSelectors = [];
+  const transformOriginBases = new Set();
+  const allowDiscreteBases = new Set();
+  const glassBases = new Set();
+  let hasInterpolateSize = false;
+  let hasGrabbingCursor = false;
+  const grabCursorDecls = [];
+  const backdropRules = [];
+
+  root.walkDecls(decl => {
+    if (decl.prop === 'interpolate-size' && /\ballow-keywords\b/i.test(decl.value)) hasInterpolateSize = true;
+    if (decl.prop === 'cursor' && /\bgrabbing\b/i.test(decl.value)) hasGrabbingCursor = true;
+  });
+
+  // Check entrance keyframes for scale(0) starts and animated backdrop-filter.
+  root.walkAtRules(/^(?:-\w+-)?keyframes$/i, atRule => {
+    const name = atRule.params.trim();
+    const isEntrance = ENTRANCE_KEYFRAME_NAME.test(name) && !EXIT_KEYFRAME_NAME.test(name);
+    atRule.walkRules(kfRule => {
+      const isStartStop = /\b(?:from|0%)\b/i.test(kfRule.selector);
+      kfRule.each(decl => {
+        if (decl.type !== 'decl' || isDeclExempt(decl)) return;
+        const at = { file, line: (decl.source?.start?.line || 1) + lineOffset };
+        if (isEntrance && isStartStop) {
+          const isZeroScale = (decl.prop === 'scale' && /^0(?:\s+0(?:\s+0)?)?$/.test(decl.value.trim()))
+            || (decl.prop === 'transform' && SCALE_ZERO_VALUE.test(decl.value));
+          if (isZeroScale) findings.push({ ...at, rule: 'scale-zero-entrance', message: `@keyframes ${name} starts from ${decl.prop}: ${decl.value.trim()}; start from scale(0.95)–scale(0.97) with opacity: 0 instead of 0` });
+        }
+        if (/^(?:-webkit-)?backdrop-filter$/i.test(decl.prop)) {
+          findings.push({ ...at, rule: 'animated-backdrop-filter', message: `@keyframes ${name} animates ${decl.prop}; keep backdrop-filter static and animate opacity or transform instead` });
+        }
+      });
+    });
+  });
+
   root.walkRules(rule => {
     if (inSkippedAtRule(rule)) return;
     const decls = (rule.nodes || []).filter(n => n.type === 'decl');
+    if (decls.some(d => d.prop === 'transform-origin')) {
+      for (const sel of rule.selector.split(',').map(s => baseSelectorOf(s))) if (sel) transformOriginBases.add(sel);
+    }
+    if (decls.some(d => (d.prop === 'transition-behavior' && /\ballow-discrete\b/i.test(d.value)) || (d.prop === 'transition' && /\ballow-discrete\b/i.test(d.value)))) {
+      for (const sel of rule.selector.split(',').map(s => baseSelectorOf(s))) if (sel) allowDiscreteBases.add(sel);
+    }
+    if (decls.some(d => /^(?:-webkit-)?backdrop-filter$/i.test(d.prop) && !/^none$/i.test(d.value.trim()))) {
+      for (const sel of rule.selector.split(',').map(s => s.trim())) {
+        if (sel) glassBases.add(baseSelectorOf(sel));
+      }
+      backdropRules.push(rule);
+    }
     if (!hasVisibleFocusRecovery(decls)) return;
     for (const sel of rule.selector.split(',').map(s => s.trim())) {
       if (sel.includes(':has(:focus-visible)')) hasFocusParentSelectors.push(sel);
       if (sel.includes(':focus-visible')) focusVisibleRecoveryBases.add(sel.replace(/:focus-visible\b/g, ''));
     }
   });
+
+  // Check @starting-style blocks for scale(0) starts and missing allow-discrete on discrete transitions.
+  root.walkAtRules('starting-style', atRule => {
+    atRule.each(child => {
+      if (child.type !== 'decl' || isDeclExempt(child)) return;
+      const isZeroScale = (child.prop === 'scale' && /^0(?:\s+0(?:\s+0)?)?$/.test(child.value.trim()))
+        || (child.prop === 'transform' && SCALE_ZERO_VALUE.test(child.value));
+      if (isZeroScale) {
+        findings.push({
+          file,
+          line: (child.source?.start?.line || 1) + lineOffset,
+          rule: 'scale-zero-entrance',
+          message: `${child.prop}: ${child.value.trim()} inside @starting-style; start from scale(0.95)–scale(0.97) with opacity: 0`,
+        });
+      }
+    });
+    if (isDeclExempt(atRule)) return;
+    const parentRule = atRule.parent?.type === 'rule' ? atRule.parent : null;
+    if (!parentRule) return;
+    const parentDecls = (parentRule.nodes || []).filter(n => n.type === 'decl');
+    const transitions = parentDecls.filter(d => d.prop === 'transition' || d.prop === 'transition-property');
+    const touchesDiscrete = transitions.some(d => /(?:^|[\s,])(?:display|overlay)(?=$|[\s,])/.test(d.value));
+    const isTopLayer = /(?:dialog|\[popover)/i.test(parentRule.selector);
+    if (!touchesDiscrete && !isTopLayer) return;
+    const hasAllowDiscreteLocal = parentDecls.some(d => (d.prop === 'transition-behavior' && /\ballow-discrete\b/i.test(d.value)) || (d.prop === 'transition' && /\ballow-discrete\b/i.test(d.value)));
+    const bases = parentRule.selector.split(',').map(s => baseSelectorOf(s));
+    const hasAllowDiscreteRule = hasAllowDiscreteLocal || bases.some(b => allowDiscreteBases.has(b));
+    if (!hasAllowDiscreteRule && transitions.length) {
+      findings.push({
+        file,
+        line: (atRule.source?.start?.line || 1) + lineOffset,
+        rule: 'starting-style-discrete',
+        message: `@starting-style on ${parentRule.selector.slice(0, 60)} transitions without allow-discrete; add allow-discrete to display/overlay transitions so exit choreography stays visible`,
+      });
+    }
+  });
+
+  // Report nested backdrop-filter rules (glass-on-glass).
+  for (const rule of backdropRules) {
+    const decl = (rule.nodes || []).find(n => n.type === 'decl' && /^(?:-webkit-)?backdrop-filter$/i.test(n.prop) && !/^none$/i.test(n.value.trim()));
+    if (!decl || isDeclExempt(decl)) continue;
+    const parts = rule.selector.split(',').map(s => baseSelectorOf(s)).filter(Boolean);
+    const nested = parts.find(part => {
+      for (const base of glassBases) {
+        if (!base || base === part) continue;
+        if (part.startsWith(base + ' ') || part.startsWith(base + '>') || part.startsWith(base + ' >')) return true;
+      }
+      return false;
+    });
+    if (nested) {
+      findings.push({
+        file,
+        line: (decl.source?.start?.line || 1) + lineOffset,
+        rule: 'glass-on-glass',
+        message: `${rule.selector.slice(0, 60)}: nested backdrop-filter inside another blurred surface flattens depth and compounds GPU blur cost`,
+      });
+    }
+  }
 
   root.walkRules(rule => {
     if (inSkippedAtRule(rule)) return;
@@ -409,6 +556,9 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
       focusVisibleRecoveryBases.has(part.replace(/:focus-visible\b/g, '').replace(/:focus\b/g, ''))
       || hasFocusParentSelectors.some(parent => part === parent || part.startsWith(parent + ' ') || part.startsWith(parent + '>') || part.startsWith(parent + '~') || part.startsWith(parent + '+')),
     );
+    const hasLocalOrigin = decls.some(d => d.prop === 'transform-origin');
+    const isScalingSurface = SCALING_SURFACE_SELECTOR.test(selector) && !/::(?:backdrop|before|after)\b/i.test(selector);
+    const baseHasOrigin = hasLocalOrigin || selectorParts.some(part => transformOriginBases.has(baseSelectorOf(part)));
 
     for (const decl of decls) {
       if (decl.prop.startsWith('--')) continue;
@@ -430,8 +580,44 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
       if (((decl.prop === 'outline' && /^(?:none|0(?:px|rem|em)?)$/i.test(value.trim())) || (decl.prop === 'outline-style' && /^none$/i.test(value.trim()))) && !ruleRecoversFocus && !selectorHasRecovery) {
         findings.push({ ...at, rule: 'unguarded-outline-none', message: `${decl.prop}: ${decl.value.trim()} without a paired :focus-visible recovery hides keyboard focus` });
       }
+      // Advisory motion, surface, and cursor guardrails.
+      if (isInsideStartingStyle(decl) || /@starting-style/.test(selector)) {
+        const isZeroScale = (decl.prop === 'scale' && /^0(?:\s+0(?:\s+0)?)?$/.test(decl.value.trim()))
+          || (decl.prop === 'transform' && SCALE_ZERO_VALUE.test(decl.value));
+        if (isZeroScale) findings.push({ ...at, rule: 'scale-zero-entrance', message: `${decl.prop}: ${decl.value.trim()} inside @starting-style; start from scale(0.95)–scale(0.97) with opacity: 0` });
+      }
+      if (isScalingSurface && hasScaleTransform(decl) && !baseHasOrigin) {
+        findings.push({ ...at, rule: 'missing-transform-origin', message: `${selector.slice(0, 60)} scales without transform-origin; set transform-origin toward the trigger (or center for centered dialogs)` });
+      }
+      if (decl.prop === 'transition' || decl.prop === 'transition-property') {
+        const match = value.match(HEIGHT_TRANSITION_RE);
+        if (match && (/^max-/.test(match[1]) || !hasInterpolateSize)) {
+          findings.push({ ...at, rule: 'height-transition', message: `${decl.prop} animates ${match[1]}; prefer grid-template-rows: 0fr -> 1fr (or interpolate-size: allow-keywords for native height) instead of max-height or unassisted height transitions` });
+        }
+        if (BACKDROP_TRANSITION_RE.test(value)) {
+          findings.push({ ...at, rule: 'animated-backdrop-filter', message: `${decl.prop} animates backdrop-filter; keep blur static and animate opacity or transform instead` });
+        }
+      }
+      if (decl.prop === 'cursor') {
+        if (/^\s*none\s*$/i.test(decl.value) && !isInsideFineHoverMedia(decl)) {
+          findings.push({ ...at, rule: 'cursor-none-ungated', message: 'cursor: none outside @media (hover: hover) and (pointer: fine) hides the pointer unexpectedly on touch or coarse inputs' });
+        }
+        if (/url\(/i.test(decl.value)) {
+          const stripped = stripGroups(decl.value);
+          const tail = stripped.split(',').pop()?.trim().toLowerCase() ?? '';
+          if (!CURSOR_KEYWORDS.has(tail)) {
+            findings.push({ ...at, rule: 'cursor-url-no-fallback', message: `cursor: ${decl.value.slice(0, 60)} is missing a trailing keyword fallback (e.g. auto or pointer)` });
+          }
+        }
+        if (/\bgrab\b/i.test(decl.value)) grabCursorDecls.push({ at, selector });
+      }
     }
   });
+  if (!hasGrabbingCursor) {
+    for (const { at, selector } of grabCursorDecls) {
+      findings.push({ ...at, rule: 'cursor-grab-no-grabbing', message: `${selector.slice(0, 60)} sets cursor: grab without a matching cursor: grabbing rule for active drag feedback` });
+    }
+  }
   return findings;
 }
 

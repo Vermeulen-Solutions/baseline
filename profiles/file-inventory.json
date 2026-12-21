@@ -2336,6 +2336,14 @@
     "tests/kept-sites.test.mjs": {
       "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
+    },
+    "scripts/check-i18n-format.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/check-i18n-format.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
     }
   }
 }

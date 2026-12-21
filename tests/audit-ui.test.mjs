@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, parseSitemap, sampleRoutes, aggregate, formatReport, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from '../scripts/audit-ui.mjs';
+import { parseArgs, parseSitemap, sampleRoutes, aggregate, formatReport, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance, tableProbeIssues } from '../scripts/audit-ui.mjs';
 
 // Portable: argument, sitemap, sampling and reporting logic only; no browser is launched.
 test('audit:ui arguments need an origin and a route source, and reject Git Bash path conversion', () => {
@@ -117,6 +117,51 @@ test('--widths auto keeps the given or default widths as the base, and --crop/--
   assert.equal(parseArgs([...base, '--band', '200']).band, 200);
   assert.throws(() => parseArgs([...base, '--crop', '0']), /--crop/);
   assert.throws(() => parseArgs([...base, '--band', '-1']), /--band/);
+});
+
+test('tableProbeIssues flags sticky collapse/transparency, grid without keyboard, unaligned numerics and hover-only actions', () => {
+  const issues = tableProbeIssues([
+    {
+      sig: 'table.prices',
+      role: 'table',
+      borderCollapse: 'collapse',
+      stickyParts: [{ sig: 'thead', tag: 'thead', bgAlpha: 0, zIndex: 'auto' }],
+      grid: null,
+      numericCols: [
+        { colIndex: 1, header: 'Price', count: 3, alignedCount: 1, tabularCount: 0 },
+        { colIndex: 2, header: 'Qty', count: 3, alignedCount: 3, tabularCount: 3 },
+      ],
+      hiddenActions: [{ sig: 'button.row-edit', hasFocusWithinRule: false, visibleOnCoarse: false }],
+    },
+    {
+      sig: 'div.grid',
+      role: 'grid',
+      borderCollapse: 'separate',
+      stickyParts: [],
+      grid: { hasTabindex: false, hasActiveDescendant: false, hasRovingCell: false },
+      numericCols: [],
+      hiddenActions: [],
+    },
+    {
+      sig: 'table.clean',
+      role: 'table',
+      borderCollapse: 'separate',
+      stickyParts: [{ sig: 'thead', tag: 'thead', bgAlpha: 1, zIndex: '10' }],
+      grid: null,
+      numericCols: [{ colIndex: 1, header: 'Amount', count: 4, alignedCount: 4, tabularCount: 4 }],
+      hiddenActions: [{ sig: 'button.edit', hasFocusWithinRule: true, visibleOnCoarse: true }],
+    },
+  ]);
+  assert.deepEqual(issues.map(i => i.kind), [
+    'table-sticky-collapse',
+    'table-sticky-transparent',
+    'table-numeric-unaligned',
+    'table-hover-only-action',
+    'table-grid-no-keyboard',
+  ]);
+  assert.match(issues[1].detail, /background alpha 0\.00/);
+  assert.match(issues[1].detail, /z-index: auto/);
+  assert.match(issues[2].sig, /col 2 "Price"/);
 });
 
 test('breakpoints are read from min/max and range media queries as the first width of the wider layout', async () => {

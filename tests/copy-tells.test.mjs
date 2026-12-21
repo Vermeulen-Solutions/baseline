@@ -87,3 +87,39 @@ test('virtue words, negation runs, em dashes and exclamations are reported as ha
   assert.deepEqual(tells({ lang: 'en', text: 'A — b — c — d — e — f — g' }), ['em dash 6 on the page']);
   assert.deepEqual(tells({ lang: 'fr', text: 'Bienvenue ! Venez ! Commandez ! Merci.' }), ['exclamation 3 on the page']);
 });
+
+test('bilingual EN and FR microcopy tells flag vague buttons, generic errors, confirms and naive plurals without prose false positives', () => {
+  const en = tells({
+    lang: 'en',
+    text: 'Are you sure? Something went wrong. Click here to download 3 file(s). Please submit your note when it is ok with the team.',
+    controls: ['OK', 'Submit', 'Learn more', 'Download invoice'],
+  });
+  assert.ok(en.includes('microcopy tell "are you sure?"'));
+  assert.ok(en.includes('microcopy tell "something went wrong"'));
+  assert.ok(en.includes('microcopy tell "click here"'));
+  assert.ok(en.includes('microcopy plural "file(s)"'));
+  assert.ok(en.includes('vague control "ok"'));
+  assert.ok(en.includes('vague control "submit"'));
+  assert.ok(en.includes('vague control "learn more"'));
+  assert.ok(!en.some(t => t.includes('download invoice')));
+
+  const fr = tells({
+    lang: 'fr',
+    text: 'Êtes-vous sûr ? Une erreur est survenue. Cliquez ici pour lire 2 fichier(s) et 4 inscrit(e)s.',
+    controls: ['OK', 'En savoir plus', 'Demander un devis'],
+  });
+  assert.ok(fr.includes('microcopy tell "êtes-vous sûr ?"'));
+  assert.ok(fr.includes('microcopy tell "une erreur est survenue"'));
+  assert.ok(fr.includes('microcopy tell "cliquez ici"'));
+  assert.ok(fr.includes('microcopy plural "fichier(s)"'));
+  assert.ok(fr.includes('microcopy plural "inscrit(e)s"'));
+  assert.ok(fr.includes('vague control "ok"'));
+  assert.ok(fr.includes('vague control "en savoir plus"'));
+  assert.ok(!fr.some(t => t.includes('demander un devis')));
+
+  // Ordinary prose mentioning "submit" or "ok" without vague control labels stays clean.
+  assert.deepEqual(tells({ lang: 'en', text: 'Send the form and wait for an ok reply before you submit the signed copy.', controls: ['Send application'] }), []);
+  assert.deepEqual(tells({ lang: 'fr', text: 'Consultez la liste des membres et des fichiers du dossier.', controls: ['Voir le dossier'] }), []);
+  // Trade allow list can suppress a specific vague control label or phrase.
+  assert.deepEqual(tells({ lang: 'en', text: 'OK.', controls: ['OK'], allow: ['OK'] }), []);
+});
