@@ -476,6 +476,25 @@ test('global.css defines directional navigation keyframes and reduced-motion fal
   assert.ok(css.includes(':root[data-vt-direction="back"]::view-transition-new(root)'));
   assert.ok(css.includes(':root[data-vt-direction]::view-transition-old(root)'));
   assert.ok(css.includes(':root[data-vt-direction]::view-transition-new(root)'));
+  // Sequential 35% out / 65% in fade avoids double-exposure ghosting during default slide transitions.
+  assert.match(css, /@keyframes vt-slide-out-left\s*\{[\s\S]*?35%\s*\{\s*opacity:\s*0;/);
+  assert.match(css, /@keyframes vt-slide-in-right\s*\{[\s\S]*?0%,\s*35%\s*\{[\s\S]*?opacity:\s*0;/);
+  // Reduced-transparency, high-contrast, forced-colors, and no-backdrop-filter fallbacks.
+  assert.match(css, /@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)/);
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\), \(prefers-contrast: more\)[\s\S]*?:where\(dialog\)::backdrop[\s\S]*?backdrop-filter:\s*none;/);
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*?:where\(dialog\)::backdrop[\s\S]*?backdrop-filter:\s*none !important;/);
+  // Critically damped settle token, microtypography defaults, 100dvb, and coarse-pointer input zoom guard.
+  assert.ok(css.includes('--ease-settle:'), 'Missing critically damped --ease-settle token');
+  assert.ok(css.includes('font-kerning: normal;'));
+  assert.ok(!css.includes('text-rendering: optimizeLegibility;'));
+  assert.ok(css.includes('min-block-size: 100dvb;'));
+  assert.ok(css.includes('text-size-adjust: 100%;'));
+  assert.ok(css.includes('hyphens: manual;'));
+  assert.ok(css.includes('font-variant-ligatures: none;'));
+  assert.ok(css.includes('font-variant-numeric: tabular-nums;'));
+  assert.ok(css.includes('text-decoration-thickness: max(1px, 0.06em);'));
+  assert.ok(css.includes('@media (pointer: coarse)'));
+  assert.ok(css.includes('button[aria-disabled="true"]'));
 });
 
 test('contract starter suggestions mirror the starter stylesheet', async () => {
