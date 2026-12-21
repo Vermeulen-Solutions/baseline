@@ -1,8 +1,8 @@
 {
   "formatVersion": 2,
-  "source": "https://github.com/emdash-cms/emdash/tree/035fa7092db8efa0341518fbf67aca87a877dd1e/skills/",
-  "ref": "035fa7092db8efa0341518fbf67aca87a877dd1e",
-  "commitSha": "035fa7092db8efa0341518fbf67aca87a877dd1e",
+  "source": "https://github.com/emdash-cms/emdash/tree/6801e99e8466446862a7fa437de596e531add3a5/skills/",
+  "ref": "6801e99e8466446862a7fa437de596e531add3a5",
+  "commitSha": "6801e99e8466446862a7fa437de596e531add3a5",
   "skills": [
     "building-emdash-site",
     "creating-plugins",
@@ -13,7 +13,7 @@
     "building-emdash-site/SKILL.md": "76e18e6d9336cae91814f9830c4e2011ce4ac6bd5d46b2029eb969244e7d656a",
     "building-emdash-site/references/configuration.md": "763813f68b64cdd4cea6baf6b9703f6a45b11c14379961f4b75f868b696aa19b",
     "building-emdash-site/references/querying-and-rendering.md": "8d8ed8d3c43de6191ca4c33e91e25ddee1b5f8731a6b8705b4ca89471741e2cc",
-    "building-emdash-site/references/schema-and-seed.md": "af19fe456292b16bf6bd1e1ebc20327d2c4dcd64694c7dbebaa7136b879ec8ef",
+    "building-emdash-site/references/schema-and-seed.md": "cebd8f52dc0df02439749584d1d1d14b52c3e30f4c083e760cc943a5840ff29b",
     "building-emdash-site/references/site-features.md": "2730b3293879c3ce0978b8cda6612abe74f8038866129d6590745466a98dbe03",
     "creating-plugins/SKILL.md": "34a81edbe2691646bf729ecc3c44bbd82fd237af7db05a24ce3905717ffefe9a",
     "creating-plugins/references/admin-ui.md": "97d181991985cd39c9cf6527f29285fd5f4eacca86dc234651aa79757c9afbc4",
@@ -28,9 +28,9 @@
     "creating-plugins/references/sandbox-boundaries.md": "438da67963f66399c32355d51624214fd9cb596043a21ef8ee7521b5404b4687",
     "creating-plugins/references/storage.md": "12c9dad162f4e4126b476f3fe83929c58d692e8ee9b9a05cc8231a5eb8f93df1",
     "creating-plugins/references/taxonomies-and-redirects.md": "08d047abb33f405b62af59be1e6024f1e9635da527f7d100192d22e95b151f6f",
-    "emdash-cli/EDITING-FLOW.md": "3c1bd313f5453ea0c7b7c55e449c10704930620882fedbbb6e3ee827702c6182",
+    "emdash-cli/EDITING-FLOW.md": "312f29379f1f934cd22f758d3dde717765564d04e43be50a66621321d77cb3ec",
     "emdash-cli/SKILL.md": "ed9782a75ac8708af3e16a43e7540f2a0e4401297dcdedb79b75e55963c9f26f",
-    "upgrading-emdash/SKILL.md": "a942be1d972ebccf9e75c869c00a0497c111e6a7747d3f174750258f114fffad"
+    "upgrading-emdash/SKILL.md": "cf8511173cb2796c7908bf5817ea069199c01574ba2676856a0540fe5b9077c2"
   },
-  "syncedAt": "2026-12-14T22:30:42.928Z"
+  "syncedAt": "2026-12-21T18:11:41.884Z"
 }
