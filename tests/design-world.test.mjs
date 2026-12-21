@@ -166,3 +166,19 @@ test('the layer report marks what is derived, names each technique and says what
   assert.match(empty, /No element paints this region/);
   assert.doesNotMatch(empty, /Animations that started/);
 });
+
+test('fontFallbackSnippet builds category-matched and canvas-measured CLS fallback CSS plus criticalFonts preload', async () => {
+  const { fallbackPresetFor, fontFallbackSnippet } = await import('../scripts/design-world.mjs');
+  const condensed = fontFallbackSnippet({ id: 'sofia-sans-condensed', family: 'Sofia Sans Condensed', category: 'sans-serif', weights: [400, 700, 800], variable: false }, { styleKind: 'condensed' });
+  assert.equal(condensed.sizeAdjust, 84);
+  assert.match(condensed.css, /font-family: "Sofia Sans Condensed Fallback"/);
+  assert.match(condensed.css, /size-adjust: 84%/);
+  assert.match(condensed.preload, /@fontsource\/sofia-sans-condensed\/files\/sofia-sans-condensed-latin-700-normal\.woff2\?url/);
+
+  const measured = fontFallbackSnippet({ id: 'fraunces', family: 'Fraunces', category: 'serif', weights: [400, 700], variable: true }, { styleKind: 'old-style', measuredSizeAdjust: 103.44 });
+  assert.equal(measured.sizeAdjust, 103.4);
+  assert.equal(measured.source, 'canvas-measured width ratio');
+  assert.match(measured.css, /local\(Georgia\)/);
+  assert.match(measured.preload, /@fontsource-variable\/fraunces\/files\/fraunces-latin-wght-normal\.woff2\?url/);
+  assert.equal(fallbackPresetFor({ category: 'monospace' }, '').generic, 'monospace');
+});

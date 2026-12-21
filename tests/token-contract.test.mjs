@@ -386,3 +386,23 @@ test('checkActionStatusHueCollision emits advisory-only warnings for red/green a
   assert.equal(report.advisories.length, 1);
   assert.match(report.advisories[0], /green\/success/);
 });
+
+test('checkLongWordZoomAdvisories warns for fr/de/nl display steps above 1.85rem without blocking valid tokens', async () => {
+  const { checkLongWordZoomAdvisories } = await import('../scripts/design-system.mjs');
+  const tall = {
+    theme: {
+      '--text-step-4': 'clamp(2.19rem, calc(1.5rem + 3vi), 4rem)',
+      '--text-step-5': 'clamp(2.66rem, calc(1.8rem + 4vi), 5rem)',
+    },
+  };
+  assert.equal(checkLongWordZoomAdvisories(tall, 'en').length, 0);
+  const frHits = checkLongWordZoomAdvisories(tall, 'fr-CH');
+  assert.equal(frHits.length, 2);
+  assert.match(frHits[0], /Long-word zoom \(fr\).*--text-step-4/);
+  assert.equal(checkLongWordZoomAdvisories(tall, 'de').length, 2);
+  assert.equal(checkLongWordZoomAdvisories(tall, 'nl').length, 2);
+
+  const safe = { theme: { '--text-step-4': 'clamp(1.65rem, calc(1.2rem + 2.5vi), 3.5rem)' } };
+  assert.deepEqual(checkLongWordZoomAdvisories(safe, 'fr'), []);
+  assert.equal(parseTokenCliArguments(['--lang', 'fr']).lang, 'fr');
+});

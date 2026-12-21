@@ -146,7 +146,43 @@ export function parseDesignTokens(css) {
  * Audits one stylesheet string against the token contract. `cssPath` only labels
  * messages, so a report about another file (`--css <file>`) names that file.
  */
-export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {}) {
+const LONG_WORD_LOCALES = new Set(['fr', 'de', 'nl']);
+
+/**
+ * Advisory warning when a long-word language (fr, de, nl) pairs with display step minimums
+ * above 1.85rem, which can clip or break mid-word at 390px with 200% zoom.
+ */
+export function checkLongWordZoomAdvisories(tokens, lang = '') {
+  const code = String(lang ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  if (!LONG_WORD_LOCALES.has(code)) return [];
+  const advisories = [];
+  for (const name of ['--text-step-4', '--text-step-5']) {
+    const raw = tokens?.theme?.[name];
+    if (!raw) continue;
+    try {
+      const { minRem } = parseFluidClamp(raw);
+      if (minRem > 1.85) {
+        advisories.push(`Long-word zoom (${code}): ${name} has min ${minRem}rem (> 1.85rem); long compound words (12+ letters) can overflow or break mid-word at 390px with 200% zoom. Check rendered headings with audit:ui --widths 390 or clamp min near 1.55-1.8rem.`);
+      }
+    } catch { /* clamp syntax errors are reported by fluid validation */ }
+  }
+  return advisories;
+}
+
+function detectSiteLanguage(cwd = process.cwd()) {
+  const candidates = [
+    [resolve(cwd, 'src/config/site.ts'), /\b(?:locale|lang)\s*:\s*['"]([a-z]{2}(?:[-_][A-Za-z]{2})?)['"]/],
+    [resolve(cwd, 'astro.config.mjs'), /\bdefaultLocale\s*:\s*['"]([a-z]{2}(?:[-_][A-Za-z]{2})?)['"]/],
+  ];
+  for (const [file, pattern] of candidates) {
+    if (!existsSync(file)) continue;
+    const match = readFileSync(file, 'utf8').match(pattern);
+    if (match?.[1]) return match[1];
+  }
+  return '';
+}
+
+export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang = '' } = {}) {
   const tokens = parseDesignTokens(css);
   const errors = [];
   const spacing = spacingReport(tokens);
@@ -288,7 +324,10 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css' } = {
     });
   }
 
-  const advisories = [...checkActionStatusHueCollision(tokens)];
+  const advisories = [
+    ...checkActionStatusHueCollision(tokens),
+    ...checkLongWordZoomAdvisories(tokens, lang),
+  ];
 
   return {
     valid: errors.length === 0,
@@ -813,6 +852,7 @@ export function exportDtcg(css) {
 const CLI_USAGE = [
   'npm run design:tokens -- [options]',
   '  --css <file>                 Stylesheet to audit (default src/styles/global.css)',
+  '  --lang <code>                Primary site language for long-word zoom advisories (auto-detected from site config)',
   '  --json                       Machine-readable report',
   '  --format dtcg [--out <file>] Export the source tokens as DTCG 2025.10 JSON (stdout, or the file)',
   '  --list-lanes                 List the aesthetic lane presets',
@@ -830,7 +870,7 @@ const CLI_USAGE = [
   '  --write-calibration [file]   Write the token calibration (default audit/component-calibration.md)',
 ].join('\n');
 const CLI_BOOLEAN_FLAGS = { '--json': 'json', '--list-lanes': 'listLanes', '--add-missing': 'addMissing', '--write': 'write', '--init-client': 'initClient', '--strict-theme': 'strictTheme', '--help': 'help' };
-const CLI_VALUE_FLAGS = { '--format': 'format', '--out': 'out', '--css': 'css', '--lane': 'lane', '--type-scale': 'typeScale', '--space-scale': 'spaceScale', '--seed-accent': 'seedAccent', '--seed-canvas': 'seedCanvas' };
+const CLI_VALUE_FLAGS = { '--format': 'format', '--out': 'out', '--css': 'css', '--lang': 'lang', '--lane': 'lane', '--type-scale': 'typeScale', '--space-scale': 'spaceScale', '--seed-accent': 'seedAccent', '--seed-canvas': 'seedCanvas' };
 // The file is optional: `true` selects the default target.
 const CLI_OPTIONAL_VALUE_FLAGS = { '--write-record': 'writeRecord', '--write-calibration': 'writeCalibration' };
 
@@ -1005,7 +1045,8 @@ function main() {
   const overridden = hasMutationRequest ? applyTokenOverrides(withContract,combinedOverrides) : source;
   const css = strictTheme ? applyStrictTheme(overridden) : overridden;
   const added = addMissing ? sourceGap.missing : undefined;
-  const report = auditDesignTokens(css, { cssPath: cssLabel });
+  const siteLang = options.lang ?? detectSiteLanguage(process.cwd());
+  const report = auditDesignTokens(css, { cssPath: cssLabel, lang: siteLang });
   const fontAudit = auditFontLoading(css, process.cwd(), cssPath);
   const fontDiagnostics = [
     ...fontAudit.missingFamilies.map(family => ({ id: `font:${family}`, status: 'unverified', actionability: 'verification_required', message: `Inspect font source/availability: ${family}` })),
@@ -1112,7 +1153,7 @@ function main() {
     const advisoryCount = report.fluid.tokens.filter(token => token.advisories.length).length;
     if (advisoryCount) console.log(`- Fluid advisories: ${advisoryCount} tokens; inspect --json fluid.tokens (advisory only, rendered acceptance required)`);
     if (report.advisories?.length) {
-      console.log(`- Color advisories: ${report.advisories.length} (advisory only)`);
+      console.log(`- Advisories: ${report.advisories.length} (advisory only)`);
       for (const advisory of report.advisories) console.log(`  [ADVISORY] ${advisory}`);
     }
     console.log('- Spacing contexts (bounded reference values; starter consumers, not a downstream site inventory):');
