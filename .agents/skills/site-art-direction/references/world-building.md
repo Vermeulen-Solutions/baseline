@@ -106,7 +106,7 @@ Build rules that hold whatever the world is. Decorative layers are `aria-hidden=
   - Look. Easy: <the sector default>. Ours: <what this site does>
   - Feature. Easy: <...>. Ours: <...>
   - Content. Easy: <...>. Ours: <...>
-- **World:** (optional; include for physical/material craft worlds using step 1–2)
+- **World:** (required for Atelier & Craft, Civic & Community, and Club & Fixture using steps 1–2; omit for non-tactile lanes)
   - Source object: <the thing the site is built like, the picture that shows it, and why it is this client's>
   - Sources: <file list in backticks when citing audit/world/ or client photographs: `<file>`: what it shows -> what the site builds from it; check:art-direction verifies each named file exists>
   - Inventory: <three or more things, separated by semicolons>

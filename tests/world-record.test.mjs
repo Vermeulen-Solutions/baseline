@@ -163,6 +163,11 @@ test('a new direction names the photographs and saved pictures its world is take
   assert.match(validateSources(withSources(clientOnly), { exists: () => true }).join('\n'), /names 4 of the client's photographs and 0 saved pictures under audit\/world\//);
   // Windows separators and a leading ./ are read as the same path; words in backticks without an extension are not files.
   assert.deepEqual(worldSources(withSources('`.\\src\\assets\\a.jpg`: x → y; `audit/world/b.png`: the `enamel` sign → z')), ['src/assets/a.jpg', 'audit/world/b.png']);
+  // Contact sheets and face specimen sheets cannot stand in for downloaded world photographs in Sources.
+  const sheetCheat = '`src/assets/photos/hives.jpg`: a -> b; `src/assets/photos/jars.jpg`: c -> d; `audit/world/search-a-hive.png`: contact sheet -> ground; `audit/world/faces-1.png`: specimen -> type';
+  const sheetErrors = validateSources(withSources(sheetCheat), { required: true, exists: () => true }).join('\n');
+  assert.match(sheetErrors, /Sources cites generated sheets `audit\/world\/search-a-hive\.png`, `audit\/world\/faces-1\.png` instead of saved photographs/);
+  assert.match(sheetErrors, /and 0 saved pictures under audit\/world\//);
 });
 
 test('a new direction chooses its display face from a specimen sheet', async () => {

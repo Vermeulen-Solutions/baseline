@@ -113,7 +113,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Look. Easy: [generic sector default]. Ours: [what this site does]
   - Feature. Easy: [generic sector default]. Ours: [what this site does]
   - Content. Easy: [generic sector default]. Ours: [what this site does]
-- **World:** [optional; for tactile/craft/place lanes using world-building.md]
+- **World:** [required for Atelier & Craft, Civic & Community, Club & Fixture using world-building.md; omit for non-tactile lanes]
   - Source object: [physical anchor and picture]
   - Sources: [`<file>`: `<what it shows>` -> `<what the site builds>`]
   - Inventory: [three or more entries]
