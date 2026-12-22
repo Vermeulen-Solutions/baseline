@@ -273,3 +273,65 @@ test('sync rejects lookalike upstream identities before fetching or staging', ()
     await assert.rejects(fs.stat(path.join(root, '.baseline/updates')), { code: 'ENOENT' });
   } finally { globalThis.fetch = fetch; }
 }));
+
+test('sync discovers newly linked reference files inside installed skills, ignores uninstalled skills and preserves local conflicts', () => fixture(async root => {
+  const commit = '7'.repeat(40);
+  const skillFile = '.agents/skills/new-site-workflow/SKILL.md';
+  const addedRef = '.agents/skills/new-site-workflow/references/added-guide.md';
+  const chainedRef = '.agents/skills/new-site-workflow/references/chained-template.md';
+  const conflictRef = '.agents/skills/new-site-workflow/references/existing-local.md';
+  const uninstalledRef = '.agents/skills/building-emdash-site/references/should-skip.md';
+  const addedBytes = Buffer.from('# Added guide\nSee [template](chained-template.md) and [conflict](existing-local.md).\n');
+  const chainedBytes = Buffer.from('# Chained template\n');
+  const upstreamConflict = Buffer.from('# Upstream version\n');
+  const localConflict = Buffer.from('# Local site note\n');
+  await fs.writeFile(path.join(root, conflictRef), localConflict);
+
+  const stage = await stageBaseline({
+    root,
+    commit,
+    readSource: async relative => {
+      if (relative === uninstalledRef) throw new Error('uninstalled skill must never be fetched');
+      if (relative === addedRef) return addedBytes;
+      if (relative === chainedRef) return chainedBytes;
+      if (relative === conflictRef) return upstreamConflict;
+      const bytes = await fs.readFile(new URL(relative, source));
+      if (relative === skillFile) {
+        return Buffer.concat([bytes, Buffer.from('\nSee [added](references/added-guide.md) and [skip](../building-emdash-site/references/should-skip.md).\n')]);
+      }
+      return bytes;
+    },
+  });
+
+  const byTarget = Object.fromEntries(stage.entries.map(e => [e.target, e]));
+  assert.equal(byTarget[addedRef]?.added, true);
+  assert.equal(byTarget[addedRef]?.conflict, false);
+  assert.equal(byTarget[chainedRef]?.added, true);
+  assert.equal(byTarget[chainedRef]?.conflict, false);
+  assert.equal(byTarget[conflictRef]?.added, true);
+  assert.equal(byTarget[conflictRef]?.conflict, true);
+  assert.equal(byTarget[uninstalledRef], undefined);
+
+  const result = await applyBaseline({ root, commit });
+  assert.ok(result.applied.includes(skillFile));
+  assert.ok(result.applied.includes(addedRef));
+  assert.ok(result.applied.includes(chainedRef));
+  assert.deepEqual(result.conflicts, [conflictRef]);
+  assert.deepEqual(await fs.readFile(path.join(root, addedRef)), addedBytes);
+  assert.deepEqual(await fs.readFile(path.join(root, chainedRef)), chainedBytes);
+  assert.deepEqual(await fs.readFile(path.join(root, conflictRef)), localConflict);
+  const managed = JSON.parse(await fs.readFile(path.join(root, '.baseline/managed-files.json'), 'utf8')).files;
+  assert.equal(managed[addedRef]?.ownership, 'shared');
+  assert.equal(managed[addedRef]?.lastUpdateCommit, commit);
+  assert.equal(managed[chainedRef]?.ownership, 'shared');
+  assert.equal(managed[conflictRef], undefined);
+
+  // A forged added entry targeting a non-skill or uninstalled path is rejected before any write.
+  const badCommit = '8'.repeat(40);
+  await stageBaseline({ root, commit: badCommit, readSource: readSource((_, bytes) => bytes) });
+  const stagePath = path.join(root, `.baseline/updates/${badCommit}/stage.json`);
+  const forged = JSON.parse(await fs.readFile(stagePath, 'utf8'));
+  forged.entries.push({ target: uninstalledRef, source: uninstalledRef, baseHash: null, currentHash: null, incomingHash: 'a'.repeat(64), added: true });
+  await fs.writeFile(stagePath, JSON.stringify(forged));
+  await assert.rejects(applyBaseline({ root, commit: badCommit }), /membership/);
+}));

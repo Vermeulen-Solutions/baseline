@@ -144,10 +144,32 @@ export function plan(site, { files = [] } = {}) {
     const recorded = receipt.files?.[target]?.sha256 === hash(current);
     return { source, target, status: recorded || blobKnown(current, commit) ? 'behind' : 'edited', incoming };
   });
-  // Named files are exactly what this run adopts; without names, every behind file is.
+  // Named files are exactly what this run adopts; without names, every behind file is, plus any
+  // missing Baseline-owned scripts/lib/ sibling module those behind files import transitively.
   const named = files.length ? new Set(files) : null;
+  const entryByTarget = new Map(entries.map(entry => [entry.target, entry]));
   const adopting = new Set(entries.filter(entry => named ? named.has(entry.target) && ['behind', 'missing'].includes(entry.status) : entry.status === 'behind').map(entry => entry.target));
   const has = file => adopting.has(file) || fs.existsSync(path.join(site, file));
+  if (!named) {
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const entry of entries) {
+        if (!adopting.has(entry.target) || !/\.(?:astro|[cm]?js|ts|css)$/.test(entry.target)) continue;
+        for (const reason of missingImports(entry.target, entry.incoming, has, declared)) {
+          if (!reason.startsWith('local ')) continue;
+          const relative = path.posix.normalize(path.posix.join(path.posix.dirname(entry.target), reason.slice(6).split(/[?#]/)[0]));
+          const options = path.posix.extname(relative) ? [relative] : [relative, ...['.ts', '.js', '.mjs', '.astro', '/index.ts', '/index.js'].map(ext => relative + ext)];
+          for (const candidate of options) {
+            const dep = entryByTarget.get(candidate);
+            if (dep && dep.status === 'missing' && dep.target.startsWith('scripts/lib/') && !adopting.has(dep.target)) {
+              adopting.add(dep.target);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  }
   // Blocking one file can block another that imports it, in any order: repeat until nothing changes.
   for (let changed = true; changed;) {
     changed = false;
