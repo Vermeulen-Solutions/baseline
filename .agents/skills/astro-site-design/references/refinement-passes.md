@@ -14,6 +14,7 @@ Check these together whenever editing rendered UI. A pinned brief or recorded `W
 - **Surface modes:** match ambition to the page job. On *Persuade / Experience* pages (marketing, portfolios, events) the world may structure the page, keeping working parts live rather than painting a static picture. On *Operate* pages (dashboards, tools, filters) the world lends type, palette, density, and one move — standard navigation and controls stay familiar. On *Read* pages (articles, docs, guides) the world owns the frame while the reading column stays calm.
 - **Color theme from the use scene:** pick light or dark from who uses the site, where, and under what ambient light, not by industry cliché.
 - **No decorative strips on boxes:** avoid a colored accent bar down one side of a rounded card or box (one-sided border, inset shadow, or pseudo-element); use a full border, subtle tint, or leading icon/label.
+- **Interactive states without layout shift:** reserve space for hover, selected, and loading states, and avoid changing `font-weight` on `:hover`, `:focus`, or active states (use colour, underline, background, or variable-font `GRAD` instead; `check:css` reports `font-weight-state-shift`). Keep clickable rows visibly interactive before hover so touch visitors recognise them, never nest modals, and sync shareable tab or filter views to the URL (`Tabs` `urlParam` or `[data-filter-root][data-filter-param]`).
 - **No loaded symbols (ban):** omit emblems tied to militarism, supremacy, or hate movements as ornament. Factual documentation stays as is.
 - **Async media swap discipline (`A -> B -> A`):** decode incoming images before swapping (`img.decode()`), keep the previous frame visible if loading or decoding fails, and cancel stale updates via a request token or `AbortController` even when the visitor switches quickly from A to B and back to A before B finishes loading. Keep the image, label, accessible name, and saved choice synchronized.
 - **No invented proof:** claims, figures, and testimonials come from supplied truth; label samples and concepts plainly.
@@ -49,7 +50,7 @@ Dial back visual weight, saturation, or motion without flattening hierarchy. Red
 
 ### `distill`
 
-Remove what does not help the visitor decide or act: duplicate headings or captions, redundant chrome, nested boxes, extra steps in a flow, secondary stats competing with the main offer, and unused CSS/markup. Preserve accessibility cues, legal/credit lines, and essential state feedback.
+Remove what does not help the visitor decide or act: duplicate headings or captions, redundant chrome, nested boxes, extra steps in a flow, secondary stats competing with the main offer, and unused CSS/markup. Reserve badges for exceptions the visitor needs to notice rather than default statuses ("Active", "Open") or plain metadata. Preserve accessibility cues, legal/credit lines, and essential state feedback.
 
 ### `typeset`
 

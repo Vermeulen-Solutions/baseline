@@ -256,6 +256,97 @@ test('TabsController registers and tears down cleanly with AbortController', () 
   assert.equal(ctrl.isDestroyed, true);
 });
 
+test('TabsController supports opt-in URL query-param sync without clobbering unrelated params or hashes', () => {
+  const prevWindow = globalThis.window;
+  let currentHref = 'https://example.test/schedule/?region=west&view=specs#top';
+  const replacedUrls = [];
+
+  globalThis.window = {
+    location: {
+      get href() { return currentHref; },
+      get search() { return new URL(currentHref).search; },
+    },
+    history: {
+      state: { key: 1 },
+      replaceState(_state, _title, nextUrl) {
+        currentHref = new URL(nextUrl, 'https://example.test').href;
+        replacedUrls.push(nextUrl);
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const makeEl = (attrs) => {
+    const map = new Map(Object.entries(attrs));
+    return {
+      isConnected: true,
+      getAttribute(k) { return map.has(k) ? map.get(k) : null; },
+      setAttribute(k, v) { map.set(k, String(v)); },
+      removeAttribute(k) { map.delete(k); },
+      addEventListener() {},
+      focus() {},
+    };
+  };
+
+  const tabOverview = makeEl({ role: 'tab', 'data-tab-value': 'overview' });
+  const tabSpecs = makeEl({ role: 'tab', 'data-tab-value': 'specs' });
+  const panelOverview = makeEl({ 'data-tab-panel': 'prod', 'data-tab-value': 'overview' });
+  const panelSpecs = makeEl({ 'data-tab-panel': 'prod', 'data-tab-value': 'specs' });
+
+  const tablist = {
+    getAttribute(k) { return k === 'data-tabs-list' ? 'prod' : null; },
+    classList: { contains: () => false },
+    querySelectorAll() { return [tabOverview, tabSpecs]; },
+  };
+  const panels = {
+    getAttribute(k) { return k === 'data-tabs-panels' ? 'prod' : null; },
+    classList: { contains: () => false },
+    querySelectorAll() { return [panelOverview, panelSpecs]; },
+  };
+  const root = {
+    isConnected: true,
+    getAttribute(k) {
+      if (k === 'data-tabs-id') return 'prod';
+      if (k === 'data-default-value') return 'overview';
+      if (k === 'data-url-param') return 'view';
+      return null;
+    },
+    setAttribute() {},
+    children: [tablist, panels],
+    querySelector() { return null; },
+  };
+
+  try {
+    const ctrl = new TabsController(root);
+    // Initial selection reads ?view=specs from URL without mutating history.
+    assert.equal(tabSpecs.getAttribute('aria-selected'), 'true');
+    assert.equal(panelSpecs.getAttribute('hidden'), null);
+    assert.equal(panelOverview.getAttribute('hidden'), '');
+    assert.deepEqual(replacedUrls, []);
+
+    // Selecting the default tab removes the param while preserving ?region=west and #top.
+    ctrl.select('overview');
+    assert.equal(replacedUrls.at(-1), '/schedule/?region=west#top');
+
+    // Selecting a non-default tab writes the param back while keeping ?region=west and #top.
+    ctrl.select('specs');
+    assert.equal(replacedUrls.at(-1), '/schedule/?region=west&view=specs#top');
+
+    // Tabs.astro forwards urlParam prop and SiteShell.astro wires data-filter-param URL sync.
+    const tabsSource = readFileSync(new URL('../src/components/Tabs.astro', import.meta.url), 'utf8');
+    assert.match(tabsSource, /urlParam\?:\s*string;/);
+    assert.match(tabsSource, /data-url-param=\{urlParam\}/);
+    const shellSource = readFileSync(new URL('../src/layouts/SiteShell.astro', import.meta.url), 'utf8');
+    assert.match(shellSource, /data-filter-param/);
+    assert.match(shellSource, /syncUrlFilters/);
+
+    ctrl.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
 test('theme controller preserves page-declared and unset defaults when storage is empty', () => {
   const storageMap = new Map();
   globalThis.window = {

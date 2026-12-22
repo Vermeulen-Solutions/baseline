@@ -306,4 +306,20 @@ test('advisory CSS AST guardrails report scale(0), starting-style without allow-
     [2, 'glass-on-glass'],
     [3, 'animated-backdrop-filter'],
   ]);
+
+  assert.deepEqual(rulesOf([
+    '.nav-link:hover { font-weight: 700; }',
+    '.tabs__tab[aria-selected="true"] { font-weight: 600; }',
+    '.filter-btn[aria-pressed="true"] { font-weight: 700; }',
+    '.nav-link[aria-current="page"] { font-weight: 600; }',
+    '.nav-link[aria-current="false"] { font-weight: 400; }',
+    '.tabs__tab::after { content: attr(data-label); font-weight: 700; }',
+    '.nav-link { font-weight: 500; }',
+    '.nav-link:hover { /* token-exempt: fixed-width column */ font-weight: 700; }',
+  ].join('\n')), [
+    [1, 'font-weight-state-shift'],
+    [2, 'font-weight-state-shift'],
+    [3, 'font-weight-state-shift'],
+    [4, 'font-weight-state-shift'],
+  ]);
 });

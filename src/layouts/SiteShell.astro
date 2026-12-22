@@ -263,12 +263,88 @@ const routerSupport = pageTransitions !== 'cross-document';
           });
         });
 
+        const applyFilter = (root, requestedCategory, { animate = true, updateUrl = true } = {}) => {
+          const buttons = Array.from(root.querySelectorAll('[data-filter-btn]'));
+          if (!buttons.length) return;
+          const defaultCategory = (root.getAttribute('data-filter-default') || 'all').trim();
+          let matchedBtn = buttons.find((btn) => (btn.getAttribute('data-filter-btn') || 'all').trim() === requestedCategory);
+          let category = requestedCategory;
+          if (!matchedBtn) {
+            matchedBtn = buttons.find((btn) => (btn.getAttribute('data-filter-btn') || 'all').trim() === defaultCategory) || buttons[0];
+            category = (matchedBtn.getAttribute('data-filter-btn') || 'all').trim();
+          }
+          buttons.forEach((btn) => {
+            const active = btn === matchedBtn;
+            btn.setAttribute('aria-pressed', String(active));
+            btn.toggleAttribute('data-active', active);
+          });
+          let visibleCount = 0;
+          const allItems = root.querySelectorAll('[data-filter-item]');
+          allItems.forEach((item) => {
+            const raw = (item.getAttribute('data-filter-item') || '').trim();
+            const tokens = raw.split(/[\s,]+/).filter(Boolean);
+            const match = category === 'all' || tokens.includes(category);
+            if (match) {
+              visibleCount += 1;
+              item.removeAttribute('hidden');
+              if (animate) {
+                item.classList.remove('animate-card-in');
+                if (item instanceof HTMLElement) void item.offsetWidth;
+                item.classList.add('animate-card-in');
+              }
+            } else {
+              item.setAttribute('hidden', '');
+            }
+          });
+          if (updateUrl) {
+            const param = (root.getAttribute('data-filter-param') || '').trim();
+            if (param && window.history?.replaceState) {
+              try {
+                const url = new URL(window.location.href);
+                const current = url.pathname + url.search + url.hash;
+                if (category === defaultCategory) {
+                  url.searchParams.delete(param);
+                } else {
+                  url.searchParams.set(param, category);
+                }
+                const next = url.pathname + url.search + url.hash;
+                if (next !== current) window.history.replaceState(window.history.state, '', next);
+              } catch {}
+            }
+          }
+          root.dispatchEvent(new CustomEvent('baseline:filter-change', {
+            bubbles: true,
+            detail: { category, visibleCount, totalCount: allItems.length },
+          }));
+        };
+
+        const syncUrlFilters = (resetWhenAbsent = false) => {
+          const roots = document.querySelectorAll('[data-filter-root][data-filter-param]');
+          if (!roots.length) return;
+          let params;
+          try { params = new URLSearchParams(window.location.search); } catch { return; }
+          roots.forEach((root) => {
+            const param = (root.getAttribute('data-filter-param') || '').trim();
+            if (!param) return;
+            const value = params.get(param);
+            if (value !== null) {
+              applyFilter(root, value.trim(), { animate: false, updateUrl: false });
+            } else if (resetWhenAbsent) {
+              const defaultCategory = (root.getAttribute('data-filter-default') || 'all').trim();
+              applyFilter(root, defaultCategory, { animate: false, updateUrl: false });
+            }
+          });
+        };
+
+        window.addEventListener('popstate', () => syncUrlFilters(true));
+
         window.addEventListener('pageshow', (event) => {
           if (event.persisted) {
             applySurface(document.documentElement);
             syncStickyHeader();
             syncStickyHeaderHeight();
             syncSiteMenu();
+            syncUrlFilters(true);
           }
         });
 
@@ -277,6 +353,7 @@ const routerSupport = pageTransitions !== 'cross-document';
           syncStickyHeader();
           syncStickyHeaderHeight();
           syncSiteMenu();
+          syncUrlFilters(false);
           const currentSurface = document.documentElement.getAttribute('data-surface');
           document.querySelectorAll('[data-surface-toggle]').forEach((btn) => {
             if (currentSurface) btn.setAttribute('aria-pressed', String(currentSurface === 'dark'));
@@ -331,31 +408,7 @@ const routerSupport = pageTransitions !== 'cross-document';
             const root = filterBtn.closest('[data-filter-root]');
             const category = (filterBtn.getAttribute('data-filter-btn') || 'all').trim();
             if (!root) return;
-            root.querySelectorAll('[data-filter-btn]').forEach((btn) => {
-              const active = btn === filterBtn;
-              btn.setAttribute('aria-pressed', String(active));
-              btn.toggleAttribute('data-active', active);
-            });
-            let visibleCount = 0;
-            const allItems = root.querySelectorAll('[data-filter-item]');
-            allItems.forEach((item) => {
-              const raw = (item.getAttribute('data-filter-item') || '').trim();
-              const tokens = raw.split(/[\s,]+/).filter(Boolean);
-              const match = category === 'all' || tokens.includes(category);
-              if (match) {
-                visibleCount += 1;
-                item.removeAttribute('hidden');
-                item.classList.remove('animate-card-in');
-                if (item instanceof HTMLElement) void item.offsetWidth;
-                item.classList.add('animate-card-in');
-              } else {
-                item.setAttribute('hidden', '');
-              }
-            });
-            root.dispatchEvent(new CustomEvent('baseline:filter-change', {
-              bubbles: true,
-              detail: { category, visibleCount, totalCount: allItems.length },
-            }));
+            applyFilter(root, category, { animate: true, updateUrl: true });
           }
         });
       })();

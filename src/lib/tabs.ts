@@ -13,6 +13,7 @@ export interface TabsProps {
   activation?: 'automatic' | 'manual';
   syncKey?: string;
   persist?: boolean;
+  urlParam?: string;
 }
 
 const syncRegistries = new Map<string, Set<TabsController>>();
@@ -23,11 +24,13 @@ export class TabsController {
   readonly id: string;
   readonly syncKey?: string;
   readonly persist?: boolean;
+  readonly urlParam?: string;
   readonly orientation: 'horizontal' | 'vertical';
   readonly activation: 'automatic' | 'manual';
 
   private tabs: HTMLButtonElement[] = [];
   private panels: HTMLElement[] = [];
+  private defaultValue: string = '';
   private selectedValue: string = '';
   private abortController: AbortController = new AbortController();
 
@@ -36,6 +39,7 @@ export class TabsController {
     this.id = root.getAttribute('data-tabs-id') || '';
     this.syncKey = root.getAttribute('data-sync-key') || undefined;
     this.persist = root.getAttribute('data-persist') === 'true';
+    this.urlParam = root.getAttribute('data-url-param')?.trim() || undefined;
     this.orientation = (root.getAttribute('data-orientation') as 'vertical' | 'horizontal') || 'horizontal';
     this.activation = (root.getAttribute('data-activation') as 'manual' | 'automatic') || 'automatic';
 
@@ -70,18 +74,21 @@ export class TabsController {
 
     if (this.tabs.length === 0) return;
 
-    // Determine initial selection
-    let initialValue = this.root.getAttribute('data-default-value') || this.tabs[0].getAttribute('data-tab-value') || '';
+    // Determine initial selection (URL param wins over localStorage so shared links open the linked tab)
+    this.defaultValue = this.root.getAttribute('data-default-value') || this.tabs[0].getAttribute('data-tab-value') || '';
+    let initialValue = this.defaultValue;
 
-    // Check persistence if syncKey is set
-    if (this.persist && this.syncKey) {
+    const urlValue = this.readUrlParam();
+    if (urlValue && this.tabs.some((t) => t.getAttribute('data-tab-value') === urlValue)) {
+      initialValue = urlValue;
+    } else if (this.persist && this.syncKey) {
       try {
         const saved = localStorage.getItem(`baseline:tabs:${this.syncKey}`);
         if (saved && this.tabs.some((t) => t.getAttribute('data-tab-value') === saved)) {
           initialValue = saved;
         }
       } catch {
-        // Ignore localStorage error
+        // Ignore storage error
       }
     }
 
@@ -117,8 +124,52 @@ export class TabsController {
       );
     });
 
-    // Apply initial selection
-    this.select(initialValue, { sync: false, focus: false });
+    if (this.urlParam && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener(
+        'popstate',
+        () => {
+          const next = this.readUrlParam();
+          const target = next && this.tabs.some((t) => t.getAttribute('data-tab-value') === next)
+            ? next
+            : this.defaultValue;
+          if (target && target !== this.selectedValue) {
+            this.select(target, { sync: false, focus: false, updateUrl: false });
+          }
+        },
+        { signal }
+      );
+    }
+
+    // Apply initial selection without mutating the incoming URL
+    this.select(initialValue, { sync: false, focus: false, updateUrl: false });
+  }
+
+  private readUrlParam(): string | null {
+    if (!this.urlParam || typeof window === 'undefined' || !window.location?.search) return null;
+    try {
+      return new URLSearchParams(window.location.search).get(this.urlParam);
+    } catch {
+      return null;
+    }
+  }
+
+  private writeUrlParam(value: string) {
+    if (!this.urlParam || typeof window === 'undefined' || !window.location?.href || !window.history?.replaceState) return;
+    try {
+      const url = new URL(window.location.href);
+      const current = url.pathname + url.search + url.hash;
+      if (value === this.defaultValue) {
+        url.searchParams.delete(this.urlParam);
+      } else {
+        url.searchParams.set(this.urlParam, value);
+      }
+      const next = url.pathname + url.search + url.hash;
+      if (next !== current) {
+        window.history.replaceState(window.history.state, '', next);
+      }
+    } catch {
+      // Ignore history/URL error in restricted environments
+    }
   }
 
   private handleKeyDown(e: KeyboardEvent, index: number) {
@@ -160,8 +211,8 @@ export class TabsController {
     }
   }
 
-  select(value: string, options: { sync?: boolean; focus?: boolean } = {}) {
-    const { sync = true, focus = false } = options;
+  select(value: string, options: { sync?: boolean; focus?: boolean; updateUrl?: boolean } = {}) {
+    const { sync = true, focus = false, updateUrl = true } = options;
     const matchedTab = this.tabs.find((t) => t.getAttribute('data-tab-value') === value);
     if (!matchedTab) return;
 
@@ -196,6 +247,10 @@ export class TabsController {
       }
     }
 
+    if (updateUrl) {
+      this.writeUrlParam(value);
+    }
+
     // Synchronize peer tabs with the same syncKey without stealing focus
     if (sync && this.syncKey) {
       const peers = syncRegistries.get(this.syncKey);
@@ -204,7 +259,7 @@ export class TabsController {
           if (!peer.root.isConnected || peer.isDestroyed) {
             peer.destroy();
           } else if (peer !== this && peer.selectedValue !== value) {
-            peer.select(value, { sync: false, focus: false });
+            peer.select(value, { sync: false, focus: false, updateUrl: false });
           }
         }
       }
