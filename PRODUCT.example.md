@@ -57,6 +57,7 @@ web
 | [content, form or integration] | [source or linked inventory] | [role] | [role] |
 
 - Owner's other sites (optional): [URLs, so a new direction can be checked against them for borrowed motifs]
+- Owner craft instincts (optional): [path such as `~/.baseline/craft-instincts.md` — reusable non-motif craft and review sensibilities, never client palettes, type pairings, or visual motifs]
 
 ## Capabilities and Constraints
 
@@ -92,8 +93,7 @@ filled. `npm run check:quality` reports any marker still visible.]
 
 ## Assumptions
 
-[Decisions made without asking (an unattended run, "just do it"), one line each, for the owner to confirm or
-reverse. Move a confirmed one to Decisions and open questions.]
+[Decisions made without asking (an unattended run, "just do it") and inferred visual or craft preferences marked `[guess]`, one line each, for the owner to confirm or reject. Move confirmed items (without `[guess]`) to Decisions and open questions, `AGENTS.md`, or the owner's craft instincts file, and delete rejected ones.]
 
 ## Product Principles
 

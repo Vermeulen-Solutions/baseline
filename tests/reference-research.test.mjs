@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comparisonPages, validateComparison, validateReferences, validateTextOutcomes, COMPARISON_BAR, REFERENCE_BAR } from '../scripts/check-art-direction.mjs';
+import { comparisonPages, validateBriefReconciliation, validateComparison, validateReferences, validateTextOutcomes, COMPARISON_BAR, REFERENCE_BAR } from '../scripts/check-art-direction.mjs';
 
 // Portable: synthetic references files only. The scorecard order is first screen, specificity,
 // type, photographs, composition, craft, phone, fit.
@@ -384,4 +384,60 @@ test('optional ### Anti-references stays non-blocking when omitted and validates
     `\n### Anti-references\n\n### Concepts against the bar`,
   );
   assert.match(validateReferences(emptyAnti, images(2)).join('\n'), /Anti-references: Captured needs a concrete screenshot file or folder path/);
+});
+
+test('### Brief vs. references reconciles stated brief adjectives against owner-supplied references', () => {
+  const validDigest = JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Inter', size: '16px' }], ink: [{ hex: '#111111' }], fill: [{ hex: '#fafafa' }] });
+  const baseWithDigest = file().replace(
+    '- **Captured:** audit/references/a/\n- **Idea we take:**',
+    '- **Captured:** audit/references/a/\n- **Digest:** audit/references/a/digest/digest.md — Inter 16px body\n- **Idea we take:**',
+  );
+  const ioMeasured = {
+    ...images(2),
+    exists: (p) => p === 'audit/references/a/digest/digest.md' || p === 'audit/references/a/digest/digest.json',
+    readFile: (p) => (p.endsWith('digest.json') ? validDigest : '# Digest'),
+    requireMeasured: true,
+  };
+
+  // Without owner candidates, omitting ### Brief vs. references stays non-blocking.
+  assert.deepEqual(validateReferences(baseWithDigest, ioMeasured), []);
+
+  // With an owner candidate and requireMeasured, missing ### Brief vs. references fails.
+  const withOwner = baseWithDigest.replace(
+    '| h | https://maker-six.test | site |',
+    '| o | https://owner-pick.test | owner |',
+  ).replace(
+    '| o | https://owner-pick.test | owner | 1 | 1 | 1 | 2 | 1 | 2 | 2 | 1 | 11 | rejected: broken on a phone |',
+    '| o | https://owner-pick.test | owner | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 16 | owner |',
+  );
+  assert.match(validateReferences(withOwner, ioMeasured).join('\n'), /Missing ### Brief vs\. references/);
+  // Without requireMeasured (legacy non-Stage-4 calls), omitting it stays backwards-compatible.
+  assert.deepEqual(validateReferences(withOwner, images(2)), []);
+
+  // Concrete Said | Shown | Resolution entries pass.
+  const reconciled = withOwner.replace(
+    '\n### Concepts against the bar',
+    '\n### Brief vs. references\n- **Said:** quiet and minimal | **Shown:** dark high-contrast bands with dense tabular dates | **Resolution:** keep dense tabular dates on a calm light ground\n\n### Concepts against the bar',
+  );
+  assert.deepEqual(validateReferences(reconciled, ioMeasured), []);
+
+  // Concrete No contradiction confirmation also passes.
+  const aligned = withOwner.replace(
+    '\n### Concepts against the bar',
+    '\n### Brief vs. references\n- **No contradiction:** brief asks for crisp daylight tables and every owner reference uses stark white ruled lists\n\n### Concepts against the bar',
+  );
+  assert.deepEqual(validateReferences(aligned, ioMeasured), []);
+
+  // Unresolved [guess] in Resolution fails with an actionable owner-confirmation message.
+  const unresolvedGuess = withOwner.replace(
+    '\n### Concepts against the bar',
+    '\n### Brief vs. references\n- **Said:** quiet and minimal | **Shown:** dark high-contrast bands | **Resolution:** stay light with crisp rules [guess]\n\n### Concepts against the bar',
+  );
+  assert.match(validateReferences(unresolvedGuess, ioMeasured).join('\n'), /unresolved "\[guess\]" in Resolution/);
+
+  // Empty section, malformed bullets, and placeholder values fail cleanly.
+  assert.match(validateBriefReconciliation('### Brief vs. references\n\n### Next').join('\n'), /Brief vs\. references: list each contradiction/);
+  assert.match(validateBriefReconciliation('### Brief vs. references\n- Just a freeform note\n').join('\n'), /Said.*Shown.*Resolution/);
+  assert.match(validateBriefReconciliation('### Brief vs. references\n- **Said:** <words> | **Shown:** dark cards | **Resolution:** keep light ground\n').join('\n'), /need a concrete value/);
+  assert.match(validateBriefReconciliation('### Brief vs. references\n- **No contradiction:** ok\n').join('\n'), /No contradiction needs a concrete confirmation/);
 });

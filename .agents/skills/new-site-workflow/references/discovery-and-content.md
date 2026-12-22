@@ -41,7 +41,7 @@ In the fact's established home (`PRODUCT.md` linked from `AGENTS.md` on a new si
 - Strongest available evidence; biggest uncertainty/risk; missing material and its owner.
 - Voice and factual constraints; scope boundaries; the basis for assessing usefulness after launch.
 
-Separate supplied facts, user-approved decisions, agent recommendations and working assumptions. Do not call a recommendation approved merely because it was saved. Ask directly about an unresolved choice that changes the work; otherwise continue the authorized next stage with labeled reversible assumptions. For marketing copy, establish audience, offer and page purpose before drafting; missing testimonials alone do not block honest drafts. Respect an explicit discovery-only or review-before-design scope.
+Separate supplied facts, user-approved decisions, agent recommendations and working assumptions. Do not call a recommendation approved merely because it was saved. Record any inferred visual or craft preference in `PRODUCT.md` (`## Assumptions`) marked `[guess]` until the owner confirms or rejects it (`site-art-direction/references/design-iteration.md`), and reconcile brief adjectives against owner-supplied references before concepts (`site-art-direction/references/reference-research.md`). Ask directly about an unresolved choice that changes the work; otherwise continue the authorized next stage with labeled reversible assumptions. For marketing copy, establish audience, offer and page purpose before drafting; missing testimonials alone do not block honest drafts. Respect an explicit discovery-only or review-before-design scope.
 
 ## Plan important pages before composition
 
