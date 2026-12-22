@@ -60,6 +60,7 @@ Write `Opening: content` or `Opening: hero` in each page brief (`new-site-workfl
 - **Purpose reads before style:** when a signature moment or interactive stage competes with immediate comprehension, move it behind or around the primary message so visitors understand the offer before exploring the stage.
 - **Asymmetric polish on the primary control:** invest extra browser iteration in the page's single primary task or conversion control, including its mobile scroll and sticky behavior, before polishing secondary sections.
 - **Asset generation pre-flight:** generated expressive imagery embeds the Narrative Metaphor and its visible application rather than generic prompts. Functional icons, factual diagrams, and faithful brand assets are exempt.
+- **Photography and imagery over hand-coded SVGs (all lanes):** reserve inline `<svg>` strictly for small UI icons (`<= 24px`), geometric brand marks (`npm run design:craft -- sign`), and real data charts. Do not hand-code multi-part inline `<svg>` illustrations of products, hardware, buildings, people, or scenes: use supplied client photographs, `design:world -- search`, or an available image-generation skill instead, or let oversized display typography, disciplined grounds, and hairline structure carry the screen when photography is not yet supplied.
 - **Sustain ambition below the fold:** alternate geometry, scale, and density across consecutive sections by content weight ([distinctive direction](references/distinctive-direction.md)).
 
 ### Record the motion tier

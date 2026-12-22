@@ -1696,6 +1696,25 @@ export function collectStyleDigest() {
     .filter((f) => f.status === 'loaded')
     .map((f) => `${f.family.replace(/['"]/g, '')} ${f.weight} ${f.style}`);
 
+  const scriptSrcs = [...document.querySelectorAll('script[src]')].map((s) => s.getAttribute('src') || '');
+  const motionLibraries = [];
+  const hasScript = (re) => scriptSrcs.some((src) => re.test(src));
+  if (typeof window.gsap !== 'undefined' || hasScript(/\bgsap\b/i) || document.documentElement.dataset.motionReady === 'true' || document.querySelector('.pin-spacer, .gsap_split_line')) {
+    motionLibraries.push('GSAP');
+  }
+  if (hasScript(/ScrollTrigger/i) || document.querySelector('.pin-spacer')) motionLibraries.push('ScrollTrigger');
+  if (hasScript(/SplitText/i) || document.querySelector('.gsap_split_line, .gsap_split_word, .gsap_split_letter')) motionLibraries.push('SplitText');
+  if (document.documentElement.classList.contains('lenis') || hasScript(/\blenis\b/i)) motionLibraries.push('Lenis');
+  if (document.documentElement.classList.contains('w-mod-ix3')) motionLibraries.push('Webflow IX3');
+  if (hasScript(/framer-motion|motion\./i) || document.querySelector('[data-framer-appear-id]')) motionLibraries.push('Framer Motion');
+  if (hasScript(/\bthree(?:\.min)?\.js/i) || document.querySelector('canvas[data-engine*="three"]')) motionLibraries.push('Three.js');
+  const stickyStages = [...document.querySelectorAll('body *')].filter((el) => {
+    if (getComputedStyle(el).position !== 'sticky') return false;
+    const r = el.getBoundingClientRect();
+    const p = el.parentElement?.getBoundingClientRect();
+    return r.height >= vh * 0.7 && p && p.height >= vh * 1.6;
+  }).length + document.querySelectorAll('.pin-spacer').length;
+
   return {
     title: document.title || '',
     viewport: { width: vw, height: vh },
@@ -1712,6 +1731,7 @@ export function collectStyleDigest() {
     maxWidths: topEntries(maxWidthMap, 6),
     transitions: topEntries(transitionMap, 10),
     keyframes: { used: usedKeyframes, unused: unusedKeyframes, crossOriginSheetsSkipped },
+    motionRuntime: { libraries: [...new Set(motionLibraries)], stickyStages },
     rootVars,
     media: mediaCounts,
     drawn: { mediaShare: drawnMediaShare, svgShare: drawnSvgShare, totalShare: drawnTotalShare, blindSpot: drawnTotalShare >= 15 },
@@ -1794,6 +1814,11 @@ export function formatDigest(data, { target, date = new Date().toISOString().sli
   lines.push(`- **Unused (${data.keyframes.unused.length}):** ${data.keyframes.unused.length ? data.keyframes.unused.map((k) => `\`${k}\``).join(', ') : 'none'}`);
   if (data.keyframes.crossOriginSheetsSkipped > 0) {
     lines.push(`- Cross-origin stylesheets skipped (CORS): ${data.keyframes.crossOriginSheetsSkipped}`);
+  }
+  if (data.motionRuntime) {
+    lines.push('', '## Motion runtime', '');
+    lines.push(`- **Libraries detected:** ${data.motionRuntime.libraries.length ? data.motionRuntime.libraries.join(', ') : 'none detected (CSS or bundled script)'}`);
+    lines.push(`- **Sticky / pinned scroll stages:** ${data.motionRuntime.stickyStages}`);
   }
   lines.push('', '## Drawn surface coverage', '');
   lines.push(`- First screen: ${data.drawn.totalShare}% total (canvas/video/iframe ${data.drawn.mediaShare}%, large SVG ${data.drawn.svgShare}%). Media counts: ${Object.entries(data.media).map(([k, v]) => `${k} ${v}`).join(', ')}.`);

@@ -533,6 +533,7 @@ test('digest helpers validate targets, format OKLCH colours, keep font weight se
     maxWidths: [{ key: '1200px', score: 2 }],
     transitions: [{ key: 'color 0.2s ease', score: 3 }],
     keyframes: { used: ['fadeIn'], unused: ['deadSpin'], crossOriginSheetsSkipped: 1 },
+    motionRuntime: { libraries: ['GSAP', 'ScrollTrigger'], stickyStages: 2 },
     media: { img: 2, svg: 1, video: 0, canvas: 1, iframe: 0 },
     drawn: { mediaShare: 22, svgShare: 0, totalShare: 22, blindSpot: true },
   });
@@ -543,6 +544,9 @@ test('digest helpers validate targets, format OKLCH colours, keep font weight se
   assert.match(md, /\*\*Used \(1\):\*\* `fadeIn`/);
   assert.match(md, /\*\*Unused \(1\):\*\* `deadSpin`/);
   assert.match(md, /Cross-origin stylesheets skipped \(CORS\): 1/);
+  assert.match(md, /## Motion runtime/);
+  assert.match(md, /\*\*Libraries detected:\*\* GSAP, ScrollTrigger/);
+  assert.match(md, /\*\*Sticky \/ pinned scroll stages:\*\* 2/);
   assert.match(md, /hover-1-rest\.png/);
 
   const quiet = formatDigest({ ...enriched, drawn: { mediaShare: 5, svgShare: 0, totalShare: 5, blindSpot: false } }, { target: 'https://example.org/', date: '2026-12-21' });
