@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Opt-in scaffold for Motion Tier: impression (and pure-CSS PinnedScene for editorial).
+ * Opt-in scaffold for Motion Tier: impression (GSAP Astro runtime by default, with opt-in Lenis,
+ * Codrops Interlude, and pure-CSS PinnedScene add-ons).
  * Dry-run by default; pass --apply to write files. Never modifies package.json or runs npm install.
  *
  * Usage:
- *   node scripts/setup-impression.mjs --target . [--interlude-src ../interlude-src] [--transition curtain] [--no-scene] [--force] [--apply] [--json]
+ *   node scripts/setup-impression.mjs --target . [--lenis] [--css-scene] [--interlude-src ../interlude-src] [--transition curtain] [--no-budget] [--force] [--apply] [--json]
  */
 
 import fs from 'node:fs';
@@ -13,12 +14,177 @@ import { pathToFileURL } from 'node:url';
 
 export const PINNED_LENIS = 'lenis@1.3.28';
 export const PINNED_GSAP = 'gsap@3.15.1';
+export const IMPRESSION_SCRIPT_BUDGET_KB = 200;
 export const TESTED_INTERLUDE_COMMIT = '9754ce545a1528fdb73f7e10fdcceb29527d094f';
 
 const VALID_TRANSITION_RE = /^[a-z0-9-]+$/;
 
+const MOTION_TS = `/**
+ * Shared GSAP impression runtime for Astro (Motion Tier: impression).
+ * Handles gsap.context() / gsap.matchMedia() reduced-motion cleanup, Astro page swaps,
+ * BFCache restores, EmDash visual-editor bypass, and optional Lenis ScrollTrigger sync.
+ */
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { SplitText } from 'gsap/SplitText';
+import { CustomEase } from 'gsap/CustomEase';
+
+export interface MotionDefaults {
+  ease: string;
+  duration: number;
+  stagger: number;
+}
+
+export interface MotionContext {
+  gsap: typeof gsap;
+  ScrollTrigger: typeof ScrollTrigger;
+  SplitText: typeof SplitText;
+  CustomEase: typeof CustomEase;
+  defaults: MotionDefaults;
+  reducedMotion: boolean;
+}
+
+export type MotionSetup = (ctx: MotionContext) => void | (() => void);
+
+export const MOTION_DEFAULTS: MotionDefaults = {
+  ease: 'power3.out',
+  duration: 0.8,
+  stagger: 0.06,
+};
+
+let pluginsRegistered = false;
+let lenisSynced = false;
+
+function ensurePlugins(): void {
+  if (pluginsRegistered) return;
+  gsap.registerPlugin(ScrollTrigger, SplitText, CustomEase);
+  pluginsRegistered = true;
+}
+
+export function inEditMode(): boolean {
+  return (
+    new URLSearchParams(location.search).has('_edit') ||
+    Boolean(document.getElementById('emdash-toolbar'))
+  );
+}
+
+function syncLenis(): void {
+  if (lenisSynced) return;
+  const bind = () => {
+    const w = window as typeof window & {
+      smoothScroll?: { on?: (event: string, fn: () => void) => void };
+    };
+    if (w.smoothScroll && typeof w.smoothScroll.on === 'function') {
+      w.smoothScroll.on('scroll', () => ScrollTrigger.update());
+    }
+  };
+  bind();
+  document.addEventListener('baseline:lenis', bind);
+  lenisSynced = true;
+}
+
+export function refreshScrollTriggers(): void {
+  if (typeof window === 'undefined' || inEditMode()) return;
+  ensurePlugins();
+  ScrollTrigger.refresh();
+}
+
+export function registerMotion(
+  setup: MotionSetup,
+  overrides: Partial<MotionDefaults> = {},
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const defaults: MotionDefaults = { ...MOTION_DEFAULTS, ...overrides };
+  let mm: gsap.MatchMedia | null = null;
+  let customCleanup: (() => void) | null = null;
+
+  const teardown = () => {
+    if (customCleanup) {
+      try {
+        customCleanup();
+      } finally {
+        customCleanup = null;
+      }
+    }
+    if (mm) {
+      mm.revert();
+      mm = null;
+    }
+    delete document.documentElement.dataset.motionReady;
+  };
+
+  const mount = () => {
+    teardown();
+    if (inEditMode()) return;
+    ensurePlugins();
+    syncLenis();
+
+    document.documentElement.dataset.motionReady = 'true';
+    mm = gsap.matchMedia();
+
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const cleanup = setup({
+        gsap,
+        ScrollTrigger,
+        SplitText,
+        CustomEase,
+        defaults,
+        reducedMotion: false,
+      });
+      if (typeof cleanup === 'function') customCleanup = cleanup;
+      return () => {
+        if (typeof cleanup === 'function') cleanup();
+      };
+    });
+
+    mm.add('(prefers-reduced-motion: reduce)', () => {
+      const cleanup = setup({
+        gsap,
+        ScrollTrigger,
+        SplitText,
+        CustomEase,
+        defaults,
+        reducedMotion: true,
+      });
+      if (typeof cleanup === 'function') customCleanup = cleanup;
+      return () => {
+        if (typeof cleanup === 'function') cleanup();
+      };
+    });
+
+    document.fonts?.ready.then(() => {
+      if (mm) ScrollTrigger.refresh();
+    });
+  };
+
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) mount();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount, { once: true });
+  } else {
+    mount();
+  }
+
+  document.addEventListener('astro:page-load', mount);
+  document.addEventListener('astro:before-swap', teardown);
+  window.addEventListener('pagehide', teardown);
+  window.addEventListener('pageshow', onPageShow);
+
+  return () => {
+    document.removeEventListener('astro:page-load', mount);
+    document.removeEventListener('astro:before-swap', teardown);
+    window.removeEventListener('pagehide', teardown);
+    window.removeEventListener('pageshow', onPageShow);
+    teardown();
+  };
+}
+`;
+
 const SMOOTH_SCROLL_ASTRO = `---
-/** Smoothed wheel scrolling for an impression-led site (recorded in the Art Direction Record). */
+/** Optional smoothed wheel scrolling (recorded in the Art Direction Record). */
 ---
 <script>
   import Lenis from 'lenis';
@@ -42,6 +208,7 @@ const SMOOTH_SCROLL_ASTRO = `---
       allowNestedScroll: true,
       stopInertiaOnNavigate: true,
     });
+    document.dispatchEvent(new CustomEvent('baseline:lenis', { detail: w.smoothScroll }));
     if (covered()) w.smoothScroll.stop();
   }
 
@@ -64,7 +231,7 @@ const SMOOTH_SCROLL_ASTRO = `---
 const PINNED_SCENE_ASTRO = `---
 /**
  * Progressive-enhancement CSS sticky pinned scene (no JS required).
- * Works on both Motion Tier: editorial (CSS-only) and Motion Tier: impression.
+ * Works on Motion Tier: editorial (CSS-only) or alongside GSAP on Motion Tier: impression.
  * Pass 3+ slots: slot="plate-1", slot="plate-2", slot="plate-3" (plus optional title).
  */
 interface Props {
@@ -248,11 +415,61 @@ function writeOrPlan(actions, targetRoot, relPath, content, { apply, force }) {
   }
 }
 
+function planBudgetUpdate(actions, targetRoot, { apply, force, scriptKB = IMPRESSION_SCRIPT_BUDGET_KB }) {
+  const relPath = 'page-budget.json';
+  const dest = path.resolve(targetRoot, relPath);
+  const exists = fs.existsSync(dest);
+  if (!exists) {
+    const content = JSON.stringify(
+      {
+        limits: {
+          scriptKB,
+          _why: 'impression tier: GSAP runtime and plugins',
+        },
+      },
+      null,
+      2,
+    ) + '\n';
+    actions.push({ path: relPath, action: 'write' });
+    if (apply) fs.writeFileSync(dest, content, 'utf8');
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(dest, 'utf8'));
+  } catch {
+    actions.push({ path: relPath, action: 'skip-existing' });
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    actions.push({ path: relPath, action: 'skip-existing' });
+    return;
+  }
+  const current = parsed.limits?.scriptKB;
+  if (typeof current === 'number' && current >= scriptKB && !force) {
+    actions.push({ path: relPath, action: 'skip-existing' });
+    return;
+  }
+  const next = {
+    ...parsed,
+    limits: {
+      ...(parsed.limits && typeof parsed.limits === 'object' ? parsed.limits : {}),
+      scriptKB,
+      _why: parsed.limits?._why || 'impression tier: GSAP runtime and plugins',
+    },
+  };
+  actions.push({ path: relPath, action: 'update' });
+  if (apply) fs.writeFileSync(dest, JSON.stringify(next, null, 2) + '\n', 'utf8');
+}
+
 export function setupImpression(options = {}) {
   const target = path.resolve(options.target || process.cwd());
   const apply = Boolean(options.apply);
   const force = Boolean(options.force);
-  const withScene = options.withScene !== false;
+  const withMotion = options.withMotion !== false;
+  const withBudget = options.withBudget !== false;
+  const withLenis = Boolean(options.withLenis);
+  const withScene = Boolean(options.withScene);
   const transition = String(options.transition || 'curtain');
   const interludeSrc = options.interludeSrc ? path.resolve(options.interludeSrc) : null;
 
@@ -266,7 +483,15 @@ export function setupImpression(options = {}) {
   const actions = [];
   const warnings = [];
 
-  writeOrPlan(actions, target, 'src/components/SmoothScroll.astro', SMOOTH_SCROLL_ASTRO, { apply, force });
+  if (withMotion) {
+    writeOrPlan(actions, target, 'src/lib/motion.ts', MOTION_TS, { apply, force });
+  }
+  if (withBudget) {
+    planBudgetUpdate(actions, target, { apply, force });
+  }
+  if (withLenis) {
+    writeOrPlan(actions, target, 'src/components/SmoothScroll.astro', SMOOTH_SCROLL_ASTRO, { apply, force });
+  }
   if (withScene) {
     writeOrPlan(actions, target, 'src/components/PinnedScene.astro', PINNED_SCENE_ASTRO, { apply, force });
   }
@@ -311,30 +536,61 @@ export function setupImpression(options = {}) {
 
     const patchedCfg = patchInterludeConfig(fs.readFileSync(cfgFile, 'utf8'), transition);
     writeOrPlan(actions, target, 'src/interlude.config.ts', patchedCfg, { apply, force });
-  } else {
-    warnings.push(
-      `Interlude source not passed; clone ${TESTED_INTERLUDE_COMMIT} outside the site and re-run with --interlude-src ../interlude-src --apply to copy and patch Interlude.`,
-    );
   }
 
-  const nextSteps = [
-    `npm install --save-exact ${PINNED_LENIS} ${PINNED_GSAP}`,
-    'In src/layouts/Base.astro: import ClientRouter from "astro:transitions", Interlude from "../components/Interlude.astro", and SmoothScroll from "../components/SmoothScroll.astro".',
-    'Set pageTransitions="none" and prefetch="off" on <SiteShell>, place <ClientRouter /> first inside slot="head", <Interlude slot="body-start" /> before header, and <SmoothScroll slot="body-end" />.',
-    'In src/styles/global.css: add --interlude-color inside the existing :root block (avoid a second :root block, which trips design:tokens), keep body { overflow-x: clip; }, and add main:focus:not(:focus-visible) { outline: none; } inside @layer components.',
-    'Wrap per-page script setup in document.addEventListener("astro:page-load", ...), and verify with npm run audit:composition.',
-  ];
+  const deps = [];
+  if (withMotion || interludeSrc) deps.push(PINNED_GSAP);
+  if (withLenis) deps.push(PINNED_LENIS);
 
-  return { target, apply, transition, withScene, actions, warnings, nextSteps };
+  const nextSteps = [];
+  if (deps.length) {
+    nextSteps.push(`npm install --save-exact ${deps.join(' ')}`);
+  }
+  if (withMotion) {
+    nextSteps.push(
+      'Import registerMotion from "../lib/motion" in your site script or layout, and author opening, typographic, and ScrollTrigger beats inside gsap.context() / gsap.matchMedia().',
+    );
+  }
+  if (withLenis) {
+    nextSteps.push(
+      'In src/layouts/Base.astro: import SmoothScroll from "../components/SmoothScroll.astro" and place <SmoothScroll slot="body-end" /> inside <SiteShell>.',
+    );
+  }
+  if (interludeSrc) {
+    nextSteps.push(
+      'In src/layouts/Base.astro: import ClientRouter from "astro:transitions" and Interlude from "../components/Interlude.astro"; set pageTransitions="none" and prefetch="off" on <SiteShell>, place <ClientRouter /> first inside slot="head", and <Interlude slot="body-start" /> before header.',
+    );
+    nextSteps.push(
+      'In src/styles/global.css: add --interlude-color inside the existing :root block, keep body { overflow-x: clip; }, and add main:focus:not(:focus-visible) { outline: none; } inside @layer components.',
+    );
+  }
+  nextSteps.push(
+    'Verify live scrolling, hover feel, and reduced motion in npm run design:review, then run npm run audit:composition and npm run check:quality.',
+  );
+
+  return { target, apply, transition, withMotion, withBudget, withLenis, withScene, actions, warnings, nextSteps };
 }
 
 function parseArgs(argv) {
-  const opts = { apply: false, force: false, withScene: true, json: false, transition: 'curtain' };
+  const opts = {
+    apply: false,
+    force: false,
+    withMotion: true,
+    withBudget: true,
+    withLenis: false,
+    withScene: false,
+    json: false,
+    transition: 'curtain',
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--apply') opts.apply = true;
     else if (arg === '--force') opts.force = true;
+    else if (arg === '--lenis') opts.withLenis = true;
+    else if (arg === '--css-scene') opts.withScene = true;
     else if (arg === '--no-scene') opts.withScene = false;
+    else if (arg === '--no-budget') opts.withBudget = false;
+    else if (arg === '--no-motion') opts.withMotion = false;
     else if (arg === '--json') opts.json = true;
     else if (arg === '--target') opts.target = argv[++i];
     else if (arg === '--interlude-src') opts.interludeSrc = argv[++i];
@@ -350,7 +606,7 @@ if (isMain) {
   try {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
-      console.log('Usage: node scripts/setup-impression.mjs --target <dir> [--interlude-src <dir>] [--transition curtain] [--no-scene] [--force] [--apply] [--json]');
+      console.log('Usage: node scripts/setup-impression.mjs --target <dir> [--lenis] [--css-scene] [--interlude-src <dir>] [--transition curtain] [--no-budget] [--no-motion] [--force] [--apply] [--json]');
       process.exit(0);
     }
     const result = setupImpression(opts);

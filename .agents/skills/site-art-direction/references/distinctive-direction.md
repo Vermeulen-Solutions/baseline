@@ -84,7 +84,7 @@ These are **never** signature moments, however they are styled: a heading beside
 | Moving between pages as one object: the picked entry's photograph, title and date travel into the page they open, and back | Catalogues, portfolios, programmes | `SiteShell transitionStyle`, the parts marked at both ends (`data-vt-part` / `data-vt-hero-part`, `[data-vt-title]` / `[data-vt-hero-title]`), `data-arrive` |
 | A ground that opens as it arrives | A long home page that needs a turn | `.bleed` + `data-scroll="open"` |
 
-The home page's moment is in its first two screens. One moment per page: two compete; five are a demo. Check it on the rendered page at 1440px and 390px with the thumbnail test, and with `npm run audit:composition`, whose `no-signature`, `split-hero` and `uniform-gallery` findings name the usual misses.
+The home page's moment is in its first two screens. On `task` and `editorial` tiers, keep one signature moment per page so competing gimmicks do not fight for attention; on `Motion Tier: impression`, pair that focal peak with a cohesive site-wide kinetic grammar (opening arrival, tactile micro-interactions, and three or more varied `ScrollTrigger` beats under one shared easing curve per [impression motion](../../astro-site-design/references/impression-motion.md)). Check the rendered page at 1440px and 390px with the thumbnail test, and with `npm run audit:composition`, whose `no-signature`, `split-hero` and `uniform-gallery` findings name the usual misses.
 
 ## 5. Plan the page's pacing by weight
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  IMPRESSION_SCRIPT_BUDGET_KB,
   patchInterludeComponent,
   patchInterludeConfig,
   patchInterludeForWorkers,
@@ -39,31 +40,84 @@ function makeInterludeFixture(root) {
   fs.writeFileSync(path.join(root, 'src/transitions/columns.ts'), 'export const columns = 1;\n', 'utf8');
 }
 
-test('dry run plans files without writing to disk', () => {
+test('dry run plans GSAP motion runtime and budget without writing to disk or requiring Interlude', () => {
   const target = makeTempDir('impression-dry-');
   try {
     const res = setupImpression({ target });
     assert.equal(res.apply, false);
     assert.deepEqual(
       res.actions.map((a) => `${a.action}:${a.path}`),
-      ['write:src/components/SmoothScroll.astro', 'write:src/components/PinnedScene.astro'],
+      ['write:src/lib/motion.ts', 'write:page-budget.json'],
     );
-    assert.equal(fs.existsSync(path.join(target, 'src/components/SmoothScroll.astro')), false);
+    assert.deepEqual(res.warnings, []);
+    assert.equal(fs.existsSync(path.join(target, 'src/lib/motion.ts')), false);
+    assert.equal(fs.existsSync(path.join(target, 'page-budget.json')), false);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
 
-test('apply writes SmoothScroll and CSS-only PinnedScene safely and skips existing without --force', () => {
+test('apply writes GSAP motion runtime and page-budget.json safely and skips existing without --force', () => {
   const target = makeTempDir('impression-apply-');
   try {
     const first = setupImpression({ target, apply: true });
     assert.equal(first.actions.filter((a) => a.action === 'write').length, 2);
 
+    const motion = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
+    assert.match(motion, /ScrollTrigger/);
+    assert.match(motion, /SplitText/);
+    assert.match(motion, /CustomEase/);
+    assert.match(motion, /gsap\.matchMedia/);
+    assert.match(motion, /prefers-reduced-motion: reduce/);
+    assert.match(motion, /astro:page-load/);
+    assert.match(motion, /astro:before-swap/);
+    assert.match(motion, /emdash-toolbar/);
+    assert.match(motion, /has\('_edit'\)/);
+    assert.match(motion, /dataset\.motionReady = 'true'/);
+    assert.match(motion, /baseline:lenis/);
+
+    const budget = JSON.parse(fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8'));
+    assert.equal(budget.limits.scriptKB, IMPRESSION_SCRIPT_BUDGET_KB);
+
+    const second = setupImpression({ target, apply: true });
+    assert.deepEqual(
+      second.actions.map((a) => a.action),
+      ['skip-existing', 'skip-existing'],
+    );
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('opt-in --lenis and --css-scene scaffold SmoothScroll with Lenis sync event and CSS PinnedScene', () => {
+  const target = makeTempDir('impression-addons-');
+  try {
+    fs.writeFileSync(
+      path.join(target, 'page-budget.json'),
+      JSON.stringify({ limits: { htmlKB: 140, scriptKB: 120 }, copyTells: true }),
+      'utf8',
+    );
+    const res = setupImpression({ target, withLenis: true, withScene: true, apply: true });
+    assert.deepEqual(
+      res.actions.map((a) => `${a.action}:${a.path}`),
+      [
+        'write:src/lib/motion.ts',
+        'update:page-budget.json',
+        'write:src/components/SmoothScroll.astro',
+        'write:src/components/PinnedScene.astro',
+      ],
+    );
+
+    const mergedBudget = JSON.parse(fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8'));
+    assert.equal(mergedBudget.limits.htmlKB, 140);
+    assert.equal(mergedBudget.limits.scriptKB, IMPRESSION_SCRIPT_BUDGET_KB);
+    assert.equal(mergedBudget.copyTells, true);
+
     const smooth = fs.readFileSync(path.join(target, 'src/components/SmoothScroll.astro'), 'utf8');
     assert.match(smooth, /emdash-toolbar/);
     assert.match(smooth, /has\('_edit'\)/);
     assert.match(smooth, /interlude:idle/);
+    assert.match(smooth, /baseline:lenis/);
     assert.match(smooth, /prefers-reduced-motion: reduce/);
     assert.match(smooth, /if \(reducedMotion\.matches\) return;/);
 
@@ -77,12 +131,6 @@ test('apply writes SmoothScroll and CSS-only PinnedScene safely and skips existi
     assert.match(scene, /animation-name:\s*impression-plate-last/);
     assert.match(scene, /contain 56% contain 74%/);
     assert.doesNotMatch(scene, /\banimation:\s+/);
-
-    const second = setupImpression({ target, apply: true });
-    assert.deepEqual(
-      second.actions.map((a) => a.action),
-      ['skip-existing', 'skip-existing'],
-    );
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -102,6 +150,8 @@ test('interlude copy excludes webgl.ts, copies selected transition, and patches 
     });
 
     assert.equal(fs.existsSync(path.join(target, 'src/components/PinnedScene.astro')), false);
+    assert.equal(fs.existsSync(path.join(target, 'src/components/SmoothScroll.astro')), false);
+    assert.equal(fs.existsSync(path.join(target, 'src/lib/motion.ts')), true);
     assert.equal(fs.existsSync(path.join(target, 'src/lib/interlude/core.ts')), true);
     assert.equal(fs.existsSync(path.join(target, 'src/lib/interlude/webgl.ts')), false);
     assert.equal(fs.existsSync(path.join(target, 'src/lib/interlude/LICENSE')), true);

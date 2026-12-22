@@ -604,9 +604,12 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       await context.close();
       continue;
     }
-    for (const hidden of await page.evaluate(firstViewportHidden)) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
+    const initialHidden = await page.evaluate(firstViewportHidden);
     for (const moving of await page.evaluate(firstViewportScrollMotion)) issues.push({ kind: 'first-viewport-scroll-motion', route, width: viewport.width, value: moving.sig, detail: moving.cause });
-    await settle(page);
+    const motionReady = await page.evaluate(() => document.documentElement.dataset.motionReady === 'true');
+    await settle(page, motionReady && initialHidden.length ? 1200 : 600);
+    const hiddenToReport = motionReady && initialHidden.length ? await page.evaluate(firstViewportHidden) : initialHidden;
+    for (const hidden of hiddenToReport) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
     if (viewport === PHONE) {
       const sizes = await Promise.all(responses.map(async r => {
         let bytes = 0;

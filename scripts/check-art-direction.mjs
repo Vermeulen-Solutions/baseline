@@ -128,9 +128,10 @@ const motionNamesIn = value => {
   return [...new Set((described.length ? described : found).map(match => match[1]))];
 };
 
-// How much motion the site carries, decided from the client's own words and recorded when relevant.
-// task: quiet CSS only. editorial: refined entrances & transitions. impression: Lenis + Interlude + sticky scene.
-// custom: bespoke expressive motion (2.5D fixed-stage parallax, WebGL/Three.js, View Transitions, or CSS timelines).
+// How much motion the site carries, decided from the brief and references at Stage 4.
+// task: quiet CSS feedback only. editorial: CSS-first entrances and scroll-linked staging.
+// impression: GSAP-native kinetic choreography (optional Lenis and Interlude add-ons).
+// custom: bespoke 3D/WebGL or fixed-stage 2.5D parallax.
 export const MOTION_TIERS = Object.freeze(['task', 'editorial', 'impression', 'custom']);
 
 const recordSection = markdown => {
@@ -910,7 +911,7 @@ export function formatRecordDiagnostics(markdown, errors, { recheck = 'npm run c
     '  - Borders: <concrete border treatment>',
     '  - Spatial Density: <concrete spacing approach>',
     '- **Site Anti-Patterns:** <first ban>; <second ban>; <optional third ban>',
-    '- **Motion Tier:** [optional] <task | editorial | impression | custom — rationale>',
+    '- **Motion Tier:** <task | editorial | impression | custom — rationale>',
     '- **Layout Grid:** [optional] <columns — lines | intrinsic — why | freeform — structure>',
     '- **Header:** [optional] <capsule | hairline | bar | world | minimal | overlay | none — rationale>',
   ];
@@ -1050,9 +1051,9 @@ function main() {
     // The same new direction writes its anti-template decisions and, for tactile lanes, builds its World.
     errors.push(...validateWorld(agentsMd, { requireWorld: requireRefs && tactile }).map(error => `AGENTS.md: ${error}`));
   }
-  // When written or present, Motion Tier, Layout Grid, and Header are validated.
-  // On Stage 4 (--require-references), tactile lanes and records with a World block must also name verified Sources and choose faces from audit/world/faces.md.
-  errors.push(...validateMotionTier(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
+  // On Stage 4 (--require-references), Motion Tier is required so new directions make an explicit motion choice.
+  // Tactile lanes and records with a World block must also name verified Sources and choose faces from audit/world/faces.md.
+  errors.push(...validateMotionTier(agentsMd, { required: requireRefs }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateLayoutGrid(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));

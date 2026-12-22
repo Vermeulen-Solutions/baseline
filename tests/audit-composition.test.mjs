@@ -340,28 +340,39 @@ test('a lazy picture that has not loaded is brought into view and waited for, ne
   assert.doesNotMatch(source, /url: img\.currentSrc \|\| img\.src \|\| ''/);
 });
 
-test('an impression site reports missing default recipe pieces as advisory, while custom expressive architectures pass clean', async () => {
-  const { assessImpression, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
+test('an impression site passes with GSAP runtime or scroll choreography without forcing Lenis/Interlude, and verifies opt-ins when recorded', async () => {
+  const { assessImpression, impressionOptIns, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
   assert.ok(!floor.includes('impression-motion') && !SOURCED_FLOOR.includes('impression-motion'));
+  const gsapSite = { motionReady: true, gsapActive: true, scrollAnimated: 6, smoothScroll: false, pageTransitions: false, pinnedScenes: 0 };
   const built = { smoothScroll: true, pageTransitions: true, pinnedScenes: 1 };
-  const bare = { smoothScroll: false, pageTransitions: false, pinnedScenes: 0 };
-  // Other tiers (including custom Three.js/2.5D stages), and an audit with no measured route, pass without Lenis/Interlude.
+  const bare = { motionReady: false, gsapActive: false, scrollAnimated: 0, cssAnimations: 0, smoothScroll: false, pageTransitions: false, pinnedScenes: 0 };
+  // Other tiers (including custom Three.js/2.5D stages), and an audit with no measured route, pass cleanly.
   assert.equal(assessImpression('task', [bare]), null);
   assert.equal(assessImpression('editorial', [bare]), null);
   assert.equal(assessImpression('custom', [bare]), null);
   assert.equal(assessImpression(null, [bare]), null);
   assert.equal(assessImpression('impression', []), null);
+  // A GSAP-native impression site passes without Lenis, Interlude, or a CSS sticky scene.
+  assert.equal(assessImpression('impression', [gsapSite]), null);
+  // Legacy pinned-scene impression sites still pass.
   assert.equal(assessImpression('impression', [built]), null);
-  // A piece counts when any audited route has it: the scene sits on the home page, the scroll and the layer on every page.
-  assert.equal(assessImpression('impression', [{ ...built, pinnedScenes: 0 }, built]), null);
-  const missing = assessImpression('impression', [bare, { ...bare, smoothScroll: true }]);
-  assert.equal(missing.code, 'impression-motion');
-  assert.equal(missing.missing.length, 2);
-  assert.match(missing.message, /page changes that move/);
-  assert.match(missing.message, /a pinned scene/);
-  assert.match(missing.message, /Motion Tier: custom/);
-  assert.doesNotMatch(missing.message, /a smoothed scroll/);
-  assert.equal(assessImpression('impression', [bare]).missing.length, 3);
+  assert.equal(assessImpression('impression', [bare, gsapSite]), null);
+  // A completely static page declaring Motion Tier: impression is flagged.
+  const staticFail = assessImpression('impression', [bare]);
+  assert.equal(staticFail.code, 'impression-motion');
+  assert.equal(staticFail.missing.length, 1);
+  assert.match(staticFail.message, /active kinetic choreography/);
+  // Opt-in Lenis and Interlude are verified only when requested by the record.
+  const missingOptIns = assessImpression('impression', [gsapSite], { expectLenis: true, expectInterlude: true });
+  assert.equal(missingOptIns.code, 'impression-motion');
+  assert.equal(missingOptIns.missing.length, 2);
+  assert.match(missingOptIns.message, /opted-in smoothed scroll/);
+  assert.match(missingOptIns.message, /opted-in scripted page transitions/);
+  assert.equal(assessImpression('impression', [{ ...gsapSite, smoothScroll: true, pageTransitions: true }], { expectLenis: true, expectInterlude: true }), null);
+  // Record opt-in parser honours explicit mentions and respects negations ("no Lenis", "without Interlude").
+  assert.deepEqual(impressionOptIns('## Art Direction Record\n- **Motion Tier:** impression — GSAP + Lenis\n'), { expectLenis: true, expectInterlude: false });
+  assert.deepEqual(impressionOptIns('## Art Direction Record\n- **Motion Tier:** impression — GSAP with Interlude curtains, no Lenis\n'), { expectLenis: false, expectInterlude: true });
+  assert.deepEqual(impressionOptIns('## Art Direction Record\n- **Motion Tier:** impression — GSAP native scroll, without Interlude\n'), { expectLenis: false, expectInterlude: false });
 });
 
 test('an impression scene must change the screen; references are measured once', async () => {
@@ -405,10 +416,10 @@ test('an impression scene must hold its finished last step before the stage scro
   const source = sceneHold.toString();
   assert.match(source, /getAnimations\(\{ subtree: true \}\)/);
   assert.match(source, /instanceof DocumentTimeline/);
-  // The recipe in the guide holds: its last step ends by contain 70% on its 300svh track.
+  // The guide documents the GSAP impression runtime and the safe CSS scene hold timing.
   const guide = (await import('node:fs')).readFileSync(new URL('../.agents/skills/astro-site-design/references/impression-motion.md', import.meta.url), 'utf8');
-  assert.match(guide, /\.scene \{ block-size: 300svh;/);
-  assert.match(guide, /data-plate="3"\] \{ animation-range: contain 50% contain 70%; \}/);
+  assert.match(guide, /src\/lib\/motion\.ts/);
+  assert.match(guide, /contain 70%/);
   assert.doesNotMatch(guide, /contain \d+% contain (?:9\d|100)%/);
 });
 

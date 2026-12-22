@@ -287,8 +287,8 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     writeFileSync(join(dir, 'audit', 'references', 'a', 'digest', 'digest.json'), JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Tektur', size: '64px' }], ink: [{ hex: '#141414' }], fill: [{ hex: '#f4f0e8' }] }));
     writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsMd);
 
-    // 1. Non-tactile lane without World passes when digest.json is present.
-    const techRecord = [
+    // 1. Stage 4 (--require-references) requires an explicit Motion Tier; non-tactile lane without World passes once Motion Tier and digest.json are present.
+    const techRecordBase = [
       '## Art Direction Record',
       '- **Aesthetic Lane:** Technical Systems — crisp utility schedule',
       '- **Narrative Metaphor:** Instrument specification sheet',
@@ -306,8 +306,17 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
       '  - Content. Easy: marketing blurbs. Ours: live tolerances',
       '',
     ].join('\n');
+    writeFileSync(join(dir, 'AGENTS.md'), techRecordBase);
+    const noTier = run();
+    assert.equal(noTier.status, 1, 'Stage 4 without Motion Tier must fail');
+    assert.match(noTier.stderr, /Motion Tier: add the line/);
+
+    const techRecord = techRecordBase.replace(
+      '- **References:**',
+      '- **Motion Tier:** task — utility instrument schedule needs quiet direct transitions\n- **References:**',
+    );
     writeFileSync(join(dir, 'AGENTS.md'), techRecord);
-    assert.equal(run().status, 0, 'non-tactile lane without World passes with valid digest.json');
+    assert.equal(run().status, 0, 'non-tactile lane without World passes with Motion Tier and valid digest.json');
 
     // 2. Tactile lane omitting World fails at Stage 4.
     writeFileSync(join(dir, 'AGENTS.md'), techRecord.replace('Technical Systems — crisp utility schedule', 'Atelier & Craft — woodshop bench'));

@@ -64,16 +64,16 @@ Write `Opening: content` or `Opening: hero` in each page brief (`new-site-workfl
 
 ### Record the motion tier
 
-Record when motion shapes the architecture or brief:
+Record `Motion Tier` on every new direction at Stage 4 (`check:art-direction -- --require-references` checks it). Choose the tier from the site's primary job and selected references—do not default showcase, studio, agency, portfolio, product launch, hospitality, or flagship brand sites to `task`:
 
-`- **Motion Tier:** impression | custom | editorial | task — "<client words or architectural rationale>"`
+`- **Motion Tier:** impression | editorial | task | custom — "<brief or reference rationale>"`
 
 | Tier | Choose when | What the site carries |
 | --- | --- | --- |
-| `task` | Quick task completion; motion is feedback only | Quiet CSS transitions, native scroll |
-| `editorial` | Reading rhythm or tactile reveals support content | CSS scroll-linked motion (`animation-timeline: view()`) and subtle `transitionStyle` |
-| `impression` | Using Baseline's smooth-scroll + crossfade + sticky-track stack | Lenis ([smooth scroll](../astro-site-design/references/smooth-scroll.md)), `[data-interlude]`, pinned scene ([impression motion](../astro-site-design/references/impression-motion.md)) |
-| `custom` | Bespoke expressive motion or stark zero-motion | 2.5D parallax, WebGL/Three.js, custom `<ClientRouter />`, or zero-motion per [capability routing](references/capability-routing.md) |
+| `impression` | Studios, agencies, portfolios, product launches, hospitality/venues, flagship brands, or briefs whose references carry kinetic choreography | GSAP runtime (`src/lib/motion.ts` via `npm run setup:impression` + `gsap@3.15.1`: `ScrollTrigger`, `SplitText`, `CustomEase`), four-line kinetic grammar, native scroll + CSS View Transitions by default; optional `--lenis` and `--interlude-src` ([impression motion](../astro-site-design/references/impression-motion.md)) |
+| `editorial` | Content-led orgs, blogs, clubs, civic/community sites where reading rhythm and subtle reveals support content | Native scroll, CSS View Transitions, CSS scroll-linked motion (`animation-timeline: view()`) and progressive `src/lib/behaviours.ts` reveals |
+| `task` | Utility tools, docs, directories, schedules, or quick task completion where motion is feedback only | Quiet CSS transitions, native scroll, zero animation libraries |
+| `custom` | Bespoke 3D/WebGL (Three.js/OGL) or fixed-stage 2.5D parallax | Route-scoped renderer per [capability routing](references/capability-routing.md) |
 
 ### Record the layout grid
 
@@ -107,7 +107,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Borders: [Hairline 1px / 8px radius / pill / sharp]
   - Spatial Density: [Compact / Standard / Spacious]
 - **Site Anti-Patterns:** [First concrete ban; second concrete ban; optional third ban]
-- **Motion Tier:** [optional: task | editorial | impression | custom — "<rationale>"]
+- **Motion Tier:** [impression | editorial | task | custom — "<brief or reference rationale>"; required at Stage 4 (`--require-references`). On `impression`, record the 4-line kinetic grammar: curve/cadence, type/control response, 3+ scroll beats, structural spine]
 - **Layout Grid:** [optional: columns — starts | intrinsic — reason | freeform — structure]
 - **Header:** [optional: capsule | hairline | bar | world | minimal | overlay | none — rationale]
 - **Governing Idea:** [for a new direction: what makes the site unmistakable]
