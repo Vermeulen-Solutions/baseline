@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRecord, validateRecordDecided, settledTreatments, validateSettledExemplar, validateSettledTreatments } from '../scripts/check-art-direction.mjs';
+import { validateRecord, validateRecordDecided, validateConfirmedPreferences, settledTreatments, validateSettledExemplar, validateSettledTreatments } from '../scripts/check-art-direction.mjs';
 
 // Portable: depends only on scripts/check-art-direction.mjs and synthetic records, so
 // generated and older adopting sites can run it (the root design-workflow suite cannot).
@@ -187,4 +187,37 @@ test('validateSettledExemplar verifies Source, Do, and optional Avoid paths insi
   // A fenced example ## Art Direction Record earlier in AGENTS.md does not shadow the real record.
   const withFencedExample = `\`\`\`markdown\n## Art Direction Record\n- **Settled Treatments:** Example -> \`audit/settled/example.md\`\n\`\`\`\n\n${linkedRecord}`;
   assert.deepEqual(validateSettledTreatments(withFencedExample, { exists, readFile }), []);
+});
+
+test('unconfirmed [guess] markers inside Art Direction Record fail with actionable errors while code spans and outside sections stay allowed', () => {
+  assert.deepEqual(validateConfirmedPreferences(record), []);
+
+  // Core field with [guess] fails with the specific unconfirmed-guess message (not a duplicate placeholder error).
+  const guessInMeta = record.replace('Orbit — the real logo', 'Orbit [guess] — the real logo');
+  const metaErrors = validateRecord(guessInMeta);
+  assert.equal(metaErrors.length, 1, metaErrors.join(' | '));
+  assert.match(metaErrors[0], /Unconfirmed "\[guess\]" in Art Direction Record \(Narrative Metaphor\)/);
+
+  // Optional and extended record fields (Motion Tier, Layout Grid, Header, Governing Idea, Settled Treatments) also fail on [guess].
+  const extendedGuesses = [
+    record.trimEnd(),
+    '- **Motion Tier:** editorial — quiet transitions between plates [guess]',
+    '- **Layout Grid:** intrinsic — single reading column [guess]',
+    '- **Header:** minimal — single-line navigation links [guess]',
+    '- **Governing Idea:** Catalogue sheet with printed codes [guess]',
+    '- **Settled Treatments:** Fixture row: hairline rule [guess]',
+  ].join('\n') + '\n';
+  const extErrors = validateConfirmedPreferences(extendedGuesses);
+  assert.equal(extErrors.length, 5, extErrors.join(' | '));
+  assert.match(extErrors.join('\n'), /Motion Tier/);
+  assert.match(extErrors.join('\n'), /Layout Grid/);
+  assert.match(extErrors.join('\n'), /Header/);
+  assert.match(extErrors.join('\n'), /Governing Idea/);
+  assert.match(extErrors.join('\n'), /Settled Treatments/);
+  assert.ok(validateRecord(extendedGuesses).length >= 5);
+
+  // Mentioning `[guess]` inside backticks or outside ## Art Direction Record does not trigger a failure.
+  const withCodeSpan = `${record.trimEnd()}\n- **Governing Idea:** Confirm every \`[guess]\` note before adding it here\n\n## Notes\n- Draft preference [guess]\n`;
+  assert.deepEqual(validateConfirmedPreferences(withCodeSpan), []);
+  assert.deepEqual(validateRecord(withCodeSpan), []);
 });

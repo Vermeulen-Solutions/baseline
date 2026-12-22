@@ -378,6 +378,29 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     const failAvoid = run();
     assert.equal(failAvoid.status, 1);
     assert.match(failAvoid.stderr, /audit\/settled\/fixture-row\.md: Avoid cites `audit\/settled\/fixture-row-avoid\.png`, which does not exist on disk/);
+
+    // 5. CLI enforces Brief vs. references when an owner candidate is present and rejects [guess] inside Art Direction Record.
+    writeFileSync(join(dir, 'audit', 'settled', 'fixture-row-avoid.png'), 'png');
+    const refsWithOwner = refsWithAnti.replace(
+      row('h', 'https://eight.test', 'site', [1, 1, 1, 2, 1, 2, 2, 1], 'rejected: weak hierarchy'),
+      row('o', 'https://owner-site.test', 'owner', [2, 2, 2, 2, 2, 2, 2, 2], 'owner'),
+    );
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsWithOwner);
+    const missingReconcile = run();
+    assert.equal(missingReconcile.status, 1);
+    assert.match(missingReconcile.stderr, /Missing ### Brief vs\. references/);
+
+    const refsReconciled = refsWithOwner.replace(
+      '### Concepts against the bar',
+      '### Brief vs. references\n- **Said:** minimal workshop site | **Shown:** dense specification sheets with strong rules | **Resolution:** keep dense spec tables with crisp dividers\n\n### Concepts against the bar',
+    );
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsReconciled);
+    assert.equal(run().status, 0);
+
+    writeFileSync(join(dir, 'AGENTS.md'), withSettled.replace('oiled oak and slate', 'oiled oak and slate [guess]'));
+    const guessFail = run();
+    assert.equal(guessFail.status, 1);
+    assert.match(guessFail.stderr, /Unconfirmed "\[guess\]" in Art Direction Record/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

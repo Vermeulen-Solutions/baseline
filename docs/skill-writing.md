@@ -71,6 +71,9 @@ A change to what agents are told reaches them by more than one path, and a path 
 | The Art Direction Record comes before visual work | `AGENTS.md` › "Before client-specific visual implementation" | `check:art-direction` |
 | Reference research and its bar | `.agents/skills/site-art-direction/references/reference-research.md` › "Select at least three above the bar" | `check:art-direction` |
 | Optional visual anti-references | `.agents/skills/site-art-direction/references/reference-research.md` › "### Anti-references" | `check:art-direction` |
+| Brief vs. references contradiction check | `.agents/skills/site-art-direction/references/reference-research.md` › "Brief vs. references" | `check:art-direction` |
+| Inferred visual preferences stay marked `[guess]` until confirmed | `.agents/skills/site-art-direction/references/design-iteration.md` › "Inferred preferences" | `check:art-direction` |
+| Owner craft instincts stay non-motif | `.agents/skills/site-art-direction/SKILL.md` › "Owner craft instincts (non-motif)" | review only |
 | Interactive widget behavior research and evidence tags | `.agents/skills/site-art-direction/references/interaction-research.md` › "Check the same six axes on every reference" | review only |
 | Every device has a source | `.agents/skills/site-art-direction/references/world-building.md` › "Every device has a source" | `check:art-direction` |
 | Two type voices, a third only from a picture, the display face from a specimen sheet | `.agents/skills/site-art-direction/references/world-building.md` › "Type in two voices, and a third only when the world has one" | `check:art-direction` |

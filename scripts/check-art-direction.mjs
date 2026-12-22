@@ -9,6 +9,22 @@ import { join } from 'node:path';
 const UNDECIDED = /\[[^\]]*\]|<[^<>]+>|\b(?:TBD|TODO|to be decided)\b|^\s*placeholder\s*$/i;
 // Backticked CSS attribute selectors such as `[data-ground="gunmetal-plate"]` are concrete selectors, not placeholders.
 const isUndecided = value => UNDECIDED.test(String(value ?? '').replace(/`\[[^`\]]+\]`/g, 'selector'));
+const stripInlineCode = value => String(value ?? '').replace(/`[^`]*`/g, ' ');
+const isGuess = value => /\[guess\]/i.test(stripInlineCode(value));
+const isNonGuessUndecided = value => isUndecided(String(value ?? '').replace(/\[guess\]/gi, ''));
+
+/** Fails whenever an unconfirmed `[guess]` marker remains inside `## Art Direction Record`. */
+export function validateConfirmedPreferences(markdown) {
+  const errors = [];
+  for (const line of recordSection(markdown)) {
+    if (!isGuess(line)) continue;
+    const boldLabel = line.match(/^\s*-\s+\*\*([^*]+?):\*\*/)?.[1]?.trim();
+    const plainLabel = line.match(/^\s*-\s+([^:]+?):/)?.[1]?.trim();
+    const label = boldLabel || plainLabel || line.trim().slice(0, 60);
+    errors.push(`Unconfirmed "[guess]" in Art Direction Record (${label}): ask the owner to confirm or reject it, then remove "[guess]" to confirm or delete the line.`);
+  }
+  return errors;
+}
 
 export function validateRecord(markdown) {
   // A schema example inside a fenced block does not count as a decision.
@@ -38,7 +54,7 @@ export function validateRecord(markdown) {
   const field = name => {
     const matches = [...section.matchAll(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \t]*(.*)$`, 'gm'))];
     const value = matches[0]?.[1]?.trim() ?? '';
-    if (matches.length !== 1 || !value || isUndecided(value)) {
+    if (matches.length !== 1 || !value || (isGuess(value) ? isNonGuessUndecided(value) : isUndecided(value))) {
       errors.push(`${name} must have one concrete, non-placeholder value.`);
     }
     return value;
@@ -57,10 +73,12 @@ export function validateRecord(markdown) {
   const physicsBlock = physics.length === 1 ? section.slice(physics[0].index + physics[0][0].length).split(/^\s*- \*\*/m)[0] : '';
   for (const name of ['Canvas', 'Action/Accent', 'Borders', 'Spatial Density']) {
     const matches = [...physicsBlock.matchAll(new RegExp(`^ +[-] ${name}:[ \\t]*(.*)$`, 'gm'))];
-    if (matches.length !== 1 || !matches[0][1].trim() || isUndecided(matches[0][1])) errors.push(`Token Physics needs a concrete ${name}.`);
+    const value = matches[0]?.[1]?.trim() ?? '';
+    if (matches.length !== 1 || !value || (isGuess(value) ? isNonGuessUndecided(value) : isUndecided(value))) errors.push(`Token Physics needs a concrete ${name}.`);
   }
   const anti = field('Site Anti-Patterns').split(';').map(value => value.trim()).filter(Boolean);
   if (anti.length < 2 || anti.length > 3) errors.push('Site Anti-Patterns needs two or three concrete items separated by semicolons.');
+  errors.push(...validateConfirmedPreferences(markdown));
   return errors;
 }
 
@@ -508,6 +526,51 @@ function scoreRow(cells, label, errors) {
 const median = values => { const s = [...values].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0; };
 
 /**
+ * Reconciles stated brief adjectives against what owner-supplied references actually show.
+ * Required at Stage 4 (`requireReconciliation`) whenever `### Candidates` contains `owner` rows;
+ * always validated when the `### Brief vs. references` heading is present.
+ */
+export function validateBriefReconciliation(markdown, { hasOwnerRefs = false, requireReconciliation = false } = {}) {
+  const text = stripFences(markdown);
+  const match = text.match(/^###\s+Brief vs\. references\s*$/mi);
+  if (!match) {
+    if (hasOwnerRefs && requireReconciliation) {
+      return ['Missing ### Brief vs. references: owner references were supplied, so reconcile stated brief adjectives against what those references actually show (or record "- **No contradiction:** <reason>") before concepts (site-art-direction/references/reference-research.md).'];
+    }
+    return [];
+  }
+  const body = text.slice(match.index + match[0].length).split(/^#{1,3}\s/m)[0];
+  const bullets = body.split(/\r?\n/).map(line => line.match(/^\s*-\s+(.+)$/)?.[1]?.trim()).filter(Boolean);
+  if (!bullets.length) {
+    return ['Brief vs. references: list each contradiction as "- **Said:** ... | **Shown:** ... | **Resolution:** ..." or record "- **No contradiction:** <one-line confirmation>".'];
+  }
+  const errors = [];
+  for (const bullet of bullets) {
+    const aligned = bullet.match(/^(?:\*\*)?No contradiction:(?:\*\*)?[ \t]*(.*)$/i);
+    if (aligned) {
+      const note = aligned[1].trim();
+      if (isGuess(note)) errors.push('Brief vs. references: unresolved "[guess]" in No contradiction. Ask the owner to confirm alignment before locking concepts.');
+      else if (note.length < 12 || isUndecided(note)) errors.push('Brief vs. references: No contradiction needs a concrete confirmation (at least 12 characters, no placeholders).');
+      continue;
+    }
+    const pair = bullet.match(/^(?:\*\*)?Said:(?:\*\*)?[ \t]*(.+?)\s*(?:\||;)\s*(?:\*\*)?Shown:(?:\*\*)?[ \t]*(.+?)\s*(?:\||;)\s*(?:\*\*)?Resolution:(?:\*\*)?[ \t]*(.+)$/i);
+    if (!pair) {
+      errors.push('Brief vs. references: each entry must use "- **Said:** <brief words> | **Shown:** <observed visual trait> | **Resolution:** <confirmed choice>" (or "- **No contradiction:** <confirmation>").');
+      continue;
+    }
+    const [said, shown, resolution] = [pair[1].trim(), pair[2].trim(), pair[3].trim()];
+    if (isGuess(resolution)) {
+      errors.push(`Brief vs. references: unresolved "[guess]" in Resolution ("${resolution}"). Ask the owner which direction wins before locking concepts, then replace "[guess]" with their confirmed choice.`);
+    } else if (isGuess(said) || isGuess(shown)) {
+      errors.push('Brief vs. references: unresolved "[guess]" in Said/Shown. Record observed brief wording and reference traits directly.');
+    } else if (!said || !shown || !resolution || isUndecided(said) || isUndecided(shown) || isUndecided(resolution)) {
+      errors.push('Brief vs. references: Said, Shown, and Resolution each need a concrete value (replace placeholders).');
+    }
+  }
+  return errors;
+}
+
+/**
  * @param {string} markdown the references file
  * @param {{ capturedImages?: (dir: string) => number, exists?: (path: string) => boolean, readFile?: (path: string) => string, deferBar?: boolean, notes?: string[], requireMeasured?: boolean }} [io]
  */
@@ -692,6 +755,11 @@ export function validateReferences(markdown, io = {}) {
       }
     }
   }
+
+  errors.push(...validateBriefReconciliation(text, {
+    hasOwnerRefs: parsed.some(c => c.kind === 'owner'),
+    requireReconciliation: Boolean(io.requireMeasured),
+  }));
 
   const bar = median(selected.filter(c => c.score && c.kind !== 'owner').map(c => designTotal(c.score)));
   const concepts = tableRows(text, 'Concepts against the bar');
