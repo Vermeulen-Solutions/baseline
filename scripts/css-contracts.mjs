@@ -598,6 +598,9 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
           findings.push({ ...at, rule: 'animated-backdrop-filter', message: `${decl.prop} animates backdrop-filter; keep blur static and animate opacity or transform instead` });
         }
       }
+      if (decl.prop === 'font-weight' && !/::(?:before|after)\b/i.test(selector) && /:(?:hover|focus|focus-visible|focus-within|active)\b|\[aria-current(?:=(?!["']?false["']?\])[^\]]+)?\]|\[aria-(?:selected|pressed)=["']?true["']?\]|\[data-(?:active|selected)(?:=["']?true["']?)?\]|\[data-state=["']?(?:active|selected)["']?\]/i.test(selector)) {
+        findings.push({ ...at, rule: 'font-weight-state-shift', message: `${selector.slice(0, 60)} changes font-weight on hover/selection, shifting sibling layout; style active/hover states with colour, underline, background, or variable-font GRAD instead` });
+      }
       if (decl.prop === 'cursor') {
         if (/^\s*none\s*$/i.test(decl.value) && !isInsideFineHoverMedia(decl)) {
           findings.push({ ...at, rule: 'cursor-none-ungated', message: 'cursor: none outside @media (hover: hover) and (pointer: fine) hides the pointer unexpectedly on touch or coarse inputs' });
