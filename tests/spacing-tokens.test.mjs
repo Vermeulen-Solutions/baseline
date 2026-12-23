@@ -139,10 +139,15 @@ test('--init-client keeps a record that holds the site World; --write-record sti
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a dark ground: the seed refuses it and says how, the surface values can be set in one command, and a failing pair says where its colours come from', async () => {
+test('a dark ground: seeding natively supports dark canvases, surface values can be set in one command, and a failing pair says where its colours come from', async () => {
   const { generateSeededPalette } = await import('../scripts/design-system.mjs');
-  // The seeded palette is a light one; a dark canvas used to come back as a pale page without a word.
-  assert.throws(() => generateSeededPalette({ accent: '#ff6b57', canvas: '#1c1210' }), /makes a light ground and #1c1210 is dark.*--color-page=<ground>.*--surface-light-/s);
+  // A dark canvas (L < 60) natively produces a dark-first palette with color-scheme: dark that passes all gates.
+  const darkSeeded = generateSeededPalette({ accent: '#ff6b57', canvas: '#1c1210' });
+  assert.equal(darkSeeded.colorScheme, 'dark');
+  assert.ok(darkSeeded.root['--surface-light-link']);
+  const appliedDark = applyTokenOverrides(plain, darkSeeded);
+  assert.match(appliedDark, /:root\s*\{[^}]*color-scheme:\s*dark;/);
+  assert.equal(auditDesignTokens(appliedDark).valid, true, auditDesignTokens(appliedDark).errors.join('\n'));
   assert.ok(generateSeededPalette({ accent: '#1B4332', canvas: '#FAF8F5' }).theme['--color-page']);
   const dark = { '--color-page': '#1c1210', '--color-surface': '#2a1c18', '--color-text': '#f6e7e0', '--color-muted': '#c9b0a6', '--color-border': '#4a3530', '--color-action': '#ff6b57', '--color-on-action': '#1c0b08', '--color-focus': '#ffb3a6' };
   // A light section on a dark theme falls back to white with the accent as its link: the message says so.

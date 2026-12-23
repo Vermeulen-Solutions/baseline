@@ -48,14 +48,24 @@ export const SPACE_PAIRS = [
   ['s', 'l'], ['l', '2xl'], ['xl', '3xl'],
 ];
 
+export const isDisplayTextToken = name => name === '--text-display' || name.startsWith('--text-display-');
+
+export const OPT_IN_DISPLAY_TOKENS = [
+  '--text-display',
+  '--text-display-hero',
+  '--text-display-section',
+];
+
 export const OPTIONAL_THEME_TOKENS = [
   '--text-body',
+  ...OPT_IN_DISPLAY_TOKENS,
   '--text-step-3',
   '--text-step-4',
   '--text-step-5',
   '--spacing-section-m',
   ...Object.keys(SPACE_STEP_MULTIPLIERS).map(step => `--spacing-${step}`),
   ...SPACE_PAIRS.map(([from, to]) => `--spacing-${from}-${to}`),
+  '--color-subtle',
   '--duration-fast',
   '--duration-base',
   '--duration-slow',
@@ -69,6 +79,10 @@ export const OPTIONAL_THEME_TOKENS = [
   '--focus-ring-offset',
   '--z-behind',
   '--z-raised',
+  '--z-layer-1',
+  '--z-layer-2',
+  '--z-layer-3',
+  '--z-layer-10',
   '--z-sticky',
   '--z-skip',
   '--z-overlay',
@@ -107,6 +121,18 @@ export const REQUIRED_DARK_SURFACE_TOKENS = [
   '--color-border',
   '--color-focus',
 ];
+
+export const OPTIONAL_DARK_SURFACE_TOKENS = [
+  '--color-subtle',
+];
+
+export const DARK_FIRST_LANE_SEEDS = {
+  neutral: { canvas: 'oklch(14% 0.018 260)', accent: 'oklch(43% 0.14 250)' },
+  'technical-systems': { canvas: 'oklch(13% 0.02 250)', accent: 'oklch(44% 0.17 255)' },
+  'product-led-minimalism': { canvas: 'oklch(14% 0.016 265)', accent: 'oklch(42% 0.18 272)' },
+  'editorial-paper': { canvas: 'oklch(14.5% 0.018 55)', accent: 'oklch(42% 0.15 28)' },
+  'luminous-futurism': { canvas: 'oklch(12% 0.022 265)', accent: 'oklch(42% 0.19 262)' },
+};
 
 export const AESTHETIC_LANES = {
   neutral: {

@@ -323,3 +323,41 @@ test('advisory CSS AST guardrails report scale(0), starting-style without allow-
     [4, 'font-weight-state-shift'],
   ]);
 });
+
+test('.text-subtle is never flagged as double-dimming and --z-layer-* tokens pass z-index guardrails', async () => {
+  const { inspectMarkupGuardrails, inspectCssGuardrails, inspectTokenReferences, definedCustomProperties } = await import('../scripts/css-contracts.mjs');
+  const globalCss = fs.readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+
+  assert.deepEqual(
+    inspectMarkupGuardrails('<span class="text-subtle">01 / 12</span>', 'src/pages/sample.astro'),
+    [],
+  );
+  const subtleCss = '@layer components { .index-tick { color: var(--color-subtle); } }';
+  assert.deepEqual(inspectCssGuardrails(subtleCss), []);
+
+  const layeredCss = [
+    '@layer components {',
+    '  .plane-a { z-index: var(--z-layer-1); }',
+    '  .plane-b { z-index: var(--z-layer-2); }',
+    '  .plane-c { z-index: var(--z-layer-3); }',
+    '  .plane-top { z-index: var(--z-layer-10); }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(inspectCssGuardrails(layeredCss), []);
+  const defined = definedCustomProperties([globalCss]);
+  assert.deepEqual(inspectTokenReferences(layeredCss, defined), []);
+});
+
+test('global.css gates smooth scroll off for Lenis/GSAP and excludes pinned/sticky stages from data-pause top padding', () => {
+  const globalCss = fs.readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(
+    globalCss,
+    /@media \(prefers-reduced-motion: no-preference\) \{ html:not\(\.lenis\):not\(\[data-motion-ready="true"\]\) \{ scroll-behavior: smooth; \} \}/,
+  );
+  assert.doesNotMatch(globalCss, /html \{ scroll-behavior: smooth;/);
+  assert.match(
+    globalCss,
+    /:where\(main > section, \.section\):where\(\[data-pause\]:not\(\[data-pinned\]\):not\(:has\(\[data-sticky-stage\]\)\)\) \{ padding-block-start: calc\(var\(--section-padding, var\(--spacing-section\)\) \* 1\.25\); \}/,
+  );
+  assert.match(globalCss, /\.text-subtle \{ color: var\(--color-subtle\); \}/);
+});

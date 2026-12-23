@@ -8,8 +8,11 @@ import {
   TYPE_SCALE_RATIOS,
   REQUIRED_THEME_TOKENS,
   OPTIONAL_THEME_TOKENS,
+  isDisplayTextToken,
   REQUIRED_ROOT_TOKENS,
   REQUIRED_DARK_SURFACE_TOKENS,
+  OPTIONAL_DARK_SURFACE_TOKENS,
+  DARK_FIRST_LANE_SEEDS,
   parseDesignTokens,
   auditDesignTokens,
   applyTokenOverrides,
@@ -64,6 +67,10 @@ const PUBLIC_CONTRACT_TOKENS = new Set([
   '--ease-settle',
   '--duration-entrance',
   '--duration-dramatic',
+  '--z-layer-1',
+  '--z-layer-2',
+  '--z-layer-3',
+  '--z-layer-10',
   '--measure-content-safe',
   // Media queries cannot read custom properties; these name the thresholds for Tailwind sm:/md:.
   '--breakpoint-sm', '--breakpoint-md',
@@ -95,16 +102,17 @@ test('global.css declares all required semantic tokens, valid fluid clamps, and 
   const css = readFileSync(GLOBAL_CSS_PATH, 'utf8');
   const audit = auditDesignTokens(css);
   assert.equal(audit.valid, true, audit.errors.join('\n'));
-  assert.deepEqual(Object.keys(audit.tokens.theme).filter(token => !token.endsWith('-*')).sort(), [...REQUIRED_THEME_TOKENS, ...OPTIONAL_THEME_TOKENS].sort());
+  const starterOptional = OPTIONAL_THEME_TOKENS.filter(token => !isDisplayTextToken(token));
+  assert.deepEqual(Object.keys(audit.tokens.theme).filter(token => !token.endsWith('-*')).sort(), [...REQUIRED_THEME_TOKENS, ...starterOptional].sort());
   assert.equal(Object.keys(audit.tokens.root).length, REQUIRED_ROOT_TOKENS.length);
-  assert.equal(Object.keys(audit.tokens.dark).length, REQUIRED_DARK_SURFACE_TOKENS.length);
+  assert.deepEqual(Object.keys(audit.tokens.dark).sort(), [...REQUIRED_DARK_SURFACE_TOKENS, ...OPTIONAL_DARK_SURFACE_TOKENS].sort());
 });
 
 test('every @theme color token is represented on the styleguide palette specimen', () => {
   const css = readFileSync(GLOBAL_CSS_PATH, 'utf8');
   const { theme } = parseDesignTokens(css);
   const authoredColors = Object.keys(theme)
-    .filter(token => token.startsWith('--color-') && token !== '--color-focus-on-dark')
+    .filter(token => token.startsWith('--color-') && token !== '--color-focus-on-dark' && token !== '--color-subtle')
     .sort();
   const specimenColors = readSpecimenColors().sort();
 
@@ -163,6 +171,22 @@ test('parametric fluid type/space scales and WCAG-safe OKLCH palette generator p
     const updated = applyTokenOverrides(css, seeded);
     const audit = auditDesignTokens(updated);
     assert.equal(audit.valid, true, `Seeded palette (${seed}) failed WCAG audit:\n${audit.errors.join('\n')}`);
+
+    const darkSeeded = generateSeededPalette({ accent: seed, darkFirst: true });
+    assert.equal(darkSeeded.colorScheme, 'dark');
+    const darkUpdated = applyTokenOverrides(css, darkSeeded);
+    assert.match(darkUpdated, /:root\s*\{[^}]*color-scheme:\s*dark;/);
+    const darkAudit = auditDesignTokens(darkUpdated);
+    assert.equal(darkAudit.valid, true, `Dark-first seeded palette (${seed}) failed WCAG/APCA/elevation audit:\n${darkAudit.errors.join('\n')}`);
+    assert.equal(darkAudit.elevation.length > 0 && darkAudit.elevation.every(step => step.status === 'pass'), true);
+    assert.equal(darkAudit.subtleContrast.length > 0 && darkAudit.subtleContrast.every(pair => pair.status === 'pass'), true);
+  }
+
+  for (const [laneId, seed] of Object.entries(DARK_FIRST_LANE_SEEDS)) {
+    const laneWithDark = applyTokenOverrides(applyTokenOverrides(css, laneId), generateSeededPalette({ ...seed, darkFirst: true }));
+    const darkAudit = auditDesignTokens(laneWithDark);
+    assert.equal(darkAudit.valid, true, `Dark-first lane ${laneId} failed validation:\n${darkAudit.errors.join('\n')}`);
+    assert.match(laneWithDark, /:root\s*\{[^}]*color-scheme:\s*dark;/);
   }
 });
 

@@ -406,3 +406,69 @@ test('checkLongWordZoomAdvisories warns for fr/de/nl display steps above 1.85rem
   assert.deepEqual(checkLongWordZoomAdvisories(safe, 'fr'), []);
   assert.equal(parseTokenCliArguments(['--lang', 'fr']).lang, 'fr');
 });
+
+test('--color-subtle is verified via APCA |Lc| >= 45 when declared and stays optional for older stylesheets', () => {
+  const olderMigrated = addMissingContractTokens(olderSite);
+  const withoutSubtle = auditDesignTokens(olderMigrated);
+  assert.equal(withoutSubtle.valid, true, withoutSubtle.errors.join('\n'));
+  assert.deepEqual(withoutSubtle.subtleContrast, []);
+
+  const starterCss = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+  const starterReport = auditDesignTokens(starterCss);
+  assert.equal(starterReport.valid, true, starterReport.errors.join('\n'));
+  assert.equal(starterReport.subtleContrast.length, 4);
+  assert.ok(starterReport.subtleContrast.every(item => item.status === 'pass' && Math.abs(item.apcaLc) >= 45));
+
+  // Faint subtle color below |Lc| 45 fails APCA check while keeping WCAG prose tokens intact.
+  const defaultEntry = starterReport.subtleContrast.find(item => item.id === 'default:subtle-on-page');
+  const darkEntry = starterReport.subtleContrast.find(item => item.id === 'dark:subtle-on-surface');
+  const faintDefaultValue = (defaultEntry?.apcaLc ?? 50) < 0 ? 'oklch(38% 0.01 260)' : 'oklch(82% 0.01 260)';
+  const faintDarkValue = (darkEntry?.apcaLc ?? -50) < 0 ? 'oklch(45% 0.01 260)' : 'oklch(82% 0.01 260)';
+
+  const faintDefault = applyTokenOverrides(starterCss, { theme: { '--color-subtle': faintDefaultValue } });
+  const faintDefaultReport = auditDesignTokens(faintDefault);
+  assert.equal(faintDefaultReport.valid, false);
+  assert.ok(faintDefaultReport.errors.some(e => /APCA contrast failure \(default:subtle-on-page\)/.test(e)));
+
+  const faintDark = applyTokenOverrides(starterCss, { dark: { '--color-subtle': faintDarkValue } });
+  const faintDarkReport = auditDesignTokens(faintDark);
+  assert.equal(faintDarkReport.valid, false);
+  assert.ok(faintDarkReport.errors.some(e => /APCA contrast failure \(dark:subtle-on-surface\)/.test(e)));
+
+  // Unsupported syntax fails closed as unverified.
+  const unsupportedSubtle = applyTokenOverrides(starterCss, { theme: { '--color-subtle': 'rgb(120 120 120)' } });
+  const unsupportedReport = auditDesignTokens(unsupportedSubtle);
+  assert.equal(unsupportedReport.valid, false);
+  assert.ok(unsupportedReport.errors.some(e => /Could not compute APCA contrast/.test(e)));
+});
+
+test('CLI --dark-first initializes dark-first palettes with color-scheme: dark and passes all contrast & elevation gates', () => {
+  assert.equal(parseTokenCliArguments(['--init-client', '--lane', 'luminous-futurism', '--dark-first']).darkFirst, true);
+  const baseCss = addMissingContractTokens(olderSite);
+  const { directory, file } = tempCss(baseCss);
+  try {
+    writeFileSync(join(directory, 'baseline.config.json'), JSON.stringify({ foundation: 'static' }));
+    const res = runCli(directory, ['--css', file, '--init-client', '--lane', 'luminous-futurism', '--dark-first', '--json']);
+    assert.equal(res.status, 0, res.stderr + res.stdout.slice(0, 1500));
+    assert.equal(res.json.valid, true);
+    assert.equal(res.json.mode, 'saved');
+    const written = readFileSync(file, 'utf8');
+    assert.match(written, /:root\s*\{[^}]*color-scheme:\s*dark;/);
+    const parsed = parseDesignTokens(written);
+    assert.ok(parseToOklch(parsed.theme['--color-page']).L < 25, 'dark-first page must be dark');
+    assert.ok(parseToOklch(parsed.theme['--color-text']).L > 90, 'dark-first text must be light');
+    assert.ok(parsed.root['--surface-light-link'], 'dark-first must provide --surface-light-link for light sections');
+    assert.equal(auditDesignTokens(written).valid, true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('expanded @theme z-index tokens export cleanly to DTCG', async () => {
+  const { exportDtcg } = await import('../scripts/design-system.mjs');
+  const exported = exportDtcg(readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8'));
+  assert.equal(exported.z['layer-1'].$value, 1);
+  assert.equal(exported.z['layer-2'].$value, 2);
+  assert.equal(exported.z['layer-3'].$value, 3);
+  assert.equal(exported.z['layer-10'].$value, 10);
+});

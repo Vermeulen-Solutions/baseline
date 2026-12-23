@@ -79,6 +79,7 @@
 	--color-surface: oklch(100% 0 0);
 	--color-text: oklch(24% 0.02 260);
 	--color-muted: oklch(46% 0.02 260);
+	--color-subtle: oklch(62% 0.016 260);
 	--color-border: oklch(85% 0.015 260);
 	--color-action: oklch(43% 0.14 250);
 	--color-on-action: oklch(100% 0 0);
@@ -137,6 +138,10 @@
 	/* Layering, lowest to highest. */
 	--z-behind: -1;
 	--z-raised: 1;
+	--z-layer-1: 1;
+	--z-layer-2: 2;
+	--z-layer-3: 3;
+	--z-layer-10: 10;
 	--z-sticky: 40;
 	--z-skip: 100;
 	--z-overlay: 9999;
@@ -214,11 +219,17 @@
 	}
 
 	html {
-		scroll-behavior: smooth;
 		overflow-x: hidden;
 	}
 
-	html:focus-within {
+	@media (prefers-reduced-motion: no-preference) {
+		html:not(.lenis):not([data-motion-ready="true"]) {
+			scroll-behavior: smooth;
+		}
+	}
+
+	html:focus-within,
+	html:not(.lenis):not([data-motion-ready="true"]):focus-within {
 		scroll-behavior: auto;
 	}
 
@@ -459,6 +470,7 @@
 		--color-surface: var(--surface-dark-bg, oklch(18% 0.02 260));
 		--color-text: var(--surface-dark-text, oklch(96% 0.005 250));
 		--color-muted: var(--surface-dark-muted, oklch(72% 0.015 260));
+		--color-subtle: var(--surface-dark-subtle, oklch(68% 0.014 260));
 		--color-border: var(--surface-dark-border, oklch(30% 0.02 260));
 		--color-focus: var(--color-focus-on-dark);
 		--color-link: var(--surface-dark-link, var(--color-focus-on-dark));
@@ -471,6 +483,7 @@
 		--color-surface: var(--surface-light-bg, oklch(100% 0 0));
 		--color-text: var(--surface-light-text, oklch(24% 0.02 260));
 		--color-muted: var(--surface-light-muted, oklch(46% 0.02 260));
+		--color-subtle: var(--surface-light-subtle, oklch(62% 0.016 260));
 		--color-border: var(--surface-light-border, oklch(85% 0.015 260));
 		--color-focus: oklch(52% 0.18 250);
 		--color-link: var(--surface-light-link, var(--color-action));
@@ -627,6 +640,11 @@
 }
 
 @layer components {
+	/* Quiet structural ink (indices, coordinate ticks, non-prose numerals); verified by APCA |Lc| >= 45. */
+	.text-subtle {
+		color: var(--color-subtle);
+	}
+
 	.has-text-align-center {
 		text-align: center;
 	}
@@ -1869,16 +1887,16 @@
 		padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.25);
 	}
 
-	:where(main > section, .section):where([data-pause]) {
+	:where(main > section, .section):where([data-pause]:not([data-pinned]):not(:has([data-sticky-stage]))) {
 		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.25);
 	}
 
 	:where([data-section-joins="shared"]) :where(main > section, .section):where(:not([data-surface], [data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
-		+ :where(main > section, .section):where([data-pause]):where(:not([data-surface], [data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
+		+ :where(main > section, .section):where([data-pause]:not([data-pinned]):not(:has([data-sticky-stage]))):where(:not([data-surface], [data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
 	:where([data-section-joins="shared"]) :where(main > section, .section):where([data-surface="dark"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
-		+ :where(main > section, .section):where([data-pause][data-surface="dark"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
+		+ :where(main > section, .section):where([data-pause][data-surface="dark"]:not([data-pinned]):not(:has([data-sticky-stage]))):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])),
 	:where([data-section-joins="shared"]) :where(main > section, .section):where([data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"]))
-		+ :where(main > section, .section):where([data-pause][data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) {
+		+ :where(main > section, .section):where([data-pause][data-surface="light"]:not([data-pinned]):not(:has([data-sticky-stage]))):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) {
 		padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 0.5);
 	}
 
