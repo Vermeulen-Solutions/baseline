@@ -647,13 +647,24 @@ export function validateReferences(markdown, io = {}) {
   // suited to the brief's genre — from stark typographic utility to rich layered visuals.
   const exemplar = selected.filter(realSite).filter(c => EXCELLENCE_DIMENSIONS.some(d => (c.score?.scores?.[d] ?? 0) >= REFERENCE_BAR.studyCraft));
   if (!exemplar.length) errors.push(`Select at least one real site that scores ${REFERENCE_BAR.studyCraft} on first screen, type, composition, or craft: it sets the level the design aims at for this genre.`);
-  const isValidDigestJson = (filePath) => {
-    if (!io.exists || !io.exists(filePath)) return false;
-    if (!io.readFile) return true;
+  const readValidDigestJson = (filePath) => {
+    if (!io.exists || !io.exists(filePath)) return null;
+    if (!io.readFile) return {};
     try {
       const parsedDigest = JSON.parse(io.readFile(filePath));
-      return Boolean(parsedDigest && typeof parsedDigest === 'object' && parsedDigest.viewport && Array.isArray(parsedDigest.type) && (Array.isArray(parsedDigest.ink) || Array.isArray(parsedDigest.fill)));
-    } catch { return false; }
+      return (parsedDigest && typeof parsedDigest === 'object' && parsedDigest.viewport && Array.isArray(parsedDigest.type) && (Array.isArray(parsedDigest.ink) || Array.isArray(parsedDigest.fill))) ? parsedDigest : null;
+    } catch { return null; }
+  };
+  const isKineticDigest = (digestObj) => {
+    const mr = digestObj?.motionRuntime;
+    if (!mr || typeof mr !== 'object') return false;
+    const libs = Array.isArray(mr.libraries) ? mr.libraries : [];
+    const activeTriggers = Number.isFinite(mr.activeScrollTriggers) ? mr.activeScrollTriggers : null;
+    if (activeTriggers !== null && activeTriggers > 0) return true;
+    if ((mr.pinnedStageCount ?? 0) > 0 || (mr.cssScrollDriven ?? 0) > 0) return true;
+    if (libs.some((lib) => lib !== 'GSAP' && lib !== 'ScrollTrigger')) return true;
+    if (libs.includes('GSAP') && activeTriggers === null) return true;
+    return false;
   };
   const isNonEmptyFile = (filePath) => {
     if (!io.exists || !io.exists(filePath)) return false;
@@ -661,6 +672,8 @@ export function validateReferences(markdown, io = {}) {
     try { return io.readFile(filePath).trim().length >= 40; } catch { return false; }
   };
   let measuredByArtifact = 0;
+  let digestsWithMotionRuntime = 0;
+  let kineticBenchmarksMeasured = 0;
   const blockedRealSites = [];
   const unmeasuredRealSites = [];
   const SESSION_BLOCK_PATTERN = /\b(?:offline|no\s+(?:network|internet|chromium|playwright|browser)|chromium\s+(?:missing|unavailable|not\s+installed)|browser\s+(?:missing|unavailable)|headless\s+(?:unavailable|disabled)|air-?gapped|sandbox\s+blocks?\s+(?:network|outbound)|network\s+(?:disabled|unavailable|blocked))\b/i;
@@ -709,8 +722,13 @@ export function validateReferences(markdown, io = {}) {
       const blockedLines = [digestLine, howMadeLine]
         .map(line => line.replace(/^`+|`+$/g, '').trim())
         .filter(line => /^blocked:\s*\S.{11,}/i.test(line) && !isUndecided(line));
-      if (digestJsonCandidates.some(isValidDigestJson) || layersCandidates.some(isNonEmptyFile)) {
+      const parsedDigest = digestJsonCandidates.map(readValidDigestJson).find(Boolean) ?? null;
+      if (parsedDigest || layersCandidates.some(isNonEmptyFile)) {
         measuredByArtifact += 1;
+        if (parsedDigest?.motionRuntime && typeof parsedDigest.motionRuntime === 'object') {
+          digestsWithMotionRuntime += 1;
+          if (isKineticDigest(parsedDigest)) kineticBenchmarksMeasured += 1;
+        }
       } else if (blockedLines.length) {
         blockedRealSites.push(c.id);
         if (blockedLines.some(line => SESSION_BLOCK_PATTERN.test(line))) hasSessionBlock = true;
@@ -729,7 +747,9 @@ export function validateReferences(markdown, io = {}) {
     }
   }
 
-  // Optional visual anti-references (reusing already-captured rejected candidates or rejected concepts).
+  if (io.requireKineticBenchmark && selected.some(realSite) && !hasSessionBlock && digestsWithMotionRuntime > 0 && kineticBenchmarksMeasured === 0) {
+    errors.push('Motion Tier: impression requires at least one selected live kinetic showcase benchmark whose digest.json reports active motion (active ScrollTrigger instances, pinned/sticky stages, CSS scroll-driven timelines, or a motion runtime such as SplitText, Flip, Lenis, Webflow IX3, Framer Motion, or Three.js). Fetch https://gsap.com/showcase/ directly for live studio URLs and run "npm run design:world -- digest <url> --out audit/references/<id>/digest".');
+  }
   // Strictly non-blocking when omitted; when present, every entry must cite an existing Captured screenshot/folder and a concrete Why not reason.
   const antiRefMatch = text.match(/^###\s+Anti-references\s*$/mi);
   if (antiRefMatch) {
@@ -1074,6 +1094,7 @@ function main() {
         deferBar,
         notes,
         requireMeasured: requireRefs,
+        requireKineticBenchmark: requireRefs && motionTier(agentsMd) === 'impression',
       }).map(error => `${REFERENCES_FILE}: ${error}`));
       for (const note of notes) console.log(note.startsWith('Advisory:') ? note : `Concept bar, enforced at Stage 5 (--require-comparison): ${note}`);
     }

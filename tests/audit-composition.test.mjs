@@ -888,3 +888,21 @@ test('hero-fold-cut reports narrow and laptop fold cuts and groundsBehind sample
   const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8');
   assert.match(source, /const cols = line\.w >= 90 && line\.h >= 10 \? 3 : line\.w >= 60 && line\.h >= 10 \? 2 : 0;/);
 });
+
+test('assessImpressionContinuity flags 80%-static home starvation and dead secondary routes on impression sites', async () => {
+  const { assessImpressionContinuity } = await import('../scripts/audit-composition.mjs');
+  const starved = assessImpressionContinuity('impression', [
+    { route: '/', model: { impression: { scrollAnimated: 4, cssAnimations: 0, pinnedScenes: 1, sectionCount: 6, animatedSections: 1 } } },
+    { route: '/about/', model: { impression: { scrollAnimated: 0, cssAnimations: 0, pinnedScenes: 0, sectionCount: 3, animatedSections: 0 } } },
+  ]);
+  assert.equal(starved.length, 2);
+  assert.match(starved[0].message, /only 1\/6 top-level sections/);
+  assert.match(starved[1].message, /secondary route showed zero scroll-animated elements/);
+
+  const continuous = assessImpressionContinuity('impression', [
+    { route: '/', model: { impression: { scrollAnimated: 18, cssAnimations: 2, pinnedScenes: 1, sectionCount: 6, animatedSections: 4 } } },
+    { route: '/about/', model: { impression: { scrollAnimated: 6, cssAnimations: 0, pinnedScenes: 0, sectionCount: 3, animatedSections: 2 } } },
+  ]);
+  assert.deepEqual(continuous, []);
+  assert.deepEqual(assessImpressionContinuity('task', [{ route: '/', model: { impression: { sectionCount: 6, animatedSections: 0 } } }]), []);
+});

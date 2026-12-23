@@ -1758,6 +1758,21 @@ export function collectStyleDigest() {
     || hasScript(/split[-_]?text/i)
     || document.querySelector('[data-split-text], .gsap-split'),
   );
+  const hasFlip = Boolean(
+    w.Flip
+    || w.gsap?.plugins?.flip
+    || gsapGlobals.Flip
+    || hasScript(/\bflip\b/i),
+  );
+  const activeScrollTriggers = (() => {
+    try {
+      const st = w.ScrollTrigger || gsapGlobals.ScrollTrigger;
+      if (typeof st?.getAll === 'function') return st.getAll().length;
+      return hasScrollTrigger ? document.querySelectorAll('.pin-spacer, [data-scroll-trigger]').length : 0;
+    } catch {
+      return 0;
+    }
+  })();
   const hasGsap = Boolean(
     w.gsap
     || w.TweenMax
@@ -1765,6 +1780,7 @@ export function collectStyleDigest() {
     || w.com?.greensock
     || hasScrollTrigger
     || hasSplitText
+    || hasFlip
     || hasScript(/\bgsap\b|\bgreensock\b/i),
   );
   const hasLenis = Boolean(
@@ -1800,6 +1816,7 @@ export function collectStyleDigest() {
     ['GSAP', hasGsap],
     ['ScrollTrigger', hasScrollTrigger],
     ['SplitText', hasSplitText],
+    ['Flip', hasFlip],
     ['Lenis', hasLenis],
     ['Webflow IX3', hasWebflowIx3],
     ['Framer Motion', hasFramerMotion],
@@ -1824,6 +1841,7 @@ export function collectStyleDigest() {
     keyframes: { used: usedKeyframes, unused: unusedKeyframes, crossOriginSheetsSkipped },
     motionRuntime: {
       libraries: motionLibraries,
+      activeScrollTriggers,
       pinnedStages: pinnedStages.slice(0, 12),
       pinnedStageCount: pinnedStages.length,
       cssScrollDriven,
@@ -1915,8 +1933,9 @@ export function formatDigest(data, { target, date = new Date().toISOString().sli
   const libs = Array.isArray(mr.libraries) ? mr.libraries : [];
   const stages = Array.isArray(mr.pinnedStages) ? mr.pinnedStages : [];
   const stageCount = Number.isFinite(mr.pinnedStageCount) ? mr.pinnedStageCount : stages.length;
+  const formatLib = (lib) => (lib === 'ScrollTrigger' && Number.isFinite(mr.activeScrollTriggers) ? `\`${lib}\` (${mr.activeScrollTriggers} active)` : `\`${lib}\``);
   lines.push('', '## Motion runtime', '');
-  lines.push(`- **Libraries (${libs.length}):** ${libs.length ? libs.map((lib) => `\`${lib}\``).join(', ') : 'none detected'}`);
+  lines.push(`- **Libraries (${libs.length}):** ${libs.length ? libs.map(formatLib).join(', ') : 'none detected'}`);
   if (stageCount > 0) {
     const stageList = stages.map((s) => `\`${s.selector}\` (${s.kind}, ${s.stageHeight}px stage / ${s.trackHeight}px track, ~${s.screens}× vh)`).join('; ');
     lines.push(`- **Sticky/pinned stages (${stageCount}):** ${stageList || `${stageCount} detected`}`);

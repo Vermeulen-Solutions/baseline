@@ -538,8 +538,44 @@ export function assessImpression(tier, routes, options = {}) {
   return {
     code: 'impression-motion',
     missing,
-    message: `The record says Motion Tier: impression, and the built pages lack ${missing.join('; ')}. Build the recorded Motion Thesis (one FOUC-free opening arrival and one brief-specific signature kinetic mechanism) plus any opted-in add-ons, or update Motion Tier in AGENTS.md.`,
+    message: `The record says Motion Tier: impression, and the built pages lack ${missing.join('; ')}. Build the recorded Motion Thesis (Four-Act choreography across opening arrival, flagship centerpiece, supporting scroll cadence, and interactive states) plus any opted-in add-ons, or update Motion Tier in AGENTS.md.`,
   };
+}
+
+/**
+ * Advisory continuity check for Motion Tier: impression: detects 80%-static motion starvation on the home route
+ * (fewer than half of top-level <main> sections showing scroll choreography) and dead secondary routes.
+ */
+export function assessImpressionContinuity(tier, routeResults) {
+  if (tier !== 'impression' || !Array.isArray(routeResults) || !routeResults.length) return [];
+  const findings = [];
+  for (const entry of routeResults) {
+    const route = entry?.route ?? '/';
+    const imp = entry?.model?.impression ?? entry?.impression;
+    if (!imp) continue;
+    const isHome = route === '/' || route === '/index.html';
+    if (isHome && Number.isFinite(imp.sectionCount) && imp.sectionCount >= 4 && Number.isFinite(imp.animatedSections)) {
+      const threshold = Math.ceil(imp.sectionCount / 2);
+      if (imp.animatedSections < threshold) {
+        findings.push({
+          code: 'impression-continuity',
+          route,
+          message: `Motion continuity on ${route}: only ${imp.animatedSections}/${imp.sectionCount} top-level sections showed scroll or animated motion (target at least ${threshold} so lower bands carry Act III supporting cadence instead of dropping into static HTML).`,
+        });
+      }
+    }
+    if (!isHome && routeResults.length >= 2) {
+      const routeHasMotion = (imp.scrollAnimated ?? 0) > 0 || (imp.cssAnimations ?? 0) > 0 || (imp.pinnedScenes ?? 0) > 0;
+      if (!routeHasMotion) {
+        findings.push({
+          code: 'impression-continuity',
+          route,
+          message: `Motion continuity on ${route}: secondary route showed zero scroll-animated elements, running animations, or pinned stages. Import the site motion module from Base.astro so secondary routes inherit the shared Act I/III/IV grammar.`,
+        });
+      }
+    }
+  }
+  return findings;
 }
 
 /** The record's named motions that never ran on any audited route (null when all ran or none are named). */
@@ -1287,10 +1323,23 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       const firstStage = stickyStages[0] ?? document.querySelector('.pin-spacer > *');
       const trackEl = firstStage?.parentElement;
       const trackBox = trackEl?.getBoundingClientRect();
+      const topSections = [...document.querySelectorAll('main > section, main > article')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 40;
+      });
+      const animatedSections = topSections.filter((sec) => {
+        if (sec.matches('.pin-spacer') || sec.querySelector('.pin-spacer')) return true;
+        for (const el of scrollAnimatedSet) {
+          if (sec === el || sec.contains(el)) return true;
+        }
+        return stickyStages.some((st) => sec === st || sec.contains(st));
+      }).length;
       const impression = {
         motionReady: Boolean(document.documentElement.hasAttribute('data-motion-ready') || document.querySelector('[data-motion-ready]')),
         scrollAnimated: scrollAnimatedSet.size,
         cssAnimations: Math.max(most, names.size),
+        sectionCount: topSections.length,
+        animatedSections,
         sceneTrack: trackBox && firstStage ? {
           top: Math.round(trackBox.top + scrollY),
           height: Math.round(trackBox.height),
@@ -1457,13 +1506,14 @@ async function main() {
   }
   const worldMotion = assessWorldMotion(named, ran);
   const impression = assessImpression(tier, results.map((r) => r.model.impression).filter(Boolean), { record: recordMarkdown });
+  const impressionContinuity = assessImpressionContinuity(tier, results);
   const layout = assessLayoutGrid(grid, results.map((r) => r.model.gridPlacements));
   const headerFinding = assessHeader(headerChoice, results.map((r) => r.model.header));
-  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], layout ? [layout] : [], headerFinding ? [headerFinding] : []);
+  const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], impressionContinuity, layout ? [layout] : [], headerFinding ? [headerFinding] : []);
   const floorList = floorCodes(sourced);
   const floor = all.filter((f) => floorList.includes(f.code)).length;
   const advisory = all.length - floor;
-  const report = { routes: results, site: [worldMotion, impression, layout, headerFinding].filter(Boolean), named, tier, grid, header: headerChoice, editorialHints: options.editorialHints, references };
+  const report = { routes: results, site: [worldMotion, impression, ...impressionContinuity, layout, headerFinding].filter(Boolean), named, tier, grid, header: headerChoice, editorialHints: options.editorialHints, references };
   if (options.json) console.log(JSON.stringify(report, null, 2));
   if (options.out) writeFileSync(options.out, JSON.stringify(report, null, 2));
   if (!options.json) {
@@ -1471,6 +1521,7 @@ async function main() {
     if (impression) console.log(`[impression-motion] ${impression.message}`);
     else if (tier === 'impression') console.log('Motion Tier impression: observed kinetic choreography and recorded opt-ins are present.');
     else if (named.length && !worldMotion) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
+    for (const item of impressionContinuity) console.log(`[impression-continuity] ${item.message}`);
     if (headerFinding) console.log(`[header-world] ${headerFinding.message}`);
     if (layout) console.log(`[layout-grid] ${layout.message}`);
     else if (grid === 'columns') console.log(`Layout Grid columns: ${results.map((r) => `${r.route} ${r.model.gridPlacements} placed grid${r.model.gridPlacements === 1 ? '' : 's'}`).join(', ')}.`);

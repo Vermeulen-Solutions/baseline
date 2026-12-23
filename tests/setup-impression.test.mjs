@@ -243,3 +243,17 @@ test('rejects invalid transition names and missing requested transitions', () =>
     fs.rmSync(src, { recursive: true, force: true });
   }
 });
+
+test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside ScrollTrigger, SplitText, and CustomEase', () => {
+  const target = makeTempDir('impression-flip-');
+  try {
+    setupImpression({ target, apply: true });
+    const runtime = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
+    assert.match(runtime, /import \{ Flip \} from 'gsap\/Flip';/);
+    assert.match(runtime, /gsap\.registerPlugin\(ScrollTrigger, SplitText, CustomEase, Flip\);/);
+    assert.match(runtime, /window\.__baselineMotion = \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
+    assert.match(runtime, /export \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});

@@ -663,7 +663,7 @@ test('collectStyleDigest and formatDigest detect motion libraries and sticky/pin
 
     const md = formatDigest(enrichDigestColours(raw), { target: 'https://kinetic.example/', date: '2026-12-23' });
     assert.match(md, /## Motion runtime/);
-    assert.match(md, /- \*\*Libraries \(7\):\*\* `GSAP`, `ScrollTrigger`, `SplitText`, `Lenis`, `Webflow IX3`, `Framer Motion`, `Three\.js`/);
+    assert.match(md, /- \*\*Libraries \(7\):\*\* `GSAP`, `ScrollTrigger` \(0 active\), `SplitText`, `Lenis`, `Webflow IX3`, `Framer Motion`, `Three\.js`/);
     assert.match(md, /- \*\*Sticky\/pinned stages \(2\):\*\* `div\.gallery-stage` \(sticky, 900px stage \/ 2700px track, ~3× vh\); `section#hero-pin` \(pin-spacer, 900px stage \/ 2250px track, ~2\.5× vh\)/);
     assert.match(md, /- \*\*CSS scroll-driven timelines:\*\* 1/);
   } finally {
@@ -759,4 +759,35 @@ test('photoFiles excludes generated contact sheets, face specimens, and grid/cro
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('formatDigest reports activeScrollTriggers count and Flip in Motion runtime', () => {
+  const md = formatDigest(
+    {
+      viewport: { width: 1440, height: 900 },
+      fontsLoaded: [],
+      type: [],
+      ink: [],
+      fill: [],
+      borders: [],
+      radii: [],
+      shadows: [],
+      spacing: [],
+      maxWidths: [],
+      transitions: [],
+      keyframes: { used: [], unused: [], crossOriginSheetsSkipped: 0 },
+      motionRuntime: {
+        libraries: ['GSAP', 'ScrollTrigger', 'SplitText', 'Flip'],
+        activeScrollTriggers: 12,
+        pinnedStages: [{ selector: 'section.stage', kind: 'pin-spacer', stageHeight: 900, trackHeight: 2700, screens: 3.0 }],
+        pinnedStageCount: 1,
+        cssScrollDriven: 0,
+      },
+      drawn: { totalShare: 0, mediaShare: 0, svgShare: 0, blindSpot: false },
+      media: { img: 2, svg: 1, video: 0, canvas: 0, iframe: 0 },
+    },
+    { target: 'https://kinetic.example' },
+  );
+  assert.match(md, /`ScrollTrigger` \(12 active\)/);
+  assert.match(md, /`Flip`/);
 });
