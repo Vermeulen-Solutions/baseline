@@ -420,12 +420,17 @@ test('--color-subtle is verified via APCA |Lc| >= 45 when declared and stays opt
   assert.ok(starterReport.subtleContrast.every(item => item.status === 'pass' && Math.abs(item.apcaLc) >= 45));
 
   // Faint subtle color below |Lc| 45 fails APCA check while keeping WCAG prose tokens intact.
-  const faintLight = applyTokenOverrides(starterCss, { theme: { '--color-subtle': 'oklch(82% 0.01 260)' } });
-  const faintLightReport = auditDesignTokens(faintLight);
-  assert.equal(faintLightReport.valid, false);
-  assert.ok(faintLightReport.errors.some(e => /APCA contrast failure \(default:subtle-on-page\)/.test(e)));
+  const defaultEntry = starterReport.subtleContrast.find(item => item.id === 'default:subtle-on-page');
+  const darkEntry = starterReport.subtleContrast.find(item => item.id === 'dark:subtle-on-surface');
+  const faintDefaultValue = (defaultEntry?.apcaLc ?? 50) < 0 ? 'oklch(38% 0.01 260)' : 'oklch(82% 0.01 260)';
+  const faintDarkValue = (darkEntry?.apcaLc ?? -50) < 0 ? 'oklch(45% 0.01 260)' : 'oklch(82% 0.01 260)';
 
-  const faintDark = applyTokenOverrides(starterCss, { dark: { '--color-subtle': 'oklch(45% 0.01 260)' } });
+  const faintDefault = applyTokenOverrides(starterCss, { theme: { '--color-subtle': faintDefaultValue } });
+  const faintDefaultReport = auditDesignTokens(faintDefault);
+  assert.equal(faintDefaultReport.valid, false);
+  assert.ok(faintDefaultReport.errors.some(e => /APCA contrast failure \(default:subtle-on-page\)/.test(e)));
+
+  const faintDark = applyTokenOverrides(starterCss, { dark: { '--color-subtle': faintDarkValue } });
   const faintDarkReport = auditDesignTokens(faintDark);
   assert.equal(faintDarkReport.valid, false);
   assert.ok(faintDarkReport.errors.some(e => /APCA contrast failure \(dark:subtle-on-surface\)/.test(e)));
@@ -439,8 +444,8 @@ test('--color-subtle is verified via APCA |Lc| >= 45 when declared and stays opt
 
 test('CLI --dark-first initializes dark-first palettes with color-scheme: dark and passes all contrast & elevation gates', () => {
   assert.equal(parseTokenCliArguments(['--init-client', '--lane', 'luminous-futurism', '--dark-first']).darkFirst, true);
-  const starterCss = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
-  const { directory, file } = tempCss(starterCss);
+  const baseCss = addMissingContractTokens(olderSite);
+  const { directory, file } = tempCss(baseCss);
   try {
     writeFileSync(join(directory, 'baseline.config.json'), JSON.stringify({ foundation: 'static' }));
     const res = runCli(directory, ['--css', file, '--init-client', '--lane', 'luminous-futurism', '--dark-first', '--json']);
