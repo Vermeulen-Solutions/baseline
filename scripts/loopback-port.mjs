@@ -30,3 +30,11 @@ export async function availableLoopbackPort(options) {
   try { return await listenLoopback(server, options); }
   finally { if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 }
+
+const ansiEscape = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+export function printedLoopbackOrigin(logs) {
+  const plain = String(logs ?? '').replace(ansiEscape, '');
+  const matches = [...plain.matchAll(/\bLocal\s+(http:\/\/127\.0\.0\.1:\d+)\b/g)];
+  return matches.length ? matches.at(-1)[1] : undefined;
+}

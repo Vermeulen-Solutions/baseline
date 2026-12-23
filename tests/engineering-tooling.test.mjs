@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { noLinks } from '../scripts/infrastructure-io.mjs';
 import { testFiles, testEnvironment, testInvocation, tierConcurrency } from '../scripts/run-tests.mjs';
-import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
+import { availableLoopbackPort, listenLoopback, printedLoopbackOrigin } from '../scripts/loopback-port.mjs';
 import { createServer } from 'node:http';
 import { npmInvocation, execNpmSync, spawnNpmSync } from '../scripts/process-runner.mjs';
 import { exportD1Database } from '../scripts/d1-export.mjs';
@@ -71,6 +71,12 @@ test('loopback fixtures bind Fetch-safe ports, retry collisions and release rese
     first.closeAllConnections();
     for (const server of [first, second]) if (server.listening) await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('printedLoopbackOrigin tracks Astro fallback ports and strips ANSI codes', () => {
+  assert.equal(printedLoopbackOrigin('starting...'), undefined);
+  assert.equal(printedLoopbackOrigin('┃ Local    http://127.0.0.1:56953/\nwatching'), 'http://127.0.0.1:56953');
+  assert.equal(printedLoopbackOrigin('\u001b[2m┃\u001b[22m Local    \u001b[36mhttp://127.0.0.1:61234/\u001b[39m'), 'http://127.0.0.1:61234');
 });
 
 const scriptPath = name => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
