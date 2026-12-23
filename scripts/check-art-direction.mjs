@@ -7,8 +7,35 @@ import { join } from 'node:path';
 // Template markers ([...], <...>) and undecided values. A real decision may still mention
 // the word "placeholder", for example a ban on placeholder imagery.
 const UNDECIDED = /\[[^\]]*\]|<[^<>]+>|\b(?:TBD|TODO|to be decided)\b|^\s*placeholder\s*$/i;
-// Backticked CSS attribute selectors such as `[data-ground="gunmetal-plate"]` are concrete selectors, not placeholders.
-const isUndecided = value => UNDECIDED.test(String(value ?? '').replace(/`\[[^`\]]+\]`/g, 'selector'));
+const HTML_TAG_NAMES = new Set([
+  'a', 'article', 'aside', 'audio', 'blockquote', 'body', 'button', 'canvas', 'caption', 'cite', 'code',
+  'col', 'colgroup', 'data', 'datalist', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'em', 'fieldset',
+  'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hr',
+  'html', 'iframe', 'img', 'input', 'kbd', 'label', 'legend', 'li', 'link', 'main', 'mark', 'menu', 'meta',
+  'meter', 'nav', 'noscript', 'object', 'ol', 'optgroup', 'option', 'output', 'p', 'picture', 'pre',
+  'progress', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'script', 'search', 'section', 'select', 'slot',
+  'small', 'source', 'span', 'strong', 'style', 'sub', 'summary', 'sup', 'svg', 'table', 'tbody', 'td',
+  'template', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'u', 'ul', 'var',
+  'video', 'wbr', 'path', 'g', 'line', 'circle', 'rect', 'polyline', 'polygon', 'tspan',
+]);
+
+function sanitizeConcreteSyntax(raw) {
+  return String(raw ?? '')
+    // Backticked CSS attribute selectors (`[data-ground="slate"]`, `html[data-motion-ready="true"]`, `:not([hidden])`)
+    // and PascalCase Astro/JSX component tags (`<ResponsiveImage>`, `<ClientRouter />`) or HTML/SVG tags (`<details>`).
+    .replace(/`([^`]+)`/g, (_, inner) => {
+      const cleaned = inner
+        .replace(/\[([A-Za-z_-][\w-]*)(?:[~|^$*]?=[^\]]+)?\]/g, (m, attr) => (/^(?:tbd|todo|placeholder)$/i.test(attr) ? m : 'selector'))
+        .replace(/<\/?([A-Za-z][A-Za-z0-9.]*)(?:\s[^<>]*)?\/?>/g, (m, tag) => (
+          /^[A-Z]/.test(tag) || HTML_TAG_NAMES.has(tag.toLowerCase()) ? 'tag' : m
+        ));
+      return `\`${cleaned}\``;
+    })
+    // Astro dynamic route segments such as `/editions/[id]/` or `src/pages/posts/[...slug].astro`.
+    .replace(/\/\[(?:\.\.\.)?[A-Za-z_][A-Za-z0-9_-]*\](?=\/|\.[A-Za-z0-9]+|`|$|\s|[),;:])/g, '/:param');
+}
+
+const isUndecided = value => UNDECIDED.test(sanitizeConcreteSyntax(value));
 const stripInlineCode = value => String(value ?? '').replace(/`[^`]*`/g, ' ');
 const isGuess = value => /\[guess\]/i.test(stripInlineCode(value));
 const isNonGuessUndecided = value => isUndecided(String(value ?? '').replace(/\[guess\]/gi, ''));
@@ -608,17 +635,33 @@ export function validateReferences(markdown, io = {}) {
   const text = String(markdown ?? '');
   const errors = [];
   const field = name => (text.match(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
+  const fieldBlock = name => {
+    const match = text.match(new RegExp(`^[ \\t]*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'));
+    if (!match) return null;
+    const parts = [];
+    const inline = match[1].trim();
+    if (inline) parts.push(inline);
+    const after = text.slice(match.index + match[0].length).replace(/^\r?\n/, '');
+    for (const line of after.split(/\r?\n/)) {
+      if (!line.trim()) break;
+      if (/^[ \t]*-[ \t]+\*\*/.test(line) || /^#{1,4}\s/.test(line)) break;
+      const sub = line.match(/^[ \t]{2,}(?:[-*+]|\d+[.)])?[ \t]*(.+)$/);
+      if (!sub) break;
+      parts.push(sub[1].trim());
+    }
+    return parts.join(' ').trim();
+  };
   for (const name of ['Brief', 'Judged by']) {
     const value = field(name);
     if (!value || isUndecided(value)) errors.push(`${name} needs a concrete value.`);
   }
-  const traitsLine = field('Traits & analogs');
-  if (traitsLine) {
-    if (isUndecided(traitsLine) || traitsLine.length < 12) errors.push('Traits & analogs needs 3-5 concrete visible traits paired with cross-field analogs (replace placeholders).');
+  const traitsBlock = fieldBlock('Traits & analogs');
+  if (traitsBlock !== null) {
+    if (!traitsBlock || isUndecided(traitsBlock) || traitsBlock.length < 12) errors.push('Traits & analogs needs 3-5 concrete visible traits paired with cross-field analogs (replace placeholders).');
   } else if (io.requireMeasured && io.notes) {
     io.notes.push('Advisory: record "- **Traits & analogs:**" (3-5 literal visible traits paired with cross-field analogs) before searching to avoid trade defaults.');
   }
-  const searches = [...field('Searches').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
+  const searches = [...(fieldBlock('Searches') ?? '').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
   if (searches.length < REFERENCE_BAR.searches) errors.push(`Searches needs at least ${REFERENCE_BAR.searches} quoted queries actually run.`);
 
   const candidates = tableRows(text, 'Candidates');

@@ -22,19 +22,20 @@ Studio showcase sites on [GSAP Showcase](https://gsap.com/showcase/) reject two 
 
 Before writing page templates, lock **one signature `CustomEase` curve** matched to the subject's physical mass (for example `CustomEase.create('world-out', '0.22, 1, 0.36, 1')` for architectural weight or `'0.16, 1, 0.3, 1'` for machined precision, replacing generic `power3.out` defaults) and design how that grammar plays across **four coordinated acts**:
 
-1. **Act I: Multi-beat FOUC-free opening choreography and hero scroll-out handoff.**
+1. **Act I: Monumental opening stage, multi-beat FOUC-free arrival, and hero scroll-out handoff.**
+   - **Opening spatial scale (`--text-display-hero` / `.display-fit`):** calibrate the opening headline to the selected showcase references' measured `digest` display scale (`90px` to `130px` on desktop) by declaring `--text-display-hero: clamp(2.75rem, calc(1.2rem + 6.2vi), 7.5rem)` inside `@theme` (`design:tokens` exempts `--text-display*` from the `2.5x` prose ratio and supports `cqi`) or using `.display-fit`. Give `<h1>` and the lead visual unobstructed full-bleed or multi-track territory (`>= 60%` of the viewport width, or Z-layered across the visual plane) rather than caging `<h1>` inside a narrow `<= 35%` column of a five-cell bordered grid where long words clip against vertical hairlines.
    - **Opening arrival (`gsap.timeline()`, completing full visibility within `0.9s` to `1.05s` so `check:quality` `first-viewport-hidden` clears cleanly):** combine a masked `SplitText` display reveal (`type: 'lines, words', mask: 'lines', autoSplit: true`), a lead visual curtain or aperture settle (`clipPath: 'inset(10% 0% 0% 0%)'` to `'inset(0% 0% 0% 0%)'` paired with subtle inner image counter-scale `1.07` to `1` sized by layout), and a crisp datum or hairline rule draw (`scaleX: 0` to `1` with `transformOrigin: '0% 50%'`, or `DrawSVGPlugin`). Never reduce an `impression` opening to a flat four-element `opacity` + `y` block fade.
    - **Hero scroll-out handoff:** on separate outer `[data-hero-scrub]` wrappers (starting from settled rest at `scrollY = 0` with `start: 'clamp(top top)', end: 'bottom top', scrub: true`), hand the hero off spatially into Band 2 through differential multi-plane `yPercent` parallax between headline, foreground subject, and background plate, or a rising ground curtain overlap.
 2. **Act II: Flagship signature kinetic centerpiece (proven in the Stage 4.5 Kinetic Sandbox).**
-   - Choreograph **multiple synchronized planes** inside the centerpiece so the entire stage feels alive:
-     - **Horizontal architectural or gallery track (`containerAnimation`):** scrub the track horizontally (`ease: 'none'`, `invalidateOnRefresh: true`) and attach child `ScrollTrigger`s via `containerAnimation: trackTween` so each plate's inner photograph counter-drifts (`xPercent: -10` to `10`), active captions or numerals reveal as each plate enters center, and step controls jump smoothly via `ScrollToPlugin` or calculated scroll offsets.
-     - **Interactive hardware, product, or spatial instrument:** couple the primary visual plane (cutout layers, exploded assembly depth, macro crop framing, or lighting planes) directly to live schematics (`DrawSVGPlugin`, `MorphSVGPlugin`), interpolated telemetry (`gsap.utils.mapRange` and `snap`), and active phase states so photograph, diagram, and data move as one instrument.
-     - **Z-sandwiched typography behind an alpha cutout:** monumental `--text-display*` lettering (`--z-layer-back` or middle plane) passing behind a foreground transparent subject cutout prepared with `npm run design:craft -- aperture` (`--z-layer-front`).
-     - **Opposing editorial diptych parallax or spatial sheet unfurl:** unequal columns moving at distinct scrub rates around an anchored thesis, or physical dossier sheets opening from deliberate `transformOrigin` hinges.
-3. **Act III: Supporting scroll cadence across lower bands and secondary routes.**
+   - Pick **one subject-native multi-plane mechanism** from the four studio archetypes below and vary it across builds rather than defaulting every site to a horizontal card rack:
+     - **Archetype A — Scrubbed full-bleed aperture / scale-curtain stage (`[data-aperture-stage]`):** a sticky viewport stage where an inset architectural or editorial plate expands smoothly to full bleed via scrubbed `clipPath: 'inset(14% 18% 14% 18%)'` to `'inset(0% 0% 0% 0%)'` (zero `soft-photo` upscaling because layout dimensions stay at `100%`) while monumental display planes part or cross-dissolve in non-overlapping ranges.
+     - **Archetype B — Synchronized hardware, product, or spatial instrument (`[data-instrument-stage]`):** couple the primary visual plane (cutout layers, exploded assembly depth, macro crop framing, or lighting planes) directly to live schematics (`DrawSVGPlugin`, `MorphSVGPlugin`), interpolated telemetry (`gsap.utils.mapRange` and `snap`), and active phase states so photograph, diagram, and data move as one instrument.
+     - **Archetype C — Z-sandwiched typography behind an alpha cutout (`[data-cutout-stage]`):** monumental `--text-display-hero` lettering (`z-index: var(--z-layer-1)`) gliding behind a sharp foreground transparent subject cutout prepared with `npm run design:craft -- aperture --contact-shadow` (`z-index: var(--z-layer-2)`) while a foreground datum plane (`z-index: var(--z-layer-3)`) counter-drifts.
+     - **Archetype D — Horizontal gallery or specimen track (`[data-gallery-pin]` + `containerAnimation`):** reserve for four or more peer works or rooms where side-by-side comparison is the section's job; scrub the track horizontally (`ease: 'none'`, `invalidateOnRefresh: true`), attach child `ScrollTrigger`s via `containerAnimation: trackTween` for inner photo counter-drift (`xPercent: -8` to `8`) and caption/stroke reveals, and wire step buttons with `ScrollToPlugin`.
+3. **Act III: Physical band transitions and supporting scroll cadence across lower sections and secondary routes.**
    - Carry the same `CustomEase` and physical character down every remaining band of the home route and across every secondary route (`/about/`, `/suites/`, `/specifications/`, detail templates) at supporting intensity:
-     - **Photographic frame depth and curtains:** scrubbed inner-image parallax (`yPercent: -7` to `7` inside `overflow: clip` frames, `start: 'clamp(top bottom)', end: 'clamp(bottom top)', scrub: true`) and `clipPath` aperture wipes on major editorial plates and diptychs.
-     - **Section and inner-page mastheads:** `SplitText` line-masked `<h1>` and `<h2>` entrances (`start: 'clamp(top 86%)', once: true`) paired with self-drawing `1px` structural hairlines (`scaleX: 0` to `1`) or geometric schematic strokes (`DrawSVGPlugin`).
+     - **Scrubbed band-to-band curtains and photographic frame depth:** bridge tonal ground shifts with scrubbed `[data-band-curtain]` aperture reveals (`clipPath: 'inset(7% 3% 7% 3%)'` to `'inset(0% 0% 0% 0%)'` over `start: 'clamp(top 92%)', end: 'clamp(top 28%)', scrub: true`) and scrubbed inner-image parallax (`yPercent: -7` to `7` on `position: absolute; inset-block-start: -7%; block-size: 114%` media inside `aspect-ratio` `overflow: clip` frames).
+     - **Section and inner-page mastheads:** `SplitText` line-masked `<h1>` and `<h2>` entrances (`start: 'clamp(top 86%)', once: true`) paired with scrubbed or self-drawing `1px` structural hairlines (`scaleX: 0` to `1`) and geometric schematic strokes (`DrawSVGPlugin`).
      - **Coordinated row, ledger, and grid cadence (`ScrollTrigger.batch()`):** batch below-the-fold specification rows, tariff registers, and index items (`interval: 0.08, batchMax: 5, start: 'top 88%', once: true`) with `overwrite: true` and instant `focusin` reveal safety for keyboard `Tab` users.
 4. **Act IV: Tactile interactive micro-choreography.**
    - Animate layout, filter, tab, specimen-mode, and disclosure state changes smoothly with **`Flip`** (`Flip.getState()` before the DOM or attribute change, `Flip.from(state, ...)` right after).
@@ -64,7 +65,7 @@ Every GSAP plugin — including all formerly Club GSAP plugins — is **100% fre
 
 Flat `4:3` photo boxes make even well-timed motion feel generic. Pair the Motion Thesis with visual assets that carry real spatial depth:
 
-- **High-resolution full-bleed and parallax-ready plates:** prepared with `npm run media:prepare` and sized by layout (for example `block-size: 114%; margin-block-start: -7%` inside an `overflow: clip` frame for `yPercent` parallax) rather than CSS `transform: scale()` zoom so `srcset` delivers full pixel density (`soft-photo` and `dynamic-soft-photo` floors).
+- **High-resolution full-bleed and parallax-ready plates:** prepared with `npm run media:prepare` and sized via `position: absolute; inset-inline: 0; inset-block-start: -7%; inline-size: 100%; block-size: 114%; object-fit: cover;` inside an `aspect-ratio` `overflow: clip` frame (never a negative `margin-block-start: -7%`, which resolves against inline width in CSS and pulls media across headings above it, and never CSS `transform: scale()` zoom, which triggers `soft-photo` and `dynamic-soft-photo` floors).
 - **Transparent alpha cutouts (`aperture`):** extract clean foreground products, bottles, sculptures, dishes, or architectural details offline with `npm run design:craft -- aperture <photo> --mode studio --largest --contact-shadow` so type and planes move behind the subject.
 - **Two-ink and tonal plates:** build tactile print separations with `npm run design:craft -- ink` or anti-banding stage grounds with `npm run design:craft -- gradient`.
 - **Subtle atmospheric loops:** muted, compressed video or canvas textures where motion lives inside the scene itself (light on water, steam, grain, workshop sparks), paused offscreen via `IntersectionObserver` and replaced by a crisp poster frame under `prefers-reduced-motion: reduce`.
@@ -77,9 +78,10 @@ Run `npm run setup:impression -- --target . --apply` to scaffold `src/lib/motion
 ### GSAP execution rules that prevent runtime glitches
 
 - **Separate opening transforms from `ScrollTrigger` targets:** never animate `transform` on the same DOM node with two competing tweens (`audit:motion` flags `tween-conflict-snap`), and never pass `clearProps: 'transform'` on an element controlled by `ScrollTrigger`. Put `[data-hero-scrub]` on an outer wrapper owned by `ScrollTrigger`, and `[data-motion-opening]` on inner elements owned by the load arrival timeline.
-- **Keep `SplitText` headings split-safe:** set `text-wrap: auto` on headings split by `SplitText` (`text-wrap: balance` fights line-split wrappers), add `padding-block-end: 0.14em; margin-block-end: -0.14em` on masked line wrappers so tight display line-heights never clip descenders (`g`, `y`, `p`, `j`), and create the tween inside `onSplit(self)` returning the animation so `autoSplit: true` cleanly re-splits and syncs after webfont load or resize.
-- **Obey `ScrollTrigger` hierarchy and page order:** attach `scrollTrigger` only to a top-level `gsap.timeline({ scrollTrigger })` or top-level tween (never to a child tween inside a timeline, and never nested). Register triggers in top-to-bottom DOM order (or set `refreshPriority`) so pin spacers measure accurately, animate children inside a pinned stage rather than transforming the `pin` element itself, and never combine `scrub` and `toggleActions` on the same trigger.
-- **Use `autoAlpha` and `immediateRender: false` cleanly:** use `autoAlpha` when fading interactive elements to zero so hidden states cannot intercept clicks, and pass `immediateRender: false` whenever a later `from()` or `fromTo()` targets a property already animated by an earlier tween.
+- **Keep `SplitText` headings split-safe on all four edges:** set `text-wrap: auto` on headings split by `SplitText` (`text-wrap: balance` fights line-split wrappers), add both bottom descender room (`padding-block-end: 0.14em; margin-block-end: -0.14em`) and horizontal glyph-overhang room (`padding-inline: 0.04em 0.08em; margin-inline: -0.04em -0.08em`) on masked line wrappers so `mask: 'lines'` (`overflow: clip`) never slices descenders (`g`, `y`, `p`, `j`), trailing punctuation/commas, or tight-tracked right sidebearings, and create the tween inside `onSplit(self)` returning the animation so `autoSplit: true` cleanly re-splits after webfont load or resize.
+- **Size pinned and sticky stages for `1280x800` and `1366x768` laptop heights (`CLS = 0`) and stack multi-plate frames in one cell:** prefer pure CSS `position: sticky` inside a tall track section so pin mounting adds zero layout shift. Offset sticky stages below any sticky header (`inset-block-start: var(--header-height, 0px); block-size: calc(100svh - var(--header-height, 0px)); overflow: clip;` — never `overflow-x: auto` on a GSAP-scrubbed horizontal stage, which lets diagonal trackpad gestures shift native `scrollLeft`), structure inner rows as `display: grid; grid-template-rows: auto minmax(0, 1fr) auto;` (`min-block-size: 0` on the middle track), and cap inner media frames to `max-block-size: min(46svh, 27rem); inline-size: auto; max-inline-size: 100%;` (narrowing width rather than forcing `inline-size: 100%` with `object-fit: cover`) so progress bars and footer links never clip off `768px–800px` laptop viewports (`audit:motion` flags `pinned-stage-clip` at `1280x800`). When a stage cross-dissolves or `clipPath`-wipes between two or more photographs inside one frame, overlap every plate in the same coordinate space (`grid-area: 1 / 1` inside a `display: grid` frame, or `position: absolute; inset: 0` with rising `z-index`) — leaving sibling images in normal vertical block flow pushes plate 2 below the clipped frame while captions and schematics advance.
+- **Obey `ScrollTrigger` hierarchy and page order:** attach `scrollTrigger` only to a top-level `gsap.timeline({ scrollTrigger })` or top-level tween (never to a child tween inside a timeline, and never nested). Register triggers in top-to-bottom DOM order (or set `refreshPriority`), animate children inside a pinned stage rather than transforming the pinned wrapper itself, and never combine `scrub` and `toggleActions` on the same trigger.
+- **Use `opacity: 0` (not `autoAlpha: 0`) on `[data-motion-row]` batch reveals and clear it inside `Flip` filters:** `autoAlpha: 0` sets `visibility: hidden`, which removes unscrolled below-the-fold links, buttons, and rows from keyboard `Tab` order (preventing `focusin` reveal from firing), assistive tech, and scripted clicks. Set `gsap.set(rows, { opacity: 0, y: 20 })` on `[data-motion-row]` items (reserving `autoAlpha: 0` strictly for genuinely closed overlays or `aria-hidden="true"` inactive slides), and whenever a `[data-flip-trigger]` mutates `item.hidden = !match`, immediately run `if (match) gsap.set(item, { opacity: 1, y: 0, clearProps: 'visibility' });` so matched items gliding up into slot 1 before scrolling render at full opacity (`audit:motion` flags `interactive-filter-stuck`), calling `ScrollTrigger.refresh()` inside `Flip.from(..., { onComplete: () => ScrollTrigger.refresh() })` after the layout tween settles. Pass `immediateRender: false` whenever a later `from()` or `fromTo()` targets a property animated by an earlier tween.
 
 ```css
 @layer components {
@@ -88,28 +90,65 @@ Run `npm run setup:impression -- --target . --apply` to scaffold `src/lib/motion
     overflow: clip;
   }
 
-  /* SplitText targets avoid text-wrap: balance and keep descender room inside line masks. */
-  [data-split-heading] {
+  /* SplitText targets avoid text-wrap: balance and keep descender + inline overhang room inside line masks. */
+  [data-split-heading],
+  [data-section-split] {
     text-wrap: auto;
   }
 
-  [data-split-heading] .split-line-mask {
+  [data-split-heading] .split-line-mask,
+  [data-section-split] .split-line-mask {
     padding-block-end: 0.14em;
     margin-block-end: -0.14em;
+    padding-inline: 0.04em 0.08em;
+    margin-inline: -0.04em -0.08em;
   }
 
-  /* Parallax media uses layout height inside an overflow: clip frame rather than scale() upscaling. */
+  /* Laptop-safe (1280x800 / 1366x768) sticky stage below any sticky header, locked with overflow: clip. */
+  @media (min-width: 64rem) {
+    .kinetic-pin-section {
+      block-size: 280svh;
+    }
+
+    .kinetic-pin-stage {
+      position: sticky;
+      inset-block-start: var(--header-height, 0px);
+      block-size: calc(100svh - var(--header-height, 0px));
+      overflow: clip;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+  }
+
+  /* Multi-plate aperture / cross-dissolve stack: overlap sibling plates in one cell (never normal vertical block flow). */
+  .aperture-stack {
+    position: relative;
+    overflow: clip;
+    display: grid;
+  }
+
+  .aperture-stack > [data-aperture-plate] {
+    grid-area: 1 / 1;
+    position: relative;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  /* Parallax media uses absolute positioning inside an aspect-ratio overflow: clip frame (zero margin-collapse). */
   .parallax-frame {
     position: relative;
     overflow: clip;
+    aspect-ratio: 16 / 10;
   }
 
   .parallax-frame > picture,
   .parallax-frame > img {
-    display: block;
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: -7%;
     inline-size: 100%;
     block-size: 114%;
-    margin-block-start: -7%;
+    max-inline-size: none;
     object-fit: cover;
   }
 }
@@ -123,10 +162,45 @@ import { gsap as coreGsap, registerMotion } from './motion';
 coreGsap.registerPlugin(DrawSVGPlugin);
 
 registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotion }) => {
-  if (reducedMotion) return;
-
   const cleanups: Array<() => void> = [];
   const worldEase = CustomEase.create('world-out', '0.22, 1, 0.36, 1');
+
+  // Act IV-A: Tactile Flip filter/mode morphing (clears batch pre-hiding on matched items; works under reducedMotion)
+  for (const group of gsap.utils.toArray<HTMLElement>('[data-flip-group]')) {
+    const onClick = (event: Event) => {
+      const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-flip-trigger]') : null;
+      if (!trigger) return;
+      const items = gsap.utils.toArray<HTMLElement>('[data-flip-item]', group);
+      const state = reducedMotion ? null : Flip.getState(items);
+      const filterValue = trigger.dataset.flipTrigger ?? 'all';
+      for (const btn of group.querySelectorAll<HTMLElement>('[data-flip-trigger]')) {
+        btn.setAttribute('aria-pressed', String(btn === trigger));
+      }
+      for (const item of items) {
+        const match = filterValue === 'all' || (item.dataset.flipCategory ?? '').split(/\s+/).includes(filterValue);
+        item.hidden = !match;
+        if (match && !reducedMotion) gsap.set(item, { opacity: 1, y: 0, clearProps: 'visibility' });
+      }
+      if (state) {
+        Flip.from(state, {
+          duration: 0.48,
+          ease: worldEase,
+          scale: false,
+          nested: true,
+          onEnter: (els) => gsap.fromTo(els, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, ease: worldEase }),
+          onComplete: () => ScrollTrigger.refresh(),
+        });
+      }
+    };
+    group.addEventListener('click', onClick);
+    cleanups.push(() => group.removeEventListener('click', onClick));
+  }
+
+  if (reducedMotion) {
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }
 
   // Act I-A: Multi-beat FOUC-free opening choreography (completes <= 1.0s)
   const heroHeading = document.querySelector<HTMLElement>('[data-motion-opening][data-split-heading]');
@@ -136,14 +210,12 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
 
   const openTl = gsap.timeline({ defaults: { ease: worldEase } });
   if (heroMedia) {
-    const img = heroMedia.querySelector('img');
     openTl.fromTo(
       heroMedia,
       { opacity: 1, clipPath: 'inset(10% 0% 0% 0%)' },
       { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.9, overwrite: 'auto' },
       0,
     );
-    if (img) openTl.fromTo(img, { scale: 1.06 }, { scale: 1, duration: 1.0, overwrite: 'auto' }, 0);
   }
   if (heroHeading) {
     gsap.set(heroHeading, { opacity: 1 });
@@ -189,63 +261,82 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
     if (heroCopyPlane) handoff.to(heroCopyPlane, { yPercent: -8, ease: 'none' }, 0);
   }
 
-  // Act II: Flagship signature stage (example: horizontal track + containerAnimation inner parallax)
-  const pinStage = document.querySelector<HTMLElement>('[data-gallery-pin]');
+  // Act II: Choose ONE flagship centerpiece mechanism suited to the brief (do not build all three on one page):
+
+  // Option A — Scrubbed full-bleed aperture expansion + parting display planes (CLS = 0, zero soft-photo upscale)
+  const apertureSection = document.querySelector<HTMLElement>('[data-aperture-section]');
+  if (apertureSection && window.matchMedia('(min-width: 64rem)').matches) {
+    const plate = apertureSection.querySelector<HTMLElement>('[data-aperture-plate]');
+    const leftWord = apertureSection.querySelector<HTMLElement>('[data-aperture-word="left"]');
+    const rightWord = apertureSection.querySelector<HTMLElement>('[data-aperture-word="right"]');
+    const tl = gsap.timeline({
+      scrollTrigger: { trigger: apertureSection, start: 'top top', end: 'bottom bottom', scrub: 0.45 },
+    });
+    if (plate) tl.fromTo(plate, { clipPath: 'inset(14% 18% 14% 18%)' }, { clipPath: 'inset(0% 0% 0% 0%)', ease: 'none' }, 0);
+    if (leftWord) tl.to(leftWord, { xPercent: -14, ease: 'none' }, 0);
+    if (rightWord) tl.to(rightWord, { xPercent: 14, ease: 'none' }, 0);
+  }
+
+  // Option B — Z-sandwiched display plane behind an alpha cutout + synchronized DrawSVG callouts
+  const cutoutSection = document.querySelector<HTMLElement>('[data-cutout-section]');
+  if (cutoutSection && window.matchMedia('(min-width: 64rem)').matches) {
+    const backDisplay = cutoutSection.querySelector<HTMLElement>('[data-cutout-plane="back"]');
+    const frontSubject = cutoutSection.querySelector<HTMLElement>('[data-cutout-plane="subject"]');
+    const callouts = gsap.utils.toArray<SVGGeometryElement>('[data-cutout-callout]', cutoutSection);
+    const tl = gsap.timeline({
+      scrollTrigger: { trigger: cutoutSection, start: 'top top', end: 'bottom bottom', scrub: 0.45 },
+    });
+    if (backDisplay) tl.fromTo(backDisplay, { xPercent: 8 }, { xPercent: -8, ease: 'none' }, 0);
+    if (frontSubject) tl.fromTo(frontSubject, { yPercent: 6 }, { yPercent: -4, ease: 'none' }, 0);
+    if (callouts.length) tl.fromTo(callouts, { drawSVG: '0% 0%' }, { drawSVG: '0% 100%', stagger: 0.12, ease: 'none' }, 0.15);
+  }
+
+  // Option C — Pure-sticky horizontal gallery track + containerAnimation inner parallax (for 4+ peer works)
+  const pinSection = document.querySelector<HTMLElement>('[data-gallery-section]');
+  const pinStage = pinSection?.querySelector<HTMLElement>('[data-gallery-pin]');
   const track = pinStage?.querySelector<HTMLElement>('[data-gallery-track]');
-  if (pinStage && track && window.matchMedia('(min-width: 60rem)').matches) {
+  if (pinSection && pinStage && track && window.matchMedia('(min-width: 64rem)').matches) {
     const travel = () => Math.max(0, track.scrollWidth - pinStage.clientWidth);
     const trackTween = gsap.to(track, {
       x: () => -travel(),
       ease: 'none',
       scrollTrigger: {
-        trigger: pinStage,
-        pin: true,
-        scrub: 0.55,
-        anticipatePin: 1,
+        trigger: pinSection,
         start: 'top top',
-        end: () => `+=${Math.max(window.innerHeight * 1.1, travel())}`,
+        end: 'bottom bottom',
+        scrub: 0.45,
         invalidateOnRefresh: true,
       },
     });
-
     for (const plate of gsap.utils.toArray<HTMLElement>('[data-gallery-plate]', track)) {
       const innerImg = plate.querySelector<HTMLElement>('[data-plate-parallax]');
-      const caption = plate.querySelector<HTMLElement>('[data-plate-caption]');
       if (innerImg) {
         gsap.fromTo(
           innerImg,
-          { xPercent: -9 },
+          { xPercent: -6 },
           {
-            xPercent: 9,
+            xPercent: 6,
             ease: 'none',
-            scrollTrigger: {
-              trigger: plate,
-              containerAnimation: trackTween,
-              start: 'left right',
-              end: 'right left',
-              scrub: true,
-            },
+            scrollTrigger: { trigger: plate, containerAnimation: trackTween, start: 'left right', end: 'right left', scrub: true },
           },
         );
-      }
-      if (caption) {
-        gsap.from(caption, {
-          autoAlpha: 0,
-          y: 18,
-          duration: 0.55,
-          ease: worldEase,
-          scrollTrigger: {
-            trigger: plate,
-            containerAnimation: trackTween,
-            start: 'left 78%',
-            toggleActions: 'play none none reverse',
-          },
-        });
       }
     }
   }
 
-  // Act III: Supporting scroll cadence across lower bands and secondary routes
+  // Act III: Physical band curtains & supporting scroll cadence across lower bands and secondary routes
+  for (const curtain of gsap.utils.toArray<HTMLElement>('[data-band-curtain]')) {
+    gsap.fromTo(
+      curtain,
+      { clipPath: 'inset(7% 3% 7% 3%)' },
+      {
+        clipPath: 'inset(0% 0% 0% 0%)',
+        ease: 'none',
+        scrollTrigger: { trigger: curtain, start: 'clamp(top 92%)', end: 'clamp(top 28%)', scrub: true },
+      },
+    );
+  }
+
   for (const heading of gsap.utils.toArray<HTMLElement>('[data-section-split]')) {
     SplitText.create(heading, {
       type: 'lines',
@@ -305,7 +396,7 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
     (el) => el.getBoundingClientRect().top >= window.innerHeight * 0.94,
   );
   if (rows.length) {
-    gsap.set(rows, { autoAlpha: 0, y: 20 });
+    gsap.set(rows, { opacity: 0, y: 20 });
     ScrollTrigger.batch(rows, {
       interval: 0.08,
       batchMax: 5,
@@ -313,7 +404,7 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
       once: true,
       onEnter: (batch) =>
         gsap.to(batch, {
-          autoAlpha: 1,
+          opacity: 1,
           y: 0,
           duration: 0.62,
           stagger: 0.055,
@@ -323,39 +414,10 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
     });
     const onFocusIn = (e: FocusEvent) => {
       const row = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-motion-row]') : null;
-      if (row) gsap.set(row, { autoAlpha: 1, y: 0, clearProps: 'visibility' });
+      if (row) gsap.set(row, { opacity: 1, y: 0 });
     };
     document.addEventListener('focusin', onFocusIn);
     cleanups.push(() => document.removeEventListener('focusin', onFocusIn));
-  }
-
-  // Act IV: Tactile Flip state morphing for filters, tabs, or mode selectors
-  for (const group of gsap.utils.toArray<HTMLElement>('[data-flip-group]')) {
-    const onClick = (event: Event) => {
-      const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-flip-trigger]') : null;
-      if (!trigger) return;
-      const items = gsap.utils.toArray<HTMLElement>('[data-flip-item]', group);
-      const state = Flip.getState(items);
-      const filterValue = trigger.dataset.flipTrigger ?? 'all';
-      for (const btn of group.querySelectorAll<HTMLElement>('[data-flip-trigger]')) {
-        btn.setAttribute('aria-pressed', String(btn === trigger));
-      }
-      for (const item of items) {
-        const match = filterValue === 'all' || (item.dataset.flipCategory ?? '').split(/\s+/).includes(filterValue);
-        item.hidden = !match;
-      }
-      Flip.from(state, {
-        duration: 0.48,
-        ease: worldEase,
-        scale: true,
-        nested: true,
-        onEnter: (els) => gsap.fromTo(els, { autoAlpha: 0, scale: 0.96 }, { autoAlpha: 1, scale: 1, duration: 0.35 }),
-        onLeave: (els) => gsap.to(els, { autoAlpha: 0, scale: 0.96, duration: 0.25 }),
-      });
-      ScrollTrigger.refresh();
-    };
-    group.addEventListener('click', onClick);
-    cleanups.push(() => group.removeEventListener('click', onClick));
   }
 
   return () => {
@@ -369,8 +431,8 @@ registerMotion(({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotio
 Do not one-shot choreography blind, and do not stop choreography after the sandbox:
 
 1. **Prove Act I + Act II in the Stage 4.5 Kinetic Sandbox first:** right after `/_styleguide` token calibration, build the site shell, the Hero (Act I multi-beat `SplitText`/curtain arrival + scroll-out handoff), and the Flagship Signature Kinetic Section (Act II) with real copy, real prepared assets, and the site's `CustomEase`. Leave lower sections unbuilt until the sandbox passes.
-2. **Run deterministic wheel-scroll glitch detection:** run `audit:motion` (`node scripts/audit-motion.mjs --base <origin> --routes /`) to catch FOUC flashes (`hero-fouc-flash`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
-3. **Capture and read the wheel filmstrip:** run `npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/sandbox-strip.png` and inspect every frame sequentially to confirm that entry, progression, peak, hold, and exit frames show coordinated multi-plane movement without frozen screens or sudden snaps.
+2. **Run deterministic wheel-scroll glitch detection:** run `npm run audit:motion -- --base <origin> --routes /` to catch FOUC flashes (`hero-fouc-flash`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), laptop-height pinned clipping at `1280x800` (`pinned-stage-clip`), unrevealed `Flip` + `batch()` filter items (`interactive-filter-stuck`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
+3. **Capture and read the wheel filmstrip:** run `npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/sandbox-strip.png` and inspect every frame sequentially to confirm that entry, progression, peak, hold, and exit frames show coordinated multi-plane movement — verifying that the *photographic subject itself* changes or expands in sync with its active caption and `DrawSVG` schematic (never stuck on plate 1 while only captions change) — without frozen screens or sudden snaps.
 4. **Inspect live feel in `design:review`:** serve the sandbox through `npm run design:review`, use its **Pause/Resume** toggle (pausing GSAP timelines and Lenis together at any scroll offset) and **Tune** sliders across `1440`, `1366x768`, and `390`, and check `prefers-reduced-motion: reduce`.
 5. **Roll out Act III + Act IV across lower sections and secondary routes in Stage 5:** import the shared motion module from `Base.astro` so every route inherits the motion grammar. Wire Act III supporting scroll cadence (`[data-section-split]` headings, `.parallax-frame` depth, `[data-draw-svg]` schematics, `[data-motion-row]` batches) across the remaining bands of `/` and across every secondary route (`/about/`, `/suites/`, `/specifications/`, detail pages), plus Act IV `Flip` / `gsap.quickTo()` interactive states where controls earn them. Keep normal-flow text layout inside pinned stages (`grid-area: 1 / 1` rather than unconstrained `position: absolute` boxes) so longer copy wraps without `text-collision`.
 

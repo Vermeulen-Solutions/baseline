@@ -306,9 +306,15 @@ export function cmaPictureFrom(item, index = 0) {
 /** Normalize a Victoria & Albert Museum record. Always mapped to look-only (non-commercial). */
 export function vamPictureFrom(rec, index = 0) {
   if (!rec || typeof rec !== 'object' || !rec.systemNumber) return null;
-  const imageId = rec._primaryImageId || rec.meta?.images?._primary_image || null;
+  const imageId =
+    rec._primaryImageId
+    || (Array.isArray(rec.images) ? rec.images[0] : null)
+    || rec.meta?.images?._primary_image
+    || rec.meta?.images?._images_meta?.[0]?.assetRef
+    || null;
   const iiifBase = imageId ? `https://framemark.vam.ac.uk/collections/${encodeURIComponent(String(imageId))}` : null;
-  const thumb = iiifBase ? `${iiifBase}/full/!330,330/0/default.jpg` : (rec._images?._primary_thumbnail || '');
+  const fallbackThumb = rec._images?._primary_thumbnail || rec.meta?.images?._primary_thumbnail || '';
+  const thumb = iiifBase ? `${iiifBase}/full/!330,330/0/default.jpg` : fallbackThumb;
   const file = iiifBase ? `${iiifBase}/full/!1200,1200/0/default.jpg` : thumb;
   if (!thumb || !file) return null;
   return {
@@ -760,7 +766,8 @@ export async function getPicturesBySource(ids, width, { fetchImpl = fetch } = {}
       const res = await patient(`${VAM_API}/object/${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'V&A' });
       if (!res.ok) return null;
       const body = await res.json();
-      return vamPictureFrom(body?.record ?? body);
+      const record = body?.record ? { ...body.record, meta: body.meta ?? body.record.meta } : body;
+      return vamPictureFrom(record);
     });
     found.push(...pics.filter(Boolean));
   }

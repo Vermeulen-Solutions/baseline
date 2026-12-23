@@ -34,6 +34,24 @@ const images = (count) => ({ capturedImages: () => count });
 
 test('a complete, judged record passes', () => {
   assert.deepEqual(validateReferences(file(), images(2)), []);
+
+  // Multiline indented bullets under Traits & analogs and backticked <Component> / Astro [id] routes pass cleanly.
+  const multilineTraits = file().replace(
+    '- **Brief:** a furniture maker who builds tables from local oak\n',
+    [
+      '- **Brief:** a furniture maker who builds tables from local oak (`/works/[id]/` via `<ResponsiveImage>`)',
+      '- **Traits & analogs:**',
+      '  - Wide end-grain oak planks set flush against lime walls (analog: monastery refectory benches)',
+      '  - Stamped brass joinery numbers at mortise joints (analog: horological movement plates)',
+      '  - Quiet tabular timber dimensions beside `<figure>` plates (analog: lumber mill tally sheets)',
+      '',
+    ].join('\n'),
+  );
+  assert.deepEqual(validateReferences(multilineTraits, images(2)), []);
+
+  // Placeholder markers inside multiline Traits & analogs still fail.
+  const placeholderTraits = multilineTraits.replace('monastery refectory benches', '<insert analog>');
+  assert.match(validateReferences(placeholderTraits, images(2)).join('\n'), /Traits & analogs needs 3-5 concrete visible traits/);
 });
 
 test('too few candidates, too few real sites, too few searches', () => {

@@ -49,7 +49,7 @@ Sources checked in November 2026 and left out because an agent cannot use them f
 Judge what a visitor sees, never a search thumbnail or a description. For a site, from a Baseline checkout or the site:
 
 ```bash
-npm run capture:routes -- --base https://example.org --routes / --widths 1440,390 --repeat 1 --decline-consent --out audit/references/<id>
+npm run capture:routes -- --base https://example.org --routes / --widths 1440,390 --repeat 1 --route-timeout 35 --decline-consent --out audit/references/<id>
 ```
 
 `--decline-consent` answers a cookie banner with its reject or necessary-only button, so the site is judged without it; a bot wall or a page that does not load is reported as `SKIPPED`, and the candidate is skipped.

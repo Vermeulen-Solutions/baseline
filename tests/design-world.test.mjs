@@ -365,6 +365,19 @@ test('source normalizers enforce honest licensing including V&A look-only', () =
   assert.match(vam.licence.label, /non-commercial/i);
   assert.match(vam.thumb, /framemark\.vam\.ac\.uk\/collections\/2006AN1234\/full\/!330,330\/0\/default\.jpg/);
 
+  // Single-object V&A detail endpoint payload (`record.images[0]` + outer `meta.images`) also normalizes cleanly for `design:world -- get`.
+  const vamDetail = vamPictureFrom({
+    systemNumber: 'O67890',
+    titles: [{ title: 'Blown Glass Vessel' }],
+    images: ['2009BV5678'],
+    artistMakerPerson: [{ name: { text: 'Glassworks' } }],
+    productionDates: [{ date: { text: '1925' } }],
+    meta: { images: { _primary_thumbnail: 'https://framemark.vam.ac.uk/collections/2009BV5678/full/!100,100/0/default.jpg' } },
+  });
+  assert.equal(vamDetail.id, 'vam:O67890');
+  assert.equal(vamDetail.title, 'Blown Glass Vessel');
+  assert.match(vamDetail.file, /framemark\.vam\.ac\.uk\/collections\/2009BV5678\/full\/!1200,1200\/0\/default\.jpg/);
+
   const nasa = nasaPictureFrom({ data: [{ nasa_id: 'PIA001', title: 'Moon rock', center: 'JSC', date_created: '1969-07-21T00:00:00Z' }], links: [{ rel: 'preview', href: 'https://images-assets.nasa.gov/image/PIA001/PIA001~thumb.png' }] });
   assert.equal(nasa.id, 'nasa:PIA001');
   assert.equal(nasa.licence.use, 'site');
