@@ -128,8 +128,8 @@ const motionNamesIn = value => {
   return [...new Set((described.length ? described : found).map(match => match[1]))];
 };
 
-// How much motion the site carries, decided from the client's own words and recorded when relevant.
-// task: quiet CSS only. editorial: refined entrances & transitions. impression: Lenis + Interlude + sticky scene.
+// How much motion the site carries, decided from the client's own words and required at Stage 4 (--require-references).
+// task: quiet CSS only. editorial: refined CSS entrances & transitions. impression: GSAP + ScrollTrigger choreography (opt-in Lenis / Interlude / CSS scene).
 // custom: bespoke expressive motion (2.5D fixed-stage parallax, WebGL/Three.js, View Transitions, or CSS timelines).
 export const MOTION_TIERS = Object.freeze(['task', 'editorial', 'impression', 'custom']);
 
@@ -141,12 +141,42 @@ const recordSection = markdown => {
   return lines.slice(start + 1, end < 0 ? undefined : end);
 };
 
-/** The record's Motion Tier: 'task', 'editorial' or 'impression'; null when the record has no such line; 'invalid' for another word. */
+/** The record's Motion Tier: 'task', 'editorial', 'impression' or 'custom'; null when the record has no such line; 'invalid' for another word. */
 export function motionTier(markdown) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Motion Tier:\*\*/.test(entry));
   if (!line) return null;
   const word = (line.replace(/^\s*- \*\*Motion Tier:\*\*/, '').trim().match(/^[A-Za-z]+/) ?? [''])[0].toLowerCase();
   return MOTION_TIERS.includes(word) ? word : 'invalid';
+}
+
+/**
+ * Reads whether `## Art Direction Record` explicitly opts into Lenis smooth scrolling or Interlude
+ * page transitions, respecting negations ("no Lenis", "without Interlude") and ignoring
+ * `Site Anti-Patterns` bans and rejected `Easy:` clauses inside `Decisions`.
+ */
+export function impressionOptIns(markdown) {
+  const lines = recordSection(markdown)
+    .filter(line => !/^\s*- \*\*Site Anti-Patterns:\*\*/i.test(line))
+    .map(line => line.replace(/\bEasy:\s*.*?(?=\bOurs:|$)/gi, ' '));
+  const plain = lines.join('\n').replace(/`+/g, '');
+  const checkOptIn = (tokenRegex) => {
+    let positive = false;
+    let negated = false;
+    for (const match of plain.matchAll(tokenRegex)) {
+      const before = plain.slice(Math.max(0, match.index - 48), match.index);
+      const clause = before.split(/[.;,!?\n|—–()]/).at(-1) ?? '';
+      if (/\b(?:no|not|never|without|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|exclude[ds]?|avoid(?:s|ed|ing)?|drop(?:s|ped)?|sans|pas\s+d[e'’]|aucun[e]?)\b/i.test(clause)) {
+        negated = true;
+      } else {
+        positive = true;
+      }
+    }
+    return positive && !negated;
+  };
+  return {
+    lenis: checkOptIn(/\b(?:lenis|smoothscroll(?:\.astro)?)\b|--lenis\b/gi),
+    interlude: checkOptIn(/\binterlude(?:\.astro|-src)?\b|\[data-interlude\]|--interlude-src\b/gi),
+  };
 }
 
 /** With required: a new direction records its tier and the client's words that decide it. A tier that is present is always checked. */
@@ -177,14 +207,14 @@ export function layoutGrid(markdown) {
 /** With required: records its layout grid. A Layout Grid line that is present is always checked. */
 export function validateLayoutGrid(markdown, { required = false } = {}) {
   const line = recordSection(markdown).find(entry => /^\s*- \*\*Layout Grid:\*\*/.test(entry));
-  const form = '- **Layout Grid:** columns — <where pieces start, by column: labels in 1–3, text from line 4, pictures from line 7> | intrinsic — <why the pages are equal items or one reading column> | freeform — <how the stage, poster, or utility layout is structured>';
+  const form = '- **Layout Grid:** columns — <where pieces start, by column number> | intrinsic — <why the pages are equal items or one reading column> | freeform — <how the stage, poster, or utility layout is structured>';
   if (!line) return required ? [`Layout Grid: add the line ${form} to the record (site-art-direction, "Record the layout grid").`] : [];
   const grid = layoutGrid(markdown);
   if (grid === 'invalid') return [`Layout Grid: the first word must be columns, intrinsic or freeform (${form}).`];
   const detail = line.replace(/^\s*- \*\*Layout Grid:\*\*\s*[A-Za-z]+/, '').replace(/^[\s—–:-]+/, '').trim();
   if (detail.length < 12 || /^[<\[]/.test(detail)) return [`Layout Grid: after "${grid}", say ${grid === 'columns' ? 'where the pieces start, by column' : grid === 'freeform' ? 'how the freeform layout is structured' : 'why the pages need no column grid'} (${form}).`];
   // A columns decision names lines, or every section ends up wherever the first page put it.
-  if (grid === 'columns' && !/\d/.test(detail)) return [`Layout Grid: say where the pieces start by column number, such as "labels in 1–3, text from line 4" (${form}).`];
+  if (grid === 'columns' && !/\d/.test(detail)) return [`Layout Grid: say where the pieces start by column number for this site's composition (${form}).`];
   return [];
 }
 
@@ -910,7 +940,7 @@ export function formatRecordDiagnostics(markdown, errors, { recheck = 'npm run c
     '  - Borders: <concrete border treatment>',
     '  - Spatial Density: <concrete spacing approach>',
     '- **Site Anti-Patterns:** <first ban>; <second ban>; <optional third ban>',
-    '- **Motion Tier:** [optional] <task | editorial | impression | custom — rationale>',
+    '- **Motion Tier:** [required at Stage 4] <task | editorial | impression | custom — rationale>',
     '- **Layout Grid:** [optional] <columns — lines | intrinsic — why | freeform — structure>',
     '- **Header:** [optional] <capsule | hairline | bar | world | minimal | overlay | none — rationale>',
   ];
@@ -1050,9 +1080,9 @@ function main() {
     // The same new direction writes its anti-template decisions and, for tactile lanes, builds its World.
     errors.push(...validateWorld(agentsMd, { requireWorld: requireRefs && tactile }).map(error => `AGENTS.md: ${error}`));
   }
-  // When written or present, Motion Tier, Layout Grid, and Header are validated.
+  // Motion Tier is required at Stage 4 (--require-references) and validated whenever present; Layout Grid and Header are validated whenever present.
   // On Stage 4 (--require-references), tactile lanes and records with a World block must also name verified Sources and choose faces from audit/world/faces.md.
-  errors.push(...validateMotionTier(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateMotionTier(agentsMd, { required: requireRefs }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateLayoutGrid(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));

@@ -3,9 +3,23 @@
 export const LEGIBILITY_FLOOR = Object.freeze(['text-collision', 'text-cut', 'text-squeezed', 'text-tiny', 'text-unreadable', 'text-covered', 'text-against-edge', 'placeholder-text']);
 /** Findings that fail the run on every site: stretched photography and text legibility failures. */
 export const FLOOR = Object.freeze(['soft-photo', ...LEGIBILITY_FLOOR]);
-/** Stylistic template-tell findings enforced on records that cite World › Sources; advisories elsewhere. */
 /** Style signals that stay advisory even when World › Sources is recorded: the brief and Art Direction Record decide them. */
 export const SOURCED_FLOOR = Object.freeze([]);
+/** Layout-policing stylistic advisories gated behind opt-in --editorial-hints in CLI runs so default audits do not homogenize layouts. */
+export const EDITORIAL_HINTS = Object.freeze([
+  'kicker-openings',
+  'accent-word',
+  'split-openings',
+  'card-grids',
+  'repeated-neighbours',
+  'repeated-run',
+  'no-full-width-media',
+  'even-rhythm',
+  'arrow-links',
+  'closing-band',
+  'split-hero',
+  'uniform-gallery',
+]);
 export const floorCodes = () => [...FLOOR];
 /**
  * Five or more sections whose gaps all lie within the larger of 16px and a tenth of the middle gap: an even beat.
@@ -62,10 +76,13 @@ export function longestItemRun(rows = []) {
   return longest;
 }
 
-export function assessComposition(model) {
+export function assessComposition(model, { editorialHints = true } = {}) {
   const findings = [];
   const sections = model.sections ?? [];
-  const add = (code, message, detail = {}) => findings.push({ code, message, ...detail });
+  const add = (code, message, detail = {}) => {
+    if (!editorialHints && EDITORIAL_HINTS.includes(code)) return;
+    findings.push({ code, message, ...detail });
+  };
   // Which sections a finding means: their place on the page and their heading, so the builder need not guess.
   const named = (test) => { const hits = sections.map((s, i) => (test(s) ? `section ${i + 1}${s.heading ? ` ("${s.heading}")` : ''}` : null)).filter(Boolean); return hits.length ? ` They are: ${hits.join(', ')}.` : ''; };
   // A label is earned by a fact; one that only names its section is the reflex. Three of those is the finding.
@@ -165,6 +182,16 @@ export function assessComposition(model) {
   if (hero?.nextHeadingFold) add('hero-next-heading', 'The next section heading lands across the bottom fold of the first screen. Give the opening room to settle, or show enough of the next section so the title reads clearly.');
   if ((hero?.svgLabels ?? 0) >= 6) add('hero-art-labels', `${hero.svgLabels} text labels compete inside the opening SVG illustration. Keep only essential marks on the first screen and move detailed annotations beside the explanation.`, { count: hero.svgLabels });
   return findings;
+}
+
+/** Hard floor findings only (`soft-photo` and `LEGIBILITY_FLOOR`), independent of stylistic hints. */
+export function assessFloor(model) {
+  return assessComposition(model, { editorialHints: false }).filter((finding) => FLOOR.includes(finding.code));
+}
+
+/** Opt-in layout-policing editorial hints only (`EDITORIAL_HINTS`). */
+export function assessStylistic(model) {
+  return assessComposition(model, { editorialHints: true }).filter((finding) => EDITORIAL_HINTS.includes(finding.code));
 }
 
 export const LEGIBILITY_EXAMPLE = {

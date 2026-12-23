@@ -116,7 +116,9 @@ test('the layout grid accepts columns, intrinsic, and freeform arrangements', as
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns')).join('\n'), /where the pieces start, by column/);
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** intrinsic — <why>')).join('\n'), /why the pages need no column grid/);
   assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** freeform — <how>')).join('\n'), /how the freeform layout is structured/);
-  assert.match(validateLayoutGrid(withGrid('- **Layout Grid:** columns — labels on the left, text beside them')).join('\n'), /by column number/);
+  const missingColumnError = validateLayoutGrid(withGrid('- **Layout Grid:** columns — labels on the left, text beside them')).join('\n');
+  assert.match(missingColumnError, /by column number/);
+  assert.doesNotMatch(missingColumnError, /labels in 1–3|line 4/, 'Layout Grid guidance must not bias sites toward one stock 1-3 / 4-12 rail');
   // The line is read only inside the record section.
   assert.equal(layoutGrid(record().replace('## Next section', '## Next section\n- **Layout Grid:** columns — outside the record 1–3')), null);
 });
@@ -287,8 +289,8 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     writeFileSync(join(dir, 'audit', 'references', 'a', 'digest', 'digest.json'), JSON.stringify({ viewport: { width: 1440, height: 900 }, type: [{ family: 'Tektur', size: '64px' }], ink: [{ hex: '#141414' }], fill: [{ hex: '#f4f0e8' }] }));
     writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsMd);
 
-    // 1. Non-tactile lane without World passes when digest.json is present.
-    const techRecord = [
+    // 1. Stage 4 (--require-references) requires Motion Tier, while --require-record alone stays backwards-compatible.
+    const techRecordWithoutTier = [
       '## Art Direction Record',
       '- **Aesthetic Lane:** Technical Systems — crisp utility schedule',
       '- **Narrative Metaphor:** Instrument specification sheet',
@@ -306,8 +308,19 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
       '  - Content. Easy: marketing blurbs. Ours: live tolerances',
       '',
     ].join('\n');
+    writeFileSync(join(dir, 'AGENTS.md'), techRecordWithoutTier);
+    const recordOnly = spawnSync(process.execPath, [script, '--require-record'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(recordOnly.status, 0, '--require-record alone stays backwards-compatible without Motion Tier');
+    const missingTier = run();
+    assert.equal(missingTier.status, 1, '--require-references at Stage 4 must require Motion Tier');
+    assert.match(missingTier.stderr, /Motion Tier: add the line/);
+
+    const techRecord = techRecordWithoutTier.replace(
+      '- **References:** audit/references/references.md',
+      '- **Motion Tier:** task — "Operators scan live tolerances directly without scroll choreography"\n- **References:** audit/references/references.md',
+    );
     writeFileSync(join(dir, 'AGENTS.md'), techRecord);
-    assert.equal(run().status, 0, 'non-tactile lane without World passes with valid digest.json');
+    assert.equal(run().status, 0, 'non-tactile lane without World passes with Motion Tier and valid digest.json');
 
     // 2. Tactile lane omitting World fails at Stage 4.
     writeFileSync(join(dir, 'AGENTS.md'), techRecord.replace('Technical Systems — crisp utility schedule', 'Atelier & Craft — woodshop bench'));

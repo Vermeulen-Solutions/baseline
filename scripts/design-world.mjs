@@ -1560,6 +1560,13 @@ export function collectStyleDigest() {
   let mediaRect = 0;
   let largeSvgRect = 0;
   const mediaCounts = { img: 0, svg: 0, video: 0, canvas: 0, iframe: 0 };
+  const pinnedStages = [];
+  let cssScrollDriven = 0;
+  const stageLabel = (el) => {
+    const base = el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '');
+    const cls = [...(el.classList ?? [])].slice(0, 2).map((name) => `.${name}`).join('');
+    return base + cls;
+  };
 
   const visibleOverlap = (rect) => {
     const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
@@ -1591,6 +1598,40 @@ export function collectStyleDigest() {
     if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) continue;
     const rect = el.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) continue;
+
+    const animTimeline = style.animationTimeline || '';
+    const viewTimeline = style.viewTimelineName || '';
+    const scrollTimeline = style.scrollTimelineName || '';
+    if (
+      (animTimeline && animTimeline !== 'auto' && animTimeline !== 'none')
+      || (viewTimeline && viewTimeline !== 'none')
+      || (scrollTimeline && scrollTimeline !== 'none')
+    ) {
+      cssScrollDriven += 1;
+    }
+
+    if (el.classList?.contains('pin-spacer') && rect.height >= vh * 1.2) {
+      const child = el.firstElementChild;
+      const stageH = child ? child.getBoundingClientRect().height : vh;
+      pinnedStages.push({
+        selector: stageLabel(child || el),
+        kind: 'pin-spacer',
+        stageHeight: Math.round(stageH),
+        trackHeight: Math.round(rect.height),
+        screens: Number((rect.height / Math.max(1, vh)).toFixed(1)),
+      });
+    } else if (style.position === 'sticky' && rect.height >= vh * 0.5 && rect.width >= vw * 0.4 && !el.closest('header, nav')) {
+      const parentRect = el.parentElement?.getBoundingClientRect();
+      if (parentRect && parentRect.height >= Math.max(rect.height * 1.25, vh * 1.2)) {
+        pinnedStages.push({
+          selector: stageLabel(el),
+          kind: 'sticky',
+          stageHeight: Math.round(rect.height),
+          trackHeight: Math.round(parentRect.height),
+          screens: Number((parentRect.height / Math.max(1, vh)).toFixed(1)),
+        });
+      }
+    }
 
     if (tag === 'canvas' || tag === 'video' || tag === 'iframe') {
       mediaRect += visibleOverlap(rect);
@@ -1696,6 +1737,75 @@ export function collectStyleDigest() {
     .filter((f) => f.status === 'loaded')
     .map((f) => `${f.family.replace(/['"]/g, '')} ${f.weight} ${f.style}`);
 
+  const w = window;
+  const docEl = document.documentElement;
+  const scriptSrcs = [...document.querySelectorAll('script[src]')].map((s) => s.getAttribute('src') || s.src || '');
+  const hasScript = (pattern) => scriptSrcs.some((src) => pattern.test(src));
+  const gsapGlobals = (() => {
+    try { return w.gsap?.core?.globals?.() ?? {}; } catch { return {}; }
+  })();
+  const hasScrollTrigger = Boolean(
+    w.ScrollTrigger
+    || w.gsap?.plugins?.scrollTrigger
+    || gsapGlobals.ScrollTrigger
+    || hasScript(/scroll[-_]?trigger/i)
+    || document.querySelector('.pin-spacer, [data-scroll-trigger]'),
+  );
+  const hasSplitText = Boolean(
+    w.SplitText
+    || w.gsap?.plugins?.splitText
+    || gsapGlobals.SplitText
+    || hasScript(/split[-_]?text/i)
+    || document.querySelector('[data-split-text], .gsap-split'),
+  );
+  const hasGsap = Boolean(
+    w.gsap
+    || w.TweenMax
+    || w.TweenLite
+    || w.com?.greensock
+    || hasScrollTrigger
+    || hasSplitText
+    || hasScript(/\bgsap\b|\bgreensock\b/i),
+  );
+  const hasLenis = Boolean(
+    w.Lenis
+    || w.lenis
+    || w.smoothScroll?.isSmooth !== undefined
+    || docEl?.classList?.contains('lenis')
+    || document.querySelector('.lenis, [data-lenis-prevent]')
+    || hasScript(/\blenis\b/i),
+  );
+  const hasWebflowIx3 = Boolean(
+    w.__wf_ix3
+    || w.ix3
+    || (() => { try { return Boolean(w.Webflow?.require?.('ix3')); } catch { return false; } })()
+    || hasScript(/\bix3\b|webflow[^/]*ix/i)
+    || document.querySelector('[data-ix3], [data-wf-ix3]')
+    || (docEl?.hasAttribute?.('data-wf-site') && document.querySelector('[data-w-id]')),
+  );
+  const hasFramerMotion = Boolean(
+    w.__framer_importFromPackage
+    || w.Framer
+    || w.Motion
+    || hasScript(/framer-motion|\bframer\b.*motion|framerusercontent\.com/i)
+    || document.querySelector('[data-framer-appear-id], [data-projection-id]'),
+  );
+  const hasThreeJs = Boolean(
+    w.THREE
+    || w.__THREE__
+    || hasScript(/\bthree(?:\.module|\.min)?\.js|\bthree@/i)
+    || document.querySelector('canvas[data-engine*="three.js" i]'),
+  );
+  const motionLibraries = [
+    ['GSAP', hasGsap],
+    ['ScrollTrigger', hasScrollTrigger],
+    ['SplitText', hasSplitText],
+    ['Lenis', hasLenis],
+    ['Webflow IX3', hasWebflowIx3],
+    ['Framer Motion', hasFramerMotion],
+    ['Three.js', hasThreeJs],
+  ].filter(([, active]) => active).map(([name]) => name);
+
   return {
     title: document.title || '',
     viewport: { width: vw, height: vh },
@@ -1712,6 +1822,12 @@ export function collectStyleDigest() {
     maxWidths: topEntries(maxWidthMap, 6),
     transitions: topEntries(transitionMap, 10),
     keyframes: { used: usedKeyframes, unused: unusedKeyframes, crossOriginSheetsSkipped },
+    motionRuntime: {
+      libraries: motionLibraries,
+      pinnedStages: pinnedStages.slice(0, 12),
+      pinnedStageCount: pinnedStages.length,
+      cssScrollDriven,
+    },
     rootVars,
     media: mediaCounts,
     drawn: { mediaShare: drawnMediaShare, svgShare: drawnSvgShare, totalShare: drawnTotalShare, blindSpot: drawnTotalShare >= 15 },
@@ -1794,6 +1910,21 @@ export function formatDigest(data, { target, date = new Date().toISOString().sli
   lines.push(`- **Unused (${data.keyframes.unused.length}):** ${data.keyframes.unused.length ? data.keyframes.unused.map((k) => `\`${k}\``).join(', ') : 'none'}`);
   if (data.keyframes.crossOriginSheetsSkipped > 0) {
     lines.push(`- Cross-origin stylesheets skipped (CORS): ${data.keyframes.crossOriginSheetsSkipped}`);
+  }
+  const mr = data.motionRuntime ?? { libraries: [], pinnedStages: [], pinnedStageCount: 0, cssScrollDriven: 0 };
+  const libs = Array.isArray(mr.libraries) ? mr.libraries : [];
+  const stages = Array.isArray(mr.pinnedStages) ? mr.pinnedStages : [];
+  const stageCount = Number.isFinite(mr.pinnedStageCount) ? mr.pinnedStageCount : stages.length;
+  lines.push('', '## Motion runtime', '');
+  lines.push(`- **Libraries (${libs.length}):** ${libs.length ? libs.map((lib) => `\`${lib}\``).join(', ') : 'none detected'}`);
+  if (stageCount > 0) {
+    const stageList = stages.map((s) => `\`${s.selector}\` (${s.kind}, ${s.stageHeight}px stage / ${s.trackHeight}px track, ~${s.screens}× vh)`).join('; ');
+    lines.push(`- **Sticky/pinned stages (${stageCount}):** ${stageList || `${stageCount} detected`}`);
+  } else {
+    lines.push('- **Sticky/pinned stages (0):** none');
+  }
+  if ((mr.cssScrollDriven ?? 0) > 0) {
+    lines.push(`- **CSS scroll-driven timelines:** ${mr.cssScrollDriven}`);
   }
   lines.push('', '## Drawn surface coverage', '');
   lines.push(`- First screen: ${data.drawn.totalShare}% total (canvas/video/iframe ${data.drawn.mediaShare}%, large SVG ${data.drawn.svgShare}%). Media counts: ${Object.entries(data.media).map(([k, v]) => `${k} ${v}`).join(', ')}.`);

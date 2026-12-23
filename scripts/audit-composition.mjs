@@ -110,13 +110,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DECLINE, isBotWall, msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
-import { headerKind, layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
+import { headerKind, impressionOptIns, layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
+export { impressionOptIns } from './check-art-direction.mjs';
 
-import { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD, LEGIBILITY_EXAMPLE, LEGIBILITY, solidLines, oncePerNode } from './lib/composition-rules.mjs';
-export { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD } from './lib/composition-rules.mjs';
+import { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD, LEGIBILITY_EXAMPLE, LEGIBILITY, solidLines, oncePerNode } from './lib/composition-rules.mjs';
+export { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD } from './lib/composition-rules.mjs';
 
 export function parseArgs(argv) {
-  const out = { routes: [], widths: [1440, 390], laptop: true, json: false, strict: false, out: null, base: null, record: null };
+  const out = { routes: [], widths: [1440, 390], laptop: true, json: false, strict: false, editorialHints: false, out: null, base: null, record: null };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
@@ -126,6 +127,7 @@ export function parseArgs(argv) {
     else if (flag === '--no-laptop') out.laptop = false;
     else if (flag === '--json') out.json = true;
     else if (flag === '--strict') out.strict = true;
+    else if (flag === '--editorial-hints') out.editorialHints = true;
     else if (flag === '--out') out.out = msysToNative(value());
     else if (flag === '--record') out.record = msysToNative(value());
     else if (flag === '--references') out.references = msysToNative(value());
@@ -507,22 +509,37 @@ export async function sceneHold({ top, height, stage, inset }) {
   return Math.round(((end - settled) / innerHeight) * 100) / 100;
 }
 
-export function assessImpression(tier, routes) {
+export function assessImpression(tier, routes, options = {}) {
   if (tier !== 'impression' || !routes.length) return null;
+  const optIns = options.record
+    ? impressionOptIns(options.record)
+    : {
+        lenis: Boolean(options.lenis ?? options.smoothScroll),
+        interlude: Boolean(options.interlude ?? options.pageTransitions),
+      };
+  const requireLenis = options.lenis ?? optIns.lenis;
+  const requireInterlude = options.interlude ?? optIns.interlude;
   const missing = [];
-  if (!routes.some((r) => r.smoothScroll)) missing.push('a smoothed scroll (astro-site-design/references/smooth-scroll.md: no page has the lenis class on <html>)');
-  if (!routes.some((r) => r.pageTransitions)) missing.push('page changes that move (astro-site-design/references/impression-motion.md, "Page transitions": no page has the transition layer, [data-interlude])');
-  if (!routes.some((r) => r.pinnedScenes > 0)) missing.push('a pinned scene (impression-motion.md, "A pinned scene": no page has a stage that stays on screen while a taller section scrolls past)');
-  else {
-    const changes = routes.map((r) => r.sceneChange).filter((value) => typeof value === 'number');
-    const best = changes.length ? Math.max(...changes) : null;
-    if (best !== null && best < SCENE_CHANGE) missing.push(`a pinned scene that carries the subject (impression-motion.md, "A pinned scene": through the scene only ${Math.round(best * 100)}% of the screen changes; show the site's photographs or content at stage size, so that at least ${Math.round(SCENE_CHANGE * 100)}% changes)`);
-    const holds = routes.map((r) => r.sceneHold).filter((value) => typeof value === 'number');
-    const longest = holds.length ? Math.max(...holds) : null;
-    if (longest !== null && longest < SCENE_HOLD) missing.push(`a pinned scene that holds its last step (impression-motion.md, "A pinned scene": the scene is complete only ${longest.toFixed(2)} of a screen before its stage scrolls away; end the last step's animation-range earlier, by contain 70% on a 300svh track, so that at least ${SCENE_HOLD} of a screen shows the finished scene)`);
+  const hasObservedMotion = routes.some(
+    (r) => (r.scrollAnimated ?? 0) > 0 || (r.cssAnimations ?? 0) > 0 || (r.pinnedScenes ?? 0) > 0,
+  );
+  if (!hasObservedMotion) {
+    missing.push(
+      'observed kinetic choreography (astro-site-design/references/impression-motion.md: no route produced scroll-driven transform/opacity/clip-path deltas, running animations, or a pinned scroll stage; a bare motionReady gate or empty registerMotion(() => {}) is not enough)',
+    );
+  }
+  if (requireLenis && !routes.some((r) => r.smoothScroll)) {
+    missing.push('opt-in Lenis smooth scroll (astro-site-design/references/smooth-scroll.md: the record opts into Lenis, and no page has the lenis class on <html>)');
+  }
+  if (requireInterlude && !routes.some((r) => r.pageTransitions)) {
+    missing.push('opt-in Interlude page transitions (astro-site-design/references/impression-motion.md: the record opts into Interlude, and no page has [data-interlude])');
   }
   if (!missing.length) return null;
-  return { code: 'impression-motion', missing, message: `The record says Motion Tier: impression, and the built pages lack the default recipe (${missing.join('; ')}). Build those pieces if using astro-site-design/references/impression-motion.md, or record Motion Tier: custom when using another expressive architecture such as fixed-stage 2.5D parallax, WebGL/Three.js, or View Transitions.` };
+  return {
+    code: 'impression-motion',
+    missing,
+    message: `The record says Motion Tier: impression, and the built pages lack ${missing.join('; ')}. Build the recorded Motion Thesis (one FOUC-free opening arrival and one brief-specific signature kinetic mechanism) plus any opted-in add-ons, or update Motion Tier in AGENTS.md.`,
+  };
 }
 
 /** The record's named motions that never ran on any audited route (null when all ran or none are named). */
@@ -568,12 +585,10 @@ const measureOf = (craft, key) => key === 'layers' ? (craft.rotated ?? 0) + (cra
 
 /**
  * The level of a made world: the median of three home pages that small independent studios built for
- * small clients (a race, an embroidery shop, a school), measured with this audit. Trial builds that
- * passed every other check had 2 to 20 drawings, 19 to 156 running animations and 8 to 18 colours.
- * The selected references can be quiet, well-set sites (one trial's measured 1 drawing, 5.5 animations
- * and 12.5 colours), so the page is marked against whichever level is higher.
+ * small clients, measured with this audit. `drawn` is excluded from STUDIO_LEVEL so sites are never
+ * pressured into padding pages with hand-coded SVG illustrations against the all-lane inline SVG rule.
  */
-export const STUDIO_LEVEL = Object.freeze({ drawn: 10, motion: 136, layers: 26, surfaces: 8, colours: 41, typeSizes: 24, elements: 654 });
+export const STUDIO_LEVEL = Object.freeze({ motion: 136, layers: 26, surfaces: 8, colours: 41, typeSizes: 24, elements: 654 });
 
 /**
  * The page against its selected references and the studio level, measure by measure: the references'
@@ -584,8 +599,8 @@ export function assessAgainst(craft, references, { studio: useStudio = true } = 
   if (!references.length) return [];
   return GAP_MEASURES.map(([key, label]) => {
     const ref = median(references.map((r) => measureOf(r, key)));
-    // The studio level is measured on home pages: inner pages are held to the references only.
-    const studio = useStudio ? STUDIO_LEVEL[key] : null;
+    // The studio level is measured on home pages: inner pages (and `drawn`) are held to the references only.
+    const studio = useStudio && Object.hasOwn(STUDIO_LEVEL, key) ? STUDIO_LEVEL[key] : null;
     const target = Math.max(ref, studio ?? 0);
     const value = measureOf(craft, key);
     return { key, label, page: value, references: ref, studio, short: target >= 3 && value < target / 2 };
@@ -1225,64 +1240,83 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         if (await button.count().catch(() => 0) && await button.isVisible().catch(() => false)) { await button.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(600); break; }
       }
     }
-    // Motion first, with motion allowed: the most animations running while the visitor scrolls through.
+    // Motion first, with motion allowed: animations running and live scroll-driven transform/opacity/clip-path deltas.
     const motion = await page.evaluate(async () => {
       const height = document.documentElement.scrollHeight;
+      const vh = innerHeight;
+      const maxScroll = Math.max(0, height - vh);
+      const stepPx = Math.max(200, Math.round(vh * 0.35));
+      const stops = [0];
+      for (let y = stepPx; y < maxScroll; y += stepPx) stops.push(y);
+      if (maxScroll > 0) stops.push(maxScroll);
+
+      const snapshotOf = (el) => {
+        const s = getComputedStyle(el);
+        return `${s.transform}|${s.opacity}|${s.clipPath}|${s.translate ?? ''}|${s.scale ?? ''}|${s.rotate ?? ''}`;
+      };
+      const tracked = [...document.querySelectorAll('main *, body > *:not(script):not(style):not(noscript):not(template)')]
+        .filter((el) => {
+          if (el.closest('script, style, noscript, template')) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        })
+        .slice(0, 450);
+      const baseline = new Map(tracked.map((el) => [el, snapshotOf(el)]));
+      const scrollAnimatedSet = new Set();
+
       let most = 0;
       const names = new Set(window.__animationsStarted ?? []);
-      for (let y = 0; y < height; y += 600) {
+      for (const y of stops) {
         scrollTo({ top: y, left: 0, behavior: 'instant' });
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 80))));
         const running = document.getAnimations();
         most = Math.max(most, running.length);
         for (const animation of running) if (animation.animationName || animation.id) names.add(animation.animationName || animation.id);
+        for (const [el, initial] of baseline) {
+          if (!scrollAnimatedSet.has(el) && snapshotOf(el) !== initial) scrollAnimatedSet.add(el);
+        }
       }
       scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      // What an impression site must carry, read while motion is allowed (a pinned scene is an ordinary block under reduced motion).
-      const vh = innerHeight;
-      const pinnedScenes = [...document.querySelectorAll('body *')].filter((el) => {
+      const stickyStages = [...document.querySelectorAll('body *')].filter((el) => {
         if (getComputedStyle(el).position !== 'sticky') return false;
         const stage = el.getBoundingClientRect();
         const track = el.parentElement?.getBoundingClientRect();
-        return stage.height >= vh * 0.8 && track && track.height >= vh * 1.8;
-      }).length + document.querySelectorAll('.pin-spacer').length;
-      const firstStage = [...document.querySelectorAll('body *')].find((el) => {
-        if (getComputedStyle(el).position !== 'sticky') return false;
-        const stage = el.getBoundingClientRect();
-        const track = el.parentElement?.getBoundingClientRect();
-        return stage.height >= vh * 0.8 && track && track.height >= vh * 1.8;
+        return stage.height >= vh * 0.6 && track && track.height >= Math.max(stage.height * 1.25, vh * 1.4);
       });
-      const trackBox = firstStage?.parentElement.getBoundingClientRect();
+      const pinnedScenes = stickyStages.length + document.querySelectorAll('.pin-spacer').length;
+      const firstStage = stickyStages[0] ?? document.querySelector('.pin-spacer > *');
+      const trackEl = firstStage?.parentElement;
+      const trackBox = trackEl?.getBoundingClientRect();
       const impression = {
-        sceneTrack: trackBox ? {
+        motionReady: Boolean(document.documentElement.hasAttribute('data-motion-ready') || document.querySelector('[data-motion-ready]')),
+        scrollAnimated: scrollAnimatedSet.size,
+        cssAnimations: Math.max(most, names.size),
+        sceneTrack: trackBox && firstStage ? {
           top: Math.round(trackBox.top + scrollY),
           height: Math.round(trackBox.height),
           stage: Math.round(firstStage.getBoundingClientRect().height),
           inset: Math.round(parseFloat(getComputedStyle(firstStage).top) || 0),
         } : null,
         smoothScroll: document.documentElement.classList.contains('lenis'),
-        pageTransitions: Boolean(document.querySelector("[data-interlude]")),
+        pageTransitions: Boolean(document.querySelector('[data-interlude]')),
         pinnedScenes,
       };
       return { most, names: [...names], impression };
     });
-    // How much of the screen changes through the first pinned scene: frames near its start, middle and end.
+    // Sweep any pinned scroll stage for overlapping text collisions across its scroll span (legibility floor).
     if (scene && motion.impression.sceneTrack) {
       const { top, height: trackHeight } = motion.impression.sceneTrack;
-      const frames = [];
+      const span = Math.max(0, trackHeight - 900);
       const over = new Map();
-      for (const at of [0.08, 0.5, 0.92]) {
-        await page.evaluate((y) => scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.round(top + (trackHeight - 900) * at));
-        await page.waitForTimeout(700);
-        frames.push('data:image/png;base64,' + (await page.screenshot()).toString('base64'));
+      const samples = 4;
+      for (let step = 1; step <= samples; step++) {
+        const progress = step / (samples + 1);
+        await page.evaluate((y) => scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.round(top + span * progress));
+        await page.waitForTimeout(200);
         for (const pair of collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))) over.set(`${pair.over}|${pair.under}`, pair);
       }
       motion.impression.sceneCollisions = [...over.values()];
-      motion.impression.sceneHold = await page.evaluate(sceneHold, motion.impression.sceneTrack).catch(() => null);
       await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
-      const differ = await browser.newPage();
-      try { motion.impression.sceneChange = Math.max(await differ.evaluate(changedFraction, [frames[0], frames[1]]), await differ.evaluate(changedFraction, [frames[1], frames[2]]), await differ.evaluate(changedFraction, [frames[0], frames[2]])); }
-      finally { await differ.close(); }
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(loadPendingImages);
@@ -1312,15 +1346,16 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options.help && options.base) options.base = await reachableBase(options.base);
-  if (options.help) { console.log('Usage: npm run audit:composition -- --base <origin> --routes /,/about [--widths 1440,390] [--no-laptop] [--record AGENTS.md] [--references audit/references/references.md] [--refresh-references] [--json] [--out file] [--strict]'); return; }
+  if (options.help) { console.log('Usage: npm run audit:composition -- --base <origin> --routes /,/about [--widths 1440,390] [--no-laptop] [--editorial-hints] [--record AGENTS.md] [--references audit/references/references.md] [--refresh-references] [--json] [--out file] [--strict]'); return; }
   const recordFile = options.record ?? (existsSync('AGENTS.md') ? 'AGENTS.md' : null);
   if (options.record && !existsSync(options.record)) throw Error(`--record file not found: ${options.record}`);
   if (options.references && !existsSync(options.references)) throw Error(`--references file not found: ${options.references}`);
-  const named = recordFile ? worldMotionNames(readFileSync(recordFile, 'utf8')) : [];
-  const tier = recordFile ? motionTier(readFileSync(recordFile, 'utf8')) : null;
-  const grid = recordFile ? layoutGrid(readFileSync(recordFile, 'utf8')) : null;
-  const headerChoice = recordFile ? headerKind(readFileSync(recordFile, 'utf8')) : null;
-  const sourced = recordFile ? worldSources(readFileSync(recordFile, 'utf8')) !== null : false;
+  const recordMarkdown = recordFile ? readFileSync(recordFile, 'utf8') : '';
+  const named = recordMarkdown ? worldMotionNames(recordMarkdown) : [];
+  const tier = recordMarkdown ? motionTier(recordMarkdown) : null;
+  const grid = recordMarkdown ? layoutGrid(recordMarkdown) : null;
+  const headerChoice = recordMarkdown ? headerKind(recordMarkdown) : null;
+  const sourced = recordMarkdown ? worldSources(recordMarkdown) !== null : false;
   const sources = options.references ? selectedSources(readFileSync(options.references, 'utf8')) : [];
   const ran = new Set();
   // The same browser lookup as audit:ui: the site's own @playwright/test first, then Baseline's.
@@ -1409,7 +1444,7 @@ async function main() {
         Object.assign(model.narrow, await readLegibility(browser, phone, { maxCutSize: 200 }));
         await phone.close();
       }
-      const findings = assessComposition(model);
+      const findings = assessComposition(model, { editorialHints: options.editorialHints });
       const against = assessAgainst(model.craft, measuredRefs, { studio: route === '/' });
       results.push({ route, model, findings, against });
       if (!options.json) {
@@ -1421,20 +1456,20 @@ async function main() {
     await browser.close();
   }
   const worldMotion = assessWorldMotion(named, ran);
-  const impression = assessImpression(tier, results.map((r) => r.model.impression).filter(Boolean));
+  const impression = assessImpression(tier, results.map((r) => r.model.impression).filter(Boolean), { record: recordMarkdown });
   const layout = assessLayoutGrid(grid, results.map((r) => r.model.gridPlacements));
   const headerFinding = assessHeader(headerChoice, results.map((r) => r.model.header));
   const all = results.flatMap((r) => r.findings).concat(worldMotion ? [worldMotion] : [], impression ? [impression] : [], layout ? [layout] : [], headerFinding ? [headerFinding] : []);
   const floorList = floorCodes(sourced);
   const floor = all.filter((f) => floorList.includes(f.code)).length;
   const advisory = all.length - floor;
-  const report = { routes: results, site: [worldMotion, impression, layout, headerFinding].filter(Boolean), named, tier, grid, header: headerChoice, references };
+  const report = { routes: results, site: [worldMotion, impression, layout, headerFinding].filter(Boolean), named, tier, grid, header: headerChoice, editorialHints: options.editorialHints, references };
   if (options.json) console.log(JSON.stringify(report, null, 2));
   if (options.out) writeFileSync(options.out, JSON.stringify(report, null, 2));
   if (!options.json) {
     if (worldMotion) console.log(`[world-motion] ${worldMotion.message}`);
     if (impression) console.log(`[impression-motion] ${impression.message}`);
-    else if (tier === 'impression') console.log('Motion Tier impression: smoothed scroll, moving page changes and a pinned scene are present.');
+    else if (tier === 'impression') console.log('Motion Tier impression: observed kinetic choreography and recorded opt-ins are present.');
     else if (named.length && !worldMotion) console.log(`World › Motion: ${named.map((n) => `\`${n}\``).join(', ')} ran.`);
     if (headerFinding) console.log(`[header-world] ${headerFinding.message}`);
     if (layout) console.log(`[layout-grid] ${layout.message}`);

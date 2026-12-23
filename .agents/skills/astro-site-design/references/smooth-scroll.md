@@ -1,6 +1,6 @@
-# Smooth scroll for impression-led sites
+# Smooth scroll (opt-in `--lenis` add-on)
 
-Read this when the Art Direction Record selects `Motion Tier: impression`, or when a page's staging is built on the scroll (pinned photographs, view-timeline entrances, layered parallax) under a recorded dependency decision. Smoothed wheel scrolling gives that staging weight: the page glides and settles instead of jumping by the wheel's steps, and the scroll-linked motion moves with it. It is a recorded dependency decision for one site, never a default. When the record says `Motion Tier: impression` it is required: build it as the first of the three pieces in [impression motion](impression-motion.md). On `task` and `editorial` tiers, omit Lenis unless the record documents a scroll-smoothing dependency decision.
+Read this when a `Motion Tier: impression` Art Direction Record explicitly opts into smoothed wheel scrolling (`npm run setup:impression -- --target . --lenis --apply`), or when another tier records a specific scroll-smoothing dependency decision. Smoothed wheel scrolling is an **opt-in add-on**, never an automatic requirement of `Motion Tier: impression`: many `impression` sites run GSAP and `ScrollTrigger` directly against crisp native scroll. `npm run audit:composition` checks for `html.lenis` only when the Art Direction Record explicitly opts into Lenis (record `"no Lenis"` when keeping native scroll explicit). On `task` and `editorial` tiers, omit Lenis unless the record documents a scroll-smoothing dependency decision.
 
 ## When to reach for it
 
@@ -18,9 +18,10 @@ A site with both jobs (a maker whose site is a portfolio and takes commissions) 
 
 ```bash
 npm install --save-exact lenis@1.3.28
+npm run setup:impression -- --target . --lenis --apply
 ```
 
-`src/components/SmoothScroll.astro`, placed once in the layout (`<SmoothScroll slot="body-end" />` inside `SiteShell`):
+`setup:impression --lenis` scaffolds `src/components/SmoothScroll.astro` (bridging `Lenis` scroll ticks to `ScrollTrigger.update` when GSAP `ScrollTrigger` is active, bypassing the EmDash visual editor and `prefers-reduced-motion: reduce`, and wiring `design:review`'s Pause/Resume hook), placed once in the layout (`<SmoothScroll slot="body-end" />` inside `SiteShell`):
 
 ```astro
 ---
@@ -74,16 +75,17 @@ Two settings to leave alone:
 - **`autoToggle`** stops Lenis while the page has `overflow: hidden`. Under `<ClientRouter />` the swap wipes the classes it depends on, and the next page can no longer be scrolled with the wheel. Baseline's menu does not lock the page, and a modal that does can use `data-lenis-prevent` on its scrolling area.
 - **`syncTouch`** smooths touch scrolling too; it fights the phone's own inertia and is unstable on older iOS.
 
-Lenis does not support CSS `scroll-snap` (leave snapping out of a smoothed page) and stops gliding over an `<iframe>` such as an embedded map; put `data-lenis-prevent` on any element that should scroll natively when `allowNestedScroll` does not catch it.
+Lenis does not support CSS `scroll-snap` (leave snapping out of a smoothed page), requires `scroll-behavior: auto` while active so native smooth anchor scrolling does not double-ease `anchors: true`, and stops gliding over an `<iframe>` such as an embedded map; put `data-lenis-prevent` on any element that should scroll natively when `allowNestedScroll` does not catch it.
 
 ## Check it on the built site
 
 On the preview (`npm run build`, then serve), at 1440 wide:
 
-- a wheel step glides over about a second (sample `scrollY` every 60 ms after `mouse.wheel(0, 800)`), and under `reducedMotion: 'reduce'` it lands at once;
+- a wheel step glides over about a second (verify with `npm run record:motion -- --base <origin> --route / --wheel --filmstrip` and `audit:motion`), and under `reducedMotion: 'reduce'` it lands at once;
+- `npm run design:review`'s **Pause/Resume** control cleanly freezes and resumes both Lenis inertia and GSAP timelines;
 - the skip link still moves focus to the main content, and Page Down and the arrow keys scroll;
-- the world's scroll-driven motions still run (`audit:composition` reports them, and `world-motion` stays quiet);
+- scroll-driven motions and `ScrollTrigger` scrubs stay locked to the viewport without jitter (`audit:composition` reports them, and `world-motion` stays quiet);
 - at 390 wide with touch, the page scrolls natively and the menu opens and scrolls;
 - after a page change (cross-document, or `<ClientRouter />` and the back button), the new page scrolls with the wheel, and going back restores the position.
 
-Record in the World's `Motion` line that the scroll is smoothed and why, and in the Decisions the dependency and its version.
+Record the Lenis opt-in (`lenis@1.3.28`) in the Art Direction Record (`Motion Tier` rationale or `Decisions`) so `audit:composition` verifies `html.lenis` on the built routes.

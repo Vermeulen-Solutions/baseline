@@ -11,6 +11,7 @@ import {
   buildGridSvg,
   clusterColours,
   cmaPictureFrom,
+  collectStyleDigest,
   cropImage,
   enrichDigestColours,
   escapeXml,
@@ -547,6 +548,129 @@ test('digest helpers validate targets, format OKLCH colours, keep font weight se
 
   const quiet = formatDigest({ ...enriched, drawn: { mediaShare: 5, svgShare: 0, totalShare: 5, blindSpot: false } }, { target: 'https://example.org/', date: '2026-12-21' });
   assert.doesNotMatch(quiet, /Blind-spot warning/);
+  assert.match(quiet, /## Motion runtime\n\n- \*\*Libraries \(0\):\*\* none detected\n- \*\*Sticky\/pinned stages \(0\):\*\* none/);
+});
+
+test('collectStyleDigest and formatDigest detect motion libraries and sticky/pinned scroll stages', () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  try {
+    const makeEl = ({ tag = 'div', id = '', classes = [], attrs = {}, rect = { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 }, style = {}, parent = null, firstChild = null } = {}) => {
+      const el = {
+        tagName: tag.toUpperCase(),
+        id,
+        classList: Object.assign([...classes], { contains: (name) => classes.includes(name) }),
+        childNodes: [],
+        parentElement: parent,
+        firstElementChild: firstChild,
+        getAttribute: (k) => attrs[k] ?? null,
+        hasAttribute: (k) => Object.hasOwn(attrs, k),
+        getBoundingClientRect: () => rect,
+        closest: (sel) => {
+          const names = sel.split(',').map((s) => s.trim().toLowerCase());
+          let cur = el;
+          while (cur) {
+            if (names.includes(cur.tagName.toLowerCase())) return cur;
+            cur = cur.parentElement;
+          }
+          return null;
+        },
+        __style: {
+          display: 'block',
+          visibility: 'visible',
+          opacity: '1',
+          position: 'static',
+          animationName: 'none',
+          animationTimeline: 'auto',
+          viewTimelineName: 'none',
+          scrollTimelineName: 'none',
+          backgroundColor: 'transparent',
+          backgroundImage: 'none',
+          filter: 'none',
+          backdropFilter: 'none',
+          borderTopWidth: '0px',
+          borderRightWidth: '0px',
+          borderBottomWidth: '0px',
+          borderLeftWidth: '0px',
+          borderTopStyle: 'none',
+          borderRightStyle: 'none',
+          borderBottomStyle: 'none',
+          borderLeftStyle: 'none',
+          borderRadius: '0px',
+          boxShadow: 'none',
+          maxWidth: 'none',
+          transitionDuration: '0s',
+          ...style,
+        },
+      };
+      return el;
+    };
+
+    const headerEl = makeEl({ tag: 'header', classes: ['site-header'], rect: { left: 0, top: 0, right: 1440, bottom: 64, width: 1440, height: 64 }, style: { position: 'sticky' } });
+    const stickyTrack = makeEl({ tag: 'section', classes: ['gallery-track'], rect: { left: 0, top: 900, right: 1440, bottom: 3600, width: 1440, height: 2700 } });
+    const stickyStage = makeEl({ tag: 'div', classes: ['gallery-stage'], parent: stickyTrack, rect: { left: 0, top: 900, right: 1440, bottom: 1800, width: 1440, height: 900 }, style: { position: 'sticky', animationTimeline: '--gallery' } });
+    const pinnedChild = makeEl({ tag: 'section', id: 'hero-pin', rect: { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 } });
+    const pinSpacer = makeEl({ tag: 'div', classes: ['pin-spacer'], firstChild: pinnedChild, rect: { left: 0, top: 0, right: 1440, bottom: 2250, width: 1440, height: 2250 } });
+    const threeCanvas = makeEl({ tag: 'canvas', attrs: { 'data-engine': 'three.js r170' }, rect: { left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300 } });
+    const allElements = [headerEl, stickyTrack, stickyStage, pinSpacer, pinnedChild, threeCanvas];
+
+    const docEl = {
+      classList: { contains: (c) => c === 'lenis' },
+      hasAttribute: (attr) => attr === 'data-wf-site',
+    };
+    const scripts = [{ getAttribute: () => '/assets/SplitText.min.js', src: '/assets/SplitText.min.js' }];
+    const selectorHits = new Set([
+      '.pin-spacer, [data-scroll-trigger]',
+      '.lenis, [data-lenis-prevent]',
+      '[data-w-id]',
+      '[data-framer-appear-id], [data-projection-id]',
+      'canvas[data-engine*="three.js" i]',
+    ]);
+
+    globalThis.window = { innerWidth: 1440, innerHeight: 900, gsap: { version: '3.15.1' } };
+    globalThis.getComputedStyle = (el) => el.__style;
+    globalThis.document = {
+      title: 'Kinetic Reference',
+      documentElement: docEl,
+      fonts: [],
+      styleSheets: [],
+      createElement: () => ({ getContext: () => null }),
+      querySelectorAll: (sel) => {
+        if (sel === 'body, body *') return allElements;
+        if (sel === 'script[src]') return scripts;
+        return [];
+      },
+      querySelector: (sel) => (selectorHits.has(sel) ? {} : null),
+    };
+
+    const raw = collectStyleDigest();
+    assert.deepEqual(raw.motionRuntime.libraries, [
+      'GSAP',
+      'ScrollTrigger',
+      'SplitText',
+      'Lenis',
+      'Webflow IX3',
+      'Framer Motion',
+      'Three.js',
+    ]);
+    assert.equal(raw.motionRuntime.pinnedStageCount, 2, 'sticky header must be excluded while sticky stage and pin-spacer are captured');
+    assert.deepEqual(raw.motionRuntime.pinnedStages, [
+      { selector: 'div.gallery-stage', kind: 'sticky', stageHeight: 900, trackHeight: 2700, screens: 3 },
+      { selector: 'section#hero-pin', kind: 'pin-spacer', stageHeight: 900, trackHeight: 2250, screens: 2.5 },
+    ]);
+    assert.equal(raw.motionRuntime.cssScrollDriven, 1);
+
+    const md = formatDigest(enrichDigestColours(raw), { target: 'https://kinetic.example/', date: '2026-12-23' });
+    assert.match(md, /## Motion runtime/);
+    assert.match(md, /- \*\*Libraries \(7\):\*\* `GSAP`, `ScrollTrigger`, `SplitText`, `Lenis`, `Webflow IX3`, `Framer Motion`, `Three\.js`/);
+    assert.match(md, /- \*\*Sticky\/pinned stages \(2\):\*\* `div\.gallery-stage` \(sticky, 900px stage \/ 2700px track, ~3× vh\); `section#hero-pin` \(pin-spacer, 900px stage \/ 2250px track, ~2\.5× vh\)/);
+    assert.match(md, /- \*\*CSS scroll-driven timelines:\*\* 1/);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+  }
 });
 
 test('search defaults to contact sheets, supports semicolon-batched queries, collision-safe filenames, and tile-ref resolution in get', async () => {
