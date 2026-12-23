@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessAgainst, assessComposition, assessWorldMotion, FLOOR, HERO_BUDGET, itemLayoutKey, longestItemRun, formatAgainst, GAP_MEASURES, parseArgs, sectionSignature, selectedSources, formatRoute, photoCandidates, softPhotos, STUDIO_LEVEL, summarizeDensity, structuralDivergence } from '../scripts/audit-composition.mjs';
+import { assessAgainst, assessComposition, assessFloor, assessStylistic, assessWorldMotion, EDITORIAL_HINTS, FLOOR, HERO_BUDGET, impressionOptIns, itemLayoutKey, longestItemRun, formatAgainst, GAP_MEASURES, parseArgs, sectionSignature, selectedSources, formatRoute, photoCandidates, softPhotos, STUDIO_LEVEL, summarizeDensity, structuralDivergence } from '../scripts/audit-composition.mjs';
 
 const section = (overrides = {}) => ({ tag: 'section', heading: 'A heading', kicker: false, split: false, centered: false, ground: false, action: false, cardGrid: false, list: false, mediaCount: 0, fullBleedMedia: false, width: 1376, ...overrides });
 const page = (sections, overrides = {}) => ({ width: 1440, bodySize: 16, h1Size: 72, h2Max: 36, imageCover: 0.2, fullWidthMedia: 0, signature: false, sections, ...overrides });
@@ -234,7 +234,8 @@ test('a record that chose the column grid must place pieces on it on some audite
   assert.match(source, /return offset && unequal;/);
 });
 
-test('the page is measured against its selected references: under half of their median is marked', () => {
+test('the page is measured against its selected references: under half of their median is marked without a STUDIO_LEVEL SVG count penalty', () => {
+  assert.equal(STUDIO_LEVEL.drawn, undefined, 'STUDIO_LEVEL excludes drawn so sites are never pushed to add hand-coded SVGs');
   const page = { drawn: 2, motion: 19, rotated: 3, masked: 2, surfaces: 4, colours: 18, typeSizes: 18, elements: 191 };
   const refs = [
     { drawn: 10, motion: 141, rotated: 20, masked: 6, surfaces: 5, colours: 41, typeSizes: 24, elements: 654 },
@@ -245,21 +246,22 @@ test('the page is measured against its selected references: under half of their 
   assert.deepEqual(gap.map((g) => g.key), GAP_MEASURES.map(([key]) => key));
   const by = Object.fromEntries(gap.map((g) => [g.key, g]));
   assert.equal(by.drawn.references, 10);
+  assert.equal(by.drawn.studio, null);
   assert.equal(by.layers.references, 26);
   assert.deepEqual(gap.filter((g) => g.short).map((g) => g.key), ['drawn', 'motion', 'layers', 'colours', 'elements']);
   assert.match(formatAgainst(gap, 3), /under half on drawn, motion, layers, colours, elements/);
-  assert.match(formatAgainst(gap, 3), /→ drawn objects \(SVG or canvas, 32px or more\): 2 here, 10 on the references, 10 at the studio level/);
+  assert.match(formatAgainst(gap, 3), /→ drawn objects \(SVG or canvas, 32px or more\): 2 here, 10 on the references$/m);
   assert.deepEqual(assessAgainst(page, []), []);
 });
 
-test('quiet references do not lower the level: the page is marked against the studio level too', () => {
-  // One trial's references measured 1 drawing, 5.5 animations and 12.5 colours; its home page passed them all.
+test('quiet references do not lower the level on non-SVG measures, while zero large SVGs never incurs a STUDIO_LEVEL penalty', () => {
   const quiet = [
     { drawn: 2, motion: 7, rotated: 2, masked: 3, surfaces: 0, colours: 5, typeSizes: 3, elements: 373 },
     { drawn: 0, motion: 0, rotated: 0, masked: 0, surfaces: 1, colours: 2, typeSizes: 4, elements: 199 },
   ];
-  const page = { drawn: 20, motion: 156, rotated: 12, masked: 8, surfaces: 7, colours: 11, typeSizes: 18, elements: 732 };
+  const page = { drawn: 0, motion: 156, rotated: 12, masked: 8, surfaces: 7, colours: 11, typeSizes: 18, elements: 732 };
   const gap = assessAgainst(page, quiet);
+  assert.equal(gap.find((g) => g.key === 'drawn').short, false, 'zero large SVGs on quiet references passes without penalty');
   assert.deepEqual(gap.filter((g) => g.short).map((g) => g.key), ['colours']);
   assert.equal(gap.find((g) => g.key === 'colours').studio, STUDIO_LEVEL.colours);
   // A measure neither the references nor the studio level has much of is never marked.
@@ -340,76 +342,139 @@ test('a lazy picture that has not loaded is brought into view and waited for, ne
   assert.doesNotMatch(source, /url: img\.currentSrc \|\| img\.src \|\| ''/);
 });
 
-test('an impression site reports missing default recipe pieces as advisory, while custom expressive architectures pass clean', async () => {
+test('assessImpression requires real observed motion rather than bare motionReady, and checks Lenis or Interlude only when opted in', async () => {
   const { assessImpression, FLOOR: floor, SOURCED_FLOOR } = await import('../scripts/audit-composition.mjs');
   assert.ok(!floor.includes('impression-motion') && !SOURCED_FLOOR.includes('impression-motion'));
-  const built = { smoothScroll: true, pageTransitions: true, pinnedScenes: 1 };
-  const bare = { smoothScroll: false, pageTransitions: false, pinnedScenes: 0 };
-  // Other tiers (including custom Three.js/2.5D stages), and an audit with no measured route, pass without Lenis/Interlude.
-  assert.equal(assessImpression('task', [bare]), null);
-  assert.equal(assessImpression('editorial', [bare]), null);
-  assert.equal(assessImpression('custom', [bare]), null);
-  assert.equal(assessImpression(null, [bare]), null);
+  const emptyGate = { motionReady: true, scrollAnimated: 0, cssAnimations: 0, pinnedScenes: 0, smoothScroll: false, pageTransitions: false };
+  const activeScrub = { motionReady: true, scrollAnimated: 4, cssAnimations: 0, pinnedScenes: 0, smoothScroll: false, pageTransitions: false };
+  const activeCss = { motionReady: false, scrollAnimated: 0, cssAnimations: 2, pinnedScenes: 0, smoothScroll: false, pageTransitions: false };
+  const activePin = { motionReady: true, scrollAnimated: 0, cssAnimations: 0, pinnedScenes: 1, smoothScroll: false, pageTransitions: false };
+
+  // Non-impression tiers and empty route lists pass cleanly.
+  for (const tier of ['task', 'editorial', 'custom', null]) {
+    assert.equal(assessImpression(tier, [emptyGate]), null);
+  }
   assert.equal(assessImpression('impression', []), null);
-  assert.equal(assessImpression('impression', [built]), null);
-  // A piece counts when any audited route has it: the scene sits on the home page, the scroll and the layer on every page.
-  assert.equal(assessImpression('impression', [{ ...built, pinnedScenes: 0 }, built]), null);
-  const missing = assessImpression('impression', [bare, { ...bare, smoothScroll: true }]);
-  assert.equal(missing.code, 'impression-motion');
-  assert.equal(missing.missing.length, 2);
-  assert.match(missing.message, /page changes that move/);
-  assert.match(missing.message, /a pinned scene/);
-  assert.match(missing.message, /Motion Tier: custom/);
-  assert.doesNotMatch(missing.message, /a smoothed scroll/);
-  assert.equal(assessImpression('impression', [bare]).missing.length, 3);
+
+  // Bare motionReady: true (an empty registerMotion(() => {})) fails impression-motion.
+  const bareFail = assessImpression('impression', [emptyGate]);
+  assert.equal(bareFail.code, 'impression-motion');
+  assert.equal(bareFail.missing.length, 1);
+  assert.match(bareFail.message, /bare motionReady gate or empty registerMotion/);
+
+  // Observed scroll-driven deltas, CSS/WAAPI animations, or pinned scenes pass without forcing Lenis, Interlude, or a 3-plate scene.
+  assert.equal(assessImpression('impression', [activeScrub]), null);
+  assert.equal(assessImpression('impression', [emptyGate, activeScrub]), null);
+  assert.equal(assessImpression('impression', [activeCss]), null);
+  assert.equal(assessImpression('impression', [activePin]), null);
+
+  // Explicit Lenis and Interlude opt-ins in the Art Direction Record are checked, while negations and rejected Easy: clauses are respected.
+  const optInRecord = [
+    '## Art Direction Record',
+    '- **Motion Tier:** impression — "GSAP ScrollTrigger horizontal track with Lenis smooth scroll and Interlude curtain"',
+  ].join('\n');
+  assert.deepEqual(impressionOptIns(optInRecord), { lenis: true, interlude: true });
+  const missingAddOns = assessImpression('impression', [activeScrub], { record: optInRecord });
+  assert.equal(missingAddOns.code, 'impression-motion');
+  assert.equal(missingAddOns.missing.length, 2);
+  assert.match(missingAddOns.message, /opt-in Lenis smooth scroll/);
+  assert.match(missingAddOns.message, /opt-in Interlude page transitions/);
+  assert.equal(assessImpression('impression', [{ ...activeScrub, smoothScroll: true, pageTransitions: true }], { record: optInRecord }), null);
+
+  const negatedRecord = [
+    '## Art Direction Record',
+    '- **Site Anti-Patterns:** Lenis scroll hijacking; Interlude curtains',
+    '- **Motion Tier:** impression — "Opposing diptych parallax on native scroll, no Lenis, without Interlude"',
+    '- **Decisions:**',
+    '  - Feature. Easy: Lenis smooth scroll and Interlude on every route. Ours: native scroll with GSAP ScrollTrigger',
+  ].join('\n');
+  assert.deepEqual(impressionOptIns(negatedRecord), { lenis: false, interlude: false });
+  assert.equal(assessImpression('impression', [activeScrub], { record: negatedRecord }), null);
 });
 
-test('an impression scene must change the screen; references are measured once', async () => {
-  const { assessImpression, SCENE_CHANGE, parseArgs: parse } = await import('../scripts/audit-composition.mjs');
-  const built = { smoothScroll: true, pageTransitions: true, pinnedScenes: 1 };
-  // One clock hand turning beside three lines of text: the scene exists and shows nothing.
-  const token = assessImpression('impression', [{ ...built, sceneChange: 0.002 }]);
-  assert.equal(token.code, 'impression-motion');
-  assert.match(token.message, /a pinned scene that carries the subject/);
-  assert.match(token.message, /only 0% of the screen changes/);
-  // Photographs changing across the stage pass; the best scene on any audited route counts.
-  assert.equal(assessImpression('impression', [{ ...built, sceneChange: 0.35 }]), null);
-  assert.equal(assessImpression('impression', [{ ...built, sceneChange: 0.01 }, { ...built, sceneChange: 0.58 }]), null);
-  assert.equal(assessImpression('impression', [{ ...built, sceneChange: SCENE_CHANGE }]), null);
-  // A scene that was not measured (another tier's run, an older report) is not judged on it.
-  assert.equal(assessImpression('impression', [built]), null);
+test('measureWide tracks live scroll-driven deltas without 3-plate checkpoints, and impression-motion.md documents Stage 4.5 Kinetic Sandbox', async () => {
+  const { parseArgs: parse } = await import('../scripts/audit-composition.mjs');
   assert.equal(parse(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--references', 'audit/references/references.md', '--refresh-references']).refreshReferences, true);
   const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   assert.match(source, /reference-measures\.json/);
-  // An arrival that plays once at load has run: animation starts are recorded from the first paint.
   assert.match(source, /addInitScript\(\(\) => \{ window\.__animationsStarted = \[\]/);
   assert.match(source, /const names = new Set\(window\.__animationsStarted \?\? \[\]\)/);
+  assert.match(source, /scrollAnimated:\s*scrollAnimatedSet\.size/);
+  assert.doesNotMatch(source, /\[0\.08,\s*0\.5,\s*0\.92\]/, 'no 3-stop 3-plate checkpoint prescription');
+
+  const guide = (await import('node:fs')).readFileSync(new URL('../.agents/skills/astro-site-design/references/impression-motion.md', import.meta.url), 'utf8');
+  assert.match(guide, /Stage 4\.5 Kinetic Sandbox/);
+  assert.match(guide, /html\[data-motion-ready="true"\]/);
+  assert.match(guide, /clearProps:\s*'transform'/);
+  assert.match(guide, /record:motion -- --base <origin> --route \/ --wheel --filmstrip/);
+  assert.match(guide, /--lenis/);
+  assert.match(guide, /--interlude-src/);
+  assert.match(guide, /--css-scene/);
+  assert.doesNotMatch(guide, /data-plate="3"\] \{ animation-range:/);
 });
 
-test('an impression scene must hold its finished last step before the stage scrolls away', async () => {
-  const { assessImpression, SCENE_HOLD, sceneHold } = await import('../scripts/audit-composition.mjs');
-  const built = { smoothScroll: true, pageTransitions: true, pinnedScenes: 1, sceneChange: 0.5 };
-  // The last step ends at contain 100%: complete as the stage leaves.
-  const gone = assessImpression('impression', [{ ...built, sceneHold: 0 }]);
-  assert.equal(gone.code, 'impression-motion');
-  assert.match(gone.message, /a pinned scene that holds its last step/);
-  assert.match(gone.message, /only 0\.00 of a screen/);
-  assert.match(gone.message, /contain 70% on a 300svh track/);
-  // contain 90% on a 300svh track leaves 0.2 of a screen: still too little.
-  assert.match(assessImpression('impression', [{ ...built, sceneHold: 0.2 }]).message, /0\.20 of a screen/);
-  // contain 70% on 300svh leaves 0.6; the longest hold on any route counts; unmeasured scenes are not judged.
-  assert.equal(assessImpression('impression', [{ ...built, sceneHold: SCENE_HOLD }]), null);
-  assert.equal(assessImpression('impression', [{ ...built, sceneHold: 0.1 }, { ...built, sceneHold: 0.8 }]), null);
-  assert.equal(assessImpression('impression', [{ ...built, sceneHold: null }]), null);
-  // The measure runs in the page and reads only scroll-driven animations on the scene's track.
-  const source = sceneHold.toString();
-  assert.match(source, /getAnimations\(\{ subtree: true \}\)/);
-  assert.match(source, /instanceof DocumentTimeline/);
-  // The recipe in the guide holds: its last step ends by contain 70% on its 300svh track.
-  const guide = (await import('node:fs')).readFileSync(new URL('../.agents/skills/astro-site-design/references/impression-motion.md', import.meta.url), 'utf8');
-  assert.match(guide, /\.scene \{ block-size: 300svh;/);
-  assert.match(guide, /data-plate="3"\] \{ animation-range: contain 50% contain 70%; \}/);
-  assert.doesNotMatch(guide, /contain \d+% contain (?:9\d|100)%/);
+test('default CLI runs gate stylistic layout advisories behind --editorial-hints while keeping 100% of FLOOR and fold checks active', () => {
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/']).editorialHints, false);
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--editorial-hints']).editorialHints, true);
+  assert.deepEqual([...EDITORIAL_HINTS], [
+    'kicker-openings',
+    'accent-word',
+    'split-openings',
+    'card-grids',
+    'repeated-neighbours',
+    'repeated-run',
+    'no-full-width-media',
+    'even-rhythm',
+    'arrow-links',
+    'closing-band',
+    'split-hero',
+    'uniform-gallery',
+  ]);
+
+  const busyModel = page([
+    section({ kicker: true, split: true, cardGrid: true, mediaCount: 3, ground: true, itemRun: 4 }),
+    section({ kicker: true, split: true, cardGrid: true, mediaCount: 3, ground: true }),
+    section({ kicker: true, split: true, mediaCount: 1 }),
+    section({ centered: true, action: true, ground: true }),
+  ], {
+    splitHero: true,
+    uniformGallery: 8,
+    arrowActions: 6,
+    accentWord: 'Craft',
+    accentHeadings: 2,
+    headings: 5,
+    sectionGaps: [96, 96, 98],
+    softPhotos: [{ shown: 1440, natural: 800, src: 'hero.webp' }],
+    collisions: [{ over: 'Heading', under: 'Caption', y: 200 }],
+    legibility: {
+      cut: [{ text: 'Clipped label', lost: 0.4, y: 120 }],
+      squeezed: [{ text: 'Narrow card', lines: 3, perLine: 5.2, y: 300 }],
+      tiny: [{ text: 'Micro text', size: 7.5, y: 400 }],
+      unreadable: [{ text: 'White over sky', low: 0.65, y: 500 }],
+      covered: [{ text: 'Under stamp', hidden: 0.5, y: 600 }],
+      edge: [{ text: 'Flush copy', edge: 'left', y: 700 }],
+      placeholder: [{ text: '079 __ __ __', y: 800 }],
+      stranded: [{ text: 'Venir ?', mark: '?', y: 850 }],
+    },
+    hero: { words: 12, actions: 1, filled: 1, strip: 0, foldCutControl: true },
+  });
+
+  const defaultCliFindings = assessComposition(busyModel, { editorialHints: false }).map((f) => f.code);
+  for (const floorCode of FLOOR) {
+    assert.ok(defaultCliFindings.includes(floorCode), `FLOOR check ${floorCode} must remain active when editorialHints is false`);
+  }
+  assert.ok(defaultCliFindings.includes('hero-fold-cut'));
+  assert.ok(defaultCliFindings.includes('text-stranded'));
+  for (const hintCode of EDITORIAL_HINTS) {
+    assert.ok(!defaultCliFindings.includes(hintCode), `stylistic advisory ${hintCode} must be suppressed unless --editorial-hints is enabled`);
+  }
+
+  const fullFindings = assessComposition(busyModel, { editorialHints: true }).map((f) => f.code);
+  for (const hintCode of EDITORIAL_HINTS) {
+    assert.ok(fullFindings.includes(hintCode), `stylistic advisory ${hintCode} must appear when editorialHints is true`);
+  }
+  assert.deepEqual(assessFloor(busyModel).map((f) => f.code).sort(), [...FLOOR].sort());
+  assert.deepEqual(new Set(assessStylistic(busyModel).map((f) => f.code)), new Set(EDITORIAL_HINTS));
 });
 
 test('legibility defects always fail on every site; kicker-openings and accent-word stay advisory even for sourced worlds', async () => {

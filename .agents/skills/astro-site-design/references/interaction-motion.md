@@ -1,6 +1,6 @@
 # Interaction motion and polish review
 
-Read when implementing or reviewing motion on controls, menus, disclosures, dialogs, toasts, cards, hover/press feedback or page-level reveals, or when an existing animation feels slow, jumpy or janky. The Art Direction Record's `Motion Tier` decides whether the site carries motion and which focal moment deserves authorship. When migrating a Framer or Webflow site under an explicit brief for faithful motion parity, read `site-migration/references/motion-extraction.md` and run `npm run migration:extract-motion` before implementing transitions. This reference turns that decision into interface mechanics that pass a strict review. Separate repeated UI controls from section and hero choreography: controls (buttons, tabs, menus, disclosures) stay fast and quiet, while hero arrivals, scroll choreography, pointer spotlights and progressive-enhancement effects (`src/lib/behaviours.ts`, [motion effects toolbox](motion-effects-toolbox.md)) are encouraged on every tier as long as content starts visible without JavaScript, causes zero layout shift and honours `prefers-reduced-motion`.
+Read when implementing or reviewing motion on repeated UI controls (buttons, links, menus, disclosures, dialogs, popovers, tabs, toasts, cards, hover/press states) or whole-page motion on `Motion Tier: task` and `editorial`. **Scope boundary:** the sub-300 ms duration caps, CSS-first dependency restraint, and no-stylistic-movement rules in this file govern repeated interface controls across all tiers plus page-level motion on `task` and `editorial` sites. When the Art Direction Record selects `Motion Tier: impression`, opening arrivals and scroll-driven showcase choreography follow [impression-motion.md](impression-motion.md) (`src/lib/motion.ts`, GSAP + `ScrollTrigger`, proven in the Stage 4.5 Kinetic Sandbox), while repeated UI controls on that same `impression` site still obey the fast, interruptible control rules below. When migrating a Framer or Webflow site under an explicit brief for faithful motion parity, read `site-migration/references/motion-extraction.md` and run `npm run migration:extract-motion` before implementing transitions. Progressive-enhancement effects (`src/lib/behaviours.ts`, [motion effects toolbox](motion-effects-toolbox.md)) keep content visible without JavaScript, add zero layout shift, and stand still under `prefers-reduced-motion: reduce`.
 
 ## Decide whether it moves
 
@@ -27,7 +27,7 @@ Apply a three-tier **Motion hierarchy** in every viewport: **Hero** (the one foc
 
 ## Choose the cheapest tool that works
 
-Walk down this list and stop at the first fit. Do not add a dependency for an effect the existing stack expresses cleanly.
+For UI controls and `task` or `editorial` pages, walk down this list and stop at the first fit so you do not add a library for an effect CSS expresses cleanly (`Motion Tier: impression` showcase choreography uses `src/lib/motion.ts` from `npm run setup:impression`; see [impression-motion.md](impression-motion.md)):
 
 | Need | Tool |
 | --- | --- |
@@ -154,7 +154,7 @@ Rendered acceptance follows the root/site verification rules: headless Chromium 
 - Replay the motion slowly: the browser's Animations panel at 10–25 % speed, or a temporary 2–5× duration. Check that crossfades blend, easing does not stop abruptly, `transform-origin` is right and coordinated properties stay in sync.
 - Walk every state: hover, focus, active, open, closed, loading and error.
 - Try touch on an actual device or touch emulation for hover gating and gestures, and say which was used.
-- Dial in motion timing and spring values live during review with `npm run design:review`'s **Tune** panel (auto token sliders or an opt-in `<script type="application/json" id="review-tuner">` manifest on concepts and local prototypes), then write the settled values into CSS tokens without leaving tuning UI in shipped templates.
+- Dial in motion timing and spring values live during review with `npm run design:review`'s **Pause/Resume** toggle (pausing GSAP timelines and Lenis scroll together) and **Tune** panel (auto token sliders or an opt-in `<script type="application/json" id="review-tuner">` manifest on concepts and local prototypes), then write the settled values into CSS tokens without leaving tuning UI in shipped templates.
 - If a value depends on feel that cannot be judged from code, say so instead of presenting a guess as settled.
 
 ## Review report

@@ -35,6 +35,10 @@ Read the brief (`PRODUCT.md` when present), audience/task evidence, route invent
 
 For every new site, new direction, or overhaul, complete [reference research](references/reference-research.md) before concepts: decompose the brief into 3 to 5 literal visible traits with cross-field analogs, find at least eight candidates, capture them, score each on one card, select at least three above the bar, reconcile brief adjectives against any owner-supplied references under `### Brief vs. references`, and measure at least one selected real site with `npm run design:world -- digest` (plus `layers` on layered craft worlds), verified by `npm run check:art-direction -- --require-record --require-references`. Use `npm run design:review` for the side-by-side comparison of two or three structurally distinct directions before Astro implementation. Then read [distinctive direction](references/distinctive-direction.md) to name the **governing idea** and record at least three `Decisions` (`Easy: ... Ours: ...`).
 
+### Creative Mode (Stages 4–5)
+
+During Stages 4 and 5, work in **Creative Mode** rather than defensive checklist compliance: anchor every visual decision in the brief, the measured `digest` numbers (including `## Motion runtime`), structural opening and pacing divergence via `npm run design:layout -- --avoid <prior-ids>`, real photography and cutouts (`npm run design:craft -- aperture`), and one subject-specific Motion Thesis on `Motion Tier: impression` sites. `npm run audit:composition` enforces only hard legibility and photo-resolution floors by default, keeping layout-style advisories behind `--editorial-hints` so distinct layouts are never flattened into one five-section ledger.
+
 ### Owner craft instincts (non-motif)
 
 When `PRODUCT.md` names an owner craft instincts path under `Operating Context` (for example `~/.baseline/craft-instincts.md`) or `~/.baseline/craft-instincts.md` exists on the machine, read it before concepts and reviews as an evaluation lens alongside the site brief. Keep only reusable craft and ergonomics sensibilities there — density tolerance, card-chrome restraint, copy tells, mobile legibility habits, and motion restraint — split into `Confirmed` and `To confirm` (`[guess]`) sections. Never put client palettes, font pairings, signatures, or layout motifs into that file: every site derives its own visual world from its brief and references so sibling sites stay visually distinct.
@@ -52,11 +56,12 @@ Write `Opening: content` or `Opening: hero` in each page brief (`new-site-workfl
 
 ## Define the visual system
 
-- **Palette and physics:** derive color from the subject, brand, or photography rather than defaulting to warm beige + terracotta or dark slate + neon. Define 3-tier surfaces (`--color-page`, `--color-surface`, `--color-elevated`), borders, and corner treatment.
+- **Palette and physics:** derive color from the subject, brand, or photography rather than defaulting to warm beige + terracotta or dark slate + neon. Define 3-tier surfaces (`--color-page`, `--color-surface`, `--color-elevated`), `--color-subtle` (`|Lc| >= 45` quiet structural ink), borders, and corner treatment; seed dark-native worlds directly with `npm run design:tokens -- --init-client --lane <lane-id> --dark-first`.
 - **Structural vs. interactive color separation:** assign each color role either to read-only structure or to interactive actions, never both, so static labels and borders do not imitate clickable controls.
-- **Typography discipline:** default to at most 2 font families (or 1 versatile sans across weights) and `.tabular-nums` for aligned numbers; add a 3rd monospace or display voice when the brief, code content, or reference world earns it (for example printed bibs, tickets, schedules, or code tools). Keep body prose `<= 65ch`, tight display tracking (`-0.02em` to `-0.05em`), and text `>= 13px` (`0.8125rem`) above the fold.
+- **Typography discipline:** default to at most 2 font families (or 1 versatile sans across weights) and `.tabular-nums` for aligned numbers; add a 3rd monospace or display voice when the brief, code content, or reference world earns it (for example printed bibs, tickets, schedules, or code tools). Use `--text-display*` fluid display tokens (exempt from the prose `2.5` ratio and supporting `cqi` container sizing) for monumental hero or stage lettering. Keep body prose `<= 65ch`, tight display tracking (`-0.02em` to `-0.05em`), and text `>= 13px` (`0.8125rem`) above the fold.
 - **Inline Editorial Contrast Accent:** omit `.font-accent` italic splits inside headings by default. Introduce an italic accent only when an established brand voice specifies it, used either once in the page heading or consistently across every heading rather than sprinkled sporadically.
-- **Earned labels and chrome:** start plain marketing sections directly with `<h1>` or `<h2>` and skip decorative filler chips, fake `"LIVE"`/`"SCROLL"` cues, and nested card-in-card boxes. Keep printed labels, codes, dates, counters, or dotted meta lines whenever they carry real subject data (tickets, programmes, bibs, tables, registers, schedules, or editorial indices); `audit:composition` reports `kicker-openings` and `accent-word` as advisory signals, never as build blockers.
+- **Earned labels and chrome:** start plain marketing sections directly with `<h1>` or `<h2>` and skip decorative filler chips, unearned `01 // Services` section counters, fake `"LIVE"`/`"SCROLL"` cues, and nested card-in-card boxes. Keep printed labels, codes, lot numbers, chapter folios, dates, counters, or dotted meta lines whenever they carry real subject data (tickets, programmes, bibs, tables, registers, schedules, or editorial indices); `audit:composition` keeps stylistic layout hints behind `--editorial-hints` so earned chrome never blocks a build.
+- **Inline SVG boundary (all lanes):** reserve inline `<svg>` strictly for small UI icons (`<= 24px`), geometric brand marks (`npm run design:craft -- sign`), and real data charts; never hand-code multi-part SVG illustrations of products, hardware, buildings, portraits, or scenes, because synthetic vector drawings flatten craft across every lane. Use real photography, transparent alpha cutouts (`npm run design:craft -- aperture`), two-ink plates (`npm run design:craft -- ink`), or raster/3D renders instead.
 - **Purpose reads before style:** when a signature moment or interactive stage competes with immediate comprehension, move it behind or around the primary message so visitors understand the offer before exploring the stage.
 - **Asymmetric polish on the primary control:** invest extra browser iteration in the page's single primary task or conversion control, including its mobile scroll and sticky behavior, before polishing secondary sections.
 - **Asset generation pre-flight:** generated expressive imagery embeds the Narrative Metaphor and its visible application rather than generic prompts. Functional icons, factual diagrams, and faithful brand assets are exempt.
@@ -64,22 +69,22 @@ Write `Opening: content` or `Opening: hero` in each page brief (`new-site-workfl
 
 ### Record the motion tier
 
-Record when motion shapes the architecture or brief:
+Required for every new site or direction at Stage 4 (`--require-references`; optional on `--require-record` alone for older sites):
 
-`- **Motion Tier:** impression | custom | editorial | task — "<client words or architectural rationale>"`
+`- **Motion Tier:** impression | editorial | task | custom — "<client words or architectural rationale>"`
 
 | Tier | Choose when | What the site carries |
 | --- | --- | --- |
-| `task` | Quick task completion; motion is feedback only | Quiet CSS transitions, native scroll |
-| `editorial` | Reading rhythm or tactile reveals support content | CSS scroll-linked motion (`animation-timeline: view()`) and subtle `transitionStyle` |
-| `impression` | Using Baseline's smooth-scroll + crossfade + sticky-track stack | Lenis ([smooth scroll](../astro-site-design/references/smooth-scroll.md)), `[data-interlude]`, pinned scene ([impression motion](../astro-site-design/references/impression-motion.md)) |
-| `custom` | Bespoke expressive motion or stark zero-motion | 2.5D parallax, WebGL/Three.js, custom `<ClientRouter />`, or zero-motion per [capability routing](references/capability-routing.md) |
+| `impression` | Flagship studios, agencies, portfolios, product launches, hospitality venues, and brand sites (default for showcase and brand work) | `npm run setup:impression` (`src/lib/motion.ts` + synchronous FOUC-free `MotionHead` gate + `page-budget.json` `scriptKB: 200`), 1 opening arrival + 1 brief-specific signature kinetic mechanism proven in the Stage 4.5 Kinetic Sandbox ([impression motion](../astro-site-design/references/impression-motion.md)); `--lenis` ([smooth scroll](../astro-site-design/references/smooth-scroll.md)), `--interlude-src`, and `--css-scene` stay explicit opt-ins |
+| `editorial` | Long-form publications, essays, monographs, and reading-led stories | CSS scroll-linked motion (`animation-timeline: view()`) and subtle `SiteShell transitionStyle`, native scroll |
+| `task` | Utilities, documentation, directories, dashboards, schedules, and forms | Quiet CSS feedback transitions, native scroll |
+| `custom` | Bespoke fixed-stage 2.5D parallax, WebGL/Three.js worlds, or stark zero-motion manifestos | Custom runtime or zero-motion architecture per [capability routing](references/capability-routing.md) |
 
 ### Record the layout grid
 
-Record when a directional grid or freeform stage governs composition:
+Record when a directional grid or freeform stage governs composition (naming this site's own column track ranges rather than copying one stock rail):
 
-`- **Layout Grid:** columns — <column starts> | intrinsic — <why equal items or reading column fits> | freeform — <stage/poster/utility layout>`
+`- **Layout Grid:** columns — <column track ranges per role> | intrinsic — <why equal items or reading column fits> | freeform — <stage/poster/utility layout>`
 
 ### Signature header & navigation archetype
 
@@ -107,8 +112,8 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Borders: [Hairline 1px / 8px radius / pill / sharp]
   - Spatial Density: [Compact / Standard / Spacious]
 - **Site Anti-Patterns:** [First concrete ban; second concrete ban; optional third ban]
-- **Motion Tier:** [optional: task | editorial | impression | custom — "<rationale>"]
-- **Layout Grid:** [optional: columns — starts | intrinsic — reason | freeform — structure]
+- **Motion Tier:** [required at Stage 4: impression | editorial | task | custom — "<rationale>"]
+- **Layout Grid:** [optional: columns — track ranges | intrinsic — reason | freeform — structure]
 - **Header:** [optional: capsule | hairline | bar | world | minimal | overlay | none — rationale]
 - **Governing Idea:** [for a new direction: what makes the site unmistakable]
 - **Signature Moments:** [for a new direction: per page archetype, opening moment and capability]

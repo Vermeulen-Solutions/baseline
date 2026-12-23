@@ -2,7 +2,7 @@
 
 Read at the concept checkpoint of a new site or a significant redesign, before choosing the lane, and again when a rendered page looks competent but forgettable. The lanes, tokens and recipes give a site a consistent surface; they do not give it an idea. Sites built from them alone come out alike: a kicker label, a heading on the left and a lead on the right, a grid of equal cards, a band of a different colour, the same again, a centred closing call to action. Every check passes and nobody remembers the site.
 
-The sites people remember in the same sectors (a school, a church, a sports club, a sculptor, a village association) make a few decisions that come from the subject, hold them on every page, and then build them out in craft: every section is an object from the subject's world, dressed in its materials, with type, depth and motion of its own. This reference turns the decisions into steps; [world building](world-building.md) builds them. Restraint is not the goal: a page reduced to headings, paragraphs and photographs is the template however tidy it is. Record the results in the Art Direction Record (see [the record's extra fields](#record-it)).
+The sites people remember in the same sectors (a school, a church, a sports club, a sculptor, a village association, an architecture practice, a product studio) make a few decisions that come from the subject, hold them on every page, and then build them out in craft in **Creative Mode**: anchor structure in the brief, the measured `design:world -- digest`, structural opening divergence from `npm run design:layout -- --avoid <prior-ids>`, real photography and cutouts (`npm run design:craft -- aperture`), and one subject-specific kinetic thesis on `Motion Tier: impression` sites rather than defensive checklist compliance. Restraint is not a goal on its own: a page reduced to headings, paragraphs and boxed photographs is the template however tidy it is. Record the results in the Art Direction Record (see [the record's extra fields](#record-it)).
 
 A trial build that followed these steps but took the easy answer at each one (the example idea from the table, a split hero called a "signature moment", every photograph in the same frame) produced a tidier version of the same template. Each step below therefore says what does not count.
 
@@ -32,7 +32,7 @@ The world changes how a page looks; the page grammar changes what a page is. Pic
 - **Chaptered editorial** (long-form story, manifesto, monograph): hard ground cuts between chapters and folio or margin progress; **forbids** fixed floating navigation bars, media bleeding behind body prose, centred hero copy, and button-island closings.
 - **Live surface** (tool, booking utility, interactive schedule or calculator): opens directly on the working feature on the first screen; **forbids** a marketing hero above the tool, decorative taglines, and scroll-narrative acts ahead of utility.
 - **Catalogue and index** (portfolios, works, collections, menus): a few works shown large and the rest in a previewing index; **forbids** repeating uniform thumbnail card grids across sections and multi-paragraph introductions that push the index below the fold.
-- **Narrative showcase** (launches, studios, spatial or impression stories): one linear visual arc building to a deliberate peak; **forbids** visible section numbering or index chrome, two competing peaks, and administrative FAQ or specification blocks padded to full-viewport height.
+- **Narrative showcase** (launches, studios, spatial or impression stories): one linear visual arc building to a deliberate peak; **forbids** unearned decorative section counters (`01 // About`, `02 // Services` stamped onto unnumbered marketing bands; subject-authentic model codes, dates, or coordinates remain valid), two competing peaks, and administrative FAQ or specification blocks padded to full-viewport height.
 - **Reference and schedule** (clubs, institutions, timetables, directories): high-clarity scannable rows and signs; **forbids** viewport-filling decorative heroes, ambient loops behind data tables, and card boxes wrapping ruled lists.
 
 ## 2. Set content as the real object it is
@@ -83,8 +83,9 @@ These are **never** signature moments, however they are styled: a heading beside
 | A timeline or programme with dates set very large | Churches, clubs, festivals, schools | `IndexList` with dated `lead`, `--index-title-size` raised, tabular figures |
 | Moving between pages as one object: the picked entry's photograph, title and date travel into the page they open, and back | Catalogues, portfolios, programmes | `SiteShell transitionStyle`, the parts marked at both ends (`data-vt-part` / `data-vt-hero-part`, `[data-vt-title]` / `[data-vt-hero-title]`), `data-arrive` |
 | A ground that opens as it arrives | A long home page that needs a turn | `.bleed` + `data-scroll="open"` |
+| One brief-specific signature kinetic mechanism (`Motion Tier: impression`) | Studios, launches, architecture, venues, brands | GSAP + `ScrollTrigger` via `npm run setup:impression` (horizontal gallery track, opposing diptych parallax, Z-sandwiched `--text-display*` behind a `design:craft -- aperture` alpha cutout, spatial sheet unfurl, or product instrument; proven in the Stage 4.5 Kinetic Sandbox) |
 
-The home page's moment is in its first two screens. One moment per page: two compete; five are a demo. Check it on the rendered page at 1440px and 390px with the thumbnail test, and with `npm run audit:composition`, whose `no-signature`, `split-hero` and `uniform-gallery` findings name the usual misses.
+The home page's moment is in its first two screens. One moment per page: two compete; five are a demo. Check it on the rendered page at 1440px and 390px with the thumbnail test, and with `npm run audit:composition` (add `--editorial-hints` when auditing for template openings and uniform galleries).
 
 ## 5. Plan the page's pacing by weight
 
@@ -120,7 +121,7 @@ Owner photographs are often phone pictures of different ages, light and colour. 
 
 ## 7. Check for the template look
 
-Before broad implementation, and on every rendered primary route, run `npm run audit:composition` and look at the page from across the room:
+Before broad implementation, and on every rendered primary route, run `npm run audit:composition` (which enforces hard legibility and photo-resolution floors by default; pass `--editorial-hints` when auditing an editorial or world-built layout for template tells) and look at the page from across the room:
 
 - Cover the logo: could this be any organisation's site in the same sector? Name the elements that say whose it is.
 - Is the hero a heading beside a photograph? That is the template's opening, however good the photograph.
