@@ -548,19 +548,45 @@ async function tabThrough(page, route, width, tabs, issues) {
 // Measures one route at the phone width (weight, fonts, JSON-LD, islands, first viewport, targets,
 // focus, layout shift), then at the desktop width (first viewport, focus, layout shift).
 // Link previews (WhatsApp is the usual one) drop a picture over about 600 KB.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+function isLoopbackOrigin(origin) {
+  try { return LOOPBACK_HOSTS.has(new URL(origin).hostname.toLowerCase()); } catch { return false; }
+}
+
 export const SHARE_IMAGE_MAX_KB = 600;
 export async function shareImageIssues(page, pageUrl, content) {
   if (!content.trim()) return [{ kind: 'share-image', value: 'missing', detail: 'no og:image: link previews show no picture' }];
-  let url;
-  try { url = new URL(content, pageUrl).href; } catch { return [{ kind: 'share-image', value: content.slice(0, 80), detail: 'not a URL' }]; }
+  let parsed;
+  try { parsed = new URL(content, pageUrl); } catch { return [{ kind: 'share-image', value: content.slice(0, 80), detail: 'not a URL' }]; }
+  const url = parsed.href;
+  const pageOrigin = (() => { try { return new URL(pageUrl).origin; } catch { return null; } })();
+  const localFallbackUrl = (pageOrigin && isLoopbackOrigin(pageOrigin) && parsed.origin !== pageOrigin)
+    ? new URL(`${parsed.pathname}${parsed.search}`, pageOrigin).href
+    : null;
+  const inspectResponse = async (response, targetUrl) => {
+    if (!response.ok()) return [{ kind: 'share-image', value: `HTTP ${response.status()}`, detail: targetUrl }];
+    const size = kb((await response.body()).length);
+    if (!/^image\//.test(response.headers()['content-type'] ?? '')) return [{ kind: 'share-image', value: response.headers()['content-type'] || 'no content type', detail: `${targetUrl} is not an image` }];
+    if (size > SHARE_IMAGE_MAX_KB) return [{ kind: 'share-image', value: size, limit: SHARE_IMAGE_MAX_KB, detail: `${targetUrl}: link previews drop it` }];
+    return [];
+  };
   try {
     const response = await page.request.get(url, { timeout: 30000 });
-    if (!response.ok()) return [{ kind: 'share-image', value: `HTTP ${response.status()}`, detail: url }];
-    const size = kb((await response.body()).length);
-    if (!/^image\//.test(response.headers()['content-type'] ?? '')) return [{ kind: 'share-image', value: response.headers()['content-type'] || 'no content type', detail: `${url} is not an image` }];
-    if (size > SHARE_IMAGE_MAX_KB) return [{ kind: 'share-image', value: size, limit: SHARE_IMAGE_MAX_KB, detail: `${url}: link previews drop it` }];
-  } catch (error) { return [{ kind: 'share-image', value: 'unreachable', detail: `${url}: ${String(error.message).split('\n')[0].slice(0, 80)}` }]; }
-  return [];
+    if (!response.ok() && response.status() === 404 && localFallbackUrl) {
+      const localResponse = await page.request.get(localFallbackUrl, { timeout: 30000 });
+      if (localResponse.ok()) return await inspectResponse(localResponse, localFallbackUrl);
+    }
+    return await inspectResponse(response, url);
+  } catch (error) {
+    if (localFallbackUrl) {
+      try {
+        return await inspectResponse(await page.request.get(localFallbackUrl, { timeout: 30000 }), localFallbackUrl);
+      } catch (localError) {
+        return [{ kind: 'share-image', value: 'unreachable', detail: `${url} (local fallback ${localFallbackUrl}): ${String(localError.message).split('\n')[0].slice(0, 80)}` }];
+      }
+    }
+    return [{ kind: 'share-image', value: 'unreachable', detail: `${url}: ${String(error.message).split('\n')[0].slice(0, 80)}` }];
+  }
 }
 
 // WCAG 2.x A/AA (2.2 included), serious and critical impact only: the violations that block people.

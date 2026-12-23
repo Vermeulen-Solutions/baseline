@@ -7,7 +7,7 @@ import {
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
   formatIssue, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, jsonLdGraphIssues, metadataIssues, duplicateIssues,
   artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches,
-  runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues,
+  runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, shareImageIssues,
 } from '../scripts/check-quality.mjs';
 
 test('JSON-LD graphs: ids defined once, references resolved, no rating on the site\'s own organization', () => {
@@ -30,6 +30,68 @@ test('titles and descriptions are sized for search results; noindex pages need o
   assert.deepEqual(metadataIssues({ ...ok, description: 'Short.' }, limits).map(i => i.kind), ['description']);
   assert.deepEqual(metadataIssues({ ...ok, description: 'x'.repeat(161) }, limits).map(i => i.limit), [160]);
   assert.deepEqual(metadataIssues({ ...ok, description: '', noindex: true }, limits), []);
+});
+
+test('shareImageIssues falls back to loopback preview origin on DNS/404 for undeployed site URLs while keeping production strict', async () => {
+  const makeResp = (status, contentType = 'image/jpeg', bytes = 1024) => ({
+    ok: () => status >= 200 && status < 300,
+    status: () => status,
+    headers: () => ({ 'content-type': contentType }),
+    body: async () => Buffer.alloc(bytes),
+  });
+  const calls = [];
+  const localOkPage = {
+    request: {
+      get: async (url) => {
+        calls.push(url);
+        if (url.startsWith('https://undeployed.example')) throw new Error('getaddrinfo ENOTFOUND undeployed.example');
+        if (url === 'http://127.0.0.1:4321/og-cover.jpg') return makeResp(200, 'image/jpeg', 4096);
+        return makeResp(404, 'text/html', 12);
+      },
+    },
+  };
+  assert.deepEqual(await shareImageIssues(localOkPage, 'http://127.0.0.1:4321/', 'https://undeployed.example/og-cover.jpg'), []);
+  assert.deepEqual(calls, ['https://undeployed.example/og-cover.jpg', 'http://127.0.0.1:4321/og-cover.jpg']);
+
+  // Oversized local fallback still fails.
+  const localBigPage = {
+    request: {
+      get: async (url) => {
+        if (url.startsWith('https://undeployed.example')) throw new Error('ENOTFOUND');
+        return makeResp(200, 'image/jpeg', 700 * 1024);
+      },
+    },
+  };
+  const bigIssues = await shareImageIssues(localBigPage, 'http://localhost:4321/', 'https://undeployed.example/huge.jpg');
+  assert.equal(bigIssues.length, 1);
+  assert.equal(bigIssues[0].kind, 'share-image');
+  assert.equal(bigIssues[0].limit, 600);
+
+  // Pre-deploy 404 on a live domain falls back to local preview when the new image exists locally.
+  const preDeployPage = {
+    request: {
+      get: async (url) => {
+        if (url === 'https://live.example/og-new.jpg') return makeResp(404, 'text/html', 10);
+        if (url === 'http://127.0.0.1:4321/og-new.jpg') return makeResp(200, 'image/jpeg', 2048);
+        return makeResp(404);
+      },
+    },
+  };
+  assert.deepEqual(await shareImageIssues(preDeployPage, 'http://127.0.0.1:4321/', 'https://live.example/og-new.jpg'), []);
+
+  // Production non-loopback origin never falls back.
+  const prodCalls = [];
+  const prodPage = {
+    request: {
+      get: async (url) => {
+        prodCalls.push(url);
+        throw new Error('ENOTFOUND');
+      },
+    },
+  };
+  const prodIssues = await shareImageIssues(prodPage, 'https://live.example/', 'https://cdn.example/og.jpg');
+  assert.equal(prodIssues[0].value, 'unreachable');
+  assert.deepEqual(prodCalls, ['https://cdn.example/og.jpg']);
 });
 
 test('metadataIssues flags raw markdown in meta descriptions without false positives on benign punctuation', () => {
