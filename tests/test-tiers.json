@@ -550,5 +550,9 @@
   "check-i18n-format.test.mjs": {
     "tier": "unit",
     "reason": "Static language-independent JS/TS/Astro locale formatting and date-bug checks with temporary directory traversal; no network or browser"
+  },
+  "audit-motion.test.mjs": {
+    "tier": "unit",
+    "reason": "Deterministic motion glitch rules, CLI argument validation, check-quality opening arrival settle logic, and review overlay GSAP/Lenis pause/speed contracts; no browser"
   }
 }

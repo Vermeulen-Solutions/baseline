@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArgs, ffmpegArgs, mp4Args, partPathFor, probeOutput } from '../scripts/record-motion.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, ffmpegArgs, mp4Args, partPathFor, probeOutput, filmstripLayout } from '../scripts/record-motion.mjs';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 // Portable: argument and conversion logic only; no browser or ffmpeg is launched.
 test('record:motion validates its arguments and refuses converted routes', () => {
@@ -16,6 +21,46 @@ test('record:motion validates its arguments and refuses converted routes', () =>
   assert.equal(mp4.out, 'clip.mp4'); assert.equal(mp4.fps, 24); assert.equal(mp4.fpsSet, true);
 });
 
+test('record:motion supports --wheel, --skip defaults and overrides, and --filmstrip contact sheet options', () => {
+  // Opening arrival (top of page) defaults --skip to 0.
+  const opening = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'open.mp4']);
+  assert.equal(opening.skip, 0);
+  assert.equal(opening.wheel, false);
+
+  // --wheel defaults --skip to 0 even when --scroll is non-zero.
+  const wheel = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'scroll.mp4', '--wheel', '--scroll', '400']);
+  assert.equal(wheel.wheel, true);
+  assert.equal(wheel.skip, 0);
+
+  // Non-opening pre-scrolled static clip retains 0.8s skip by default, and --skip overrides explicitly.
+  const scrolled = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'mid.gif', '--scroll', '800']);
+  assert.equal(scrolled.skip, 0.8);
+  const customSkip = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'open.mp4', '--skip', '1.25']);
+  assert.equal(customSkip.skip, 1.25);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--skip', '-1']), /--skip/);
+
+  // --filmstrip works standalone or alongside --out, and validates .png extension.
+  const stripOnly = parseArgs(['--base', 'http://127.0.0.1:4321', '--wheel', '--filmstrip', 'strip.png', '--filmstrip-frames', '6']);
+  assert.equal(stripOnly.filmstrip, 'strip.png');
+  assert.equal(stripOnly.filmstripFrames, 6);
+  assert.equal(stripOnly.out, undefined);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--filmstrip', 'strip.jpg']), /--filmstrip must point to a \.png/);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--filmstrip', 'strip.png', '--filmstrip-frames', '1']), /--filmstrip-frames/);
+
+  // Pure contact sheet layout computes non-overlapping grid cells.
+  const layout = filmstripLayout(8, { thumbWidth: 320, thumbHeight: 180 });
+  assert.equal(layout.cols, 4);
+  assert.equal(layout.rows, 2);
+  assert.equal(layout.cells.length, 8);
+  assert.ok(layout.cells[1].x > layout.cells[0].x + layout.cells[0].width);
+  assert.ok(layout.cells[4].y > layout.cells[0].y + layout.cells[0].height);
+
+  // Verify GSAP timeScale hook is wired alongside CDP playback rate.
+  const src = fs.readFileSync(path.join(ROOT, 'scripts/record-motion.mjs'), 'utf8');
+  assert.match(src, /window\.__baselineMotion\?\.gsap\?\.globalTimeline\?\.timeScale/);
+  assert.match(src, /window\.gsap\?\.globalTimeline\?\.timeScale/);
+});
+
 test('record:motion can film a page change, and back, from a link the clip clicks', () => {
   const options = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'change.gif', '--route', '/works/', '--navigate', '.card a', '--back']);
   assert.equal(options.navigate, '.card a');
@@ -29,6 +74,7 @@ test('GIF conversion uses a generated palette at the requested frame rate and wi
   assert.ok(args.includes('in.webm'));
   assert.match(args[args.indexOf('-vf') + 1], /^fps=12,scale=720:-1.*palettegen.*paletteuse/);
   assert.equal(args[args.indexOf('-t') + 1], '5');
+  assert.equal(args[args.indexOf('-ss') + 1], '0.8');
 });
 
 test('MP4 preset uses H.264 yuv420p faststart with even dimensions, atomic .part paths, and graceful ffprobe verification', () => {
@@ -38,6 +84,7 @@ test('MP4 preset uses H.264 yuv420p faststart with even dimensions, atomic .part
   assert.ok(args.includes('yuv420p'));
   assert.ok(args.includes('+faststart'));
   assert.match(args[args.indexOf('-vf') + 1], /fps=30,scale=trunc\(iw\/2\)\*2:trunc\(ih\/2\)\*2/);
+  assert.equal(args[args.indexOf('-ss') + 1], '0.8');
 
   const part = partPathFor('evidence/clip.mp4');
   assert.match(part, /\.clip\.part\.mp4$/);

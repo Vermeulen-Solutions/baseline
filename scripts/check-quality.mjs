@@ -577,6 +577,19 @@ function loadAxe() {
   return null;
 }
 
+export async function resolveFirstViewportHidden(page, {
+  readHidden = () => page.evaluate(firstViewportHidden),
+  isMotionReady = () => page.evaluate(() => document.documentElement.dataset.motionReady === 'true'),
+  settlePage = (ms) => settle(page, ms),
+  openingSettleMs = 1200,
+} = {}) {
+  const initial = await readHidden();
+  if (!initial.length) return { hidden: initial, settledOpening: false };
+  if (!(await isMotionReady())) return { hidden: initial, settledOpening: false };
+  await settlePage(openingSettleMs);
+  return { hidden: await readHidden(), settledOpening: true };
+}
+
 export async function measureRoute(browser, base, route, { tabs = 40, axe = null } = {}) {
   const url = new URL(route, base).href;
   const issues = [];
@@ -604,9 +617,10 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
       await context.close();
       continue;
     }
-    for (const hidden of await page.evaluate(firstViewportHidden)) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
+    const { hidden: hiddenElements, settledOpening } = await resolveFirstViewportHidden(page);
+    for (const hidden of hiddenElements) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
     for (const moving of await page.evaluate(firstViewportScrollMotion)) issues.push({ kind: 'first-viewport-scroll-motion', route, width: viewport.width, value: moving.sig, detail: moving.cause });
-    await settle(page);
+    if (!settledOpening) await settle(page);
     if (viewport === PHONE) {
       const sizes = await Promise.all(responses.map(async r => {
         let bytes = 0;

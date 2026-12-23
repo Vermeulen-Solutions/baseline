@@ -25,6 +25,7 @@
         pickMode: false,
         copyMode: false,
         motionPaused: false,
+        motionSpeed: 1,
         drawerOpen: false,
         tunerOpen: false,
         tunePickMode: false,
@@ -54,6 +55,8 @@
       this._pauseStyleEl = null;
       this._pausedAnims = [];
       this._pausedVideos = [];
+      this._pausedGsapTimelines = [];
+      this._pausedLenis = false;
       this._recentErrors = [];
       this._altHoldPick = false;
       this._selectYielding = false;
@@ -210,7 +213,7 @@
           <button type="button" class="btn" data-act="pick" aria-label="Comment tool" aria-pressed="false" title="Click element, drag region, Shift+click multiple, or hold Alt (c)">${ICONS.comment}<span>Comment</span></button>
           <button type="button" class="btn" data-act="tune" aria-pressed="false" aria-expanded="false" title="Open live tuner (t)">${ICONS.tune}<span>Tune</span></button>
           <button type="button" class="btn" data-act="copy-edit" aria-pressed="false" title="Click text to edit copy inline (e)">${ICONS.editText}<span>Edit text</span></button>
-          <button type="button" class="btn" data-act="pause-motion" aria-pressed="false" title="Pause CSS, WAAPI, and video motion (p)">${ICONS.pause}<span>Pause</span></button>
+          <button type="button" class="btn" data-act="pause-motion" aria-pressed="false" title="Pause CSS, WAAPI, GSAP, Lenis, and video motion (p)">${ICONS.pause}<span>Pause</span></button>
           <div class="nav-group" data-nav hidden>
             <button type="button" class="btn btn--icon" data-act="prev" aria-label="Previous page">‹</button>
             <select class="nav-select" aria-label="Select page or version"></select>
@@ -305,6 +308,7 @@
         this._eventSource = null;
       }
       this._setMotionPaused(false);
+      if (this.state.motionSpeed !== 1) this._setMotionSpeed(1);
       this._setReducedMotion(false);
       this.setStress('real');
       if (this._clsObserver) {
@@ -450,6 +454,7 @@
         }
         else if (act === 'copy-edit') this._setCopyMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.copyMode);
         else if (act === 'pause-motion') this._setMotionPaused(typeof data.enabled === 'boolean' ? data.enabled : !this.state.motionPaused);
+        else if (act === 'motion-speed') this._setMotionSpeed(data.speed);
         else if (act === 'reduced-motion') this._setReducedMotion(typeof data.enabled === 'boolean' ? data.enabled : !this._reducedMotion);
         else if (act === 'guides') this._setGuides(typeof data.enabled === 'boolean' ? data.enabled : !this._guidesOn);
         else if (act === 'set-stress') this.setStress(data.preset || 'real');
@@ -1750,6 +1755,7 @@
           pickMode: Boolean(this.state?.pickMode),
           copyMode: Boolean(this.state?.copyMode),
           motionPaused: Boolean(this.state?.motionPaused),
+          motionSpeed: this.state?.motionSpeed ?? 1,
           reducedMotion: Boolean(this._reducedMotion),
           guidesOn: Boolean(this._guidesOn),
           remixMode: Boolean(this._remixMode),
@@ -2575,6 +2581,37 @@
       }
     }
 
+    _gsapTimelines() {
+      const timelines = [];
+      const add = (tl) => { if (tl && !timelines.includes(tl)) timelines.push(tl); };
+      try { add(window.__baselineMotion?.gsap?.globalTimeline); } catch {}
+      try { add(window.gsap?.globalTimeline); } catch {}
+      return timelines;
+    }
+
+    setMotionSpeed(speed) {
+      this._setMotionSpeed(speed);
+    }
+
+    _setMotionSpeed(speed) {
+      const next = Number(speed);
+      if (!Number.isFinite(next) || next < 0.1 || next > 16) return;
+      this.state.motionSpeed = next;
+      for (const tl of this._gsapTimelines()) {
+        try {
+          if (typeof tl.timeScale === 'function') tl.timeScale(next);
+        } catch {}
+      }
+      try {
+        for (const anim of document.getAnimations?.() || []) {
+          const target = anim.effect?.target;
+          if (target instanceof Element && (target === this || this.contains(target))) continue;
+          try { anim.playbackRate = next; } catch {}
+        }
+      } catch {}
+      this._postShellState();
+    }
+
     _setMotionPaused(paused) {
       const next = Boolean(paused);
       if (next === this.state.motionPaused && (next ? Boolean(this._pauseStyleEl) : !this._pauseStyleEl)) return;
@@ -2596,6 +2633,28 @@
             try { video.pause(); this._pausedVideos.push(video); } catch {}
           }
         }
+        this._pausedGsapTimelines = [];
+        for (const tl of this._gsapTimelines()) {
+          try {
+            if (typeof tl.paused === 'function') {
+              if (!tl.paused()) {
+                tl.paused(true);
+                this._pausedGsapTimelines.push(tl);
+              }
+            } else if (typeof tl.pause === 'function') {
+              tl.pause();
+              this._pausedGsapTimelines.push(tl);
+            }
+          } catch {}
+        }
+        this._pausedLenis = false;
+        try {
+          const lenis = window.smoothScroll;
+          if (lenis && typeof lenis.stop === 'function' && !lenis.isStopped) {
+            lenis.stop();
+            this._pausedLenis = true;
+          }
+        } catch {}
         if (!this._pauseStyleEl && document.head) {
           const style = document.createElement('style');
           style.setAttribute('data-baseline-review-pause', '');
@@ -2612,6 +2671,18 @@
           try { video.play()?.catch?.(() => {}); } catch {}
         }
         this._pausedVideos = [];
+        for (const tl of this._pausedGsapTimelines || []) {
+          try {
+            if (typeof tl.paused === 'function') tl.paused(false);
+            else if (typeof tl.resume === 'function') tl.resume();
+            else if (typeof tl.play === 'function') tl.play();
+          } catch {}
+        }
+        this._pausedGsapTimelines = [];
+        if (this._pausedLenis) {
+          try { window.smoothScroll?.start?.(); } catch {}
+          this._pausedLenis = false;
+        }
         if (this._pauseStyleEl) {
           this._pauseStyleEl.remove();
           this._pauseStyleEl = null;
