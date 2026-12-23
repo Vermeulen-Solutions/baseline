@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.20.0",
+  "recordedAt": "2026-12-23T16:22:00.000Z",
+  "sourceCommit": "62e26b0bece758bad3e60d5e1404725b6530b090",
+  "sourceTree": "e578d017cc9ab5632bc772b1d6318bf719edb964",
+  "scope": "Minor release after 0.19.0 introducing studio-grade Four-Act GSAP motion craft and kinetic showcase benchmarking, the GSAP Astro runtime scaffold (`setup:impression`) and deterministic `audit:motion` glitch detector, wheel filmstrip recording in shared static profiles, display-scale (`--text-display*`) / APCA `--color-subtle` / `--dark-first` token unblocking, de-homogenized `audit:composition`, UI state guardrails (`font-weight-state-shift`, URL-synced tabs/filters), brief reconciliation and `[guess]` gating, static sync parity, and loopback `og:image` fallback in `check:quality` (PRs #378-#380, #382-#386). Runtime pins (Astro 7.5.2, EmDash 1.8.0, @astrojs/node 11.2.1, Playwright 1.66.1) and database schema are unchanged.",
+  "cleanCheckout": {
+    "26.15.0": {
+      "node": "v26.15.0",
+      "commit": "62e26b0b",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 129
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 146
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 40
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 53
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "62e26b0b",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 1
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 129
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 157
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 42
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 55
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 3
+        }
+      }
+    },
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "62e26b0b",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 131
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 164
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 46
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 58
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 3
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub with the machine's global core.autocrlf=true, one Node version at a time: CI pin (26.15.0), visual renderer (24.22.3), and engine minimum (22.23.4) all passed every step on 62e26b0b, including check:ci-fast inside the 60 s local budget (53 s, 55 s, 58 s) and seeded audit:html (9 HTML files). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "playwright": "1.66.1",
+    "chromiumRevision": "1260",
+    "commit": "62e26b0b",
+    "result": "131 passed, 52 skipped by design, 0 failed with zero PNG diffs (129 passed in the full run; 2 chromium-768 behavior specs hit transient local asset aborts on favicon.svg and noto-sans-latin woff2 and passed 2/2 on direct rerun). Sensitivity self-test: 10 passed, 14 skipped, 0 failed (1.2 minutes)."
+  },
+  "emdashRehearsals": {
+    "node": "24.22.3",
+    "commit": "62e26b0b",
+    "reusedFrom": "0.15.0",
+    "rerun": {
+      "rehearse:importer": "passed (astro 7.5.2, emdash 1.8.0, 0 external network requests)",
+      "check:cache": "passed (9 checks)"
+    },
+    "note": "Runtime pins (Astro 7.5.2, @astrojs/node 11.2.1, EmDash 1.8.0, @emdash-cms/auth 1.8.0) and database schema are unchanged since Standards 0.19.0; rehearse:importer and check:cache were rerun and passed on 62e26b0b."
+  },
+  "versionDecision": "Runtime pins are unchanged from Standards 0.19.0 (Astro 7.5.2, @astrojs/node 11.2.1, @astrojs/react 7.1.10, EmDash 1.8.0, React 19.3.1, Playwright 1.66.1 / Chromium 1260, Node 26.15.0). Upstream minor/patch bumps are left to Renovate and the next scheduled dependency review.",
+  "findings": [
+    "All three Node certification versions (26.15.0, 24.22.3, 22.23.4) passed all eleven clean-clone steps on 62e26b0b with zero failures, including check:ci-fast under 60 s on all three versions.",
+    "Windows visual regression baselines on Chromium 1260 passed with zero PNG diffs after src/styles/global.css token and smooth-scroll guard updates."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.1 / Chromium 1260 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
