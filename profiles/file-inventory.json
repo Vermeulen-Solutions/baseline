@@ -2352,6 +2352,14 @@
     "tests/check-i18n-format.test.mjs": {
       "disposition": "shared",
       "static": "copy"
+    },
+    "scripts/audit-motion.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/audit-motion.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
     }
   }
 }

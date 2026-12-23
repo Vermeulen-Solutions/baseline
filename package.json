@@ -132,6 +132,7 @@
     "update:plan": "node scripts/update-plan.mjs",
     "audit:ui": "node scripts/audit-ui.mjs",
     "audit:composition": "node scripts/audit-composition.mjs",
+    "audit:motion": "node scripts/audit-motion.mjs",
     "design:sheet": "node scripts/design-sheet.mjs",
     "serve:static": "node scripts/serve-static.mjs",
     "design:icons": "node scripts/design-icons.mjs",
