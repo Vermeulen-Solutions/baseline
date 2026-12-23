@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "standardsVersion": "0.19.0",
+  "standardsVersion": "0.20.0",
   "status": "certified-scoped",
-  "reviewedAt": "2026-12-21",
-  "stableReleaseRef": "refs/tags/standards-v0.19.0",
+  "reviewedAt": "2026-12-23",
+  "stableReleaseRef": "refs/tags/standards-v0.20.0",
   "runtimeProfiles": {
     "node-sqlite": {
       "status": "certified-scoped",
@@ -26,6 +26,7 @@
         "26.15.0"
       ],
       "additionalEvidence": [
+        "audit/certification-2026-11-18/verification-0.20.0.json",
         "audit/certification-2026-11-18/verification-0.19.0.json",
         "audit/certification-2026-11-18/verification-0.17.0.json",
         "audit/certification-2026-11-18/verification-0.16.0.json",
@@ -167,10 +168,10 @@
   },
   "certification": {
     "scope": "Node/SQLite/local storage and pinned Windows Chromium; representative starter CMS contracts only",
-    "sourceCommit": "b4abda14175adb975cacf5c9f0ea63445938d0b4",
-    "sourceTree": "338fd2f9ed6fef8ba0a8557e65bcdb75abe8a8b6",
+    "sourceCommit": "62e26b0bece758bad3e60d5e1404725b6530b090",
+    "sourceTree": "e578d017cc9ab5632bc772b1d6318bf719edb964",
     "receipt": "audit/certification-2026-11-18/verification-0.19.0.json",
-    "releaseNotes": "standards/releases/0.19.0.md",
+    "releaseNotes": "standards/releases/0.20.0.md",
     "selectionPolicy": "Resolve the published immutable standards tag to a full commit and read/hash the manifest at that commit. Reject drafts, mutable main, changed refs or unsupported profiles.",
     "frameworkEvidence": "audit/certification-2026-11-18/verification-0.19.0.json (0.19.0: Astro 7.5.2, @astrojs/node 11.2.1, Playwright 1.66.1 / Chromium 1260, rehearse:importer and check:cache rerun); audit/certification-2026-11-18/verification-0.15.0.json (0.15.0: EmDash 1.8.0, @emdash-cms/auth 1.8.0, 1.7.1-to-1.8.0 database migration rehearsal, check:emdash-current, forms 0.2.17 integration)",
     "rendererEvidence": "audit/visual-renderer-2026-11-16/README.md",
@@ -181,7 +182,7 @@
     "skills": {
       "astro-site-design": {
         "files": 23,
-        "sha256": "7de73cad11417aabe03706a440770a6e3ae04ee42f3c770d9d519922d9bdff00"
+        "sha256": "10ec59849cfe09fdd863b3db4b2697db7fe7fc74288fc7d4d39d04857256989f"
       },
       "building-emdash-site": {
         "files": 5,
@@ -209,11 +210,11 @@
       },
       "new-site-workflow": {
         "files": 25,
-        "sha256": "ff3ff9983e61603e60f72e10ab2b64dead5325f96fcb9913e2f216c501ce63dd"
+        "sha256": "66bfa19edeedc1cdcf651fead1188c5dd7a84a7280b5fbe0b74b0ca9c50370ff"
       },
       "site-art-direction": {
         "files": 19,
-        "sha256": "c9f634141e9622bf95c24fda0947ceb2522277f7fcedc975f449640512cb2fc7"
+        "sha256": "b15502954456856775aacf3d75eb8cda7120af62b7b55a35b73600c5f53fca0b"
       },
       "site-migration": {
         "files": 7,
@@ -243,18 +244,18 @@
       "scripts/skill-sync.mjs": "1d7e4e1de9894d9541a573d8241907bcf9b12e1a96a1f0db96b07dfa54334aba",
       "scripts/sync-site-skills.mjs": "5e2e817f4e707ef60212c5cf52abaa78268e761511c3ab5196a9372085fb518e",
       "scripts/sync-emdash-skills.mjs": "f8b8682a9a715440f4c05c418a86c716c9aae155c341b28b2cc63835f60f3f45",
-      "scripts/sync-baseline.mjs": "d74a035c9d04ae9ae1df7dd588b3f9a29875a1329fe48b8032c2f85bc8920337",
-      "scripts/audit-ui.mjs": "48b6743ca42adf8a097eba5c56fed932a5f6a845c5d208f2d277290bbcf935a0",
-      "scripts/check-quality.mjs": "c1ae98856405e42979a1582fe1d8c4e0e3f4c728040677f8b656dc1886892f5c",
+      "scripts/sync-baseline.mjs": "3ab03986736890841bd46a9ffd5e87bda37ce61a6d6559ab3c762ab6ccab7582",
+      "scripts/audit-ui.mjs": "4a9ba4f6d9c0d82894dccb98d32fdebfc492424d4de0b1e6373222072ff33702",
+      "scripts/check-quality.mjs": "5123580a3ff763015733cce35d94c1f91d398a6bd07f2c43108cac01f5711797",
       "scripts/html-parity.mjs": "8c235c92cb93a7fa017feaf91822982f7e905745c5a23d9db9b0d84ff08d01ab",
       "scripts/capture-routes.mjs": "0520db763194a106200e7146b8250e36905c0590e8e03f6475358d01f1e7700f"
     }
   },
   "changes": [
     {
-      "slug": "agents-budget-and-index-pointer",
-      "title": "Point AGENTS.md at `baseline:index`, trim AGENTS.md, add size budget check, and add `code:map`",
-      "bump": "patch",
+      "slug": "brief-reconciliation-and-craft-instincts",
+      "title": "Reconcile brief adjectives against owner references, gate unconfirmed `[guess]` markers, and support non-motif owner craft instincts",
+      "bump": "minor",
       "platforms": [
         "emdash",
         "static"
@@ -268,45 +269,24 @@
       "files": []
     },
     {
-      "slug": "carbon-design-quality",
-      "title": "Zero-specificity primitives, multi-line photo contrast sampling, refined data-pause pacing, and smooth-scroll-safe browser audits",
+      "slug": "check-quality-local-share-image",
+      "title": "Fall back to loopback origin for undeployed og:image checks in check:quality",
       "bump": "patch",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "components",
-        "styles",
-        "tooling",
-        "skills",
-        "docs"
+        "tooling"
       ],
       "adoption": "sync",
-      "visible": true,
+      "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "components-css-and-transitions",
-      "title": "Fix Form focus retention and error tokens, CopyButton layout stability, glass fallbacks, typography defaults, and cross-document transition guards",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "components",
-        "styles"
-      ],
-      "adoption": "sync",
-      "visible": true,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "consolidate-design-skills",
-      "title": "Consolidate design skills, unbundle external critique package, and add layout/reflow probes",
+      "slug": "creative-skills-and-composition",
+      "title": "De-homogenized composition rules, required Stage 4 Motion Tier, and Stage 4.5 Kinetic Sandbox",
       "bump": "minor",
       "platforms": [
         "emdash",
@@ -322,8 +302,8 @@
       "files": []
     },
     {
-      "slug": "craft-aperture-and-iso",
-      "title": "Upgrade aperture cutouts and add declarative isometric SVG generator",
+      "slug": "motion-runtime-and-audit",
+      "title": "Add GSAP Astro motion runtime scaffold, deterministic motion glitch auditor, wheel recording, and GSAP-aware review controls",
       "bump": "minor",
       "platforms": [
         "emdash",
@@ -338,209 +318,42 @@
       "files": []
     },
     {
-      "slug": "css-i18n-tables-and-guidance",
-      "title": "Add CSS AST guardrails, i18n formatting checker, rendered table probe, bilingual microcopy tells, and guidance",
+      "slug": "static-sync-parity",
+      "title": "Sync discovers new installed-skill references and unblocks split helper modules",
+      "bump": "patch",
+      "platforms": [
+        "emdash",
+        "static"
+      ],
+      "areas": [
+        "tooling"
+      ],
+      "adoption": "manual",
+      "visible": false,
+      "database": false,
+      "files": []
+    },
+    {
+      "slug": "studio-motion-craft",
+      "title": "Studio-grade GSAP motion craft, kinetic showcase benchmarking, and continuity checks",
       "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "tooling",
-        "styles",
-        "skills",
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-astro-monorepo",
-      "title": "Dependency update: astro monorepo (2 packages)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-github-actions",
-      "title": "Dependency update: GitHub Actions (1 packages)",
-      "bump": "patch",
-      "platforms": [
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-lint-and-type-tooling",
-      "title": "Dependency update: lint and type tooling (3 packages)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "deps-playwright-monorepo",
-      "title": "Dependency update: @playwright/test 1.66.0 to 1.66.1",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies"
-      ],
-      "adoption": "manual",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "design-workflow-and-styleguide",
-      "title": "Add delegated design plan template, three-proof visual-drift gate, and `/_styleguide` isolation matrix",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
         "skills",
         "tooling"
       ],
       "adoption": "sync",
-      "visible": true,
+      "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "design-world-tools",
-      "title": "Expand design:world with contact sheets, open-access museum APIs, style digests, and Sharp inspection helpers",
+      "slug": "tokens-css-creative-unblock",
+      "title": "Creative token scale, APCA subtle ink, dark-first seeding, and scroll/pin CSS fixes",
       "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling",
-        "skills"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "e2e-workflow-fixes",
-      "title": "Fix E2E workflow edge cases in design:world and check:art-direction",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "font-fallback-and-zoom-advisory",
-      "title": "Emit CLS fallback font snippets from design:world faces and warn on long-word zoom minimums",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "leak-check-internal-dot",
-      "title": "Fix internal-hostname false positive on dot-joined keyword lists in leak-check",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "neon-review-improvements",
-      "title": "Fix Tabs specificity, craft CSS/WebP output, code:map CLI paths, and mobile composition probes",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "components",
-        "skills",
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "pre-release-0-19-0-alignment",
-      "title": "Align Playwright 1.66.1 visual contract, Sveltia 5.15.1 notes, and Astro 7.5.2 docs",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "docs",
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "pre-renovate-advisories-and-goldens",
-      "title": "Clear CSS/i18n advisories, guard skipped transitions, and add workflow skill evals",
-      "bump": "patch",
       "platforms": [
         "emdash",
         "static"
@@ -549,234 +362,22 @@
         "styles",
         "tooling"
       ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "reference-workflow-integration",
-      "title": "Tighten reference research and world-building workflow enforcement",
-      "bump": "minor",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "tooling",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "refresh-styleguide-goldens",
-      "title": "Refresh Windows visual regression baselines for `/_styleguide` and expressive fixtures",
-      "bump": "none",
-      "platforms": [
-        "emdash"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "review-and-admin-interactions",
-      "title": "Harden review shell splitters, overlay IME/drag handling, and editorial order drag UX",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
       "adoption": "manual",
       "visible": false,
       "database": false,
       "files": []
     },
     {
-      "slug": "security-and-quality-hardening",
-      "title": "Harden local review and static servers, leak scanning, metadata checks, and preview auth",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "settle-and-anti-refs",
-      "title": "Settle one section workflow, settled exemplars, lab fate gate, and optional anti-references",
+      "slug": "ui-state-guardrails-and-url-sync",
+      "title": "Add `font-weight-state-shift` CSS guardrail, opt-in URL sync for tabs/filters, and tighter UI craft defaults",
       "bump": "minor",
       "platforms": [
         "emdash",
         "static"
       ],
       "areas": [
-        "skills",
         "tooling",
-        "docs"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-audit-and-capture",
-      "title": "Split `audit-ui.mjs`, `audit-composition.mjs`, and `capture-sections.mjs`",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-design-review",
-      "title": "Split `scripts/design-review.mjs` into overview, store, and server modules",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-design-system",
-      "title": "Split `scripts/design-system.mjs` into focused modules",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-quality-and-guardrails",
-      "title": "Split `check-quality.mjs` and `check-migration-guardrails.mjs` into pure rule modules",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-review-overlay",
-      "title": "Split Design Canvas overlay into CSS, DOM helpers, stress helpers, and element controller",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "split-review-shell",
-      "title": "Split Design Canvas shell into HTML, CSS, and client JS files",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "tier3-cli-and-quality-wins",
-      "title": "Fix Met Museum v1.1 search, flag raw markdown in meta descriptions, add mobile emulation and atomic motion recording",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "tooling"
-      ],
-      "adoption": "sync",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "tier3-docs-and-guidance",
-      "title": "Tighten docs and skill guidance for research, motion, accessibility, and mockup review",
-      "bump": "none",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "skills",
-        "docs"
-      ],
-      "adoption": "none",
-      "visible": false,
-      "database": false,
-      "files": []
-    },
-    {
-      "slug": "upstream-update",
-      "title": "Weekly upstream refresh (building-emdash-site, emdash-cli, upgrading-emdash, Sveltia CMS 5.15.1)",
-      "bump": "patch",
-      "platforms": [
-        "emdash",
-        "static"
-      ],
-      "areas": [
-        "dependencies",
-        "skills"
+        "components"
       ],
       "adoption": "manual",
       "visible": false,
