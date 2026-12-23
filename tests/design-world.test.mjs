@@ -365,6 +365,19 @@ test('source normalizers enforce honest licensing including V&A look-only', () =
   assert.match(vam.licence.label, /non-commercial/i);
   assert.match(vam.thumb, /framemark\.vam\.ac\.uk\/collections\/2006AN1234\/full\/!330,330\/0\/default\.jpg/);
 
+  // Single-object V&A detail endpoint payload (`record.images[0]` + outer `meta.images`) also normalizes cleanly for `design:world -- get`.
+  const vamDetail = vamPictureFrom({
+    systemNumber: 'O67890',
+    titles: [{ title: 'Blown Glass Vessel' }],
+    images: ['2009BV5678'],
+    artistMakerPerson: [{ name: { text: 'Glassworks' } }],
+    productionDates: [{ date: { text: '1925' } }],
+    meta: { images: { _primary_thumbnail: 'https://framemark.vam.ac.uk/collections/2009BV5678/full/!100,100/0/default.jpg' } },
+  });
+  assert.equal(vamDetail.id, 'vam:O67890');
+  assert.equal(vamDetail.title, 'Blown Glass Vessel');
+  assert.match(vamDetail.file, /framemark\.vam\.ac\.uk\/collections\/2009BV5678\/full\/!1200,1200\/0\/default\.jpg/);
+
   const nasa = nasaPictureFrom({ data: [{ nasa_id: 'PIA001', title: 'Moon rock', center: 'JSC', date_created: '1969-07-21T00:00:00Z' }], links: [{ rel: 'preview', href: 'https://images-assets.nasa.gov/image/PIA001/PIA001~thumb.png' }] });
   assert.equal(nasa.id, 'nasa:PIA001');
   assert.equal(nasa.licence.use, 'site');
@@ -663,7 +676,7 @@ test('collectStyleDigest and formatDigest detect motion libraries and sticky/pin
 
     const md = formatDigest(enrichDigestColours(raw), { target: 'https://kinetic.example/', date: '2026-12-23' });
     assert.match(md, /## Motion runtime/);
-    assert.match(md, /- \*\*Libraries \(7\):\*\* `GSAP`, `ScrollTrigger`, `SplitText`, `Lenis`, `Webflow IX3`, `Framer Motion`, `Three\.js`/);
+    assert.match(md, /- \*\*Libraries \(7\):\*\* `GSAP`, `ScrollTrigger` \(0 active\), `SplitText`, `Lenis`, `Webflow IX3`, `Framer Motion`, `Three\.js`/);
     assert.match(md, /- \*\*Sticky\/pinned stages \(2\):\*\* `div\.gallery-stage` \(sticky, 900px stage \/ 2700px track, ~3× vh\); `section#hero-pin` \(pin-spacer, 900px stage \/ 2250px track, ~2\.5× vh\)/);
     assert.match(md, /- \*\*CSS scroll-driven timelines:\*\* 1/);
   } finally {
@@ -759,4 +772,35 @@ test('photoFiles excludes generated contact sheets, face specimens, and grid/cro
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('formatDigest reports activeScrollTriggers count and Flip in Motion runtime', () => {
+  const md = formatDigest(
+    {
+      viewport: { width: 1440, height: 900 },
+      fontsLoaded: [],
+      type: [],
+      ink: [],
+      fill: [],
+      borders: [],
+      radii: [],
+      shadows: [],
+      spacing: [],
+      maxWidths: [],
+      transitions: [],
+      keyframes: { used: [], unused: [], crossOriginSheetsSkipped: 0 },
+      motionRuntime: {
+        libraries: ['GSAP', 'ScrollTrigger', 'SplitText', 'Flip'],
+        activeScrollTriggers: 12,
+        pinnedStages: [{ selector: 'section.stage', kind: 'pin-spacer', stageHeight: 900, trackHeight: 2700, screens: 3.0 }],
+        pinnedStageCount: 1,
+        cssScrollDriven: 0,
+      },
+      drawn: { totalShare: 0, mediaShare: 0, svgShare: 0, blindSpot: false },
+      media: { img: 2, svg: 1, video: 0, canvas: 0, iframe: 0 },
+    },
+    { target: 'https://kinetic.example' },
+  );
+  assert.match(md, /`ScrollTrigger` \(12 active\)/);
+  assert.match(md, /`Flip`/);
 });

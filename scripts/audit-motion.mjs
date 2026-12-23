@@ -29,16 +29,26 @@ export const DEFECT_KINDS = Object.freeze([
   'sticky-dead-zone',
   'continuous-text-overlap',
   'blank-stage-hole',
+  'pinned-stage-clip',
+  'interactive-filter-stuck',
   'smooth-scroll-conflict',
   'dynamic-soft-photo',
   'reduced-motion-stuck',
 ]);
+
+export function heightForWidth(width) {
+  if (width < 500) return 844;
+  if (width >= 1024 && width <= 1280) return 800;
+  if (width > 1280 && width <= 1366) return 768;
+  return 900;
+}
 
 export function parseArgs(argv) {
   const out = {
     base: null,
     routes: [],
     widths: [...DEFAULT_WIDTHS],
+    laptop: true,
     json: false,
     out: null,
     help: false,
@@ -54,6 +64,7 @@ export function parseArgs(argv) {
     else if (flag === '--base') out.base = value().replace(/\/+$/, '');
     else if (flag === '--routes') out.routes.push(...value().split(',').map((r) => restoreGitBashRoute(r.trim())).filter(Boolean));
     else if (flag === '--widths') out.widths = value().split(',').map((n) => Number(n.trim()));
+    else if (flag === '--no-laptop') out.laptop = false;
     else if (flag === '--json') out.json = true;
     else if (flag === '--out') out.out = msysToNative(value());
     else throw new Error(`Unknown flag: ${flag}`);
@@ -178,13 +189,14 @@ export function detectTweenConflictSnap({ activeTweens = [], frameSamples = [] }
   return issues;
 }
 
-function stageDeltaChanged(a, b, minChangePct) {
+export function stageDeltaChanged(a, b, minChangePct = 0.01) {
   if (Number.isFinite(a.progress) && Number.isFinite(b.progress)) {
     if (Math.abs(b.progress - a.progress) >= minChangePct) return true;
   }
   const kidsA = Array.isArray(a.childStates) ? a.childStates : [];
   const kidsB = Array.isArray(b.childStates) ? b.childStates : [];
   if (kidsA.length !== kidsB.length) return true;
+  const clipThreshold = Math.max(0.75, minChangePct * 100);
   for (let i = 0; i < kidsA.length; i += 1) {
     const ca = kidsA[i];
     const cb = kidsB[i];
@@ -192,6 +204,23 @@ function stageDeltaChanged(a, b, minChangePct) {
     if (Math.abs((cb.opacity ?? 1) - (ca.opacity ?? 1)) >= minChangePct) return true;
     if (Math.abs((cb.scale ?? 1) - (ca.scale ?? 1)) >= minChangePct) return true;
     if (Math.abs((cb.x ?? 0) - (ca.x ?? 0)) >= 2 || Math.abs((cb.y ?? 0) - (ca.y ?? 0)) >= 2) return true;
+    const clipA = ca.clipPath || 'none';
+    const clipB = cb.clipPath || 'none';
+    if (clipA !== clipB) {
+      const numsA = Array.isArray(ca.clipNums) ? ca.clipNums : null;
+      const numsB = Array.isArray(cb.clipNums) ? cb.clipNums : null;
+      if (numsA && numsB && numsA.length > 0 && numsA.length === numsB.length) {
+        if (numsA.some((n, idx) => Math.abs((numsB[idx] ?? n) - n) >= clipThreshold)) return true;
+      } else {
+        return true;
+      }
+    }
+    if (Number.isFinite(ca.dashOffset) && Number.isFinite(cb.dashOffset) && Math.abs(cb.dashOffset - ca.dashOffset) >= 1.5) {
+      return true;
+    }
+    if (Array.isArray(ca.dashNums) && Array.isArray(cb.dashNums) && ca.dashNums.length > 0 && ca.dashNums.length === cb.dashNums.length) {
+      if (ca.dashNums.some((n, idx) => Math.abs((cb.dashNums[idx] ?? n) - n) >= 1.5)) return true;
+    }
   }
   if (a.transformSignature !== undefined && b.transformSignature !== undefined && a.transformSignature !== b.transformSignature) {
     // Only treat signature difference as change when childStates were not supplied.
@@ -336,6 +365,99 @@ export function detectBlankStageHole(stageSnapshots = [], { maxAlpha = 0.15, min
 }
 
 /**
+ * 4c. pinned-stage-clip:
+ * Flags pinned/sticky stages whose visible controls, captions, or headers persistently clip past
+ * the bottom of the viewport/stage or tuck underneath a fixed/sticky header across >= 40% of pinned steps
+ * (catching 1280x800 and 1366x768 laptop height overflow where 1440x900 passes).
+ */
+export function detectPinnedStageClip(stageSnapshots = [], { minAlpha = 0.75, minClipPx = 2, minPinnedSteps = 3, minClipShare = 0.4 } = {}) {
+  const issues = [];
+  for (const stage of stageSnapshots) {
+    if (!stage || !Array.isArray(stage.steps)) continue;
+    const stageSig = stage.stageSig || stage.sig || 'sticky-stage';
+    const pinnedSteps = stage.steps.filter((s) => s && s.pinned !== false && Array.isArray(s.clipped));
+    if (pinnedSteps.length < minPinnedSteps) continue;
+
+    const tallies = new Map();
+    for (const step of pinnedSteps) {
+      const vTop = Number(step.visibleTop ?? 0);
+      const vBottom = Number(step.visibleBottom ?? 900);
+      const seenInStep = new Set();
+      for (const item of step.clipped) {
+        if (!item || Number(item.alpha ?? 0) < minAlpha) continue;
+        const topOverflow = vTop - Number(item.top ?? vTop);
+        const bottomOverflow = Number(item.bottom ?? vBottom) - vBottom;
+        const overflowPx = Math.max(topOverflow, bottomOverflow);
+        if (overflowPx <= minClipPx) continue;
+        const edge = bottomOverflow >= topOverflow ? 'bottom' : 'top';
+        const key = `${edge}\0${item.sig || 'element'}\0${(item.text || '').slice(0, 32)}`;
+        if (seenInStep.has(key)) continue;
+        seenInStep.add(key);
+        const prev = tallies.get(key) || {
+          count: 0,
+          edge,
+          sig: item.sig || 'element',
+          text: (item.text || '').slice(0, 40),
+          worstPx: 0,
+        };
+        prev.count += 1;
+        prev.worstPx = Math.max(prev.worstPx, overflowPx);
+        tallies.set(key, prev);
+      }
+    }
+
+    const persistent = [...tallies.values()]
+      .filter((entry) => entry.count / pinnedSteps.length >= minClipShare)
+      .sort((a, b) => b.worstPx - a.worstPx)
+      .slice(0, 2);
+
+    for (const hit of persistent) {
+      const label = hit.text ? `"${hit.text}" (${hit.sig})` : hit.sig;
+      const where = hit.edge === 'bottom' ? 'below the pinned viewport bottom' : 'under the top edge / sticky header';
+      issues.push({
+        kind: 'pinned-stage-clip',
+        target: stageSig,
+        edge: hit.edge,
+        clipPx: Math.round(hit.worstPx),
+        detail: `Pinned stage clips ${label} ${Math.round(hit.worstPx)}px ${where} across ${hit.count}/${pinnedSteps.length} pinned steps`,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * 4d. interactive-filter-stuck:
+ * Catches Flip / client filter controls where clicking a filter before scrolling leaves matched
+ * unhidden items invisible (for example stuck at opacity: 0 from ScrollTrigger.batch()).
+ */
+export function detectInteractiveFilterStuck(filterProbes = [], { minOpacity = 0.85 } = {}) {
+  const issues = [];
+  const seen = new Set();
+  for (const probe of filterProbes) {
+    if (!probe || !Array.isArray(probe.items) || probe.items.length === 0) continue;
+    const stuck = probe.items.filter((item) => item && (Number(item.opacity ?? 1) < minOpacity || Boolean(item.clipped)));
+    if (!stuck.length) continue;
+    const groupTarget = probe.groupSig || 'filter-group';
+    const triggerLabel = probe.filterValue || probe.triggerSig || 'filter';
+    const dedupeKey = `${groupTarget}\0${triggerLabel}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const sample = stuck[0];
+    const reason = sample.clipped ? 'clipped shut' : `opacity ${Number(sample.opacity ?? 0).toFixed(2)}`;
+    issues.push({
+      kind: 'interactive-filter-stuck',
+      target: groupTarget,
+      trigger: triggerLabel,
+      stuckCount: stuck.length,
+      matchedCount: probe.items.length,
+      detail: `Activating filter "${triggerLabel}" before scroll left ${stuck.length}/${probe.items.length} matched item(s) invisible (${sample.sig || 'item'}${sample.text ? ` "${sample.text.slice(0, 28)}"` : ''} at ${reason})`,
+    });
+  }
+  return issues;
+}
+
+/**
  * 5. smooth-scroll-conflict:
  * CSS scroll-behavior: smooth on <html> (or <body>) while GSAP ScrollTrigger scrub or Lenis (html.lenis) is active.
  */
@@ -422,6 +544,8 @@ export function evaluateMotionTelemetry(telemetry = {}, { route = '/', width = 1
     ...detectStickyDeadZone(telemetry.stickyStages),
     ...detectContinuousTextOverlap(telemetry.stageSnapshots),
     ...detectBlankStageHole(telemetry.stageSnapshots),
+    ...detectPinnedStageClip(telemetry.stageSnapshots),
+    ...detectInteractiveFilterStuck(telemetry.filterProbes),
     ...detectSmoothScrollConflict(telemetry.smoothScroll),
     ...detectDynamicSoftPhoto(telemetry.imagePeaks),
     ...detectReducedMotionStuck(telemetry.reducedMotionElements),
@@ -715,7 +839,29 @@ function samplePinnedStageInPage(stageIndex) {
   };
 
   const stageRect = stage.getBoundingClientRect();
-  const pinned = stageRect.top <= 40 && stageRect.bottom >= window.innerHeight * 0.5;
+  const pinned = stageRect.top <= 96 && stageRect.bottom >= window.innerHeight * 0.5;
+
+  let headerBottom = 0;
+  for (const hdr of document.querySelectorAll('header, [role="banner"], [data-sticky-header]')) {
+    if (hdr === stage || stage.contains(hdr) || hdr.contains(stage)) continue;
+    const hs = getComputedStyle(hdr);
+    if (hs.display === 'none' || hs.visibility === 'hidden') continue;
+    if (hs.position !== 'fixed' && hs.position !== 'sticky') continue;
+    const hr = hdr.getBoundingClientRect();
+    if (hr.top <= 4 && hr.height > 0 && hr.height < window.innerHeight * 0.25) {
+      headerBottom = Math.max(headerBottom, hr.bottom);
+    }
+  }
+  const visibleTop = Math.max(0, stageRect.top, headerBottom);
+  const visibleBottom = Math.min(window.innerHeight, stageRect.bottom);
+
+  const hasVerticalScroller = (el) => {
+    for (let node = el.parentElement; node && node !== stage; node = node.parentElement) {
+      const oy = getComputedStyle(node).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 2) return true;
+    }
+    return false;
+  };
 
   const stRef = window.__baselineMotion?.ScrollTrigger || window.ScrollTrigger || null;
   let progress = null;
@@ -724,14 +870,33 @@ function samplePinnedStageInPage(stageIndex) {
     if (match && Number.isFinite(match.progress)) progress = match.progress;
   }
 
-  const children = [...stage.children].slice(0, 20);
-  const childStates = children.map((child) => {
+  const parseNums = (str) => {
+    if (!str || str === 'none') return [];
+    const matches = String(str).match(/-?\d+(?:\.\d+)?/g);
+    return matches ? matches.slice(0, 8).map((v) => Number(Number(v).toFixed(2))) : [];
+  };
+
+  const visualSet = new Set([...stage.children]);
+  for (const el of stage.querySelectorAll('[style*="clip-path"], [data-aperture-plate], figure, picture, img, svg path, svg line, svg polyline, svg circle, svg rect')) {
+    if (visualSet.size >= 32) break;
+    visualSet.add(el);
+  }
+  const childStates = [...visualSet].slice(0, 32).map((child) => {
     const r = child.getBoundingClientRect();
+    const cs = getComputedStyle(child);
+    const clipPath = cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : 'none';
+    const isSvg = child.namespaceURI === 'http://www.w3.org/2000/svg';
+    const rawOffset = isSvg ? parseFloat(cs.strokeDashoffset) : NaN;
+    const dashOffset = Number.isFinite(rawOffset) ? Number(rawOffset.toFixed(2)) : null;
+    const dashNums = isSvg && cs.strokeDasharray && cs.strokeDasharray !== 'none' ? parseNums(cs.strokeDasharray) : [];
     return {
       x: Math.round(r.left - stageRect.left),
       y: Math.round(r.top - stageRect.top),
       scale: Number(scaleOf(child).toFixed(4)),
       opacity: Number(effectiveAlpha(child).toFixed(4)),
+      ...(clipPath !== 'none' ? { clipPath, clipNums: parseNums(clipPath) } : {}),
+      ...(dashOffset !== null ? { dashOffset } : {}),
+      ...(dashNums.length ? { dashNums } : {}),
     };
   });
 
@@ -747,30 +912,137 @@ function samplePinnedStageInPage(stageIndex) {
   }
 
   const boxes = [];
+  const clipped = [];
   for (let i = 0; i < textEls.length; i += 1) {
     const el = textEls[i];
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const alpha = effectiveAlpha(el);
+    if (pinned && alpha >= 0.75 && r.right > 8 && r.left < window.innerWidth - 8 && !hasVerticalScroller(el)) {
+      if (r.bottom > visibleBottom + 2 || r.top < visibleTop - 2) {
+        clipped.push({
+          sig: sig(el),
+          text,
+          top: r.top,
+          bottom: r.bottom,
+          alpha,
+        });
+      }
+    }
     if (r.bottom <= stageRect.top || r.top >= stageRect.bottom || r.right <= stageRect.left || r.left >= stageRect.right) continue;
     boxes.push({
       id: i,
       sig: sig(el),
-      text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+      text,
       left: r.left,
       top: r.top,
       right: r.right,
       bottom: r.bottom,
-      alpha: effectiveAlpha(el),
+      alpha,
     });
   }
 
   return {
     scrollY: window.scrollY,
     pinned,
+    visibleTop,
+    visibleBottom,
     progress,
     childStates,
     boxes,
+    clipped,
   };
+}
+
+async function probeInteractiveFilters(page) {
+  const groupMeta = await page.evaluate(() => {
+    const sig = (el) => {
+      const id = el.id ? `#${el.id}` : '';
+      const cls = el.classList?.length ? `.${[...el.classList].slice(0, 2).join('.')}` : '';
+      return `${el.tagName.toLowerCase()}${id}${cls}`;
+    };
+    const groups = [...document.querySelectorAll('[data-flip-group]')].slice(0, 3);
+    return groups.map((group, gIdx) => {
+      group.dataset.auditFlipGroup = String(gIdx);
+      const triggers = [...group.querySelectorAll('[data-flip-trigger]')];
+      triggers.forEach((btn, tIdx) => { btn.dataset.auditFlipTrigger = String(tIdx); });
+      const activeIdx = Math.max(0, triggers.findIndex((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-selected') === 'true'));
+      const candidateIndices = triggers
+        .map((b, idx) => ({ idx, val: b.dataset.flipTrigger || b.textContent?.trim() || '', sig: sig(b) }))
+        .filter((entry) => entry.idx !== activeIdx && entry.val.toLowerCase() !== 'all')
+        .slice(0, 2);
+      return {
+        gIdx,
+        groupSig: sig(group),
+        activeIdx,
+        hasTriggers: triggers.length >= 2,
+        candidates: candidateIndices,
+      };
+    });
+  });
+
+  const probes = [];
+  for (const g of groupMeta) {
+    if (!g.hasTriggers || !g.candidates.length) continue;
+    for (const cand of g.candidates) {
+      await page.evaluate(({ gIdx, tIdx }) => {
+        const group = document.querySelector(`[data-audit-flip-group="${gIdx}"]`);
+        const btn = group?.querySelector(`[data-audit-flip-trigger="${tIdx}"]`);
+        if (btn instanceof HTMLElement) btn.click();
+      }, { gIdx: g.gIdx, tIdx: cand.idx });
+      await page.waitForTimeout(560);
+      const items = await page.evaluate((gIdx) => {
+        const sig = (el) => {
+          const id = el.id ? `#${el.id}` : '';
+          const cls = el.classList?.length ? `.${[...el.classList].slice(0, 2).join('.')}` : '';
+          return `${el.tagName.toLowerCase()}${id}${cls}`;
+        };
+        const group = document.querySelector(`[data-audit-flip-group="${gIdx}"]`);
+        if (!group) return [];
+        const matched = [];
+        for (const item of group.querySelectorAll('[data-flip-item]')) {
+          if (item.hidden || item.hasAttribute('hidden')) continue;
+          const is = getComputedStyle(item);
+          if (is.display === 'none') continue;
+          let opacity = 1;
+          let clipped = false;
+          for (let node = item; node && node.nodeType === 1; node = node.parentElement) {
+            const s = getComputedStyle(node);
+            if (s.display === 'none' || s.visibility === 'hidden') {
+              opacity = 0;
+              break;
+            }
+            opacity *= parseFloat(s.opacity) || 0;
+            if (/^inset\(\s*(?:[5-9]\d|100)%|^circle\(\s*0(?:px|%)?[\s)]/.test(s.clipPath || '')) {
+              clipped = true;
+            }
+          }
+          const heading = item.querySelector('h1, h2, h3, h4')?.textContent?.trim() || item.textContent?.trim() || '';
+          matched.push({
+            sig: sig(item),
+            text: heading.replace(/\s+/g, ' ').slice(0, 48),
+            opacity,
+            clipped,
+          });
+        }
+        return matched;
+      }, g.gIdx);
+      probes.push({
+        groupSig: g.groupSig,
+        triggerSig: cand.sig,
+        filterValue: cand.val,
+        items,
+      });
+    }
+    await page.evaluate(({ gIdx, tIdx }) => {
+      const group = document.querySelector(`[data-audit-flip-group="${gIdx}"]`);
+      const btn = group?.querySelector(`[data-audit-flip-trigger="${tIdx}"]`);
+      if (btn instanceof HTMLElement) btn.click();
+    }, { gIdx: g.gIdx, tIdx: g.activeIdx });
+    await page.waitForTimeout(180);
+  }
+  return probes;
 }
 
 function collectReducedMotionElements() {
@@ -823,10 +1095,11 @@ export async function auditMotion(options, hooks = {}) {
   const summaries = [];
 
   try {
+    const hasExplicitLaptopWidth = options.widths.some((w) => w >= 1024 && w <= 1366);
     for (const route of options.routes) {
       const url = new URL(route, options.base).href;
       for (const width of options.widths) {
-        const height = width < 500 ? 844 : 900;
+        const height = heightForWidth(width);
 
         // Pass 1: full motion with real wheel profiles.
         const context = await browser.newContext({
@@ -845,6 +1118,9 @@ export async function auditMotion(options, hooks = {}) {
 
         await page.waitForTimeout(350);
         await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
+
+        // Pre-scroll interactive Flip filter check (catches ScrollTrigger.batch() items stuck at opacity: 0).
+        const filterProbes = width >= 768 ? await probeInteractiveFilters(page) : [];
 
         // Discover sticky/pinned tracks and scrub them across 25+ real wheel increments.
         const stages = await page.evaluate(discoverPinnedStagesInPage);
@@ -867,7 +1143,14 @@ export async function auditMotion(options, hooks = {}) {
             const snap = await page.evaluate(samplePinnedStageInPage, stage.index);
             if (snap) {
               samples.push({ scrollY: snap.scrollY, pinned: snap.pinned, progress: snap.progress, childStates: snap.childStates });
-              steps.push({ scrollY: snap.scrollY, boxes: snap.boxes });
+              steps.push({
+                scrollY: snap.scrollY,
+                pinned: snap.pinned,
+                visibleTop: snap.visibleTop,
+                visibleBottom: snap.visibleBottom,
+                boxes: snap.boxes,
+                clipped: snap.clipped,
+              });
             }
             if (s < stepsCount) {
               await page.mouse.wheel(0, dy);
@@ -927,6 +1210,7 @@ export async function auditMotion(options, hooks = {}) {
             ...rawTelemetry,
             stickyStages,
             stageSnapshots,
+            filterProbes,
             reducedMotionElements,
           },
           { route, width },
@@ -939,6 +1223,66 @@ export async function auditMotion(options, hooks = {}) {
           glitchCount: routeGlitches.length,
         });
         hooks.progress?.(`${route} @ ${width}px: ${routeGlitches.length} glitch${routeGlitches.length === 1 ? '' : 'es'}`);
+
+        // Fast 1280x800 laptop pinned-stage check when desktop stages exist and no laptop width was explicitly requested.
+        if (options.laptop !== false && width > 1366 && !hasExplicitLaptopWidth && stages.length > 0) {
+          const laptopWidth = 1280;
+          const laptopHeight = heightForWidth(laptopWidth);
+          const laptopCtx = await browser.newContext({
+            viewport: { width: laptopWidth, height: laptopHeight },
+            deviceScaleFactor: 1,
+            reducedMotion: 'no-preference',
+          });
+          const laptopPage = await laptopCtx.newPage();
+          await laptopPage.goto(url, { waitUntil: 'load', timeout: 60000 });
+          await laptopPage.waitForTimeout(350);
+          await laptopPage.mouse.move(Math.round(laptopWidth / 2), Math.round(laptopHeight / 2));
+          const laptopStages = await laptopPage.evaluate(discoverPinnedStagesInPage);
+          const laptopSticky = [];
+          const laptopSnaps = [];
+          for (const stage of laptopStages) {
+            await laptopPage.evaluate((y) => window.scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.max(0, stage.startY - 40));
+            await laptopPage.waitForTimeout(100);
+            const span = Math.max(200, stage.endY - stage.startY + 80);
+            const stepsCount = Math.max(16, Math.min(36, Math.ceil(span / 60)));
+            const dy = Math.max(16, Math.round(span / stepsCount));
+            const samples = [];
+            const steps = [];
+            for (let s = 0; s <= stepsCount; s += 1) {
+              const snap = await laptopPage.evaluate(samplePinnedStageInPage, stage.index);
+              if (snap) {
+                samples.push({ scrollY: snap.scrollY, pinned: snap.pinned, progress: snap.progress, childStates: snap.childStates });
+                steps.push({
+                  scrollY: snap.scrollY,
+                  pinned: snap.pinned,
+                  visibleTop: snap.visibleTop,
+                  visibleBottom: snap.visibleBottom,
+                  boxes: snap.boxes,
+                  clipped: snap.clipped,
+                });
+              }
+              if (s < stepsCount) {
+                await laptopPage.mouse.wheel(0, dy);
+                await laptopPage.waitForTimeout(20);
+              }
+            }
+            laptopSticky.push({ sig: stage.sig, innerHeight: laptopHeight, samples });
+            laptopSnaps.push({ stageSig: stage.sig, steps });
+          }
+          await laptopCtx.close();
+          const laptopGlitches = evaluateMotionTelemetry(
+            { stickyStages: laptopSticky, stageSnapshots: laptopSnaps },
+            { route, width: laptopWidth },
+          );
+          glitches.push(...laptopGlitches);
+          summaries.push({
+            route,
+            width: laptopWidth,
+            stagesAudited: laptopStages.length,
+            glitchCount: laptopGlitches.length,
+          });
+          hooks.progress?.(`${route} @ ${laptopWidth}x${laptopHeight}px (laptop): ${laptopGlitches.length} glitch${laptopGlitches.length === 1 ? '' : 'es'}`);
+        }
       }
     }
   } finally {

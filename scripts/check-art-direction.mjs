@@ -7,8 +7,35 @@ import { join } from 'node:path';
 // Template markers ([...], <...>) and undecided values. A real decision may still mention
 // the word "placeholder", for example a ban on placeholder imagery.
 const UNDECIDED = /\[[^\]]*\]|<[^<>]+>|\b(?:TBD|TODO|to be decided)\b|^\s*placeholder\s*$/i;
-// Backticked CSS attribute selectors such as `[data-ground="gunmetal-plate"]` are concrete selectors, not placeholders.
-const isUndecided = value => UNDECIDED.test(String(value ?? '').replace(/`\[[^`\]]+\]`/g, 'selector'));
+const HTML_TAG_NAMES = new Set([
+  'a', 'article', 'aside', 'audio', 'blockquote', 'body', 'button', 'canvas', 'caption', 'cite', 'code',
+  'col', 'colgroup', 'data', 'datalist', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'em', 'fieldset',
+  'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hr',
+  'html', 'iframe', 'img', 'input', 'kbd', 'label', 'legend', 'li', 'link', 'main', 'mark', 'menu', 'meta',
+  'meter', 'nav', 'noscript', 'object', 'ol', 'optgroup', 'option', 'output', 'p', 'picture', 'pre',
+  'progress', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'script', 'search', 'section', 'select', 'slot',
+  'small', 'source', 'span', 'strong', 'style', 'sub', 'summary', 'sup', 'svg', 'table', 'tbody', 'td',
+  'template', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'u', 'ul', 'var',
+  'video', 'wbr', 'path', 'g', 'line', 'circle', 'rect', 'polyline', 'polygon', 'tspan',
+]);
+
+function sanitizeConcreteSyntax(raw) {
+  return String(raw ?? '')
+    // Backticked CSS attribute selectors (`[data-ground="slate"]`, `html[data-motion-ready="true"]`, `:not([hidden])`)
+    // and PascalCase Astro/JSX component tags (`<ResponsiveImage>`, `<ClientRouter />`) or HTML/SVG tags (`<details>`).
+    .replace(/`([^`]+)`/g, (_, inner) => {
+      const cleaned = inner
+        .replace(/\[([A-Za-z_-][\w-]*)(?:[~|^$*]?=[^\]]+)?\]/g, (m, attr) => (/^(?:tbd|todo|placeholder)$/i.test(attr) ? m : 'selector'))
+        .replace(/<\/?([A-Za-z][A-Za-z0-9.]*)(?:\s[^<>]*)?\/?>/g, (m, tag) => (
+          /^[A-Z]/.test(tag) || HTML_TAG_NAMES.has(tag.toLowerCase()) ? 'tag' : m
+        ));
+      return `\`${cleaned}\``;
+    })
+    // Astro dynamic route segments such as `/editions/[id]/` or `src/pages/posts/[...slug].astro`.
+    .replace(/\/\[(?:\.\.\.)?[A-Za-z_][A-Za-z0-9_-]*\](?=\/|\.[A-Za-z0-9]+|`|$|\s|[),;:])/g, '/:param');
+}
+
+const isUndecided = value => UNDECIDED.test(sanitizeConcreteSyntax(value));
 const stripInlineCode = value => String(value ?? '').replace(/`[^`]*`/g, ' ');
 const isGuess = value => /\[guess\]/i.test(stripInlineCode(value));
 const isNonGuessUndecided = value => isUndecided(String(value ?? '').replace(/\[guess\]/gi, ''));
@@ -608,17 +635,33 @@ export function validateReferences(markdown, io = {}) {
   const text = String(markdown ?? '');
   const errors = [];
   const field = name => (text.match(new RegExp(`^\\s*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
+  const fieldBlock = name => {
+    const match = text.match(new RegExp(`^[ \\t]*- \\*\\*${name}:\\*\\*[ \\t]*(.*)$`, 'mi'));
+    if (!match) return null;
+    const parts = [];
+    const inline = match[1].trim();
+    if (inline) parts.push(inline);
+    const after = text.slice(match.index + match[0].length).replace(/^\r?\n/, '');
+    for (const line of after.split(/\r?\n/)) {
+      if (!line.trim()) break;
+      if (/^[ \t]*-[ \t]+\*\*/.test(line) || /^#{1,4}\s/.test(line)) break;
+      const sub = line.match(/^[ \t]{2,}(?:[-*+]|\d+[.)])?[ \t]*(.+)$/);
+      if (!sub) break;
+      parts.push(sub[1].trim());
+    }
+    return parts.join(' ').trim();
+  };
   for (const name of ['Brief', 'Judged by']) {
     const value = field(name);
     if (!value || isUndecided(value)) errors.push(`${name} needs a concrete value.`);
   }
-  const traitsLine = field('Traits & analogs');
-  if (traitsLine) {
-    if (isUndecided(traitsLine) || traitsLine.length < 12) errors.push('Traits & analogs needs 3-5 concrete visible traits paired with cross-field analogs (replace placeholders).');
+  const traitsBlock = fieldBlock('Traits & analogs');
+  if (traitsBlock !== null) {
+    if (!traitsBlock || isUndecided(traitsBlock) || traitsBlock.length < 12) errors.push('Traits & analogs needs 3-5 concrete visible traits paired with cross-field analogs (replace placeholders).');
   } else if (io.requireMeasured && io.notes) {
     io.notes.push('Advisory: record "- **Traits & analogs:**" (3-5 literal visible traits paired with cross-field analogs) before searching to avoid trade defaults.');
   }
-  const searches = [...field('Searches').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
+  const searches = [...(fieldBlock('Searches') ?? '').matchAll(/"[^"]{3,}"|“[^”]{3,}”/g)];
   if (searches.length < REFERENCE_BAR.searches) errors.push(`Searches needs at least ${REFERENCE_BAR.searches} quoted queries actually run.`);
 
   const candidates = tableRows(text, 'Candidates');
@@ -647,13 +690,24 @@ export function validateReferences(markdown, io = {}) {
   // suited to the brief's genre — from stark typographic utility to rich layered visuals.
   const exemplar = selected.filter(realSite).filter(c => EXCELLENCE_DIMENSIONS.some(d => (c.score?.scores?.[d] ?? 0) >= REFERENCE_BAR.studyCraft));
   if (!exemplar.length) errors.push(`Select at least one real site that scores ${REFERENCE_BAR.studyCraft} on first screen, type, composition, or craft: it sets the level the design aims at for this genre.`);
-  const isValidDigestJson = (filePath) => {
-    if (!io.exists || !io.exists(filePath)) return false;
-    if (!io.readFile) return true;
+  const readValidDigestJson = (filePath) => {
+    if (!io.exists || !io.exists(filePath)) return null;
+    if (!io.readFile) return {};
     try {
       const parsedDigest = JSON.parse(io.readFile(filePath));
-      return Boolean(parsedDigest && typeof parsedDigest === 'object' && parsedDigest.viewport && Array.isArray(parsedDigest.type) && (Array.isArray(parsedDigest.ink) || Array.isArray(parsedDigest.fill)));
-    } catch { return false; }
+      return (parsedDigest && typeof parsedDigest === 'object' && parsedDigest.viewport && Array.isArray(parsedDigest.type) && (Array.isArray(parsedDigest.ink) || Array.isArray(parsedDigest.fill))) ? parsedDigest : null;
+    } catch { return null; }
+  };
+  const isKineticDigest = (digestObj) => {
+    const mr = digestObj?.motionRuntime;
+    if (!mr || typeof mr !== 'object') return false;
+    const libs = Array.isArray(mr.libraries) ? mr.libraries : [];
+    const activeTriggers = Number.isFinite(mr.activeScrollTriggers) ? mr.activeScrollTriggers : null;
+    if (activeTriggers !== null && activeTriggers > 0) return true;
+    if ((mr.pinnedStageCount ?? 0) > 0 || (mr.cssScrollDriven ?? 0) > 0) return true;
+    if (libs.some((lib) => lib !== 'GSAP' && lib !== 'ScrollTrigger')) return true;
+    if (libs.includes('GSAP') && activeTriggers === null) return true;
+    return false;
   };
   const isNonEmptyFile = (filePath) => {
     if (!io.exists || !io.exists(filePath)) return false;
@@ -661,6 +715,8 @@ export function validateReferences(markdown, io = {}) {
     try { return io.readFile(filePath).trim().length >= 40; } catch { return false; }
   };
   let measuredByArtifact = 0;
+  let digestsWithMotionRuntime = 0;
+  let kineticBenchmarksMeasured = 0;
   const blockedRealSites = [];
   const unmeasuredRealSites = [];
   const SESSION_BLOCK_PATTERN = /\b(?:offline|no\s+(?:network|internet|chromium|playwright|browser)|chromium\s+(?:missing|unavailable|not\s+installed)|browser\s+(?:missing|unavailable)|headless\s+(?:unavailable|disabled)|air-?gapped|sandbox\s+blocks?\s+(?:network|outbound)|network\s+(?:disabled|unavailable|blocked))\b/i;
@@ -709,8 +765,13 @@ export function validateReferences(markdown, io = {}) {
       const blockedLines = [digestLine, howMadeLine]
         .map(line => line.replace(/^`+|`+$/g, '').trim())
         .filter(line => /^blocked:\s*\S.{11,}/i.test(line) && !isUndecided(line));
-      if (digestJsonCandidates.some(isValidDigestJson) || layersCandidates.some(isNonEmptyFile)) {
+      const parsedDigest = digestJsonCandidates.map(readValidDigestJson).find(Boolean) ?? null;
+      if (parsedDigest || layersCandidates.some(isNonEmptyFile)) {
         measuredByArtifact += 1;
+        if (parsedDigest?.motionRuntime && typeof parsedDigest.motionRuntime === 'object') {
+          digestsWithMotionRuntime += 1;
+          if (isKineticDigest(parsedDigest)) kineticBenchmarksMeasured += 1;
+        }
       } else if (blockedLines.length) {
         blockedRealSites.push(c.id);
         if (blockedLines.some(line => SESSION_BLOCK_PATTERN.test(line))) hasSessionBlock = true;
@@ -729,7 +790,9 @@ export function validateReferences(markdown, io = {}) {
     }
   }
 
-  // Optional visual anti-references (reusing already-captured rejected candidates or rejected concepts).
+  if (io.requireKineticBenchmark && selected.some(realSite) && !hasSessionBlock && digestsWithMotionRuntime > 0 && kineticBenchmarksMeasured === 0) {
+    errors.push('Motion Tier: impression requires at least one selected live kinetic showcase benchmark whose digest.json reports active motion (active ScrollTrigger instances, pinned/sticky stages, CSS scroll-driven timelines, or a motion runtime such as SplitText, Flip, Lenis, Webflow IX3, Framer Motion, or Three.js). Fetch https://gsap.com/showcase/ directly for live studio URLs and run "npm run design:world -- digest <url> --out audit/references/<id>/digest".');
+  }
   // Strictly non-blocking when omitted; when present, every entry must cite an existing Captured screenshot/folder and a concrete Why not reason.
   const antiRefMatch = text.match(/^###\s+Anti-references\s*$/mi);
   if (antiRefMatch) {
@@ -1074,6 +1137,7 @@ function main() {
         deferBar,
         notes,
         requireMeasured: requireRefs,
+        requireKineticBenchmark: requireRefs && motionTier(agentsMd) === 'impression',
       }).map(error => `${REFERENCES_FILE}: ${error}`));
       for (const note of notes) console.log(note.startsWith('Advisory:') ? note : `Concept bar, enforced at Stage 5 (--require-comparison): ${note}`);
     }

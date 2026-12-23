@@ -712,3 +712,15 @@ test('headerNavGroups ignores site-brand and rel="home" anchors when collecting 
     globalThis.getComputedStyle = prevStyle;
   }
 });
+
+test('isHorizontalStripBox skips overflow-clipped horizontal scrub tracks (>1.5x width) while catching ordinary narrow clips', async () => {
+  const { isHorizontalStripBox } = await import('../scripts/audit-ui.mjs');
+  assert.equal(isHorizontalStripBox({ overflowX: 'auto', scrollWidth: 800, clientWidth: 800 }), true);
+  assert.equal(isHorizontalStripBox({ overflowX: 'scroll', scrollWidth: 800, clientWidth: 800 }), true);
+  // Intentional multi-panel horizontal scrub stage (overflow: clip, track 3.2x viewport width).
+  assert.equal(isHorizontalStripBox({ overflowX: 'clip', scrollWidth: 3840, clientWidth: 1200 }), true);
+  assert.equal(isHorizontalStripBox({ overflowX: 'hidden', scrollWidth: 2600, clientWidth: 1200 }), true);
+  // Accidental 5-20% overflow inside an overflow: clip hero/column is NOT a horizontal strip and still gets audited.
+  assert.equal(isHorizontalStripBox({ overflowX: 'clip', scrollWidth: 440, clientWidth: 380 }), false);
+  assert.equal(isHorizontalStripBox({ overflowX: 'visible', scrollWidth: 3840, clientWidth: 1200 }), false);
+});

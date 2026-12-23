@@ -59,7 +59,7 @@ export const MOTION_HEAD_ASTRO = `---
 
 export const MOTION_RUNTIME_TS = `/**
  * GSAP Astro runtime for Motion Tier: impression.
- * Registers ScrollTrigger, SplitText, and CustomEase inside gsap.context() and gsap.matchMedia(),
+ * Registers ScrollTrigger, SplitText, CustomEase, and Flip inside gsap.context() and gsap.matchMedia(),
  * cleans up on astro:before-swap / BFCache pageshow, bypasses EmDash _edit mode, syncs with
  * baseline:lenis scroll events, and exposes window.__baselineMotion for design:review and audit:motion.
  */
@@ -67,14 +67,16 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SplitText } from 'gsap/SplitText';
 import { CustomEase } from 'gsap/CustomEase';
+import { Flip } from 'gsap/Flip';
 
-gsap.registerPlugin(ScrollTrigger, SplitText, CustomEase);
+gsap.registerPlugin(ScrollTrigger, SplitText, CustomEase, Flip);
 
 export interface MotionKit {
   gsap: typeof gsap;
   ScrollTrigger: typeof ScrollTrigger;
   SplitText: typeof SplitText;
   CustomEase: typeof CustomEase;
+  Flip: typeof Flip;
   reducedMotion: boolean;
 }
 
@@ -85,6 +87,7 @@ export interface BaselineMotionHandle {
   ScrollTrigger: typeof ScrollTrigger;
   SplitText: typeof SplitText;
   CustomEase: typeof CustomEase;
+  Flip: typeof Flip;
 }
 
 declare global {
@@ -130,7 +133,7 @@ export function teardownMotion(): void {
 
 export function initMotion(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase };
+  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip };
 
   teardownMotion();
 
@@ -155,7 +158,7 @@ export function initMotion(): void {
         }
 
         for (const setup of registrars) {
-          const cleanup = setup({ gsap, ScrollTrigger, SplitText, CustomEase, reducedMotion });
+          const cleanup = setup({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotion });
           if (typeof cleanup === 'function') cleanups.push(cleanup);
         }
 
@@ -201,7 +204,7 @@ function bindLifecycle(): void {
 
 bindLifecycle();
 
-export { gsap, ScrollTrigger, SplitText, CustomEase };
+export { gsap, ScrollTrigger, SplitText, CustomEase, Flip };
 `;
 
 const SMOOTH_SCROLL_ASTRO = `---

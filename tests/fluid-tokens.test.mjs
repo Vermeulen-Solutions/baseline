@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   AESTHETIC_LANES, TYPE_SCALE_RATIOS, applyTokenOverrides, auditDesignTokens,
   buildFluidClamp, diagnoseFluidToken, evaluateFluidClamp, generateSpaceScale,
-  generateTypeScale, parseFluidClamp, validateClampToken,
+  generateTypeScale, isDisplayTextToken, parseFluidClamp, validateClampToken,
 } from '../scripts/design-system.mjs';
 
 const close = (actual, expected, tolerance = 0.002) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected} (tolerance ${tolerance})`);
@@ -69,22 +69,28 @@ test('all generated scales interpolate requested bounds monotonically within rou
 });
 
 test('authored presets retain their own transition domains and diagnostic samples', () => {
-  const css = readFileSync('src/styles/global.css', 'utf8');
-  for (const lane of Object.keys(AESTHETIC_LANES)) {
-    const audit = auditDesignTokens(applyTokenOverrides(css, lane));
-    assert.equal(audit.valid, true, audit.errors.join('\n'));
-    assert.equal(audit.fluid.tokens.length, Object.keys(audit.tokens.theme).filter(key => /^--(?:text-step-|spacing-)/.test(key)).length);
-    assert.ok(audit.fluid.tokens.length >= 12);
-    for (const token of audit.fluid.tokens) {
-      assert.equal(token.unit, 'vi');
-      let previous = 0;
-      for (const sample of token.samples) {
-        assert.ok(sample.sizeRem >= previous && sample.sizeRem >= token.minRem && sample.sizeRem <= token.maxRem);
-        previous = sample.sizeRem;
-      }
-      if (token.transitionRem && token.transitionRem.min >= 0) {
-        close(evaluateFluidClamp(audit.tokens.theme[token.name], { viewportSizePx: token.transitionRem.min * 16 }), token.minRem * 16);
-        close(evaluateFluidClamp(audit.tokens.theme[token.name], { viewportSizePx: token.transitionRem.max * 16 }), token.maxRem * 16);
+  const rawCss = readFileSync('src/styles/global.css', 'utf8');
+  const clientDisplayCss = applyTokenOverrides(rawCss, {
+    theme: { '--text-display-hero': 'clamp(3rem, 9.2cqi, 7.5rem)' },
+  });
+  for (const css of [rawCss, clientDisplayCss]) {
+    for (const lane of Object.keys(AESTHETIC_LANES)) {
+      const audit = auditDesignTokens(applyTokenOverrides(css, lane));
+      assert.equal(audit.valid, true, audit.errors.join('\n'));
+      assert.equal(audit.fluid.tokens.length, Object.keys(audit.tokens.theme).filter(key => key.startsWith('--text-step-') || isDisplayTextToken(key) || key.startsWith('--spacing-')).length);
+      assert.ok(audit.fluid.tokens.length >= 12);
+      for (const token of audit.fluid.tokens) {
+        const allowCqi = isDisplayTextToken(token.name);
+        assert.ok(token.unit === 'vi' || (allowCqi && token.unit === 'cqi'), `${token.name} unexpected unit ${token.unit}`);
+        let previous = 0;
+        for (const sample of token.samples) {
+          assert.ok(sample.sizeRem >= previous && sample.sizeRem >= token.minRem && sample.sizeRem <= token.maxRem);
+          previous = sample.sizeRem;
+        }
+        if (token.transitionRem && token.transitionRem.min >= 0) {
+          close(evaluateFluidClamp(audit.tokens.theme[token.name], { viewportSizePx: token.transitionRem.min * 16, allowCqi }), token.minRem * 16);
+          close(evaluateFluidClamp(audit.tokens.theme[token.name], { viewportSizePx: token.transitionRem.max * 16, allowCqi }), token.maxRem * 16);
+        }
       }
     }
   }
@@ -214,8 +220,10 @@ test('optional --text-display* tokens are exempt from MAX_TEXT_RATIO and allow c
   });
   const audited = auditDesignTokens(withDisplay);
   assert.equal(audited.valid, true, audited.errors.join('\n'));
-  const displayDiagnostics = audited.fluid.tokens.filter(t => t.name.startsWith('--text-display'));
-  assert.equal(displayDiagnostics.length, 4);
+  const displayDiagnostics = audited.fluid.tokens.filter(t => isDisplayTextToken(t.name));
+  for (const expected of ['--text-display', '--text-display-hero', '--text-display-section', '--text-display-custom']) {
+    assert.ok(displayDiagnostics.some(t => t.name === expected), `Expected diagnostic for ${expected}`);
+  }
   assert.equal(displayDiagnostics.find(t => t.name === '--text-display-hero')?.unit, 'cqi');
 
   // Prose --text-step-* tokens still reject cqi and > 2.5x ratios.

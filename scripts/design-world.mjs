@@ -306,9 +306,15 @@ export function cmaPictureFrom(item, index = 0) {
 /** Normalize a Victoria & Albert Museum record. Always mapped to look-only (non-commercial). */
 export function vamPictureFrom(rec, index = 0) {
   if (!rec || typeof rec !== 'object' || !rec.systemNumber) return null;
-  const imageId = rec._primaryImageId || rec.meta?.images?._primary_image || null;
+  const imageId =
+    rec._primaryImageId
+    || (Array.isArray(rec.images) ? rec.images[0] : null)
+    || rec.meta?.images?._primary_image
+    || rec.meta?.images?._images_meta?.[0]?.assetRef
+    || null;
   const iiifBase = imageId ? `https://framemark.vam.ac.uk/collections/${encodeURIComponent(String(imageId))}` : null;
-  const thumb = iiifBase ? `${iiifBase}/full/!330,330/0/default.jpg` : (rec._images?._primary_thumbnail || '');
+  const fallbackThumb = rec._images?._primary_thumbnail || rec.meta?.images?._primary_thumbnail || '';
+  const thumb = iiifBase ? `${iiifBase}/full/!330,330/0/default.jpg` : fallbackThumb;
   const file = iiifBase ? `${iiifBase}/full/!1200,1200/0/default.jpg` : thumb;
   if (!thumb || !file) return null;
   return {
@@ -760,7 +766,8 @@ export async function getPicturesBySource(ids, width, { fetchImpl = fetch } = {}
       const res = await patient(`${VAM_API}/object/${encodeURIComponent(localId)}`, HEADERS, { fetchImpl, sourceLabel: 'V&A' });
       if (!res.ok) return null;
       const body = await res.json();
-      return vamPictureFrom(body?.record ?? body);
+      const record = body?.record ? { ...body.record, meta: body.meta ?? body.record.meta } : body;
+      return vamPictureFrom(record);
     });
     found.push(...pics.filter(Boolean));
   }
@@ -1758,6 +1765,21 @@ export function collectStyleDigest() {
     || hasScript(/split[-_]?text/i)
     || document.querySelector('[data-split-text], .gsap-split'),
   );
+  const hasFlip = Boolean(
+    w.Flip
+    || w.gsap?.plugins?.flip
+    || gsapGlobals.Flip
+    || hasScript(/\bflip\b/i),
+  );
+  const activeScrollTriggers = (() => {
+    try {
+      const st = w.ScrollTrigger || gsapGlobals.ScrollTrigger;
+      if (typeof st?.getAll === 'function') return st.getAll().length;
+      return hasScrollTrigger ? document.querySelectorAll('.pin-spacer, [data-scroll-trigger]').length : 0;
+    } catch {
+      return 0;
+    }
+  })();
   const hasGsap = Boolean(
     w.gsap
     || w.TweenMax
@@ -1765,6 +1787,7 @@ export function collectStyleDigest() {
     || w.com?.greensock
     || hasScrollTrigger
     || hasSplitText
+    || hasFlip
     || hasScript(/\bgsap\b|\bgreensock\b/i),
   );
   const hasLenis = Boolean(
@@ -1800,6 +1823,7 @@ export function collectStyleDigest() {
     ['GSAP', hasGsap],
     ['ScrollTrigger', hasScrollTrigger],
     ['SplitText', hasSplitText],
+    ['Flip', hasFlip],
     ['Lenis', hasLenis],
     ['Webflow IX3', hasWebflowIx3],
     ['Framer Motion', hasFramerMotion],
@@ -1824,6 +1848,7 @@ export function collectStyleDigest() {
     keyframes: { used: usedKeyframes, unused: unusedKeyframes, crossOriginSheetsSkipped },
     motionRuntime: {
       libraries: motionLibraries,
+      activeScrollTriggers,
       pinnedStages: pinnedStages.slice(0, 12),
       pinnedStageCount: pinnedStages.length,
       cssScrollDriven,
@@ -1915,8 +1940,9 @@ export function formatDigest(data, { target, date = new Date().toISOString().sli
   const libs = Array.isArray(mr.libraries) ? mr.libraries : [];
   const stages = Array.isArray(mr.pinnedStages) ? mr.pinnedStages : [];
   const stageCount = Number.isFinite(mr.pinnedStageCount) ? mr.pinnedStageCount : stages.length;
+  const formatLib = (lib) => (lib === 'ScrollTrigger' && Number.isFinite(mr.activeScrollTriggers) ? `\`${lib}\` (${mr.activeScrollTriggers} active)` : `\`${lib}\``);
   lines.push('', '## Motion runtime', '');
-  lines.push(`- **Libraries (${libs.length}):** ${libs.length ? libs.map((lib) => `\`${lib}\``).join(', ') : 'none detected'}`);
+  lines.push(`- **Libraries (${libs.length}):** ${libs.length ? libs.map(formatLib).join(', ') : 'none detected'}`);
   if (stageCount > 0) {
     const stageList = stages.map((s) => `\`${s.selector}\` (${s.kind}, ${s.stageHeight}px stage / ${s.trackHeight}px track, ~${s.screens}× vh)`).join('; ');
     lines.push(`- **Sticky/pinned stages (${stageCount}):** ${stageList || `${stageCount} detected`}`);

@@ -414,6 +414,40 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     const guessFail = run();
     assert.equal(guessFail.status, 1);
     assert.match(guessFail.stderr, /Unconfirmed "\[guess\]" in Art Direction Record/);
+
+    // 6. Motion Tier: impression rejects static-only digests (including dormant 0-active ScrollTrigger) and accepts an active kinetic benchmark.
+    const impressionRecord = techRecord.replace(
+      '- **Motion Tier:** task — "Operators scan live tolerances directly without scroll choreography"',
+      '- **Motion Tier:** impression — "Four-act kinetic showcase across arrival, centerpiece, cadence, and Flip states"',
+    );
+    writeFileSync(join(dir, 'AGENTS.md'), impressionRecord);
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsMd);
+    writeFileSync(
+      join(dir, 'audit', 'references', 'a', 'digest', 'digest.json'),
+      JSON.stringify({
+        viewport: { width: 1440, height: 900 },
+        type: [{ family: 'Tektur', size: '64px' }],
+        ink: [{ hex: '#141414' }],
+        fill: [{ hex: '#f4f0e8' }],
+        motionRuntime: { libraries: ['GSAP', 'ScrollTrigger'], activeScrollTriggers: 0, pinnedStageCount: 0, cssScrollDriven: 0 },
+      }),
+    );
+    const dormantFail = run();
+    assert.equal(dormantFail.status, 1);
+    assert.match(dormantFail.stderr, /Motion Tier: impression requires at least one selected live kinetic showcase benchmark/);
+
+    writeFileSync(
+      join(dir, 'audit', 'references', 'a', 'digest', 'digest.json'),
+      JSON.stringify({
+        viewport: { width: 1440, height: 900 },
+        type: [{ family: 'Tektur', size: '64px' }],
+        ink: [{ hex: '#141414' }],
+        fill: [{ hex: '#f4f0e8' }],
+        motionRuntime: { libraries: ['GSAP', 'ScrollTrigger', 'SplitText'], activeScrollTriggers: 9, pinnedStageCount: 1, cssScrollDriven: 0 },
+      }),
+    );
+    const kineticPass = run();
+    assert.equal(kineticPass.status, 0, kineticPass.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

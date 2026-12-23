@@ -41,6 +41,14 @@ test('template markers and undecided values are rejected', () => {
     missingPhysicsField: record.replace('  - Canvas: deep violet night page with a raised surface and fine grain\n', ''),
   };
   for (const [name, markdown] of Object.entries(cases)) assert.ok(validateRecord(markdown).length, name);
+
+  // Concrete Astro dynamic routes (`/editions/[id]/`, `[...slug]`), compound CSS selectors, and backticked
+  // `<Component>` or HTML tags are accepted without relaxing real `[family]` or `<slug>` placeholders.
+  const concreteSyntax = record.replace(
+    'Orbit — the real logo becomes a slowly turning system around the client\'s project.',
+    'Orbit — detail sheets on `/editions/[id]/` and `src/pages/posts/[...slug].astro` render `<ResponsiveImage>` and `<ClientRouter />` inside `<figure>` with `html[data-motion-ready="true"]`.',
+  );
+  assert.deepEqual(validateRecord(concreteSyntax), []);
 });
 
 test('a second record body pasted into a sentence is rejected, not silently ignored', () => {

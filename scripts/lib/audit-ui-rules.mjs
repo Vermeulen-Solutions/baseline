@@ -63,6 +63,14 @@ export function isClippedByScrollAncestor(ancestors) {
   return false;
 }
 
+// True when a box is a native horizontal scroller or an intentional horizontal scrub/marquee strip (>1.5x viewport/client width).
+export function isHorizontalStripBox({ overflowX = 'visible', scrollWidth = 0, clientWidth = 0 } = {}) {
+  const ox = String(overflowX).toLowerCase();
+  if (ox === 'auto' || ox === 'scroll') return true;
+  if ((ox === 'clip' || ox === 'hidden') && clientWidth > 0 && scrollWidth > clientWidth * 1.5) return true;
+  return false;
+}
+
 // "root:1.6,text:2" -> [{ kind: 'root', factor: 1.6 }, { kind: 'text', factor: 2 }]; "off" -> [].
 export function parseTextScale(value) {
   if (value === 'off') return [];

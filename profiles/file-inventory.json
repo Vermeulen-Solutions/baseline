@@ -1828,12 +1828,12 @@
       "static": "copy"
     },
     "scripts/record-motion.mjs": {
-      "disposition": "maintainer-only",
-      "static": "omit-until-explicitly-allowlisted"
+      "disposition": "shared",
+      "static": "copy"
     },
     "tests/record-motion.test.mjs": {
-      "disposition": "maintainer-only",
-      "static": "omit-until-explicitly-allowlisted"
+      "disposition": "shared",
+      "static": "copy"
     },
     "scripts/retired-paths.mjs": {
       "disposition": "emdash-only",

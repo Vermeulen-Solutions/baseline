@@ -9,13 +9,17 @@ import {
   detectContinuousTextOverlap,
   detectDynamicSoftPhoto,
   detectHeroFoucFlash,
+  detectInteractiveFilterStuck,
+  detectPinnedStageClip,
   detectReducedMotionStuck,
   detectSmoothScrollConflict,
   detectStickyDeadZone,
   detectTweenConflictSnap,
   evaluateMotionTelemetry,
   formatMotionReport,
+  heightForWidth,
   parseArgs,
+  stageDeltaChanged,
 } from '../scripts/audit-motion.mjs';
 import { resolveFirstViewportHidden } from '../scripts/check-quality.mjs';
 
@@ -32,9 +36,16 @@ test('audit:motion CLI argument validation', () => {
   assert.equal(parsed.base, 'http://127.0.0.1:4321');
   assert.deepEqual(parsed.routes, ['/', '/about']);
   assert.deepEqual(parsed.widths, [1440, 390]);
+  assert.equal(parsed.laptop, true);
   assert.equal(parsed.json, true);
   assert.equal(parsed.out, 'report.json');
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--no-laptop']).laptop, false);
   assert.equal(parseArgs(['--help']).help, true);
+
+  assert.equal(heightForWidth(390), 844);
+  assert.equal(heightForWidth(1280), 800);
+  assert.equal(heightForWidth(1366), 768);
+  assert.equal(heightForWidth(1440), 900);
 });
 
 test('1. hero-fouc-flash catches visible pre-mount elements that snap hidden or jump, and allows motion-prep', () => {
@@ -136,6 +147,44 @@ test('3. sticky-dead-zone flags > 0.8 * innerHeight of frozen wheel travel and p
     })),
   }]);
   assert.deepEqual(active, []);
+
+  // Pure clip-path aperture wipe (no transform/opacity/progress delta) registers as real stage motion.
+  const clipWipe = detectStickyDeadZone([{
+    sig: 'div.aperture-stage',
+    innerHeight: 900,
+    samples: Array.from({ length: 10 }, (_, idx) => {
+      const pct = 18 - idx * 2;
+      return {
+        scrollY: 600 + idx * 130,
+        pinned: true,
+        progress: null,
+        childStates: [{ x: 0, y: 0, scale: 1, opacity: 1, clipPath: `inset(${pct}% ${pct}% ${pct}% ${pct}%)`, clipNums: [pct, pct, pct, pct] }],
+      };
+    }),
+  }]);
+  assert.deepEqual(clipWipe, []);
+
+  // Pure DrawSVGPlugin stroke-dashoffset / stroke-dasharray stage registers as real stage motion.
+  const svgDraw = detectStickyDeadZone([{
+    sig: 'div.schematic-stage',
+    innerHeight: 900,
+    samples: Array.from({ length: 10 }, (_, idx) => ({
+      scrollY: 600 + idx * 130,
+      pinned: true,
+      progress: null,
+      childStates: [{ x: 0, y: 0, scale: 1, opacity: 1, dashOffset: 300 - idx * 30, dashNums: [idx * 30, 300] }],
+    })),
+  }]);
+  assert.deepEqual(svgDraw, []);
+
+  // Frozen clip-path (identical values across > 0.8 * innerHeight) still flags sticky-dead-zone.
+  assert.equal(
+    stageDeltaChanged(
+      { childStates: [{ x: 0, y: 0, scale: 1, opacity: 1, clipPath: 'inset(14% 18%)', clipNums: [14, 18] }] },
+      { childStates: [{ x: 0, y: 0, scale: 1, opacity: 1, clipPath: 'inset(14% 18%)', clipNums: [14, 18] }] },
+    ),
+    false,
+  );
 });
 
 test('4. continuous-text-overlap and blank-stage-hole catch mid-crossfade collisions and empty holes', () => {
@@ -191,6 +240,57 @@ test('4. continuous-text-overlap and blank-stage-hole catch mid-crossfade collis
   assert.deepEqual(textless, []);
 });
 
+test('4c & 4d. pinned-stage-clip and interactive-filter-stuck catch laptop-height pinned clipping and Flip + batch() invisible items', () => {
+  // Persistent bottom clip on 1280x800 laptop viewport flags pinned-stage-clip.
+  const laptopClip = detectPinnedStageClip([{
+    stageSig: 'div.rack-stage',
+    steps: Array.from({ length: 6 }, (_, i) => ({
+      scrollY: 800 + i * 120,
+      pinned: true,
+      visibleTop: 68,
+      visibleBottom: 800,
+      clipped: [{ sig: 'a.rack-footer__link', text: 'Inspect all 4 dossiers', top: 786, bottom: 818, alpha: 1 }],
+    })),
+  }]);
+  assert.equal(laptopClip.length, 1);
+  assert.equal(laptopClip[0].kind, 'pinned-stage-clip');
+  assert.equal(laptopClip[0].edge, 'bottom');
+  assert.equal(laptopClip[0].clipPx, 18);
+
+  // Brief 1-step entrance translation across the bottom edge (< 40% of pinned steps) never false-positives.
+  const transient = detectPinnedStageClip([{
+    stageSig: 'div.scene',
+    steps: Array.from({ length: 8 }, (_, i) => ({
+      scrollY: 600 + i * 100,
+      pinned: true,
+      visibleTop: 0,
+      visibleBottom: 800,
+      clipped: i === 0 ? [{ sig: 'p.caption', text: 'Entering plate', top: 780, bottom: 812, alpha: 0.8 }] : [],
+    })),
+  }]);
+  assert.deepEqual(transient, []);
+
+  // Pre-scroll Flip filter leaving a ScrollTrigger.batch() item at opacity 0 flags interactive-filter-stuck.
+  const stuckFilter = detectInteractiveFilterStuck([
+    {
+      groupSig: 'div.filter-root',
+      triggerSig: 'button.filter-btn',
+      filterValue: 'lighting',
+      items: [{ sig: 'article.archive-item', text: 'Linear Luminaire', opacity: 0, clipped: false }],
+    },
+    {
+      groupSig: 'div.filter-root',
+      triggerSig: 'button.filter-btn',
+      filterValue: 'audio',
+      items: [{ sig: 'article.archive-item', text: 'Reference Synth', opacity: 1, clipped: false }],
+    },
+  ]);
+  assert.equal(stuckFilter.length, 1);
+  assert.equal(stuckFilter[0].kind, 'interactive-filter-stuck');
+  assert.equal(stuckFilter[0].trigger, 'lighting');
+  assert.match(stuckFilter[0].detail, /1\/1 matched item\(s\) invisible/);
+});
+
 test('5. smooth-scroll-conflict catches scroll-behavior: smooth paired with Lenis or GSAP scrub', () => {
   assert.equal(detectSmoothScrollConflict({ htmlScrollBehavior: 'smooth', hasLenis: true }).length, 1);
   assert.equal(detectSmoothScrollConflict({ htmlScrollBehavior: 'smooth', hasGsapScrub: true }).length, 1);
@@ -220,23 +320,25 @@ test('7. reduced-motion-stuck catches hidden or clipped headings/media under red
   assert.ok(stuck.every((g) => g.kind === 'reduced-motion-stuck'));
 });
 
-test('evaluateMotionTelemetry aggregates all 7 defect classes and formats reports cleanly', () => {
-  assert.equal(DEFECT_KINDS.length, 8);
+test('evaluateMotionTelemetry aggregates all defect classes and formats reports cleanly', () => {
+  assert.equal(DEFECT_KINDS.length, 10);
   const glitches = evaluateMotionTelemetry({
     beforeMount: [{ id: 'h1', sig: 'h1', opacity: 1, top: 80 }],
     afterMount: [{ id: 'h1', sig: 'h1', opacity: 0, top: 80 }],
+    filterProbes: [{ groupSig: 'div.archive', filterValue: 'lighting', items: [{ sig: 'article.card', opacity: 0 }] }],
     smoothScroll: { htmlScrollBehavior: 'smooth', hasLenis: true },
     reducedMotionElements: [{ sig: 'h1', tag: 'h1', opacity: 0, clipped: false }],
   }, { route: '/work', width: 1440 });
 
   assert.deepEqual(
     glitches.map((g) => g.kind),
-    ['hero-fouc-flash', 'smooth-scroll-conflict', 'reduced-motion-stuck'],
+    ['hero-fouc-flash', 'interactive-filter-stuck', 'smooth-scroll-conflict', 'reduced-motion-stuck'],
   );
   assert.ok(glitches.every((g) => g.route === '/work' && g.width === 1440));
   const text = formatMotionReport({ routes: ['/work'], widths: [1440], glitches });
-  assert.match(text, /3 glitches/);
+  assert.match(text, /4 glitches/);
   assert.match(text, /\[hero-fouc-flash\] \/work @ 1440px/);
+  assert.match(text, /\[interactive-filter-stuck\] \/work @ 1440px/);
 });
 
 test('check-quality opening arrival settle waits 1200ms only when data-motion-ready is true', async () => {
