@@ -200,3 +200,39 @@ test('text tokens above 2.5 x their minimum fail unless a reviewed exception pre
     assert.equal(theme['--spacing-section-m'], theme['--spacing-l-2xl']);
   }
 });
+
+test('optional --text-display* tokens are exempt from MAX_TEXT_RATIO and allow cqi while still enforcing finite bounds', () => {
+  const css = readFileSync('src/styles/global.css', 'utf8');
+  // 2.75rem..11rem (44px..176px) has ratio 4.0 > MAX_TEXT_RATIO (2.5), using vi and cqi.
+  const withDisplay = applyTokenOverrides(css, {
+    theme: {
+      '--text-display': 'clamp(2.75rem, calc(1rem + 8vi), 11rem)',
+      '--text-display-hero': 'clamp(3rem, 12cqi, 11.25rem)',
+      '--text-display-section': 'clamp(2.25rem, calc(0.5rem + 7.5cqi), 8rem)',
+      '--text-display-custom': 'clamp(2.5rem, 10cqi, 9rem)',
+    },
+  });
+  const audited = auditDesignTokens(withDisplay);
+  assert.equal(audited.valid, true, audited.errors.join('\n'));
+  const displayDiagnostics = audited.fluid.tokens.filter(t => t.name.startsWith('--text-display'));
+  assert.equal(displayDiagnostics.length, 4);
+  assert.equal(displayDiagnostics.find(t => t.name === '--text-display-hero')?.unit, 'cqi');
+
+  // Prose --text-step-* tokens still reject cqi and > 2.5x ratios.
+  assert.throws(() => parseFluidClamp('clamp(1rem, 5cqi, 3rem)'), /cqi requires/);
+  assert.equal(parseFluidClamp('clamp(3rem, 12cqi, 11.25rem)', { allowCqi: true }).unit, 'cqi');
+  assert.equal(validateClampToken('--text-step-2', 'clamp(2rem, 8cqi, 4rem)') !== null, true);
+  assert.equal(validateClampToken('--text-display-hero', 'clamp(3rem, 12cqi, 11.25rem)'), null);
+
+  // Display tokens still fail closed on non-positive min, inverted bounds, negative slope, or non-finite values.
+  for (const bad of [
+    'clamp(0rem, 10cqi, 10rem)',
+    'clamp(10rem, 10cqi, 3rem)',
+    'clamp(2rem, calc(4rem - 2cqi), 10rem)',
+    'clamp(2rem, 1e309cqi, 10rem)',
+  ]) {
+    assert.ok(validateClampToken('--text-display-hero', bad), `Expected error for ${bad}`);
+    const invalidCss = applyTokenOverrides(css, { theme: { '--text-display-hero': bad } });
+    assert.equal(auditDesignTokens(invalidCss).valid, false, `Audit must reject ${bad}`);
+  }
+});

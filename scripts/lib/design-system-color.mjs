@@ -193,6 +193,62 @@ export function apcaContrast(foreground, background) {
   return Number(lc.toFixed(1));
 }
 
+export const MIN_SUBTLE_APCA_LC = 45;
+
+/**
+ * Verifies optional `--color-subtle` declarations against page and surface grounds using APCA
+ * perceptual lightness contrast (`|Lc| >= 45`). Quiet structural indices, coordinate ticks, and
+ * non-prose numerals use `--color-subtle`; body copy and prose links stay on WCAG AA >= 4.5:1.
+ */
+export function auditSubtleContrast(tokens, allDefaults, allDark, allLight, errors = []) {
+  const declaredDefault = Object.hasOwn(tokens.theme, '--color-subtle') || Object.hasOwn(tokens.root, '--color-subtle');
+  const declaredDark = Object.hasOwn(tokens.dark, '--color-subtle');
+  const declaredLight = Object.hasOwn(tokens.light, '--color-subtle');
+  const pairs = [];
+  if (declaredDefault) {
+    pairs.push(
+      { id: 'default:subtle-on-page', bg: '--color-page', scope: allDefaults },
+      { id: 'default:subtle-on-surface', bg: '--color-surface', scope: allDefaults },
+    );
+  }
+  if (declaredDark || (declaredDefault && Object.hasOwn(tokens.dark, '--color-surface'))) {
+    pairs.push({ id: 'dark:subtle-on-surface', bg: '--color-surface', scope: allDark });
+  }
+  if (declaredLight) {
+    pairs.push({ id: 'light:subtle-on-surface', bg: '--color-surface', scope: allLight });
+  }
+
+  const results = [];
+  for (const pair of pairs) {
+    const fgValue = resolveColorVar(pair.scope['--color-subtle'], pair.scope, allDefaults);
+    const bgValue = resolveColorVar(pair.scope[pair.bg], pair.scope, allDefaults);
+    const apcaLc = apcaContrast(fgValue, bgValue);
+    const ratio = contrastRatio(fgValue, bgValue);
+    const status = apcaLc === null ? 'unverified' : Math.abs(apcaLc) >= MIN_SUBTLE_APCA_LC ? 'pass' : 'fail';
+    results.push({
+      id: pair.id,
+      foreground: '--color-subtle',
+      background: pair.bg,
+      foregroundValue: fgValue,
+      backgroundValue: bgValue,
+      apcaLc,
+      ratio,
+      minimumApcaLc: MIN_SUBTLE_APCA_LC,
+      metric: 'apca',
+      status,
+    });
+    if (status === 'fail') {
+      errors.push(`APCA contrast failure (${pair.id}): --color-subtle (${fgValue}) on ${pair.bg} (${bgValue}) is Lc ${apcaLc} (minimum |Lc| >= ${MIN_SUBTLE_APCA_LC} for quiet structural tokens).`);
+    } else if (status === 'unverified') {
+      const absent = [['--color-subtle', fgValue], [pair.bg, bgValue]].filter(([, value]) => !String(value ?? '').trim()).map(([name]) => name);
+      errors.push(absent.length
+        ? `Could not compute APCA contrast (${pair.id}): missing token ${absent.join(' and ')}.`
+        : `Could not compute APCA contrast (${pair.id}): unsupported color syntax for --color-subtle (${fgValue}) or ${pair.bg} (${bgValue}).`);
+    }
+  }
+  return results;
+}
+
 // Ensures dark-surface elevation layers climb in relative luminance instead of inverting darker.
 export function checkDarkElevation(tokens, defaults, darkScope, errors = []) {
   const elevation = [];
@@ -368,15 +424,109 @@ export function checkActionStatusHueCollision(tokens, { thresholdDeg = 25, minCh
 }
 
 /**
- * Synthesizes a complete WCAG AA-compliant OKLCH palette (default + dark surface) from brand seed color(s).
+ * Synthesizes a complete WCAG AA-compliant OKLCH palette (light-first or native dark-first)
+ * plus APCA-verified `--color-subtle` from brand seed color(s).
  */
-export function generateSeededPalette({ accent, canvas = 'oklch(98.8% 0.005 250)' } = {}) {
+export function generateSeededPalette({ accent, canvas, darkFirst = false } = {}) {
   if (!accent) throw new Error('generateSeededPalette requires an accent color (#hex or oklch).');
   const acc = parseToOklch(accent);
-  const can = canvas ? parseToOklch(canvas) : { L: 98.8, C: Math.min(0.008, acc.C * 0.06), H: acc.H };
-  // The seeded palette is a light one: it keeps the page near white whatever the canvas. A dark canvas used to
-  // come back as a pale page with no word about it (found when two sites tried to seed a dark ground).
-  if (can.L < 60) throw new Error(`--seed-canvas makes a light ground and ${canvas} is dark. For a site whose ground is dark, set the colours themselves: npm run design:tokens -- --set "--color-page=<ground>" --set "--color-surface=<raised ground>" --set "--color-text=<ink>" --set "--color-muted=<quiet ink>" --set "--color-border=<line>" --set "--color-action=<accent>" --set "--color-on-action=<ink on the accent>" --set "--color-focus=<focus ring>" and, in the same command, the values of a section that carries data-surface, for example --set "--root:--surface-light-link=<link on the pale ground>" (preview first, then add --write; a pair that still fails is named with where its colours come from). Then change color-scheme: light to dark in :root in global.css (site-art-direction/references/token-handoff.md, "A site whose ground is dark").`);
+  const hasExplicitCanvas = canvas !== undefined && canvas !== null && String(canvas).trim() !== '';
+  const parsedCanvas = hasExplicitCanvas ? parseToOklch(canvas) : null;
+  const isDark = Boolean(darkFirst) || (parsedCanvas !== null && parsedCanvas.L < 60);
+
+  if (isDark) {
+    const can = (parsedCanvas && parsedCanvas.L < 60)
+      ? parsedCanvas
+      : { L: 13.5, C: Math.min(0.018, Math.max(0.008, acc.C * 0.1)), H: acc.H };
+    const neutralH = can.C > 0.004 ? can.H : acc.H;
+    const pageL = Math.max(10, Math.min(22, can.L));
+    const pageC = Math.min(0.025, can.C);
+    const pageColor = formatOklch(pageL, pageC, neutralH);
+    const surfaceL = Math.min(28, pageL + 4.5);
+    const surfaceC = Math.min(0.028, pageC + 0.004);
+    const surfaceColor = formatOklch(surfaceL, surfaceC, neutralH);
+
+    const textColor = formatOklch(95.5, Math.min(0.008, Math.max(0.004, pageC * 0.4)), neutralH);
+    const mutedC = Math.min(0.018, Math.max(0.01, acc.C * 0.1));
+    let mutedL = 75;
+    let mutedColor = formatOklch(mutedL, mutedC, neutralH);
+    while (mutedL < 92 && ((contrastRatio(mutedColor, surfaceColor) ?? 0) < 4.7 || (contrastRatio(mutedColor, pageColor) ?? 0) < 4.7)) {
+      mutedL += 1;
+      mutedColor = formatOklch(mutedL, mutedC, neutralH);
+    }
+
+    const subtleC = Math.min(0.015, Math.max(0.008, acc.C * 0.08));
+    let subtleL = 68;
+    let subtleColor = formatOklch(subtleL, subtleC, neutralH);
+    while (subtleL < 86 && (Math.abs(apcaContrast(subtleColor, surfaceColor) ?? 0) < 48 || Math.abs(apcaContrast(subtleColor, pageColor) ?? 0) < 48)) {
+      subtleL += 1;
+      subtleColor = formatOklch(subtleL, subtleC, neutralH);
+    }
+
+    const borderColor = formatOklch(Math.min(40, surfaceL + 13), Math.min(0.024, surfaceC + 0.004), neutralH);
+    const onActionColor = formatOklch(13.5, Math.min(0.02, acc.C * 0.12), acc.H);
+
+    let actionC = Math.max(0.08, Math.min(0.18, acc.C || 0.14));
+    let actionL = Math.max(72, Math.min(82, acc.L < 68 ? 76 : acc.L));
+    let actionColor = formatOklch(actionL, actionC, acc.H);
+    const actionPasses = candidate =>
+      (contrastRatio(candidate, pageColor) ?? 0) >= 4.7
+      && (contrastRatio(candidate, surfaceColor) ?? 0) >= 4.7
+      && (contrastRatio(onActionColor, candidate) ?? 0) >= 4.7;
+    while (!actionPasses(actionColor) && (actionL < 92 || actionC > 0.04)) {
+      if (actionL < 92) actionL += 1;
+      else actionC = Math.max(0.04, round4(actionC - 0.01));
+      actionColor = formatOklch(actionL, actionC, acc.H);
+    }
+
+    let focusL = Math.min(88, Math.max(78, actionL + 4));
+    let focusC = Math.min(0.18, actionC);
+    let focusColor = formatOklch(focusL, focusC, acc.H);
+    while (((contrastRatio(focusColor, pageColor) ?? 0) < 4.7 || (contrastRatio(focusColor, surfaceColor) ?? 0) < 4.7) && (focusL < 94 || focusC > 0.04)) {
+      if (focusL < 94) focusL += 1;
+      else focusC = Math.max(0.04, round4(focusC - 0.01));
+      focusColor = formatOklch(focusL, focusC, acc.H);
+    }
+
+    // Restored [data-surface="light"] bands default to white; provide a darkened brand link so light:link-on-surface passes.
+    let lightLinkL = Math.min(44, Math.max(30, acc.L));
+    const lightLinkC = Math.max(0.08, Math.min(0.2, acc.C || 0.14));
+    let lightLinkColor = formatOklch(lightLinkL, lightLinkC, acc.H);
+    while (lightLinkL > 22 && (contrastRatio(lightLinkColor, 'oklch(100% 0 0)') ?? 0) < 4.7) {
+      lightLinkL -= 1;
+      lightLinkColor = formatOklch(lightLinkL, lightLinkC, acc.H);
+    }
+
+    return {
+      colorScheme: 'dark',
+      theme: {
+        '--color-page': pageColor,
+        '--color-surface': surfaceColor,
+        '--color-text': textColor,
+        '--color-muted': mutedColor,
+        '--color-subtle': subtleColor,
+        '--color-border': borderColor,
+        '--color-action': actionColor,
+        '--color-on-action': onActionColor,
+        '--color-focus': focusColor,
+        '--color-focus-on-dark': focusColor,
+      },
+      root: {
+        '--color-link': 'var(--color-action)',
+        '--surface-light-link': lightLinkColor,
+      },
+      dark: {
+        '--color-surface': `var(--surface-dark-bg, ${surfaceColor})`,
+        '--color-text': `var(--surface-dark-text, ${textColor})`,
+        '--color-muted': `var(--surface-dark-muted, ${mutedColor})`,
+        '--color-subtle': `var(--surface-dark-subtle, ${subtleColor})`,
+        '--color-border': `var(--surface-dark-border, ${borderColor})`,
+        '--color-focus': 'var(--color-focus-on-dark)',
+      },
+    };
+  }
+
+  const can = parsedCanvas ?? parseToOklch('oklch(98.8% 0.005 250)');
 
   const pageColor = formatOklch(Math.max(96.5, Math.min(99.5, can.L)), Math.min(0.015, can.C), can.H);
   const surfaceColor = formatOklch(Math.min(100, Math.max(99, can.L + 0.8)), Math.min(0.006, can.C * 0.5), can.H);
@@ -401,12 +551,26 @@ export function generateSeededPalette({ accent, canvas = 'oklch(98.8% 0.005 250)
   const neutralH = can.C > 0.004 ? can.H : acc.H;
   const textColor = formatOklch(19, Math.min(0.024, actionC * 0.14), neutralH);
   const mutedColor = formatOklch(43, Math.min(0.024, actionC * 0.14), neutralH);
+  const subtleC = Math.min(0.018, actionC * 0.11);
+  let subtleL = 62;
+  let subtleColor = formatOklch(subtleL, subtleC, neutralH);
+  while (subtleL > 48 && (Math.abs(apcaContrast(subtleColor, pageColor) ?? 0) < 48 || Math.abs(apcaContrast(subtleColor, surfaceColor) ?? 0) < 48)) {
+    subtleL -= 1;
+    subtleColor = formatOklch(subtleL, subtleC, neutralH);
+  }
   const borderColor = formatOklch(86, Math.min(0.016, actionC * 0.1), neutralH);
   const focusOnDark = formatOklch(79, Math.min(0.15, actionC * 0.85), acc.H);
 
   const darkSurface = formatOklch(16.5, Math.min(0.024, actionC * 0.15), neutralH);
   const darkText = formatOklch(97, 0.006, can.H);
   const darkMuted = formatOklch(76, Math.min(0.016, actionC * 0.1), neutralH);
+  const darkSubtleC = Math.min(0.014, actionC * 0.09);
+  let darkSubtleL = 69;
+  let darkSubtle = formatOklch(darkSubtleL, darkSubtleC, neutralH);
+  while (darkSubtleL < 82 && Math.abs(apcaContrast(darkSubtle, darkSurface) ?? 0) < 48) {
+    darkSubtleL += 1;
+    darkSubtle = formatOklch(darkSubtleL, darkSubtleC, neutralH);
+  }
   const darkBorder = formatOklch(30, Math.min(0.024, actionC * 0.15), neutralH);
 
   return {
@@ -415,6 +579,7 @@ export function generateSeededPalette({ accent, canvas = 'oklch(98.8% 0.005 250)
       '--color-surface': surfaceColor,
       '--color-text': textColor,
       '--color-muted': mutedColor,
+      '--color-subtle': subtleColor,
       '--color-border': borderColor,
       '--color-action': actionColor,
       '--color-on-action': onActionColor,
@@ -425,6 +590,7 @@ export function generateSeededPalette({ accent, canvas = 'oklch(98.8% 0.005 250)
       '--color-surface': `var(--surface-dark-bg, ${darkSurface})`,
       '--color-text': `var(--surface-dark-text, ${darkText})`,
       '--color-muted': `var(--surface-dark-muted, ${darkMuted})`,
+      '--color-subtle': `var(--surface-dark-subtle, ${darkSubtle})`,
       '--color-border': `var(--surface-dark-border, ${darkBorder})`,
       '--color-focus': 'var(--color-focus-on-dark)',
     },

@@ -5,12 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tokenDiagnostics } from './audit-actionability.mjs';
 import { auditFontPreflight } from './font-preflight.mjs';
-import { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
-import { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, checkDarkElevation, resolveColorVar, parseToOklch, parseToOklchOrNull, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
+import { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, OPT_IN_DISPLAY_TOKENS, isDisplayTextToken, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, OPTIONAL_DARK_SURFACE_TOKENS, DARK_FIRST_LANE_SEEDS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
+import { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, parseToOklchOrNull, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
 import { round4, parseFluidClamp, evaluateFluidClamp, validateClampToken, diagnoseFluidToken, SPACING_CONTEXTS, resolveSpacing, spacingReport, TYPE_SCALE_RATIOS, buildFluidClamp, generateTypeScale, generateSpacePrimitives, generateSpaceScale } from './lib/design-system-fluid.mjs';
 
-export { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
-export { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, checkDarkElevation, resolveColorVar, parseToOklch, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
+export { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, OPT_IN_DISPLAY_TOKENS, isDisplayTextToken, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, OPTIONAL_DARK_SURFACE_TOKENS, DARK_FIRST_LANE_SEEDS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
+export { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
 export { parseFluidClamp, evaluateFluidClamp, validateClampToken, diagnoseFluidToken, SPACING_CONTEXTS, resolveSpacing, spacingReport, TYPE_SCALE_RATIOS, buildFluidClamp, generateTypeScale, generateSpacePrimitives, generateSpaceScale } from './lib/design-system-fluid.mjs';
 
 const RESIZE_TEXT_EXCEPTION = /resize-text-exception:\s*\S/;
@@ -194,7 +194,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
   }
 
   const fluidTokens = Object.keys(tokens.theme).filter(
-    key => key.startsWith('--text-step-') || key.startsWith('--spacing-'),
+    key => key.startsWith('--text-step-') || isDisplayTextToken(key) || key.startsWith('--spacing-'),
   );
   const fluid = {
     reference: { rootFontPx: 16, viewportSizePx: 1280, writingMode: 'horizontal-tb', zoomModel: 'fixed physical viewport; CSS viewport divided by zoom; root font unchanged' },
@@ -214,7 +214,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
         const diagnosis = diagnoseFluidToken(key, tokens.theme[key]);
         fluid.tokens.push(diagnosis);
         const ratio = diagnosis.maxRem / diagnosis.minRem;
-        if (key.startsWith('--text-') && ratio > MAX_TEXT_RATIO + 5e-4 && !ratioExceptions.has(key)) {
+        if (key.startsWith('--text-') && !isDisplayTextToken(key) && ratio > MAX_TEXT_RATIO + 5e-4 && !ratioExceptions.has(key)) {
           (enforceTextRatio ? errors : warnings).push(`Token ${key}: maximum ${diagnosis.maxRem}rem is ${round4(ratio)} times its minimum ${diagnosis.minRem}rem; text tokens keep max <= ${MAX_TEXT_RATIO} x min so 200% text enlargement stays reachable (WCAG 1.4.4). Raise the minimum to at least ${round4(diagnosis.maxRem / MAX_TEXT_RATIO)}rem, or record a reviewed exception with a /* resize-text-exception: <reason> */ comment directly before the declaration.`);
         }
       } catch (error) {
@@ -303,6 +303,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     }
   }
 
+  const subtleContrast = auditSubtleContrast(tokens, allDefaults, allDark, allLight, errors);
   const elevation = checkDarkElevation(tokens, allDefaults, allDark, errors);
 
   const nonTextBorders = [];
@@ -336,6 +337,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     advisories,
     tokens,
     contrast,
+    subtleContrast,
     elevation,
     nonTextBorders,
     fluid,
@@ -379,6 +381,21 @@ export function formatCalibrationMarkdown(css, cssPath = 'src/styles/global.css'
     );
   }
 
+  if (audit.subtleContrast?.length) {
+    lines.push(
+      '',
+      '### APCA Perceptual Contrast (Quiet Structural Tokens)',
+      '',
+      '| Pair | Foreground | Background | APCA Lc | Minimum | Status |',
+      '| --- | --- | --- | --- | --- | --- |',
+    );
+    for (const item of audit.subtleContrast) {
+      lines.push(
+        `| \`${item.id}\` | \`${item.foreground}\` (\`${item.foregroundValue}\`) | \`${item.background}\` (\`${item.backgroundValue}\`) | **Lc ${item.apcaLc}** | |Lc| >= ${item.minimumApcaLc} | ${item.status.toUpperCase()} |`,
+      );
+    }
+  }
+
   lines.push(
     '',
     '### Fluid Typography & Spatial Scale',
@@ -388,7 +405,7 @@ export function formatCalibrationMarkdown(css, cssPath = 'src/styles/global.css'
   );
 
   for (const [key, val] of Object.entries(audit.tokens.theme)) {
-    if (key.startsWith('--text-step-') || key.startsWith('--spacing-')) {
+    if (key.startsWith('--text-step-') || isDisplayTextToken(key) || key.startsWith('--spacing-')) {
       lines.push(`| \`${key}\` | \`${val}\` |`);
     }
   }
@@ -728,7 +745,8 @@ export function pruneStarterExceptions(exceptionsPath = 'audit/design-gate-excep
  * Applies structured token overrides (`{ theme, root, dark }`) or a named Aesthetic Lane preset
  * directly to a `global.css` string while preserving comments and formatting.
  */
-const SURFACE_HOOKS = /^--surface-(?:light|dark)-(?:bg|text|muted|border|link)$/;
+const SURFACE_HOOKS = /^--surface-(?:light|dark)-(?:bg|text|muted|subtle|border|link)$/;
+const VALID_COLOR_SCHEMES = new Set(['light', 'dark', 'light dark', 'dark light']);
 
 export function applyTokenOverrides(css, presetOrOverrides) {
   const preset = typeof presetOrOverrides === 'string'
@@ -739,7 +757,16 @@ export function applyTokenOverrides(css, presetOrOverrides) {
   }
   const { ast, scopes } = tokenScopes(css);
   for (const scope of Object.keys(preset)) {
-    if (!['theme','root','dark','light','name','description','record','typeScale'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
+    if (!['theme','root','dark','light','name','description','record','typeScale','colorScheme'].includes(scope)) throw new Error('Unknown token scope: ' + scope);
+  }
+  if (preset.colorScheme !== undefined) {
+    const scheme = String(preset.colorScheme).trim();
+    if (!VALID_COLOR_SCHEMES.has(scheme)) throw new Error(`Invalid colorScheme value: ${scheme}`);
+    if (scopes.root[0]) {
+      const existing = scopes.root[0].nodes?.find(n => n.type === 'decl' && n.prop === 'color-scheme');
+      if (existing) existing.value = scheme;
+      else scopes.root[0].prepend(postcss.decl({ prop: 'color-scheme', value: scheme }));
+    }
   }
   for (const scope of ['theme','root','dark','light']) {
     for (const [name,value] of Object.entries(preset[scope] || {})) {
@@ -749,6 +776,15 @@ export function applyTokenOverrides(css, presetOrOverrides) {
       if (!decl && scope === 'root' && SURFACE_HOOKS.test(name) && scopes.root[0]) {
         if (typeof value !== 'string' || !value.trim() || /[;{}]/.test(value)) throw new Error('Invalid token value for ' + scope + ':' + name);
         scopes.root[0].append({ prop: name, value: value.trim() });
+        continue;
+      }
+      // Opt-in display tokens (--text-display*) and optional --color-subtle can be appended when absent on older stylesheets.
+      const appendableOptional =
+        (scope === 'theme' && (isDisplayTextToken(name) || name === '--color-subtle'))
+        || (scope === 'dark' && name === '--color-subtle');
+      if (!decl && appendableOptional && scopes[scope][0]) {
+        if (typeof value !== 'string' || !value.trim() || /[;{}]/.test(value)) throw new Error('Invalid token value for ' + scope + ':' + name);
+        scopes[scope][0].append({ prop: name, value: value.trim() });
         continue;
       }
       if (!decl) {
@@ -814,7 +850,7 @@ function dtcgToken(name, value, aliases) {
   if (dimension) return { $type: 'dimension', $value: dimension };
   if (/^clamp\(/i.test(text)) {
     try {
-      const { minRem, maxRem, transitionRem } = parseFluidClamp(text);
+      const { minRem, maxRem, transitionRem } = parseFluidClamp(text, { allowCqi: isDisplayTextToken(name) });
       return {
         $type: 'dimension',
         $value: { value: minRem, unit: 'rem' },
@@ -857,10 +893,11 @@ const CLI_USAGE = [
   '  --format dtcg [--out <file>] Export the source tokens as DTCG 2025.10 JSON (stdout, or the file)',
   '  --list-lanes                 List the aesthetic lane presets',
   '  --lane <id>                  Apply a lane preset',
+  '  --dark-first                 Seed a native dark-first palette and set color-scheme: dark on :root',
   '  --type-scale <ratio|name>    Generate the fluid type scale',
   '  --space-scale <ratio>        Generate the fluid space scale',
   '  --seed-accent <color>        Generate a palette from a #hex or oklch() accent',
-  '  --seed-canvas <color>        Canvas colour for --seed-accent',
+  '  --seed-canvas <color>        Canvas colour for --seed-accent (dark canvas L < 60 auto-enables dark-first)',
   '  --set <token>=<value>        Set one token; prefix --root: or --dark: for those scopes (repeatable)',
   '  --add-missing                Insert missing contract tokens with starter values',
   '  --write                      Save a validated candidate (changes are a preview without it)',
@@ -869,7 +906,7 @@ const CLI_USAGE = [
   '  --write-record [file]        Write the Art Direction Record (default AGENTS.md)',
   '  --write-calibration [file]   Write the token calibration (default audit/component-calibration.md)',
 ].join('\n');
-const CLI_BOOLEAN_FLAGS = { '--json': 'json', '--list-lanes': 'listLanes', '--add-missing': 'addMissing', '--write': 'write', '--init-client': 'initClient', '--strict-theme': 'strictTheme', '--help': 'help' };
+const CLI_BOOLEAN_FLAGS = { '--json': 'json', '--list-lanes': 'listLanes', '--dark-first': 'darkFirst', '--add-missing': 'addMissing', '--write': 'write', '--init-client': 'initClient', '--strict-theme': 'strictTheme', '--help': 'help' };
 const CLI_VALUE_FLAGS = { '--format': 'format', '--out': 'out', '--css': 'css', '--lang': 'lang', '--lane': 'lane', '--type-scale': 'typeScale', '--space-scale': 'spaceScale', '--seed-accent': 'seedAccent', '--seed-canvas': 'seedCanvas' };
 // The file is optional: `true` selects the default target.
 const CLI_OPTIONAL_VALUE_FLAGS = { '--write-record': 'writeRecord', '--write-calibration': 'writeCalibration' };
@@ -920,16 +957,20 @@ function setOverridesOf(pairs) {
 
 function mergeOverrides(target, source) {
   if (!source) return target;
-  return {
+  const merged = {
     theme: { ...target.theme, ...source.theme },
     root: { ...target.root, ...source.root },
     dark: { ...target.dark, ...source.dark },
   };
+  if (source.colorScheme !== undefined) merged.colorScheme = source.colorScheme;
+  else if (target.colorScheme !== undefined) merged.colorScheme = target.colorScheme;
+  return merged;
 }
 
 export function formatTokenDiagnostics(report, cssPath, css) {
   const lines = css.split(/\r?\n/);
   const failed = report.contrast.filter(pair => pair.status !== 'pass');
+  const failedSubtle = (report.subtleContrast ?? []).filter(pair => pair.status !== 'pass');
   return [
     'Token audit: FAIL — Expected vs Received',
     ...failed.flatMap(pair => {
@@ -938,6 +979,15 @@ export function formatTokenDiagnostics(report, cssPath, css) {
         `  Pair: ${pair.id} (${pair.foreground} on ${pair.background})`,
         `  Expected: >= ${pair.minimum}:1 WCAG AA ${pair.minimum === 4.5 ? 'text' : 'non-text'} contrast`,
         `  Received: ${pair.ratio === null ? 'unverified (unsupported/missing color)' : pair.ratio + ':1'} (${pair.foregroundValue} on ${pair.backgroundValue})`,
+        `  Token declarations: ${locations.join(', ') || cssPath}`,
+      ];
+    }),
+    ...failedSubtle.flatMap(pair => {
+      const locations = lines.flatMap((line, index) => [pair.foreground, pair.background].some(token => line.trimStart().startsWith(token + ':')) ? [`${cssPath}:${index + 1}`] : []);
+      return [
+        `  Pair: ${pair.id} (${pair.foreground} on ${pair.background})`,
+        `  Expected: |Lc| >= ${pair.minimumApcaLc} APCA perceptual contrast (quiet structural tokens)`,
+        `  Received: ${pair.apcaLc === null ? 'unverified (unsupported/missing color)' : 'Lc ' + pair.apcaLc} (${pair.foregroundValue} on ${pair.backgroundValue})`,
         `  Token declarations: ${locations.join(', ') || cssPath}`,
       ];
     }),
@@ -1012,7 +1062,19 @@ function main() {
 
   if (options.seedCanvas && !options.seedAccent) throw new Error('--seed-canvas requires --seed-accent.');
   if (options.seedAccent) {
-    combinedOverrides = mergeOverrides(combinedOverrides, generateSeededPalette({ accent: options.seedAccent, canvas: options.seedCanvas }));
+    combinedOverrides = mergeOverrides(combinedOverrides, generateSeededPalette({
+      accent: options.seedAccent,
+      canvas: options.seedCanvas,
+      darkFirst: Boolean(options.darkFirst),
+    }));
+    hasMutationRequest = true;
+  } else if (options.darkFirst) {
+    const darkSeed = DARK_FIRST_LANE_SEEDS[selectedLaneId] ?? DARK_FIRST_LANE_SEEDS.neutral;
+    combinedOverrides = mergeOverrides(combinedOverrides, generateSeededPalette({
+      accent: darkSeed.accent,
+      canvas: darkSeed.canvas,
+      darkFirst: true,
+    }));
     hasMutationRequest = true;
   }
 
@@ -1162,6 +1224,12 @@ function main() {
     for (const item of report.contrast) {
       const apca = item.apcaLc !== null && item.apcaLc !== undefined ? `, APCA Lc ${item.apcaLc}` : '';
       console.log(`  [${item.status.toUpperCase()}] ${item.id}: ${item.ratio}:1 (min ${item.minimum}:1${apca})`);
+    }
+    if (report.subtleContrast?.length) {
+      console.log('- APCA Quiet Structural Contrast (--color-subtle):');
+      for (const item of report.subtleContrast) {
+        console.log(`  [${item.status.toUpperCase()}] ${item.id}: Lc ${item.apcaLc} (min |Lc| >= ${item.minimumApcaLc})`);
+      }
     }
     if (report.elevation?.length) {
       console.log('- Dark Elevation Monotonicity:');

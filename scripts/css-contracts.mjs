@@ -361,7 +361,7 @@ export function inspectMarkupGuardrails(source, file = 'component.astro') {
       const hasAlphaMuted = raw.some(t => /^text-muted\/(?:[1-9]\d?)$/.test(t));
       const hasDoubleOpacity = rawSet.has('text-muted') && raw.some(t => /^opacity-(?:[1-9]\d?)$/.test(t));
       if (hasAlphaMuted || hasDoubleOpacity) {
-        findings.push({ file, line: index + 1, rule: 'double-dimming', message: 'stacking opacity on text-muted reduces contrast below verified token pairs; adjust --color-muted instead' });
+        findings.push({ file, line: index + 1, rule: 'double-dimming', message: 'stacking opacity on text-muted reduces contrast below verified token pairs; adjust --color-muted or use --color-subtle / .text-subtle instead' });
       }
       const hasOutlineNone = raw.some(t => /^(?:focus(?:-visible)?:)?outline-(?:none|0)$/.test(t));
       const hasFocusRecovery = raw.some(t => /(?:^|:)focus-visible:(?:outline(?!-(?:none|0)\b)|ring(?!-(?:0|none)\b))/.test(t) || /(?:^|:)focus:ring(?!-(?:0|none)\b)/.test(t) || t === 'focus-parent');
@@ -571,7 +571,7 @@ export function inspectCssGuardrails(css, { file = 'stylesheet.css', lineOffset 
         const raw = [...value.matchAll(/(?<![\w.-])(\d*\.?\d+)(px|rem)\b/g)].filter(([, number, unit]) => Number(number) >= (unit === 'px' ? 16 : 1));
         if (raw.length) findings.push({ ...at, rule: 'raw-spacing', message: `${decl.prop}: ${decl.value.slice(0, 60)}; use a spacing token (--spacing-s, --spacing-content …)` });
       }
-      if (decl.prop === 'z-index' && /^-?\d+$/.test(decl.value.trim()) && decl.value.trim() !== '0') findings.push({ ...at, rule: 'raw-z-index', message: `z-index: ${decl.value}; use a layering token (--z-raised, --z-sticky …)` });
+      if (decl.prop === 'z-index' && /^-?\d+$/.test(decl.value.trim()) && decl.value.trim() !== '0') findings.push({ ...at, rule: 'raw-z-index', message: `z-index: ${decl.value}; use a layering token (--z-layer-1, --z-layer-2, --z-raised, --z-sticky …)` });
       // Three habits the guidance names and nothing checked (astro-site-design/references/interaction-motion.md,
       // docs/design-framework.md). They are not token rules, but they are read from the same declarations.
       if ((decl.prop === 'transition' || decl.prop === 'transition-property') && /(?:^|,)\s*all(?![\w-])/.test(value)) findings.push({ ...at, rule: 'transition-all', message: `${decl.prop}: ${decl.value.slice(0, 60)}; name the properties that change, so a later change to another property does not start animating` });

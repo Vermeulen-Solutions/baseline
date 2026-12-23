@@ -329,14 +329,14 @@ test('named grounds remap every colour token, do not leak into nested grounds, a
 
 test('a section can pause before it or join tight to the one above, with the same gap under both policies', () => {
   const flat = readFileSync('src/styles/global.css', 'utf8').replace(/\s+/g, ' ');
-  // A pause is 1.25 steps on each side across a ground change (2.5 in all), moderated to 1.25 + 0.5 = 1.75 steps across a same-ground shared join; a tight join is half a step at the end of the section above.
+  // A pause is 1.25 steps on each side across a ground change (2.5 in all), moderated to 1.25 + 0.5 = 1.75 steps across a same-ground shared join, while excluding pinned/sticky showcase tracks from top padding inside the section; a tight join is half a step at the end of the section above.
   assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-pause])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 1.25); }'));
-  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.25); }'));
-  assert.ok(flat.includes('+ :where(main > section, .section):where([data-pause][data-surface="light"]):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
+  assert.ok(flat.includes(':where(main > section, .section):where([data-pause]:not([data-pinned]):not(:has([data-sticky-stage]))) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 1.25); }'));
+  assert.ok(flat.includes('+ :where(main > section, .section):where([data-pause][data-surface="light"]:not([data-pinned]):not(:has([data-sticky-stage]))):where(:not([data-ground], [class*="bg-"], [class*="surface-"], [style*="background"], :has(> .is-bg), [data-join="separate"])) { padding-block-start: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
   assert.ok(flat.includes(':where(main > section, .section):where(:has(+ :where(main > section, .section)[data-join="tight"])) { padding-block-end: calc(var(--section-padding, var(--spacing-section)) * 0.5); }'));
   assert.ok(flat.includes(':where(main > section, .section):where([data-join="tight"]) { padding-block-start: 0; }'));
   // They come after the same-ground join rule, so a shared join does not cancel them.
-  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]') - flat.length && flat.indexOf(':where(main > section, .section):where([data-pause])') > flat.indexOf('padding-block-start: 0;'));
+  assert.ok(flat.indexOf('[data-pause]') > flat.lastIndexOf('[data-join="separate"]') - flat.length && flat.indexOf(':where(main > section, .section):where([data-pause]:not([data-pinned]):not(:has([data-sticky-stage])))') > flat.indexOf('padding-block-start: 0;'));
 });
 
 test('each lane preset names its own type ratio, and the scale it writes passes the token audit', async () => {

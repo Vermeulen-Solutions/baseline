@@ -1,5 +1,5 @@
 // Pure fluid clamp(), spacing context resolution, and type/spacing scale generators.
-import { MAX_TEXT_RATIO, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS } from './design-system-lanes.mjs';
+import { MAX_TEXT_RATIO, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, isDisplayTextToken } from './design-system-lanes.mjs';
 
 // Deliberately bounded affine grammar, not a general CSS evaluator. No eval or var resolution.
 const UNSIGNED_CSS_NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?';
@@ -7,17 +7,19 @@ const CSS_NUMBER = `[+-]?${UNSIGNED_CSS_NUMBER}`;
 const FLUID_CLAMP = new RegExp(`^clamp\\(\\s*(${CSS_NUMBER})rem\\s*,\\s*([^,]+)\\s*,\\s*(${CSS_NUMBER})rem\\s*\\)$`, 'i');
 const FLUID_AFFINE = new RegExp(`^(${CSS_NUMBER})rem\\s+([+-])\\s+(${UNSIGNED_CSS_NUMBER})(vi|vw)$`, 'i');
 const FLUID_VIEWPORT = new RegExp(`^(${CSS_NUMBER})(vi|vw)$`, 'i');
+const FLUID_AFFINE_CQI = new RegExp(`^(${CSS_NUMBER})rem\\s+([+-])\\s+(${UNSIGNED_CSS_NUMBER})(vi|vw|cqi)$`, 'i');
+const FLUID_VIEWPORT_CQI = new RegExp(`^(${CSS_NUMBER})(vi|vw|cqi)$`, 'i');
 
-export function parseFluidClamp(value) {
+export function parseFluidClamp(value, { allowCqi = false } = {}) {
   const match = String(value ?? '').trim().match(FLUID_CLAMP);
   if (!match) throw new Error('expected clamp(<min>rem, <affine viewport term>, <max>rem)');
   const minRem = Number(match[1]);
   const maxRem = Number(match[3]);
   let preferred = match[2].trim();
   if (/^calc\(/i.test(preferred) && preferred.endsWith(')')) preferred = preferred.slice(5, -1).trim();
-  const affine = preferred.match(FLUID_AFFINE);
-  const viewport = preferred.match(FLUID_VIEWPORT);
-  if (!affine && !viewport) throw new Error('expected rem + vi (legacy vw supported); cqi requires a separate documented container contract');
+  const affine = preferred.match(allowCqi ? FLUID_AFFINE_CQI : FLUID_AFFINE);
+  const viewport = preferred.match(allowCqi ? FLUID_VIEWPORT_CQI : FLUID_VIEWPORT);
+  if (!affine && !viewport) throw new Error(allowCqi ? 'expected rem + vi/vw/cqi' : 'expected rem + vi (legacy vw supported); cqi requires a separate documented container contract');
   const interceptRem = affine ? Number(affine[1]) : 0;
   const viewportCoefficient = affine ? Number(affine[3]) * (affine[2] === '-' ? -1 : 1) : Number(viewport[1]);
   const unit = (affine ? affine[4] : viewport[2]).toLowerCase();
@@ -32,10 +34,10 @@ export function parseFluidClamp(value) {
   return { minRem, maxRem, interceptRem, viewportCoefficient, unit, transitionRem };
 }
 
-/** Axis size is the viewport inline size for vi, physical width for legacy vw. */
-export function evaluateFluidClamp(value, { viewportSizePx, rootFontPx = 16 } = {}) {
+/** Axis size is the viewport inline size for vi, physical width for legacy vw, or container inline size for display cqi. */
+export function evaluateFluidClamp(value, { viewportSizePx, rootFontPx = 16, allowCqi = false } = {}) {
   if (!Number.isFinite(viewportSizePx) || viewportSizePx < 0 || !Number.isFinite(rootFontPx) || rootFontPx <= 0) throw new Error('Expected finite viewport size >= 0 and root font size > 0');
-  const { minRem, maxRem, interceptRem, viewportCoefficient } = parseFluidClamp(value);
+  const { minRem, maxRem, interceptRem, viewportCoefficient } = parseFluidClamp(value, { allowCqi });
   const preferred = interceptRem * rootFontPx + viewportCoefficient * (viewportSizePx / 100);
   const result = Math.max(minRem * rootFontPx, Math.min(preferred, maxRem * rootFontPx));
   if (!Number.isFinite(preferred) || !Number.isFinite(maxRem * rootFontPx) || !Number.isFinite(result)) throw new Error('Fluid evaluation overflow');
@@ -44,7 +46,7 @@ export function evaluateFluidClamp(value, { viewportSizePx, rootFontPx = 16 } = 
 
 export function validateClampToken(name, value) {
   try {
-    parseFluidClamp(value);
+    parseFluidClamp(value, { allowCqi: isDisplayTextToken(name) });
     return null;
   } catch (error) {
     return `Token ${name}: ${error.message}; got: ${value}`;
@@ -52,21 +54,23 @@ export function validateClampToken(name, value) {
 }
 
 export function diagnoseFluidToken(name, value) {
-  const parsed = parseFluidClamp(value);
-  const baselinePx = evaluateFluidClamp(value, { viewportSizePx: 1280 });
+  const allowCqi = isDisplayTextToken(name);
+  const parsed = parseFluidClamp(value, { allowCqi });
+  const baselinePx = evaluateFluidClamp(value, { viewportSizePx: 1280, allowCqi });
   const zoom = [2, 4].map(factor => ({
     factor,
     cssViewportPx: 1280 / factor,
-    effectiveSizeRatio: evaluateFluidClamp(value, { viewportSizePx: 1280 / factor }) / baselinePx * factor,
+    effectiveSizeRatio: evaluateFluidClamp(value, { viewportSizePx: 1280 / factor, allowCqi }) / baselinePx * factor,
   }));
   return {
     name, ...parsed,
-    samples: [10, 20, 50, 80, 100].map(viewportRem => ({ viewportRem, sizeRem: evaluateFluidClamp(value, { viewportSizePx: viewportRem * 16 }) / 16 })),
-    rootFontSamples: [16, 20, 32].map(rootFontPx => ({ rootFontPx, sizePx: evaluateFluidClamp(value, { viewportSizePx: 1280, rootFontPx }) })),
+    samples: [10, 20, 50, 80, 100].map(viewportRem => ({ viewportRem, sizeRem: evaluateFluidClamp(value, { viewportSizePx: viewportRem * 16, allowCqi }) / 16 })),
+    rootFontSamples: [16, 20, 32].map(rootFontPx => ({ rootFontPx, sizePx: evaluateFluidClamp(value, { viewportSizePx: 1280, rootFontPx, allowCqi }) })),
     zoom,
     advisories: [
       ...(parsed.unit === 'vw' ? ['Legacy vw uses physical width; prefer vi for global tokens.'] : []),
-      ...(name.startsWith('--text-') && zoom.some(sample => sample.effectiveSizeRatio < sample.factor - 0.001)
+      ...(parsed.unit === 'cqi' ? ['Container-relative cqi depends on an ancestor container-type: inline-size; reference samples evaluate container inline size at the same pixel steps.'] : []),
+      ...(name.startsWith('--text-') && !allowCqi && zoom.some(sample => sample.effectiveSizeRatio < sample.factor - 0.001)
         ? ['Viewport shrink offsets text enlargement in the reference model; inspect rendered zoom and text-only resizing. This is not a WCAG verdict.'] : []),
     ],
   };
