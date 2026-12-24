@@ -905,4 +905,71 @@ test('assessImpressionContinuity flags 80%-static home starvation and dead secon
   ]);
   assert.deepEqual(continuous, []);
   assert.deepEqual(assessImpressionContinuity('task', [{ route: '/', model: { impression: { sectionCount: 6, animatedSections: 0 } } }]), []);
+
+  // Cramped multi-column utility footer without an Act V closing stage emits impression-continuity advisory.
+  const crampedFooter = assessImpressionContinuity('impression', [
+    { route: '/', model: { crampedUtilityFooter: true, impression: { scrollAnimated: 18, cssAnimations: 2, pinnedScenes: 1, sectionCount: 5, animatedSections: 4 } } },
+  ]);
+  assert.equal(crampedFooter.length, 1);
+  assert.match(crampedFooter[0].message, /Act V Closing Curtain/);
+});
+
+test('showcase ceiling rules: STUDIO_LEVEL retired on impression, [data-z-sandwich] >= 72px exemption, spec-ledger-overload, and PageCurtain opt-in', async () => {
+  const {
+    assessAgainst,
+    assessComposition,
+    coveredText,
+    impressionOptIns,
+  } = await import('../scripts/audit-composition.mjs');
+
+  // 1. STUDIO_LEVEL retired on Motion Tier: impression while kept on editorial/default.
+  const restrainedCraft = { drawn: 2, motion: 14, rotated: 0, masked: 4, surfaces: 3, colours: 12, typeSizes: 7, elements: 148 };
+  const kineticRefs = [
+    { drawn: 2, motion: 16, rotated: 0, masked: 5, surfaces: 3, colours: 14, typeSizes: 8, elements: 165 },
+    { drawn: 3, motion: 18, rotated: 1, masked: 4, surfaces: 4, colours: 16, typeSizes: 9, elements: 180 },
+  ];
+  const defaultGap = assessAgainst(restrainedCraft, kineticRefs, { studio: true });
+  assert.equal(defaultGap.find((m) => m.key === 'elements').studio, 654);
+  assert.equal(defaultGap.find((m) => m.key === 'elements').short, true);
+
+  const impressionGap = assessAgainst(restrainedCraft, kineticRefs, { studio: true, tier: 'impression' });
+  assert.ok(impressionGap.every((m) => m.studio === null), 'STUDIO_LEVEL is null across all gap measures on impression');
+  assert.ok(impressionGap.every((m) => m.short === false), '148-element showcase page matching 165-180-element references is not marked short');
+
+  // 2. [data-z-sandwich] exempts >= 72px display monuments when >= 20% painted, never when 100% buried or < 72px.
+  const sandwichOk = coveredText(
+    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160, zSandwich: true }],
+    [{ low: 0, spread: 20, painted: 0.48, hidden: 0.3125, side: 'right' }],
+  );
+  assert.deepEqual(sandwichOk, []);
+
+  const sandwichBuried = coveredText(
+    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160, zSandwich: true }],
+    [{ low: 0, spread: 20, painted: 0, hidden: 1, side: 'left' }],
+  );
+  assert.equal(sandwichBuried.length, 1);
+
+  const smallSandwichStillFlags = coveredText(
+    [{ text: 'Caption under vessel', x: 40, y: 300, w: 240, h: 16, size: 16, zSandwich: true }],
+    [{ low: 0, spread: 20, painted: 0.4, hidden: 0.25, side: 'right' }],
+  );
+  assert.equal(smallSandwichStillFlags.length, 1);
+
+  const unmarkedDisplayStillFlags = coveredText(
+    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160 }],
+    [{ low: 0, spread: 20, painted: 0.48, hidden: 0.3125, side: 'right' }],
+  );
+  assert.equal(unmarkedDisplayStillFlags.length, 1);
+
+  // 3. spec-ledger-overload advisory fires at >= 2 <dl>/<table> ledgers, passes at 0 or 1.
+  assert.equal(assessComposition({ width: 1440, specLedgers: 1 }).some((f) => f.code === 'spec-ledger-overload'), false);
+  const overloaded = assessComposition({ width: 1440, specLedgers: 3 }).find((f) => f.code === 'spec-ledger-overload');
+  assert.ok(overloaded);
+  assert.equal(overloaded.count, 3);
+
+  // 4. impressionOptIns detects PageCurtain / --transitions and respects negations.
+  const withCurtain = '## Art Direction Record\n- **Motion Tier:** impression — ClientRouter with PageCurtain.astro and Lenis\n';
+  assert.deepEqual(impressionOptIns(withCurtain), { lenis: true, interlude: true });
+  const withoutCurtain = '## Art Direction Record\n- **Motion Tier:** impression — cross-document morphs without PageCurtain\n';
+  assert.equal(impressionOptIns(withoutCurtain).interlude, false);
 });

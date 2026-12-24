@@ -843,13 +843,13 @@
   },
   {
     "path": "src/styles/expressive.css",
-    "reason": "Opt-in expressive layer: four more page-change styles on the root view-transition snapshots (iris, blinds, slide, stack) as clip paths and transforms, applied only when a site sets SiteShell transitionStyle; reduced motion stills them with the existing styles. No change for sites that do not set them.",
-    "sha256": "b46d510ced15cefa42aba133af5da4aec7d32c7496ff439362eeba9abb6b80e5"
+    "reason": "Opt-in expressive layer: four more page-change styles on the root view-transition snapshots (iris, blinds, slide, stack) as clip paths and transforms, applied only when a site sets SiteShell transitionStyle; reduced motion stills them with the existing styles. Exposes optional --display-fit-max custom property on .display-fit while retaining calc(var(--display-fit-min, 3rem) * 2.5) as default WCAG 1.4.4 zoom ceiling. Exact LF-normalized source hash.",
+    "sha256": "6c0b0b1632d5dd6610d847f08abd7da511b293512b7d84915ff9953c7f52f826"
   },
   {
     "path": "src/lib/page-transition-script.ts",
-    "reason": "Functional starter infrastructure: the inline head script behind SiteShell transitionStyle on cross-document view transitions (direction through pageswap/pagereveal, the click point as --vt-x/--vt-y for the iris style, and the picked card's parts named hero-<part> with their matches on the detail page and back on history Back; [data-arrive] elements named arrive-<n> on the arriving page because generated names never pair across documents). Only the picked card is named; part names are validated lower-case words. Guards hasUAVisualTransition, skips slow fresh cross-document reveals past 1000ms (never skipping BFCache restores), and wraps depth(url) in try/catch. Emitted only when a site sets transitionStyle; no presentation of its own.",
-    "sha256": "c58f8ccbd5a9eb66651522dc349a9cef4f892017dde51ab8b84a20eeca8b9928"
+    "reason": "Functional starter infrastructure: the inline head script behind SiteShell transitionStyle on cross-document view transitions (direction through pageswap/pagereveal, the click point as --vt-x/--vt-y for the iris style, and the picked card, IndexList row, or single-entry editorial wrapper's parts named hero-<part> with their matches on the detail page and back on history Back; [data-arrive] elements named arrive-<n> on the arriving page; marks incoming morph targets with data-vt-morphed during pagereveal so MotionHead never snapshots opacity: 0). Emitted only when a site sets transitionStyle; no presentation of its own.",
+    "sha256": "4bcc29c840498638603f81526ad2ba280751ba1044dfb0e655e58da236afe83f"
   },
   {
     "path": "src/components/MediaStage.astro",
@@ -858,8 +858,8 @@
   },
   {
     "path": "src/components/IndexList.astro",
-    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row, optional lead/preview custom properties, zero-specificity global :where() rules in @layer components so site index overrides never lose to [data-astro-cid-*], and an optional decorative hover preview for fine pointers that reserves inline-end clearance on wide lists so row metadata is never occluded; token colours, focus on the row. Exact LF-normalized source hash.",
-    "sha256": "c92930227f242694106c4a63f378508207488d9b89f9b5d8a272800cf5198e23"
+    "reason": "Shared presentation primitive: a ruled index list with one stretched link per row, optional lead/preview custom properties, zero-specificity global :where() rules in @layer components so site index overrides never lose to [data-astro-cid-*], an optional decorative hover preview for fine pointers (inline trailing edge by default, or previewMode=\"floating\" damped cursor tracking with keyboard focus fallback), and optional vtTitle shared-element morph naming; token colours, focus on the row. Exact LF-normalized source hash.",
+    "sha256": "b43aec64cfab5ee7082d4fb126f0e4a0e5d9a3b8c85d59e556d945fc905af66d"
   },
   {
     "path": "src/components/dev/ExpressiveDemo.astro",
@@ -915,5 +915,20 @@
     "path": "src/lib/behaviours.ts",
     "reason": "Non-visual progressive-enhancement behaviour registry (mountBehaviours, registerBehaviours) with WeakSet deduplication, AbortSignal, View Transition swap and BFCache cleanup. Exact LF-normalized source hash.",
     "sha256": "2e80f16c5a283fdea775a200d803cc3f37039476a6958597dbdc651f0aef194c"
+  },
+  {
+    "path": "src/components/AmbientVideo.astro",
+    "reason": "Opt-in showcase primitive: muted atmospheric video plate with immediate ResponsiveImage poster LCP fallback, IntersectionObserver lazy source hydration and offscreen pause, prefers-reduced-motion / Save-Data / EmDash _edit bypass, and optional WCAG 2.2.2 pause toggle in @layer components :where(). Exact LF-normalized source hash.",
+    "sha256": "d54c675e3717cc9433509b635e1430de9bc4114dabc402f2fbc10e5cafc282c1"
+  },
+  {
+    "path": "src/components/ShaderSurface.astro",
+    "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, pointer proximity, and Lenis/native scroll velocity, with static reduced-motion initial frame, offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
+    "sha256": "d4b058ce19d1178b4032b9cb945155c6fefbf8deed0b4c8e2d6ef647f3d32085"
+  },
+  {
+    "path": "src/lib/shader-surface.ts",
+    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 4 built-in GLSL presets (caustics, wash, cloth, grain), CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
+    "sha256": "5314c428feb3d94e7f4ef9f970d01ac98901dc9033e4c94292a3a7f34e7fa0a9"
   }
 ]

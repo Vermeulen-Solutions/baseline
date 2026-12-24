@@ -459,3 +459,24 @@ test('### Brief vs. references reconciles stated brief adjectives against owner-
   assert.match(validateBriefReconciliation('### Brief vs. references\n- **Said:** <words> | **Shown:** dark cards | **Resolution:** keep light ground\n').join('\n'), /need a concrete value/);
   assert.match(validateBriefReconciliation('### Brief vs. references\n- **No contradiction:** ok\n').join('\n'), /No contradiction needs a concrete confirmation/);
 });
+
+test('validateComparison requires 1-3 structural/scale/medium moves on Motion Tier: impression while keeping 5 additions on other tiers', async () => {
+  const { validateComparison } = await import('../scripts/check-art-direction.mjs');
+  const twoMoves = [
+    '### Built against the references',
+    '| Page | Round | Sheet | What the references do | What we built |',
+    '| --- | --- | --- | --- | --- |',
+    '| / | 1 | audit/compare/home-r1.png | Full-bleed 100svh video stage with corner HUD caption | Replaced boxed card stage with 100svh AmbientVideo and corner HUD |',
+    '| / | 1 | audit/compare/home-r1.png | Single ruled index instead of 3 spec tables | Removed two extra `<dl>` tables and merged works into floating IndexList |',
+  ].join('\n');
+
+  assert.deepEqual(validateComparison(twoMoves, { tier: 'impression', exists: () => true }), []);
+  assert.match(validateComparison(twoMoves, { tier: 'editorial', exists: () => true }).join('\n'), /builds 2 additions; build the 5/);
+
+  const fourMoves = [
+    twoMoves,
+    '| / | 1 | audit/compare/home-r1.png | Monumental closing curtain | Added 18vw closing curtain handoff |',
+    '| / | 1 | audit/compare/home-r1.png | Extra decorative badge | Added fourth floating badge |',
+  ].join('\n');
+  assert.match(validateComparison(fourMoves, { tier: 'impression', exists: () => true }).join('\n'), /cap Motion Tier: impression to at most 3/);
+});

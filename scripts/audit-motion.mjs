@@ -32,6 +32,7 @@ export const DEFECT_KINDS = Object.freeze([
   'pinned-stage-clip',
   'interactive-filter-stuck',
   'smooth-scroll-conflict',
+  'transform-percent-double-offset',
   'dynamic-soft-photo',
   'reduced-motion-stuck',
 ]);
@@ -475,6 +476,46 @@ export function detectSmoothScrollConflict({ htmlScrollBehavior = 'auto', bodySc
 }
 
 /**
+ * 5b. transform-percent-double-offset:
+ * Catches elements where authored CSS transform: translateY(%) / translateX(%) was parsed by GSAP
+ * into a residual pixel el._gsap.y / el._gsap.x offset while the tween only animated yPercent / xPercent
+ * back to 0%, permanently displacing the element by >= 45% of its box at rest.
+ */
+export function detectTransformDoubleOffset(
+  samples = [],
+  { minResidualPx = 14, minSizeRatio = 0.45, maxRestPercent = 10 } = {},
+) {
+  const issues = [];
+  const seen = new Set();
+  for (const sample of samples) {
+    if (!sample || sample.usedPercent !== true || sample.authoredPixel === true) continue;
+    const axis = sample.axis === 'x' ? 'x' : 'y';
+    const residualPx = Number(sample.residualPx);
+    const sizePx = Number(sample.sizePx);
+    const percentAtRest = Number(sample.percentAtRest ?? 0);
+    if (!Number.isFinite(residualPx) || !Number.isFinite(sizePx) || sizePx <= 0) continue;
+    if (!Number.isFinite(percentAtRest) || Math.abs(percentAtRest) > maxRestPercent) continue;
+    const absResidual = Math.abs(residualPx);
+    if (absResidual < minResidualPx || absResidual / sizePx < minSizeRatio) continue;
+    const target = sample.sig || 'element';
+    const key = `${target}\0${axis}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const propName = axis === 'x' ? 'xPercent' : 'yPercent';
+    const cssFn = axis === 'x' ? 'translateX' : 'translateY';
+    issues.push({
+      kind: 'transform-percent-double-offset',
+      target,
+      axis,
+      residualPx: Math.round(residualPx),
+      sizePx: Math.round(sizePx),
+      detail: `GSAP ${propName} settled at ${Math.round(percentAtRest)}% while residual pixel ${axis}=${Math.round(residualPx)}px (${Math.round((absResidual / sizePx) * 100)}% of ${Math.round(sizePx)}px box) remained from CSS ${cssFn}(%) — set initial offset via gsap.set() instead of CSS transform`,
+    });
+  }
+  return issues;
+}
+
+/**
  * 6. dynamic-soft-photo:
  * Checks peak mid-scroll rect.width * devicePixelRatio against img.naturalWidth
  * to catch blurry mid-animation upscaling on active transforms.
@@ -547,6 +588,7 @@ export function evaluateMotionTelemetry(telemetry = {}, { route = '/', width = 1
     ...detectPinnedStageClip(telemetry.stageSnapshots),
     ...detectInteractiveFilterStuck(telemetry.filterProbes),
     ...detectSmoothScrollConflict(telemetry.smoothScroll),
+    ...detectTransformDoubleOffset(telemetry.transformDoubleOffsets),
     ...detectDynamicSoftPhoto(telemetry.imagePeaks),
     ...detectReducedMotionStuck(telemetry.reducedMotionElements),
   ];
@@ -631,6 +673,77 @@ function installMotionCollector() {
   };
 
   const TRANSFORM_VARS = new Set(['x', 'y', 'xPercent', 'yPercent', 'scale', 'scaleX', 'scaleY', 'rotation', 'rotate', 'skewX', 'skewY', 'transform']);
+  const tweenAxisUsage = new WeakMap();
+
+  const recordTweenAxes = () => {
+    const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
+    const children = gsapRef?.globalTimeline?.getChildren?.(true, true, false);
+    if (!Array.isArray(children)) return;
+    for (const tw of children) {
+      if (!tw || typeof tw.targets !== 'function') continue;
+      const vars = tw.vars || {};
+      const startAt = vars.startAt && typeof vars.startAt === 'object' ? vars.startAt : {};
+      const hasXPct = 'xPercent' in vars || 'xPercent' in startAt;
+      const hasYPct = 'yPercent' in vars || 'yPercent' in startAt;
+      const hasX = 'x' in vars || 'x' in startAt;
+      const hasY = 'y' in vars || 'y' in startAt;
+      if (!hasXPct && !hasYPct && !hasX && !hasY) continue;
+      for (const target of tw.targets()) {
+        if (!target || target.nodeType !== 1) continue;
+        const entry = tweenAxisUsage.get(target) || { usedXPercent: false, authoredX: false, usedYPercent: false, authoredY: false };
+        if (hasXPct) entry.usedXPercent = true;
+        if (hasYPct) entry.usedYPercent = true;
+        if (hasX) entry.authoredX = true;
+        if (hasY) entry.authoredY = true;
+        tweenAxisUsage.set(target, entry);
+      }
+    }
+  };
+
+  const collectTransformDoubleOffsets = () => {
+    recordTweenAxes();
+    if (!document.body) return [];
+    const out = [];
+    for (const el of document.body.querySelectorAll('*')) {
+      const cache = el._gsap;
+      if (!cache) continue;
+      const usage = tweenAxisUsage.get(el);
+      if (!usage) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      if (usage.usedYPercent) {
+        const residualY = Number.parseFloat(cache.y);
+        const yPct = Number(cache.yPercent ?? 0);
+        if (Number.isFinite(residualY)) {
+          out.push({
+            sig: sig(el),
+            axis: 'y',
+            usedPercent: true,
+            authoredPixel: usage.authoredY,
+            residualPx: residualY,
+            sizePx: r.height,
+            percentAtRest: Number.isFinite(yPct) ? yPct : 0,
+          });
+        }
+      }
+      if (usage.usedXPercent) {
+        const residualX = Number.parseFloat(cache.x);
+        const xPct = Number(cache.xPercent ?? 0);
+        if (Number.isFinite(residualX)) {
+          out.push({
+            sig: sig(el),
+            axis: 'x',
+            usedPercent: true,
+            authoredPixel: usage.authoredX,
+            residualPx: residualX,
+            sizePx: r.width,
+            percentAtRest: Number.isFinite(xPct) ? xPct : 0,
+          });
+        }
+      }
+    }
+    return out;
+  };
 
   const state = {
     steady: true,
@@ -649,6 +762,7 @@ function installMotionCollector() {
       if (!state.beforeMount.length) state.beforeMount = captureAboveFold();
     },
     captureAfter() {
+      recordTweenAxes();
       const snap = captureAboveFold();
       state.afterMount.push(...snap);
       state.afterCaptured = true;
@@ -661,12 +775,14 @@ function installMotionCollector() {
       const stRef = window.__baselineMotion?.ScrollTrigger || window.ScrollTrigger || null;
       const hasGsapScrub = Boolean(stRef?.getAll?.().some((st) => Boolean(st?.vars?.scrub)));
       const hasLenis = document.documentElement.classList.contains('lenis') || Boolean(window.smoothScroll);
+      const transformDoubleOffsets = collectTransformDoubleOffsets();
       return {
         beforeMount: state.beforeMount,
         afterMount: state.afterMount,
         activeTweens: [...state.activeTweens.values()],
         frameSamples: [...state.frameMap.values()],
         imagePeaks: [...state.imagePeaks.values()],
+        transformDoubleOffsets,
         smoothScroll: {
           htmlScrollBehavior: htmlStyle.scrollBehavior || 'auto',
           bodyScrollBehavior: bodyStyle?.scrollBehavior || 'auto',
@@ -696,6 +812,7 @@ function installMotionCollector() {
   const sampleFrame = (t) => {
     if (!state.running) return;
     if (document.body) {
+      recordTweenAxes();
       const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
       const tracked = [...document.querySelectorAll('h1, h2, [data-motion-opening], .impression-scene__plate, section img, picture, [data-scroll]')].slice(0, 50);
       for (const el of tracked) {

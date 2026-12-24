@@ -169,3 +169,61 @@ test('prepare lock reclaims dead-PID locks on resume and refuses live-PID locks'
   assert.throws(() => prepareImages({ source, out: stage, resume: true }, { projectRoot }), /locked by active process/);
   fs.unlinkSync(lockFile);
 }));
+
+test('reviewed ambient MP4 and WebM loops pass magic-byte staging under preserve while unreviewed or fake videos are rejected', () => fixture(async ({ source, projectRoot, out, put }) => {
+  // Minimal ISO-BMFF MP4 ftyp header (major brand: isom, 24-byte box + 8-byte mdat).
+  const mp4 = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x18]),
+    Buffer.from('ftypisom', 'ascii'),
+    Buffer.from([0x00, 0x00, 0x02, 0x00]),
+    Buffer.from('isommp42', 'ascii'),
+    Buffer.from([0x00, 0x00, 0x00, 0x08]),
+    Buffer.from('mdat', 'ascii'),
+  ]);
+  // Minimal EBML WebM header containing DocType "webm".
+  const webm = Buffer.concat([
+    Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x84]),
+    Buffer.from('webm', 'ascii'),
+    Buffer.alloc(16, 0),
+  ]);
+  // Matroska header without "webm" DocType must be rejected.
+  const mkv = Buffer.concat([
+    Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88]),
+    Buffer.from('matroska', 'ascii'),
+    Buffer.alloc(16, 0),
+  ]);
+
+  put('loop.mp4', mp4);
+  put('loop.webm', webm);
+  put('movie.mkv', mkv);
+
+  // Without --preset preserve, ambient videos are rejected rather than silently passed.
+  const unreviewedStage = out();
+  const unreviewed = prepareImages({ source, out: unreviewedStage }, { projectRoot });
+  assert.equal(unreviewed.rejected, 3);
+  assert.equal(fs.readdirSync(path.join(unreviewedStage, 'upload')).length, 0);
+
+  // With --preset preserve and a reason, MP4 and WebM stage cleanly while MKV stays rejected.
+  const preservedStage = out();
+  const preserved = prepareImages(
+    { source, out: preservedStage, preset: 'preserve', reason: 'Reviewed muted ambient stage loop (< 3 MB)' },
+    { projectRoot },
+  );
+  assert.equal(preserved.ready, 2);
+  assert.equal(preserved.rejected, 1);
+
+  const entries = Object.fromEntries(
+    verifyPreparedStage(preservedStage, { projectRoot }).manifest.entries.map((entry) => [entry.path, entry]),
+  );
+  assert.equal(entries['loop.mp4'].status, 'ready');
+  assert.equal(entries['loop.mp4'].output.extension, 'mp4');
+  assert.equal(entries['loop.mp4'].output.mimeType, 'video/mp4');
+  assert.equal(entries['loop.mp4'].output.sha256, imageHash(mp4));
+
+  assert.equal(entries['loop.webm'].status, 'ready');
+  assert.equal(entries['loop.webm'].output.extension, 'webm');
+  assert.equal(entries['loop.webm'].output.mimeType, 'video/webm');
+  assert.equal(entries['loop.webm'].output.sha256, imageHash(webm));
+
+  assert.equal(entries['movie.mkv'].status, 'rejected');
+}));

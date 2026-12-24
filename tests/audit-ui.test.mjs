@@ -724,3 +724,19 @@ test('isHorizontalStripBox skips overflow-clipped horizontal scrub tracks (>1.5x
   assert.equal(isHorizontalStripBox({ overflowX: 'clip', scrollWidth: 440, clientWidth: 380 }), false);
   assert.equal(isHorizontalStripBox({ overflowX: 'visible', scrollWidth: 3840, clientWidth: 1200 }), false);
 });
+
+test('isContainerFittedDisplay exempts >= 48px container-fitted display wordmarks from text:1.5/text:2 inline pixel scaling', async () => {
+  const { isContainerFittedDisplay } = await import('../scripts/audit-ui.mjs');
+  const { readFileSync } = await import('node:fs');
+  // >= 48px inside .display-fit or container-type: inline-size is exempted.
+  assert.equal(isContainerFittedDisplay({ fontSizePx: 72, inDisplayFit: true, inInlineSizeContainer: false }), true);
+  assert.equal(isContainerFittedDisplay({ fontSizePx: 48, inDisplayFit: false, inInlineSizeContainer: true }), true);
+  // Small body/caption text inside a container-query card (< 48px) is NOT exempted.
+  assert.equal(isContainerFittedDisplay({ fontSizePx: 20, inDisplayFit: true, inInlineSizeContainer: true }), false);
+  assert.equal(isContainerFittedDisplay({ fontSizePx: 47.5, inDisplayFit: true, inInlineSizeContainer: false }), false);
+  // >= 48px heading outside any container-fitted box still scales under text-only zoom.
+  assert.equal(isContainerFittedDisplay({ fontSizePx: 64, inDisplayFit: false, inInlineSizeContainer: false }), false);
+
+  const source = readFileSync(new URL('../scripts/audit-ui.mjs', import.meta.url), 'utf8');
+  assert.match(source, /size >= 48 && \(Boolean\(el\.closest\('\.display-fit, \[data-display-fit\]'\)\) \|\| hasInlineContainer\(el\)\)/);
+});

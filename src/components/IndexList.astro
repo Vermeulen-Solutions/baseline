@@ -31,23 +31,38 @@ interface Props extends HTMLAttributes<'ol'> {
   ordered?: boolean;
   headingLevel?: 2 | 3 | 4;
   preview?: boolean;
+  /** `inline` docks the preview at the row's trailing edge; `floating` tracks fine pointers across rows. */
+  previewMode?: 'inline' | 'floating';
+  /** Opt row titles into Cross-Document View Transition shared-element morphs (data-vt-title). */
+  vtTitle?: boolean;
   /** Pass false for SVG or original artwork previews. */
   optimizePreview?: boolean;
 }
 
-const { items = [], ordered = false, headingLevel = 3, preview = false, optimizePreview = true, class: className, ...attributes } = Astro.props;
+const {
+  items = [],
+  ordered = false,
+  headingLevel = 3,
+  preview = false,
+  previewMode = 'inline',
+  vtTitle = false,
+  optimizePreview = true,
+  class: className,
+  ...attributes
+} = Astro.props;
 const List = ordered ? 'ol' : 'ul';
 const Heading = `h${headingLevel === 2 || headingLevel === 4 ? headingLevel : 3}` as 'h2' | 'h3' | 'h4';
 const rows = items.filter((item) => item && typeof item.title === 'string' && item.title.trim());
+const isFloatingPreview = preview && previewMode === 'floating';
 ---
 
 {rows.length > 0 && (
-  <List {...attributes} class:list={['index-list', className]} role="list" data-preview={preview ? '' : undefined} data-editorial-island>
+  <List {...attributes} class:list={['index-list', className]} role="list" data-preview={preview && !isFloatingPreview ? '' : undefined} data-preview-floating={isFloatingPreview ? '' : undefined} data-editorial-island>
     {rows.map((item) => (
-      <li class:list={['index-list__row', item.href && 'focus-parent']} data-vt-card={preview && item.image && item.href ? '' : undefined}>
+      <li class:list={['index-list__row', item.href && 'focus-parent']} data-vt-card={(preview && item.image && item.href) || (vtTitle && item.href) ? '' : undefined}>
         {item.lead && <span class="index-list__lead tabular-nums">{item.lead}</span>}
         <div class="index-list__main">
-          <Heading class="index-list__title">
+          <Heading class="index-list__title" data-vt-title={vtTitle && item.href ? '' : undefined}>
             {item.href ? <a class="clickable-parent" href={item.href}>{item.title}</a> : item.title}
           </Heading>
           {item.description && <p class="index-list__description">{item.description}</p>}
@@ -169,6 +184,16 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
       :where(.index-list__row:focus-within .index-list__preview) {
         scale: 1;
       }
+
+      :where(.index-list[data-preview-floating][data-pointer-active="true"] .index-list__preview) {
+        position: fixed;
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        inset-inline-end: auto;
+        z-index: var(--z-sticky);
+        translate: calc(var(--index-pointer-x, 50vw) + var(--spacing-m, 1.5rem)) calc(var(--index-pointer-y, 50vh) - 50%);
+        will-change: translate, opacity, scale;
+      }
     }
 
     /* No movement on the title: a transform would make it the containing block of the stretched
@@ -185,3 +210,84 @@ const rows = items.filter((item) => item && typeof item.title === 'string' && it
   }
 }
 </style>
+
+<script>
+  import { registerBehaviours } from '../lib/behaviours';
+
+  registerBehaviours([
+    [
+      '.index-list[data-preview-floating]',
+      (list, { reducedMotion, signal }) => {
+        if (reducedMotion || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+        let targetX = window.innerWidth * 0.6;
+        let targetY = window.innerHeight * 0.5;
+        let curX = targetX;
+        let curY = targetY;
+        let rafId = 0;
+        let initialized = false;
+
+        const commitCoords = () => {
+          list.style.setProperty('--index-pointer-x', `${curX.toFixed(1)}px`);
+          list.style.setProperty('--index-pointer-y', `${curY.toFixed(1)}px`);
+        };
+
+        const tick = () => {
+          rafId = 0;
+          const dx = targetX - curX;
+          const dy = targetY - curY;
+          curX += dx * 0.22;
+          curY += dy * 0.22;
+          commitCoords();
+          if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35) {
+            rafId = window.requestAnimationFrame(tick);
+          }
+        };
+
+        const clampPreviewX = (clientX: number): number =>
+          Math.min(Math.max(16, clientX), Math.max(16, window.innerWidth - 280));
+
+        list.addEventListener(
+          'pointermove',
+          (event: PointerEvent) => {
+            if (event.pointerType && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+            targetX = clampPreviewX(event.clientX);
+            targetY = event.clientY;
+            if (!initialized) {
+              initialized = true;
+              curX = targetX;
+              curY = targetY;
+              commitCoords();
+            }
+            list.dataset.pointerActive = 'true';
+            if (!rafId) rafId = window.requestAnimationFrame(tick);
+          },
+          { passive: true, signal },
+        );
+
+        list.addEventListener(
+          'pointerleave',
+          () => {
+            delete list.dataset.pointerActive;
+          },
+          { signal },
+        );
+
+        list.addEventListener(
+          'keydown',
+          (event: KeyboardEvent) => {
+            if (event.key === 'Tab' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              delete list.dataset.pointerActive;
+            }
+          },
+          { signal },
+        );
+
+        return () => {
+          if (rafId) window.cancelAnimationFrame(rafId);
+          delete list.dataset.pointerActive;
+        };
+      },
+    ],
+  ]);
+</script>

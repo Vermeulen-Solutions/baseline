@@ -99,9 +99,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseSitemap, sampleRoutes } from './audit-ui.mjs';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
+import { motionTier } from './check-art-direction.mjs';
 import { copyTells } from './copy-tells.mjs';
-import { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
-export { DEFAULT_LIMITS, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+import { DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, kb, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, resolveEffectiveBudget, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
+export { DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, resolveEffectiveBudget, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, allowOrigins: [], allowCookies: [] };
@@ -607,7 +608,7 @@ export async function resolveFirstViewportHidden(page, {
   readHidden = () => page.evaluate(firstViewportHidden),
   isMotionReady = () => page.evaluate(() => document.documentElement.dataset.motionReady === 'true'),
   settlePage = (ms) => settle(page, ms),
-  openingSettleMs = 1200,
+  openingSettleMs = 2200,
 } = {}) {
   const initial = await readHidden();
   if (!initial.length) return { hidden: initial, settledOpening: false };
@@ -833,7 +834,19 @@ export async function checkQuality(options, hooks = {}) {
   const wantsRouteMeasure = !preConsentOnly;
 
   const budgetPath = options.budget ?? BUDGET_FILE;
-  const budget = wantsRouteMeasure && existsSync(budgetPath) ? parseBudget(readFileSync(budgetPath, 'utf8'), budgetPath) : null;
+  const rawBudget = wantsRouteMeasure && existsSync(budgetPath) ? parseBudget(readFileSync(budgetPath, 'utf8'), budgetPath) : null;
+  const projectDir = path.dirname(path.resolve(budgetPath));
+  const agentsPath = path.join(projectDir, 'AGENTS.md');
+  const pkgPath = path.join(projectDir, 'package.json');
+  const tier = wantsRouteMeasure && existsSync(agentsPath) ? motionTier(readFileSync(agentsPath, 'utf8')) : null;
+  let hasOgl = false;
+  if (tier === 'impression' && existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      hasOgl = Boolean(pkg?.dependencies && Object.hasOwn(pkg.dependencies, 'ogl'));
+    } catch {}
+  }
+  const budget = wantsRouteMeasure ? resolveEffectiveBudget(rawBudget, { tier, hasOgl }) : null;
   const notChecked = [];
   const addNotChecked = (check, reason) => {
     if (!notChecked.some(n => n.check === check && n.reason === reason)) notChecked.push({ check, reason });
@@ -888,7 +901,7 @@ export async function checkQuality(options, hooks = {}) {
   const filteredIssues = expandedOnly ? issues.filter(issue => expandedOnly.has(issue.kind) || issue.kind === 'load-failed' || issue.kind === 'http') : issues;
   return {
     routes,
-    budget: budget ? budgetPath : null,
+    budget: rawBudget ? budgetPath : null,
     measurements,
     issues: filteredIssues,
     written,

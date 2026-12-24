@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Opt-in scaffold for Motion Tier: impression (GSAP Astro runtime + FOUC-free head gate,
- * plus opt-in Lenis smooth scroll, Interlude transitions, and CSS-only PinnedScene).
+ * Scaffold for Motion Tier: impression (GSAP Astro runtime, FOUC-free head gate,
+ * ticker-coupled Lenis smooth scroll by default, plus opt-in zero-clone PageCurtain
+ * transitions, external Interlude transitions, WebGL budget tier, and CSS-only PinnedScene).
  * Dry-run by default; pass --apply to write files. Never modifies package.json or runs npm install.
  *
  * Usage:
- *   node scripts/setup-impression.mjs --target . [--lenis] [--css-scene] [--interlude-src ../interlude-src] [--transition curtain] [--force] [--apply] [--json]
+ *   node scripts/setup-impression.mjs --target . [--no-lenis] [--transitions] [--transition curtain] [--webgl] [--css-scene] [--interlude-src ../interlude-src] [--force] [--apply] [--json]
  */
 
 import fs from 'node:fs';
@@ -14,8 +15,10 @@ import { pathToFileURL } from 'node:url';
 
 export const PINNED_LENIS = 'lenis@1.3.28';
 export const PINNED_GSAP = 'gsap@3.15.1';
+export const PINNED_OGL = 'ogl@1.0.11';
 export const TESTED_INTERLUDE_COMMIT = '9754ce545a1528fdb73f7e10fdcceb29527d094f';
-export const IMPRESSION_SCRIPT_BUDGET_KB = 200;
+export const IMPRESSION_SCRIPT_BUDGET_KB = 240;
+export const IMPRESSION_WEBGL_SCRIPT_BUDGET_KB = 300;
 
 const VALID_TRANSITION_RE = /^[a-z0-9-]+$/;
 
@@ -24,7 +27,9 @@ export const MOTION_HEAD_ASTRO = `---
  * FOUC-free opening gate for Motion Tier: impression.
  * Place inside <head> (slot="head" of SiteShell) before stylesheets or scripts.
  * Adds html.motion-prep synchronously only when motion is allowed and not in _edit mode,
- * with a 900ms CSS safety fallback so above-the-fold content never stays hidden if JS fails.
+ * exempts incoming Cross-Document View Transition shared-element morph plates so pagereveal
+ * never snapshots opacity: 0, and provides a 2200ms CSS safety fallback for theatrical
+ * 1.2s-1.8s arrivals if JS fails.
  */
 ---
 <script is:inline>
@@ -41,9 +46,14 @@ export const MOTION_HEAD_ASTRO = `---
 <style is:global>
   @layer components {
     @media (prefers-reduced-motion: no-preference) {
-      html.motion-prep:not([data-motion-ready="true"]) [data-motion-opening] {
+      html.motion-prep:not([data-motion-ready="true"])
+        [data-motion-opening]:not(
+          [data-vt-morphed],
+          [style*="view-transition-name"],
+          [style*="view-transition-name"] *
+        ):not(:has([style*="view-transition-name"])) {
         opacity: 0;
-        animation: baseline-motion-reveal 0.01s linear 900ms forwards;
+        animation: baseline-motion-reveal 0.01s linear 2200ms forwards;
       }
 
       @keyframes baseline-motion-reveal {
@@ -60,8 +70,9 @@ export const MOTION_HEAD_ASTRO = `---
 export const MOTION_RUNTIME_TS = `/**
  * GSAP Astro runtime for Motion Tier: impression.
  * Registers ScrollTrigger, SplitText, CustomEase, and Flip inside gsap.context() and gsap.matchMedia(),
- * cleans up on astro:before-swap / BFCache pageshow, bypasses EmDash _edit mode, syncs with
- * baseline:lenis scroll events, and exposes window.__baselineMotion for design:review and audit:motion.
+ * locks ticker lagSmoothing(0) for deterministic Lenis coupling, exposes scroll velocity, pointer quickTo,
+ * and live --motion-* CSS token tuning, cleans up on astro:before-swap / BFCache pageshow, bypasses
+ * EmDash _edit mode, and exposes window.__baselineMotion for design:review and audit:motion.
  */
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -70,6 +81,19 @@ import { CustomEase } from 'gsap/CustomEase';
 import { Flip } from 'gsap/Flip';
 
 gsap.registerPlugin(ScrollTrigger, SplitText, CustomEase, Flip);
+gsap.ticker.lagSmoothing(0);
+
+export interface ScrollVelocityState {
+  velocity: number;
+  direction: -1 | 0 | 1;
+  progress: number;
+}
+
+export interface MotionTuningState {
+  scrub: number;
+  parallax: number;
+  lenisLerp: number;
+}
 
 export interface MotionKit {
   gsap: typeof gsap;
@@ -78,6 +102,13 @@ export interface MotionKit {
   CustomEase: typeof CustomEase;
   Flip: typeof Flip;
   reducedMotion: boolean;
+  scrollState: ScrollVelocityState;
+  tuning: MotionTuningState;
+  onScrollVelocity: (listener: (state: ScrollVelocityState) => void) => () => void;
+  pointerTo: (target: gsap.TweenTarget, prop: string, varsOrDuration?: gsap.TweenVars | number, ease?: string) => gsap.QuickToFunc;
+  scrubValue: (base?: number) => number;
+  parallaxValue: (base: number) => number;
+  isIncomingMorph: (element: Element | null) => boolean;
 }
 
 export type MotionRegistrar = (kit: MotionKit) => void | (() => void);
@@ -88,19 +119,103 @@ export interface BaselineMotionHandle {
   SplitText: typeof SplitText;
   CustomEase: typeof CustomEase;
   Flip: typeof Flip;
+  scrollState: ScrollVelocityState;
+  tuning: MotionTuningState;
 }
 
 declare global {
   interface Window {
     __baselineMotion?: BaselineMotionHandle;
+    smoothScroll?: {
+      options?: { lerp?: number };
+      raf?: (time: number) => void;
+    };
   }
 }
 
+export const scrollState: ScrollVelocityState = {
+  velocity: 0,
+  direction: 0,
+  progress: 0,
+};
+
+export const tuning: MotionTuningState = {
+  scrub: 1,
+  parallax: 1,
+  lenisLerp: 0.095,
+};
+
 const registrars = new Set<MotionRegistrar>();
+const velocityListeners = new Set<(state: ScrollVelocityState) => void>();
 let activeMatchMedia: gsap.MatchMedia | null = null;
 let activeContext: gsap.Context | null = null;
-let lenisListener: (() => void) | null = null;
+let lenisListener: ((event: Event) => void) | null = null;
+let nativeScrollListener: (() => void) | null = null;
+let tuneListener: (() => void) | null = null;
 let listenersBound = false;
+let lastScrollY = 0;
+let lastScrollTs = 0;
+
+function readNumericToken(style: CSSStyleDeclaration, name: string, fallback: number, min: number, max: number): number {
+  const raw = Number.parseFloat(style.getPropertyValue(name).trim());
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.min(max, Math.max(min, raw));
+}
+
+export function syncMotionTuning(): MotionTuningState {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return tuning;
+  const style = window.getComputedStyle(document.documentElement);
+  tuning.scrub = readNumericToken(style, '--motion-scrub', 1, 0, 4);
+  tuning.parallax = readNumericToken(style, '--motion-parallax', 1, 0, 3);
+  tuning.lenisLerp = readNumericToken(style, '--lenis-lerp', 0.095, 0.02, 0.35);
+  if (window.smoothScroll?.options) {
+    window.smoothScroll.options.lerp = tuning.lenisLerp;
+  }
+  return tuning;
+}
+
+function notifyVelocity(): void {
+  for (const listener of velocityListeners) listener(scrollState);
+}
+
+export function onScrollVelocity(listener: (state: ScrollVelocityState) => void): () => void {
+  velocityListeners.add(listener);
+  return () => {
+    velocityListeners.delete(listener);
+  };
+}
+
+export function pointerTo(
+  target: gsap.TweenTarget,
+  prop: string,
+  varsOrDuration: gsap.TweenVars | number = {},
+  ease = 'power3.out',
+): gsap.QuickToFunc {
+  const opts: gsap.TweenVars =
+    typeof varsOrDuration === 'number'
+      ? { duration: varsOrDuration, ease }
+      : { duration: 0.35, ease, ...varsOrDuration };
+  return gsap.quickTo(target, prop, opts);
+}
+
+export function scrubValue(base = 1): number {
+  return Number((base * tuning.scrub).toFixed(3));
+}
+
+export function parallaxValue(base: number): number {
+  return Number((base * tuning.parallax).toFixed(3));
+}
+
+export function isIncomingMorph(element: Element | null): boolean {
+  if (!element) return false;
+  if (element.hasAttribute('data-vt-morphed') || element.closest('[data-vt-morphed]')) return true;
+  const inlineStyle = element.getAttribute('style') || '';
+  if (inlineStyle.includes('view-transition-name')) return true;
+  return Boolean(
+    element.closest('[style*="view-transition-name"]') ||
+      element.querySelector('[data-vt-morphed], [style*="view-transition-name"]'),
+  );
+}
 
 function isEditMode(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
@@ -111,6 +226,9 @@ function markMotionReady(): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.motionReady = 'true';
   document.documentElement.classList.remove('motion-prep');
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('baseline:motion-ready'));
+  }
 }
 
 export function teardownMotion(): void {
@@ -118,6 +236,15 @@ export function teardownMotion(): void {
     window.removeEventListener('baseline:lenis', lenisListener);
     lenisListener = null;
   }
+  if (nativeScrollListener && typeof window !== 'undefined') {
+    window.removeEventListener('scroll', nativeScrollListener);
+    nativeScrollListener = null;
+  }
+  if (tuneListener && typeof window !== 'undefined') {
+    window.removeEventListener('baseline:tune', tuneListener);
+    tuneListener = null;
+  }
+  velocityListeners.clear();
   if (activeMatchMedia) {
     activeMatchMedia.revert();
     activeMatchMedia = null;
@@ -133,7 +260,8 @@ export function teardownMotion(): void {
 
 export function initMotion(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip };
+  syncMotionTuning();
+  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip, scrollState, tuning };
 
   teardownMotion();
 
@@ -149,7 +277,7 @@ export function initMotion(): void {
         full: '(prefers-reduced-motion: no-preference)',
         reduce: '(prefers-reduced-motion: reduce)',
       },
-      (context) => {
+      (context: gsap.Context) => {
         const reducedMotion = Boolean(context.conditions?.reduce);
         const cleanups: Array<() => void> = [];
 
@@ -157,8 +285,24 @@ export function initMotion(): void {
           gsap.set('[data-motion-opening]', { clearProps: 'opacity,transform,visibility,clipPath' });
         }
 
+        const kit: MotionKit = {
+          gsap,
+          ScrollTrigger,
+          SplitText,
+          CustomEase,
+          Flip,
+          reducedMotion,
+          scrollState,
+          tuning,
+          onScrollVelocity,
+          pointerTo,
+          scrubValue,
+          parallaxValue,
+          isIncomingMorph,
+        };
+
         for (const setup of registrars) {
-          const cleanup = setup({ gsap, ScrollTrigger, SplitText, CustomEase, Flip, reducedMotion });
+          const cleanup = setup(kit);
           if (typeof cleanup === 'function') cleanups.push(cleanup);
         }
 
@@ -169,8 +313,45 @@ export function initMotion(): void {
     );
   });
 
-  lenisListener = () => ScrollTrigger.update();
+  let sawLenis = false;
+  lenisListener = (event: Event) => {
+    sawLenis = true;
+    const detail = (event as CustomEvent<{ velocity?: number; direction?: number; progress?: number }>).detail;
+    if (detail && typeof detail === 'object') {
+      const v = Number(detail.velocity ?? 0);
+      scrollState.velocity = Number.isFinite(v) ? v : 0;
+      const d = Number(detail.direction ?? 0);
+      scrollState.direction = d > 0 ? 1 : d < 0 ? -1 : 0;
+      const p = Number(detail.progress ?? scrollState.progress);
+      scrollState.progress = Number.isFinite(p) ? p : 0;
+      notifyVelocity();
+    }
+    ScrollTrigger.update();
+  };
   window.addEventListener('baseline:lenis', lenisListener);
+
+  lastScrollY = window.scrollY;
+  lastScrollTs = performance.now();
+  nativeScrollListener = () => {
+    if (sawLenis) return;
+    const now = performance.now();
+    const dt = Math.max(1, now - lastScrollTs);
+    const dy = window.scrollY - lastScrollY;
+    lastScrollY = window.scrollY;
+    lastScrollTs = now;
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    scrollState.velocity = (dy / dt) * 16.67;
+    scrollState.direction = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+    scrollState.progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    notifyVelocity();
+  };
+  window.addEventListener('scroll', nativeScrollListener, { passive: true });
+
+  tuneListener = () => {
+    syncMotionTuning();
+    ScrollTrigger.refresh();
+  };
+  window.addEventListener('baseline:tune', tuneListener);
 
   markMotionReady();
   document.fonts?.ready?.then(() => ScrollTrigger.refresh()).catch(() => {});
@@ -207,53 +388,473 @@ bindLifecycle();
 export { gsap, ScrollTrigger, SplitText, CustomEase, Flip };
 `;
 
-const SMOOTH_SCROLL_ASTRO = `---
-/** Smoothed wheel scrolling for an impression-led site (recorded in the Art Direction Record). */
+export const SMOOTH_SCROLL_ASTRO = `---
+/**
+ * Ticker-coupled Lenis smooth scrolling for Motion Tier: impression.
+ * Driven by gsap.ticker with autoRaf: false and lagSmoothing(0) so ScrollTrigger pins,
+ * scrubs, and momentum never fight a second requestAnimationFrame loop.
+ */
 ---
 <script>
   import Lenis from 'lenis';
   import 'lenis/dist/lenis.css';
 
-  const w = window as typeof window & { smoothScroll?: Lenis };
+  type GsapTicker = {
+    add: (fn: (time: number) => void) => void;
+    remove: (fn: (time: number) => void) => void;
+    lagSmoothing: (threshold: number, adjustedLag?: number) => void;
+  };
+
+  const w = window as unknown as Window & {
+    smoothScroll?: Lenis;
+    __baselineMotion?: { gsap?: { ticker?: GsapTicker } };
+  };
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  // With Interlude page transitions: is the transition layer covering the page?
+
+  const readLerp = () => {
+    const raw = Number.parseFloat(
+      window.getComputedStyle(document.documentElement).getPropertyValue('--lenis-lerp').trim(),
+    );
+    if (!Number.isFinite(raw)) return 0.095;
+    return Math.min(0.35, Math.max(0.02, raw));
+  };
+
+  // With PageCurtain or Interlude transitions: pause inertia while the curtain covers the viewport.
   const covered = () => {
-    const layer = document.querySelector<HTMLElement>('[data-interlude]');
+    const layer = document.querySelector<HTMLElement>('[data-interlude], [data-page-curtain]');
     return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle');
   };
+
+  let detachTicker: (() => void) | null = null;
+
+  function stopInstance() {
+    if (detachTicker) {
+      detachTicker();
+      detachTicker = null;
+    }
+    w.smoothScroll?.destroy();
+    w.smoothScroll = undefined;
+  }
+
+  function bindDriver(lenis: Lenis) {
+    let rafId = 0;
+    let activeTicker: GsapTicker | null = null;
+    const driveTicker = (time: number) => {
+      lenis.raf(time * 1000);
+    };
+
+    const promoteToGsapTicker = () => {
+      const ticker = w.__baselineMotion?.gsap?.ticker;
+      if (!ticker || activeTicker === ticker) return false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      activeTicker = ticker;
+      ticker.lagSmoothing(0);
+      ticker.add(driveTicker);
+      return true;
+    };
+
+    const onMotionReady = () => {
+      promoteToGsapTicker();
+    };
+
+    if (!promoteToGsapTicker()) {
+      window.addEventListener('baseline:motion-ready', onMotionReady, { once: true });
+      const loop = (now: number) => {
+        if (activeTicker) return;
+        lenis.raf(now);
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+    }
+
+    detachTicker = () => {
+      window.removeEventListener('baseline:motion-ready', onMotionReady);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (activeTicker) {
+        activeTicker.remove(driveTicker);
+        activeTicker = null;
+      }
+    };
+  }
 
   function start() {
     if (reducedMotion.matches) return;
     // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
     if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
+    stopInstance();
     const lenis = new Lenis({
-      autoRaf: true,
+      autoRaf: false,
+      lerp: readLerp(),
       anchors: true,
       allowNestedScroll: true,
       stopInertiaOnNavigate: true,
     });
-    lenis.on('scroll', (event) => {
+    lenis.on('scroll', (event: unknown) => {
       window.dispatchEvent(new CustomEvent('baseline:lenis', { detail: event }));
     });
     w.smoothScroll = lenis;
+    bindDriver(lenis);
     if (covered()) w.smoothScroll.stop();
   }
 
   start();
   reducedMotion.addEventListener?.('change', () => {
-    w.smoothScroll?.destroy();
-    w.smoothScroll = undefined;
+    stopInstance();
     if (!reducedMotion.matches) start();
   });
-  document.addEventListener('astro:before-preparation', () => w.smoothScroll?.stop());
+  window.addEventListener('baseline:tune', () => {
+    if (w.smoothScroll?.options) {
+      w.smoothScroll.options.lerp = readLerp();
+    }
+  });
+  document.addEventListener('astro:before-preparation', (rawEvent) => {
+    w.smoothScroll?.stop();
+    const signal = (rawEvent as Event & { signal?: AbortSignal }).signal;
+    signal?.addEventListener(
+      'abort',
+      () => {
+        queueMicrotask(() => {
+          if (!covered()) w.smoothScroll?.start();
+        });
+      },
+      { once: true },
+    );
+  });
   document.addEventListener('astro:after-swap', () => {
-    w.smoothScroll?.destroy();
-    w.smoothScroll = undefined;
+    stopInstance();
     start();
   });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !reducedMotion.matches) {
+      if (!w.smoothScroll) start();
+      else if (!covered()) w.smoothScroll.start();
+    }
+  });
   document.addEventListener('interlude:idle', () => w.smoothScroll?.start());
+  document.addEventListener('page-curtain:idle', () => w.smoothScroll?.start());
 </script>
 `;
+
+export function renderPageCurtainAstro(defaultMode = 'curtain') {
+  if (!VALID_TRANSITION_RE.test(defaultMode)) {
+    throw new Error(`Invalid transition name: ${defaultMode}`);
+  }
+  return `---
+/**
+ * Self-contained GSAP PageCurtain for Astro <ClientRouter /> on Motion Tier: impression.
+ * Zero external clone required. Preserves persistent surfaces (transition:persist) and
+ * cross-route continuity while bypassing EmDash ?_edit mode, reduced-motion preferences,
+ * and shared-element [data-vt-card] morph clicks.
+ */
+interface Props {
+  mode?: 'curtain' | 'wipe' | 'fade' | string;
+  duration?: number;
+}
+
+const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
+---
+<div
+  class="page-curtain"
+  data-page-curtain
+  data-mode={mode}
+  data-duration={String(duration)}
+  data-state="idle"
+  aria-hidden="true"
+  transition:persist="baseline-page-curtain"
+></div>
+
+<style is:global>
+  @layer components {
+    .page-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-overlay, 9999);
+      pointer-events: none;
+      background: var(--page-curtain-color, var(--interlude-color, var(--color-surface-emphasis, var(--color-text))));
+      opacity: 0;
+      transform: scaleY(0);
+      transform-origin: bottom center;
+      will-change: transform, opacity;
+    }
+
+    html:has(.page-curtain:not([data-state="idle"]))::view-transition-old(root),
+    html:has(.page-curtain:not([data-state="idle"]))::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .page-curtain {
+        display: none !important;
+      }
+    }
+  }
+</style>
+
+<script>
+  type CurtainWindow = typeof window & {
+    __baselinePageCurtainBound?: boolean;
+    __baselineMotion?: {
+      gsap?: {
+        killTweensOf: (target: Element) => void;
+        set: (target: Element, vars: Record<string, unknown>) => void;
+        to: (target: Element, vars: Record<string, unknown>) => unknown;
+      };
+    };
+  };
+
+  const w = window as CurtainWindow;
+
+  if (!w.__baselinePageCurtainBound) {
+    w.__baselinePageCurtainBound = true;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let activeNavId = 0;
+    let activeTweenController: AbortController | null = null;
+
+    const inEditMode = () =>
+      new URLSearchParams(location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
+
+    const getLayer = () => document.querySelector<HTMLElement>('[data-page-curtain]');
+
+    const cancelActiveTween = (layer: HTMLElement | null) => {
+      if (activeTweenController) {
+        activeTweenController.abort();
+        activeTweenController = null;
+      }
+      if (layer) {
+        w.__baselineMotion?.gsap?.killTweensOf(layer);
+      }
+    };
+
+    const resetLayer = (layer: HTMLElement | null) => {
+      cancelActiveTween(layer);
+      if (!layer) return;
+      layer.style.opacity = '0';
+      layer.style.transform = 'scaleY(0)';
+      layer.dataset.state = 'idle';
+      document.dispatchEvent(new CustomEvent('page-curtain:idle'));
+    };
+
+    const isMorphSource = (source: Element | null | undefined): boolean => {
+      if (!source) return false;
+      const morphOwner = source.closest('[data-vt-card], .card, .index-list__row');
+      return Boolean(
+        morphOwner?.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]'),
+      );
+    };
+
+    const runTween = (
+      layer: HTMLElement,
+      fromVars: Record<string, unknown> | null,
+      toVars: Record<string, unknown>,
+      durationSec: number,
+      externalSignal?: AbortSignal,
+    ) =>
+      new Promise<void>((resolve) => {
+        if (externalSignal?.aborted) {
+          resolve();
+          return;
+        }
+        cancelActiveTween(layer);
+        const tweenController = new AbortController();
+        activeTweenController = tweenController;
+        const gsapInstance = w.__baselineMotion?.gsap;
+        let timerId = 0;
+        let settled = false;
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (timerId) {
+            window.clearTimeout(timerId);
+            timerId = 0;
+          }
+          if (activeTweenController === tweenController) {
+            activeTweenController = null;
+          }
+          externalSignal?.removeEventListener('abort', onAbort);
+          tweenController.signal.removeEventListener('abort', onAbort);
+          resolve();
+        };
+
+        const onAbort = () => {
+          gsapInstance?.killTweensOf(layer);
+          finish();
+        };
+
+        externalSignal?.addEventListener('abort', onAbort, { once: true });
+        tweenController.signal.addEventListener('abort', onAbort, { once: true });
+
+        if (gsapInstance) {
+          if (fromVars) {
+            gsapInstance.set(layer, fromVars);
+          } else if (typeof toVars.transformOrigin === 'string') {
+            gsapInstance.set(layer, { transformOrigin: toVars.transformOrigin });
+          }
+          gsapInstance.to(layer, {
+            ...toVars,
+            duration: durationSec,
+            ease: 'power3.inOut',
+            onComplete: finish,
+            onInterrupt: finish,
+          });
+          return;
+        }
+
+        if (typeof toVars.transformOrigin === 'string') {
+          layer.style.transformOrigin = toVars.transformOrigin;
+        }
+        Object.assign(layer.style, {
+          opacity: String(toVars.opacity ?? 1),
+          transform:
+            toVars.scaleX !== undefined && toVars.scaleY !== undefined
+              ? \`scale(\${toVars.scaleX}, \${toVars.scaleY})\`
+              : toVars.scaleX !== undefined
+                ? \`scaleX(\${toVars.scaleX})\`
+                : toVars.scaleY !== undefined
+                  ? \`scaleY(\${toVars.scaleY})\`
+                  : 'none',
+        });
+        timerId = window.setTimeout(finish, Math.round(durationSec * 1000));
+      });
+
+    document.addEventListener('astro:before-preparation', (rawEvent) => {
+      const event = rawEvent as Event & {
+        loader?: () => Promise<void>;
+        signal?: AbortSignal;
+        sourceElement?: Element | null;
+      };
+      for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) {
+        try {
+          dialog.close();
+        } catch {}
+      }
+      const navId = ++activeNavId;
+      const layer = getLayer();
+      if (
+        !layer ||
+        !event.loader ||
+        event.defaultPrevented ||
+        inEditMode() ||
+        reducedMotion.matches ||
+        isMorphSource(event.sourceElement)
+      ) {
+        resetLayer(layer);
+        return;
+      }
+      const mode = layer.dataset.mode || 'curtain';
+      const dur = Math.min(1.2, Math.max(0.16, Number.parseFloat(layer.dataset.duration || '0.46') || 0.46));
+      const originalLoader = event.loader;
+      const wasIdle = !layer.dataset.state || layer.dataset.state === 'idle';
+      layer.dataset.state = 'covering';
+
+      // Defer abort cleanup by one microtask so a superseding navigation (which aborts the prior
+      // controller right before dispatching its own astro:before-preparation) advances activeNavId
+      // first and keeps the curtain continuous without snapping back to idle.
+      event.signal?.addEventListener(
+        'abort',
+        () => {
+          queueMicrotask(() => {
+            if (navId === activeNavId) {
+              resetLayer(getLayer());
+            }
+          });
+        },
+        { once: true },
+      );
+
+      event.loader = async () => {
+        const coverPromise =
+          mode === 'fade'
+            ? runTween(
+                layer,
+                wasIdle ? { opacity: 0, scaleX: 1, scaleY: 1 } : null,
+                { opacity: 1, scaleX: 1, scaleY: 1 },
+                dur * 0.55,
+                event.signal,
+              )
+            : mode === 'wipe'
+              ? runTween(
+                  layer,
+                  wasIdle ? { opacity: 1, scaleX: 0, scaleY: 1, transformOrigin: 'left center' } : null,
+                  { opacity: 1, scaleX: 1, scaleY: 1, transformOrigin: 'left center' },
+                  dur * 0.55,
+                  event.signal,
+                )
+              : runTween(
+                  layer,
+                  wasIdle ? { opacity: 1, scaleX: 1, scaleY: 0, transformOrigin: 'bottom center' } : null,
+                  { opacity: 1, scaleX: 1, scaleY: 1, transformOrigin: 'bottom center' },
+                  dur * 0.55,
+                  event.signal,
+                );
+
+        try {
+          await Promise.all([coverPromise, originalLoader()]);
+        } catch (err) {
+          if (navId === activeNavId) {
+            resetLayer(getLayer());
+          }
+          throw err;
+        }
+        if (navId !== activeNavId) return;
+        if (event.signal?.aborted || event.defaultPrevented) {
+          resetLayer(getLayer());
+          return;
+        }
+        const activeLayer = getLayer();
+        if (activeLayer) activeLayer.dataset.state = 'covered';
+      };
+    });
+
+    document.addEventListener('astro:after-swap', () => {
+      const swapNavId = activeNavId;
+      const layer = getLayer();
+      if (!layer || layer.dataset.state === 'idle' || inEditMode() || reducedMotion.matches) {
+        resetLayer(layer);
+        return;
+      }
+      const mode = layer.dataset.mode || 'curtain';
+      const dur = Math.min(1.2, Math.max(0.16, Number.parseFloat(layer.dataset.duration || '0.46') || 0.46));
+      layer.dataset.state = 'uncovering';
+      const uncoverPromise =
+        mode === 'fade'
+          ? runTween(layer, { opacity: 1, scaleX: 1, scaleY: 1 }, { opacity: 0, scaleX: 1, scaleY: 1 }, dur * 0.55)
+          : mode === 'wipe'
+            ? runTween(
+                layer,
+                { opacity: 1, scaleX: 1, scaleY: 1, transformOrigin: 'right center' },
+                { opacity: 1, scaleX: 0, scaleY: 1, transformOrigin: 'right center' },
+                dur * 0.55,
+              )
+            : runTween(
+                layer,
+                { opacity: 1, scaleX: 1, scaleY: 1, transformOrigin: 'top center' },
+                { opacity: 1, scaleX: 1, scaleY: 0, transformOrigin: 'top center' },
+                dur * 0.55,
+              );
+      uncoverPromise.finally(() => {
+        if (swapNavId === activeNavId) {
+          resetLayer(getLayer());
+        }
+      });
+    });
+
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) resetLayer(getLayer());
+    });
+  }
+</script>
+`;
+}
+
+export const PAGE_CURTAIN_ASTRO = renderPageCurtainAstro('curtain');
 
 const PINNED_SCENE_ASTRO = `---
 /**
@@ -383,7 +984,10 @@ const titleId = \`\${id}-title\`;
 export function mergePageBudget(existingText, { scriptKB = IMPRESSION_SCRIPT_BUDGET_KB, force = false } = {}) {
   if (existingText === null || existingText === undefined) {
     const fresh = {
-      _note: 'Motion Tier: impression script budget (GSAP core + plugins).',
+      _note:
+        scriptKB >= IMPRESSION_WEBGL_SCRIPT_BUDGET_KB
+          ? 'Motion Tier: impression + ogl WebGL script budget (GSAP core + plugins + Lenis + ogl).'
+          : 'Motion Tier: impression script budget (GSAP core + plugins + Lenis).',
       limits: { scriptKB },
     };
     return { action: 'write', content: JSON.stringify(fresh, null, 2) + '\n' };
@@ -480,10 +1084,13 @@ export function setupImpression(options = {}) {
   const target = path.resolve(options.target || process.cwd());
   const apply = Boolean(options.apply);
   const force = Boolean(options.force);
-  const withLenis = Boolean(options.lenis);
+  const withLenis = options.lenis !== undefined ? Boolean(options.lenis) : true;
+  const withTransitions = Boolean(options.transitions);
+  const withWebgl = Boolean(options.webgl);
   const withCssScene = Boolean(options.cssScene);
   const transition = String(options.transition || 'curtain');
   const interludeSrc = options.interludeSrc ? path.resolve(options.interludeSrc) : null;
+  const scriptBudgetKB = withWebgl ? IMPRESSION_WEBGL_SCRIPT_BUDGET_KB : IMPRESSION_SCRIPT_BUDGET_KB;
 
   if (!VALID_TRANSITION_RE.test(transition)) {
     throw new Error(`Invalid transition name "${transition}". Use lowercase letters, digits, and hyphens only.`);
@@ -495,21 +1102,29 @@ export function setupImpression(options = {}) {
   const actions = [];
   const warnings = [];
 
-  // Default scaffold: GSAP Astro runtime, FOUC-free head gate, and page-budget.json (scriptKB: 200).
+  // Default scaffold: GSAP Astro runtime, FOUC-free head gate, and page-budget.json (scriptKB: 240, or 300 with --webgl).
   writeOrPlan(actions, target, 'src/lib/motion.ts', MOTION_RUNTIME_TS, { apply, force });
   writeOrPlan(actions, target, 'src/components/MotionHead.astro', MOTION_HEAD_ASTRO, { apply, force });
 
   const budgetDest = path.resolve(target, 'page-budget.json');
   const existingBudget = fs.existsSync(budgetDest) ? fs.readFileSync(budgetDest, 'utf8') : null;
-  const budgetPlan = mergePageBudget(existingBudget, { scriptKB: IMPRESSION_SCRIPT_BUDGET_KB, force });
+  const budgetPlan = mergePageBudget(existingBudget, { scriptKB: scriptBudgetKB, force });
   actions.push({ path: 'page-budget.json', action: budgetPlan.action });
   if (apply && budgetPlan.action !== 'skip-existing') {
     fs.writeFileSync(budgetDest, budgetPlan.content, 'utf8');
   }
 
-  // Opt-in smooth scrolling (Lenis dispatching baseline:lenis).
+  // Default smooth scrolling (ticker-coupled Lenis dispatching baseline:lenis); pass --no-lenis to opt out.
   if (withLenis) {
     writeOrPlan(actions, target, 'src/components/SmoothScroll.astro', SMOOTH_SCROLL_ASTRO, { apply, force });
+  }
+
+  // Self-contained zero-clone PageCurtain for <ClientRouter /> when --transitions is passed without --interlude-src.
+  if (withTransitions && !interludeSrc) {
+    writeOrPlan(actions, target, 'src/components/PageCurtain.astro', renderPageCurtainAstro(transition), {
+      apply,
+      force,
+    });
   }
 
   // Opt-in CSS-only PinnedScene.
@@ -517,7 +1132,7 @@ export function setupImpression(options = {}) {
     writeOrPlan(actions, target, 'src/components/PinnedScene.astro', PINNED_SCENE_ASTRO, { apply, force });
   }
 
-  // Opt-in Interlude page transitions (omitting --interlude-src emits no warning).
+  // Opt-in external Interlude page transitions (omitting --interlude-src emits no warning).
   if (interludeSrc) {
     const libDir = path.join(interludeSrc, 'src/lib/interlude');
     const compFile = path.join(interludeSrc, 'src/components/Interlude.astro');
@@ -560,13 +1175,18 @@ export function setupImpression(options = {}) {
     writeOrPlan(actions, target, 'src/interlude.config.ts', patchedCfg, { apply, force });
   }
 
-  const installPkgs = [PINNED_GSAP, ...(withLenis ? [PINNED_LENIS] : [])];
+  const installPkgs = [PINNED_GSAP, ...(withLenis ? [PINNED_LENIS] : []), ...(withWebgl ? [PINNED_OGL] : [])];
   const nextSteps = [
     `npm install --save-exact ${installPkgs.join(' ')}`,
     'In src/layouts/Base.astro: place <MotionHead slot="head" /> before stylesheets/scripts and import "../lib/motion" in a client <script>.',
     'Mark opening arrival targets with data-motion-opening and register timelines via registerMotion() from src/lib/motion.ts.',
     ...(withLenis
-      ? ['Import SmoothScroll from "../components/SmoothScroll.astro" and render <SmoothScroll slot="body-end" /> (dispatches baseline:lenis to sync ScrollTrigger).']
+      ? ['Import SmoothScroll from "../components/SmoothScroll.astro" and render <SmoothScroll slot="body-end" /> (coupled to gsap.ticker and baseline:lenis).']
+      : []),
+    ...(withTransitions && !interludeSrc
+      ? [
+          'In src/layouts/Base.astro: import { ClientRouter } from "astro:transitions" and PageCurtain from "../components/PageCurtain.astro", set pageTransitions="none" and prefetch="off" on <SiteShell>, place <ClientRouter /> inside slot="head", and <PageCurtain slot="body-start" /> before header.',
+        ]
       : []),
     ...(interludeSrc
       ? [
@@ -582,6 +1202,9 @@ export function setupImpression(options = {}) {
     apply,
     transition,
     lenis: withLenis,
+    transitions: withTransitions,
+    webgl: withWebgl,
+    scriptBudgetKB,
     cssScene: withCssScene,
     withScene: withCssScene,
     actions,
@@ -594,7 +1217,9 @@ export function parseArgs(argv) {
   const opts = {
     apply: false,
     force: false,
-    lenis: false,
+    lenis: true,
+    transitions: false,
+    webgl: false,
     cssScene: false,
     json: false,
     transition: 'curtain',
@@ -604,6 +1229,11 @@ export function parseArgs(argv) {
     if (arg === '--apply') opts.apply = true;
     else if (arg === '--force') opts.force = true;
     else if (arg === '--lenis') opts.lenis = true;
+    else if (arg === '--no-lenis') opts.lenis = false;
+    else if (arg === '--transitions') opts.transitions = true;
+    else if (arg === '--no-transitions') opts.transitions = false;
+    else if (arg === '--webgl') opts.webgl = true;
+    else if (arg === '--no-webgl') opts.webgl = false;
     else if (arg === '--css-scene') opts.cssScene = true;
     else if (arg === '--no-scene') opts.cssScene = false;
     else if (arg === '--json') opts.json = true;
@@ -621,7 +1251,7 @@ if (isMain) {
   try {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
-      console.log('Usage: node scripts/setup-impression.mjs --target <dir> [--lenis] [--css-scene] [--interlude-src <dir>] [--transition curtain] [--no-scene] [--force] [--apply] [--json]');
+      console.log('Usage: node scripts/setup-impression.mjs --target <dir> [--no-lenis] [--transitions] [--transition curtain] [--webgl] [--css-scene] [--interlude-src <dir>] [--no-scene] [--force] [--apply] [--json]');
       process.exit(0);
     }
     const result = setupImpression(opts);

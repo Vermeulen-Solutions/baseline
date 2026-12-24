@@ -202,7 +202,7 @@ export function impressionOptIns(markdown) {
   };
   return {
     lenis: checkOptIn(/\b(?:lenis|smoothscroll(?:\.astro)?)\b|--lenis\b/gi),
-    interlude: checkOptIn(/\binterlude(?:\.astro|-src)?\b|\[data-interlude\]|--interlude-src\b/gi),
+    interlude: checkOptIn(/\b(?:interlude|pagecurtain|page-curtain)(?:\.astro|-src)?\b|\[data-(?:interlude|page-curtain)\]|--(?:interlude-src|transitions)\b/gi),
   };
 }
 
@@ -909,11 +909,13 @@ export function validateReferences(markdown, io = {}) {
 // Stage 5 comparison pass (new-site-workflow/references/design-critique.md): each representative
 // page captured beside the selected references on one sheet, a fresh reviewer naming what the
 // references do that the page does not, and those additions built, for one or two rounds.
+// On Motion Tier: impression, round 1 caps changes to 1-3 structural, scale, or medium moves (subtractions count).
 export const COMPARISON_BAR = Object.freeze({ additions: 5 });
+export const IMPRESSION_COMPARISON_BAR = Object.freeze({ minMoves: 1, maxMoves: 3 });
 
 /**
  * @param {string} markdown the references file
- * @param {{ exists?: (file: string) => boolean }} [io]
+ * @param {{ exists?: (file: string) => boolean, tier?: string | null }} [io]
  */
 export function validateComparison(markdown, io = {}) {
   const rows = tableRows(String(markdown ?? ''), 'Built against the references');
@@ -936,7 +938,15 @@ export function validateComparison(markdown, io = {}) {
   if (!pages.size) errors.push('Compare at least the home page.');
   for (const page of pages) {
     const first = rounds.get(`${page}|1`) ?? 0;
-    if (first < COMPARISON_BAR.additions) errors.push(`Comparison ${page}: round 1 builds ${first} addition${first === 1 ? '' : 's'}; build the ${COMPARISON_BAR.additions} biggest differences the reviewer named.`);
+    if (io.tier === 'impression') {
+      if (first < IMPRESSION_COMPARISON_BAR.minMoves) {
+        errors.push(`Comparison ${page}: round 1 records ${first} moves; record ${IMPRESSION_COMPARISON_BAR.minMoves} to ${IMPRESSION_COMPARISON_BAR.maxMoves} structural, scale, or medium moves (subtractions count).`);
+      } else if (first > IMPRESSION_COMPARISON_BAR.maxMoves) {
+        errors.push(`Comparison ${page}: round 1 records ${first} moves; cap Motion Tier: impression to at most ${IMPRESSION_COMPARISON_BAR.maxMoves} structural, scale, or medium moves (subtractions count) instead of piling on extra parts.`);
+      }
+    } else if (first < COMPARISON_BAR.additions) {
+      errors.push(`Comparison ${page}: round 1 builds ${first} addition${first === 1 ? '' : 's'}; build the ${COMPARISON_BAR.additions} biggest differences the reviewer named.`);
+    }
   }
   return errors;
 }
@@ -1031,7 +1041,7 @@ export function formatRecordDiagnostics(markdown, errors, { recheck = 'npm run c
   ].join('\n');
 }
 
-export function validateCritiqueReport(markdown, { allowDegraded = false } = {}) {
+export function validateCritiqueReport(markdown, { allowDegraded = false, tier = null } = {}) {
   const text = String(markdown ?? '');
   const problems = [];
   const isDegraded = /(?:^|\n)⚠️?\s*DEGRADED:\s*single-context/i.test(text);
@@ -1043,13 +1053,19 @@ export function validateCritiqueReport(markdown, { allowDegraded = false } = {})
   } else if (isDegraded && /\b(?:9\d|100)%\s*[—-]\s*Excellent\b|\bExcellent\b/i.test(text)) {
     problems.push('single-context critique may not self-certify as "Excellent" without an independent reviewer');
   }
-  if (!/\|\s*Heuristic\s*\|/i.test(text)) {
+  const hasNielsenTable = /\|\s*Heuristic\s*\|/i.test(text);
+  const hasFeelTable = /\|\s*(?:Feel\s+axis|Spatial\s*(?:&|and)\s*kinetic\s+axis|Kinetic\s+axis|Studio\s+axis)\s*\|/i.test(text);
+  if (tier === 'impression') {
+    if (!hasFeelTable && !hasNielsenTable) {
+      problems.push('missing Studio Spatial & Kinetic Feel Check table (| # | Feel axis | Verdict | ... |)');
+    }
+  } else if (!hasNielsenTable) {
     problems.push('missing Nielsen heuristic scoring table (| # | Heuristic | Score | ... |)');
   }
   if (!/specificity/i.test(text)) {
     problems.push('missing design specificity verdict');
   }
-  if (!/cognitive[\s-]+load/i.test(text)) {
+  if (tier !== 'impression' && !/cognitive[\s-]+load/i.test(text)) {
     problems.push('missing cognitive-load assessment');
   }
   if (!/persona/i.test(text)) {
@@ -1160,9 +1176,10 @@ function main() {
     }
   }
   // Stage 5: the built pages compared with the references; a file that has the table keeps it valid.
+  const recordedTier = motionTier(agentsMd);
   const referencesText = existsSync(REFERENCES_FILE) ? readFileSync(REFERENCES_FILE, 'utf8') : '';
   if (args.includes('--require-comparison') || /^###\s+Built against the references\s*$/m.test(referencesText)) {
-    errors.push(...validateComparison(referencesText, { exists: existsSync }).map(error => `${REFERENCES_FILE}: ${error}`));
+    errors.push(...validateComparison(referencesText, { exists: existsSync, tier: recordedTier }).map(error => `${REFERENCES_FILE}: ${error}`));
   }
   // Stage 5 too: what each text does when it is longer. Asked for at the gate; a file that has the table
   // keeps it valid. A site that passed Stage 5 before this table existed is not asked for it again.
@@ -1182,7 +1199,7 @@ function main() {
       if (!existsSync(critiquePath)) {
         errors.push(`Critique report is missing for ${route}: write ${critiquePath} (new-site-workflow/references/design-critique.md).`);
       } else {
-        for (const issue of validateCritiqueReport(readFileSync(critiquePath, 'utf8'), { allowDegraded })) {
+        for (const issue of validateCritiqueReport(readFileSync(critiquePath, 'utf8'), { allowDegraded, tier: recordedTier })) {
           errors.push(`${critiquePath}: ${issue} (new-site-workflow/references/design-critique.md).`);
         }
       }

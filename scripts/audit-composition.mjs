@@ -276,7 +276,8 @@ export function textBoxes({ viewportOnly = false, letters = false } = {}) {
       const edge = f.turned || !upright || f.strip ? null : near(r.left - g.left, 4) ? 'left' : near(g.right - r.right, 4) ? 'right' : null;
       const onLine = marks.filter((m) => m.top + m.height / 2 >= r.top && m.top + m.height / 2 <= r.bottom && m.left >= shown.left && m.right <= shown.right)
         .map((m) => [Math.ceil(m.left + scrollX), Math.floor(m.right + scrollX) - Math.ceil(m.left + scrollX)]).filter(([, width]) => width >= 2);
-      boxes.push({ el: index, node: id, chars: text.length, edge, text: text.slice(0, 40), x: Math.round(shown.left + scrollX), y: Math.round(shown.top + scrollY), w: Math.round(w), h: Math.round(h), alpha: Math.round(alpha * 100) / 100, size, lost, upright, turned: f.turned, rgb: f.blend ? null : rgbOf(fill), ...(letters ? { letters: onLine } : {}) });
+      const zSandwich = Boolean(!svg && el.closest('[data-z-sandwich]'));
+      boxes.push({ el: index, node: id, chars: text.length, edge, text: text.slice(0, 40), x: Math.round(shown.left + scrollX), y: Math.round(shown.top + scrollY), w: Math.round(w), h: Math.round(h), alpha: Math.round(alpha * 100) / 100, size, lost, upright, turned: f.turned, rgb: f.blend ? null : rgbOf(fill), ...(zSandwich ? { zSandwich: true } : {}), ...(letters ? { letters: onLine } : {}) });
     }
   }
   // Which lines belong to an element inside another element that also has lines (a link in a paragraph).
@@ -354,7 +355,7 @@ export function strandedMarks({ limit = 40 } = {}) {
 /** The lines worth holding against what is behind them: every wrapped visual line that is solid, with a known colour, and wide enough to sample. */
 export function linesToSample(boxes = [], { minAlpha = 0.6, limit = 500 } = {}) {
   return solidLines(boxes, minAlpha).filter((b) => b.rgb && !b.turned && b.chars >= 3 && b.w >= 20 && b.h >= 6).slice(0, limit)
-    .map((b) => ({ ...(b.node !== undefined ? { node: b.node } : {}), text: b.text, x: b.x, y: b.y, w: b.w, h: b.h, rgb: b.rgb, alpha: Math.min(1, b.alpha), need: b.size >= 24 ? 2 : 3, ...(b.letters && b.size < 72 ? { letters: b.letters } : {}) }));
+    .map((b) => ({ ...(b.node !== undefined ? { node: b.node } : {}), text: b.text, x: b.x, y: b.y, w: b.w, h: b.h, rgb: b.rgb, alpha: Math.min(1, b.alpha), size: b.size, need: b.size >= 24 ? 2 : 3, ...(b.zSandwich ? { zSandwich: true } : {}), ...(b.letters && b.size < 72 ? { letters: b.letters } : {}) }));
 }
 
 /**
@@ -532,7 +533,7 @@ export function assessImpression(tier, routes, options = {}) {
     missing.push('opt-in Lenis smooth scroll (astro-site-design/references/smooth-scroll.md: the record opts into Lenis, and no page has the lenis class on <html>)');
   }
   if (requireInterlude && !routes.some((r) => r.pageTransitions)) {
-    missing.push('opt-in Interlude page transitions (astro-site-design/references/impression-motion.md: the record opts into Interlude, and no page has [data-interlude])');
+    missing.push('opt-in Interlude page transitions or PageCurtain (astro-site-design/references/impression-motion.md: the record opts into client-routed curtains, and no page has [data-interlude] or [data-page-curtain])');
   }
   if (!missing.length) return null;
   return {
@@ -573,6 +574,13 @@ export function assessImpressionContinuity(tier, routeResults) {
           message: `Motion continuity on ${route}: secondary route showed zero scroll-animated elements, running animations, or pinned stages. Import the site motion module from Base.astro so secondary routes inherit the shared Act I/III/IV grammar.`,
         });
       }
+    }
+    if (isHome && entry?.model?.crampedUtilityFooter === true) {
+      findings.push({
+        code: 'impression-continuity',
+        route,
+        message: `Act V Closing Curtain on ${route}: showcase page ends on a cramped multi-column small-type utility footer without a closing stage. Close Motion Tier: impression routes with an art-directed Act V Closing Curtain (full-viewport or monumental display handoff, ambient video/shader plate, or tactile colophon).`,
+      });
     }
   }
   return findings;
@@ -631,12 +639,14 @@ export const STUDIO_LEVEL = Object.freeze({ motion: 136, layers: 26, surfaces: 8
  * median, the studio level and the page's count, with `short` set where the page has under half of the
  * higher of the two.
  */
-export function assessAgainst(craft, references, { studio: useStudio = true } = {}) {
+export function assessAgainst(craft, references, { studio: useStudio = true, tier = null } = {}) {
   if (!references.length) return [];
+  const effectiveStudio = Boolean(useStudio) && tier !== 'impression';
   return GAP_MEASURES.map(([key, label]) => {
     const ref = median(references.map((r) => measureOf(r, key)));
-    // The studio level is measured on home pages: inner pages (and `drawn`) are held to the references only.
-    const studio = useStudio && Object.hasOwn(STUDIO_LEVEL, key) ? STUDIO_LEVEL[key] : null;
+    // STUDIO_LEVEL is retired on Motion Tier: impression so restrained 140-element showcase pages are
+    // compared strictly against their selected kinetic benchmarks rather than a 654-element / 24-typeSize quota.
+    const studio = effectiveStudio && Object.hasOwn(STUDIO_LEVEL, key) ? STUDIO_LEVEL[key] : null;
     const target = Math.max(ref, studio ?? 0);
     const value = measureOf(craft, key);
     return { key, label, page: value, references: ref, studio, short: target >= 3 && value < target / 2 };
@@ -1135,8 +1145,28 @@ export function measurePage() {
       const fact = Boolean(bar.querySelector('time, [data-header-fact]')) || /\b\d{1,2}[:.h]\d{2}\b|\b\d{1,2}\s*[–-]\s*\d{1,2}\b|\b\d+(?:[.,]\d+)?\s*(?:seats?|places?|RT60|CHF|EUR|USD|dB|Hz|kHz|m²|m2|km)\b|\bRT60\s+\d/i.test(bar.textContent ?? '');
       return { surface, drawn, depth, fact };
     })(),
-    signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview]'))
-      || [...main.querySelectorAll('svg, canvas')].some((d) => { const r = d.getBoundingClientRect(); return r.width >= vw * 0.6 || r.height >= Math.min(innerHeight, 900) * 0.45; }),
+    signature: Boolean(main.querySelector('.display-fit, .media-stage, .index-list[data-preview], .index-list[data-preview-floating], .ambient-video, .shader-surface'))
+      || [...main.querySelectorAll('svg, canvas, video')].some((d) => { const r = d.getBoundingClientRect(); return r.width >= vw * 0.6 || r.height >= Math.min(innerHeight, 900) * 0.45; }),
+    specLedgers: [...main.querySelectorAll('dl, table')].filter((el) => {
+      if (!visible(el) || el.closest('header, footer, nav, details:not([open])')) return false;
+      if (el.tagName === 'DL') return el.querySelectorAll('dt').length >= 3;
+      return el.querySelectorAll('tr').length >= 3;
+    }).length,
+    crampedUtilityFooter: (() => {
+      const footerEl = document.querySelector('body > footer, [role="contentinfo"]') ?? document.querySelector('footer');
+      if (!footerEl || !visible(footerEl)) return false;
+      const lastSection = sections.at(-1);
+      const hasClosingMonument = Boolean(
+        footerEl.querySelector('.display-fit, .ambient-video, .shader-surface, .media-stage, [data-closing-curtain]') ||
+        lastSection?.querySelector('.display-fit, .ambient-video, .shader-surface, .media-stage, [data-closing-curtain]') ||
+        [...footerEl.querySelectorAll('h1, h2, a')].filter(visible).some((el) => px(el, 'fontSize') >= 48) ||
+        (lastSection && [...lastSection.querySelectorAll('h1, h2, a')].filter(visible).some((el) => px(el, 'fontSize') >= 56)),
+      );
+      if (hasClosingMonument) return false;
+      const linkLists = [...footerEl.querySelectorAll('ul, nav')].filter((el) => visible(el) && el.querySelectorAll('a[href]').length >= 2);
+      const maxFooterType = Math.max(0, ...[...footerEl.querySelectorAll('*')].filter(visible).map((el) => px(el, 'fontSize')));
+      return linkLists.length >= 3 && maxFooterType > 0 && maxFooterType < 28;
+    })(),
     craft: (() => {
       const all = [...document.body.querySelectorAll('*')].filter(visible);
       const size = (el, w, h) => { const r = el.getBoundingClientRect(); return r.width >= w && r.height >= h; };
@@ -1163,7 +1193,7 @@ export function measurePage() {
         }
         const pseudo = ['::before', '::after'].some((p) => getComputedStyle(el, p).backgroundImage !== 'none');
         if (size(el, 120, 40) && (s.backgroundImage !== 'none' || pseudo)) surfaces++;
-        if ((el.tagName.toLowerCase() === 'svg' || el.tagName === 'CANVAS') && size(el, 32, 32)) drawn++;
+        if ((el.tagName.toLowerCase() === 'svg' || el.tagName === 'CANVAS' || el.tagName === 'VIDEO') && size(el, 32, 32)) drawn++;
         const matrix = s.transform.match(/^matrix\(([^,]+),\s*([^,]+)/);
         // Turned by transform, or by the independent rotate property ("3deg", "z 3deg", "0 0 1 3deg").
         const angle = parseFloat(String(s.rotate ?? 'none').match(/-?[\d.]+(?=deg|rad|turn|grad)/)?.[0] ?? '0');
@@ -1347,7 +1377,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
           inset: Math.round(parseFloat(getComputedStyle(firstStage).top) || 0),
         } : null,
         smoothScroll: document.documentElement.classList.contains('lenis'),
-        pageTransitions: Boolean(document.querySelector('[data-interlude]')),
+        pageTransitions: Boolean(document.querySelector('[data-interlude], [data-page-curtain]')),
         pinnedScenes,
       };
       return { most, names: [...names], impression };
@@ -1375,7 +1405,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
     await page.waitForTimeout(150);
     Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });
     for (const section of model.sections) { section.itemRun = longestItemRun(section.itemRows); delete section.itemRows; }
-    model.craft.motion = motion.most;
+    model.craft.motion = Math.max(motion.most, motion.impression?.scrollAnimated ?? 0);
     model.craft.motionNames = motion.names;
     model.impression = motion.impression;
     const measured = await page.evaluate(async (images) => Promise.all(images.map((p) => new Promise((resolve) => {
@@ -1494,7 +1524,7 @@ async function main() {
         await phone.close();
       }
       const findings = assessComposition(model, { editorialHints: options.editorialHints });
-      const against = assessAgainst(model.craft, measuredRefs, { studio: route === '/' });
+      const against = assessAgainst(model.craft, measuredRefs, { studio: route === '/', tier });
       results.push({ route, model, findings, against });
       if (!options.json) {
         console.log(formatRoute(route, model, findings));

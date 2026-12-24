@@ -133,6 +133,7 @@ export function assessComposition(model, { editorialHints = true } = {}) {
     if (hero.strip) add('hero-strip', `The opening ends on a row of ${hero.strip} figures with labels. Keep such a row when it holds what the visitor came for (the next date, today's hours, a price); figures about the organisation (years, clients, a percentage) belong in the section that tells that story, or are left out.`, { count: hero.strip });
   }
   if (model.uniformGallery) add('uniform-gallery', `${model.uniformGallery} photographs sit in a grid of equal frames with none larger: a card grid without the borders. Show a few large and the rest as an index (IndexList preview), or vary the sizes by importance.`, { count: model.uniformGallery });
+  if ((model.specLedgers ?? 0) >= 2) add('spec-ledger-overload', `${model.specLedgers} specification ledgers (<dl> or <table>) appear on one page. Cap specification ledgers to at most 1 per page and replace secondary fact dumps with visual mediums (an IndexList with floating previews, a PhotoSet, an AmbientVideo stage, or a tactile cutout).`, { count: model.specLedgers });
   // A statement is a heading markedly larger than the page's other headings, not one of many large ones.
   const statement = (model.h2Max >= 2.5 * model.bodySize && model.h2Max >= 1.6 * (model.h2Median || model.h2Max))
     || (model.h1Size >= 5 * model.bodySize && model.h1Size >= 2 * (model.h2Median || model.h1Size));
@@ -329,6 +330,9 @@ export function coveredText(lines = [], grounds = [], { minShare = 1 / 16, minWi
   return lines.map((line, i) => ({ line, ground: grounds[i] })).filter(({ ground }) => ground && ground.hidden !== undefined)
     .map(({ line, ground }) => {
       const whole = ground.painted < 0.01;
+      // Intentional 3-plane Z-axis depth sandwich ([data-z-sandwich]) on monumental display headings (>= 72px)
+      // may tuck behind a foreground cutout as long as at least 20% of the wordmark paints visibly.
+      if (line.zSandwich && (line.size ?? 0) >= 72 && !whole && (ground.painted ?? 0) >= 0.2) return null;
       const width = Math.round(ground.hidden * line.w);
       if (!whole && (ground.painted < minPainted || ground.hidden < minShare || width < minWidth)) {
         // No end of the line is hidden: is a letter inside it? A few letters gone while most of the line shows.

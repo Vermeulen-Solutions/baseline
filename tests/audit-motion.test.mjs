@@ -14,6 +14,7 @@ import {
   detectReducedMotionStuck,
   detectSmoothScrollConflict,
   detectStickyDeadZone,
+  detectTransformDoubleOffset,
   detectTweenConflictSnap,
   evaluateMotionTelemetry,
   formatMotionReport,
@@ -320,29 +321,103 @@ test('7. reduced-motion-stuck catches hidden or clipped headings/media under red
   assert.ok(stuck.every((g) => g.kind === 'reduced-motion-stuck'));
 });
 
+test('8. transform-percent-double-offset catches CSS translate(%) + GSAP yPercent/xPercent double-offset without false positives', () => {
+  const glitches = detectTransformDoubleOffset([
+    // Bug: CSS translateY(105%) cached as residual +88px while GSAP animated yPercent -> 0.
+    {
+      sig: 'span.hero-line',
+      axis: 'y',
+      usedPercent: true,
+      authoredPixel: false,
+      residualPx: 88,
+      sizePx: 84,
+      percentAtRest: 0,
+    },
+    // Bug on X axis: CSS translateX(-100%) cached as -240px while GSAP animated xPercent -> 0.
+    {
+      sig: 'div.drawer-plate',
+      axis: 'x',
+      usedPercent: true,
+      authoredPixel: false,
+      residualPx: -240,
+      sizePx: 240,
+      percentAtRest: 0,
+    },
+    // Clean: gsap.set + yPercent -> 0 has 0px residual.
+    {
+      sig: 'span.clean-line',
+      axis: 'y',
+      usedPercent: true,
+      authoredPixel: false,
+      residualPx: 0,
+      sizePx: 84,
+      percentAtRest: 0,
+    },
+    // Intentional centering: yPercent rests at -50, not 0.
+    {
+      sig: 'div.centered-badge',
+      axis: 'y',
+      usedPercent: true,
+      authoredPixel: false,
+      residualPx: -24,
+      sizePx: 48,
+      percentAtRest: -50,
+    },
+    // Intentional mixed pixel + percent tween (authoredPixel: true).
+    {
+      sig: 'div.mixed-tween',
+      axis: 'y',
+      usedPercent: true,
+      authoredPixel: true,
+      residualPx: 60,
+      sizePx: 80,
+      percentAtRest: 0,
+    },
+    // CSS centering with non-percent tween (usedPercent: false).
+    {
+      sig: 'div.opacity-only',
+      axis: 'y',
+      usedPercent: false,
+      authoredPixel: false,
+      residualPx: -40,
+      sizePx: 80,
+      percentAtRest: 0,
+    },
+  ]);
+
+  assert.equal(glitches.length, 2);
+  assert.deepEqual(glitches.map((g) => [g.kind, g.target, g.axis]), [
+    ['transform-percent-double-offset', 'span.hero-line', 'y'],
+    ['transform-percent-double-offset', 'div.drawer-plate', 'x'],
+  ]);
+  assert.match(glitches[0].detail, /yPercent settled at 0%/);
+  assert.match(glitches[0].detail, /88px/);
+});
+
 test('evaluateMotionTelemetry aggregates all defect classes and formats reports cleanly', () => {
-  assert.equal(DEFECT_KINDS.length, 10);
+  assert.equal(DEFECT_KINDS.length, 11);
   const glitches = evaluateMotionTelemetry({
     beforeMount: [{ id: 'h1', sig: 'h1', opacity: 1, top: 80 }],
     afterMount: [{ id: 'h1', sig: 'h1', opacity: 0, top: 80 }],
     filterProbes: [{ groupSig: 'div.archive', filterValue: 'lighting', items: [{ sig: 'article.card', opacity: 0 }] }],
     smoothScroll: { htmlScrollBehavior: 'smooth', hasLenis: true },
+    transformDoubleOffsets: [{ sig: 'span.line', axis: 'y', usedPercent: true, authoredPixel: false, residualPx: 72, sizePx: 68, percentAtRest: 0 }],
     reducedMotionElements: [{ sig: 'h1', tag: 'h1', opacity: 0, clipped: false }],
   }, { route: '/work', width: 1440 });
 
   assert.deepEqual(
     glitches.map((g) => g.kind),
-    ['hero-fouc-flash', 'interactive-filter-stuck', 'smooth-scroll-conflict', 'reduced-motion-stuck'],
+    ['hero-fouc-flash', 'interactive-filter-stuck', 'smooth-scroll-conflict', 'transform-percent-double-offset', 'reduced-motion-stuck'],
   );
   assert.ok(glitches.every((g) => g.route === '/work' && g.width === 1440));
   const text = formatMotionReport({ routes: ['/work'], widths: [1440], glitches });
-  assert.match(text, /4 glitches/);
+  assert.match(text, /5 glitches/);
   assert.match(text, /\[hero-fouc-flash\] \/work @ 1440px/);
-  assert.match(text, /\[interactive-filter-stuck\] \/work @ 1440px/);
+  assert.match(text, /\[transform-percent-double-offset\] \/work @ 1440px/);
 });
 
-test('check-quality opening arrival settle waits 1200ms only when data-motion-ready is true', async () => {
-  // 1. Authored motion page where hero settles cleanly within 1200ms -> passes.
+test('check-quality opening arrival settle waits 2200ms only when data-motion-ready is true', async () => {
+  // 1. Authored motion page where theatrical 1.2s-1.8s hero settles cleanly within 2200ms -> passes.
   let reads = 0;
   let settledMs = 0;
   const settledOk = await resolveFirstViewportHidden(null, {
@@ -351,7 +426,7 @@ test('check-quality opening arrival settle waits 1200ms only when data-motion-re
     settlePage: async (ms) => { settledMs = ms; },
   });
   assert.deepEqual(settledOk, { hidden: [], settledOpening: true });
-  assert.equal(settledMs, 1200);
+  assert.equal(settledMs, 2200);
 
   // 2. Authored motion page where hero stays genuinely stuck invisible -> still fails.
   const stillStuck = await resolveFirstViewportHidden(null, {
@@ -362,7 +437,7 @@ test('check-quality opening arrival settle waits 1200ms only when data-motion-re
   assert.equal(stillStuck.hidden.length, 1);
   assert.equal(stillStuck.settledOpening, true);
 
-  // 3. Ordinary non-motion page -> fails immediately without waiting 1200ms.
+  // 3. Ordinary non-motion page -> fails immediately without waiting 2200ms.
   let waited = false;
   const nonMotion = await resolveFirstViewportHidden(null, {
     readHidden: async () => [{ sig: 'h1.hero', cause: 'opacity 0' }],
@@ -374,8 +449,9 @@ test('check-quality opening arrival settle waits 1200ms only when data-motion-re
   assert.equal(waited, false);
 });
 
-test('review-overlay Pause/Resume and speed hooks cover GSAP globalTimeline and Lenis smoothScroll', () => {
+test('review-overlay Pause/Resume, speed hooks, and live --motion-* Tuner controls wire GSAP and Lenis', () => {
   const overlaySrc = fs.readFileSync(path.join(ROOT, 'scripts/lib/review-overlay.js'), 'utf8');
+  const overlayDomSrc = fs.readFileSync(path.join(ROOT, 'scripts/lib/review-overlay-dom.js'), 'utf8');
   assert.match(overlaySrc, /window\.__baselineMotion\?\.gsap\?\.globalTimeline/);
   assert.match(overlaySrc, /window\.gsap\?\.globalTimeline/);
   assert.match(overlaySrc, /window\.smoothScroll/);
@@ -383,4 +459,8 @@ test('review-overlay Pause/Resume and speed hooks cover GSAP globalTimeline and 
   assert.match(overlaySrc, /window\.smoothScroll\?\.start\?\.\(\)/);
   assert.match(overlaySrc, /act === 'motion-speed'/);
   assert.match(overlaySrc, /tl\.timeScale\(next\)/);
+  assert.match(overlaySrc, /new CustomEvent\('baseline:tune'/);
+  assert.match(overlayDomSrc, /--motion-scrub/);
+  assert.match(overlayDomSrc, /--motion-parallax/);
+  assert.match(overlayDomSrc, /--lenis-lerp/);
 });

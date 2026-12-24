@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { runSign, runGradient, runIso } from '../scripts/design-craft.mjs';
+import { runSign, runGradient, runIso, runAperture } from '../scripts/design-craft.mjs';
 import {
   buildCheckStrip,
   computeHaloScore,
@@ -14,6 +14,11 @@ import {
   opticalFit,
   refineCutout,
 } from '../scripts/lib/craft/aperture-mask.mjs';
+import {
+  resolveApertureMatting,
+  resolveOnnxCacheDir,
+  tryGeminiSegmentation,
+} from '../scripts/lib/craft/aperture-matting.mjs';
 import { expandParts, splitAtTurns } from '../scripts/lib/craft/iso-shapes.mjs';
 import { hashIllustrationId, renderIllustration, renderReviewSheet, validateIllustration } from '../scripts/lib/craft/iso-render.mjs';
 import { inkSource } from '../scripts/lib/craft/ink-source.mjs';
@@ -415,6 +420,132 @@ test('iso CLI runs cleanly, rejects malformed specs, and supports direct Windows
     assert.ok(badValidation.some((e) => /close every subpath/.test(e)));
     assert.ok(badValidation.some((e) => /outside/.test(e)));
     assert.ok(badValidation.some((e) => /tone/.test(e)));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('aperture matting supports lazy ONNX, GEMINI_API_KEY grayscale masks with secret scrubbing, and clean fallback', async () => {
+  const dir = makeTempDir('baseline-craft-matting-');
+  try {
+    // 1. User-level ONNX cache directory resolves outside the project tree on both Windows and POSIX.
+    assert.equal(
+      resolveOnnxCacheDir({ LOCALAPPDATA: 'C:\\Users\\Dev\\AppData\\Local' }, 'win32', 'C:\\Users\\Dev'),
+      path.win32.join('C:\\Users\\Dev\\AppData\\Local', 'baseline-onnx'),
+    );
+    assert.equal(
+      resolveOnnxCacheDir({}, 'linux', '/home/dev'),
+      path.join('/home/dev', '.cache', 'baseline-onnx'),
+    );
+
+    // Build a synthetic room photo (96x72) with a foreground vessel in the center.
+    const w = 96;
+    const h = 72;
+    const room = makeSyntheticRgba(w, h, [215, 206, 194, 255]);
+    for (let y = 16; y < 58; y++) {
+      for (let x = 30; x < 66; x++) setPx(room, x, y, 42, 58, 74, 255);
+    }
+    const photoPath = path.join(dir, 'room.png');
+    const photoPng = await sharp(Buffer.from(room.data.buffer), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+    fs.writeFileSync(photoPath, photoPng);
+
+    // 2. Lazy ONNX path via runAperture produces cutout.png, cutout.check.png, plate.css, and aperture.json without launching Chromium.
+    const onnxMaskRgba = makeSyntheticRgba(w, h, [0, 0, 0, 0]);
+    for (let y = 16; y < 58; y++) {
+      for (let x = 30; x < 66; x++) setPx(onnxMaskRgba, x, y, 42, 58, 74, 255);
+    }
+    const onnxPng = await sharp(Buffer.from(onnxMaskRgba.data.buffer), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+    const onnxOut = path.join(dir, 'out-onnx');
+    const onnxRes = await runAperture(
+      [photoPath, '--mode', 'room', '--backend', 'onnx', '--alt', 'Stoneware vessel', '--out', onnxOut],
+      {
+        env: {},
+        loaders: {
+          loadOnnxModule: async () => async () => new Blob([onnxPng], { type: 'image/png' }),
+        },
+      },
+    );
+    assert.equal(onnxRes.backendUsed, 'onnx');
+    assert.ok(fs.existsSync(path.join(onnxOut, 'cutout.png')));
+    assert.ok(fs.existsSync(path.join(onnxOut, 'cutout.check.png')));
+    assert.ok(fs.existsSync(path.join(onnxOut, 'aperture.css')));
+    assert.ok(fs.existsSync(path.join(onnxOut, 'mask.css')));
+    const onnxReport = JSON.parse(fs.readFileSync(path.join(onnxOut, 'aperture.json'), 'utf8'));
+    assert.equal(onnxReport.report.backend, 'onnx');
+    assert.ok(onnxReport.report.percent > 15 && onnxReport.report.percent < 60);
+
+    // 3. Gemini 2.5 grayscale probability mask path uses x-goog-api-key header (never URL query) and scrubs secrets on errors.
+    const boxMaskGray = Buffer.alloc(24 * 24, 255);
+    const grayMaskPng = await sharp(boxMaskGray, { raw: { width: 24, height: 24, channels: 1 } }).png().toBuffer();
+    let seenUrl = '';
+    let seenHeaders = {};
+    const geminiOut = path.join(dir, 'out-gemini');
+    const fakeKey = 'TEST_GEMINI_TOKEN_DO_NOT_LOG_991';
+    const geminiRes = await runAperture(
+      [photoPath, '--backend', 'auto', '--subject', 'stoneware vessel', '--out', geminiOut],
+      {
+        env: { GEMINI_API_KEY: fakeKey },
+        loaders: {
+          loadOnnxModule: async () => null,
+          fetchImpl: async (url, init) => {
+            seenUrl = String(url);
+            seenHeaders = init?.headers || {};
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                candidates: [{
+                  content: {
+                    parts: [{
+                      text: JSON.stringify([{
+                        box_2d: [220, 310, 805, 685],
+                        label: 'stoneware vessel',
+                        mask: `data:image/png;base64,${grayMaskPng.toString('base64')}`,
+                      }]),
+                    }],
+                  },
+                }],
+              }),
+            };
+          },
+        },
+      },
+    );
+    assert.equal(geminiRes.backendUsed, 'gemini');
+    assert.ok(!seenUrl.includes(fakeKey), 'API key must never appear in request URL');
+    assert.equal(seenHeaders['x-goog-api-key'], fakeKey);
+    assert.ok(fs.existsSync(path.join(geminiOut, 'cutout.png')));
+
+    // Secret scrubbing when fetch throws an exception containing the token.
+    const scrubbed = await tryGeminiSegmentation({
+      imageBuffer: photoPng,
+      mimeType: 'image/png',
+      width: w,
+      height: h,
+      env: { GEMINI_API_KEY: fakeKey },
+      sharpMod: sharp,
+      fetchImpl: async () => {
+        throw new Error(`Socket failed with header ${fakeKey}`);
+      },
+    });
+    assert.equal(scrubbed.ok, false);
+    assert.ok(!scrubbed.reason.includes(fakeKey), 'secret must be scrubbed from failure reason');
+
+    // 4. Clean fallback when neither ONNX nor GEMINI_API_KEY is available.
+    const fallback = await resolveApertureMatting({
+      imageBuffer: photoPng,
+      width: w,
+      height: h,
+      backend: 'auto',
+      env: {},
+      sharpMod: sharp,
+      loaders: { loadOnnxModule: async () => null },
+    });
+    assert.equal(fallback.ok, false);
+    assert.equal(fallback.backendUsed, 'flood');
+    assert.ok(fallback.warnings.some((msg) => /ONNX/.test(msg)));
+    assert.ok(fallback.warnings.some((msg) => /GEMINI_API_KEY/.test(msg)));
+    assert.ok(fallback.warnings.some((msg) => /Falling back/.test(msg)));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

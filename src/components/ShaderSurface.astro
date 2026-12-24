@@ -1,0 +1,158 @@
+---
+/**
+ * Atmospheric WebGL2 / WebGL1 fragment-shader surface (<ShaderSurface>).
+ * Zero external npm dependencies; couples CSS design tokens (including OKLCH), pointer proximity,
+ * and Lenis / native scroll velocity. Renders a static initial frame under prefers-reduced-motion,
+ * pauses offscreen or in hidden tabs, and falls back to a smooth CSS token wash when WebGL is disabled.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import type { ShaderPresetName } from '../lib/shader-surface';
+
+interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
+  /** Built-in atmospheric preset (`caustics`, `wash`, `cloth`, or `grain`). */
+  preset?: ShaderPresetName;
+  /** Optional custom GLSL fragment shader (GLSL 1.00 ES or `#version 300 es`). */
+  fragment?: string;
+  /** Primary ground token or CSS color (default `--color-page`). */
+  colorA?: string;
+  /** Secondary field token or CSS color (default `--color-surface`). */
+  colorB?: string;
+  /** Accent highlight token or CSS color (default `--color-action`). */
+  colorAccent?: string;
+  /** Time multiplier (default `1`). */
+  speed?: number;
+  /** Effect / accent strength multiplier (default `1`). */
+  intensity?: number;
+  /** Device pixel ratio cap (default `1.5` to protect 4K fill-rate). */
+  maxDpr?: number;
+  /** Span full viewport width (.bleed). */
+  bleed?: boolean;
+  /** Optional CSS aspect-ratio (for example `16 / 9`); sets intrinsic ratio when not filling a parent stage. */
+  aspect?: string;
+  /** Stretch to fill a positioned parent stage (`true` by default unless `aspect` is set). */
+  fill?: boolean;
+  /** Keep the WebGL context continuous across Astro <ClientRouter /> route swaps. */
+  persistId?: string;
+}
+
+const {
+  preset = 'caustics',
+  fragment,
+  colorA = '--color-page',
+  colorB = '--color-surface',
+  colorAccent = '--color-action',
+  speed = 1,
+  intensity = 1,
+  maxDpr = 1.5,
+  bleed = false,
+  aspect,
+  fill,
+  persistId,
+  class: className,
+  style,
+  ...attributes
+} = Astro.props;
+
+const ratioRule = typeof aspect === 'string' && /^[\d.\s/]{1,24}$/.test(aspect)
+  ? `--shader-aspect: ${aspect}`
+  : undefined;
+const shouldFill = fill ?? !ratioRule;
+const inlineStyle = [ratioRule, typeof style === 'string' ? style : undefined].filter(Boolean).join('; ') || undefined;
+const hasOverlay = Astro.slots.has('default');
+---
+
+<div
+  {...attributes}
+  class:list={['shader-surface', bleed && 'bleed', className]}
+  data-shader-surface
+  data-shader-preset={preset}
+  data-shader-color-a={colorA}
+  data-shader-color-b={colorB}
+  data-shader-color-accent={colorAccent}
+  data-shader-speed={String(speed)}
+  data-shader-intensity={String(intensity)}
+  data-shader-max-dpr={String(maxDpr)}
+  data-shader-persist={persistId ? 'true' : undefined}
+  data-astro-transition-persist={persistId || undefined}
+  data-fill={shouldFill ? '' : undefined}
+  style={inlineStyle}
+>
+  <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+  {fragment && <script is:inline type="text/plain" data-shader-fragment set:html={fragment} />}
+  {hasOverlay && (
+    <div class="shader-surface__content">
+      <slot />
+    </div>
+  )}
+</div>
+
+<style is:global>
+@layer components {
+  :where(.shader-surface) {
+    position: relative;
+    overflow: clip;
+    isolation: isolate;
+    aspect-ratio: var(--shader-aspect, auto);
+    min-block-size: 16rem;
+    background-color: var(--color-page);
+    background-image: radial-gradient(
+      120% 100% at 25% 20%,
+      color-mix(in oklch, var(--color-action) 14%, var(--color-surface)) 0%,
+      var(--color-page) 78%
+    );
+  }
+
+  :where(.shader-surface[data-fill]) {
+    min-block-size: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where(.shader-surface__canvas) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+  }
+
+  :where(.shader-surface__content) {
+    position: relative;
+    z-index: var(--z-raised);
+    inline-size: 100%;
+    block-size: 100%;
+  }
+}
+</style>
+
+<script>
+  import { registerBehaviours } from '../lib/behaviours';
+  import { mountShaderSurface, type ShaderPresetName } from '../lib/shader-surface';
+
+  const isEditMode = (): boolean =>
+    new URLSearchParams(window.location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
+
+  registerBehaviours([
+    [
+      '[data-shader-surface]',
+      (host, { reducedMotion, signal }) => {
+        if (isEditMode()) return;
+        const fragmentNode = host.querySelector<HTMLScriptElement>('script[data-shader-fragment]');
+        return mountShaderSurface(host, {
+          preset: (host.dataset.shaderPreset as ShaderPresetName) || 'caustics',
+          fragment: fragmentNode?.textContent || undefined,
+          colorA: host.dataset.shaderColorA || '--color-page',
+          colorB: host.dataset.shaderColorB || '--color-surface',
+          colorAccent: host.dataset.shaderColorAccent || '--color-action',
+          speed: Number.parseFloat(host.dataset.shaderSpeed || '1') || 1,
+          intensity: Number.parseFloat(host.dataset.shaderIntensity || '1') || 1,
+          maxDpr: Number.parseFloat(host.dataset.shaderMaxDpr || '1.5') || 1.5,
+          persist: host.dataset.shaderPersist === 'true',
+          reducedMotion,
+          signal,
+        });
+      },
+    ],
+  ]);
+</script>

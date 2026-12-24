@@ -1,6 +1,6 @@
-# Smooth scroll (opt-in `--lenis` add-on)
+# Smooth scroll (ticker-coupled Lenis on `Motion Tier: impression`)
 
-Read this when a `Motion Tier: impression` Art Direction Record explicitly opts into smoothed wheel scrolling (`npm run setup:impression -- --target . --lenis --apply`), or when another tier records a specific scroll-smoothing dependency decision. Smoothed wheel scrolling is an **opt-in add-on**, never an automatic requirement of `Motion Tier: impression`: many `impression` sites run GSAP and `ScrollTrigger` directly against crisp native scroll. `npm run audit:composition` checks for `html.lenis` only when the Art Direction Record explicitly opts into Lenis (record `"no Lenis"` when keeping native scroll explicit). On `task` and `editorial` tiers, omit Lenis unless the record documents a scroll-smoothing dependency decision.
+Read this on `Motion Tier: impression` sites (where `npm run setup:impression -- --target . --apply` scaffolds ticker-coupled Lenis by default, with `--no-lenis` available for form-heavy or directory-first sites), or when another tier records an explicit scroll-smoothing dependency decision. `npm run audit:composition` checks for `html.lenis` whenever the Art Direction Record opts into Lenis (record `"no Lenis"` and pass `--no-lenis` when keeping native scroll explicit). On `task` and `editorial` tiers, omit Lenis unless the record documents a scroll-smoothing dependency decision.
 
 ## When to reach for it
 
@@ -17,56 +17,87 @@ A site with both jobs (a maker whose site is a portfolio and takes commissions) 
 [Lenis](https://github.com/darkroomengineering/lenis) (MIT) wraps the window's own scroll, so `position: sticky`, anchors, find-in-page and CSS scroll-driven animations (`animation-timeline: view()`) keep working. Touch screens keep their native scroll (its `syncTouch` stays off), and with `prefers-reduced-motion: reduce` it turns the smoothing off by itself. It adds about 6 KB compressed.
 
 ```bash
-npm install --save-exact lenis@1.3.28
-npm run setup:impression -- --target . --lenis --apply
+npm run setup:impression -- --target . --apply
+# To keep native wheel scroll on form-heavy or directory-led impression sites:
+npm run setup:impression -- --target . --no-lenis --apply
 ```
 
-`setup:impression --lenis` scaffolds `src/components/SmoothScroll.astro` (bridging `Lenis` scroll ticks to `ScrollTrigger.update` when GSAP `ScrollTrigger` is active, bypassing the EmDash visual editor and `prefers-reduced-motion: reduce`, and wiring `design:review`'s Pause/Resume hook), placed once in the layout (`<SmoothScroll slot="body-end" />` inside `SiteShell`):
+`setup:impression` installs `lenis@1.3.28` and scaffolds `src/components/SmoothScroll.astro` with `autoRaf: false` driven directly by `gsap.ticker` (with `gsap.ticker.lagSmoothing(0)` in `src/lib/motion.ts` so pinned `ScrollTrigger` stages and scrubbed captions advance on the exact same animation frame without two-RAF jitter), reading `--lenis-lerp` live from `:root` for `design:review` Tune sliders, emitting `baseline:lenis` velocity/direction updates into `MotionKit.scrollState`, bypassing the EmDash visual editor and `prefers-reduced-motion: reduce`, pausing under `[data-page-curtain]` or `[data-interlude]` route covers, and wiring `design:review`'s Pause/Resume hook (`<SmoothScroll slot="body-end" />` inside `SiteShell`):
 
 ```astro
 ---
-/** Smoothed wheel scrolling for an impression-led site (recorded in the Art Direction Record). */
+/** Ticker-coupled smoothed wheel scrolling for an impression-led site. */
 ---
 <script>
   import Lenis from 'lenis';
   import 'lenis/dist/lenis.css';
 
-  const w = window as typeof window & { smoothScroll?: Lenis };
+  const w = window as typeof window & {
+    smoothScroll?: Lenis;
+    __baselineGsap?: {
+      ticker: { add: (fn: (time: number) => void) => void; remove: (fn: (time: number) => void) => void };
+    };
+    __baselineScrollTrigger?: { update: () => void };
+  };
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  // With Interlude page transitions: is the transition layer covering the page?
-  const covered = () => { const layer = document.querySelector<HTMLElement>('[data-interlude]'); return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle'); };
+  const covered = () => {
+    const layer = document.querySelector<HTMLElement>('[data-interlude], [data-page-curtain]');
+    return Boolean(layer && layer.dataset.state && layer.dataset.state !== 'idle');
+  };
+  let detachRaf: (() => void) | null = null;
+
+  function readLerp(): number {
+    const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lenis-lerp'));
+    return Number.isFinite(raw) && raw > 0 && raw <= 1 ? raw : 0.1;
+  }
+
+  function attachTicker(lenis: Lenis) {
+    detachRaf?.();
+    if (w.__baselineGsap?.ticker) {
+      const tick = (time: number) => lenis.raf(time * 1000);
+      w.__baselineGsap.ticker.add(tick);
+      detachRaf = () => w.__baselineGsap?.ticker.remove(tick);
+      return;
+    }
+    let rafId = 0;
+    const loop = (now: number) => {
+      lenis.raf(now);
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    detachRaf = () => cancelAnimationFrame(rafId);
+  }
 
   function start() {
-    // Respect prefers-reduced-motion explicitly (do not re-instantiate on astro:after-swap).
     if (reducedMotion.matches) return;
-    // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
     if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
-    w.smoothScroll = new Lenis({
-      autoRaf: true,
-      anchors: true, // in-page links glide too
-      allowNestedScroll: true, // menus, lists and lightboxes that scroll inside themselves stay native
+    const lenis = new Lenis({
+      autoRaf: false,
+      lerp: readLerp(),
+      anchors: true,
+      allowNestedScroll: true,
       stopInertiaOnNavigate: true,
     });
-    // Started under a page transition's cover: still until the page is shown.
-    if (covered()) w.smoothScroll.stop();
+    w.smoothScroll = lenis;
+    lenis.on('scroll', () => w.__baselineScrollTrigger?.update());
+    attachTicker(lenis);
+    if (covered()) lenis.stop();
   }
 
   start();
-  reducedMotion.addEventListener?.('change', () => {
-    w.smoothScroll?.destroy();
-    w.smoothScroll = undefined;
-    if (!reducedMotion.matches) start();
+  window.addEventListener('baseline:motion-ready', () => {
+    if (w.smoothScroll) attachTicker(w.smoothScroll);
   });
-  // With <ClientRouter />: no gliding under a page change. The swap replaces the <html> classes Lenis
-  // keeps its state in, so a fresh instance starts on the new page (a kept one stays stopped).
   document.addEventListener('astro:before-preparation', () => w.smoothScroll?.stop());
   document.addEventListener('astro:after-swap', () => {
+    detachRaf?.();
+    detachRaf = null;
     w.smoothScroll?.destroy();
     w.smoothScroll = undefined;
     start();
   });
-  // Interlude has uncovered the new page: scroll again. Without Interlude this event never fires.
   document.addEventListener('interlude:idle', () => w.smoothScroll?.start());
+  document.addEventListener('page-curtain:idle', () => w.smoothScroll?.start());
 </script>
 ```
 
