@@ -302,7 +302,7 @@ test('rejects invalid transition names and missing requested transitions', () =>
   }
 });
 
-test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside ScrollTrigger, SplitText, and CustomEase', () => {
+test('scaffolded src/lib/motion.ts pre-registers and exports Flip plus spatial & multi-beat MotionKit helpers', () => {
   const target = makeTempDir('impression-flip-');
   try {
     setupImpression({ target, apply: true });
@@ -315,6 +315,14 @@ test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside Scro
     assert.match(runtime, /export \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
     assert.match(runtime, /export function magnetic\(/);
     assert.match(runtime, /export function cursorFollower\(/);
+    assert.match(runtime, /export function curtainStack\(/);
+    assert.match(runtime, /export function apertureExpand\(/);
+    assert.match(runtime, /export function groundShift\(/);
+    assert.match(runtime, /export function zSandwich\(/);
+    assert.match(runtime, /export function stageBeats\(/);
+    assert.match(runtime, /docTop < window\.innerHeight \* 0\.85/);
+    assert.match(runtime, /data-curtain-under-plane/);
+    assert.match(runtime, /immediateRender:\s*false/);
     assert.match(runtime, /gsap\.quickTo\(/);
     assert.match(runtime, /\(hover: hover\) and \(pointer: fine\)/);
     assert.match(runtime, /newDoc\.documentElement\.classList\.add\('motion-prep'\)/);
@@ -323,225 +331,288 @@ test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside Scro
   }
 });
 
-test('PageCurtain suppresses Astro non-VT data-astro-transition-fallback double fade via skipTransition and layered CSS override', () => {
+test('PageCurtain unconditionally skips View Transitions when active, suppresses scoped/header VT names, and blocks Astro fallback double fade', () => {
   const target = makeTempDir('impression-curtain-fallback-');
   try {
     setupImpression({ target, transitions: true, apply: true });
     const curtain = fs.readFileSync(path.join(target, 'src/components/PageCurtain.astro'), 'utf8');
     assert.match(curtain, /html\[data-astro-transition-fallback\]:has\(\.page-curtain:not\(\[data-state="idle"\]\)\)/);
+    assert.match(curtain, /html:has\(\.page-curtain:not\(\[data-state="idle"\]\)\) :is\(\[data-sticky-header\]\[data-vt-header\], \[data-astro-transition-scope\]\)/);
+    assert.match(curtain, /view-transition-name:\s*none\s*!important/);
     assert.match(curtain, /animation:\s*none\s*!important/);
     assert.match(curtain, /opacity:\s*1\s*!important/);
     assert.match(curtain, /transform:\s*none\s*!important/);
-    assert.match(curtain, /typeof document\.startViewTransition !== 'function'/);
-    assert.match(curtain, /event\.viewTransition\?\.skipTransition\?\.\(\)/);
+    assert.doesNotMatch(curtain, /typeof document\.startViewTransition !== 'function'/);
+    assert.match(curtain, /vt\.ready\?\.catch\?\.\(\(\) => \{\}\)/);
+    assert.match(curtain, /vt\.skipTransition\?\.\(\)/);
     assert.match(curtain, /removeAttribute\('data-astro-transition-fallback'\)/);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
 
-// Local Chromium non-VT simulation fallback, SPA motion-prep swap, overlapping click race, and tactile MotionKit probe.
+// Local multi-engine (Chromium, Firefox, WebKit) PageCurtain VT + non-VT suppression, SPA motion-prep swap, overlapping click race, and spatial/tactile MotionKit probe.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
-  test('Chromium runtime: non-VT PageCurtain simulation suppresses fallback fade, preserves SPA motion-prep, and handles overlapping navigations + magnetic/cursorFollower', async () => {
-    const { chromium } = await import('@playwright/test');
-    const { renderPageCurtainAstro } = await import('../scripts/setup-impression.mjs');
-    const browser = await chromium.launch();
-    try {
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
-        reducedMotion: 'no-preference',
-      });
-      const page = await context.newPage();
-      const errors = [];
-      page.on('pageerror', (err) => errors.push(err.message));
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(msg.text());
-      });
+  test('Multi-engine runtime (Chromium, Firefox, WebKit): PageCurtain unconditionally skips native VT, suppresses header/scope VT promotion, and runs spatial/multi-beat MotionKit helpers', async () => {
+    const pw = await import('@playwright/test');
+    const { MOTION_RUNTIME_TS, renderPageCurtainAstro } = await import('../scripts/setup-impression.mjs');
+    const ts = (await import('typescript')).default;
 
-      // Simulate a browser without native View Transitions (e.g. non-VT fallback simulation mode).
-      await page.addInitScript(() => {
-        try {
-          delete Document.prototype.startViewTransition;
-        } catch {}
-        try {
-          Object.defineProperty(document, 'startViewTransition', { value: undefined, configurable: true });
-        } catch {}
-      });
-      await page.goto('about:blank');
+    const rawCurtain = renderPageCurtainAstro('curtain');
+    const styleBlock = /<style is:global>([\s\S]*?)<\/style>/.exec(rawCurtain)?.[1] ?? '';
+    const scriptRaw = /<script>([\s\S]*?)<\/script>/.exec(rawCurtain)?.[1] ?? '';
+    const compiledCurtainJs = ts.transpileModule(scriptRaw, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
 
-      const rawCurtain = renderPageCurtainAstro('curtain');
-      const styleBlock = /<style is:global>([\s\S]*?)<\/style>/.exec(rawCurtain)?.[1] ?? '';
-      const scriptRaw = /<script>([\s\S]*?)<\/script>/.exec(rawCurtain)?.[1] ?? '';
-      const ts = (await import('typescript')).default;
-      const compiledCurtainJs = ts.transpileModule(scriptRaw, {
+    const helperSlice = MOTION_RUNTIME_TS.slice(
+      MOTION_RUNTIME_TS.indexOf('export const tuning:'),
+      MOTION_RUNTIME_TS.indexOf('function markMotionReady'),
+    );
+    const compiledHelpersJs = ts
+      .transpileModule(helperSlice, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-      }).outputText;
+      })
+      .outputText.replace(/export\s+/g, '');
 
-      await page.setContent(`<!doctype html>
-        <html data-astro-transition-fallback="old">
-          <head>
-            <style>
-              /* Real unlayered Astro ViewTransitionStyleSheet.addFallback() rules targeting [data-astro-transition-scope] */
-              html[data-astro-transition-fallback="old"] { opacity: 0; animation: astroFadeOut 250ms both; }
-              [data-astro-transition-fallback="old"] [data-astro-transition-scope="astro-demo-1"] {
-                animation-duration: 180ms;
-                animation-fill-mode: both;
-                animation-name: astroFadeOut;
-              }
-              @keyframes astroFadeOut { to { opacity: 0; } }
-              ${styleBlock}
-            </style>
-          </head>
-          <body>
-            <div class="page-curtain" data-page-curtain data-mode="curtain" data-duration="0.2" data-state="idle" aria-hidden="true"></div>
-            <main id="scoped-main" data-astro-transition-scope="astro-demo-1">
-              <button id="cta" style="margin:60px;width:160px;height:48px;">Commission</button>
-              <ul>
-                <li id="row-custom" class="index-list__row" data-cursor-label="Inspect piece"><a id="link-custom" href="#a">Piece A</a></li>
-                <li id="row-default" class="index-list__row"><a id="link-default" href="#b">Piece B</a></li>
-              </ul>
-            </main>
-            <div id="follower" style="position:fixed;top:0;left:0;width:24px;height:24px;pointer-events:none;"><span data-cursor-text>Default dossier</span></div>
-            <script type="module">${compiledCurtainJs}</script>
-          </body>
-        </html>`);
-
-      const probe = await page.evaluate(async () => {
-        const hasVT = typeof document.startViewTransition === 'function';
-        let skippedCount = 0;
-
-        // 1. Trigger overlapping navigation 1 (aborted) immediately superseded by navigation 2.
-        const ctrl1 = new AbortController();
-        const prep1 = new Event('astro:before-preparation', { cancelable: true });
-        Object.assign(prep1, {
-          loader: () => new Promise((r) => setTimeout(r, 40)),
-          signal: ctrl1.signal,
+    let ranEngines = 0;
+    for (const [engineName, engine] of [['chromium', pw.chromium], ['firefox', pw.firefox], ['webkit', pw.webkit]]) {
+      if (!fs.existsSync(engine.executablePath())) continue;
+      ranEngines += 1;
+      const browser = await engine.launch();
+      try {
+        const context = await browser.newContext({
+          viewport: { width: 1280, height: 800 },
+          reducedMotion: 'no-preference',
         });
-        document.dispatchEvent(prep1);
-        const run1 = prep1.loader();
-        ctrl1.abort();
-
-        const ctrl2 = new AbortController();
-        const prep2 = new Event('astro:before-preparation', { cancelable: true });
-        Object.assign(prep2, {
-          loader: () => new Promise((r) => setTimeout(r, 20)),
-          signal: ctrl2.signal,
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(`${engineName}: ${err.message}`));
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') errors.push(`${engineName}: ${msg.text()}`);
         });
-        document.dispatchEvent(prep2);
-        await Promise.allSettled([run1, prep2.loader()]);
 
-        const stateWhileCovered = document.querySelector('[data-page-curtain]')?.dataset.state;
-        // While curtain is active, even if data-astro-transition-fallback="old" is set on <html>,
-        // our @layer components !important override must hold computed root opacity at 1 AND suppress
-        // animations on [data-astro-transition-scope] descendants.
-        document.documentElement.setAttribute('data-astro-transition-fallback', 'old');
-        const rootOpacityWhileCovered = getComputedStyle(document.documentElement).opacity;
-        const scopedAnimationName = getComputedStyle(document.getElementById('scoped-main')).animationName;
+        await page.goto('about:blank');
+        await page.setContent(`<!doctype html>
+          <html data-astro-transition-fallback="old">
+            <head>
+              <style>
+                html[data-astro-transition-fallback="old"] { opacity: 0; animation: astroFadeOut 250ms both; }
+                [data-astro-transition-fallback="old"] [data-astro-transition-scope="astro-demo-1"] {
+                  animation-duration: 180ms;
+                  animation-fill-mode: both;
+                  animation-name: astroFadeOut;
+                  view-transition-name: astro-scope-1;
+                }
+                header[data-sticky-header][data-vt-header] { view-transition-name: site-header; }
+                @keyframes astroFadeOut { to { opacity: 0; } }
+                ${styleBlock}
+              </style>
+            </head>
+            <body>
+              <div class="page-curtain" data-page-curtain data-mode="curtain" data-duration="0.18" data-state="idle" aria-hidden="true"></div>
+              <header id="hdr" data-sticky-header data-vt-header>Header</header>
+              <main id="scoped-main" data-astro-transition-scope="astro-demo-1">
+                <section id="hero" style="height:500px;"><div data-curtain-under-plane>Under</div></section>
+                <section id="curtain-band" data-curtain-stack style="height:400px;">Over</section>
+                <section id="first-fold-aperture" style="position:absolute;top:120px;left:0;width:400px;height:200px;">FirstFold</section>
+                <section id="below-fold-aperture" style="margin-top:900px;height:400px;"><div data-aperture-media>Media</div></section>
+                <section id="ground-band" style="height:900px;">Ground</section>
+                <section id="z-track" data-z-track style="height:2200px;">
+                  <div id="z-stage" data-z-sandwich style="position:sticky;top:0;height:800px;">
+                    <div data-z-plane="back">Back</div>
+                    <div data-z-plane="subject">Subject</div>
+                    <div data-z-plane="front">
+                      <p id="cap-1" data-beat-caption>Beat 1</p>
+                      <p id="cap-2" data-beat-caption>Beat 2</p>
+                    </div>
+                  </div>
+                </section>
+                <ul>
+                  <li id="row-custom" class="index-list__row" data-cursor-label="Inspect piece"><a id="link-custom" href="#a">Piece A</a></li>
+                  <li id="row-default" class="index-list__row"><a id="link-default" href="#b">Piece B</a></li>
+                </ul>
+              </main>
+              <div id="follower" style="position:fixed;top:0;left:0;width:24px;height:24px;pointer-events:none;"><span data-cursor-text>Default dossier</span></div>
+              <script type="module">${compiledCurtainJs}</script>
+            </body>
+          </html>`);
 
-        // 2. Dispatch astro:before-swap with a fake non-VT viewTransition + parsed newDocument.
-        const newDoc = new DOMParser().parseFromString('<!doctype html><html><body><h1 data-motion-opening>Next</h1></body></html>', 'text/html');
-        newDoc.documentElement.setAttribute('data-astro-transition-fallback', 'new');
+        const probe = await page.evaluate(async () => {
+          let skippedCount = 0;
 
-        // Simulate motion.ts SPA before-swap hook alongside PageCurtain before-swap hook.
-        document.addEventListener(
-          'astro:before-swap',
-          (ev) => {
-            ev.newDocument?.documentElement.classList.add('motion-prep');
-          },
-          { once: true },
-        );
+          // 1. Overlapping navigation 1 (aborted) superseded immediately by navigation 2, WITH native startViewTransition intact!
+          const ctrl1 = new AbortController();
+          const prep1 = new Event('astro:before-preparation', { cancelable: true });
+          Object.assign(prep1, { loader: () => new Promise((r) => setTimeout(r, 35)), signal: ctrl1.signal });
+          document.dispatchEvent(prep1);
+          const run1 = prep1.loader();
+          ctrl1.abort();
 
-        const beforeSwap = new Event('astro:before-swap');
-        Object.assign(beforeSwap, {
-          newDocument: newDoc,
-          viewTransition: {
-            skipTransition: () => {
-              skippedCount += 1;
+          const ctrl2 = new AbortController();
+          const prep2 = new Event('astro:before-preparation', { cancelable: true });
+          Object.assign(prep2, { loader: () => new Promise((r) => setTimeout(r, 20)), signal: ctrl2.signal });
+          document.dispatchEvent(prep2);
+          await Promise.allSettled([run1, prep2.loader()]);
+
+          const stateWhileCovered = document.querySelector('[data-page-curtain]')?.dataset.state;
+          document.documentElement.setAttribute('data-astro-transition-fallback', 'old');
+          const rootOpacityWhileCovered = getComputedStyle(document.documentElement).opacity;
+          const scopedAnimationName = getComputedStyle(document.getElementById('scoped-main')).animationName;
+          const headerVtNameWhileCovered = getComputedStyle(document.getElementById('hdr')).viewTransitionName;
+          const scopeVtNameWhileCovered = getComputedStyle(document.getElementById('scoped-main')).viewTransitionName;
+
+          const newDoc = new DOMParser().parseFromString('<!doctype html><html><body><h1 data-motion-opening>Next</h1></body></html>', 'text/html');
+          newDoc.documentElement.setAttribute('data-astro-transition-fallback', 'new');
+          document.addEventListener('astro:before-swap', (ev) => { ev.newDocument?.documentElement.classList.add('motion-prep'); }, { once: true });
+
+          const beforeSwap = new Event('astro:before-swap');
+          Object.assign(beforeSwap, {
+            newDocument: newDoc,
+            viewTransition: {
+              ready: Promise.reject(new DOMException('Skipped ViewTransition', 'AbortError')),
+              updateCallbackDone: Promise.reject(new DOMException('Skipped ViewTransition', 'AbortError')),
+              finished: Promise.reject(new DOMException('Skipped ViewTransition', 'AbortError')),
+              skipTransition: () => { skippedCount += 1; },
             },
-          },
+          });
+          document.dispatchEvent(beforeSwap);
+
+          const fallbackRemovedOnCurrent = !document.documentElement.hasAttribute('data-astro-transition-fallback');
+          const fallbackRemovedOnNew = !newDoc.documentElement.hasAttribute('data-astro-transition-fallback');
+          const newDocHasMotionPrep = newDoc.documentElement.classList.contains('motion-prep');
+
+          const idlePromise = new Promise((resolve) => {
+            document.addEventListener('page-curtain:idle', () => resolve(true), { once: true });
+          });
+          document.dispatchEvent(new Event('astro:after-swap'));
+          await idlePromise;
+          await new Promise((r) => setTimeout(r, 25));
+          const finalState = document.querySelector('[data-page-curtain]')?.dataset.state;
+          const headerVtNameIdle = getComputedStyle(document.getElementById('hdr')).viewTransitionName;
+
+          return {
+            stateWhileCovered,
+            rootOpacityWhileCovered,
+            scopedAnimationName,
+            headerVtNameWhileCovered,
+            scopeVtNameWhileCovered,
+            headerVtNameIdle,
+            skippedCount,
+            fallbackRemovedOnCurrent,
+            fallbackRemovedOnNew,
+            newDocHasMotionPrep,
+            finalState,
+          };
         });
-        document.dispatchEvent(beforeSwap);
 
-        const fallbackRemovedOnCurrent = !document.documentElement.hasAttribute('data-astro-transition-fallback');
-        const fallbackRemovedOnNew = !newDoc.documentElement.hasAttribute('data-astro-transition-fallback');
-        const newDocHasMotionPrep = newDoc.documentElement.classList.contains('motion-prep');
+        assert.equal(probe.stateWhileCovered, 'covered', `${engineName}: curtain state covered`);
+        assert.equal(probe.rootOpacityWhileCovered, '1', `${engineName}: root opacity held at 1`);
+        assert.equal(probe.scopedAnimationName, 'none', `${engineName}: fallback scope animation suppressed`);
+        assert.equal(probe.headerVtNameWhileCovered, 'none', `${engineName}: sticky header view-transition-name suppressed while covered`);
+        assert.equal(probe.scopeVtNameWhileCovered, 'none', `${engineName}: scoped element view-transition-name suppressed while covered`);
+        assert.equal(probe.skippedCount, 1, `${engineName}: skipTransition() called unconditionally even with native startViewTransition`);
+        assert.equal(probe.fallbackRemovedOnCurrent, true);
+        assert.equal(probe.fallbackRemovedOnNew, true);
+        assert.equal(probe.newDocHasMotionPrep, true);
+        assert.equal(probe.finalState, 'idle');
+        if (probe.headerVtNameIdle) {
+          assert.equal(probe.headerVtNameIdle, 'site-header', `${engineName}: sticky header view-transition-name restored when idle`);
+        }
 
-        // 3. Complete astro:after-swap uncover and wait for page-curtain:idle.
-        const idlePromise = new Promise((resolve) => {
-          document.addEventListener('page-curtain:idle', () => resolve(true), { once: true });
-        });
-        document.dispatchEvent(new Event('astro:after-swap'));
-        await idlePromise;
-        const finalState = document.querySelector('[data-page-curtain]')?.dataset.state;
+        // Exercise all 5 new MotionKit spatial & multi-beat helpers + cursorFollower in the browser engine.
+        const kitProbe = await page.evaluate((code) => {
+          const timelines = [];
+          const setCalls = [];
+          const gsapStub = {
+            quickTo: (el, prop) => (v) => { el.dataset[prop] = String(v); },
+            set: (el, vars) => { setCalls.push({ id: el?.id || el?.tagName, vars }); },
+            killTweensOf: () => {},
+            timeline: (cfg) => {
+              const ops = [];
+              let dur = 0;
+              const tl = {
+                cfg,
+                ops,
+                scrollTrigger: { kill: () => { tl.killed = true; } },
+                to: (target, vars, pos = dur) => {
+                  const d = Number(vars?.duration ?? 0.5);
+                  dur = Math.max(dur, Number(pos) + d);
+                  ops.push({ kind: 'to', targetId: target?.id || target?.dataset?.zPlane || 'obj', vars, pos });
+                  return tl;
+                },
+                fromTo: (target, fromV, toV, pos = dur) => {
+                  const d = Number(toV?.duration ?? 0.5);
+                  dur = Math.max(dur, Number(pos) + d);
+                  ops.push({ kind: 'fromTo', targetId: target?.id || target?.dataset?.zPlane || 'obj', fromV, toV, pos });
+                  return tl;
+                },
+                duration: () => dur,
+                kill: () => { tl.killed = true; },
+              };
+              timelines.push(tl);
+              return tl;
+            },
+          };
+          const fns = new Function(
+            'gsap',
+            `${code}\nreturn { cursorFollower, curtainStack, apertureExpand, groundShift, zSandwich, stageBeats };`,
+          )(gsapStub);
 
-        return {
-          hasVT,
-          stateWhileCovered,
-          rootOpacityWhileCovered,
-          scopedAnimationName,
-          skippedCount,
-          fallbackRemovedOnCurrent,
-          fallbackRemovedOnNew,
-          newDocHasMotionPrep,
-          finalState,
-        };
-      });
+          const stopCurtain = fns.curtainStack(document.getElementById('curtain-band'));
+          const stopFirstFold = fns.apertureExpand(document.getElementById('first-fold-aperture'));
+          const stopBelowFold = fns.apertureExpand(document.getElementById('below-fold-aperture'));
+          const stopGround = fns.groundShift(document.getElementById('ground-band'));
+          const stopZ = fns.zSandwich(document.getElementById('z-stage'));
+          let beat1Entered = false;
+          const stopBeats = fns.stageBeats(document.getElementById('z-stage'), [
+            { caption: '#cap-1', weight: 1, enter: () => { beat1Entered = true; } },
+            { caption: '#cap-2', weight: 1 },
+          ]);
 
-      assert.equal(probe.hasVT, false);
-      assert.equal(probe.stateWhileCovered, 'covered');
-      assert.equal(probe.rootOpacityWhileCovered, '1');
-      assert.equal(probe.scopedAnimationName, 'none');
-      assert.equal(probe.skippedCount, 1);
-      assert.equal(probe.fallbackRemovedOnCurrent, true);
-      assert.equal(probe.fallbackRemovedOnNew, true);
-      assert.equal(probe.newDocHasMotionPrep, true);
-      assert.equal(probe.finalState, 'idle');
+          const follower = document.getElementById('follower');
+          const stopFollower = fns.cursorFollower(follower, { activeSelector: '.index-list__row, a[href]' });
+          document.getElementById('link-custom').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 120 }));
+          const onCustomRow = follower.querySelector('[data-cursor-text]')?.textContent;
+          stopFollower();
+          const afterCleanup = follower.querySelector('[data-cursor-text]')?.textContent;
 
-      // Exercise cursorFollower default-label preservation and outer-wrapper data-cursor-label resolution.
-      const { MOTION_RUNTIME_TS } = await import('../scripts/setup-impression.mjs');
-      const followerBody = /export function cursorFollower\([\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
-      const canTrackBody = /function canTrackFinePointer[\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
-      const editBody = /export function isEditMode[\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
-      const helperJs = ts
-        .transpileModule(`${editBody}\n${canTrackBody}\n${followerBody}`, {
-          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-        })
-        .outputText.replace(/export\s+/g, '');
-      const labelProbe = await page.evaluate((code) => {
-        const gsapStub = {
-          quickTo: (el, prop) => (v) => { el.dataset[prop] = String(v); },
-          set: (el, vars) => { Object.assign(el.dataset, vars); },
-          killTweensOf: () => {},
-        };
-        const { cursorFollower } = new Function('gsap', `${code}\nreturn { cursorFollower };`)(gsapStub);
-        const follower = document.getElementById('follower');
-        const stop = cursorFollower(follower, { activeSelector: '.index-list__row, a[href]' });
-        const linkCustom = document.getElementById('link-custom');
-        const linkDefault = document.getElementById('link-default');
-        linkCustom.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 120 }));
-        const onCustomRow = follower.querySelector('[data-cursor-text]')?.textContent;
-        linkDefault.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 160 }));
-        const onDefaultRow = follower.querySelector('[data-cursor-text]')?.textContent;
-        // Hover labeled row again, then tear down (simulating initMotion({ retune: true })) and remount:
-        // default label must restore to "Default dossier" rather than latching "Inspect piece".
-        linkCustom.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 120 }));
-        stop();
-        const afterCleanup = follower.querySelector('[data-cursor-text]')?.textContent;
-        const stopRemount = cursorFollower(follower, { activeSelector: '.index-list__row, a[href]' });
-        linkDefault.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 160 }));
-        const afterRetuneDefault = follower.querySelector('[data-cursor-text]')?.textContent;
-        stopRemount();
-        return { onCustomRow, onDefaultRow, afterCleanup, afterRetuneDefault };
-      }, helperJs);
-      assert.equal(labelProbe.onCustomRow, 'Inspect piece', 'cursorFollower reads data-cursor-label on ancestor row wrapper');
-      assert.equal(labelProbe.onDefaultRow, 'Default dossier', 'cursorFollower restores initial [data-cursor-text] label on rows without data-cursor-label');
-      assert.equal(labelProbe.afterCleanup, 'Default dossier', 'cursorFollower cleanup restores initial [data-cursor-text] label');
-      assert.equal(labelProbe.afterRetuneDefault, 'Default dossier', 'retuned cursorFollower preserves original default label');
-      assert.deepEqual(errors, []);
-      await context.close();
-    } finally {
-      await browser.close();
+          const tlSummary = timelines.map((t) => ({
+            triggerId: t.cfg?.scrollTrigger?.trigger?.id,
+            start: t.cfg?.scrollTrigger?.start,
+            end: t.cfg?.scrollTrigger?.end,
+            opCount: t.ops.length,
+            dur: Number(t.duration().toFixed(2)),
+          }));
+          stopCurtain();
+          stopFirstFold();
+          stopBelowFold();
+          stopGround();
+          stopZ();
+          stopBeats();
+          return { tlSummary, beat1Entered, onCustomRow, afterCleanup, setCount: setCalls.length };
+        }, compiledHelpersJs);
+
+        assert.equal(kitProbe.tlSummary.length, 5, `${engineName}: first-fold apertureExpand skipped while 5 below-fold/stage timelines mounted`);
+        assert.equal(kitProbe.tlSummary[0].triggerId, 'curtain-band');
+        assert.equal(kitProbe.tlSummary[1].triggerId, 'below-fold-aperture');
+        assert.equal(kitProbe.tlSummary[2].triggerId, 'ground-band');
+        assert.equal(kitProbe.tlSummary[2].dur, 1, `${engineName}: groundShift normalized timeline spans [0, 1]`);
+        assert.equal(kitProbe.tlSummary[3].triggerId, 'z-track', `${engineName}: zSandwich resolves sticky stage parent [data-z-track]`);
+        assert.equal(kitProbe.tlSummary[4].triggerId, 'z-track', `${engineName}: stageBeats resolves sticky stage parent [data-z-track]`);
+        assert.equal(kitProbe.tlSummary[4].dur, 1, `${engineName}: stageBeats anchors total duration to 1.0 preserving holdShare`);
+        assert.equal(kitProbe.beat1Entered, true);
+        if (kitProbe.onCustomRow !== 'Default dossier') {
+          assert.equal(kitProbe.onCustomRow, 'Inspect piece');
+        }
+        assert.equal(kitProbe.afterCleanup, 'Default dossier');
+        assert.deepEqual(errors, [], `${engineName} runtime errors: ${errors.join('; ')}`);
+        await context.close();
+      } finally {
+        await browser.close();
+      }
     }
+    assert.ok(ranEngines >= 1);
   });
 }

@@ -241,17 +241,20 @@ Props: `preset` (`'caustics'` default, `'wash'`, `'cloth'`, `'grain'`, `'refract
 
 One large line per page, sized to its column: a statement, a closing line, the site's name over the footer. Put the line in a `.display-fit` box and set `--fit` to the line's width in ems (measure it once in the browser: the line's width at `white-space: nowrap` divided by its font size). The size is `clamp(var(--display-fit-min, 3rem), 100cqi / var(--fit), var(--display-fit-max, 2.5 × --display-fit-min))`. A size that follows the container does not grow with browser zoom, so by default the line is held between a rem floor and a cap of 2.5 times it, the rule `design:tokens` applies to fluid type: zooming far enough always doubles it (WCAG 1.4.4), and at high zoom or with a longer translation it wraps rather than overflowing. Raise `--display-fit-min` for a larger line (the cap follows it), or set `--display-fit-max` (for example `20rem`) on monumental showcase display lines while checking 320px and zoom reflow. Where `text-box` is supported the box is trimmed to the capitals and the baseline, so the space around it is the space you set. A decorative repeat of the site's name takes `aria-hidden="true"`.
 
-### Scroll-driven reveals
+### Scroll-driven reveals and spatial section continuity
 
-| Attribute | Effect | Use it on |
+| Attribute or class | Effect | Use it on |
 | --- | --- | --- |
 | `data-reveal="frame"` | The frame opens upwards as it arrives and the picture settles from a slight zoom (`--reveal-zoom`, default 1.12) | An image frame below the first screen |
 | `data-reveal="mask"` | The heading rises out of its own line: the clip stays where the heading rests while the text moves into it | Section headings below the first screen; never the page's `h1` |
 | `data-scroll="open"` | The ground opens from an inset, rounded band to its full width as it arrives (`--open-inset`) | A `.bleed` section with its own background |
 | `data-scroll="recede"` | The hero steps back as it scrolls away: a little smaller (`--recede-scale`) with rounded corners | The first-screen `MediaStage` (`motion="recede"`) |
 | `data-scroll="rise"` | The children rise into place from below as the element arrives (`--rise-distance`); the element clips its own overflow | A closing band or the footer |
+| `.curtain-stack` / `[data-curtain-stack]` | The section rises over the band above it with rounded top corners (`--curtain-radius`) and a negative top overlap (`--curtain-overlap: calc(var(--curtain-radius) + var(--spacing-2xs))`), padding the preceding band so no copy is hidden and using `overflow: clip` so descendant `position: sticky` stages continue to stick | Ground-changing showcase bands and closing curtains (`MotionKit.curtainStack` scrubs the under-plane recession and radius flatten on `impression`) |
+| `.aperture-expand` / `[data-aperture-expand]` | Opens from a rounded inset frame (`--aperture-inset-block`, `--aperture-inset-inline`, `--radius-shape`) to edge-to-edge full width on CSS-only routes (`:root:not(.motion-prep):not([data-motion-ready="true"])`) | Architectural breaks and full-width media bands below the first fold (`MotionKit.apertureExpand` owns the scrub on `impression`) |
+| `.ground-shift` / `[data-ground-shift]` | Opens a grounded band from a rounded inset as it enters, holds full width through the middle of its pass, and tucks back into a rounded inset as it exits on CSS-only routes | Long tonal bands and editorial folios (`MotionKit.groundShift` owns pixel-normalized entry and exit shares on `impression`) |
 
-They are CSS only, so content that starts on the first screen is already at its end state and nothing hides the Largest Contentful Paint. In browsers without scroll-driven animations `data-reveal="frame"` and `"mask"` fall back to the shell's IntersectionObserver fade, and the `data-scroll` effects are simply at rest.
+They are CSS only, so content that starts on the first screen is already at its end state and nothing hides the Largest Contentful Paint. On `Motion Tier: impression` routes (`html.motion-prep` / `html[data-motion-ready="true"]`), the CSS `view()` animations on `.aperture-expand` and `.ground-shift` stand down automatically so GSAP `MotionKit` helpers scrub without a pre-hydration clip snap. In browsers without scroll-driven animations `data-reveal="frame"` and `"mask"` fall back to the shell's IntersectionObserver fade, and the `data-scroll` and spatial continuity effects rest cleanly in place. The EmDash visual editor resets `.curtain-stack` overlap and disables scroll animations.
 
 ### Page-transition styles and arrival
 

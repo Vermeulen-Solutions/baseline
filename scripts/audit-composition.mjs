@@ -113,8 +113,8 @@ import { DECLINE, isBotWall, msysToNative, reachableBase, restoreGitBashRoute } 
 import { headerKind, impressionOptIns, layoutGrid, motionTier, worldMotionNames, worldSources } from './check-art-direction.mjs';
 export { impressionOptIns } from './check-art-direction.mjs';
 
-import { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD, LEGIBILITY_EXAMPLE, LEGIBILITY, solidLines, oncePerNode } from './lib/composition-rules.mjs';
-export { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD } from './lib/composition-rules.mjs';
+import { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, hasZSandwichWordBisection, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD, LEGIBILITY_EXAMPLE, LEGIBILITY, solidLines, oncePerNode } from './lib/composition-rules.mjs';
+export { LEGIBILITY_FLOOR, FLOOR, SOURCED_FLOOR, EDITORIAL_HINTS, floorCodes, evenRhythm, ARROW_LIMIT, TRAILING_ARROW, HERO_BUDGET, sectionSignature, bareIngredients, itemLayoutKey, longestItemRun, assessComposition, assessFloor, assessStylistic, collidingText, cutText, squeezedText, tinyText, edgeText, unreadableText, hasZSandwichWordBisection, coveredText, ZOOMED, photoCandidates, softPhotos, SCENE_CHANGE, SCENE_HOLD } from './lib/composition-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { routes: [], widths: [1440, 390], laptop: true, json: false, strict: false, editorialHints: false, out: null, base: null, record: null };
@@ -222,6 +222,7 @@ export function textBoxes({ viewportOnly = false, letters = false } = {}) {
   };
   const elements = [];
   const boxes = [];
+  const zStages = [...document.querySelectorAll('[data-z-sandwich]')];
   let nodes = 0;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -251,12 +252,23 @@ export function textBoxes({ viewportOnly = false, letters = false } = {}) {
     const marks = [];
     if (letters && !svg && upright && !f.turned && node.length <= 2000) {
       const one = document.createRange();
+      let wordId = -1;
+      let inWord = false;
       for (let i = 0; i < node.length; i += 1) {
-        if (!/[\p{L}\p{N}]/u.test(node.data[i])) continue;
+        if (!/[\p{L}\p{N}]/u.test(node.data[i])) {
+          inWord = false;
+          continue;
+        }
+        if (!inWord) {
+          wordId += 1;
+          inWord = true;
+        }
         one.setStart(node, i);
         one.setEnd(node, i + 1);
         const m = one.getBoundingClientRect();
-        if (m.width >= 3) marks.push(m);
+        if (m.width >= 3) {
+          marks.push({ left: m.left, top: m.top, right: m.right, bottom: m.bottom, height: m.height, wordId });
+        }
       }
     }
     for (const r of rects) {
@@ -274,10 +286,40 @@ export function textBoxes({ viewportOnly = false, letters = false } = {}) {
       const g = f.ground ?? { left: 0, top: -Infinity, right: innerWidth };
       const near = (gap, room) => gap > -2 && gap < room;
       const edge = f.turned || !upright || f.strip ? null : near(r.left - g.left, 4) ? 'left' : near(g.right - r.right, 4) ? 'right' : null;
-      const onLine = marks.filter((m) => m.top + m.height / 2 >= r.top && m.top + m.height / 2 <= r.bottom && m.left >= shown.left && m.right <= shown.right)
-        .map((m) => [Math.ceil(m.left + scrollX), Math.floor(m.right + scrollX) - Math.ceil(m.left + scrollX)]).filter(([, width]) => width >= 2);
-      const zSandwich = Boolean(!svg && el.closest('[data-z-sandwich]'));
-      boxes.push({ el: index, node: id, chars: text.length, edge, text: text.slice(0, 40), x: Math.round(shown.left + scrollX), y: Math.round(shown.top + scrollY), w: Math.round(w), h: Math.round(h), alpha: Math.round(alpha * 100) / 100, size, lost, upright, turned: f.turned, rgb: f.blend ? null : rgbOf(fill), ...(zSandwich ? { zSandwich: true } : {}), ...(letters ? { letters: onLine } : {}) });
+      const lineMarks = marks
+        .filter((m) => m.top + m.height / 2 >= r.top && m.top + m.height / 2 <= r.bottom && m.left >= shown.left && m.right <= shown.right)
+        .map((m) => ({ x: Math.ceil(m.left + scrollX), w: Math.floor(m.right + scrollX) - Math.ceil(m.left + scrollX), wordId: m.wordId }))
+        .filter((m) => m.w >= 2);
+      const onLine = lineMarks.map((m) => [m.x, m.w]);
+      const wordSpans = [];
+      for (let idx = 0; idx < lineMarks.length; idx += 1) {
+        const wid = lineMarks[idx].wordId;
+        const prev = wordSpans.at(-1);
+        if (prev && prev.wid === wid) prev.end = idx;
+        else wordSpans.push({ wid, start: idx, end: idx });
+      }
+      const zHost = !svg ? el.closest('[data-z-sandwich]') : null;
+      const zSandwich = Boolean(zHost);
+      const zStageIdx = zHost ? zStages.indexOf(zHost) : -1;
+      boxes.push({
+        el: index,
+        node: id,
+        chars: text.length,
+        edge,
+        text: text.slice(0, 40),
+        x: Math.round(shown.left + scrollX),
+        y: Math.round(shown.top + scrollY),
+        w: Math.round(w),
+        h: Math.round(h),
+        alpha: Math.round(alpha * 100) / 100,
+        size,
+        lost,
+        upright,
+        turned: f.turned,
+        rgb: f.blend ? null : rgbOf(fill),
+        ...(zSandwich ? { zSandwich: true, ...(zStageIdx >= 0 ? { zStageIdx } : {}) } : {}),
+        ...(letters ? { letters: onLine, ...(zSandwich && wordSpans.length ? { wordSpans: wordSpans.map(({ start, end }) => [start, end]) } : {}) } : {}),
+      });
     }
   }
   // Which lines belong to an element inside another element that also has lines (a link in a paragraph).
@@ -355,7 +397,23 @@ export function strandedMarks({ limit = 40 } = {}) {
 /** The lines worth holding against what is behind them: every wrapped visual line that is solid, with a known colour, and wide enough to sample. */
 export function linesToSample(boxes = [], { minAlpha = 0.6, limit = 500 } = {}) {
   return solidLines(boxes, minAlpha).filter((b) => b.rgb && !b.turned && b.chars >= 3 && b.w >= 20 && b.h >= 6).slice(0, limit)
-    .map((b) => ({ ...(b.node !== undefined ? { node: b.node } : {}), text: b.text, x: b.x, y: b.y, w: b.w, h: b.h, rgb: b.rgb, alpha: Math.min(1, b.alpha), size: b.size, need: b.size >= 24 ? 2 : 3, ...(b.zSandwich ? { zSandwich: true } : {}), ...(b.letters && b.size < 72 ? { letters: b.letters } : {}) }));
+    .map((b) => ({
+      ...(b.node !== undefined ? { node: b.node } : {}),
+      text: b.text,
+      x: b.x,
+      y: b.y,
+      w: b.w,
+      h: b.h,
+      rgb: b.rgb,
+      alpha: Math.min(1, b.alpha),
+      size: b.size,
+      need: b.size >= 24 ? 2 : 3,
+      ...(b.zSandwich ? { zSandwich: true } : {}),
+      ...(b.zStageIdx !== undefined ? { zStageIdx: b.zStageIdx } : {}),
+      ...(b.zSandwichRevealed !== undefined ? { zSandwichRevealed: b.zSandwichRevealed } : {}),
+      ...(b.letters && (b.size < 72 || b.zSandwich) ? { letters: b.letters } : {}),
+      ...(b.wordSpans && b.zSandwich ? { wordSpans: b.wordSpans } : {}),
+    }));
 }
 
 /**
@@ -469,10 +527,33 @@ export async function groundsBehind([src, lines, plain = null]) {
 export function coveringShown(points) {
   const [left, top] = [scrollX, scrollY];
   const flat = (text) => text.replace(/\s+/g, ' ');
+  const isStickyBar = (el) => {
+    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+      const position = getComputedStyle(cur).position;
+      if (position === 'fixed') return true;
+      if (position === 'sticky' && cur.getBoundingClientRect().height < innerHeight * 0.4) return true;
+    }
+    return false;
+  };
   const shown = points.map((point) => {
     scrollTo({ top: Math.max(0, point.y - innerHeight / 2), left: 0, behavior: 'instant' });
     const [x, y] = [point.x - scrollX, point.y - scrollY];
     if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return false;
+    if (point.zSandwichBisected) {
+      for (const stage of document.querySelectorAll('[data-z-sandwich]')) {
+        const sr = stage.getBoundingClientRect();
+        if (x < sr.left || x > sr.right || y < sr.top || y > sr.bottom) continue;
+        const fgLayers = stage.querySelectorAll('[data-z-plane="subject"], [data-z-plane="front"], figure, img, svg, canvas');
+        for (const fg of fgLayers) {
+          if (fg.closest('[data-z-plane="back"]')) continue;
+          const cs = getComputedStyle(fg);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) continue;
+          if (isStickyBar(fg)) continue;
+          const r = fg.getBoundingClientRect();
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+        }
+      }
+    }
     const over = document.elementFromPoint(x, y);
     // A bar that rides over the page (a header, a call bar) covers whatever is scrolled under it: not a fault of the line.
     for (let el = over; el && el.nodeType === 1; el = el.parentElement) { const position = getComputedStyle(el).position; if (position === 'fixed' || position === 'sticky') return false; }
@@ -1258,8 +1339,16 @@ const UNPAINT_TEXT = '*, *::before, *::after { color: transparent !important; -w
  * runs squeezed into a few letters' width, text painted too small, and (from a screenshot taken with the
  * text unpainted) lines that cannot be told from the picture behind them.
  */
-export async function readLegibility(browser, page, { maxCutSize = 72 } = {}) {
+export async function readLegibility(browser, page, { maxCutSize = 72, zSandwichRevealed = null } = {}) {
   const boxes = await page.evaluate(textBoxes, { letters: true });
+  const revealed = Array.isArray(zSandwichRevealed) ? zSandwichRevealed : page.__zSandwichRevealed;
+  if (Array.isArray(revealed)) {
+    for (const b of boxes) {
+      if (b.zSandwich && b.zStageIdx !== undefined && revealed[b.zStageIdx]) {
+        b.zSandwichRevealed = true;
+      }
+    }
+  }
   const lines = linesToSample(boxes);
   let unreadable = [];
   let edge = [];
@@ -1330,10 +1419,45 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       const baseline = new Map(tracked.map((el) => [el, snapshotOf(el)]));
       const scrollAnimatedSet = new Set();
 
+      const zStages = [...document.querySelectorAll('[data-z-sandwich]')].map((zHost) => {
+        const back = zHost.querySelector('[data-z-plane="back"]') ?? zHost.querySelector('h1, h2, h3');
+        const subject = zHost.querySelector('[data-z-plane="subject"]') ?? zHost.querySelector('figure, img, canvas, video');
+        const img = subject ? (subject.tagName === 'IMG' ? subject : subject.querySelector('img')) : null;
+        let uBounds = { u0: 0, v0: 0, u1: 1, v1: 1 };
+        if (img && img.complete && img.naturalWidth > 0) {
+          try {
+            const c = document.createElement('canvas');
+            c.width = 96;
+            c.height = 96;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, 96, 96);
+              const d = ctx.getImageData(0, 0, 96, 96).data;
+              let x0 = 96, y0 = 96, x1 = 0, y1 = 0;
+              for (let py = 0; py < 96; py += 1) {
+                for (let px = 0; px < 96; px += 1) {
+                  if (d[(py * 96 + px) * 4 + 3] >= 140) {
+                    x0 = Math.min(x0, px);
+                    y0 = Math.min(y0, py);
+                    x1 = Math.max(x1, px + 1);
+                    y1 = Math.max(y1, py + 1);
+                  }
+                }
+              }
+              if (x1 > x0 && y1 > y0) {
+                uBounds = { u0: x0 / 96, v0: y0 / 96, u1: x1 / 96, v1: y1 / 96 };
+              }
+            }
+          } catch {}
+        }
+        return { zHost, back, subject: img || subject, uBounds, relXs: [], relYs: [], peakOpaqueW: 0, peakOpaqueH: 0 };
+      });
+
       let most = 0;
       const names = new Set(window.__animationsStarted ?? []);
       for (const y of stops) {
         scrollTo({ top: y, left: 0, behavior: 'instant' });
+        window.__baselineMotion?.ScrollTrigger?.update?.();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 80))));
         const running = document.getAnimations();
         most = Math.max(most, running.length);
@@ -1341,7 +1465,29 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         for (const [el, initial] of baseline) {
           if (!scrollAnimatedSet.has(el) && snapshotOf(el) !== initial) scrollAnimatedSet.add(el);
         }
+        for (const entry of zStages) {
+          if (!entry.back || !entry.subject) continue;
+          const zr = entry.zHost.getBoundingClientRect();
+          if (zr.bottom < -vh * 0.5 || zr.top > vh * 1.5) continue;
+          const br = entry.back.getBoundingClientRect();
+          const sr = entry.subject.getBoundingClientRect();
+          if (br.width < 4 || sr.width < 4) continue;
+          const opL = sr.left + entry.uBounds.u0 * sr.width;
+          const opR = sr.left + entry.uBounds.u1 * sr.width;
+          const opT = sr.top + entry.uBounds.v0 * sr.height;
+          const opB = sr.top + entry.uBounds.v1 * sr.height;
+          entry.peakOpaqueW = Math.max(entry.peakOpaqueW, opR - opL);
+          entry.peakOpaqueH = Math.max(entry.peakOpaqueH, opB - opT);
+          entry.relXs.push((br.left + br.width / 2) - ((opL + opR) / 2));
+          entry.relYs.push((br.top + br.height / 2) - ((opT + opB) / 2));
+        }
       }
+      const zSandwichRevealed = zStages.map((entry) => {
+        if (entry.relXs.length < 2) return false;
+        const diffX = Math.max(...entry.relXs) - Math.min(...entry.relXs);
+        const diffY = Math.max(...entry.relYs) - Math.min(...entry.relYs);
+        return diffX >= Math.max(48, entry.peakOpaqueW * 0.45) || diffY >= Math.max(64, entry.peakOpaqueH * 0.45);
+      });
       scrollTo({ top: 0, left: 0, behavior: 'instant' });
       const stickyStages = [...document.querySelectorAll('body *')].filter((el) => {
         if (getComputedStyle(el).position !== 'sticky') return false;
@@ -1379,6 +1525,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         smoothScroll: document.documentElement.classList.contains('lenis'),
         pageTransitions: Boolean(document.querySelector('[data-interlude], [data-page-curtain]')),
         pinnedScenes,
+        zSandwichRevealed,
       };
       return { most, names: [...names], impression };
     });
@@ -1401,6 +1548,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
     await page.evaluate(loadPendingImages);
     const model = await page.evaluate(measurePage);
     model.width = width;
+    page.__zSandwichRevealed = motion.impression.zSandwichRevealed;
     await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
     await page.waitForTimeout(150);
     Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });
@@ -1485,6 +1633,76 @@ async function main() {
           }));
           return { width: innerWidth, viewportHeight: innerHeight, h1Bottom: h1 ? Math.round(h1.getBoundingClientRect().top + Math.min(h1.getBoundingClientRect().height, 40)) : null, foldCutControl };
         });
+        const laptopZRevealed = await laptop.evaluate(async () => {
+          const hosts = [...document.querySelectorAll('[data-z-sandwich]')];
+          if (!hosts.length) return [];
+          const vh = innerHeight;
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+          const stepPx = Math.max(180, Math.round(vh * 0.35));
+          const stops = [0];
+          for (let y = stepPx; y < maxScroll; y += stepPx) stops.push(y);
+          if (maxScroll > 0) stops.push(maxScroll);
+          const entries = hosts.map((zHost) => {
+            const back = zHost.querySelector('[data-z-plane="back"]') ?? zHost.querySelector('h1, h2, h3');
+            const subject = zHost.querySelector('[data-z-plane="subject"]') ?? zHost.querySelector('figure, img, canvas, video');
+            const img = subject ? (subject.tagName === 'IMG' ? subject : subject.querySelector('img')) : null;
+            let uBounds = { u0: 0, v0: 0, u1: 1, v1: 1 };
+            if (img && img.complete && img.naturalWidth > 0) {
+              try {
+                const c = document.createElement('canvas');
+                c.width = 96;
+                c.height = 96;
+                const ctx = c.getContext('2d', { willReadFrequently: true });
+                if (ctx) {
+                  ctx.drawImage(img, 0, 0, 96, 96);
+                  const d = ctx.getImageData(0, 0, 96, 96).data;
+                  let x0 = 96, y0 = 96, x1 = 0, y1 = 0;
+                  for (let py = 0; py < 96; py += 1) {
+                    for (let px = 0; px < 96; px += 1) {
+                      if (d[(py * 96 + px) * 4 + 3] >= 140) {
+                        x0 = Math.min(x0, px);
+                        y0 = Math.min(y0, py);
+                        x1 = Math.max(x1, px + 1);
+                        y1 = Math.max(y1, py + 1);
+                      }
+                    }
+                  }
+                  if (x1 > x0 && y1 > y0) uBounds = { u0: x0 / 96, v0: y0 / 96, u1: x1 / 96, v1: y1 / 96 };
+                }
+              } catch {}
+            }
+            return { zHost, back, subject: img || subject, uBounds, relXs: [], relYs: [], peakOpaqueW: 0, peakOpaqueH: 0 };
+          });
+          for (const y of stops) {
+            scrollTo({ top: y, left: 0, behavior: 'instant' });
+            window.__baselineMotion?.ScrollTrigger?.update?.();
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 40))));
+            for (const entry of entries) {
+              if (!entry.back || !entry.subject) continue;
+              const zr = entry.zHost.getBoundingClientRect();
+              if (zr.bottom < -vh * 0.5 || zr.top > vh * 1.5) continue;
+              const br = entry.back.getBoundingClientRect();
+              const sr = entry.subject.getBoundingClientRect();
+              if (br.width < 4 || sr.width < 4) continue;
+              const opL = sr.left + entry.uBounds.u0 * sr.width;
+              const opR = sr.left + entry.uBounds.u1 * sr.width;
+              const opT = sr.top + entry.uBounds.v0 * sr.height;
+              const opB = sr.top + entry.uBounds.v1 * sr.height;
+              entry.peakOpaqueW = Math.max(entry.peakOpaqueW, opR - opL);
+              entry.peakOpaqueH = Math.max(entry.peakOpaqueH, opB - opT);
+              entry.relXs.push((br.left + br.width / 2) - ((opL + opR) / 2));
+              entry.relYs.push((br.top + br.height / 2) - ((opT + opB) / 2));
+            }
+          }
+          scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          return entries.map((entry) => {
+            if (entry.relXs.length < 2) return false;
+            const diffX = Math.max(...entry.relXs) - Math.min(...entry.relXs);
+            const diffY = Math.max(...entry.relYs) - Math.min(...entry.relYs);
+            return diffX >= Math.max(48, entry.peakOpaqueW * 0.45) || diffY >= Math.max(64, entry.peakOpaqueH * 0.45);
+          });
+        });
+        laptop.__zSandwichRevealed = laptopZRevealed;
         await laptop.emulateMedia({ reducedMotion: 'reduce' });
         await laptop.evaluate(loadPendingImages);
         await laptop.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));

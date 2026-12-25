@@ -7,7 +7,7 @@ Read this when the Art Direction Record selects `Motion Tier: impression` (the d
 - **`task`:** utility, documentation, directories, dashboards, and schedules. Keep pages still and direct; omit GSAP scroll choreography, Lenis, and scripted page curtains.
 - **`editorial`:** long-form publications, monographs, and reading rooms. Use display-to-body contrast, tonal ground cuts, and pure-CSS scroll-driven staging (`@supports (animation-timeline: view())`) on native scroll unless the record documents a scroll-smoothing dependency decision.
 - **`impression`:** run `npm run setup:impression -- --target . --apply` to scaffold:
-  - `src/lib/motion.ts` (`gsap@3.15.1` with `gsap.ticker.lagSmoothing(0)`, `MotionKit` exposing `scrollState`, `onScrollVelocity`, `pointerTo`, `magnetic`, `cursorFollower`, `tuning`, `scrubValue`, `parallaxValue`, and `isIncomingMorph`, plus SPA `astro:before-swap` `motion-prep` continuity);
+  - `src/lib/motion.ts` (`gsap@3.15.1` with `gsap.ticker.lagSmoothing(0)`, `MotionKit` exposing `scrollState`, `onScrollVelocity`, `pointerTo`, `magnetic`, `cursorFollower`, `curtainStack`, `apertureExpand`, `groundShift`, `zSandwich`, `stageBeats`, `tuning`, `scrubValue`, `parallaxValue`, and `isIncomingMorph`, plus SPA `astro:before-swap` `motion-prep` continuity);
   - `src/components/MotionHead.astro` (synchronous FOUC-free head gate with a `2200ms` CSS safety fallback and automatic exemption for `[data-vt-morphed]` incoming View Transition morph targets);
   - `src/components/SmoothScroll.astro` (`lenis@1.3.28` **enabled by default**, `autoRaf: false` driven directly by `gsap.ticker` for zero two-RAF jitter; pass `--no-lenis` for form-heavy or directory-led sites, or `--lenis` explicitly);
   - `page-budget.json` (`scriptKB: 240` decoded script budget by default, or `scriptKB: 300` when `--webgl` installs `ogl@1.0.11`).
@@ -30,17 +30,17 @@ Before writing page templates, lock **one signature `CustomEase` curve** matched
 1. **Act I: Monumental opening stage (`10vw` to `25vw`), theatrical arrival (`1.2s` to `1.8s`), and hero scroll-out handoff.**
    - **Monumental display scale (`--text-display-hero` / `.display-fit`):** match the selected showcase references' measured `digest` display scale (`10vw` to `25vw`, or `96px` to `320px` on `1440px` desktop) by declaring `--text-display-hero: clamp(3rem, calc(1rem + 13vi), 18rem)` inside `@theme` (`design:tokens` exempts `--text-display*` from the `2.5x` prose ratio and supports `cqi`) or setting `.display-fit` with `--display-fit-max: 20rem` (`audit:ui` exempts container-fitted display wordmarks `>= 48px` from inline pixel multiplication at `text:1.5` and `text:2`). Give `<h1>` and the lead visual unobstructed full-bleed or Z-layered territory (`>= 60%` of the viewport width) rather than caging `<h1>` inside a narrow `<= 35%` sidebar column.
    - **Theatrical arrival (`1.2s` to `1.8s`, backed by `MotionHead`'s `2200ms` safety window and `isIncomingMorph()`):** combine a masked `SplitText` display reveal (`type: 'lines, words', mask: 'lines', autoSplit: true`), a lead visual curtain or `<AmbientVideo>` / `<ShaderSurface>` aperture settle (`clipPath: 'inset(12% 0% 0% 0%)'` to `'inset(0% 0% 0% 0%)'`), and a crisp datum or hairline rule draw (`scaleX: 0` to `1` with `transformOrigin: '0% 50%'`). When `isIncomingMorph(el)` is true on a cross-document card-to-hero navigation, skip re-hiding the morphed hero media or title so the shared element lands without a double fade.
-   - **Hero scroll-out handoff:** on separate outer `[data-hero-scrub]` wrappers (settled at `scrollY = 0` with `start: 'clamp(top top)', end: 'bottom top', scrub: scrubValue(0.45)`), hand the hero off spatially into Band 2 through differential multi-plane `yPercent` parallax (`parallaxValue(...)`) or a rising ground curtain overlap.
-2. **Act II: Full-bleed `100svh` flagship kinetic centerpiece (proven as two live Astro variants in the Stage 4.5 Kinetic Sandbox).**
-   - Pick **one subject-native multi-plane mechanism** from the four studio archetypes below, letting the primary visual medium occupy the **full `100vw x 100svh` sticky stage** (`data-audit-crop-ok` on deliberate edge-to-edge full-bleed crops) with compact HUD captions or schematics docked to a corner cell (`grid-area: 1 / 1; align-self: end`) instead of shrinking photos into small centered boxes:
+   - **Hero scroll-out handoff:** on separate outer `[data-hero-scrub]` or `[data-curtain-under-plane]` wrappers (settled at `scrollY = 0` with `start: 'clamp(top top)', end: 'bottom top', scrub: scrubValue(0.45)`), hand the hero off spatially into Band 2 through differential multi-plane `yPercent` parallax (`parallaxValue(...)`) or a rising `.curtain-stack` overlap driven by `curtainStack(band2)` (give `curtainStack` sole transform ownership of `[data-curtain-under-plane]` so two ScrollTriggers do not compete on the same backdrop).
+2. **Act II: Full-bleed `100svh` multi-beat flagship kinetic centerpiece (proven as two live Astro variants in the Stage 4.5 Kinetic Sandbox).**
+   - Pick **one subject-native multi-plane mechanism** from the four studio archetypes below, letting the primary visual medium occupy the **full `100vw x 100svh` sticky stage** (`data-audit-crop-ok` on deliberate edge-to-edge full-bleed crops) with compact HUD captions or schematics docked to a corner cell (`grid-area: 1 / 1; align-self: end`) instead of shrinking photos into small centered boxes. Any pinned stage spanning `1.45x` the viewport height or more (`250svh` to `300svh` tracks) choreographs **distinct multi-beat progression** (`stageBeats()`, `zSandwich()` counter-glide, or full-bleed aperture expansion reaching at least `11%` normalized visual change before the exit hold; `audit:motion` flags static or tiny-drift pins as `single-beat-pin`):
      - **Archetype A — Scrubbed full-bleed aperture / scale-curtain stage (`[data-aperture-stage]`):** a `100svh` sticky stage where an inset architectural, `<AmbientVideo>`, or photographic plate expands smoothly to `100vw x 100svh` full bleed via scrubbed `clipPath: 'inset(14% 18% 14% 18%)'` to `'inset(0% 0% 0% 0%)'` (zero `soft-photo` upscaling because layout dimensions stay at `100%`) while monumental display planes part in opposing `xPercent` ranges.
-     - **Archetype B — Synchronized hardware, product, or spatial instrument (`[data-instrument-stage]`):** couple full-stage cutout planes, lighting states, or `<ShaderSurface>` uniforms directly to live schematics (`DrawSVGPlugin`, `MorphSVGPlugin`), interpolated telemetry (`gsap.utils.mapRange` and `snap`), and active phase captions.
-     - **Archetype C — 3-plane Z-axis depth sandwich (`[data-z-sandwich]`):** monumental `--text-display-hero` lettering (`z-index: var(--z-layer-1)`) gliding behind a sharp foreground transparent subject cutout prepared with `npm run design:craft -- aperture <photo> --mode room --backend auto --contact-shadow` (`z-index: var(--z-layer-2)`) while a foreground datum plane (`z-index: var(--z-layer-3)`) counter-drifts (`audit:composition` recognizes `[data-z-sandwich]` on display monuments `>= 72px` when at least `35%` of the wordmark span remains uncovered with visible painted glyphs).
+     - **Archetype B — Synchronized hardware, product, or spatial instrument (`[data-instrument-stage]`):** couple full-stage cutout planes, lighting states, or `<ShaderSurface>` uniforms directly to live schematics (`DrawSVGPlugin`, `MorphSVGPlugin`), interpolated telemetry (`gsap.utils.mapRange` and `snap`), and sequential `stageBeats()` phase captions.
+     - **Archetype C — 3-plane Z-axis depth sandwich (`[data-z-sandwich]` + `zSandwich()`):** monumental `--text-display-hero` lettering (`z-index: var(--z-layer-1)`) counter-gliding on opposing X and Y axes behind a sharp foreground transparent subject cutout prepared with `npm run design:craft -- aperture <photo> --mode room --backend auto --contact-shadow` (`z-index: var(--z-layer-2)`) while a foreground datum plane (`z-index: var(--z-layer-3)`) settles (`audit:composition` and `audit:motion` verify `[data-z-sandwich]` word integrity, flagging `z-sandwich-word-bisection` / `text-covered` whenever an opaque cutout slices a display word into visible fragments shorter than 4 letters without counter-gliding X/Y reveal across the pinned pass).
      - **Archetype D — Horizontal gallery or specimen track (`[data-gallery-pin]` + `containerAnimation`):** for four or more peer works or rooms where side-by-side comparison is the section's job; scrub the track horizontally (`ease: 'none'`, `invalidateOnRefresh: true`), attach child `ScrollTrigger`s via `containerAnimation: trackTween` for inner media counter-drift (`xPercent: -8` to `8`), and wire step buttons with `ScrollToPlugin`.
-3. **Act III: Physical band transitions, floating index plates, and velocity-coupled scroll cadence.**
-   - Carry the same `CustomEase` down lower bands and across secondary routes (`/about/`, `/works/`, detail pages):
-     - **Floating cursor-coupled index (`IndexList preview previewMode="floating" vtTitle`):** present works, rooms, or editions as a ruled index whose preview plate tracks the pointer at 60fps on fine pointers (falling back cleanly to inline focus previews for keyboard navigation) and morphs its media and `[data-vt-title]` into the detail hero. Keep at most one `<dl>` or `<table>` specification ledger per page (`spec-ledger-overload`).
-     - **Scrubbed band curtains, parallax frames, and velocity skew/stretch:** bridge ground changes with `[data-band-curtain]` `clipPath` reveals, scrubbed `.parallax-frame` inner media (`yPercent: -7` to `7` scaled by `parallaxValue(7)`), and subtle `onScrollVelocity(({ velocity }) => ...)` kinetic tension on marquees, rules, or `<ShaderSurface>` uniforms.
+3. **Act III: Spatial section-continuity joins, floating index plates, and velocity-coupled scroll cadence.**
+   - Carry the same `CustomEase` down lower bands and across secondary routes (`/about/`, `/works/`, detail pages) using the spatial continuity primitives in `src/styles/expressive.css` paired with `MotionKit`:
+     - **Floating cursor-coupled index (`IndexList preview previewMode="floating" vtTitle`):** present works, rooms, or editions as a ruled index whose preview plate tracks the pointer at 60fps on fine pointers (falling back cleanly to inline focus previews for keyboard navigation) and morphs its media and `[data-vt-title]` into the detail hero. Keep `position: fixed` cursor pills (`[data-cursor-follower]`) outside any ancestor animated with `clip-path` (`groundShift` or `apertureExpand`) so `clip-path` does not establish a local fixed-positioning containing block or crop the pill. Keep at most one `<dl>` or `<table>` specification ledger per page (`spec-ledger-overload`).
+     - **Curtain overlaps, aperture breaks, and pixel-normalized ground shifts (`curtainStack`, `apertureExpand`, `groundShift`):** replace flat hairline section stacks with `.curtain-stack` rising ground overlaps (`--curtain-overlap: calc(var(--curtain-radius) + var(--spacing-2xs))` so corner arcs never expose raw `<body>` wedges, paired with `curtainStack()`), `.aperture-expand` rounded-to-full-bleed plates (`apertureExpand()`, auto-skipping the entry clip when the trigger already starts above `85%` of the first viewport), and `.ground-shift` tonal bands (`groundShift()`, normalizing entry and exit reveal distance in pixels across short and tall sections alike). Pair supporting media with scrubbed `.parallax-frame` inner drift (`yPercent: -7` to `7` scaled by `parallaxValue(7)`) and subtle `onScrollVelocity(({ velocity }) => ...)` kinetic tension.
      - **Masthead splits and batch rows:** `SplitText` line-masked `<h1>` and `<h2>` entrances (`start: 'clamp(top 86%)', once: true`) and `ScrollTrigger.batch()` row entrances (`opacity: 0`, never `autoAlpha: 0`, with `focusin` reveal safety).
 4. **Act IV: Tactile interactive micro-choreography.**
    - Animate filter, tab, and specimen-mode changes with **`Flip`** (`Flip.getState()` -> DOM update -> `Flip.from()`).
@@ -61,6 +61,11 @@ Every GSAP plugin — including all formerly Club GSAP plugins — is **100% fre
 | `scrollState` & `onScrollVelocity(cb)` | Live `{ scroll, limit, velocity, direction, progress }` fed by `SmoothScroll.astro` (`baseline:lenis`) or native scroll fallback; returns an unsubscribe cleanup |
 | `pointerTo(target, prop, duration?, ease?)` | Thin `gsap.quickTo()` helper for 60fps cursor tracking without per-move tween allocation |
 | `magnetic(el, options?)` & `cursorFollower(follower, options?)` | Zero-allocation `gsap.quickTo()` tactile pull and cursor-following indicator helpers (auto-guarded on `(hover: hover) and (pointer: fine)`, reduced motion, and `?_edit`, with cached `DOMRect` and automatic lifecycle cleanup) |
+| `curtainStack(over, options?)` | Scrubs `[data-curtain-under-plane]` recession (`yPercent` + `scale`) inside the preceding band while flattening `.curtain-stack` top border radii as the overlapping curtain reaches the top of the viewport |
+| `apertureExpand(target, options?)` | Scrubs rounded `clipPath` inset expansion (`inset(3.5% 3.8% round 2.5rem)` -> full bleed, plus inner `[data-aperture-media]` scale `<= 1.08 -> 1`), skipping the entry clip when the trigger starts inside the top `85%` of the first viewport |
+| `groundShift(section, options?)` | Scrubs a single pixel-normalized enter -> open hold -> exit tuck `clipPath` timeline across long or short tonal bands, keeping first-fold sections open on entry |
+| `zSandwich(stage, options?)` | Scrubs counter-gliding X and Y depth planes (`back`, `subject` cutout with scale progression, and `front` HUD) across `1 - holdShare` plus a `1.5%` settle drift on `(min-width: 64rem)` |
+| `stageBeats(stage, beats, options?)` | Distributes weighted scroll beats across `1 - holdShare`, invokes `beat.enter(tl, beatStart, beatDur)`, and crossfades sequential `beat.caption` targets (`1 -> 0` before the boundary, `0 -> 1` after) with zero mid-fade text overlap |
 | `tuning`, `scrubValue(base)`, `parallaxValue(base)` | Live `--motion-scrub`, `--motion-parallax`, and `--lenis-lerp` multipliers updated whenever the owner drags Tune sliders in `npm run design:review` (`baseline:tune`) |
 | `isIncomingMorph(target?)` | `true` when `[data-vt-morphed]` or active `view-transition-name` indicates an incoming shared-element View Transition so arrival timelines skip hiding morphed elements |
 
@@ -143,6 +148,19 @@ Match the selected showcase references' actual visual mediums rather than substi
   [data-z-plane="subject"] { z-index: var(--z-layer-2, 2); pointer-events: none; }
   [data-z-plane="front"] { z-index: var(--z-layer-3, 3); }
 
+  /* Multi-beat captions stack in normal flow for no-JS, narrow screens, and reduced motion;
+     share one cell only when desktop GSAP stageBeats() is mounted. */
+  .showcase-beats {
+    display: grid;
+    gap: var(--spacing-xs, 0.75rem);
+  }
+
+  @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+    html[data-motion-ready="true"] .showcase-beats > [data-beat-caption] {
+      grid-area: 1 / 1;
+    }
+  }
+
   .parallax-frame {
     position: relative;
     overflow: clip;
@@ -179,6 +197,11 @@ registerMotion(({
   pointerTo,
   magnetic,
   cursorFollower,
+  curtainStack,
+  apertureExpand,
+  groundShift,
+  zSandwich,
+  stageBeats,
   scrubValue,
   parallaxValue,
   isIncomingMorph,
@@ -230,18 +253,29 @@ registerMotion(({
     if (copy) tl.to(copy, { yPercent: () => parallaxValue(-9), ease: 'none' }, 0);
   }
 
-  // Act II: Select ONE flagship 100svh stage archetype (e.g. full-bleed aperture OR [data-z-sandwich] cutout)
+  // Act I-B -> Act II: Rising curtain overlap + multi-beat counter-gliding [data-z-sandwich] stage
+  for (const over of gsap.utils.toArray<HTMLElement>('[data-curtain-stack]')) {
+    curtainStack(over);
+  }
+
   const sandwich = document.querySelector<HTMLElement>('[data-z-sandwich]');
-  if (sandwich && window.matchMedia('(min-width: 64rem)').matches) {
-    const back = sandwich.querySelector<HTMLElement>('[data-z-plane="back"]');
-    const subject = sandwich.querySelector<HTMLElement>('[data-z-plane="subject"]');
-    const front = sandwich.querySelector<HTMLElement>('[data-z-plane="front"]');
-    const tl = gsap.timeline({
-      scrollTrigger: { trigger: sandwich, start: 'top bottom', end: 'bottom top', scrub: scrubValue(0.5) },
-    });
-    if (back) tl.fromTo(back, { xPercent: 6 }, { xPercent: () => parallaxValue(-6), ease: 'none' }, 0);
-    if (subject) tl.fromTo(subject, { yPercent: 5 }, { yPercent: () => parallaxValue(-4), ease: 'none' }, 0);
-    if (front) tl.fromTo(front, { yPercent: -4 }, { yPercent: () => parallaxValue(5), ease: 'none' }, 0);
+  if (sandwich) {
+    zSandwich(sandwich);
+    const beatCaptions = gsap.utils.toArray<HTMLElement>('[data-beat-caption]', sandwich);
+    if (beatCaptions.length >= 2) {
+      stageBeats(
+        sandwich,
+        beatCaptions.map((caption) => ({ caption })),
+      );
+    }
+  }
+
+  // Act III: Aperture breaks, pixel-normalized ground shifts, velocity tension, and parallax frames
+  for (const plate of gsap.utils.toArray<HTMLElement>('[data-aperture-expand]')) {
+    apertureExpand(plate);
+  }
+  for (const band of gsap.utils.toArray<HTMLElement>('[data-ground-shift]')) {
+    groundShift(band);
   }
 
   // Act III: Velocity-coupled kinetic tension + supporting parallax frames
@@ -307,7 +341,7 @@ registerMotion(({
 On `Motion Tier: impression`, standalone static HTML mockups in `audit/visual-concepts/` cannot prove real GSAP timing, ticker-coupled Lenis inertia, `<AmbientVideo>`, or `<ShaderSurface>`. Fold direction comparison directly into **two live Astro variants inside the Stage 4.5 Kinetic Sandbox**:
 
 1. **Build two structurally distinct live Astro sandbox variants (Act I + Act II):** right after `/_styleguide` token calibration and `npm run setup:impression -- --target . --apply`, deal borderless showcase layout grammars via `npm run design:layout -- --tier impression --avoid <prior-ids>` and build the site shell plus two distinct Act I Hero + Act II Flagship Stage variants on live local Astro routes (or via `design:review` section remix variants `A` and `B`) using real copy, real prepared mediums (`<AmbientVideo>`, `<ShaderSurface preset="glass|refract|ripple" image={...}>`, `design:craft -- aperture --mode room` cutouts), and two candidate kinetic postures. Leave lower sections unbuilt until the winning sandbox variant is chosen.
-2. **Run deterministic wheel-scroll glitch detection:** run `npm run audit:motion -- --base <origin> --routes /` to catch FOUC flashes (`hero-fouc-flash`), CSS-vs-GSAP double transform offsets (`transform-percent-double-offset`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), laptop-height pinned clipping at `1280x800` (`pinned-stage-clip`), releasing stage header collisions (`sticky-header-slice`), multi-column dead voids (`asymmetric-column-void`), concurrent WebGL/video overloads (`gpu-surface-budget`), wheel `rAF` stalls (`frame-pacing-jank`), unrevealed `Flip` + `batch()` filter items (`interactive-filter-stuck`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
+2. **Run deterministic wheel-scroll glitch detection:** run `npm run audit:motion -- --base <origin> --routes /` to catch FOUC flashes (`hero-fouc-flash`), CSS-vs-GSAP double transform offsets (`transform-percent-double-offset`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), single-beat static pins (`single-beat-pin`), bisected `[data-z-sandwich]` display words (`z-sandwich-word-bisection`), laptop-height pinned clipping at `1280x800` (`pinned-stage-clip`), releasing stage header collisions (`sticky-header-slice`), multi-column dead voids and root void-exemption misuse (`asymmetric-column-void`), concurrent WebGL/video overloads (`gpu-surface-budget`), wheel `rAF` stalls (`frame-pacing-jank`), unrevealed `Flip` + `batch()` filter items (`interactive-filter-stuck`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
 3. **Capture and read the wheel filmstrip:** run `npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/sandbox-strip.png` and inspect every frame sequentially to confirm that entry, progression, peak, hold, and exit frames show coordinated multi-plane movement without frozen screens or snaps.
 4. **Calibrate physics live in `npm run design:review`:** serve the sandbox through `npm run design:review -- serve --proxy http://127.0.0.1:<port> --open`, dial the built-in **Motion scrub** (`--motion-scrub`), **Motion parallax** (`--motion-parallax`), and **Lenis lerp** (`--lenis-lerp`) Tune sliders alongside **Pause/Resume** across `1440`, `1366x768`, and `390`, check `prefers-reduced-motion: reduce`, and bake the winning token values into `:root` in `src/styles/global.css`.
 5. **Roll out Acts III, IV, and V across lower sections and secondary routes in Stage 5:** import `src/lib/site-motion.ts` once in `Base.astro` so primary and secondary routes share one grammar, build lower bands (`IndexList preview previewMode="floating" vtTitle`, `.parallax-frame`, `[data-band-curtain]`), close showcase routes with the **Act V Closing Curtain**, and verify every route.

@@ -10,6 +10,8 @@
  * - [data-shape]: one frame shape taken from the site's motif (arch, round, leaf, tab).
  * - [data-tone]: one photograph treatment for the whole site (warm, mono, duotone).
  * - .display-fit: one large line sized to its container, trimmed to the capitals.
+ * - .curtain-stack / [data-curtain-stack], .aperture-expand / [data-aperture-expand],
+ *   .ground-shift / [data-ground-shift]: spatial section-continuity primitives.
  * - [data-reveal="frame" | "mask"]: scroll-driven media and heading reveals.
  * - [data-scroll="open" | "recede" | "rise"]: scroll-driven grounds, heroes and footers.
  * - html[data-transition-style]: page-transition styles, and [data-arrive] arrival choreography.
@@ -22,6 +24,10 @@
 	:root {
 		/* Frame shapes: the radius a leaf or tab corner takes, from the fluid space scale. */
 		--radius-shape: clamp(2rem, calc(1.3333rem + 3.3333vi), 4rem);
+		--curtain-radius: var(--radius-shape);
+		--curtain-overlap: calc(var(--curtain-radius) + var(--spacing-2xs));
+		--aperture-inset-inline: clamp(1rem, calc(0.5rem + 3.5vi), 4rem);
+		--aperture-inset-block: clamp(1rem, calc(0.5rem + 2vi), 2.5rem);
 		/* A staged sequence (a curtain, an arrival) is longer than interface motion. */
 		--duration-stage: 560ms;
 		/* Photograph treatment inks: duotone prints the photograph's light and shade in the action
@@ -158,6 +164,51 @@
 		}
 	}
 
+	/* Spatial section continuity: a curtain section rises over the band above it with rounded upper
+	   corners (--curtain-radius) and an overlap greater than that radius (--curtain-overlap) so the
+	   page ground never peeks at the corner arc; overflow: clip keeps descendant sticky stages active. */
+	:where(main > section, .section):where(:has(+ .curtain-stack), :has(+ [data-curtain-stack])) {
+		position: relative;
+		z-index: var(--z-layer-1);
+		padding-block-end: calc(var(--curtain-under-pad, var(--section-padding, var(--layout-section-padding, var(--spacing-section)))) + var(--curtain-overlap));
+	}
+
+	:where([data-hero-stage]:has(+ .curtain-stack), [data-hero-stage]:has(+ [data-curtain-stack])) {
+		position: relative;
+		z-index: var(--z-layer-1);
+		padding-block-end: var(--curtain-overlap);
+	}
+
+	:where(.curtain-stack, [data-curtain-stack]) {
+		position: relative;
+		z-index: var(--z-layer-2);
+		margin-block-start: calc(-1 * var(--curtain-overlap));
+		border-start-start-radius: var(--curtain-radius);
+		border-start-end-radius: var(--curtain-radius);
+		box-shadow: var(--curtain-shadow, var(--shadow-lg));
+		overflow: clip;
+	}
+
+	:where(.aperture-expand, [data-aperture-expand], .ground-shift, [data-ground-shift]) {
+		position: relative;
+		isolation: isolate;
+	}
+
+	:where(:root:has(#emdash-toolbar)) :where(.curtain-stack, [data-curtain-stack]) {
+		margin-block-start: 0;
+		border-start-start-radius: 0;
+		border-start-end-radius: 0;
+		box-shadow: none;
+	}
+
+	:where(:root:has(#emdash-toolbar)) :where(main > section, .section):where(:has(+ .curtain-stack), :has(+ [data-curtain-stack])) {
+		padding-block-end: var(--curtain-under-pad, var(--section-padding, var(--layout-section-padding, var(--spacing-section))));
+	}
+
+	:where(:root:has(#emdash-toolbar)) :where([data-hero-stage]:has(+ .curtain-stack), [data-hero-stage]:has(+ [data-curtain-stack])) {
+		padding-block-end: 0;
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
 		@supports (animation-timeline: view()) {
 			/* A photograph's frame opens upwards as it arrives and the picture settles from a slight
@@ -217,8 +268,27 @@
 				animation-range: entry 0% entry 100%;
 			}
 
+			/* CSS view() fallbacks for aperture-expand and ground-shift on CSS-only routes; Motion Tier:
+			   impression routes gate on motion-prep / data-motion-ready="true" so GSAP owns scrubbing
+			   without a pre-hydration view() clip snap. */
+			:where(:root:not(.motion-prep):not([data-motion-ready="true"])) :where(.aperture-expand, [data-aperture-expand]) {
+				animation-name: expressive-aperture-expand;
+				animation-timing-function: linear;
+				animation-fill-mode: both;
+				animation-timeline: view();
+				animation-range: entry 0% cover 36%;
+			}
+
+			:where(:root:not(.motion-prep):not([data-motion-ready="true"])) :where(.ground-shift, [data-ground-shift]) {
+				animation-name: expressive-ground-shift;
+				animation-timing-function: linear;
+				animation-fill-mode: both;
+				animation-timeline: view();
+				animation-range: entry 0% exit 100%;
+			}
+
 			/* The visual editor keeps everything at rest. */
-			:where(:root:has(#emdash-toolbar)) :where([data-reveal="frame"], [data-reveal="frame"] img, [data-reveal="mask"], [data-scroll], [data-scroll="rise"] > *) {
+			:where(:root:has(#emdash-toolbar)) :where([data-reveal="frame"], [data-reveal="frame"] img, [data-reveal="mask"], [data-scroll], [data-scroll="rise"] > *, .aperture-expand, [data-aperture-expand], .ground-shift, [data-ground-shift]) {
 				animation: none;
 			}
 		}
@@ -275,6 +345,24 @@
 		}
 		to {
 			translate: 0 0;
+		}
+	}
+
+	@keyframes expressive-aperture-expand {
+		from {
+			clip-path: inset(var(--aperture-inset-block) var(--aperture-inset-inline) round var(--radius-shape));
+		}
+		to {
+			clip-path: inset(0 0 round 0);
+		}
+	}
+
+	@keyframes expressive-ground-shift {
+		0%, 100% {
+			clip-path: inset(var(--aperture-inset-block) var(--aperture-inset-inline) round var(--radius-shape));
+		}
+		26%, 74% {
+			clip-path: inset(0 0 round 0);
 		}
 	}
 

@@ -860,7 +860,14 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      if (typeof gl.getError === 'function') gl.getError();
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      if (typeof gl.getError === 'function') {
+        const texErr = gl.getError();
+        if (texErr && texErr !== (gl.NO_ERROR ?? 0)) {
+          throw new Error('texImage2D failed');
+        }
+      }
       gpu.texWidth = Math.max(1, natW);
       gpu.texHeight = Math.max(1, natH);
       gpu.hasPhotoTexture = true;
@@ -1135,6 +1142,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           for (const entry of entries) {
             if (entry.target === host) {
               inView = entry.isIntersecting;
+              if (entry.isIntersecting) syncPosterTexture();
               updateLoop();
             }
           }

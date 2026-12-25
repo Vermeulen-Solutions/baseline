@@ -35,12 +35,39 @@ export function pageTransitionScript(): string {
   return `(() => {
   if (!('onpagereveal' in window)) return;
   const KEY = ${JSON.stringify(PAGE_TRANSITION_KEY)};
-  const root = document.documentElement;
+  const getRoot = () => document.documentElement;
   const MPA_BUDGET = 1000;
   const PART = /^[a-z][a-z0-9-]{0,30}$/;
   const depth = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '').split('/').filter(Boolean).length; } catch { return 0; } };
   const path = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '') || '/'; } catch { return ''; } };
   const same = (a, b) => { try { const x = new URL(a, location.href), y = new URL(b, location.href); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; } };
+  const resolveTraverseDir = (act, toUrl, fallbackDir) => {
+    if (!act || act.navigationType !== 'traverse' || !act.from || !act.entry) return fallbackDir;
+    const fromIdx = act.from.index;
+    let toIdx = act.entry.index;
+    if (typeof fromIdx !== 'number' || fromIdx < 0) return fallbackDir;
+    if ((typeof toIdx !== 'number' || toIdx < 0) && toUrl && window.navigation && typeof window.navigation.entries === 'function') {
+      const entries = window.navigation.entries();
+      if (Array.isArray(entries)) {
+        let bestDist = Infinity;
+        for (let i = 0; i < entries.length; i += 1) {
+          if (i === fromIdx) continue;
+          const entryUrl = entries[i] && entries[i].url;
+          if (entryUrl && (entryUrl === toUrl || same(entryUrl, toUrl))) {
+            const dist = Math.abs(i - fromIdx);
+            if (dist < bestDist) {
+              bestDist = dist;
+              toIdx = i;
+            }
+          }
+        }
+      }
+    }
+    if (typeof toIdx === 'number' && toIdx >= 0) {
+      return toIdx < fromIdx ? 'back' : 'forward';
+    }
+    return fallbackDir;
+  };
   // The parts of a card, and the hero parts of a detail page, as [part name, element] pairs.
   const cardParts = (card, incoming) => {
     const found = new Map();
@@ -94,16 +121,23 @@ export function pageTransitionScript(): string {
       el.style.viewTransitionClass = '';
       if (typeof el.removeAttribute === 'function') el.removeAttribute('data-vt-morphed');
     });
-    root.removeAttribute('data-vt-direction');
-    root.style.removeProperty('--vt-x');
-    root.style.removeProperty('--vt-y');
+    const root = getRoot();
+    if (root) {
+      root.removeAttribute('data-vt-direction');
+      root.style.removeProperty('--vt-x');
+      root.style.removeProperty('--vt-y');
+    }
   };
-  const skipVt = (vt) => {
-    if (!vt || typeof vt.skipTransition !== 'function') return;
+  const silenceVt = (vt) => {
+    if (!vt) return;
     if (vt.ready && typeof vt.ready.catch === 'function') vt.ready.catch(() => {});
     if (vt.finished && typeof vt.finished.catch === 'function') vt.finished.catch(() => {});
     if (vt.updateCallbackDone && typeof vt.updateCallbackDone.catch === 'function') vt.updateCallbackDone.catch(() => {});
-    vt.skipTransition();
+  };
+  const skipVt = (vt) => {
+    if (!vt) return;
+    silenceVt(vt);
+    if (typeof vt.skipTransition === 'function') vt.skipTransition();
   };
   let source = null;
   let point = null;
@@ -117,6 +151,7 @@ export function pageTransitionScript(): string {
     point = event.clientX || event.clientY ? { x: Math.round((event.clientX / innerWidth) * 100), y: Math.round((event.clientY / innerHeight) * 100) } : null;
   }, true);
   addEventListener('pageswap', (event) => {
+    silenceVt(event.viewTransition);
     const to = event.activation && event.activation.entry && event.activation.entry.url;
     if (!event.viewTransition || !to) return;
     if (event.hasUAVisualTransition || event.activation.hasUAVisualTransition || uaTransition) {
@@ -128,7 +163,7 @@ export function pageTransitionScript(): string {
     const override = link && link.closest('[data-vt-direction]');
     const traverse = event.activation.navigationType === 'traverse';
     let dir = depth(to) < depth(location.href) ? 'back' : 'forward';
-    if (traverse && event.activation.from && event.activation.entry && typeof event.activation.entry.index === 'number' && typeof event.activation.from.index === 'number') dir = event.activation.entry.index < event.activation.from.index ? 'back' : 'forward';
+    if (traverse) dir = resolveTraverseDir(event.activation, to, dir);
     if (override) dir = override.getAttribute('data-vt-direction') === 'back' ? 'back' : 'forward';
     const card = !traverse && link ? findCard(link) : null;
     let parts = card ? nameParts(cardParts(card)) : [];
@@ -146,6 +181,7 @@ export function pageTransitionScript(): string {
     const isFirstReveal = !revealed;
     revealed = true;
     if (!event.viewTransition) { uaTransition = false; return; }
+    silenceVt(event.viewTransition);
     const activation = window.navigation && navigation.activation;
     if (event.hasUAVisualTransition || (activation && activation.hasUAVisualTransition) || uaTransition) {
       uaTransition = false;
@@ -162,12 +198,17 @@ export function pageTransitionScript(): string {
     }
     const mine = note && note.to === path(location.href) ? note : null;
     let dir = mine ? mine.dir : 'forward';
-    if (activation && activation.navigationType === 'traverse' && activation.from && activation.entry) dir = activation.entry.index < activation.from.index ? 'back' : 'forward';
-    root.setAttribute('data-vt-direction', dir);
-    const x = mine && Number.isFinite(mine.x) ? mine.x : 50;
-    const y = mine && Number.isFinite(mine.y) ? mine.y : 50;
-    root.style.setProperty('--vt-x', x + '%');
-    root.style.setProperty('--vt-y', y + '%');
+    if (activation && activation.navigationType === 'traverse') {
+      dir = resolveTraverseDir(activation, (activation.entry && activation.entry.url) || location.href, dir);
+    }
+    const root = getRoot();
+    if (root) {
+      root.setAttribute('data-vt-direction', dir);
+      const x = mine && Number.isFinite(mine.x) ? mine.x : 50;
+      const y = mine && Number.isFinite(mine.y) ? mine.y : 50;
+      root.style.setProperty('--vt-x', x + '%');
+      root.style.setProperty('--vt-y', y + '%');
+    }
     const parts = mine && Array.isArray(mine.parts) ? mine.parts.filter((part) => PART.test(part)) : [];
     if (parts.length && mine.from) {
       const link = [...document.querySelectorAll('a[href]')].find((a) => path(a.href) === mine.from && Boolean(findCard(a)));
@@ -175,13 +216,15 @@ export function pageTransitionScript(): string {
     } else if (parts.length) {
       nameParts(heroParts(), parts, true);
     }
-    if (root.hasAttribute('data-transition-style')) {
+    if (root && root.hasAttribute('data-transition-style')) {
       document.querySelectorAll('[data-arrive]').forEach((el, index) => {
         const step = el.getAttribute('data-arrive');
         nameAs(el, 'arrive-' + (index + 1), step === '2' ? 'arrive arrive-2' : step === '3' ? 'arrive arrive-3' : 'arrive');
       });
     }
-    event.viewTransition.finished.finally(clear);
+    if (event.viewTransition.finished && typeof event.viewTransition.finished.then === 'function') {
+      event.viewTransition.finished.then(clear, clear);
+    }
   });
   addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
