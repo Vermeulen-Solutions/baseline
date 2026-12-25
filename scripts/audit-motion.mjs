@@ -674,6 +674,7 @@ function installMotionCollector() {
 
   const TRANSFORM_VARS = new Set(['x', 'y', 'xPercent', 'yPercent', 'scale', 'scaleX', 'scaleY', 'rotation', 'rotate', 'skewX', 'skewY', 'transform']);
   const tweenAxisUsage = new WeakMap();
+  const percentTargets = new Set();
 
   const recordTweenAxes = () => {
     const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
@@ -696,53 +697,63 @@ function installMotionCollector() {
         if (hasX) entry.authoredX = true;
         if (hasY) entry.authoredY = true;
         tweenAxisUsage.set(target, entry);
+        if (entry.usedXPercent || entry.usedYPercent) percentTargets.add(target);
       }
     }
   };
 
-  const collectTransformDoubleOffsets = () => {
-    recordTweenAxes();
-    if (!document.body) return [];
-    const out = [];
-    for (const el of document.body.querySelectorAll('*')) {
+  const sampleDoubleOffsetTargets = (intoMap, requireNearRest = false) => {
+    for (const el of percentTargets) {
+      if (!el.isConnected) continue;
       const cache = el._gsap;
       if (!cache) continue;
       const usage = tweenAxisUsage.get(el);
       if (!usage) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) continue;
+      const id = idOf(el);
+      const targetSig = sig(el);
       if (usage.usedYPercent) {
         const residualY = Number.parseFloat(cache.y);
-        const yPct = Number(cache.yPercent ?? 0);
-        if (Number.isFinite(residualY)) {
-          out.push({
-            sig: sig(el),
-            axis: 'y',
-            usedPercent: true,
-            authoredPixel: usage.authoredY,
-            residualPx: residualY,
-            sizePx: r.height,
-            percentAtRest: Number.isFinite(yPct) ? yPct : 0,
-          });
+        const rawPct = Number(cache.yPercent ?? 0);
+        const yPct = Number.isFinite(rawPct) ? rawPct : 0;
+        if (Number.isFinite(residualY) && (!requireNearRest || Math.abs(yPct) <= 10)) {
+          const key = `${id}:y`;
+          const prev = intoMap.get(key);
+          if (!prev || Math.abs(yPct) <= Math.abs(prev.percentAtRest)) {
+            intoMap.set(key, {
+              sig: targetSig,
+              axis: 'y',
+              usedPercent: true,
+              authoredPixel: usage.authoredY,
+              residualPx: residualY,
+              sizePx: r.height,
+              percentAtRest: yPct,
+            });
+          }
         }
       }
       if (usage.usedXPercent) {
         const residualX = Number.parseFloat(cache.x);
-        const xPct = Number(cache.xPercent ?? 0);
-        if (Number.isFinite(residualX)) {
-          out.push({
-            sig: sig(el),
-            axis: 'x',
-            usedPercent: true,
-            authoredPixel: usage.authoredX,
-            residualPx: residualX,
-            sizePx: r.width,
-            percentAtRest: Number.isFinite(xPct) ? xPct : 0,
-          });
+        const rawPct = Number(cache.xPercent ?? 0);
+        const xPct = Number.isFinite(rawPct) ? rawPct : 0;
+        if (Number.isFinite(residualX) && (!requireNearRest || Math.abs(xPct) <= 10)) {
+          const key = `${id}:x`;
+          const prev = intoMap.get(key);
+          if (!prev || Math.abs(xPct) <= Math.abs(prev.percentAtRest)) {
+            intoMap.set(key, {
+              sig: targetSig,
+              axis: 'x',
+              usedPercent: true,
+              authoredPixel: usage.authoredX,
+              residualPx: residualX,
+              sizePx: r.width,
+              percentAtRest: xPct,
+            });
+          }
         }
       }
     }
-    return out;
   };
 
   const state = {
@@ -753,6 +764,7 @@ function installMotionCollector() {
     frameMap: new Map(),
     activeTweens: new Map(),
     imagePeaks: new Map(),
+    doubleOffsets: new Map(),
     running: true,
   };
 
@@ -775,7 +787,9 @@ function installMotionCollector() {
       const stRef = window.__baselineMotion?.ScrollTrigger || window.ScrollTrigger || null;
       const hasGsapScrub = Boolean(stRef?.getAll?.().some((st) => Boolean(st?.vars?.scrub)));
       const hasLenis = document.documentElement.classList.contains('lenis') || Boolean(window.smoothScroll);
-      const transformDoubleOffsets = collectTransformDoubleOffsets();
+      recordTweenAxes();
+      sampleDoubleOffsetTargets(state.doubleOffsets, false);
+      const transformDoubleOffsets = [...state.doubleOffsets.values()];
       return {
         beforeMount: state.beforeMount,
         afterMount: state.afterMount,
@@ -813,6 +827,7 @@ function installMotionCollector() {
     if (!state.running) return;
     if (document.body) {
       recordTweenAxes();
+      sampleDoubleOffsetTargets(state.doubleOffsets, true);
       const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
       const tracked = [...document.querySelectorAll('h1, h2, [data-motion-opening], .impression-scene__plate, section img, picture, [data-scroll]')].slice(0, 50);
       for (const el of tracked) {

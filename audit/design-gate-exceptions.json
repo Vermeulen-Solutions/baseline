@@ -373,7 +373,7 @@
   {
     "path": "src/layouts/SiteShell.astro",
     "reason": "Functional starter infrastructure: add NoScroll, dynamic click-time card-to-hero view transition morphing with lifecycle-safe cleanup, directional slide transitions (TurnSignal), targeted replacement swap (ReplacementSwap), persistent element preservation (data-vt-persist), deterministic latency/failure testing hooks (?_vt_delay, ?_vt_fail), dir attribute support, and system/cross-tab surface sync, and an inert data-pagefind-body marker on main for optional search indexing; preserve document/title/landmarks and surface contracts. Sticky header controller adds a data-compact size state with hysteresis and per-header offsets; data-scrolled is unchanged. An opt-in darkReaderLock prop emits the documented <meta name=\"darkreader-lock\"> for dark-by-design sites; it is off by default. Opt-in transitionStyle prop (fade, lift, curtain, wipe, iris, blinds, slide, stack) writes data-transition-style for the expressive layer and, with cross-document transitions only, an inline head script for direction, the click point and picked-card part morphs; omitted, the document is unchanged. The client-router support script is written only when pageTransitions is not cross-document, and Astro's swap helpers load on demand only on a page with ClientRouter, so cross-document pages carry neither. Any source edit invalidates this exact LF-normalized exception. Opt-in sectionJoins root attribute; scroll reveal observer runs only without CSS scroll-driven animations. Opt-in pageTransitions=\"cross-document\" prop emits an inline @view-transition rule inside prefers-reduced-motion: no-preference; default none keeps existing sites unchanged. Opt-in prefetch prop (off by default) emits a static speculation-rules JSON block for same-origin document prefetch; no script, no prerender. Opt-in criticalFonts prop emits <link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin> entries in head and defaults to empty. EmDash 1.8: keep root dark/light class synchronized with data-surface so EmDash dark-variant images follow Baseline surface switches. Adds progressive syncSiteMenu() and mobile Escape dismissal for details.site-menu so desktop navigation links sit inside an open disclosure across webviews and assistive technology, syncStickyHeaderHeight() to sync --header-height on load and resize for sticky-header scroll-margin clearance, and opt-in URL query-param sync (data-filter-param) with popstate and BFCache restoration for [data-filter-root]. Exact LF-normalized source hash.",
-    "sha256": "558b21bbca8b4e7dae5afe794ba2a6dd4d13e63844083301c6d61a53e9ed4c05"
+    "sha256": "fbb69a65069500d3575d9f9aace5adbfaacbdcea1592b70d40bd168cd8c42bc5"
   },
   {
     "path": "src/components/EmDashImage.astro",
@@ -849,7 +849,7 @@
   {
     "path": "src/lib/page-transition-script.ts",
     "reason": "Functional starter infrastructure: the inline head script behind SiteShell transitionStyle on cross-document view transitions (direction through pageswap/pagereveal, the click point as --vt-x/--vt-y for the iris style, and the picked card, IndexList row, or single-entry editorial wrapper's parts named hero-<part> with their matches on the detail page and back on history Back; [data-arrive] elements named arrive-<n> on the arriving page; marks incoming morph targets with data-vt-morphed during pagereveal so MotionHead never snapshots opacity: 0). Emitted only when a site sets transitionStyle; no presentation of its own.",
-    "sha256": "4bcc29c840498638603f81526ad2ba280751ba1044dfb0e655e58da236afe83f"
+    "sha256": "2e263dac1a6442792e1628055eaf4baf7454185b0b3d6b86a00e206b17122d43"
   },
   {
     "path": "src/components/MediaStage.astro",
@@ -924,11 +924,11 @@
   {
     "path": "src/components/ShaderSurface.astro",
     "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, pointer proximity, and Lenis/native scroll velocity, with static reduced-motion initial frame, offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
-    "sha256": "d4b058ce19d1178b4032b9cb945155c6fefbf8deed0b4c8e2d6ef647f3d32085"
+    "sha256": "560e4d9f7e4043599880916896885583213cd1bdf589802d277f80d7c8e886d6"
   },
   {
     "path": "src/lib/shader-surface.ts",
     "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 4 built-in GLSL presets (caustics, wash, cloth, grain), CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
-    "sha256": "5314c428feb3d94e7f4ef9f970d01ac98901dc9033e4c94292a3a7f34e7fa0a9"
+    "sha256": "1fc467a151d31f049ec92a38842593fa354f2a4fd4d39297c029f4d532a20a48"
   }
 ]

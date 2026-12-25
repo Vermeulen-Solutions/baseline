@@ -1,7 +1,8 @@
 /**
- * Lightweight zero-dependency WebGL2 / WebGL1 fragment-shader surface runtime (~3.6 KB).
- * Couples atmospheric backgrounds to CSS design tokens (including OKLCH), pointer proximity,
- * and Lenis / native scroll velocity, while pausing offscreen or under prefers-reduced-motion.
+ * Lightweight zero-dependency WebGL2 / WebGL1 fragment-shader surface runtime (~4 KB).
+ * Couples atmospheric backgrounds to CSS design tokens (including direct OKLCH math), pointer
+ * proximity, and Lenis / native scroll velocity, while pausing offscreen or under
+ * prefers-reduced-motion and persisting WebGL contexts across Astro <ClientRouter /> swaps.
  */
 
 export type ShaderPresetName = 'caustics' | 'wash' | 'cloth' | 'grain';
@@ -125,8 +126,66 @@ void main() {
 
 let probeCtx: CanvasRenderingContext2D | null | undefined;
 
-export function parseCssRgbFallback(raw: string, fallback: readonly [number, number, number]): [number, number, number] {
+function linearToSrgb(channel: number): number {
+  const v = Math.min(1, Math.max(0, channel));
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+}
+
+function parseOklchDirect(str: string): [number, number, number] | null {
+  const match = /^oklch\(\s*([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*[^)]+)?\s*\)$/i.exec(str);
+  if (!match) return null;
+  const [, rawL, rawC, rawH] = match;
+  let L: number;
+  if (rawL.toLowerCase() === 'none') {
+    L = 0;
+  } else if (rawL.endsWith('%')) {
+    L = Number.parseFloat(rawL) / 100;
+  } else {
+    L = Number.parseFloat(rawL);
+  }
+  let C: number;
+  if (rawC.toLowerCase() === 'none') {
+    C = 0;
+  } else if (rawC.endsWith('%')) {
+    C = (Number.parseFloat(rawC) / 100) * 0.4;
+  } else {
+    C = Number.parseFloat(rawC);
+  }
+  let hDeg = 0;
+  const lowerH = rawH.toLowerCase();
+  if (lowerH !== 'none') {
+    const hVal = Number.parseFloat(lowerH);
+    if (!Number.isFinite(hVal)) return null;
+    if (lowerH.endsWith('rad')) hDeg = (hVal * 180) / Math.PI;
+    else if (lowerH.endsWith('turn')) hDeg = hVal * 360;
+    else if (lowerH.endsWith('grad')) hDeg = hVal * 0.9;
+    else hDeg = hVal;
+  }
+  if (!Number.isFinite(L) || !Number.isFinite(C)) return null;
+  const clampedL = Math.min(1, Math.max(0, L));
+  const clampedC = Math.max(0, C);
+  const hRad = (hDeg * Math.PI) / 180;
+  const a = clampedC * Math.cos(hRad);
+  const b = clampedC * Math.sin(hRad);
+
+  const l_ = clampedL + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = clampedL - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = clampedL - 0.0894841775 * a - 1.2914855480 * b;
+
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+
+  const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+  return [linearToSrgb(rLin), linearToSrgb(gLin), linearToSrgb(bLin)];
+}
+
+function parseCssColorDirect(raw: string): [number, number, number] | null {
   const str = String(raw || '').trim();
+  if (!str) return null;
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(str);
   if (hex) {
     const h = hex[1];
@@ -143,15 +202,24 @@ export function parseCssRgbFallback(raw: string, fallback: readonly [number, num
       Number.parseInt(h.slice(4, 6), 16) / 255,
     ];
   }
-  const rgb = /^rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/i.exec(str);
+  const rgb = /^rgba?\(\s*(-?\d+(?:\.\d+)?%?)[,\s]+(-?\d+(?:\.\d+)?%?)[,\s]+(-?\d+(?:\.\d+)?%?)/i.exec(str);
   if (rgb) {
-    return [
-      Math.min(1, Math.max(0, Number(rgb[1]) / 255)),
-      Math.min(1, Math.max(0, Number(rgb[2]) / 255)),
-      Math.min(1, Math.max(0, Number(rgb[3]) / 255)),
-    ];
+    const chan = (token: string) => {
+      const n = Number.parseFloat(token);
+      const norm = token.endsWith('%') ? n / 100 : n / 255;
+      return Math.min(1, Math.max(0, norm));
+    };
+    return [chan(rgb[1]), chan(rgb[2]), chan(rgb[3])];
   }
-  return [fallback[0], fallback[1], fallback[2]];
+  if (/^oklch\(/i.test(str)) {
+    return parseOklchDirect(str);
+  }
+  return null;
+}
+
+export function parseCssRgbFallback(raw: string, fallback: readonly [number, number, number]): [number, number, number] {
+  const parsed = parseCssColorDirect(raw);
+  return parsed ?? [fallback[0], fallback[1], fallback[2]];
 }
 
 export function resolveTokenRgb(
@@ -163,13 +231,35 @@ export function resolveTokenRgb(
     return parseCssRgbFallback(spec || '', fallback);
   }
   const trimmed = (spec || '').trim();
+  if (!trimmed) return [fallback[0], fallback[1], fallback[2]];
+
   const cssValue = trimmed.startsWith('--')
     ? window.getComputedStyle(element).getPropertyValue(trimmed).trim()
     : trimmed;
   if (!cssValue) return [fallback[0], fallback[1], fallback[2]];
 
-  const direct = /^#|^rgba?\(/i.test(cssValue) ? parseCssRgbFallback(cssValue, fallback) : null;
+  const direct = parseCssColorDirect(cssValue);
   if (direct) return direct;
+
+  // Ask the CSS engine to compute complex expressions (color-mix, light-dark, var, hsl, named colors).
+  if (typeof document.createElement === 'function' && typeof document.documentElement?.appendChild === 'function') {
+    try {
+      const probeEl = document.createElement('span');
+      if (probeEl?.style) {
+        probeEl.style.display = 'none';
+        probeEl.style.color = 'rgb(1, 2, 3)';
+        probeEl.style.color = trimmed.startsWith('--') ? `var(${trimmed})` : cssValue;
+        const parent = typeof (element as HTMLElement).appendChild === 'function' ? element : document.documentElement;
+        parent.appendChild(probeEl);
+        const computed = window.getComputedStyle(probeEl).color;
+        if (typeof probeEl.remove === 'function') probeEl.remove();
+        if (computed && computed !== 'rgb(1, 2, 3)') {
+          const resolved = parseCssColorDirect(computed);
+          if (resolved) return resolved;
+        }
+      }
+    } catch {}
+  }
 
   if (probeCtx === undefined) {
     try {
@@ -183,9 +273,19 @@ export function resolveTokenRgb(
   }
   if (!probeCtx) return parseCssRgbFallback(cssValue, fallback);
   try {
-    probeCtx.clearRect(0, 0, 1, 1);
+    // Dual-seed guard: if Canvas 2D silently ignores an unsupported CSS Color 4 string,
+    // fillStyle stays equal to both seed colors (#000000 and #ffffff) and we return fallback
+    // rather than misreading the rejected color as solid black.
     probeCtx.fillStyle = '#000000';
     probeCtx.fillStyle = cssValue;
+    const afterBlack = probeCtx.fillStyle;
+    probeCtx.fillStyle = '#ffffff';
+    probeCtx.fillStyle = cssValue;
+    const afterWhite = probeCtx.fillStyle;
+    if (afterBlack === '#000000' && afterWhite === '#ffffff') {
+      return [fallback[0], fallback[1], fallback[2]];
+    }
+    probeCtx.clearRect(0, 0, 1, 1);
     probeCtx.fillRect(0, 0, 1, 1);
     const px = probeCtx.getImageData(0, 0, 1, 1).data;
     return [px[0] / 255, px[1] / 255, px[2] / 255];
@@ -194,11 +294,17 @@ export function resolveTokenRgb(
   }
 }
 
+interface CompiledProgram {
+  program: WebGLProgram;
+  vs: WebGLShader;
+  fs: WebGLShader;
+}
+
 function compileProgram(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
   vertexSrc: string,
   fragmentSrc: string,
-): { program: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null {
+): CompiledProgram | null {
   const compile = (type: number, source: string): WebGLShader | null => {
     const shader = gl.createShader(type);
     if (!shader) return null;
@@ -235,55 +341,122 @@ function compileProgram(
   return { program, vs, fs };
 }
 
-type PersistedHost = HTMLElement & {
-  __baselineShaderCleanup?: () => void;
-  __baselineShaderTime?: number;
+interface PersistedGpuState {
+  gl: WebGLRenderingContext | WebGL2RenderingContext;
+  compiled: CompiledProgram | null;
+  vertexSrc: string;
+  fragmentSrc: string;
+  buffer: WebGLBuffer | null;
+  elapsed: number;
+  ptrX: number;
+  ptrY: number;
+  detachHost: (() => void) | null;
+  disposeGpu: () => void;
+  swapCheckBound: boolean;
+}
+
+type PersistedCanvas = HTMLCanvasElement & {
+  __baselineShaderState?: PersistedGpuState;
 };
 
 export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOptions = {}): () => void {
-  const persistedHost = host as PersistedHost;
-  if (options.persist && persistedHost.__baselineShaderCleanup) {
-    return () => {};
-  }
-
-  const canvas = host.querySelector<HTMLCanvasElement>('canvas');
+  const canvas = host.querySelector<PersistedCanvas>('canvas');
   if (!canvas) return () => {};
 
   const preset: ShaderPresetName =
     options.preset && options.preset in SHADER_PRESETS ? options.preset : 'caustics';
   const fragmentSrc = (options.fragment && options.fragment.trim()) || SHADER_PRESETS[preset];
   const needs300 = fragmentSrc.trimStart().startsWith('#version 300 es');
-
-  const attrs: WebGLContextAttributes = {
-    alpha: false,
-    antialias: false,
-    depth: false,
-    stencil: false,
-    powerPreference: 'low-power',
-    preserveDrawingBuffer: false,
-  };
-
-  const gl =
-    (canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
-    (!needs300 ? (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
-  if (!gl) return () => {};
-
   const vertexSrc = needs300 ? VERTEX_300 : VERTEX_100;
-  let compiled = compileProgram(gl, vertexSrc, fragmentSrc);
-  if (!compiled) return () => {};
 
-  let buffer: WebGLBuffer | null = gl.createBuffer();
+  let gpu = options.persist ? canvas.__baselineShaderState : undefined;
+  let reusedPersistedContext = false;
+
+  if (gpu) {
+    reusedPersistedContext = true;
+    gpu.detachHost?.();
+    gpu.detachHost = null;
+    if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
+      const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+      if (nextCompiled) {
+        if (gpu.compiled) {
+          gpu.gl.deleteProgram(gpu.compiled.program);
+          gpu.gl.deleteShader(gpu.compiled.vs);
+          gpu.gl.deleteShader(gpu.compiled.fs);
+        }
+        gpu.compiled = nextCompiled;
+        gpu.vertexSrc = vertexSrc;
+        gpu.fragmentSrc = fragmentSrc;
+      }
+    }
+  } else {
+    const attrs: WebGLContextAttributes = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: false,
+    };
+    const gl =
+      (canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
+      (!needs300 ? (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
+    if (!gl) return () => {};
+
+    const compiled = compileProgram(gl, vertexSrc, fragmentSrc);
+    if (!compiled) return () => {};
+
+    const buffer = gl.createBuffer();
+    const state: PersistedGpuState = {
+      gl,
+      compiled,
+      vertexSrc,
+      fragmentSrc,
+      buffer,
+      elapsed: 0,
+      ptrX: 0.5,
+      ptrY: 0.5,
+      detachHost: null,
+      swapCheckBound: false,
+      disposeGpu: () => {
+        state.detachHost?.();
+        state.detachHost = null;
+        if (state.compiled) {
+          state.gl.deleteProgram(state.compiled.program);
+          state.gl.deleteShader(state.compiled.vs);
+          state.gl.deleteShader(state.compiled.fs);
+          state.compiled = null;
+        }
+        if (state.buffer) {
+          state.gl.deleteBuffer(state.buffer);
+          state.buffer = null;
+        }
+        if (canvas.__baselineShaderState === state) {
+          delete canvas.__baselineShaderState;
+        }
+      },
+    };
+    gpu = state;
+    if (options.persist) {
+      canvas.__baselineShaderState = state;
+    }
+  }
+
+  const gl = gpu.gl;
+
   const setupGeometry = () => {
-    if (!compiled || !buffer) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (!gpu?.compiled || !gpu.buffer) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const posLoc = gl.getAttribLocation(compiled.program, 'a_pos');
+    const posLoc = gl.getAttribLocation(gpu.compiled.program, 'a_pos');
     if (posLoc >= 0) {
       gl.enableVertexAttribArray(posLoc);
       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
     }
   };
-  setupGeometry();
+  if (!reusedPersistedContext || gpu.fragmentSrc === fragmentSrc) {
+    setupGeometry();
+  }
 
   const maxDpr = Math.min(2, Math.max(1, options.maxDpr ?? 1.5));
   const baseSpeed = Number.isFinite(options.speed) ? Number(options.speed) : 1;
@@ -322,34 +495,30 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
   syncSize();
 
-  let targetPtrX = 0.5;
-  let targetPtrY = 0.5;
-  let ptrX = 0.5;
-  let ptrY = 0.5;
+  let targetPtrX = gpu.ptrX;
+  let targetPtrY = gpu.ptrY;
   let scrollProgress = 0;
   let targetVelocity = 0;
   let velocity = 0;
-  let elapsed = persistedHost.__baselineShaderTime ?? 0;
   let lastNow = performance.now();
   let rafId = 0;
   let inView = true;
   let contextLost = false;
-  let disposed = false;
+  let hostDetached = false;
 
   const drawFrame = (dtSec: number) => {
-    if (disposed || contextLost || !compiled) return;
-    elapsed += dtSec * baseSpeed;
-    persistedHost.__baselineShaderTime = elapsed;
-    ptrX += (targetPtrX - ptrX) * 0.08;
-    ptrY += (targetPtrY - ptrY) * 0.08;
+    if (hostDetached || contextLost || !gpu?.compiled) return;
+    gpu.elapsed += dtSec * baseSpeed;
+    gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
+    gpu.ptrY += (targetPtrY - gpu.ptrY) * 0.08;
     velocity += (targetVelocity - velocity) * 0.12;
     targetVelocity *= 0.92;
 
-    const p = compiled.program;
+    const p = gpu.compiled.program;
     gl.useProgram(p);
-    gl.uniform1f(gl.getUniformLocation(p, 'u_time'), elapsed);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_time'), gpu.elapsed);
     gl.uniform2f(gl.getUniformLocation(p, 'u_resolution'), width, height);
-    gl.uniform2f(gl.getUniformLocation(p, 'u_pointer'), ptrX, ptrY);
+    gl.uniform2f(gl.getUniformLocation(p, 'u_pointer'), gpu.ptrX, gpu.ptrY);
     gl.uniform1f(gl.getUniformLocation(p, 'u_scroll'), scrollProgress);
     gl.uniform1f(gl.getUniformLocation(p, 'u_velocity'), velocity);
     gl.uniform1f(gl.getUniformLocation(p, 'u_intensity'), baseIntensity * parallaxScale);
@@ -360,20 +529,19 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     host.dataset.shaderReady = 'true';
   };
 
-  // Paint a crisp initial frame even under prefers-reduced-motion: reduce.
+  // Paint a crisp frame immediately with dt=0 (keeping gpu.elapsed continuous across swaps while
+  // applying any new route preset or token uniforms before first paint).
   drawFrame(0);
+
   if (options.reducedMotion) {
     return () => {
-      if (compiled) {
-        gl.deleteProgram(compiled.program);
-        gl.deleteShader(compiled.vs);
-        gl.deleteShader(compiled.fs);
+      if (!options.persist) {
+        gpu?.disposeGpu();
       }
-      if (buffer) gl.deleteBuffer(buffer);
     };
   }
 
-  const shouldAnimate = () => !disposed && !contextLost && inView && document.visibilityState !== 'hidden';
+  const shouldAnimate = () => !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
@@ -395,7 +563,14 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
 
   const localController = new AbortController();
-  const activeSignal = options.persist ? localController.signal : (options.signal ?? localController.signal);
+  const activeSignal = localController.signal;
+  if (options.signal && !options.persist) {
+    if (options.signal.aborted) {
+      gpu.disposeGpu();
+      return () => {};
+    }
+    options.signal.addEventListener('abort', () => gpu?.disposeGpu(), { once: true });
+  }
 
   window.addEventListener(
     'pointermove',
@@ -440,7 +615,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     'baseline:tune',
     () => {
       refreshTokens();
-      if (!rafId) drawFrame(0);
+      drawFrame(0);
     },
     { signal: activeSignal },
   );
@@ -460,9 +635,10 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   canvas.addEventListener(
     'webglcontextrestored',
     () => {
+      if (!gpu) return;
       contextLost = false;
-      compiled = compileProgram(gl, vertexSrc, fragmentSrc);
-      buffer = gl.createBuffer();
+      gpu.compiled = compileProgram(gl, gpu.vertexSrc, gpu.fragmentSrc);
+      gpu.buffer = gl.createBuffer();
       setupGeometry();
       syncSize();
       updateLoop();
@@ -506,9 +682,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   updateLoop();
 
-  const cleanup = () => {
-    if (disposed) return;
-    disposed = true;
+  const detachHost = () => {
+    if (hostDetached) return;
+    hostDetached = true;
     localController.abort();
     if (rafId) {
       window.cancelAnimationFrame(rafId);
@@ -517,29 +693,27 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     resizeObserver?.disconnect();
     themeObserver?.disconnect();
     intersectionObserver?.disconnect();
-    if (compiled) {
-      gl.deleteProgram(compiled.program);
-      gl.deleteShader(compiled.vs);
-      gl.deleteShader(compiled.fs);
-      compiled = null;
-    }
-    if (buffer) {
-      gl.deleteBuffer(buffer);
-      buffer = null;
-    }
-    delete persistedHost.__baselineShaderCleanup;
   };
 
+  gpu.detachHost = detachHost;
+
   if (options.persist) {
-    persistedHost.__baselineShaderCleanup = cleanup;
-    document.addEventListener(
-      'astro:after-swap',
-      () => {
-        if (!host.isConnected) cleanup();
-      },
-      { signal: activeSignal },
-    );
+    if (!gpu.swapCheckBound) {
+      gpu.swapCheckBound = true;
+      const activeGpu = gpu;
+      const onAfterSwap = () => {
+        const connected = canvas.isConnected !== undefined ? canvas.isConnected : host.isConnected !== false;
+        if (!connected) {
+          document.removeEventListener?.('astro:after-swap', onAfterSwap);
+          activeGpu.disposeGpu();
+        }
+      };
+      document.addEventListener('astro:after-swap', onAfterSwap);
+    }
+    return detachHost;
   }
 
-  return options.persist ? () => {} : cleanup;
+  return () => {
+    gpu?.disposeGpu();
+  };
 }

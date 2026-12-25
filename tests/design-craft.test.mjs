@@ -434,8 +434,12 @@ test('aperture matting supports lazy ONNX, GEMINI_API_KEY grayscale masks with s
       path.win32.join('C:\\Users\\Dev\\AppData\\Local', 'baseline-onnx'),
     );
     assert.equal(
+      resolveOnnxCacheDir({}, 'win32', 'C:\\Users\\Dev'),
+      'C:\\Users\\Dev\\AppData\\Local\\baseline-onnx',
+    );
+    assert.equal(
       resolveOnnxCacheDir({}, 'linux', '/home/dev'),
-      path.join('/home/dev', '.cache', 'baseline-onnx'),
+      path.posix.join('/home/dev', '.cache', 'baseline-onnx'),
     );
 
     // Build a synthetic room photo (96x72) with a foreground vessel in the center.

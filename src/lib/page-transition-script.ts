@@ -42,11 +42,12 @@ export function pageTransitionScript(): string {
   const path = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '') || '/'; } catch { return ''; } };
   const same = (a, b) => { try { const x = new URL(a, location.href), y = new URL(b, location.href); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; } };
   // The parts of a card, and the hero parts of a detail page, as [part name, element] pairs.
-  const cardParts = (card) => {
+  const cardParts = (card, incoming) => {
     const found = new Map();
     const media = card.querySelector('[data-vt-media], .card-media, .index-list__preview');
     const title = card.querySelector('[data-vt-title]');
-    if (media) found.set('media', media);
+    const hiddenHoverPreview = Boolean(incoming && media && media.classList && media.classList.contains('index-list__preview'));
+    if (media && !hiddenHoverPreview) found.set('media', media);
     if (title) found.set('title', title);
     card.querySelectorAll('[data-vt-part]').forEach((el) => { const name = el.getAttribute('data-vt-part'); if (PART.test(name || '') && !found.has(name)) found.set(name, el); });
     return found;
@@ -170,7 +171,7 @@ export function pageTransitionScript(): string {
     const parts = mine && Array.isArray(mine.parts) ? mine.parts.filter((part) => PART.test(part)) : [];
     if (parts.length && mine.from) {
       const link = [...document.querySelectorAll('a[href]')].find((a) => path(a.href) === mine.from && Boolean(findCard(a)));
-      if (link) nameParts(cardParts(findCard(link)), parts, true);
+      if (link) nameParts(cardParts(findCard(link), true), parts, true);
     } else if (parts.length) {
       nameParts(heroParts(), parts, true);
     }

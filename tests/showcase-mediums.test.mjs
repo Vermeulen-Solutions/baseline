@@ -46,19 +46,27 @@ test('ShaderSurface presets expose coupled time, pointer, scroll, velocity, and 
     assert.match(glsl, /gl_FragColor\s*=/);
   }
 
-  // Pure CSS RGB color parser handles #rgb, #rrggbb, rgb(), and fallback cleanly.
+  // Pure CSS color parser handles #rgb, #rrggbb, rgb(), oklch(), and fallback cleanly without misreading to black.
   assert.deepEqual(parseCssRgbFallback('#fff', [0, 0, 0]), [1, 1, 1]);
   assert.deepEqual(parseCssRgbFallback('#0080ff', [0, 0, 0]).map((n) => Number(n.toFixed(2))), [0, 0.5, 1]);
   assert.deepEqual(parseCssRgbFallback('rgb(255, 0, 128)', [0, 0, 0]).map((n) => Number(n.toFixed(2))), [1, 0, 0.5]);
+  assert.deepEqual(parseCssRgbFallback('oklch(100% 0 0)', [0, 0, 0]).map((n) => Number(n.toFixed(2))), [1, 1, 1]);
+  const lightPage = parseCssRgbFallback('oklch(99% 0.004 250)', [0, 0, 0]);
+  assert.ok(lightPage.every((c) => c > 0.97 && c <= 1), `oklch(99% 0.004 250) resolves near white, got ${lightPage}`);
+  const blueAction = parseCssRgbFallback('oklch(43% 0.14 250)', [0, 0, 0]);
+  assert.ok(blueAction[2] > blueAction[0] + 0.25, `oklch(43% 0.14 250) resolves blue-dominant, got ${blueAction}`);
   assert.deepEqual(parseCssRgbFallback('invalid-color', [0.2, 0.3, 0.4]), [0.2, 0.3, 0.4]);
   assert.deepEqual(resolveTokenRgb({}, '#000000', [1, 1, 1]), [0, 0, 0]);
 });
 
-test('mountShaderSurface renders initial static frame under reducedMotion, persists across swaps, and disposes GL resources', () => {
+test('mountShaderSurface renders initial static frame under reducedMotion, hot-swaps persisted presets across routes, and disposes GL resources', () => {
   let draws = 0;
+  let contextCalls = 0;
+  let createdPrograms = 0;
   let deletedPrograms = 0;
   let deletedShaders = 0;
   let deletedBuffers = 0;
+  let lastAccent = [0, 0, 0];
 
   const mockGl = {
     VERTEX_SHADER: 0x8b31,
@@ -74,7 +82,7 @@ test('mountShaderSurface renders initial static frame under reducedMotion, persi
     compileShader: () => {},
     getShaderParameter: () => true,
     deleteShader: () => { deletedShaders += 1; },
-    createProgram: () => ({}),
+    createProgram: () => { createdPrograms += 1; return { id: createdPrograms }; },
     attachShader: () => {},
     linkProgram: () => {},
     getProgramParameter: () => true,
@@ -91,7 +99,9 @@ test('mountShaderSurface renders initial static frame under reducedMotion, persi
     getUniformLocation: (_p, name) => ({ name }),
     uniform1f: () => {},
     uniform2f: () => {},
-    uniform3f: () => {},
+    uniform3f: (loc, r, g, b) => {
+      if (loc?.name === 'u_color_accent') lastAccent = [r, g, b];
+    },
     drawArrays: () => { draws += 1; },
   };
 
@@ -107,36 +117,45 @@ test('mountShaderSurface renders initial static frame under reducedMotion, persi
       visibilityState: 'visible',
       documentElement: { dataset: {} },
       addEventListener: (name, fn) => { docListeners.set(name, fn); },
+      removeEventListener: (name, fn) => { if (docListeners.get(name) === fn) docListeners.delete(name); },
       createElement: () => ({ width: 1, height: 1, getContext: () => null }),
     };
     globalThis.window = {
       devicePixelRatio: 2,
       scrollY: 0,
-      getComputedStyle: () => ({ getPropertyValue: () => '#121316' }),
+      getComputedStyle: () => ({ getPropertyValue: () => 'oklch(99% 0.004 250)' }),
       addEventListener: (name, fn) => { winListeners.set(name, fn); },
       requestAnimationFrame: () => 1,
       cancelAnimationFrame: () => {},
     };
 
-    const makeHost = () => {
-      const canvas = {
-        width: 0,
-        height: 0,
-        getContext: (kind) => (kind === 'webgl2' ? mockGl : null),
-        addEventListener: () => {},
-      };
-      return {
-        dataset: {},
-        getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }),
-        querySelector: (sel) => (sel === 'canvas' ? canvas : null),
-        canvas,
-      };
-    };
+    const makeCanvas = () => ({
+      width: 0,
+      height: 0,
+      isConnected: true,
+      getContext: (kind) => {
+        if (kind === 'webgl2') {
+          contextCalls += 1;
+          return mockGl;
+        }
+        return null;
+      },
+      addEventListener: () => {},
+    });
+
+    const makeHost = (canvas = makeCanvas()) => ({
+      dataset: {},
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }),
+      querySelector: (sel) => (sel === 'canvas' ? canvas : null),
+      canvas,
+    });
 
     // 1. Reduced motion: draws exactly 1 crisp static frame at capped DPR (1.5 -> 600x300) and disposes cleanly.
     const reducedHost = makeHost();
     const disposeReduced = mountShaderSurface(reducedHost, { preset: 'wash', reducedMotion: true, maxDpr: 1.5 });
     assert.equal(draws, 1);
+    assert.equal(contextCalls, 1);
     assert.equal(reducedHost.canvas.width, 600);
     assert.equal(reducedHost.canvas.height, 300);
     assert.equal(reducedHost.dataset.shaderReady, 'true');
@@ -145,19 +164,41 @@ test('mountShaderSurface renders initial static frame under reducedMotion, persi
     assert.equal(deletedShaders, 2);
     assert.equal(deletedBuffers, 1);
 
-    // 2. Persistent surface: second mount on the same persisted host is an idempotent no-op, and astro:after-swap disposes when disconnected.
-    const persistHost = { ...makeHost(), isConnected: true };
-    const noopCleanup = mountShaderSurface(persistHost, { preset: 'caustics', persist: true });
-    assert.equal(draws, 2);
-    const secondMount = mountShaderSurface(persistHost, { preset: 'caustics', persist: true });
-    assert.equal(draws, 2, 'persisted host skips re-initializing WebGL context across route swaps');
-    noopCleanup();
-    secondMount();
+    // 2. Persistent <canvas> transplanted across swapped route hosts: reuses single WebGL context,
+    // skips recompiling identical preset, hot-swaps program/uniforms when preset or colorAccent changes,
+    // and disposes GPU resources only when <canvas> disconnects after swap.
+    const sharedCanvas = makeCanvas();
+    const routeAHost = makeHost(sharedCanvas);
+    const detachA = mountShaderSurface(routeAHost, { preset: 'caustics', colorAccent: '#ff0000', persist: true });
+    assert.equal(contextCalls, 2);
+    assert.equal(createdPrograms, 2);
+    assert.deepEqual(lastAccent, [1, 0, 0]);
+
+    // Same preset on swapped host: 0 new contexts, 0 new programs.
+    const routeA2Host = makeHost(sharedCanvas);
+    const detachA2 = mountShaderSurface(routeA2Host, { preset: 'caustics', colorAccent: '#ff0000', persist: true });
+    assert.equal(contextCalls, 2, 'persisted canvas reuses existing WebGL context');
+    assert.equal(createdPrograms, 2, 'identical preset skips recompilation');
+    detachA();
+
+    // Different preset + colorAccent on Route B sharing the same persistId <canvas>: hot-swaps program & uniform on same GL context.
+    const routeBHost = makeHost(sharedCanvas);
+    const detachB = mountShaderSurface(routeBHost, { preset: 'cloth', colorAccent: '#00ff00', persist: true });
+    assert.equal(contextCalls, 2, 'persisted canvas still reuses existing WebGL context across preset change');
+    assert.equal(createdPrograms, 3, 'new preset compiles replacement program on existing GL context');
+    assert.equal(deletedPrograms, 2, 'previous program is deleted cleanly on hot-swap');
+    detachA2();
+    // Force a draw via baseline:tune to verify new accent uniform is bound.
+    winListeners.get('baseline:tune')?.();
+    assert.deepEqual(lastAccent, [0, 1, 0]);
+
     docListeners.get('astro:after-swap')?.();
-    assert.equal(deletedPrograms, 1, 'connected persisted host stays alive across swaps');
-    persistHost.isConnected = false;
+    assert.equal(deletedPrograms, 2, 'connected persisted canvas stays alive across swaps');
+    detachB();
+    sharedCanvas.isConnected = false;
     docListeners.get('astro:after-swap')?.();
-    assert.equal(deletedPrograms, 2, 'disconnected persisted host disposes GPU resources after swap');
+    assert.equal(deletedPrograms, 3, 'disconnected persisted canvas disposes GPU resources after swap');
+    assert.equal(deletedBuffers, 2);
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;

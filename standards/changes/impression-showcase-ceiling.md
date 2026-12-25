@@ -5,7 +5,7 @@ areas: [components, styles, tooling, skills, docs]
 adoption: sync
 visible: no
 database: no
-files: [src/components/AmbientVideo.astro, src/components/ShaderSurface.astro, src/lib/shader-surface.ts, src/components/IndexList.astro, src/lib/page-transition-script.ts, src/styles/expressive.css]
+files: [src/components/AmbientVideo.astro, src/components/ShaderSurface.astro, src/lib/shader-surface.ts, src/components/IndexList.astro, src/layouts/SiteShell.astro, src/lib/page-transition-script.ts, src/styles/expressive.css]
 ---
 
 # Raise the `Motion Tier: impression` showcase ceiling with ambient mediums, ticker-coupled Lenis, and calibrated studio gates

@@ -224,6 +224,7 @@ test('--no-lenis opts out of SmoothScroll, while --transitions scaffolds zero-cl
     assert.match(curtain, /activeNavId/);
     assert.match(curtain, /activeTweenController/);
     assert.match(curtain, /event\.defaultPrevented/);
+    assert.match(curtain, /isReverseMorphNavigation/);
     assert.match(curtain, /::view-transition-old\(root\)/);
     assert.doesNotMatch(curtain, /pointer-events:\s*auto/);
 
@@ -309,6 +310,8 @@ test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside Scro
     assert.match(runtime, /import \{ Flip \} from 'gsap\/Flip';/);
     assert.match(runtime, /gsap\.registerPlugin\(ScrollTrigger, SplitText, CustomEase, Flip\);/);
     assert.match(runtime, /window\.__baselineMotion = \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip/);
+    assert.match(runtime, /currentDocumentMounted/);
+    assert.match(runtime, /initMotion\(\{ retune: true \}\)/);
     assert.match(runtime, /export \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });

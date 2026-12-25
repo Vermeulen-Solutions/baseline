@@ -365,13 +365,27 @@ export async function runAperture(args, runtimeHooks = {}) {
 
   if (backend !== 'flood' && v.mode !== 'bottle' && sharpMod) {
     const srcInput = readFileSync(source);
-    const meta = await sharpMod(srcInput).metadata();
-    const natW = meta.width ?? 1;
-    const natH = meta.height ?? 1;
+    const meta = await sharpMod(srcInput, { limitInputPixels: 50_000_000 }).metadata();
+    const swapped = (meta.orientation ?? 1) >= 5;
+    const natW = (swapped ? meta.height : meta.width) ?? 1;
+    const natH = (swapped ? meta.width : meta.height) ?? 1;
+    if (!natW || !natH || natW * natH > 50_000_000) {
+      throw new Error(`Could not decode image (must be readable and <= 50 MP): ${source}`);
+    }
+    const photoScale = Math.min(1, 2000 / Math.max(natW, natH));
+    const photoW = Math.max(1, Math.round(natW * photoScale));
+    const photoH = Math.max(1, Math.round(natH * photoScale));
+    const photoWebpBuf = await sharpMod(srcInput, { limitInputPixels: 50_000_000 })
+      .rotate()
+      .resize(photoW, photoH, { fit: 'fill' })
+      .webp({ quality: 94 })
+      .toBuffer();
     const scale = Math.min(1, 1280 / Math.max(natW, natH));
     const workW = Math.max(1, Math.round(natW * scale));
     const workH = Math.max(1, Math.round(natH * scale));
-    const webpBuf = await sharpMod(srcInput).resize(workW, workH, { fit: 'fill' }).webp({ quality: 92 }).toBuffer();
+    const webpBuf = workW === photoW && workH === photoH
+      ? photoWebpBuf
+      : await sharpMod(photoWebpBuf).resize(workW, workH, { fit: 'fill' }).webp({ quality: 92 }).toBuffer();
 
     const matting = await resolveApertureMatting({
       imageBuffer: webpBuf,
@@ -396,9 +410,9 @@ export async function runAperture(args, runtimeHooks = {}) {
       const derivedPaper = '#' + edgeBg.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('');
       const resolvedPaper = paper ?? derivedPaper;
       data = {
-        w: natW,
-        h: natH,
-        src: `data:image/webp;base64,${webpBuf.toString('base64')}`,
+        w: photoW,
+        h: photoH,
+        src: `data:image/webp;base64,${photoWebpBuf.toString('base64')}`,
         mask: matting.maskDataUri,
         alt,
         paper: resolvedPaper,

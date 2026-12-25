@@ -331,8 +331,16 @@ export function coveredText(lines = [], grounds = [], { minShare = 1 / 16, minWi
     .map(({ line, ground }) => {
       const whole = ground.painted < 0.01;
       // Intentional 3-plane Z-axis depth sandwich ([data-z-sandwich]) on monumental display headings (>= 72px)
-      // may tuck behind a foreground cutout as long as at least 20% of the wordmark paints visibly.
-      if (line.zSandwich && (line.size ?? 0) >= 72 && !whole && (ground.painted ?? 0) >= 0.2) return null;
+      // may tuck behind a foreground cutout when visible ink paints (>= 4% of box) and at least 35% of the span stays uncovered.
+      if (
+        line.zSandwich &&
+        (line.size ?? 0) >= 72 &&
+        !whole &&
+        (ground.painted ?? 0) >= Math.max(0.04, minPainted) &&
+        (ground.hidden ?? 0) <= 0.65
+      ) {
+        return null;
+      }
       const width = Math.round(ground.hidden * line.w);
       if (!whole && (ground.painted < minPainted || ground.hidden < minShare || width < minWidth)) {
         // No end of the line is hidden: is a letter inside it? A few letters gone while most of the line shows.

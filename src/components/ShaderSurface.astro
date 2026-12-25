@@ -73,11 +73,14 @@ const hasOverlay = Astro.slots.has('default');
   data-shader-intensity={String(intensity)}
   data-shader-max-dpr={String(maxDpr)}
   data-shader-persist={persistId ? 'true' : undefined}
-  data-astro-transition-persist={persistId || undefined}
   data-fill={shouldFill ? '' : undefined}
   style={inlineStyle}
 >
-  <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+  <canvas
+    class="shader-surface__canvas"
+    aria-hidden="true"
+    data-astro-transition-persist={persistId || undefined}
+  ></canvas>
   {fragment && <script is:inline type="text/plain" data-shader-fragment set:html={fragment} />}
   {hasOverlay && (
     <div class="shader-surface__content">

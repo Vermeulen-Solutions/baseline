@@ -193,23 +193,34 @@ test('reviewed ambient MP4 and WebM loops pass magic-byte staging under preserve
     Buffer.alloc(16, 0),
   ]);
 
+  // Minimal ISO-BMFF MP4 with av01 major brand + mp42 in compatible_brands (16..24).
+  const av1Mp4 = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x18]),
+    Buffer.from('ftypav01', 'ascii'),
+    Buffer.from([0x00, 0x00, 0x00, 0x01]),
+    Buffer.from('av01mp42', 'ascii'),
+    Buffer.from([0x00, 0x00, 0x00, 0x08]),
+    Buffer.from('mdat', 'ascii'),
+  ]);
+
   put('loop.mp4', mp4);
+  put('loop-av1.mp4', av1Mp4);
   put('loop.webm', webm);
   put('movie.mkv', mkv);
 
   // Without --preset preserve, ambient videos are rejected rather than silently passed.
   const unreviewedStage = out();
   const unreviewed = prepareImages({ source, out: unreviewedStage }, { projectRoot });
-  assert.equal(unreviewed.rejected, 3);
+  assert.equal(unreviewed.rejected, 4);
   assert.equal(fs.readdirSync(path.join(unreviewedStage, 'upload')).length, 0);
 
-  // With --preset preserve and a reason, MP4 and WebM stage cleanly while MKV stays rejected.
+  // With --preset preserve and a reason, MP4 (both isom and compatible-brand av01) and WebM stage cleanly while MKV stays rejected.
   const preservedStage = out();
   const preserved = prepareImages(
     { source, out: preservedStage, preset: 'preserve', reason: 'Reviewed muted ambient stage loop (< 3 MB)' },
     { projectRoot },
   );
-  assert.equal(preserved.ready, 2);
+  assert.equal(preserved.ready, 3);
   assert.equal(preserved.rejected, 1);
 
   const entries = Object.fromEntries(
@@ -219,6 +230,8 @@ test('reviewed ambient MP4 and WebM loops pass magic-byte staging under preserve
   assert.equal(entries['loop.mp4'].output.extension, 'mp4');
   assert.equal(entries['loop.mp4'].output.mimeType, 'video/mp4');
   assert.equal(entries['loop.mp4'].output.sha256, imageHash(mp4));
+  assert.equal(entries['loop-av1.mp4'].status, 'ready');
+  assert.equal(entries['loop-av1.mp4'].output.extension, 'mp4');
 
   assert.equal(entries['loop.webm'].status, 'ready');
   assert.equal(entries['loop.webm'].output.extension, 'webm');

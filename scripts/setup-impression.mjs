@@ -151,8 +151,10 @@ let activeMatchMedia: gsap.MatchMedia | null = null;
 let activeContext: gsap.Context | null = null;
 let lenisListener: ((event: Event) => void) | null = null;
 let nativeScrollListener: (() => void) | null = null;
-let tuneListener: (() => void) | null = null;
+let tuneListener: ((event: Event) => void) | null = null;
 let listenersBound = false;
+let currentDocumentMounted = false;
+let retuneRafId = 0;
 let lastScrollY = 0;
 let lastScrollTs = 0;
 
@@ -232,6 +234,11 @@ function markMotionReady(): void {
 }
 
 export function teardownMotion(): void {
+  currentDocumentMounted = false;
+  if (retuneRafId && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(retuneRafId);
+    retuneRafId = 0;
+  }
   if (lenisListener && typeof window !== 'undefined') {
     window.removeEventListener('baseline:lenis', lenisListener);
     lenisListener = null;
@@ -258,17 +265,24 @@ export function teardownMotion(): void {
   }
 }
 
-export function initMotion(): void {
+export function initMotion(options: { retune?: boolean } = {}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const isRetune = Boolean(options.retune);
+  const savedScrollY = isRetune ? window.scrollY : 0;
   syncMotionTuning();
   window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip, scrollState, tuning };
 
   teardownMotion();
 
   if (isEditMode()) {
+    currentDocumentMounted = true;
     markMotionReady();
     return;
   }
+
+  const priorTimelineChildren = isRetune
+    ? new Set(gsap.globalTimeline.getChildren(false, true, true))
+    : null;
 
   activeContext = gsap.context(() => {
     activeMatchMedia = gsap.matchMedia();
@@ -347,14 +361,42 @@ export function initMotion(): void {
   };
   window.addEventListener('scroll', nativeScrollListener, { passive: true });
 
-  tuneListener = () => {
+  tuneListener = (rawEvent: Event) => {
+    const detail = (rawEvent as CustomEvent<{ property?: string; reset?: boolean }>).detail;
+    const prevScrub = tuning.scrub;
+    const prevParallax = tuning.parallax;
     syncMotionTuning();
+    if (detail?.property === '--lenis-lerp' && !detail?.reset) {
+      return;
+    }
+    if (tuning.scrub !== prevScrub || tuning.parallax !== prevParallax || detail?.reset) {
+      if (!retuneRafId) {
+        retuneRafId = window.requestAnimationFrame(() => {
+          retuneRafId = 0;
+          initMotion({ retune: true });
+        });
+      }
+      return;
+    }
     ScrollTrigger.refresh();
   };
   window.addEventListener('baseline:tune', tuneListener);
 
+  currentDocumentMounted = true;
+  if (isRetune && priorTimelineChildren) {
+    for (const child of gsap.globalTimeline.getChildren(false, true, true)) {
+      if (!priorTimelineChildren.has(child) && !(child as gsap.core.Animation & { scrollTrigger?: unknown }).scrollTrigger) {
+        child.progress(1);
+      }
+    }
+    window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+    ScrollTrigger.refresh();
+    ScrollTrigger.update();
+  }
   markMotionReady();
-  document.fonts?.ready?.then(() => ScrollTrigger.refresh()).catch(() => {});
+  if (!isRetune) {
+    document.fonts?.ready?.then(() => ScrollTrigger.refresh()).catch(() => {});
+  }
 }
 
 export function registerMotion(setup: MotionRegistrar): () => void {
@@ -371,13 +413,19 @@ function bindLifecycle(): void {
   if (listenersBound || typeof window === 'undefined' || typeof document === 'undefined') return;
   listenersBound = true;
   document.addEventListener('astro:before-swap', teardownMotion);
-  document.addEventListener('astro:page-load', initMotion);
+  document.addEventListener('astro:page-load', () => {
+    if (currentDocumentMounted) {
+      ScrollTrigger.refresh();
+      return;
+    }
+    initMotion();
+  });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) initMotion();
   });
   window.addEventListener('pagehide', teardownMotion);
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initMotion, { once: true });
+    document.addEventListener('DOMContentLoaded', () => initMotion(), { once: true });
   } else {
     initMotion();
   }
@@ -641,12 +689,50 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
       document.dispatchEvent(new CustomEvent('page-curtain:idle'));
     };
 
+    const samePath = (a: string, b: string): boolean => {
+      try {
+        const ua = new URL(a, location.href);
+        const ub = new URL(b, location.href);
+        return ua.origin === ub.origin && ua.pathname === ub.pathname;
+      } catch {
+        return false;
+      }
+    };
+
     const isMorphSource = (source: Element | null | undefined): boolean => {
       if (!source) return false;
-      const morphOwner = source.closest('[data-vt-card], .card, .index-list__row');
-      return Boolean(
-        morphOwner?.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]'),
-      );
+      const direct = source.closest('[data-vt-card], .card, .index-list__row');
+      if (direct) {
+        return Boolean(
+          direct.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]'),
+        );
+      }
+      const anchor = source instanceof HTMLAnchorElement ? source : source.closest('a[href]');
+      if (!anchor) return false;
+      let cur = anchor.parentElement;
+      for (let step = 0; cur && step < 3; step += 1, cur = cur.parentElement) {
+        if (!cur.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]')) {
+          continue;
+        }
+        const anchors = Array.from(cur.querySelectorAll<HTMLAnchorElement>('a[href]'));
+        if (anchors.length > 0 && anchors.every((el) => samePath(el.href, anchor.href))) return true;
+      }
+      return false;
+    };
+
+    const isReverseMorphNavigation = (event: {
+      direction?: string;
+      navigationType?: string;
+      sourceElement?: Element | null;
+    }): boolean => {
+      if (!document.querySelector('[data-vt-hero-media], [data-vt-hero-title], [data-vt-hero-part]')) {
+        return false;
+      }
+      const isTraverseBack =
+        event.navigationType === 'traverse' && (event.direction === 'back' || event.direction === 'backward');
+      const overrideDir = event.sourceElement?.closest('[data-vt-direction]')?.getAttribute('data-vt-direction');
+      const isOverrideBack = overrideDir === 'back' || overrideDir === 'backward';
+      return isTraverseBack || isOverrideBack;
     };
 
     const runTween = (
@@ -726,7 +812,9 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
 
     document.addEventListener('astro:before-preparation', (rawEvent) => {
       const event = rawEvent as Event & {
+        direction?: string;
         loader?: () => Promise<void>;
+        navigationType?: string;
         signal?: AbortSignal;
         sourceElement?: Element | null;
       };
@@ -743,7 +831,8 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         event.defaultPrevented ||
         inEditMode() ||
         reducedMotion.matches ||
-        isMorphSource(event.sourceElement)
+        isMorphSource(event.sourceElement) ||
+        isReverseMorphNavigation(event)
       ) {
         resetLayer(layer);
         return;

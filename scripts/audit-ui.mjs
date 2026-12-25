@@ -307,6 +307,7 @@ function applyTextScale({ kind, factor }) {
   if (kind === 'root') { const style = document.createElement('style'); style.textContent = `html{font-size:${factor * 100}% !important}`; document.head.append(style); return; }
   const hasInlineContainer = el => {
     for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.matches('.card, .index-list')) continue;
       if (/\b(?:inline-size|size)\b/.test(getComputedStyle(p).containerType || '')) return true;
     }
     return false;

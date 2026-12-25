@@ -479,4 +479,18 @@ test('validateComparison requires 1-3 structural/scale/medium moves on Motion Ti
     '| / | 1 | audit/compare/home-r1.png | Extra decorative badge | Added fourth floating badge |',
   ].join('\n');
   assert.match(validateComparison(fourMoves, { tier: 'impression', exists: () => true }).join('\n'), /cap Motion Tier: impression to at most 3/);
+
+  // On Motion Tier: impression, Stage 4 (deferBar: true) defers ### Concepts against the bar until Stage 4.5 scores the two live Astro sandbox variants, while Stage 5 (deferBar: false) enforces it.
+  const withoutConcepts = file().replace(/### Concepts against the bar[\s\S]*$/, '');
+  const notes = [];
+  assert.deepEqual(validateReferences(withoutConcepts, { ...images(2), tier: 'impression', deferBar: true, notes }), []);
+  assert.ok(notes.some((n) => /Stage 4\.5 Kinetic Sandbox/.test(n)));
+  assert.match(
+    validateReferences(withoutConcepts, { ...images(2), tier: 'impression', deferBar: false }).join('\n'),
+    /Missing the ### Concepts against the bar table/,
+  );
+  assert.match(
+    validateReferences(withoutConcepts, { ...images(2), tier: 'editorial', deferBar: true }).join('\n'),
+    /Missing the ### Concepts against the bar table/,
+  );
 });

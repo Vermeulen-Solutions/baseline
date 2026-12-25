@@ -936,12 +936,19 @@ test('showcase ceiling rules: STUDIO_LEVEL retired on impression, [data-z-sandwi
   assert.ok(impressionGap.every((m) => m.studio === null), 'STUDIO_LEVEL is null across all gap measures on impression');
   assert.ok(impressionGap.every((m) => m.short === false), '148-element showcase page matching 165-180-element references is not marked short');
 
-  // 2. [data-z-sandwich] exempts >= 72px display monuments when >= 20% painted, never when 100% buried or < 72px.
-  const sandwichOk = coveredText(
-    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160, zSandwich: true }],
-    [{ low: 0, spread: 20, painted: 0.48, hidden: 0.3125, side: 'right' }],
+  // 2. [data-z-sandwich] exempts >= 72px display monuments (including light-serif / tracked wordmarks with ~9% ink density)
+  // when >= 35% of the span stays uncovered, while flagging 100% buried, > 65% occluded, < 72px, or unmarked text.
+  const sandwichThinSerifOk = coveredText(
+    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 120, zSandwich: true }],
+    [{ low: 0, spread: 20, painted: 0.09, hidden: 0.3125, side: 'right' }],
   );
-  assert.deepEqual(sandwichOk, []);
+  assert.deepEqual(sandwichThinSerifOk, []);
+
+  const sandwichMostlyBuried = coveredText(
+    [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160, zSandwich: true }],
+    [{ low: 0, spread: 20, painted: 0.22, hidden: 0.875, side: 'right' }],
+  );
+  assert.equal(sandwichMostlyBuried.length, 1);
 
   const sandwichBuried = coveredText(
     [{ text: 'ATELIER', x: 40, y: 120, w: 900, h: 140, size: 160, zSandwich: true }],

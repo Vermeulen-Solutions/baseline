@@ -20,13 +20,14 @@ export function resolveOnnxCacheDir(
   platform = process.platform,
   homeDir = os.homedir(),
 ) {
+  const pathImpl = platform === 'win32' ? path.win32 : path.posix;
   const override = String(env?.BASELINE_ONNX_CACHE_DIR || '').trim();
-  if (override) return path.resolve(override);
+  if (override) return pathImpl.resolve(override);
   if (platform === 'win32') {
-    const localAppData = String(env?.LOCALAPPDATA || '').trim() || path.join(homeDir, 'AppData', 'Local');
-    return path.join(localAppData, 'baseline-onnx');
+    const localAppData = String(env?.LOCALAPPDATA || '').trim() || pathImpl.join(homeDir, 'AppData', 'Local');
+    return pathImpl.join(localAppData, 'baseline-onnx');
   }
-  return path.join(homeDir, '.cache', 'baseline-onnx');
+  return pathImpl.join(homeDir, '.cache', 'baseline-onnx');
 }
 
 function scrubSecret(message, secret) {

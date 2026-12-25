@@ -856,7 +856,20 @@ export function validateReferences(markdown, io = {}) {
 
   const bar = median(selected.filter(c => c.score && c.kind !== 'owner').map(c => designTotal(c.score)));
   const concepts = tableRows(text, 'Concepts against the bar');
-  if (!concepts) return [...errors, 'Missing the ### Concepts against the bar table: score each concept on the same card.'];
+  if (!concepts) {
+    // On Motion Tier: impression, Stage 4 skips standalone HTML audit/visual-concepts/ and folds direction
+    // comparison into two live Astro variants in the Stage 4.5 Kinetic Sandbox, so ### Concepts against the bar
+    // is deferred at Stage 4 (--require-references, io.deferBar) and required by Stage 5 (--require-comparison).
+    if (io.tier === 'impression' && io.deferBar) {
+      if (io.notes) {
+        io.notes.push(
+          'Stage 4.5 Kinetic Sandbox: score the two live Astro opening/stage variants in ### Concepts against the bar before Stage 5 (--require-comparison).',
+        );
+      }
+      return errors;
+    }
+    return [...errors, 'Missing the ### Concepts against the bar table: score each concept on the same card.'];
+  }
   // "chosen: <reason>", "chosen — <reason>" or "chosen (<reason>)" reads as chosen. A Stage 5 score of a built
   // page of the chosen direction is "built: <route> <note>": one trial marked every built row "not chosen"
   // because the table allowed one "chosen" row, though each was the chosen direction.
@@ -1152,6 +1165,7 @@ function main() {
         readFile: (file) => readFileSync(file, 'utf8'),
         deferBar,
         notes,
+        tier: motionTier(agentsMd),
         requireMeasured: requireRefs,
         requireKineticBenchmark: requireRefs && motionTier(agentsMd) === 'impression',
       }).map(error => `${REFERENCES_FILE}: ${error}`));
