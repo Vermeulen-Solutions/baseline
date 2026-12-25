@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFECT_KINDS,
+  auditMotion,
   computeRafStats,
   detectAsymmetricColumnVoid,
   detectBlankStageHole,
@@ -501,7 +503,8 @@ test('9-12. sticky-header-slice, asymmetric-column-void, gpu-surface-budget, and
   );
 
   // Duplicate seam candidates on a 3-column grid within a SINGLE stop must never self-accumulate to count >= 2,
-  // and distinct DOM containers sharing the generic `div.column-grid` signature must not merge into one run.
+  // distinct DOM containers sharing the generic `div.column-grid` signature must not merge into one run,
+  // and an alternating zig-zag container (1 stop 'right' void then 1 stop 'left' void) must not merge opposite sides.
   assert.deepEqual(
     detectAsymmetricColumnVoid([
       {
@@ -515,6 +518,18 @@ test('9-12. sticky-header-slice, asymmetric-column-void, gpu-surface-budget, and
         scrollY: 2600,
         containers: [
           { id: 'void-2', sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.62, sparseCoverage: 0.06, denseCoverage: 0.55, docTop: 2600, docBottom: 3100 },
+        ],
+      },
+      {
+        scrollY: 3200,
+        containers: [
+          { id: 'void-zigzag', sig: 'div.zigzag-grid', voidSide: 'right', voidWidthShare: 0.6, sparseCoverage: 0.04, denseCoverage: 0.6, docTop: 3200, docBottom: 3580 },
+        ],
+      },
+      {
+        scrollY: 3420,
+        containers: [
+          { id: 'void-zigzag', sig: 'div.zigzag-grid', voidSide: 'left', voidWidthShare: 0.6, sparseCoverage: 0.04, denseCoverage: 0.6, docTop: 3420, docBottom: 3800 },
         ],
       },
     ], { width: 1440, innerHeight: 900 }),
@@ -582,3 +597,61 @@ test('review-overlay Pause/Resume, speed hooks, and live --motion-* Tuner contro
   assert.match(overlayDomSrc, /--motion-parallax/);
   assert.match(overlayDomSrc, /--lenis-lerp/);
 });
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('Chromium runtime: auditMotion exempts direct <img> and aria-hidden <ShaderSurface> columns while catching real asymmetric-column-voids', async () => {
+    const svgUri =
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#2c241d"/></svg>');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      body { margin: 0; background: #121215; color: #f4f2ee; font-family: system-ui, sans-serif; }
+      main { display: block; }
+      .band { min-height: 620px; padding: 40px; box-sizing: border-box; }
+      .diptych { display: grid; grid-template-columns: 4fr 8fr; gap: 24px; min-height: 580px; align-items: stretch; }
+      .copy p { line-height: 1.6; margin: 0 0 18px; }
+    </style></head><body><main>
+      <section class="band">
+        <div id="diptych-direct-img" class="grid diptych">
+          <div class="copy"><h1>Direct media plate</h1><p>${'Craft ledger passage. '.repeat(28)}</p></div>
+          <img src="${svgUri}" alt="Plate" style="display:block;width:100%;height:560px;object-fit:cover;" />
+        </div>
+      </section>
+      <section class="band">
+        <div id="diptych-shader-aria" class="grid diptych">
+          <div class="copy"><h2>Shader column plate</h2><p>${'Optical field study. '.repeat(28)}</p></div>
+          <div class="shader-col"><div data-shader-surface style="position:relative;width:100%;height:560px;"><canvas aria-hidden="true" width="800" height="560" style="display:block;width:100%;height:560px;"></canvas></div></div>
+        </div>
+      </section>
+      <section class="band">
+        <div id="broken-empty-void" class="grid diptych">
+          <div class="copy"><h2>Unbalanced dead column</h2><p>${'Dense left rail beside dead right void. '.repeat(28)}</p></div>
+          <div class="empty-col"></div>
+        </div>
+      </section>
+    </main></body></html>`;
+
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const report = await auditMotion({
+        base: `http://127.0.0.1:${port}`,
+        routes: ['/'],
+        widths: [1440],
+        laptop: false,
+        maxRafP95: null,
+      });
+      const voidHits = report.glitches.filter((g) => g.kind === 'asymmetric-column-void');
+      assert.deepEqual(
+        voidHits.map((g) => g.target),
+        ['div#broken-empty-void.grid.diptych'],
+        'only the truly empty right column is flagged; direct <img> and aria-hidden <ShaderSurface> columns pass',
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+}

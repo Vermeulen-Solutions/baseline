@@ -924,11 +924,11 @@
   {
     "path": "src/components/ShaderSurface.astro",
     "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, optional ResponsiveImage photo textures (refract, glass, ripple) with zero-LCP-penalty underlay and zero-WebGL reduced-motion poster fallback, pointer proximity/velocity, and Lenis/native scroll velocity, with offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
-    "sha256": "756e7a414ffd439b017f736c97dee3700f3c45034bbe4af7e7350ded72c52df7"
+    "sha256": "e8b032d00d3c0a12b651cd7271db52ffbf9f130c75a63c2cee9e44637b6486d0"
   },
   {
     "path": "src/lib/shader-surface.ts",
     "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 7 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple), ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR, CORS fallback, persisted VRAM release across routes, CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
-    "sha256": "d384ce4c1ac2a7d82a5f3533165b5bd45894dc149a9db84e099bc2d22028afcd"
+    "sha256": "a1819e6d11f96c29fce917900091448a8267479806739f8dbcafe1b4ae0d1ce4"
   }
 ]

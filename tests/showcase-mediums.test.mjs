@@ -468,9 +468,60 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
     });
     assert.equal(lastHasTex, 1, 'returning to image route restores u_has_texture = 1');
     assert.equal(returnImgHost.dataset.shaderTextureReady, 'true');
+    detachReturnImg();
+
+    // Swapping persisted canvas to a route sharing the SAME already-uploaded photo preserves
+    // data-shader-texture-ready synchronously at astro:after-swap (zero opacity: 0 pop-off during VT).
+    const sameImgHost = makePhotoHost(persistedCanvas, heroImg, '50% 50%');
+    persistedCanvas.closest = (sel) => (sel === '[data-shader-surface]' ? sameImgHost : null);
+    const uploadsBeforeSameSwap = texUploads.length;
+    docListeners.get('astro:after-swap')?.();
+    assert.equal(sameImgHost.dataset.shaderTextureReady, 'true', 'same-photo swap keeps canvas visible at astro:after-swap');
+    assert.equal(texUploads.length, uploadsBeforeSameSwap, 'same-photo swap avoids redundant pixel reset or texture re-upload');
+    const detachSameImg = mountShaderSurface(sameImgHost, { preset: 'glass', hasImage: true, persist: true });
+    assert.equal(lastHasTex, 1);
+    detachSameImg();
+
+    // Swapping persisted canvas from Photo A to a DIFFERENT unloaded/pending Photo B synchronously
+    // releases Photo A VRAM back to a 1x1 fallback pixel (u_has_texture = 0) instead of leaking Photo A.
+    const pendingImgB = {
+      complete: false,
+      naturalWidth: 0,
+      naturalHeight: 0,
+      currentSrc: 'https://cdn.example/photo-b.webp',
+      getAttribute: (name) => (name === 'src' ? 'https://cdn.example/photo-b.webp' : null),
+      addEventListener: () => {},
+    };
+    const diffPendingHost = makePhotoHost(persistedCanvas, pendingImgB, '50% 50%');
+    persistedCanvas.closest = (sel) => (sel === '[data-shader-surface]' ? diffPendingHost : null);
+    const uploadsBeforeDiffSwap = texUploads.length;
+    docListeners.get('astro:after-swap')?.();
+    assert.ok(texUploads.length > uploadsBeforeDiffSwap && texUploads.at(-1)?.kind === 'pixel', 'different pending photo swap releases prior photo VRAM');
+    assert.equal(diffPendingHost.dataset.shaderTextureReady, undefined, 'pending photo B keeps poster visible until loaded');
+    const detachDiffPending = mountShaderSurface(diffPendingHost, { preset: 'glass', hasImage: true, persist: true });
+    assert.equal(lastHasTex, 0, 'pending photo B renders u_has_texture = 0 rather than stale Photo A');
+    detachDiffPending();
+
+    // Detached BFCache / swap context loss on the SAME preset clears stale handles and data-shader-texture-ready,
+    // and remounting once the context is healthy again rebuilds program, buffer, and photo texture cleanly.
+    const preLossHost = makePhotoHost(persistedCanvas, heroImg);
+    persistedCanvas.closest = (sel) => (sel === '[data-shader-surface]' ? preLossHost : null);
+    const detachPreLoss = mountShaderSurface(preLossHost, { preset: 'glass', hasImage: true, persist: true });
+    assert.equal(preLossHost.dataset.shaderTextureReady, 'true');
+    detachPreLoss();
+    let lostFlag = true;
+    texGl.isContextLost = () => lostFlag;
+    const detachWhileLost = mountShaderSurface(preLossHost, { preset: 'glass', hasImage: true, persist: true });
+    assert.equal(preLossHost.dataset.shaderTextureReady, undefined, 'reusing a lost persisted context reveals poster instead of dead canvas');
+    detachWhileLost();
+    lostFlag = false;
+    delete texGl.isContextLost;
+    const detachRecovered = mountShaderSurface(preLossHost, { preset: 'glass', hasImage: true, persist: true });
+    assert.equal(preLossHost.dataset.shaderTextureReady, 'true', 'remounting after detached context restore re-uploads photo texture');
+    assert.equal(lastHasTex, 1);
+    detachRecovered();
 
     // Switching to prefers-reduced-motion: reduce on an image route disposes the persisted WebGL context cleanly.
-    detachReturnImg();
     const rmSwapHost = makePhotoHost(persistedCanvas, heroImg);
     const detachRmSwap = mountShaderSurface(rmSwapHost, {
       preset: 'glass',
@@ -530,10 +581,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const onePxPng =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNkaGBgYAAAAIoAAf+c6ZcAAAAASUVORK5CYII=';
       const shaderStyle = /<style is:global>([\s\S]*?)<\/style>/.exec(read('src/components/ShaderSurface.astro'))?.[1] ?? '';
-      const respImgStyle = /<style>([\s\S]*?)<\/style>/.exec(read('src/components/ResponsiveImage.astro'))?.[1] ?? '';
+      // Emulate Astro's real compiled scoped CSS for ResponsiveImage.astro:
+      // `.image-fallback[data-astro-cid-tiuzxqxe] > img[data-astro-cid-tiuzxqxe]` (specificity 0,3,1).
+      const rawRespImgStyle = /<style>([\s\S]*?)<\/style>/.exec(read('src/components/ResponsiveImage.astro'))?.[1] ?? '';
+      const respImgStyle = rawRespImgStyle
+        .replace('.image-fallback > img', '.image-fallback[data-astro-cid-tiuzxqxe] > img[data-astro-cid-tiuzxqxe]')
+        .replace('.image-fallback {', '.image-fallback[data-astro-cid-tiuzxqxe] {');
       await page.setContent(`<!doctype html><html><head><style>${respImgStyle}\n${shaderStyle}</style></head><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
         <div id="host" class="shader-surface" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;--shader-focus:40% 30%;">
-          <div class="shader-surface__poster"><span class="image-fallback" style="aspect-ratio:16/9"><img src="${onePxPng}" alt="" /></span></div>
+          <div class="shader-surface__poster"><span class="image-fallback" data-astro-cid-tiuzxqxe style="aspect-ratio:16/9"><img data-astro-cid-tiuzxqxe src="${onePxPng}" alt="" /></span></div>
           <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
         </div>
       </body></html>`);

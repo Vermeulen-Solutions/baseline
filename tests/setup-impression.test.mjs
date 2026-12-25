@@ -523,11 +523,21 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         const onCustomRow = follower.querySelector('[data-cursor-text]')?.textContent;
         linkDefault.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 160 }));
         const onDefaultRow = follower.querySelector('[data-cursor-text]')?.textContent;
+        // Hover labeled row again, then tear down (simulating initMotion({ retune: true })) and remount:
+        // default label must restore to "Default dossier" rather than latching "Inspect piece".
+        linkCustom.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 120 }));
         stop();
-        return { onCustomRow, onDefaultRow };
+        const afterCleanup = follower.querySelector('[data-cursor-text]')?.textContent;
+        const stopRemount = cursorFollower(follower, { activeSelector: '.index-list__row, a[href]' });
+        linkDefault.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 160 }));
+        const afterRetuneDefault = follower.querySelector('[data-cursor-text]')?.textContent;
+        stopRemount();
+        return { onCustomRow, onDefaultRow, afterCleanup, afterRetuneDefault };
       }, helperJs);
       assert.equal(labelProbe.onCustomRow, 'Inspect piece', 'cursorFollower reads data-cursor-label on ancestor row wrapper');
       assert.equal(labelProbe.onDefaultRow, 'Default dossier', 'cursorFollower restores initial [data-cursor-text] label on rows without data-cursor-label');
+      assert.equal(labelProbe.afterCleanup, 'Default dossier', 'cursorFollower cleanup restores initial [data-cursor-text] label');
+      assert.equal(labelProbe.afterRetuneDefault, 'Default dossier', 'retuned cursorFollower preserves original default label');
       assert.deepEqual(errors, []);
       await context.close();
     } finally {

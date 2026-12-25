@@ -422,6 +422,9 @@ export function cursorFollower(
   return () => {
     controller.abort();
     gsap.killTweensOf(follower);
+    if (labelNode) {
+      labelNode.textContent = defaultLabel;
+    }
     delete follower.dataset.visible;
     delete follower.dataset.active;
   };

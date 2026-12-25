@@ -723,7 +723,7 @@ export function detectAsymmetricColumnVoid(
   const activeRuns = new Map();
   const bestCompleted = new Map();
 
-  const commitRun = (runKey, run) => {
+  const commitRun = (run) => {
     if (!run || run.count < minConsecutiveStops) return;
     const scrollSpan = Math.max(0, run.lastScrollY - run.firstScrollY);
     const docSpan =
@@ -732,9 +732,9 @@ export function detectAsymmetricColumnVoid(
         : 0;
     const spanPx = Math.max(scrollSpan, docSpan);
     if (spanPx < minSpanPx) return;
-    const prev = bestCompleted.get(runKey);
+    const prev = bestCompleted.get(run.containerKey);
     if (!prev || spanPx > prev.spanPx) {
-      bestCompleted.set(runKey, { ...run, spanPx });
+      bestCompleted.set(run.containerKey, { ...run, spanPx });
     }
   };
 
@@ -744,7 +744,9 @@ export function detectAsymmetricColumnVoid(
     for (const c of candidates) {
       if (!c || c.exempt) continue;
       const sig = c.sig || 'div.column-grid';
-      const runKey = c.id || sig;
+      const side = c.voidSide || 'right';
+      const containerKey = c.id || sig;
+      const runKey = `${containerKey}\0${side}`;
       const widthShare = Number(c.voidWidthShare ?? 0);
       const sparseCov = Number(c.sparseCoverage ?? 1);
       const denseCov = Number(c.denseCoverage ?? 0);
@@ -772,8 +774,9 @@ export function detectAsymmetricColumnVoid(
         if (docBottom !== undefined) existing.maxDocBottom = Math.max(existing.maxDocBottom, docBottom);
       } else {
         activeRuns.set(runKey, {
+          containerKey,
           sig,
-          side: c.voidSide || 'right',
+          side,
           count: 1,
           firstScrollY: stop.scrollY,
           lastScrollY: stop.scrollY,
@@ -787,13 +790,13 @@ export function detectAsymmetricColumnVoid(
     }
     for (const [runKey, run] of [...activeRuns.entries()]) {
       if (!matchedThisStop.has(runKey)) {
-        commitRun(runKey, run);
+        commitRun(run);
         activeRuns.delete(runKey);
       }
     }
   }
-  for (const [runKey, run] of activeRuns.entries()) {
-    commitRun(runKey, run);
+  for (const run of activeRuns.values()) {
+    commitRun(run);
   }
 
   const issues = [];
@@ -1814,17 +1817,29 @@ function samplePageStopInPage(auditColumns = true) {
     const collectLeafIntervals = (rootEl) => {
       const intervals = [];
       const LEAF_SEL =
-        'h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, img, picture, video, canvas, svg, table, pre, a, button, input, textarea, select, [role="img"]';
+        'h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, img, picture, video, canvas, svg, table, pre, a, button, input, textarea, select, [role="img"], [data-shader-surface], [data-ambient-video], .ui-specimen';
       const BLOCK_INNER_SEL = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, img, video, canvas, svg, table, pre';
-      for (const leaf of rootEl.querySelectorAll(LEAF_SEL)) {
-        if (leaf.closest('[hidden], template, [aria-hidden="true"]')) continue;
+      const candidates = [
+        ...(rootEl.matches?.(LEAF_SEL) ? [rootEl] : []),
+        ...rootEl.querySelectorAll(LEAF_SEL),
+      ];
+      for (const leaf of candidates) {
+        if (leaf.closest('[hidden], template')) continue;
         const tag = leaf.tagName.toLowerCase();
-        const isMediaOrControl = /^(?:img|picture|video|canvas|svg|a|button|input|textarea|select)$/.test(tag);
+        const isVisualPlate =
+          /^(?:img|picture|video|canvas|svg)$/.test(tag) ||
+          leaf.matches?.('[role="img"], [data-shader-surface], [data-ambient-video], .ui-specimen');
+        if (!isVisualPlate && leaf.closest('[aria-hidden="true"]')) continue;
+        const isMediaOrControl = isVisualPlate || /^(?:a|button|input|textarea|select)$/.test(tag);
         if (!isMediaOrControl && leaf.querySelector(BLOCK_INNER_SEL)) continue;
         if (effectiveAlpha(leaf) < 0.2) continue;
         const lr = leaf.getBoundingClientRect();
         if (lr.width < 4 || lr.height < 4) continue;
         intervals.push([lr.top, lr.bottom]);
+      }
+      if (!intervals.length && getComputedStyle(rootEl).backgroundImage !== 'none' && effectiveAlpha(rootEl) >= 0.2) {
+        const rr = rootEl.getBoundingClientRect();
+        if (rr.width >= 4 && rr.height >= 4) intervals.push([rr.top, rr.bottom]);
       }
       return intervals;
     };

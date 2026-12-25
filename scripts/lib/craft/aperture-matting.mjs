@@ -283,7 +283,7 @@ export async function tryOnnxMatting({
     const childRes = spawnSync(
       process.execPath,
       ['--input-type=module', '-e', ONNX_CHILD_SCRIPT, '--', entryUrl, publicPath, tmpInPath, tmpOutPath, mimeType],
-      { encoding: 'utf8', timeout: 120000, env },
+      { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024, env },
     );
     if (childRes.error) {
       return { ok: false, available: true, reason: `ONNX matting failed: ${childRes.error.message}` };

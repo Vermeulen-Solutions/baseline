@@ -512,6 +512,16 @@ function supportsTextureApi(gl: WebGLRenderingContext | WebGL2RenderingContext):
   );
 }
 
+function readPosterImg(hostEl: HTMLElement | null | undefined): HTMLImageElement | null {
+  if (!hostEl || typeof hostEl.querySelector !== 'function') return null;
+  return hostEl.querySelector<HTMLImageElement>('.shader-surface__poster img');
+}
+
+function readPosterSrc(img: HTMLImageElement | null | undefined): string {
+  if (!img) return '';
+  return img.currentSrc || (typeof img.getAttribute === 'function' ? img.getAttribute('src') : '') || '';
+}
+
 function resetToFallbackPixelTexture(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
   state: PersistedGpuState,
@@ -578,13 +588,35 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     gpu.detachHost = null;
     gpu.hostRef = host;
     const isLost = typeof gpu.gl.isContextLost === 'function' && gpu.gl.isContextLost();
+    const programInvalidated =
+      !isLost &&
+      Boolean(
+        gpu.compiled &&
+          typeof gpu.gl.isProgram === 'function' &&
+          !gpu.gl.isProgram(gpu.compiled.program),
+      );
     initialContextLost = isLost;
-    if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
-      if (isLost) {
-        gpu.compiled = null;
-        gpu.vertexSrc = vertexSrc;
-        gpu.fragmentSrc = fragmentSrc;
-      } else {
+    if (isLost) {
+      gpu.compiled = null;
+      gpu.buffer = null;
+      gpu.texture = null;
+      gpu.texWidth = 1;
+      gpu.texHeight = 1;
+      gpu.hasPhotoTexture = false;
+      gpu.uploadedSrc = '';
+      gpu.vertexSrc = vertexSrc;
+      gpu.fragmentSrc = fragmentSrc;
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+    } else if (programInvalidated) {
+      gpu.compiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+      gpu.vertexSrc = vertexSrc;
+      gpu.fragmentSrc = fragmentSrc;
+      gpu.buffer = gpu.gl.createBuffer();
+      gpu.texture = null;
+      resetToFallbackPixelTexture(gpu.gl, gpu);
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+    } else {
+      if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
         const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
         if (nextCompiled) {
           if (gpu.compiled) {
@@ -597,10 +629,24 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           gpu.fragmentSrc = fragmentSrc;
         }
       }
-    }
-    // Release multi-MB photo VRAM back to a 1x1 pixel when a persisted canvas swaps to a non-image route.
-    if (!hasImage && gpu.hasPhotoTexture) {
-      resetToFallbackPixelTexture(gpu.gl, gpu);
+      if (!gpu.buffer) {
+        gpu.buffer = gpu.gl.createBuffer();
+      }
+      if (!gpu.texture) {
+        resetToFallbackPixelTexture(gpu.gl, gpu);
+      }
+      // Release multi-MB photo VRAM back to a 1x1 pixel when a persisted canvas swaps to a non-image route
+      // or to an image route whose poster is a different (not yet uploaded) or unloaded resource.
+      if (gpu.hasPhotoTexture) {
+        const nextImg = hasImage ? readPosterImg(host) : null;
+        const nextSrc =
+          nextImg && nextImg.complete && nextImg.naturalWidth > 0 && nextImg.naturalHeight > 0
+            ? readPosterSrc(nextImg)
+            : '';
+        if (!hasImage || !nextSrc || nextSrc !== gpu.uploadedSrc) {
+          resetToFallbackPixelTexture(gpu.gl, gpu);
+        }
+      }
     }
   } else {
     const attrs: WebGLContextAttributes = {
@@ -789,9 +835,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     host.dataset.shaderReady = 'true';
   };
 
-  const posterImg = hasImage
-    ? host.querySelector<HTMLImageElement>('.shader-surface__poster img')
-    : null;
+  const posterImg = hasImage ? readPosterImg(host) : null;
   let corsFailedSrc = '';
 
   const uploadTextureFromSource = (
@@ -854,7 +898,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const syncPosterTexture = () => {
     if (!hasImage || !canTexture || !posterImg || hostDetached || contextLost || !gpu) return;
     if (!posterImg.complete || posterImg.naturalWidth <= 0 || posterImg.naturalHeight <= 0) return;
-    const currentSrc = posterImg.currentSrc || posterImg.getAttribute('src') || '';
+    const currentSrc = readPosterSrc(posterImg);
     if (!currentSrc || currentSrc === corsFailedSrc) return;
     if (gpu.hasPhotoTexture && gpu.uploadedSrc === currentSrc && gpu.texture) {
       host.dataset.shaderTextureReady = 'true';
@@ -877,14 +921,22 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         activeGpu.disposeGpu();
         return;
       }
-      // Synchronously release photo VRAM and clear stale photo pixels during astro:after-swap
+      // Synchronously reconcile photo VRAM and canvas visibility during astro:after-swap
       // (before View Transition ::view-transition-new snapshots or PageCurtain uncover, and before astro:page-load).
       if (activeGpu.hasPhotoTexture) {
         const incomingHost =
           typeof canvas.closest === 'function' ? canvas.closest<HTMLElement>('[data-shader-surface]') : null;
-        if (!incomingHost || incomingHost.dataset?.shaderHasImage !== 'true') {
+        const incomingHasImage = incomingHost?.dataset?.shaderHasImage === 'true';
+        const incomingImg = incomingHasImage ? readPosterImg(incomingHost) : null;
+        const incomingSrc =
+          incomingImg && incomingImg.complete && incomingImg.naturalWidth > 0 && incomingImg.naturalHeight > 0
+            ? readPosterSrc(incomingImg)
+            : '';
+        if (incomingHasImage && incomingHost && incomingSrc && incomingSrc === activeGpu.uploadedSrc) {
+          if (incomingHost.dataset) incomingHost.dataset.shaderTextureReady = 'true';
+        } else {
           resetToFallbackPixelTexture(activeGpu.gl, activeGpu);
-          if (typeof activeGpu.gl.clearColor === 'function' && typeof activeGpu.gl.clear === 'function') {
+          if (!incomingHasImage && typeof activeGpu.gl.clearColor === 'function' && typeof activeGpu.gl.clear === 'function') {
             const ground = incomingHost
               ? resolveTokenRgb(incomingHost, incomingHost.dataset?.shaderColorA || '--color-page', [0.07, 0.07, 0.09])
               : [0.07, 0.07, 0.09];
@@ -914,7 +966,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     };
   }
 
-  const shouldAnimate = () => !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
+  let liveReduced = Boolean(reducedMotion);
+  const shouldAnimate = () =>
+    !liveReduced && !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
@@ -1009,6 +1063,18 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   );
 
   document.addEventListener('visibilitychange', updateLoop, { signal: activeSignal });
+
+  if (options.reducedMotion === undefined && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const rmMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+    rmMedia.addEventListener?.(
+      'change',
+      () => {
+        liveReduced = rmMedia.matches;
+        updateLoop();
+      },
+      { signal: activeSignal },
+    );
+  }
 
   canvas.addEventListener(
     'webglcontextlost',
