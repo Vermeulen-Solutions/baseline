@@ -468,7 +468,7 @@ export async function runAperture(args, runtimeHooks = {}) {
       alphaMask,
       {
         defringe: !v['no-defringe'],
-        holeCheck: !v['no-hole-check'],
+        holeCheck: !v['no-hole-check'] && backendUsed === 'flood',
         contactShadow: Boolean(v['contact-shadow']),
         shadowSpill: Boolean(v['shadow-spill']),
         opticalSize,

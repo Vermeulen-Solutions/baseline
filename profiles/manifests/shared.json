@@ -163,6 +163,7 @@
     "scripts/lib/layout-grammars/story-sequence.mjs",
     "scripts/lib/layout-grammars/styles.json",
     "scripts/design-craft.mjs",
+    "scripts/process-runner.mjs",
     "tests/design-craft.test.mjs",
     "scripts/lib/craft/aperture-mask.mjs",
     "scripts/lib/craft/aperture-plate.mjs",

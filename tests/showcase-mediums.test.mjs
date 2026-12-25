@@ -5,6 +5,7 @@ import {
   SHADER_PRESETS,
   mountShaderSurface,
   parseCssRgbFallback,
+  parseFocusUv,
   resolveTokenRgb,
 } from '../src/lib/shader-surface.ts';
 
@@ -37,14 +38,33 @@ test('ShaderSurface presets expose coupled time, pointer, scroll, velocity, and 
   assert.match(astroSrc, /has\('_edit'\)/);
   assert.match(astroSrc, /emdash-toolbar/);
 
-  for (const name of ['caustics', 'wash', 'cloth', 'grain']) {
+  assert.match(astroSrc, /<ResponsiveImage/);
+  assert.match(astroSrc, /data-shader-has-image=\{hasImage \? 'true' : undefined\}/);
+  assert.match(astroSrc, /data-shader-texture-ready="true"/);
+  assert.match(astroSrc, /data-vt-hero-media=\{heroMedia \? '' : undefined\}/);
+  assert.match(astroSrc, /data-audit-crop-ok=\{hasImage \? '' : undefined\}/);
+
+  for (const name of ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple']) {
     const glsl = SHADER_PRESETS[name];
     assert.ok(typeof glsl === 'string' && glsl.length > 200, `${name} preset exists`);
+    assert.doesNotMatch(glsl, /#version\s+300\s+es/, `${name} stays GLSL 1.00 ES for WebGL1 + WebGL2 portability`);
+    assert.doesNotMatch(glsl, /\btexture\s*\(/, `${name} uses texture2D(), never GLSL 300 texture()`);
     for (const uniform of ['u_time', 'u_resolution', 'u_pointer', 'u_scroll', 'u_velocity', 'u_color_a', 'u_color_b', 'u_color_accent']) {
       assert.match(glsl, new RegExp(`\\b${uniform}\\b`), `${name} preset declares ${uniform}`);
     }
     assert.match(glsl, /gl_FragColor\s*=/);
   }
+  for (const optical of ['refract', 'glass', 'ripple']) {
+    assert.match(SHADER_PRESETS[optical], /texture2D\(u_texture,/);
+    assert.match(SHADER_PRESETS[optical], /\bbCoverUv\(/);
+    assert.match(SHADER_PRESETS[optical], /\bu_has_texture\b/);
+  }
+
+  assert.deepEqual(parseFocusUv(), [0.5, 0.5]);
+  assert.deepEqual(parseFocusUv('40% 25%'), [0.4, 0.25]);
+  assert.deepEqual(parseFocusUv('left top'), [0, 0]);
+  assert.deepEqual(parseFocusUv('right bottom'), [1, 1]);
+  assert.deepEqual(parseFocusUv('top'), [0.5, 0]);
 
   // Pure CSS color parser handles #rgb, #rrggbb, rgb(), oklch(), and fallback cleanly without misreading to black.
   assert.deepEqual(parseCssRgbFallback('#fff', [0, 0, 0]), [1, 1, 1]);
@@ -216,3 +236,368 @@ test('IndexList supports previewMode="floating" cursor tracking and vtTitle morp
   assert.match(indexSrc, /--index-pointer-y/);
   assert.match(indexSrc, /pointerleave/);
 });
+
+test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT upload, persisted VRAM release, CORS fallback, context loss)', () => {
+  let contextCalls = 0;
+  let createdTextures = 0;
+  let deletedTextures = 0;
+  let texUploads = [];
+  let texParams = [];
+  let lastHasTex = -1;
+  let lastTexFocus = [0, 0];
+  let throwSecurityOnImg = false;
+
+  const texGl = {
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    TRIANGLES: 0x0004,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE0: 0x84c0,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    CLAMP_TO_EDGE: 0x812f,
+    LINEAR: 0x2601,
+    UNPACK_FLIP_Y_WEBGL: 0x9240,
+    createShader: () => ({}),
+    shaderSource: () => {},
+    compileShader: () => {},
+    getShaderParameter: () => true,
+    deleteShader: () => {},
+    createProgram: () => ({}),
+    attachShader: () => {},
+    linkProgram: () => {},
+    getProgramParameter: () => true,
+    deleteProgram: () => {},
+    createBuffer: () => ({}),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    deleteBuffer: () => {},
+    getAttribLocation: () => 0,
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    viewport: () => {},
+    useProgram: () => {},
+    getUniformLocation: (_p, name) => ({ name }),
+    uniform1i: () => {},
+    uniform1f: (loc, v) => {
+      if (loc?.name === 'u_has_texture') lastHasTex = v;
+    },
+    uniform2f: (loc, x, y) => {
+      if (loc?.name === 'u_tex_focus') lastTexFocus = [Number(x.toFixed(2)), Number(y.toFixed(2))];
+    },
+    uniform3f: () => {},
+    activeTexture: () => {},
+    createTexture: () => {
+      createdTextures += 1;
+      return { id: createdTextures };
+    },
+    bindTexture: () => {},
+    deleteTexture: () => {
+      deletedTextures += 1;
+    },
+    pixelStorei: () => {},
+    texParameteri: (_target, pname, param) => {
+      texParams.push([pname, param]);
+    },
+    texImage2D: (...args) => {
+      if (args.length === 6) {
+        const src = args[5];
+        if (throwSecurityOnImg && src?.isCorsTainted) {
+          throw new Error('SecurityError: tainted cross-origin image');
+        }
+        texUploads.push({ kind: 'image', src: src?.currentSrc || src?.src || 'img' });
+      } else {
+        texUploads.push({ kind: 'pixel', width: args[3], height: args[4] });
+      }
+    },
+    drawArrays: () => {},
+  };
+
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevPerf = globalThis.performance;
+  const prevImg = globalThis.Image;
+
+  try {
+    const docListeners = new Map();
+    globalThis.performance = { now: () => 2000 };
+    globalThis.document = {
+      visibilityState: 'visible',
+      documentElement: { dataset: {} },
+      addEventListener: (name, fn) => { docListeners.set(name, fn); },
+      removeEventListener: (name, fn) => { if (docListeners.get(name) === fn) docListeners.delete(name); },
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+    };
+    globalThis.window = {
+      devicePixelRatio: 1,
+      scrollY: 0,
+      getComputedStyle: () => ({ getPropertyValue: () => '#111115' }),
+      addEventListener: () => {},
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+    };
+    globalThis.Image = class FakeImage {
+      constructor() {
+        this.crossOrigin = '';
+        this.naturalWidth = 1200;
+        this.naturalHeight = 800;
+      }
+      set src(url) {
+        this._src = url;
+        if (url.includes('cors-deny')) {
+          this.onerror?.();
+        } else {
+          this.onload?.();
+        }
+      }
+      get src() {
+        return this._src;
+      }
+    };
+
+    const makeCanvas = () => {
+      const canvasListeners = new Map();
+      return {
+        width: 0,
+        height: 0,
+        isConnected: true,
+        listeners: canvasListeners,
+        getContext: (kind) => {
+          if (kind === 'webgl2') {
+            contextCalls += 1;
+            return texGl;
+          }
+          return null;
+        },
+        addEventListener: (name, fn) => {
+          canvasListeners.set(name, fn);
+        },
+      };
+    };
+
+    const makePhotoHost = (canvas, posterImg, focus = '40% 25%') => ({
+      dataset: { shaderHasImage: 'true', shaderFocus: focus },
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }),
+      querySelector: (sel) => {
+        if (sel === 'canvas') return canvas;
+        if (sel === '.shader-surface__poster img') return posterImg;
+        return null;
+      },
+      canvas,
+    });
+
+    // 1. Reduced motion with image poster: allocates ZERO WebGL contexts!
+    const rmCanvas = makeCanvas();
+    const rmImg = { complete: true, naturalWidth: 1600, naturalHeight: 1000, currentSrc: '/hero.webp' };
+    const rmHost = makePhotoHost(rmCanvas, rmImg);
+    const disposeRm = mountShaderSurface(rmHost, { preset: 'glass', hasImage: true, reducedMotion: true });
+    assert.equal(contextCalls, 0, 'reducedMotion + hasImage must allocate zero WebGL contexts');
+    assert.equal(rmHost.dataset.shaderTextureReady, undefined);
+    disposeRm();
+
+    // 2. Photo upload + NPOT CLAMP_TO_EDGE / LINEAR + [fx, 1 - fy] focus uniform + persistId VRAM release on non-image swap.
+    const persistedCanvas = makeCanvas();
+    const heroImg = {
+      complete: true,
+      naturalWidth: 1920,
+      naturalHeight: 1280,
+      currentSrc: '/hero-1920.webp',
+      addEventListener: () => {},
+    };
+    const imgHost = makePhotoHost(persistedCanvas, heroImg, '40% 25%');
+    const detachImg = mountShaderSurface(imgHost, {
+      preset: 'glass',
+      hasImage: true,
+      focus: '40% 25%',
+      persist: true,
+    });
+    assert.equal(contextCalls, 1);
+    assert.equal(imgHost.dataset.shaderTextureReady, 'true');
+    assert.equal(lastHasTex, 1);
+    assert.deepEqual(lastTexFocus, [0.4, 0.75], 'u_tex_focus flips Y to match UNPACK_FLIP_Y_WEBGL');
+    assert.ok(texParams.some(([p, v]) => p === texGl.TEXTURE_WRAP_S && v === texGl.CLAMP_TO_EDGE));
+    assert.ok(texParams.some(([p, v]) => p === texGl.TEXTURE_MIN_FILTER && v === texGl.LINEAR));
+
+    // Context loss clears data-shader-texture-ready so poster shows; restore re-uploads photo texture.
+    persistedCanvas.listeners.get('webglcontextlost')?.({ preventDefault: () => {} });
+    assert.equal(imgHost.dataset.shaderTextureReady, undefined);
+    persistedCanvas.listeners.get('webglcontextrestored')?.();
+    assert.equal(imgHost.dataset.shaderTextureReady, 'true');
+    detachImg();
+
+    // Swapping persisted canvas to a non-image route releases photo VRAM back to 1x1 fallback pixel!
+    const nonImgHost = {
+      dataset: {},
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }),
+      querySelector: (sel) => (sel === 'canvas' ? persistedCanvas : null),
+      canvas: persistedCanvas,
+    };
+    const detachNonImg = mountShaderSurface(nonImgHost, {
+      preset: 'caustics',
+      hasImage: false,
+      persist: true,
+    });
+    assert.equal(lastHasTex, 0, 'non-image swap clears u_has_texture');
+    assert.equal(texUploads.at(-1)?.kind, 'pixel', 'non-image swap releases photo VRAM to 1x1 pixel');
+    detachNonImg();
+    persistedCanvas.isConnected = false;
+    docListeners.get('astro:after-swap')?.();
+    assert.ok(deletedTextures >= 1, 'disposing persisted GPU deletes texture');
+
+    // 3. CORS SecurityError with unrecoverable cross-origin URL falls back cleanly to poster (canvas stays hidden).
+    throwSecurityOnImg = true;
+    const corsCanvas = makeCanvas();
+    const taintedImg = {
+      isCorsTainted: true,
+      complete: true,
+      naturalWidth: 1200,
+      naturalHeight: 800,
+      currentSrc: 'https://cdn.example/cors-deny.jpg',
+      addEventListener: () => {},
+    };
+    const corsHost = makePhotoHost(corsCanvas, taintedImg);
+    const disposeCors = mountShaderSurface(corsHost, { preset: 'refract', hasImage: true });
+    assert.equal(corsHost.dataset.shaderTextureReady, undefined, 'failed CORS upload keeps poster visible');
+    disposeCors();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.performance = prevPerf;
+    globalThis.Image = prevImg;
+  }
+});
+
+// Local Chromium WebGL2 + WebGL1 compilation, real photo upload, reduced-motion 0-context, and context-loss test.
+// Run locally with BASELINE_UI_BROWSER_TESTS=1.
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('Chromium runtime: all 7 ShaderSurface GLSL presets compile in WebGL2 & WebGL1, upload photo textures, and recover from context loss with zero pageerror', async () => {
+    const { chromium } = await import('@playwright/test');
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(msg.text());
+      });
+
+      const onePxPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNkaGBgYAAAAIoAAf+c6ZcAAAAASUVORK5CYII=';
+      await page.setContent(`<!doctype html><html><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
+        <div id="host" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;">
+          <div class="shader-surface__poster"><img src="${onePxPng}" alt="" width="4" height="4" /></div>
+          <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
+        </div>
+      </body></html>`);
+
+      const result = await page.evaluate(async (presets) => {
+        const compileAll = (contextKind) => {
+          const c = document.createElement('canvas');
+          const gl = c.getContext(contextKind);
+          if (!gl) return { supported: false, compiled: [] };
+          const vsSrc = `attribute vec2 a_pos; varying vec2 v_uv; void main(){ v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+          const compiled = [];
+          for (const [name, fsSrc] of Object.entries(presets)) {
+            const vs = gl.createShader(gl.VERTEX_SHADER);
+            gl.shaderSource(vs, vsSrc);
+            gl.compileShader(vs);
+            if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+              throw new Error(`${contextKind} VS failed for ${name}: ${gl.getShaderInfoLog(vs)}`);
+            }
+            const fs = gl.createShader(gl.FRAGMENT_SHADER);
+            gl.shaderSource(fs, fsSrc);
+            gl.compileShader(fs);
+            if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+              throw new Error(`${contextKind} FS failed for ${name}: ${gl.getShaderInfoLog(fs)}`);
+            }
+            const prog = gl.createProgram();
+            gl.attachShader(prog, vs);
+            gl.attachShader(prog, fs);
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+              throw new Error(`${contextKind} link failed for ${name}: ${gl.getProgramInfoLog(prog)}`);
+            }
+            compiled.push(name);
+            gl.deleteProgram(prog);
+            gl.deleteShader(vs);
+            gl.deleteShader(fs);
+          }
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+          return { supported: true, compiled };
+        };
+        return {
+          webgl2: compileAll('webgl2'),
+          webgl1: compileAll('webgl'),
+        };
+      }, SHADER_PRESETS);
+
+      assert.equal(result.webgl2.compiled.length, 7);
+      assert.equal(result.webgl1.compiled.length, 7);
+
+      // Mount the real shader-surface.ts module inside Chromium and verify live photo upload,
+      // context loss/restore, and 0-context reducedMotion fast path.
+      const ts = (await import('typescript')).default;
+      const runtimeJs = ts
+        .transpileModule(read('src/lib/shader-surface.ts'), {
+          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        })
+        .outputText
+        .replace(/export\s*\{[^}]*\};?/g, '')
+        .replace(/export\s+/g, '');
+      const liveCheck = await page.evaluate(async (modSource) => {
+        const fn = new Function(`${modSource}\nreturn { mountShaderSurface };`);
+        const { mountShaderSurface: mount } = fn();
+        const host = document.getElementById('host');
+        const canvas = host.querySelector('canvas');
+
+        // 1. Reduced-motion + hasImage allocates zero WebGL contexts.
+        let ctxCalls = 0;
+        const origGetCtx = canvas.getContext.bind(canvas);
+        canvas.getContext = (...args) => {
+          ctxCalls += 1;
+          return origGetCtx(...args);
+        };
+        const disposeRm = mount(host, { preset: 'glass', hasImage: true, reducedMotion: true });
+        const rmZeroCtx = ctxCalls === 0;
+        disposeRm();
+
+        // 2. Full motion uploads poster image texture and recovers across WEBGL_lose_context.
+        const disposeFull = mount(host, { preset: 'glass', hasImage: true, focus: '40% 30%', reducedMotion: false });
+        const readyBeforeLoss = host.dataset.shaderTextureReady === 'true';
+        const gl = origGetCtx('webgl2') || origGetCtx('webgl');
+        const loseExt = gl?.getExtension('WEBGL_lose_context');
+        let clearedOnLoss = true;
+        let restoredCleanly = true;
+        if (loseExt) {
+          loseExt.loseContext();
+          await new Promise((r) => setTimeout(r, 40));
+          clearedOnLoss = host.dataset.shaderTextureReady === undefined;
+          loseExt.restoreContext();
+          await new Promise((r) => setTimeout(r, 60));
+          restoredCleanly = host.dataset.shaderTextureReady === 'true';
+        }
+        disposeFull();
+        return { rmZeroCtx, readyBeforeLoss, clearedOnLoss, restoredCleanly };
+      }, runtimeJs);
+
+      assert.equal(liveCheck.rmZeroCtx, true);
+      assert.equal(liveCheck.readyBeforeLoss, true);
+      assert.equal(liveCheck.clearedOnLoss, true);
+      assert.equal(liveCheck.restoredCleanly, true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}

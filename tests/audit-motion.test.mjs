@@ -5,15 +5,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFECT_KINDS,
+  computeRafStats,
+  detectAsymmetricColumnVoid,
   detectBlankStageHole,
   detectContinuousTextOverlap,
   detectDynamicSoftPhoto,
+  detectFramePacingJank,
+  detectGpuSurfaceBudget,
   detectHeroFoucFlash,
   detectInteractiveFilterStuck,
   detectPinnedStageClip,
   detectReducedMotionStuck,
   detectSmoothScrollConflict,
   detectStickyDeadZone,
+  detectStickyHeaderSlice,
   detectTransformDoubleOffset,
   detectTweenConflictSnap,
   evaluateMotionTelemetry,
@@ -41,6 +46,8 @@ test('audit:motion CLI argument validation', () => {
   assert.equal(parsed.json, true);
   assert.equal(parsed.out, 'report.json');
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--no-laptop']).laptop, false);
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--max-raf-p95', '42']).maxRafP95, 42);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--max-raf-p95', '0']), /--max-raf-p95/);
   assert.equal(parseArgs(['--help']).help, true);
 
   assert.equal(heightForWidth(390), 844);
@@ -186,6 +193,33 @@ test('3. sticky-dead-zone flags > 0.8 * innerHeight of frozen wheel travel and p
     ),
     false,
   );
+
+  // Linearly advancing ScrollTrigger.progress must NOT mask a visually frozen stage when childStates are motionless.
+  const progressMaskedFrozen = detectStickyDeadZone([{
+    sig: 'div.frozen-despite-progress',
+    innerHeight: 900,
+    samples: Array.from({ length: 8 }, (_, idx) => ({
+      scrollY: 400 + idx * 140,
+      pinned: true,
+      progress: idx * 0.14,
+      childStates: [{ x: 0, y: 0, scale: 1, opacity: 1 }],
+    })),
+  }]);
+  assert.equal(progressMaskedFrozen.length, 1);
+  assert.equal(progressMaskedFrozen[0].kind, 'sticky-dead-zone');
+
+  // Active full-stage WebGL canvas or playing video registers as visual progress without false positives.
+  const activeShaderStage = detectStickyDeadZone([{
+    sig: 'div.shader-stage',
+    innerHeight: 900,
+    samples: Array.from({ length: 8 }, (_, idx) => ({
+      scrollY: 400 + idx * 140,
+      pinned: true,
+      progress: idx * 0.14,
+      childStates: [{ x: 0, y: 0, scale: 1, opacity: 1, mediaActive: true, scrollBucket: idx }],
+    })),
+  }]);
+  assert.deepEqual(activeShaderStage, []);
 });
 
 test('4. continuous-text-overlap and blank-stage-hole catch mid-crossfade collisions and empty holes', () => {
@@ -395,7 +429,7 @@ test('8. transform-percent-double-offset catches CSS translate(%) + GSAP yPercen
 });
 
 test('evaluateMotionTelemetry aggregates all defect classes and formats reports cleanly', () => {
-  assert.equal(DEFECT_KINDS.length, 11);
+  assert.equal(DEFECT_KINDS.length, 15);
   const glitches = evaluateMotionTelemetry({
     beforeMount: [{ id: 'h1', sig: 'h1', opacity: 1, top: 80 }],
     afterMount: [{ id: 'h1', sig: 'h1', opacity: 0, top: 80 }],
@@ -403,17 +437,80 @@ test('evaluateMotionTelemetry aggregates all defect classes and formats reports 
     smoothScroll: { htmlScrollBehavior: 'smooth', hasLenis: true },
     transformDoubleOffsets: [{ sig: 'span.line', axis: 'y', usedPercent: true, authoredPixel: false, residualPx: 72, sizePx: 68, percentAtRest: 0 }],
     reducedMotionElements: [{ sig: 'h1', tag: 'h1', opacity: 0, clipped: false }],
+    headerSlices: [
+      { scrollY: 2200, target: 'div.rack-stage', itemSig: 'h2.rack-title', text: 'Selected hardware', headerSig: 'header.site-header', slicePx: 24, cause: 'stage-release-slice' },
+      { scrollY: 2260, target: 'div.rack-stage', itemSig: 'h2.rack-title', text: 'Selected hardware', headerSig: 'header.site-header', slicePx: 28, cause: 'stage-release-slice' },
+    ],
+    columnVoidStops: [
+      { scrollY: 2700, containers: [{ sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.59, sparseCoverage: 0.04, denseCoverage: 0.62, docTop: 2768, docBottom: 3260 }] },
+      { scrollY: 2840, containers: [{ sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.59, sparseCoverage: 0.0, denseCoverage: 0.54, docTop: 2908, docBottom: 3260 }] },
+    ],
+    gpu: { peakActiveWebglCanvases: 3, peakPlayingVideos: 1, peakConcurrentGpuPlates: 4, isSoftwareRenderer: false },
+    rafDeltas: Array.from({ length: 20 }, (_, i) => (i >= 18 ? 64 : 16.7)),
   }, { route: '/work', width: 1440 });
 
   assert.deepEqual(
     glitches.map((g) => g.kind),
-    ['hero-fouc-flash', 'interactive-filter-stuck', 'smooth-scroll-conflict', 'transform-percent-double-offset', 'reduced-motion-stuck'],
+    [
+      'hero-fouc-flash',
+      'interactive-filter-stuck',
+      'smooth-scroll-conflict',
+      'transform-percent-double-offset',
+      'reduced-motion-stuck',
+      'sticky-header-slice',
+      'asymmetric-column-void',
+      'gpu-surface-budget',
+      'frame-pacing-jank',
+    ],
   );
   assert.ok(glitches.every((g) => g.route === '/work' && g.width === 1440));
   const text = formatMotionReport({ routes: ['/work'], widths: [1440], glitches });
-  assert.match(text, /5 glitches/);
+  assert.match(text, /9 glitches/);
   assert.match(text, /\[hero-fouc-flash\] \/work @ 1440px/);
   assert.match(text, /\[transform-percent-double-offset\] \/work @ 1440px/);
+  assert.match(text, /\[sticky-header-slice\] \/work @ 1440px/);
+  assert.match(text, /\[asymmetric-column-void\] \/work @ 1440px/);
+  assert.match(text, /\[gpu-surface-budget\] \/work @ 1440px/);
+  assert.match(text, /\[frame-pacing-jank\] \/work @ 1440px/);
+});
+
+test('9-12. sticky-header-slice, asymmetric-column-void, gpu-surface-budget, and hardware-gated frame-pacing-jank handle edge cases cleanly', () => {
+  // sticky-header-slice requires >= 2 stops and ignores [data-z-sandwich] stages.
+  assert.deepEqual(
+    detectStickyHeaderSlice([
+      { scrollY: 1800, target: 'div.stage', itemSig: 'h2', slicePx: 18 },
+      { scrollY: 1840, target: 'div.z-stage', itemSig: 'h2', slicePx: 30, zSandwich: true },
+      { scrollY: 1880, target: 'div.z-stage', itemSig: 'h2', slicePx: 32, zSandwich: true },
+    ]),
+    [],
+  );
+
+  // asymmetric-column-void skips narrow phone viewports, <55% minor sidebars, and short non-spanning bands.
+  const voidStops = [
+    { scrollY: 3000, containers: [{ sig: 'div.folio', voidSide: 'right', voidWidthShare: 0.58, sparseCoverage: 0.05, denseCoverage: 0.58, docTop: 3068, docBottom: 3500 }] },
+    { scrollY: 3120, containers: [{ sig: 'div.folio', voidSide: 'right', voidWidthShare: 0.58, sparseCoverage: 0.0, denseCoverage: 0.48, docTop: 3188, docBottom: 3500 }] },
+  ];
+  assert.equal(detectAsymmetricColumnVoid(voidStops, { width: 1440, innerHeight: 900 }).length, 1);
+  assert.deepEqual(detectAsymmetricColumnVoid(voidStops, { width: 390, innerHeight: 844 }), []);
+  assert.deepEqual(
+    detectAsymmetricColumnVoid([
+      { scrollY: 1000, containers: [{ sig: 'div.sidebar-title', voidSide: 'left', voidWidthShare: 0.32, sparseCoverage: 0.05, denseCoverage: 0.75, docTop: 1000, docBottom: 1600 }] },
+      { scrollY: 1140, containers: [{ sig: 'div.sidebar-title', voidSide: 'left', voidWidthShare: 0.32, sparseCoverage: 0.02, denseCoverage: 0.75, docTop: 1140, docBottom: 1600 }] },
+    ], { width: 1440, innerHeight: 900 }),
+    [],
+  );
+
+  // gpu-surface-budget allows <= 2 WebGL + <= 1 video (<= 3 combined) and flags > 2 WebGL, > 2 video, or > 3 combined.
+  assert.deepEqual(detectGpuSurfaceBudget({ peakActiveWebglCanvases: 2, peakPlayingVideos: 1, peakConcurrentGpuPlates: 3 }), []);
+  assert.equal(detectGpuSurfaceBudget({ peakActiveWebglCanvases: 2, peakPlayingVideos: 2, peakConcurrentGpuPlates: 4 }).length, 1);
+
+  // frame-pacing-jank gates out software WebGL renderers unless explicit --max-raf-p95 is provided.
+  const stats = computeRafStats([...Array.from({ length: 18 }, () => 16.6), 58, 62]);
+  assert.equal(stats.rafSamples, 20);
+  assert.ok(stats.rafP95Ms >= 58);
+  assert.deepEqual(detectFramePacingJank({ ...stats, isSoftwareRenderer: true }), []);
+  assert.equal(detectFramePacingJank({ ...stats, isSoftwareRenderer: true }, { maxRafP95Ms: 45 }).length, 1);
+  assert.equal(detectFramePacingJank({ ...stats, isSoftwareRenderer: false }).length, 1);
 });
 
 test('check-quality opening arrival settle waits 2200ms only when data-motion-ready is true', async () => {

@@ -923,12 +923,12 @@
   },
   {
     "path": "src/components/ShaderSurface.astro",
-    "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, pointer proximity, and Lenis/native scroll velocity, with static reduced-motion initial frame, offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
-    "sha256": "560e4d9f7e4043599880916896885583213cd1bdf589802d277f80d7c8e886d6"
+    "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, optional ResponsiveImage photo textures (refract, glass, ripple) with zero-LCP-penalty underlay and zero-WebGL reduced-motion poster fallback, pointer proximity/velocity, and Lenis/native scroll velocity, with offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
+    "sha256": "d294862fd4f5c83a13ad1f67ebe59cd651541f44ee7b681fb82c034849a331db"
   },
   {
     "path": "src/lib/shader-surface.ts",
-    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 4 built-in GLSL presets (caustics, wash, cloth, grain), CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
-    "sha256": "1fc467a151d31f049ec92a38842593fa354f2a4fd4d39297c029f4d532a20a48"
+    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 7 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple), ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR, CORS fallback, persisted VRAM release across routes, CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
+    "sha256": "c1207d47322eaa599be8b86ff6f29e4a4773e76ddbc7d1e05ffc6979bbdd357e"
   }
 ]

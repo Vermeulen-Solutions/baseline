@@ -41,7 +41,19 @@ export const patterns = {
   close:['finish','Center terms beside the action.','.CCAA.','C/A'],
   receipt:['finish','Stack title, total and action.','.TTTT./.LLLL./.AAAA.','T/L/A'],
   return:['finish','Keep choice beside next step.','WWWCCC/WWWAAA','W/C/A'],
-  signature:['finish','Action below one short passage.','.TTTT./.CCCC./.AAAA.','T/C/A']
+  signature:['finish','Action below one short passage.','.TTTT./.CCCC./.AAAA.','T/C/A'],
+  apertureStage:['stage','Full-bleed 100svh aperture stage with docked corner HUD.','WWWWWW/TTCC.A','WWWW/TTCC/AAAA'],
+  sandwichStage:['stage','Z-axis depth sandwich: monumental type behind foreground cutout.','.TTTT./.WWWW./CC..AA','TTTT/WWWW/CCAA'],
+  instrumentStage:['stage','Synchronized full stage with live schematic datum and control.','WWWWDD/WWWWCA','WWWW/DDDD/CCAA'],
+  bleedCounter:['diptych','Dominant bleed plate balanced by an offset detail across open ground.','WWWW../WWWWDD/..CCDD','WWWW/.CCC/..DD'],
+  splitTension:['diptych','Asymmetric plates separated by negative space with quiet caption.','TT..DD/WWWWDD/..CC..','TTT./WWWW/.DDD/.CCC'],
+  cantileverPair:['diptych','High detail cantilevered over a wide counter-drifting plate.','DD.TTT/..WWWW/..CCCC','DD../TTTT/WWWW/CCCC'],
+  floatingIndex:['index','Borderless hairline index with cursor-coupled floating preview plate.','TT..../LLLLWW/LLLLWW','TTTT/LLLL/WWWW'],
+  monumentIndex:['index','Monumental section lead beside live preview rows without cell borders.','TTLLLL/WWLLLL/CCLLLL','TT../WWWW/LLLL/CCCC'],
+  stageRoster:['index','Active stage plate paired with a ruled selection index.','WWWWTT/WWWWLL/WWWWCA','WWWW/TTTT/LLLL/CCAA'],
+  monumentCurtain:['curtain','Full-bleed closing curtain with monumental fitted wordmark and single threshold.','WWWWWW/TTTTTT/.CCAA.','WWWW/TTTT/CC../AAAA'],
+  thresholdCurtain:['curtain','Atmospheric closing ground with monumental invitation and quiet hairline.','TTTTTT/WWWWWW/CC..AA','TTTT/WWWW/CCCC/AAAA'],
+  portalCurtain:['curtain','Refracted closing plate framing a single commission action.','.TTTT./WWWWWW/..AA..','TTTT/WWWW/.AA.']
 };
 
 // Draw whole pages. Compare the image span and neighbors at both sizes.
@@ -76,14 +88,14 @@ export function composition(parts,source,seed=0) {
       if(last?.id===pick.id)cost+=6;
       if(last?.order===pick.order)cost+=24;
       if(/[TLC]/.test(pick.order[0])&&last?.order.endsWith(pick.order[0]))cost+=pick.order[0]==='T'?24:4;
-      if(last?.order.includes('L')&&p.part==='finish'&&pick.order.includes('L'))cost+=6;
+      if(last?.order.includes('L')&&['finish','curtain'].includes(p.part)&&pick.order.includes('L'))cost+=6;
       if(second){
         if(pick.side&&last.side&&second.side)cost+=24;
         if(pick.scale===last.scale&&pick.scale===second.scale)cost+=9;
         if(pick.lead===last.lead&&pick.lead===second.lead)cost+=(third?.lead===pick.lead?12:1);
       }
       third=second;second=last;last=pick;
-      return {...p,pattern:pick.id,mirror:next()>.5&&!['rows','aside','finish'].includes(p.part)};
+      return {...p,pattern:pick.id,mirror:next()>.5&&!['rows','aside','finish','curtain'].includes(p.part)};
     });
     if(cost<score){score=cost;best=run;}
   }

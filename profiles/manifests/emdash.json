@@ -100,7 +100,6 @@
     "src/dev/emdash-styleguide-fixtures.ts",
     "scripts/dev-tools-middleware.mjs",
     "scripts/check-emdash-current.mjs",
-    "scripts/process-runner.mjs",
     "src/plugins/.gitkeep",
     "src/plugins/README.md",
     "scripts/audit-html-integrity.mjs",

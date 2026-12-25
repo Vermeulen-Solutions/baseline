@@ -1,18 +1,38 @@
 ---
 /**
  * Atmospheric WebGL2 / WebGL1 fragment-shader surface (<ShaderSurface>).
- * Zero external npm dependencies; couples CSS design tokens (including OKLCH), pointer proximity,
- * and Lenis / native scroll velocity. Renders a static initial frame under prefers-reduced-motion,
- * pauses offscreen or in hidden tabs, and falls back to a smooth CSS token wash when WebGL is disabled.
+ * Zero external npm dependencies; couples CSS design tokens (including OKLCH), optional
+ * ResponsiveImage photo textures (refract, glass, ripple), pointer proximity/velocity,
+ * and Lenis / native scroll velocity. Renders a static initial frame (or zero-WebGL static
+ * ResponsiveImage when an image is supplied) under prefers-reduced-motion, pauses offscreen
+ * or in hidden tabs, and falls back to the poster image or a smooth CSS token wash when WebGL is disabled.
  */
 import type { HTMLAttributes } from 'astro/types';
+import ResponsiveImage from './ResponsiveImage.astro';
+import type { ResponsiveImageProps } from '../lib/responsive-image';
 import type { ShaderPresetName } from '../lib/shader-surface';
 
 interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
-  /** Built-in atmospheric preset (`caustics`, `wash`, `cloth`, or `grain`). */
+  /** Built-in atmospheric or optical preset (`caustics`, `wash`, `cloth`, `grain`, `refract`, `glass`, or `ripple`). */
   preset?: ShaderPresetName;
   /** Optional custom GLSL fragment shader (GLSL 1.00 ES or `#version 300 es`). */
   fragment?: string;
+  /** Optional photograph rendered via ResponsiveImage and sampled as `u_texture` in optical presets. */
+  image?: ResponsiveImageProps['src'];
+  /** Alias for `image` matching AmbientVideo poster semantics. */
+  poster?: ResponsiveImageProps['src'];
+  /** Accessible description when the photograph carries editorial meaning; empty string when decorative. */
+  alt?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  sizes?: string;
+  /** Eager high-priority image loading for first-screen hero stages (zero LCP penalty while shader hydrates). */
+  priority?: boolean;
+  /** CSS object-position focus point (for example `50% 35%`), matched by `bCoverUv()` in GLSL. */
+  focus?: string;
+  /** Mark as destination of a card or index-row Cross-Document View Transition morph (`data-vt-hero-media`). */
+  heroMedia?: boolean;
+  optimizeImage?: boolean;
   /** Primary ground token or CSS color (default `--color-page`). */
   colorA?: string;
   /** Secondary field token or CSS color (default `--color-surface`). */
@@ -38,6 +58,16 @@ interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
 const {
   preset = 'caustics',
   fragment,
+  image,
+  poster,
+  alt = '',
+  imageWidth,
+  imageHeight,
+  sizes,
+  priority = false,
+  focus,
+  heroMedia = false,
+  optimizeImage = true,
   colorA = '--color-page',
   colorB = '--color-surface',
   colorAccent = '--color-action',
@@ -53,11 +83,16 @@ const {
   ...attributes
 } = Astro.props;
 
-const ratioRule = typeof aspect === 'string' && /^[\d.\s/]{1,24}$/.test(aspect)
-  ? `--shader-aspect: ${aspect}`
-  : undefined;
+const sourceImage = image ?? poster;
+const hasImage = Boolean(sourceImage);
+const safeFocus =
+  typeof focus === 'string' && /^[\w\s%.-]{1,40}$/.test(focus.trim()) ? focus.trim() : '50% 50%';
+const ratioRule =
+  typeof aspect === 'string' && /^[\d.\s/]{1,24}$/.test(aspect) ? `--shader-aspect: ${aspect}` : undefined;
+const focusRule = hasImage ? `--shader-focus: ${safeFocus}` : undefined;
 const shouldFill = fill ?? !ratioRule;
-const inlineStyle = [ratioRule, typeof style === 'string' ? style : undefined].filter(Boolean).join('; ') || undefined;
+const inlineStyle =
+  [ratioRule, focusRule, typeof style === 'string' ? style : undefined].filter(Boolean).join('; ') || undefined;
 const hasOverlay = Astro.slots.has('default');
 ---
 
@@ -73,9 +108,27 @@ const hasOverlay = Astro.slots.has('default');
   data-shader-intensity={String(intensity)}
   data-shader-max-dpr={String(maxDpr)}
   data-shader-persist={persistId ? 'true' : undefined}
+  data-shader-has-image={hasImage ? 'true' : undefined}
+  data-shader-focus={hasImage ? safeFocus : undefined}
+  data-vt-hero-media={heroMedia ? '' : undefined}
+  data-audit-crop-ok={hasImage ? '' : undefined}
   data-fill={shouldFill ? '' : undefined}
   style={inlineStyle}
 >
+  {hasImage && sourceImage && (
+    <div class="shader-surface__poster">
+      <ResponsiveImage
+        src={sourceImage}
+        alt={alt}
+        width={imageWidth}
+        height={imageHeight}
+        sizes={sizes ?? (bleed ? '100vw' : '(max-width: 88rem) 100vw, 88rem')}
+        loading={priority ? 'eager' : 'lazy'}
+        fetchpriority={priority ? 'high' : undefined}
+        optimize={optimizeImage}
+      />
+    </div>
+  )}
   <canvas
     class="shader-surface__canvas"
     aria-hidden="true"
@@ -111,13 +164,35 @@ const hasOverlay = Astro.slots.has('default');
     block-size: 100%;
   }
 
+  :where(.shader-surface__poster),
   :where(.shader-surface__canvas) {
     position: absolute;
     inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where(.shader-surface__poster .image-fallback),
+  :where(.shader-surface__poster img) {
     display: block;
     inline-size: 100%;
     block-size: 100%;
+    max-inline-size: none;
+    object-fit: cover;
+    object-position: var(--shader-focus, 50% 50%);
+  }
+
+  :where(.shader-surface__canvas) {
+    display: block;
     pointer-events: none;
+  }
+
+  :where(.shader-surface[data-shader-has-image="true"] .shader-surface__canvas) {
+    opacity: 0;
+  }
+
+  :where(.shader-surface[data-shader-has-image="true"][data-shader-texture-ready="true"] .shader-surface__canvas) {
+    opacity: 1;
   }
 
   :where(.shader-surface__content) {
@@ -125,6 +200,18 @@ const hasOverlay = Astro.slots.has('default');
     z-index: var(--z-raised);
     inline-size: 100%;
     block-size: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :where(.shader-surface[data-shader-has-image="true"] .shader-surface__canvas) {
+      transition: opacity var(--duration-slower) var(--ease-smooth);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(.shader-surface[data-shader-has-image="true"] .shader-surface__canvas) {
+      display: none;
+    }
   }
 }
 </style>
@@ -152,6 +239,8 @@ const hasOverlay = Astro.slots.has('default');
           intensity: Number.parseFloat(host.dataset.shaderIntensity || '1') || 1,
           maxDpr: Number.parseFloat(host.dataset.shaderMaxDpr || '1.5') || 1.5,
           persist: host.dataset.shaderPersist === 'true',
+          hasImage: host.dataset.shaderHasImage === 'true',
+          focus: host.dataset.shaderFocus,
           reducedMotion,
           signal,
         });
