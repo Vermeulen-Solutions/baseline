@@ -18,11 +18,13 @@ import {
   detectInteractiveFilterStuck,
   detectPinnedStageClip,
   detectReducedMotionStuck,
+  detectSingleBeatPin,
   detectSmoothScrollConflict,
   detectStickyDeadZone,
   detectStickyHeaderSlice,
   detectTransformDoubleOffset,
   detectTweenConflictSnap,
+  detectZSandwichWordBisection,
   evaluateMotionTelemetry,
   formatMotionReport,
   heightForWidth,
@@ -431,10 +433,32 @@ test('8. transform-percent-double-offset catches CSS translate(%) + GSAP yPercen
 });
 
 test('evaluateMotionTelemetry aggregates all defect classes and formats reports cleanly', () => {
-  assert.equal(DEFECT_KINDS.length, 15);
+  assert.equal(DEFECT_KINDS.length, 17);
   const glitches = evaluateMotionTelemetry({
     beforeMount: [{ id: 'h1', sig: 'h1', opacity: 1, top: 80 }],
     afterMount: [{ id: 'h1', sig: 'h1', opacity: 0, top: 80 }],
+    stickyStages: [
+      {
+        sig: 'div.z-stage',
+        innerHeight: 900,
+        stageWidth: 1440,
+        pinTravelPx: 1620,
+        samples: Array.from({ length: 5 }, (_, i) => ({
+          scrollY: 900 + i * 180,
+          pinned: true,
+          childStates: [{ id: 'c-1', cx: 720, cy: 450 - i * 4, scale: 1, opacity: 1, areaShare: 0.3 }],
+          zSandwich: {
+            backCenter: { x: 720, y: 450 - i * 2 },
+            subjectCenter: { x: 760, y: 460 - i * 4 },
+            opaqueW: 180,
+            opaqueH: 420,
+            ...(i === 0
+              ? { bisectedWords: [{ word: 'bronze', fragments: ['bro', 'e'], minFragmentLen: 1, struckCount: 2, wordLen: 6 }] }
+              : {}),
+          },
+        })),
+      },
+    ],
     filterProbes: [{ groupSig: 'div.archive', filterValue: 'lighting', items: [{ sig: 'article.card', opacity: 0 }] }],
     smoothScroll: { htmlScrollBehavior: 'smooth', hasLenis: true },
     transformDoubleOffsets: [{ sig: 'span.line', axis: 'y', usedPercent: true, authoredPixel: false, residualPx: 72, sizePx: 68, percentAtRest: 0 }],
@@ -455,6 +479,8 @@ test('evaluateMotionTelemetry aggregates all defect classes and formats reports 
     glitches.map((g) => g.kind),
     [
       'hero-fouc-flash',
+      'z-sandwich-word-bisection',
+      'single-beat-pin',
       'interactive-filter-stuck',
       'smooth-scroll-conflict',
       'transform-percent-double-offset',
@@ -467,8 +493,10 @@ test('evaluateMotionTelemetry aggregates all defect classes and formats reports 
   );
   assert.ok(glitches.every((g) => g.route === '/work' && g.width === 1440));
   const text = formatMotionReport({ routes: ['/work'], widths: [1440], glitches });
-  assert.match(text, /9 glitches/);
+  assert.match(text, /11 glitches/);
   assert.match(text, /\[hero-fouc-flash\] \/work @ 1440px/);
+  assert.match(text, /\[z-sandwich-word-bisection\] \/work @ 1440px/);
+  assert.match(text, /\[single-beat-pin\] \/work @ 1440px/);
   assert.match(text, /\[transform-percent-double-offset\] \/work @ 1440px/);
   assert.match(text, /\[sticky-header-slice\] \/work @ 1440px/);
   assert.match(text, /\[asymmetric-column-void\] \/work @ 1440px/);
@@ -549,6 +577,157 @@ test('9-12. sticky-header-slice, asymmetric-column-void, gpu-surface-budget, and
   assert.equal(detectFramePacingJank({ ...stats, isSoftwareRenderer: false }).length, 1);
 });
 
+test('13-15. z-sandwich-word-bisection, single-beat-pin, and disallowed root data-audit-void-ok guard catch anti-patterns cleanly', () => {
+  // 1. z-sandwich-word-bisection flags static/tiny-drift bisected words and allows counter-gliding X reveal.
+  const staticBisected = detectZSandwichWordBisection([
+    {
+      sig: 'div.z-sandwich-stage',
+      samples: [
+        {
+          scrollY: 900,
+          pinned: true,
+          zSandwich: {
+            backCenter: { x: 720, y: 460 },
+            subjectCenter: { x: 780, y: 490 },
+            opaqueW: 164,
+            opaqueH: 420,
+            bisectedWords: [
+              { word: 'mass', fragments: ['ass'], minFragmentLen: 3, struckCount: 1, wordLen: 4 },
+              { word: 'bronze', fragments: ['bro', 'e'], minFragmentLen: 1, struckCount: 2, wordLen: 6 },
+            ],
+          },
+        },
+        {
+          scrollY: 1600,
+          pinned: true,
+          zSandwich: {
+            backCenter: { x: 720, y: 430 },
+            subjectCenter: { x: 780, y: 425 },
+            opaqueW: 170,
+            opaqueH: 430,
+          },
+        },
+      ],
+    },
+  ]);
+  assert.equal(staticBisected.length, 1);
+  assert.equal(staticBisected[0].kind, 'z-sandwich-word-bisection');
+  assert.deepEqual(staticBisected[0].words, ['mass', 'bronze']);
+  assert.match(staticBisected[0].detail, /"mass" -> "ass", "bronze" -> "bro"\+"e"/);
+
+  const counterGliding = detectZSandwichWordBisection([
+    {
+      sig: 'div.z-sandwich-stage',
+      samples: [
+        {
+          scrollY: 900,
+          pinned: true,
+          zSandwich: {
+            backCenter: { x: 640, y: 460 },
+            subjectCenter: { x: 820, y: 490 },
+            opaqueW: 164,
+            opaqueH: 420,
+            bisectedWords: [{ word: 'mass', fragments: ['ass'], minFragmentLen: 3, struckCount: 1, wordLen: 4 }],
+          },
+        },
+        {
+          scrollY: 1800,
+          pinned: true,
+          zSandwich: {
+            backCenter: { x: 830, y: 430 },
+            subjectCenter: { x: 690, y: 425 },
+            opaqueW: 170,
+            opaqueH: 430,
+          },
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(counterGliding, [], 'counter-gliding X reveal >= max(48, opaqueW * 0.55) clears bisection');
+
+  // 2. single-beat-pin flags tall pins (>= 1.45 * innerHeight) with tiny drift or micro-SVG strokes, and passes real multi-beat stages.
+  const tinyDriftWithSmallSvg = detectSingleBeatPin([
+    {
+      sig: 'div.single-beat-stage',
+      innerHeight: 900,
+      stageWidth: 1440,
+      pinTravelPx: 1350, // 250svh track (1.5 * innerHeight)
+      samples: Array.from({ length: 8 }, (_, idx) => ({
+        scrollY: 900 + idx * 190,
+        pinned: true,
+        childStates: [
+          { id: 'subject', cx: 720, cy: 500 - idx * 9, scale: 0.96 + idx * 0.008, opacity: 1, areaShare: 0.28 },
+          { id: 'corner-svg', cx: 980, cy: 760, scale: 1, opacity: 1, isSvg: true, areaShare: 0.035, dashOffset: 240 - idx * 30 },
+        ],
+      })),
+    },
+  ]);
+  assert.equal(tinyDriftWithSmallSvg.length, 1);
+  assert.equal(tinyDriftWithSmallSvg[0].kind, 'single-beat-pin');
+
+  // Sequential beat caption crossfade (dOpacity = 1), counter-gliding X (dx = 0.19), clip-path wipe ('inset(18%)' -> 'none'), and short pins all pass!
+  const cleanMultiBeatStages = detectSingleBeatPin([
+    {
+      sig: 'div.beat-caption-stage',
+      innerHeight: 900,
+      stageWidth: 1440,
+      pinTravelPx: 1620,
+      samples: Array.from({ length: 6 }, (_, idx) => ({
+        scrollY: 900 + idx * 260,
+        pinned: true,
+        childStates: [{ id: 'cap-1', cx: 400, cy: 720, scale: 1, opacity: idx < 3 ? 1 : 0, areaShare: 0.08 }],
+      })),
+    },
+    {
+      sig: 'div.aperture-wipe-stage',
+      innerHeight: 900,
+      stageWidth: 1440,
+      pinTravelPx: 1620,
+      samples: Array.from({ length: 6 }, (_, idx) => ({
+        scrollY: 900 + idx * 260,
+        pinned: true,
+        childStates: [
+          {
+            id: 'plate',
+            cx: 720,
+            cy: 450,
+            scale: 1,
+            opacity: 1,
+            clipPath: idx < 4 ? `inset(${18 - idx * 4}% ${18 - idx * 4}% round 32px)` : 'none',
+          },
+        ],
+      })),
+    },
+    {
+      sig: 'div.short-handoff-pin',
+      innerHeight: 900,
+      stageWidth: 1440,
+      pinTravelPx: 900, // 200svh (1.0 * innerHeight < 1.45 threshold)
+      samples: Array.from({ length: 5 }, (_, idx) => ({
+        scrollY: 900 + idx * 200,
+        pinned: true,
+        childStates: [{ id: 'plate', cx: 720, cy: 450 - idx * 6, scale: 1, opacity: 1 }],
+      })),
+    },
+  ]);
+  assert.deepEqual(cleanMultiBeatStages, []);
+
+  // 3. Disallowed root data-audit-void-ok on html/body/main emits asymmetric-column-void even with 0 scroll stops.
+  const rootExempt = detectAsymmetricColumnVoid([], {
+    width: 1440,
+    innerHeight: 900,
+    disallowedVoidOkTargets: ['main'],
+  });
+  assert.equal(rootExempt.length, 1);
+  assert.equal(rootExempt[0].kind, 'asymmetric-column-void');
+  assert.equal(rootExempt[0].cause, 'disallowed-root-void-exemption');
+  assert.equal(rootExempt[0].target, 'main');
+  assert.deepEqual(
+    detectAsymmetricColumnVoid([], { width: 390, innerHeight: 844, disallowedVoidOkTargets: ['main'] }),
+    [],
+  );
+});
+
 test('check-quality opening arrival settle waits 2200ms only when data-motion-ready is true', async () => {
   // 1. Authored motion page where theatrical 1.2s-1.8s hero settles cleanly within 2200ms -> passes.
   let reads = 0;
@@ -599,7 +778,7 @@ test('review-overlay Pause/Resume, speed hooks, and live --motion-* Tuner contro
 });
 
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
-  test('Chromium runtime: auditMotion exempts direct <img> and aria-hidden <ShaderSurface> columns while catching real asymmetric-column-voids', async () => {
+  test('Chromium runtime: auditMotion exempts direct <img>, aria-hidden <ShaderSurface>, and section-scoped data-audit-void-ok while rejecting root <main data-audit-void-ok> and catching descendant voids', async () => {
     const svgUri =
       'data:image/svg+xml;utf8,' +
       encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#2c241d"/></svg>');
@@ -609,7 +788,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       .band { min-height: 620px; padding: 40px; box-sizing: border-box; }
       .diptych { display: grid; grid-template-columns: 4fr 8fr; gap: 24px; min-height: 580px; align-items: stretch; }
       .copy p { line-height: 1.6; margin: 0 0 18px; }
-    </style></head><body><main>
+    </style></head><body><main data-audit-void-ok>
       <section class="band">
         <div id="diptych-direct-img" class="grid diptych">
           <div class="copy"><h1>Direct media plate</h1><p>${'Craft ledger passage. '.repeat(28)}</p></div>
@@ -620,6 +799,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         <div id="diptych-shader-aria" class="grid diptych">
           <div class="copy"><h2>Shader column plate</h2><p>${'Optical field study. '.repeat(28)}</p></div>
           <div class="shader-col"><div data-shader-surface style="position:relative;width:100%;height:560px;"><canvas aria-hidden="true" width="800" height="560" style="display:block;width:100%;height:560px;"></canvas></div></div>
+        </div>
+      </section>
+      <section class="band" data-audit-void-ok>
+        <div id="scoped-intentional-pause" class="grid diptych">
+          <div class="copy"><h2>Scoped architectural pause</h2><p>${'Intentional section-level quiet space. '.repeat(28)}</p></div>
+          <div class="empty-col"></div>
         </div>
       </section>
       <section class="band">
@@ -646,9 +831,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       });
       const voidHits = report.glitches.filter((g) => g.kind === 'asymmetric-column-void');
       assert.deepEqual(
-        voidHits.map((g) => g.target),
-        ['div#broken-empty-void.grid.diptych'],
-        'only the truly empty right column is flagged; direct <img> and aria-hidden <ShaderSurface> columns pass',
+        voidHits.map((g) => [g.target, g.cause || 'column-void']),
+        [
+          ['main', 'disallowed-root-void-exemption'],
+          ['div#broken-empty-void.grid.diptych', 'column-void'],
+        ],
+        'root <main data-audit-void-ok> is flagged AND does not mask #broken-empty-void, while section-scoped data-audit-void-ok, direct <img>, and aria-hidden <ShaderSurface> pass',
       );
     } finally {
       await new Promise((resolve) => server.close(resolve));

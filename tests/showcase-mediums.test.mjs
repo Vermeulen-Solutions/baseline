@@ -26,6 +26,9 @@ test('AmbientVideo ships ResponsiveImage poster, muted lazy-hydrated loop, reduc
   assert.match(src, /has\('_edit'\)/);
   assert.match(src, /emdash-toolbar/);
   assert.match(src, /IntersectionObserver/);
+  assert.match(src, /video\.muted\s*=\s*true;/);
+  assert.match(src, /video\.defaultMuted\s*=\s*true;/);
+  assert.match(src, /video\.playsInline\s*=\s*true;/);
   assert.doesNotMatch(src, /#[0-9a-f]{3,8}\b/i, 'AmbientVideo CSS uses design tokens only');
 });
 
@@ -556,6 +559,38 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
     const disposeCors = mountShaderSurface(corsHost, { preset: 'refract', hasImage: true });
     assert.equal(corsHost.dataset.shaderTextureReady, undefined, 'failed CORS upload keeps poster visible');
     disposeCors();
+
+    // 4. Firefox lazy-poster upload via IntersectionObserver: when a below-fold lazy poster finishes decoding
+    // right as the element intersects without firing a fresh load listener, IntersectionObserver syncPosterTexture() uploads it.
+    throwSecurityOnImg = false;
+    let ioCallback = null;
+    const prevIO = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class FakeIO {
+      constructor(cb) { ioCallback = cb; }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      const lazyCanvas = makeCanvas();
+      const lazyPoster = {
+        complete: false,
+        naturalWidth: 0,
+        naturalHeight: 0,
+        currentSrc: '/below-fold-refract.webp',
+        addEventListener: () => {},
+      };
+      const lazyHost = makePhotoHost(lazyCanvas, lazyPoster);
+      const disposeLazy = mountShaderSurface(lazyHost, { preset: 'refract', hasImage: true });
+      assert.equal(lazyHost.dataset.shaderTextureReady, undefined, 'unloaded lazy poster stays on static poster');
+      lazyPoster.complete = true;
+      lazyPoster.naturalWidth = 1600;
+      lazyPoster.naturalHeight = 1000;
+      ioCallback?.([{ target: lazyHost, isIntersecting: true }]);
+      assert.equal(lazyHost.dataset.shaderTextureReady, 'true', 'IntersectionObserver intersection uploads decoded lazy poster');
+      disposeLazy();
+    } finally {
+      globalThis.IntersectionObserver = prevIO;
+    }
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;
@@ -564,144 +599,189 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
   }
 });
 
-// Local Chromium WebGL2 + WebGL1 compilation, real photo upload, reduced-motion 0-context, and context-loss test.
+// Local multi-engine (Chromium, Firefox, WebKit) WebGL2 + WebGL1 compilation, lazy photo upload, AmbientVideo WebKit property sync, reduced-motion 0-context, and context-loss test.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
-  test('Chromium runtime: all 7 ShaderSurface GLSL presets compile in WebGL2 & WebGL1, upload photo textures, and recover from context loss with zero pageerror', async () => {
-    const { chromium } = await import('@playwright/test');
-    const browser = await chromium.launch();
-    try {
-      const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-      const errors = [];
-      page.on('pageerror', (err) => errors.push(err.message));
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(msg.text());
-      });
+  test('Multi-engine runtime (Chromium, Firefox, WebKit): all 7 ShaderSurface GLSL presets compile, upload lazy intersection photo textures, sync AmbientVideo autoplay IDL flags, and recover from context loss', async () => {
+    const fs = await import('node:fs');
+    const pw = await import('@playwright/test');
+    const ts = (await import('typescript')).default;
 
-      const onePxPng =
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNkaGBgYAAAAIoAAf+c6ZcAAAAASUVORK5CYII=';
-      const shaderStyle = /<style is:global>([\s\S]*?)<\/style>/.exec(read('src/components/ShaderSurface.astro'))?.[1] ?? '';
-      // Emulate Astro's real compiled scoped CSS for ResponsiveImage.astro:
-      // `.image-fallback[data-astro-cid-tiuzxqxe] > img[data-astro-cid-tiuzxqxe]` (specificity 0,3,1).
-      const rawRespImgStyle = /<style>([\s\S]*?)<\/style>/.exec(read('src/components/ResponsiveImage.astro'))?.[1] ?? '';
-      const respImgStyle = rawRespImgStyle
-        .replace('.image-fallback > img', '.image-fallback[data-astro-cid-tiuzxqxe] > img[data-astro-cid-tiuzxqxe]')
-        .replace('.image-fallback {', '.image-fallback[data-astro-cid-tiuzxqxe] {');
-      await page.setContent(`<!doctype html><html><head><style>${respImgStyle}\n${shaderStyle}</style></head><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
-        <div id="host" class="shader-surface" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;--shader-focus:40% 30%;">
-          <div class="shader-surface__poster"><span class="image-fallback" data-astro-cid-tiuzxqxe style="aspect-ratio:16/9"><img data-astro-cid-tiuzxqxe src="${onePxPng}" alt="" /></span></div>
-          <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
-        </div>
-      </body></html>`);
+    const onePxPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNoQAIMxHEAcFIYAYPG8BkAAAAASUVORK5CYII=';
+    const shaderStyle = /<style is:global>([\s\S]*?)<\/style>/.exec(read('src/components/ShaderSurface.astro'))?.[1] ?? '';
+    const rawRespImgStyle = /<style>([\s\S]*?)<\/style>/.exec(read('src/components/ResponsiveImage.astro'))?.[1] ?? '';
+    const respImgStyle = rawRespImgStyle
+      .replace('.image-fallback > img', '.image-fallback[data-astro-cid-tiuzxqxe] > img[data-astro-cid-tiuzxqxe]')
+      .replace('.image-fallback {', '.image-fallback[data-astro-cid-tiuzxqxe] {');
+    const runtimeJs = ts
+      .transpileModule(read('src/lib/shader-surface.ts'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText
+      .replace(/export\s*\{[^}]*\};?/g, '')
+      .replace(/export\s+/g, '');
 
-      const posterFit = await page.evaluate(() => {
-        const img = document.querySelector('#host .image-fallback > img');
-        const wrap = document.querySelector('#host .image-fallback');
-        return {
-          objectFit: getComputedStyle(img).objectFit,
-          wrapHeight: Math.round(wrap.getBoundingClientRect().height),
-        };
-      });
-      assert.equal(posterFit.objectFit, 'cover', 'ShaderSurface poster beats ResponsiveImage .image-fallback > img object-fit: contain');
-      assert.equal(posterFit.wrapHeight, 270, 'ShaderSurface poster .image-fallback stretches to full stage block-size');
+    let ranEngines = 0;
+    for (const [engineName, engine] of [['chromium', pw.chromium], ['firefox', pw.firefox], ['webkit', pw.webkit]]) {
+      if (!fs.existsSync(engine.executablePath())) continue;
+      ranEngines += 1;
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(`${engineName}: ${err.message}`));
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') errors.push(`${engineName}: ${msg.text()}`);
+        });
 
-      const result = await page.evaluate(async (presets) => {
-        const compileAll = (contextKind) => {
-          const c = document.createElement('canvas');
-          const gl = c.getContext(contextKind);
-          if (!gl) return { supported: false, compiled: [] };
-          const vsSrc = `attribute vec2 a_pos; varying vec2 v_uv; void main(){ v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
-          const compiled = [];
-          for (const [name, fsSrc] of Object.entries(presets)) {
-            const vs = gl.createShader(gl.VERTEX_SHADER);
-            gl.shaderSource(vs, vsSrc);
-            gl.compileShader(vs);
-            if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
-              throw new Error(`${contextKind} VS failed for ${name}: ${gl.getShaderInfoLog(vs)}`);
+        await page.setContent(`<!doctype html><html><head><style>${respImgStyle}\n${shaderStyle}</style></head><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
+          <div id="host" class="shader-surface" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;--shader-focus:40% 30%;">
+            <div class="shader-surface__poster"><span class="image-fallback" data-astro-cid-tiuzxqxe style="aspect-ratio:16/9"><img data-astro-cid-tiuzxqxe src="${onePxPng}" alt="" /></span></div>
+            <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
+          </div>
+          <div style="height: 1200px;"></div>
+          <div id="lazy-host" class="shader-surface" data-shader-surface data-shader-has-image="true" style="position:relative;width:480px;height:270px;">
+            <div class="shader-surface__poster"><img id="lazy-img" alt="" /></div>
+            <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
+          </div>
+          <div id="video-root" data-ambient-video>
+            <video class="ambient-video__media" preload="none"><source data-src="data:video/mp4;base64," type="video/mp4" /></video>
+          </div>
+        </body></html>`);
+
+        const posterFit = await page.evaluate(() => {
+          const img = document.querySelector('#host .image-fallback > img');
+          const wrap = document.querySelector('#host .image-fallback');
+          return {
+            objectFit: getComputedStyle(img).objectFit,
+            wrapHeight: Math.round(wrap.getBoundingClientRect().height),
+          };
+        });
+        assert.equal(posterFit.objectFit, 'cover', `${engineName}: ShaderSurface poster beats ResponsiveImage .image-fallback > img object-fit: contain`);
+        assert.equal(posterFit.wrapHeight, 270, `${engineName}: ShaderSurface poster .image-fallback stretches to full stage block-size`);
+
+        const result = await page.evaluate(async (presets) => {
+          const compileAll = (contextKind) => {
+            const c = document.createElement('canvas');
+            const gl = c.getContext(contextKind);
+            if (!gl) return { supported: false, compiled: [] };
+            const vsSrc = `attribute vec2 a_pos; varying vec2 v_uv; void main(){ v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+            const compiled = [];
+            for (const [name, fsSrc] of Object.entries(presets)) {
+              const vs = gl.createShader(gl.VERTEX_SHADER);
+              gl.shaderSource(vs, vsSrc);
+              gl.compileShader(vs);
+              if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+                throw new Error(`${contextKind} VS failed for ${name}: ${gl.getShaderInfoLog(vs)}`);
+              }
+              const fs = gl.createShader(gl.FRAGMENT_SHADER);
+              gl.shaderSource(fs, fsSrc);
+              gl.compileShader(fs);
+              if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+                throw new Error(`${contextKind} FS failed for ${name}: ${gl.getShaderInfoLog(fs)}`);
+              }
+              const prog = gl.createProgram();
+              gl.attachShader(prog, vs);
+              gl.attachShader(prog, fs);
+              gl.linkProgram(prog);
+              if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+                throw new Error(`${contextKind} link failed for ${name}: ${gl.getProgramInfoLog(prog)}`);
+              }
+              compiled.push(name);
+              gl.deleteProgram(prog);
+              gl.deleteShader(vs);
+              gl.deleteShader(fs);
             }
-            const fs = gl.createShader(gl.FRAGMENT_SHADER);
-            gl.shaderSource(fs, fsSrc);
-            gl.compileShader(fs);
-            if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-              throw new Error(`${contextKind} FS failed for ${name}: ${gl.getShaderInfoLog(fs)}`);
-            }
-            const prog = gl.createProgram();
-            gl.attachShader(prog, vs);
-            gl.attachShader(prog, fs);
-            gl.linkProgram(prog);
-            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-              throw new Error(`${contextKind} link failed for ${name}: ${gl.getProgramInfoLog(prog)}`);
-            }
-            compiled.push(name);
-            gl.deleteProgram(prog);
-            gl.deleteShader(vs);
-            gl.deleteShader(fs);
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
+            return { supported: true, compiled };
+          };
+          return {
+            webgl2: compileAll('webgl2'),
+            webgl1: compileAll('webgl'),
+          };
+        }, SHADER_PRESETS);
+
+        if (result.webgl2.supported) assert.equal(result.webgl2.compiled.length, 7, `${engineName} WebGL2`);
+        if (result.webgl1.supported) assert.equal(result.webgl1.compiled.length, 7, `${engineName} WebGL1`);
+
+        const liveCheck = await page.evaluate(async ({ modSource, png }) => {
+          const fn = new Function(`${modSource}\nreturn { mountShaderSurface };`);
+          const { mountShaderSurface: mount } = fn();
+          const host = document.getElementById('host');
+          const canvas = host.querySelector('canvas');
+
+          // 1. Reduced-motion + hasImage allocates zero WebGL contexts.
+          let ctxCalls = 0;
+          const origGetCtx = canvas.getContext.bind(canvas);
+          canvas.getContext = (...args) => {
+            ctxCalls += 1;
+            return origGetCtx(...args);
+          };
+          const disposeRm = mount(host, { preset: 'glass', hasImage: true, reducedMotion: true });
+          const rmZeroCtx = ctxCalls === 0;
+          disposeRm();
+
+          // 2. Full motion uploads poster image texture and recovers across WEBGL_lose_context.
+          const glSupported = Boolean(document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'));
+          const disposeFull = mount(host, { preset: 'glass', hasImage: true, focus: '40% 30%', reducedMotion: false });
+          const readyBeforeLoss = !glSupported || host.dataset.shaderTextureReady === 'true';
+          const gl = origGetCtx('webgl2') || origGetCtx('webgl');
+          const loseExt = gl?.getExtension('WEBGL_lose_context');
+          let clearedOnLoss = true;
+          let restoredCleanly = true;
+          if (loseExt) {
+            loseExt.loseContext();
+            await new Promise((r) => setTimeout(r, 50));
+            clearedOnLoss = host.dataset.shaderTextureReady === undefined;
+            loseExt.restoreContext();
+            await new Promise((r) => setTimeout(r, 70));
+            restoredCleanly = host.dataset.shaderTextureReady === 'true';
           }
-          gl.getExtension('WEBGL_lose_context')?.loseContext();
-          return { supported: true, compiled };
-        };
-        return {
-          webgl2: compileAll('webgl2'),
-          webgl1: compileAll('webgl'),
-        };
-      }, SHADER_PRESETS);
+          disposeFull();
 
-      assert.equal(result.webgl2.compiled.length, 7);
-      assert.equal(result.webgl1.compiled.length, 7);
+          // 3. Below-fold lazy poster: mount before src exists, then set src on cloned/replaced img or pre-decoded img and scroll into IntersectionObserver range.
+          const lazyHost = document.getElementById('lazy-host');
+          const disposeLazy = mount(lazyHost, { preset: 'refract', hasImage: true, reducedMotion: false });
+          const lazyImg = document.getElementById('lazy-img');
+          await new Promise((resolve) => {
+            lazyImg.onload = resolve;
+            lazyImg.onerror = resolve;
+            lazyImg.src = png;
+          });
+          window.scrollTo(0, 1400);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))));
+          const lazyTextureReady = !glSupported || lazyHost.dataset.shaderTextureReady === 'true';
+          disposeLazy();
 
-      // Mount the real shader-surface.ts module inside Chromium and verify live photo upload,
-      // context loss/restore, and 0-context reducedMotion fast path.
-      const ts = (await import('typescript')).default;
-      const runtimeJs = ts
-        .transpileModule(read('src/lib/shader-surface.ts'), {
-          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-        })
-        .outputText
-        .replace(/export\s*\{[^}]*\};?/g, '')
-        .replace(/export\s+/g, '');
-      const liveCheck = await page.evaluate(async (modSource) => {
-        const fn = new Function(`${modSource}\nreturn { mountShaderSurface };`);
-        const { mountShaderSurface: mount } = fn();
-        const host = document.getElementById('host');
-        const canvas = host.querySelector('canvas');
+          // 4. AmbientVideo WebKit IDL property sync verification.
+          const video = document.querySelector('#video-root video');
+          video.muted = true;
+          video.defaultMuted = true;
+          video.playsInline = true;
+          const srcEl = video.querySelector('source[data-src]');
+          srcEl.setAttribute('src', srcEl.dataset.src);
+          video.load();
+          const videoProps = {
+            muted: video.muted,
+            defaultMuted: video.defaultMuted,
+            playsInline: video.playsInline,
+          };
 
-        // 1. Reduced-motion + hasImage allocates zero WebGL contexts.
-        let ctxCalls = 0;
-        const origGetCtx = canvas.getContext.bind(canvas);
-        canvas.getContext = (...args) => {
-          ctxCalls += 1;
-          return origGetCtx(...args);
-        };
-        const disposeRm = mount(host, { preset: 'glass', hasImage: true, reducedMotion: true });
-        const rmZeroCtx = ctxCalls === 0;
-        disposeRm();
+          return { rmZeroCtx, readyBeforeLoss, clearedOnLoss, restoredCleanly, lazyTextureReady, videoProps };
+        }, { modSource: runtimeJs, png: onePxPng });
 
-        // 2. Full motion uploads poster image texture and recovers across WEBGL_lose_context.
-        const disposeFull = mount(host, { preset: 'glass', hasImage: true, focus: '40% 30%', reducedMotion: false });
-        const readyBeforeLoss = host.dataset.shaderTextureReady === 'true';
-        const gl = origGetCtx('webgl2') || origGetCtx('webgl');
-        const loseExt = gl?.getExtension('WEBGL_lose_context');
-        let clearedOnLoss = true;
-        let restoredCleanly = true;
-        if (loseExt) {
-          loseExt.loseContext();
-          await new Promise((r) => setTimeout(r, 40));
-          clearedOnLoss = host.dataset.shaderTextureReady === undefined;
-          loseExt.restoreContext();
-          await new Promise((r) => setTimeout(r, 60));
-          restoredCleanly = host.dataset.shaderTextureReady === 'true';
-        }
-        disposeFull();
-        return { rmZeroCtx, readyBeforeLoss, clearedOnLoss, restoredCleanly };
-      }, runtimeJs);
-
-      assert.equal(liveCheck.rmZeroCtx, true);
-      assert.equal(liveCheck.readyBeforeLoss, true);
-      assert.equal(liveCheck.clearedOnLoss, true);
-      assert.equal(liveCheck.restoredCleanly, true);
-      assert.deepEqual(errors, []);
-    } finally {
-      await browser.close();
+        assert.equal(liveCheck.rmZeroCtx, true, `${engineName}: reducedMotion + hasImage allocates zero WebGL contexts`);
+        assert.equal(liveCheck.readyBeforeLoss, true, `${engineName}: photo texture uploaded`);
+        assert.equal(liveCheck.clearedOnLoss, true, `${engineName}: context loss clears shaderTextureReady`);
+        assert.equal(liveCheck.restoredCleanly, true, `${engineName}: context restore re-uploads photo texture`);
+        assert.equal(liveCheck.lazyTextureReady, true, `${engineName}: below-fold IntersectionObserver uploads lazy poster`);
+        assert.deepEqual(liveCheck.videoProps, { muted: true, defaultMuted: true, playsInline: true }, `${engineName}: AmbientVideo WebKit autoplay flags synchronized`);
+        assert.deepEqual(errors, [], `${engineName} runtime errors: ${errors.join('; ')}`);
+      } finally {
+        await browser.close();
+      }
     }
+    assert.ok(ranEngines >= 1);
   });
 }

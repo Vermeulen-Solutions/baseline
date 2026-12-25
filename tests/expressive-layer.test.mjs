@@ -24,9 +24,24 @@ function block(source, start) {
 test('every scroll-driven effect sits inside reduced-motion and feature guards', () => {
   const guarded = block(css, css.indexOf('@media (prefers-reduced-motion: no-preference)'));
   assert.match(guarded, /@supports \(animation-timeline: view\(\)\)/);
-  for (const selector of ['[data-reveal="frame"]', '[data-reveal="mask"]', '[data-scroll="open"]', '[data-scroll="recede"]', '[data-scroll="rise"]']) {
+  for (const selector of [
+    '[data-reveal="frame"]',
+    '[data-reveal="mask"]',
+    '[data-scroll="open"]',
+    '[data-scroll="recede"]',
+    '[data-scroll="rise"]',
+    '.aperture-expand',
+    '[data-aperture-expand]',
+    '.ground-shift',
+    '[data-ground-shift]',
+  ]) {
     assert.ok(guarded.includes(selector), `${selector} is guarded`);
   }
+  assert.match(
+    guarded,
+    /:where\(:root:not\(\.motion-prep\):not\(\[data-motion-ready="true"\]\)\) :where\(\.aperture-expand, \[data-aperture-expand\]\)/,
+    'impression routes gate off pre-hydration CSS view() clip snap',
+  );
   const outside = css.replace(guarded, '');
   assert.doesNotMatch(outside, /animation-timeline/, 'no scroll timeline outside the guard');
   assert.match(guarded, /:root:has\(#emdash-toolbar\)\) :where\(\[data-reveal="frame"\][^)]*\) \{\s*animation: none;/, 'the visual editor keeps everything at rest');
@@ -34,12 +49,14 @@ test('every scroll-driven effect sits inside reduced-motion and feature guards',
 
 test('the layer is opt-in: every rule needs an attribute or class a page adds', () => {
   const rules = [...css.matchAll(/^\t([^@\s/}][^{}]*)\{/gm)].map((match) => match[1].trim());
-  const optIn = /\.bleed|\.display-fit|data-shape|data-tone|data-reveal|data-scroll|data-transition-style|data-arrive|\.arrive|^:root$|:root:has\(\.bleed\)/;
+  const optIn = /\.bleed|\.display-fit|\.curtain-stack|data-curtain-stack|\.aperture-expand|data-aperture-expand|\.ground-shift|data-ground-shift|data-shape|data-tone|data-reveal|data-scroll|data-transition-style|data-arrive|\.arrive|^:root$|:root:has\(\.bleed\)/;
   for (const selector of rules) {
     if (/^(from|to|\d)/.test(selector)) continue;
     assert.match(selector, optIn, `rule "${selector}" applies only after a page opts in`);
   }
   assert.doesNotMatch(css, /^\t[^\t@]*\b(?:img|section|h[1-6]|main|body)\s*\{/m, 'no bare element rules');
+  assert.match(css, /--curtain-overlap:\s*calc\(var\(--curtain-radius\)\s*\+\s*var\(--spacing-2xs\)\);/);
+  assert.match(block(css, css.indexOf(':where(.curtain-stack, [data-curtain-stack])')), /overflow:\s*clip;/);
 });
 
 test('page-transition styles and arrival choreography stand down for reduced motion', () => {
@@ -471,3 +488,181 @@ test('IndexList rows, single-entry editorial wrappers without .card, and data-vt
   assert.equal(arriving.find('[data-vt-hero-media]').hasAttribute('data-vt-morphed'), false);
   assert.equal(arriving.find('[data-vt-hero-title]').hasAttribute('data-vt-morphed'), false);
 });
+
+test('WebKit detached entry.index === -1 traverse recovery, Firefox ViewTransition rejection silencing, and dynamic documentElement lookup work cleanly', async () => {
+  // 1. WebKit 27.2 pageswap detached entry (entry.index === -1) on flat routes (/catalog/ <-> /foundry/) recovers both back and forward via navigation.entries().
+  const flatBack = await runScript({ href: 'https://site.test/foundry/', page: detail });
+  flatBack.context.navigation = {
+    entries: () => [{ url: 'https://site.test/catalog/' }, { url: 'https://site.test/foundry/' }],
+  };
+  flatBack.listeners.pageswap({
+    viewTransition: {
+      ready: Promise.reject(new Error('InvalidStateError: Skipped ViewTransition')),
+      finished: Promise.reject(new Error('InvalidStateError: Skipped ViewTransition')),
+      updateCallbackDone: Promise.reject(new Error('InvalidStateError: Skipped ViewTransition')),
+    },
+    activation: {
+      navigationType: 'traverse',
+      from: { index: 1, url: 'https://site.test/foundry/' },
+      entry: { index: -1, url: 'https://site.test/catalog/' },
+    },
+  });
+  const backNote = JSON.parse(flatBack.storage.get('baseline:page-transition'));
+  assert.equal(backNote.dir, 'back', 'WebKit detached entry.index === -1 recovers back direction from navigation.entries()');
+  assert.equal(backNote.from, '/foundry', 'flat-route reverse morph records source path when recovered direction is back');
+
+  const flatForward = await runScript({ href: 'https://site.test/catalog/', page: list });
+  flatForward.context.navigation = {
+    entries: () => [{ url: 'https://site.test/catalog/' }, { url: 'https://site.test/foundry/' }],
+  };
+  flatForward.listeners.pageswap({
+    viewTransition: {},
+    activation: {
+      navigationType: 'traverse',
+      from: { index: 0, url: 'https://site.test/catalog/' },
+      entry: { index: -1, url: 'https://site.test/foundry/' },
+    },
+  });
+  assert.equal(
+    JSON.parse(flatForward.storage.get('baseline:page-transition')).dir,
+    'forward',
+    'WebKit detached entry.index === -1 never misclassifies history.forward() as back',
+  );
+
+  // 2. Firefox rejected viewTransition.finished during pagereveal still clears attributes and absorbs rejections, using live documentElement.
+  const replacedAttrs = new Map([['data-transition-style', 'curtain']]);
+  const replacedStyle = new Map();
+  const arriving = await runScript({ href: 'https://site.test/foundry/', page: detail });
+  arriving.context.document.documentElement = {
+    setAttribute: (k, v) => replacedAttrs.set(k, v),
+    removeAttribute: (k) => replacedAttrs.delete(k),
+    getAttribute: (k) => replacedAttrs.get(k) ?? null,
+    hasAttribute: (k) => replacedAttrs.has(k),
+    style: { setProperty: (k, v) => replacedStyle.set(k, v), removeProperty: (k) => replacedStyle.delete(k) },
+  };
+  arriving.storage.set('baseline:page-transition', JSON.stringify({ to: '/foundry', dir: 'forward', parts: ['media'], from: '', x: 40, y: 60 }));
+  let rejectFinished;
+  const finished = new Promise((_res, rej) => { rejectFinished = rej; });
+  arriving.listeners.pagereveal({
+    viewTransition: {
+      ready: Promise.reject(new Error('InvalidStateError: document hidden')),
+      updateCallbackDone: Promise.reject(new Error('InvalidStateError: document hidden')),
+      finished,
+    },
+  });
+  assert.equal(replacedAttrs.get('data-vt-direction'), 'forward', 'getRoot() writes to live documentElement');
+  rejectFinished(new Error('InvalidStateError: Skipped ViewTransition due to document being hidden'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(replacedAttrs.has('data-vt-direction'), false, '.then(clear, clear) cleans up even when finished rejects');
+  assert.equal(replacedStyle.size, 0);
+});
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('Multi-engine runtime (Chromium, Firefox, WebKit): .curtain-stack corner overlap + descendant sticky preservation & pageTransitionScript rejection safety', async () => {
+    const fs = await import('node:fs');
+    const pw = await import('@playwright/test');
+    const { pageTransitionScript } = await import('../src/lib/page-transition-script.ts');
+    const inlineTransitionJs = pageTransitionScript();
+
+    let ranEngines = 0;
+    for (const [engineName, engine] of [['chromium', pw.chromium], ['firefox', pw.firefox], ['webkit', pw.webkit]]) {
+      if (!fs.existsSync(engine.executablePath())) continue;
+      ranEngines += 1;
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 768, height: 800 } });
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(`${engineName} pageerror: ${err.message}`));
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') errors.push(`${engineName} console.error: ${msg.text()}`);
+        });
+
+        await page.setContent(`<!doctype html>
+          <html data-transition-style="curtain">
+            <head>
+              <style>
+                :root {
+                  --spacing-2xs: 0.5rem;
+                  --spacing-section: 4rem;
+                  --z-layer-1: 1;
+                  --z-layer-2: 2;
+                  --shadow-lg: 0 12px 24px rgba(0,0,0,0.25);
+                  --color-action: #4466aa;
+                  --color-page: #111115;
+                  --color-surface: #1b1b22;
+                  --font-display: system-ui, sans-serif;
+                  --duration-fast: 150ms;
+                  --duration-base: 200ms;
+                  --ease-smooth: ease;
+                  --ease-exit: ease-in;
+                  --z-raised: 1;
+                  --radius-card: 12px;
+                }
+                body { margin: 0; background: #ff00ff; }
+                ${css}
+              </style>
+              <script>${inlineTransitionJs}</script>
+            </head>
+            <body>
+              <main>
+                <section id="under" data-hero-stage style="min-height: 720px; background: #16161d;"></section>
+                <section id="over" class="curtain-stack" style="background: #24221e;">
+                  <div id="sticky-track" style="height: 1800px; position: relative;">
+                    <div id="sticky-stage" style="position: sticky; top: 0; height: 600px; background: #2d2a24;">Stage</div>
+                  </div>
+                </section>
+              </main>
+            </body>
+          </html>`);
+
+        const res = await page.evaluate(async () => {
+          const under = document.getElementById('under');
+          const over = document.getElementById('over');
+          const stage = document.getElementById('sticky-stage');
+          const overStyle = getComputedStyle(over);
+          const radiusPx = parseFloat(overStyle.borderStartStartRadius) || 0;
+          const marginStartPx = parseFloat(overStyle.marginBlockStart) || 0;
+          const underBottom = under.getBoundingClientRect().bottom;
+          const overTop = over.getBoundingClientRect().top;
+          const overlapPx = underBottom - overTop;
+
+          // Scroll deep into #sticky-track inside .curtain-stack (overflow: clip) and verify sticky stage stays pinned at top = 0!
+          const trackDocTop = document.getElementById('sticky-track').getBoundingClientRect().top + window.scrollY;
+          window.scrollTo(0, Math.round(trackDocTop + 450));
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const stickyTopWhileScrolled = Math.round(stage.getBoundingClientRect().top);
+
+          // Simulate Firefox hidden-document ViewTransition rejection + WebKit detached entry.index === -1 traverse event.
+          window.dispatchEvent(
+            Object.assign(new Event('pagereveal'), {
+              viewTransition: {
+                ready: Promise.reject(new DOMException('Skipped ViewTransition due to document being hidden', 'InvalidStateError')),
+                updateCallbackDone: Promise.reject(new DOMException('Skipped ViewTransition', 'InvalidStateError')),
+                finished: Promise.reject(new DOMException('Skipped ViewTransition', 'InvalidStateError')),
+              },
+            }),
+          );
+          await new Promise((r) => setTimeout(r, 40));
+          const dirCleared = !document.documentElement.hasAttribute('data-vt-direction');
+
+          return {
+            radiusPx,
+            marginStartPx,
+            overlapPx,
+            stickyTopWhileScrolled,
+            dirCleared,
+          };
+        });
+
+        assert.ok(res.overlapPx > res.radiusPx + 4, `${engineName}: --curtain-overlap (${res.overlapPx}px) exceeds --curtain-radius (${res.radiusPx}px) at 768px`);
+        assert.ok(res.marginStartPx < -res.radiusPx, `${engineName}: negative margin-block-start (${res.marginStartPx}px) pulls curtain above radius arc`);
+        assert.equal(res.stickyTopWhileScrolled, 0, `${engineName}: overflow: clip on .curtain-stack preserves descendant position: sticky`);
+        assert.equal(res.dirCleared, true, `${engineName}: rejected ViewTransition still cleans up data-vt-direction`);
+        assert.deepEqual(errors, [], `${engineName} produced unexpected runtime errors: ${errors.join('; ')}`);
+      } finally {
+        await browser.close();
+      }
+    }
+    assert.ok(ranEngines >= 1, 'at least Chromium must execute multi-engine runtime checks');
+  });
+}

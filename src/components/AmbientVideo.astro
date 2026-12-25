@@ -304,6 +304,9 @@ const hasOverlay = Astro.slots.has('default');
         const hydrateSources = () => {
           if (hydrated) return;
           hydrated = true;
+          video.muted = true;
+          video.defaultMuted = true;
+          video.playsInline = true;
           for (const sourceEl of video.querySelectorAll<HTMLSourceElement>('source[data-src]')) {
             const url = sourceEl.dataset.src;
             if (url && !sourceEl.getAttribute('src')) {

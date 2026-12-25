@@ -113,6 +113,75 @@ export interface CursorFollowerOptions {
   ease?: string;
 }
 
+export interface CurtainStackOptions {
+  under?: HTMLElement | string | null;
+  underTarget?: HTMLElement | string | null;
+  start?: string;
+  end?: string;
+  scrub?: number | boolean;
+  recedeYPercent?: number;
+  recedeScale?: number;
+  flattenRadius?: boolean;
+}
+
+export interface ApertureExpandOptions {
+  trigger?: HTMLElement | string | null;
+  media?: HTMLElement | string | null | false;
+  mediaFromScale?: number;
+  insetBlock?: string;
+  insetInline?: string;
+  radius?: string;
+  start?: string;
+  end?: string;
+  scrub?: number | boolean;
+}
+
+export interface GroundShiftOptions {
+  insetBlock?: string;
+  insetInline?: string;
+  radius?: string;
+  enterShare?: number;
+  exitShare?: number;
+  exitTuck?: boolean;
+  start?: string;
+  end?: string;
+  scrub?: number | boolean;
+}
+
+export interface ZSandwichOptions {
+  trigger?: HTMLElement | string | null;
+  back?: HTMLElement | string | null;
+  subject?: HTMLElement | string | null;
+  front?: HTMLElement | string | null;
+  minMedia?: string | false;
+  start?: string;
+  end?: string;
+  scrub?: number | boolean;
+  holdShare?: number;
+  backX?: [number, number];
+  backY?: [number, number];
+  subjectX?: [number, number];
+  subjectY?: [number, number];
+  subjectScale?: [number, number];
+  frontY?: [number, number];
+}
+
+export interface StageBeat {
+  weight?: number;
+  caption?: HTMLElement | string | null;
+  enter?: (tl: gsap.core.Timeline, beatStart: number, beatDuration: number) => void;
+}
+
+export interface StageBeatsOptions {
+  trigger?: HTMLElement | string | null;
+  minMedia?: string | false;
+  start?: string;
+  end?: string;
+  scrub?: number | boolean;
+  holdShare?: number;
+  captionShiftY?: number;
+}
+
 export interface MotionKit {
   gsap: typeof gsap;
   ScrollTrigger: typeof ScrollTrigger;
@@ -126,6 +195,11 @@ export interface MotionKit {
   pointerTo: (target: gsap.TweenTarget, prop: string, varsOrDuration?: gsap.TweenVars | number, ease?: string) => gsap.QuickToFunc;
   magnetic: (el: HTMLElement | null, options?: MagneticOptions) => () => void;
   cursorFollower: (follower: HTMLElement | null, options?: CursorFollowerOptions) => () => void;
+  curtainStack: (over: HTMLElement | string | null, options?: CurtainStackOptions) => () => void;
+  apertureExpand: (target: HTMLElement | string | null, options?: ApertureExpandOptions) => () => void;
+  groundShift: (section: HTMLElement | string | null, options?: GroundShiftOptions) => () => void;
+  zSandwich: (stage: HTMLElement | string | null, options?: ZSandwichOptions) => () => void;
+  stageBeats: (stage: HTMLElement | string | null, beats: readonly StageBeat[], options?: StageBeatsOptions) => () => void;
   scrubValue: (base?: number) => number;
   parallaxValue: (base: number) => number;
   isIncomingMorph: (element: Element | null) => boolean;
@@ -430,6 +504,431 @@ export function cursorFollower(
   };
 }
 
+function resolveTarget(
+  target: HTMLElement | Element | string | null | undefined,
+  scope?: ParentNode | null,
+): HTMLElement | null {
+  if (!target) return null;
+  if (typeof target === 'string') {
+    const root = scope ?? (typeof document !== 'undefined' ? document : null);
+    return root && typeof root.querySelector === 'function' ? root.querySelector<HTMLElement>(target) : null;
+  }
+  return typeof target === 'object' ? (target as HTMLElement) : null;
+}
+
+function canRunScrollMotion(reduced = false): boolean {
+  if (reduced || typeof window === 'undefined' || typeof document === 'undefined' || isEditMode()) return false;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return false;
+  }
+  return true;
+}
+
+function resolveStageTrigger(
+  el: HTMLElement,
+  explicit?: HTMLElement | string | null,
+): { triggerEl: HTMLElement; isTallTrack: boolean } {
+  if (explicit) {
+    const resolved = resolveTarget(explicit) ?? el;
+    const isTall = resolved !== el || (resolved.offsetHeight || 0) > window.innerHeight * 1.3;
+    return { triggerEl: resolved, isTallTrack: isTall };
+  }
+  let cand =
+    (typeof el.closest === 'function' ? el.closest<HTMLElement>('[data-z-track], [data-sticky-stage]') : null) ?? el;
+  if (
+    typeof window.getComputedStyle === 'function' &&
+    window.getComputedStyle(cand).position === 'sticky' &&
+    cand.parentElement &&
+    (cand.parentElement.offsetHeight || 0) > (cand.offsetHeight || 0) * 1.2
+  ) {
+    cand = cand.parentElement;
+  }
+  const isTall = cand !== el || (cand.offsetHeight || 0) > window.innerHeight * 1.3;
+  return { triggerEl: cand, isTallTrack: isTall };
+}
+
+export function curtainStack(
+  over: HTMLElement | string | null,
+  options: CurtainStackOptions = {},
+  reduced = false,
+): () => void {
+  const el = resolveTarget(over);
+  if (!el || !canRunScrollMotion(reduced)) return () => {};
+  const underEl = resolveTarget(options.under) ?? (el.previousElementSibling as HTMLElement | null);
+  const plane =
+    resolveTarget(options.underTarget, underEl) ??
+    (underEl && typeof underEl.querySelector === 'function'
+      ? underEl.querySelector<HTMLElement>('[data-curtain-under-plane]')
+      : null);
+
+  const tl = gsap.timeline({
+    scrollTrigger: {
+      trigger: el,
+      start: options.start || 'clamp(top bottom)',
+      end: options.end || 'clamp(top top)',
+      scrub: options.scrub ?? scrubValue(0.35),
+      invalidateOnRefresh: true,
+    },
+  });
+
+  if (plane) {
+    const yPct = options.recedeYPercent ?? 12;
+    const scaleTo = options.recedeScale ?? 0.972;
+    tl.to(
+      plane,
+      {
+        yPercent: () => parallaxValue(yPct),
+        scale: scaleTo,
+        transformOrigin: '50% 50%',
+        ease: 'none',
+        duration: 1,
+      },
+      0,
+    );
+  }
+
+  if (options.flattenRadius !== false) {
+    tl.to(
+      el,
+      {
+        borderStartStartRadius: '0px',
+        borderStartEndRadius: '0px',
+        ease: 'none',
+        duration: 0.42,
+      },
+      0.58,
+    );
+  }
+
+  return () => {
+    tl.scrollTrigger?.kill();
+    tl.kill();
+    if (plane) gsap.set(plane, { clearProps: 'transform,transformOrigin' });
+    if (options.flattenRadius !== false) {
+      gsap.set(el, { clearProps: 'borderStartStartRadius,borderStartEndRadius' });
+    }
+  };
+}
+
+export function apertureExpand(
+  target: HTMLElement | string | null,
+  options: ApertureExpandOptions = {},
+  reduced = false,
+): () => void {
+  const el = resolveTarget(target);
+  if (!el || !canRunScrollMotion(reduced)) return () => {};
+  const triggerEl = resolveTarget(options.trigger) ?? el;
+  const docTop = triggerEl.getBoundingClientRect().top + window.scrollY;
+  if (docTop < window.innerHeight * 0.85 && !options.start) {
+    gsap.set(el, { clearProps: 'clipPath' });
+    return () => {};
+  }
+
+  const insetBlock = options.insetBlock ?? '3.5%';
+  const insetInline = options.insetInline ?? '3.8%';
+  const radius = options.radius ?? '2.5rem';
+  const fromClip = 'inset(' + insetBlock + ' ' + insetInline + ' round ' + radius + ')';
+  const toClip = 'inset(0% 0% 0% 0% round 0px)';
+  const mediaEl =
+    options.media === false
+      ? null
+      : resolveTarget(options.media, el) ??
+        (typeof el.querySelector === 'function'
+          ? el.querySelector<HTMLElement>(
+              options.mediaFromScale !== undefined
+                ? '[data-aperture-media], picture, video, canvas, img'
+                : '[data-aperture-media]',
+            )
+          : null);
+
+  const tl = gsap.timeline({
+    scrollTrigger: {
+      trigger: triggerEl,
+      start: options.start || 'clamp(top 94%)',
+      end: options.end || 'clamp(top 26%)',
+      scrub: options.scrub ?? scrubValue(0.4),
+      invalidateOnRefresh: true,
+    },
+  });
+
+  tl.fromTo(el, { clipPath: fromClip }, { clipPath: toClip, ease: 'none', duration: 1 }, 0);
+  if (mediaEl) {
+    const fromScale = Math.min(1.08, Math.max(1, options.mediaFromScale ?? 1.06));
+    tl.fromTo(mediaEl, { scale: fromScale }, { scale: 1, ease: 'none', duration: 1 }, 0);
+  }
+
+  return () => {
+    tl.scrollTrigger?.kill();
+    tl.kill();
+    gsap.set(el, { clearProps: 'clipPath' });
+    if (mediaEl) gsap.set(mediaEl, { clearProps: 'transform' });
+  };
+}
+
+export function groundShift(
+  section: HTMLElement | string | null,
+  options: GroundShiftOptions = {},
+  reduced = false,
+): () => void {
+  const el = resolveTarget(section);
+  if (!el || !canRunScrollMotion(reduced)) return () => {};
+  const docTop = el.getBoundingClientRect().top + window.scrollY;
+  const naturalShare = Math.min(
+    0.32,
+    Math.max(0.1, (window.innerHeight * 0.56) / Math.max(1, (el.offsetHeight || 0) + window.innerHeight * 0.88)),
+  );
+  const rawEnter =
+    docTop < window.innerHeight * 0.85 && options.enterShare === undefined ? 0 : (options.enterShare ?? naturalShare);
+  const rawExit = options.exitTuck === false ? 0 : (options.exitShare ?? naturalShare);
+  const eShare = Number(Math.min(0.45, Math.max(0, rawEnter)).toFixed(4));
+  const xShare = Number(Math.min(0.45, Math.max(0, rawExit)).toFixed(4));
+
+  if (eShare === 0 && xShare === 0) {
+    gsap.set(el, { clearProps: 'clipPath' });
+    return () => {};
+  }
+
+  const insetBlock = options.insetBlock ?? '0%';
+  const insetInline = options.insetInline ?? '3.6%';
+  const radius = options.radius ?? '2.5rem';
+  const closedClip = 'inset(' + insetBlock + ' ' + insetInline + ' round ' + radius + ')';
+  const openClip = 'inset(0% 0% 0% 0% round 0px)';
+  const holdDur = Number(Math.max(0, 1 - eShare - xShare).toFixed(4));
+
+  const tl = gsap.timeline({
+    scrollTrigger: {
+      trigger: el,
+      start: options.start || 'clamp(top 94%)',
+      end: options.end || 'clamp(bottom 6%)',
+      scrub: options.scrub ?? scrubValue(0.35),
+      invalidateOnRefresh: true,
+    },
+  });
+
+  if (eShare > 0) {
+    tl.fromTo(el, { clipPath: closedClip }, { clipPath: openClip, ease: 'none', duration: eShare }, 0);
+    if (holdDur > 0) {
+      tl.to(el, { clipPath: openClip, ease: 'none', duration: holdDur }, eShare);
+    }
+  } else {
+    gsap.set(el, { clipPath: openClip });
+    if (holdDur > 0) {
+      tl.fromTo(el, { clipPath: openClip }, { clipPath: openClip, ease: 'none', duration: holdDur }, 0);
+    }
+  }
+
+  if (xShare > 0) {
+    tl.to(el, { clipPath: closedClip, ease: 'none', duration: xShare }, Number((1 - xShare).toFixed(4)));
+  }
+
+  return () => {
+    tl.scrollTrigger?.kill();
+    tl.kill();
+    gsap.set(el, { clearProps: 'clipPath' });
+  };
+}
+
+export function zSandwich(
+  stage: HTMLElement | string | null,
+  options: ZSandwichOptions = {},
+  reduced = false,
+): () => void {
+  const el = resolveTarget(stage);
+  if (!el || !canRunScrollMotion(reduced)) return () => {};
+  const minMedia = options.minMedia === undefined ? '(min-width: 64rem)' : options.minMedia;
+  if (minMedia && typeof window.matchMedia === 'function' && !window.matchMedia(minMedia).matches) {
+    return () => {};
+  }
+
+  const { triggerEl, isTallTrack } = resolveStageTrigger(el, options.trigger);
+  const backEl =
+    resolveTarget(options.back, el) ??
+    (typeof el.querySelector === 'function' ? el.querySelector<HTMLElement>('[data-z-plane="back"]') : null);
+  const subjectEl =
+    resolveTarget(options.subject, el) ??
+    (typeof el.querySelector === 'function' ? el.querySelector<HTMLElement>('[data-z-plane="subject"]') : null);
+  const frontEl =
+    resolveTarget(options.front, el) ??
+    (typeof el.querySelector === 'function' ? el.querySelector<HTMLElement>('[data-z-plane="front"]') : null);
+
+  const hold = Math.min(0.3, Math.max(0.08, options.holdShare ?? 0.18));
+  const activeSpan = Number((1 - hold).toFixed(4));
+  const settleDur = Number((1 - activeSpan).toFixed(4));
+
+  const [backX0, backX1] = options.backX ?? [-12, 16];
+  const [backY0, backY1] = options.backY ?? [10, -8];
+  const [subX0, subX1] = options.subjectX ?? [10, -14];
+  const [subY0, subY1] = options.subjectY ?? [14, -8];
+  const [subS0, subS1] = options.subjectScale ?? [0.91, 1.05];
+  const [frontY0, frontY1] = options.frontY ?? [14, 0];
+
+  const tl = gsap.timeline({
+    scrollTrigger: {
+      trigger: triggerEl,
+      start: options.start || (isTallTrack ? 'clamp(top top)' : 'clamp(top bottom)'),
+      end: options.end || (isTallTrack ? 'clamp(bottom bottom)' : 'clamp(bottom top)'),
+      scrub: options.scrub ?? scrubValue(0.45),
+      invalidateOnRefresh: true,
+    },
+  });
+
+  if (backEl) {
+    const driftX = backX1 + (backX1 >= backX0 ? 1.5 : -1.5);
+    const driftY = backY1 + (backY1 >= backY0 ? 1.5 : -1.5);
+    tl.fromTo(
+      backEl,
+      { xPercent: () => parallaxValue(backX0), yPercent: () => parallaxValue(backY0) },
+      { xPercent: () => parallaxValue(backX1), yPercent: () => parallaxValue(backY1), ease: 'none', duration: activeSpan },
+      0,
+    );
+    tl.to(
+      backEl,
+      { xPercent: () => parallaxValue(driftX), yPercent: () => parallaxValue(driftY), ease: 'none', duration: settleDur },
+      activeSpan,
+    );
+  }
+
+  if (subjectEl) {
+    const driftX = subX1 + (subX1 >= subX0 ? 1.5 : -1.5);
+    const driftY = subY1 + (subY1 >= subY0 ? 1.5 : -1.5);
+    const driftS = Number((subS1 + (subS1 >= subS0 ? 0.01 : -0.01)).toFixed(3));
+    tl.fromTo(
+      subjectEl,
+      { xPercent: () => parallaxValue(subX0), yPercent: () => parallaxValue(subY0), scale: subS0 },
+      {
+        xPercent: () => parallaxValue(subX1),
+        yPercent: () => parallaxValue(subY1),
+        scale: subS1,
+        ease: 'none',
+        duration: activeSpan,
+      },
+      0,
+    );
+    tl.to(
+      subjectEl,
+      {
+        xPercent: () => parallaxValue(driftX),
+        yPercent: () => parallaxValue(driftY),
+        scale: driftS,
+        ease: 'none',
+        duration: settleDur,
+      },
+      activeSpan,
+    );
+  }
+
+  if (frontEl) {
+    const driftY = frontY1 - 1.5;
+    tl.fromTo(
+      frontEl,
+      { yPercent: () => parallaxValue(frontY0) },
+      { yPercent: () => parallaxValue(frontY1), ease: 'none', duration: activeSpan },
+      0,
+    );
+    tl.to(frontEl, { yPercent: () => parallaxValue(driftY), ease: 'none', duration: settleDur }, activeSpan);
+  }
+
+  return () => {
+    tl.scrollTrigger?.kill();
+    tl.kill();
+    for (const node of [backEl, subjectEl, frontEl]) {
+      if (node) gsap.set(node, { clearProps: 'transform' });
+    }
+  };
+}
+
+export function stageBeats(
+  stage: HTMLElement | string | null,
+  beats: readonly StageBeat[],
+  options: StageBeatsOptions = {},
+  reduced = false,
+): () => void {
+  const el = resolveTarget(stage);
+  if (!el || !Array.isArray(beats) || beats.length === 0 || !canRunScrollMotion(reduced)) return () => {};
+  const minMedia = options.minMedia === undefined ? '(min-width: 64rem)' : options.minMedia;
+  if (minMedia && typeof window.matchMedia === 'function' && !window.matchMedia(minMedia).matches) {
+    return () => {};
+  }
+
+  const { triggerEl, isTallTrack } = resolveStageTrigger(el, options.trigger);
+  const hold = Math.min(0.3, Math.max(0.08, options.holdShare ?? 0.18));
+  const activeSpan = Number((1 - hold).toFixed(4));
+  const shiftY = options.captionShiftY ?? 12;
+
+  const weights = beats.map((b) => (Number.isFinite(b?.weight) && Number(b.weight) > 0 ? Number(b.weight) : 1));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
+  const captions = beats.map((b) => resolveTarget(b?.caption, el));
+
+  captions.forEach((cap, idx) => {
+    if (!cap) return;
+    if (idx === 0) {
+      gsap.set(cap, { opacity: 1, y: 0, pointerEvents: 'auto' });
+    } else {
+      gsap.set(cap, { opacity: 0, y: shiftY, pointerEvents: 'none' });
+    }
+  });
+
+  const tl = gsap.timeline({
+    scrollTrigger: {
+      trigger: triggerEl,
+      start: options.start || (isTallTrack ? 'clamp(top top)' : 'clamp(top bottom)'),
+      end: options.end || (isTallTrack ? 'clamp(bottom bottom)' : 'clamp(bottom top)'),
+      scrub: options.scrub ?? scrubValue(0.42),
+      invalidateOnRefresh: true,
+    },
+  });
+
+  let cursor = 0;
+  const spans: Array<{ start: number; dur: number; end: number }> = [];
+  for (let i = 0; i < beats.length; i += 1) {
+    const dur = Number(((weights[i] / totalWeight) * activeSpan).toFixed(4));
+    const start = Number(cursor.toFixed(4));
+    const end = i === beats.length - 1 ? activeSpan : Number((start + dur).toFixed(4));
+    spans.push({ start, dur: Number((end - start).toFixed(4)), end });
+    cursor = end;
+  }
+
+  for (let i = 0; i < beats.length; i += 1) {
+    const { start, dur, end } = spans[i];
+    beats[i]?.enter?.(tl, start, dur);
+    if (i < beats.length - 1) {
+      const boundary = end;
+      const minAdjDur = Math.min(dur, spans[i + 1].dur);
+      const fadeHalf = Number(Math.min(0.028, minAdjDur * 0.16).toFixed(4));
+      const outCap = captions[i];
+      const inCap = captions[i + 1];
+      if (outCap && fadeHalf > 0) {
+        tl.fromTo(
+          outCap,
+          { opacity: 1, y: 0, pointerEvents: 'auto' },
+          { opacity: 0, y: -shiftY, pointerEvents: 'none', ease: 'none', duration: fadeHalf, immediateRender: false },
+          Number(Math.max(0, boundary - fadeHalf).toFixed(4)),
+        );
+      }
+      if (inCap && fadeHalf > 0) {
+        tl.fromTo(
+          inCap,
+          { opacity: 0, y: shiftY, pointerEvents: 'none' },
+          { opacity: 1, y: 0, pointerEvents: 'auto', ease: 'none', duration: fadeHalf, immediateRender: false },
+          boundary,
+        );
+      }
+    }
+  }
+
+  if (tl.duration() < 1) {
+    tl.to({}, { duration: Number((1 - tl.duration()).toFixed(4)) }, tl.duration());
+  }
+
+  return () => {
+    tl.scrollTrigger?.kill();
+    tl.kill();
+    for (const cap of captions) {
+      if (cap) gsap.set(cap, { clearProps: 'opacity,transform,pointerEvents' });
+    }
+  };
+}
+
 function markMotionReady(): void {
   if (typeof document === 'undefined') return;
   document.documentElement.dataset.motionReady = 'true';
@@ -523,6 +1022,31 @@ export function initMotion(options: { retune?: boolean } = {}): void {
           },
           cursorFollower: (follower, opts) => {
             const stop = cursorFollower(follower, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          curtainStack: (over, opts) => {
+            const stop = curtainStack(over, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          apertureExpand: (target, opts) => {
+            const stop = apertureExpand(target, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          groundShift: (section, opts) => {
+            const stop = groundShift(section, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          zSandwich: (stage, opts) => {
+            const stop = zSandwich(stage, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          stageBeats: (stage, beats, opts) => {
+            const stop = stageBeats(stage, beats, opts, reducedMotion);
             cleanups.push(stop);
             return stop;
           },
@@ -865,6 +1389,10 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
       mix-blend-mode: normal;
     }
 
+    html:has(.page-curtain:not([data-state="idle"])) :is([data-sticky-header][data-vt-header], [data-astro-transition-scope]) {
+      view-transition-name: none !important;
+    }
+
     html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])),
     html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])) body {
       animation: none !important;
@@ -1146,11 +1674,20 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
       if (!layer || !layer.dataset.state || layer.dataset.state === 'idle') return;
       const event = rawEvent as Event & {
         newDocument?: Document;
-        viewTransition?: { skipTransition?: () => void };
+        viewTransition?: {
+          ready?: Promise<unknown>;
+          updateCallbackDone?: Promise<unknown>;
+          finished?: Promise<unknown>;
+          skipTransition?: () => void;
+        };
       };
-      if (typeof document.startViewTransition !== 'function') {
+      const vt = event.viewTransition;
+      if (vt) {
+        vt.ready?.catch?.(() => {});
+        vt.updateCallbackDone?.catch?.(() => {});
+        vt.finished?.catch?.(() => {});
         try {
-          event.viewTransition?.skipTransition?.();
+          vt.skipTransition?.();
         } catch {}
       }
       document.documentElement.removeAttribute('data-astro-transition-fallback');

@@ -980,3 +980,94 @@ test('showcase ceiling rules: STUDIO_LEVEL retired on impression, [data-z-sandwi
   const withoutCurtain = '## Art Direction Record\n- **Motion Tier:** impression — cross-document morphs without PageCurtain\n';
   assert.equal(impressionOptIns(withoutCurtain).interlude, false);
 });
+
+test('hasZSandwichWordBisection flags < 4-letter bisected fragments unless zSandwichRevealed, and linesToSample + coveringShown preserve Z-sandwich integrity', async () => {
+  const {
+    coveredText,
+    hasZSandwichWordBisection,
+    linesToSample,
+  } = await import('../scripts/audit-composition.mjs');
+
+  // 1. "Optical mass" where 'm' (index 7) of "mass" (indices 7..10) is struck -> visible fragment "ass" (3 letters < 4) flags!
+  const bisectedLine = {
+    node: 5,
+    text: 'Optical mass',
+    x: 200,
+    y: 320,
+    w: 840,
+    h: 140,
+    size: 120,
+    zSandwich: true,
+    zStageIdx: 0,
+    letters: [
+      [200, 60], [262, 50], [314, 38], [354, 28], [384, 48], [434, 48], [484, 28], // Optical (0..6)
+      [560, 80], [642, 48], [692, 42], [736, 42], // mass (7..10)
+    ],
+    wordSpans: [[0, 6], [7, 10]],
+  };
+  const bisectedGround = { low: 0, spread: 22, painted: 0.14, hidden: 0.25, side: 'right', struck: [7] };
+
+  const hit = hasZSandwichWordBisection(bisectedLine, bisectedGround);
+  assert.ok(hit, '3-letter residual fragment "ass" from "mass" must flag word bisection');
+  assert.equal(hit.zSandwichBisected, true);
+  assert.equal(hit.x, 600);
+  const coveredHits = coveredText([bisectedLine], [bisectedGround]);
+  assert.equal(coveredHits.length, 1);
+  assert.equal(coveredHits[0].zSandwichBisected, true);
+
+  // 2. When differential counter-glide reveals the stage across scroll (zSandwichRevealed: true), bisection at rest is exempted.
+  assert.equal(hasZSandwichWordBisection({ ...bisectedLine, zSandwichRevealed: true }, bisectedGround), null);
+  assert.deepEqual(coveredText([{ ...bisectedLine, zSandwichRevealed: true }], [bisectedGround]), []);
+
+  // 3. Clean right-edge tuck on a long word leaving >= 4 contiguous visible letters ("ARCHITEC" = 8 letters) passes.
+  const cleanEdgeLine = {
+    text: 'ARCHITECTURE',
+    x: 100,
+    y: 300,
+    w: 960,
+    h: 140,
+    size: 128,
+    zSandwich: true,
+    letters: Array.from({ length: 12 }, (_, i) => [100 + i * 78, 72]),
+    wordSpans: [[0, 11]],
+  };
+  const cleanEdgeGround = { low: 0, spread: 18, painted: 0.16, hidden: 0.3125, side: 'right', struck: [8, 9, 10, 11] };
+  assert.equal(hasZSandwichWordBisection(cleanEdgeLine, cleanEdgeGround), null);
+  assert.deepEqual(coveredText([cleanEdgeLine], [cleanEdgeGround]), []);
+
+  // 4. linesToSample preserves letters, wordSpans, zStageIdx, and zSandwichRevealed on >= 72px zSandwich boxes.
+  const sampled = linesToSample([
+    {
+      el: 0,
+      node: 1,
+      chars: 12,
+      text: 'Optical mass',
+      x: 200,
+      y: 320,
+      w: 840,
+      h: 140,
+      alpha: 1,
+      size: 120,
+      upright: true,
+      turned: false,
+      rgb: [240, 236, 228],
+      zSandwich: true,
+      zStageIdx: 0,
+      zSandwichRevealed: true,
+      letters: bisectedLine.letters,
+      wordSpans: bisectedLine.wordSpans,
+    },
+  ]);
+  assert.equal(sampled.length, 1);
+  assert.equal(sampled[0].letters?.length, 11);
+  assert.deepEqual(sampled[0].wordSpans, [[0, 6], [7, 10]]);
+  assert.equal(sampled[0].zStageIdx, 0);
+  assert.equal(sampled[0].zSandwichRevealed, true);
+
+  // 5. coveringShown checks geometric foreground overlap for zSandwichBisected (even under pointer-events: none and sticky stages >= 40% vh),
+  // and laptop (1366x768) propagates laptopZRevealed.
+  const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8');
+  assert.match(source, /if \(point\.zSandwichBisected\)/);
+  assert.match(source, /cur\.getBoundingClientRect\(\)\.height < innerHeight \* 0\.4/);
+  assert.match(source, /laptop\.__zSandwichRevealed = laptopZRevealed;/);
+});

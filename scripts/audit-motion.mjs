@@ -40,6 +40,8 @@ export const DEFECT_KINDS = Object.freeze([
   'asymmetric-column-void',
   'gpu-surface-budget',
   'frame-pacing-jank',
+  'z-sandwich-word-bisection',
+  'single-beat-pin',
 ]);
 
 export function heightForWidth(width) {
@@ -711,13 +713,28 @@ export function detectAsymmetricColumnVoid(
     minOppositeCoverage = 0.4,
     minConsecutiveStops = 2,
     minHeightShare = 0.35,
+    disallowedVoidOkTargets = [],
   } = {},
 ) {
   if (width < minViewportWidth) return [];
+  const issues = [];
+  const seenDisallowed = new Set();
+  for (const rawTarget of Array.isArray(disallowedVoidOkTargets) ? disallowedVoidOkTargets : []) {
+    const target = typeof rawTarget === 'string' && rawTarget.trim() ? rawTarget.trim() : null;
+    if (!target || seenDisallowed.has(target)) continue;
+    seenDisallowed.add(target);
+    issues.push({
+      kind: 'asymmetric-column-void',
+      target,
+      cause: 'disallowed-root-void-exemption',
+      detail: `data-audit-void-ok is disallowed on root containers (${target}); scope void exemptions to the specific intentional section or grid instead of blanketing html, body, or main`,
+    });
+  }
+
   const stops = (Array.isArray(columnVoidStops) ? columnVoidStops : [])
     .filter((s) => s && Number.isFinite(s.scrollY))
     .sort((a, b) => a.scrollY - b.scrollY);
-  if (stops.length < minConsecutiveStops) return [];
+  if (stops.length < minConsecutiveStops) return issues;
 
   const minSpanPx = innerHeight * minHeightShare;
   const activeRuns = new Map();
@@ -799,7 +816,6 @@ export function detectAsymmetricColumnVoid(
     commitRun(run);
   }
 
-  const issues = [];
   for (const hit of bestCompleted.values()) {
     issues.push({
       kind: 'asymmetric-column-void',
@@ -872,6 +888,203 @@ export function detectFramePacingJank(
   }];
 }
 
+/**
+ * 12. z-sandwich-word-bisection:
+ * Flags [data-z-sandwich] pinned stages where an opaque foreground cutout slices a display word
+ * into < 4-letter visible fragments at entry without counter-gliding X/Y differential reveal.
+ */
+export function detectZSandwichWordBisection(
+  stages = [],
+  { minFragmentLetters = 4, minRevealPx = 48, minRevealOpaqueShare = 0.55 } = {},
+) {
+  const issues = [];
+  const seen = new Set();
+  for (const stage of Array.isArray(stages) ? stages : []) {
+    if (!stage || !Array.isArray(stage.samples)) continue;
+    const pinnedSamples = stage.samples.filter((s) => s && s.pinned !== false && s.zSandwich);
+    if (!pinnedSamples.length) continue;
+    const target = stage.sig || 'z-sandwich-stage';
+    if (seen.has(target)) continue;
+
+    const firstZ = pinnedSamples[0].zSandwich;
+    const bisected = (Array.isArray(firstZ?.bisectedWords) ? firstZ.bisectedWords : []).filter(
+      (w) =>
+        w &&
+        Number(w.struckCount ?? 0) > 0 &&
+        Number(w.struckCount ?? 0) < Number(w.wordLen ?? 0) &&
+        Number(w.minFragmentLen ?? 0) > 0 &&
+        Number(w.minFragmentLen ?? 0) < minFragmentLetters,
+    );
+    if (!bisected.length) continue;
+
+    const relXs = pinnedSamples.map(
+      (s) => Number(s.zSandwich?.backCenter?.x ?? 0) - Number(s.zSandwich?.subjectCenter?.x ?? 0),
+    );
+    const relYs = pinnedSamples.map(
+      (s) => Number(s.zSandwich?.backCenter?.y ?? 0) - Number(s.zSandwich?.subjectCenter?.y ?? 0),
+    );
+    const diffX = relXs.length >= 2 ? Math.max(...relXs) - Math.min(...relXs) : 0;
+    const diffY = relYs.length >= 2 ? Math.max(...relYs) - Math.min(...relYs) : 0;
+    const opaqueW = Math.max(1, ...pinnedSamples.map((s) => Number(s.zSandwich?.opaqueW ?? 0)));
+    const opaqueH = Math.max(1, ...pinnedSamples.map((s) => Number(s.zSandwich?.opaqueH ?? 0)));
+    const needX = Math.max(minRevealPx, opaqueW * minRevealOpaqueShare);
+    const needY = Math.max(64, opaqueH * minRevealOpaqueShare);
+    if (diffX >= needX || diffY >= needY) continue;
+
+    seen.add(target);
+    const examples = bisected
+      .slice(0, 3)
+      .map((w) => {
+        const frags = Array.isArray(w.fragments) && w.fragments.length ? w.fragments.map((f) => `"${f}"`).join('+') : `<${minFragmentLetters}ch`;
+        return `"${w.word}" -> ${frags}`;
+      })
+      .join(', ');
+    issues.push({
+      kind: 'z-sandwich-word-bisection',
+      target,
+      words: bisected.map((w) => w.word),
+      diffX: Math.round(diffX),
+      diffY: Math.round(diffY),
+      detail: `Foreground cutout bisects [data-z-sandwich] display word(s) into <${minFragmentLetters}-letter fragments (${examples}) without counter-gliding reveal (differential travel Δx=${Math.round(diffX)}px, Δy=${Math.round(diffY)}px; need >=${Math.round(needX)}px X or >=${Math.round(needY)}px Y)`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * 13. single-beat-pin:
+ * Flags tall pinned stages (pinTravelPx >= 1.45 * innerHeight) whose pre-hold visual progression
+ * stays below the multi-beat threshold across translation, scale, opacity crossfades, clip-path
+ * expansion, scrubbed video, and stage-scale SVG drawing (capping tiny micro-SVG schematics).
+ */
+export function detectSingleBeatPin(
+  stages = [],
+  { minPinRatio = 1.45, minSamples = 4, preHoldShare = 0.82, minPeakChange = 0.11 } = {},
+) {
+  const normalizeClipVec = (clipPath, clipNums, stageWidth, innerHeight) => {
+    if (!clipPath || clipPath === 'none') return [0, 0, 0, 0];
+    const head = String(clipPath).split(/\s+round\s+/i)[0];
+    const tokens = head.match(/-?\d+(?:\.\d+)?(?:%|px)?/g);
+    if (tokens && tokens.length) {
+      const vals = tokens.slice(0, 4).map((tok, idx) => {
+        const num = Number.parseFloat(tok);
+        if (!Number.isFinite(num)) return 0;
+        if (tok.endsWith('px')) {
+          const denom = idx % 2 === 0 ? innerHeight : stageWidth;
+          return num / Math.max(1, denom);
+        }
+        return num / 100;
+      });
+      if (vals.length === 1) return [vals[0], vals[0], vals[0], vals[0]];
+      if (vals.length === 2) return [vals[0], vals[1], vals[0], vals[1]];
+      if (vals.length === 3) return [vals[0], vals[1], vals[2], vals[1]];
+      return [vals[0], vals[1], vals[2], vals[3]];
+    }
+    if (Array.isArray(clipNums) && clipNums.length) {
+      const vals = clipNums.slice(0, 4).map((n) => (Number.isFinite(n) ? Number(n) / 100 : 0));
+      while (vals.length < 4) vals.push(vals[0] ?? 0);
+      return vals;
+    }
+    return [0, 0, 0, 0];
+  };
+
+  const issues = [];
+  const seen = new Set();
+  for (const stage of Array.isArray(stages) ? stages : []) {
+    if (!stage || !Array.isArray(stage.samples)) continue;
+    const target = stage.sig || 'sticky-stage';
+    if (seen.has(target)) continue;
+
+    const innerHeight = Math.max(1, Number(stage.innerHeight || 900));
+    const stageWidth = Math.max(1, Number(stage.stageWidth || 1440));
+    const pinnedSamples = stage.samples.filter((s) => s && s.pinned !== false && Number.isFinite(s.scrollY));
+    if (pinnedSamples.length < minSamples) continue;
+
+    const measuredTravel = Math.max(0, pinnedSamples[pinnedSamples.length - 1].scrollY - pinnedSamples[0].scrollY);
+    const pinTravelPx = Number.isFinite(stage.pinTravelPx) ? Number(stage.pinTravelPx) : measuredTravel;
+    if (pinTravelPx < innerHeight * minPinRatio) continue;
+
+    const firstScrollY = pinnedSamples[0].scrollY;
+    const cutoffY = firstScrollY + pinTravelPx * preHoldShare;
+    const preHold = pinnedSamples.filter((s) => s.scrollY <= cutoffY);
+    const windowSamples = preHold.length >= 2 ? preHold : pinnedSamples;
+
+    const byChild = new Map();
+    for (const sample of windowSamples) {
+      const kids = Array.isArray(sample.childStates) ? sample.childStates : [];
+      kids.forEach((child, idx) => {
+        if (!child) return;
+        const key = child.id ?? `idx-${idx}`;
+        let list = byChild.get(key);
+        if (!list) {
+          list = [];
+          byChild.set(key, list);
+        }
+        list.push(child);
+      });
+    }
+
+    let peak = 0;
+    for (const states of byChild.values()) {
+      if (states.length < 2) continue;
+      const xs = states.map((c) => Number(c.cx ?? c.x ?? 0));
+      const ys = states.map((c) => Number(c.cy ?? c.y ?? 0));
+      const dx = (Math.max(...xs) - Math.min(...xs)) / stageWidth;
+      const dy = (Math.max(...ys) - Math.min(...ys)) / innerHeight;
+
+      const scales = states.map((c) => Number(c.scale ?? 1));
+      const dScale = Math.max(...scales) - Math.min(...scales);
+
+      const ops = states.map((c) => Number(c.opacity ?? 1));
+      const dOpacity = Math.max(...ops) - Math.min(...ops);
+
+      let dClip = 0;
+      if (states.some((c) => (c.clipPath && c.clipPath !== 'none') || (Array.isArray(c.clipNums) && c.clipNums.length))) {
+        const vecs = states.map((c) => normalizeClipVec(c.clipPath, c.clipNums, stageWidth, innerHeight));
+        for (let k = 0; k < 4; k += 1) {
+          const vals = vecs.map((v) => v[k]);
+          dClip = Math.max(dClip, Math.max(...vals) - Math.min(...vals));
+        }
+      }
+
+      const vTimes = states.map((c) => c.videoTime).filter((v) => Number.isFinite(v));
+      const dVideo = vTimes.length >= 2 && Math.max(...vTimes) - Math.min(...vTimes) >= 0.35 ? 0.25 : 0;
+
+      const dashOffsets = states.map((c) => c.dashOffset).filter((v) => Number.isFinite(v));
+      let dashDelta = dashOffsets.length >= 2 ? Math.max(...dashOffsets) - Math.min(...dashOffsets) : 0;
+      if (dashDelta < 12) {
+        const dashFirst = states
+          .map((c) => (Array.isArray(c.dashNums) && Number.isFinite(c.dashNums[0]) ? Number(c.dashNums[0]) : null))
+          .filter((v) => v !== null);
+        if (dashFirst.length >= 2) {
+          dashDelta = Math.max(dashDelta, Math.max(...dashFirst) - Math.min(...dashFirst));
+        }
+      }
+      const rawSvg = dashDelta >= 12 ? Math.min(0.35, dashDelta / 120) : 0;
+      const hasArea = states.some((c) => c.areaShare !== undefined);
+      const maxAreaShare = hasArea ? Math.max(0, ...states.map((c) => Number(c.areaShare ?? 0))) : 0;
+      const isSmallSvg = Boolean(states.some((c) => c.isSvg)) && (!hasArea || maxAreaShare < 0.12);
+      const dSvg = isSmallSvg ? Math.min(0.04, rawSvg) : rawSvg;
+
+      const childPeak = Math.max(dx, dy, dScale, dOpacity, dClip, dVideo, dSvg);
+      if (childPeak > peak) peak = childPeak;
+    }
+
+    if (peak < minPeakChange) {
+      seen.add(target);
+      issues.push({
+        kind: 'single-beat-pin',
+        target,
+        pinTravelPx: Math.round(pinTravelPx),
+        peakChange: Number(peak.toFixed(3)),
+        minPeakChange,
+        detail: `Pinned stage spans ${Math.round(pinTravelPx)}px (${(pinTravelPx / innerHeight).toFixed(2)}x viewport) with peak pre-hold visual progression of only ${(peak * 100).toFixed(1)}% (<${Math.round(minPeakChange * 100)}% multi-beat threshold) — choreograph distinct scroll beats (stageBeats, zSandwich counter-glide, or full-bleed aperture wipe) or shorten the pin`,
+      });
+    }
+  }
+  return issues;
+}
+
 export function evaluateMotionTelemetry(
   telemetry = {},
   { route = '/', width = 1440, innerHeight = heightForWidth(width), maxRafP95 = null } = {},
@@ -881,6 +1094,8 @@ export function evaluateMotionTelemetry(
     ...detectHeroFoucFlash(telemetry.beforeMount, telemetry.afterMount),
     ...detectTweenConflictSnap({ activeTweens: telemetry.activeTweens, frameSamples: telemetry.frameSamples }),
     ...detectStickyDeadZone(telemetry.stickyStages),
+    ...detectZSandwichWordBisection(telemetry.stickyStages),
+    ...detectSingleBeatPin(telemetry.stickyStages),
     ...detectContinuousTextOverlap(telemetry.stageSnapshots),
     ...detectBlankStageHole(telemetry.stageSnapshots),
     ...detectPinnedStageClip(telemetry.stageSnapshots),
@@ -890,7 +1105,11 @@ export function evaluateMotionTelemetry(
     ...detectDynamicSoftPhoto(telemetry.imagePeaks),
     ...detectReducedMotionStuck(telemetry.reducedMotionElements),
     ...detectStickyHeaderSlice(telemetry.headerSlices),
-    ...detectAsymmetricColumnVoid(telemetry.columnVoidStops, { width, innerHeight }),
+    ...detectAsymmetricColumnVoid(telemetry.columnVoidStops, {
+      width,
+      innerHeight,
+      disallowedVoidOkTargets: telemetry.disallowedVoidOkTargets,
+    }),
     ...detectGpuSurfaceBudget(telemetry.gpu),
     ...detectFramePacingJank(
       { ...rafStats, isSoftwareRenderer: telemetry.gpu?.isSoftwareRenderer },
@@ -1195,6 +1414,9 @@ function installMotionCollector() {
       recordTweenAxes();
       sampleDoubleOffsetTargets(state.doubleOffsets, false);
       const transformDoubleOffsets = [...state.doubleOffsets.values()];
+      const disallowedVoidOkTargets = [
+        ...document.querySelectorAll('html[data-audit-void-ok], body[data-audit-void-ok], main[data-audit-void-ok]'),
+      ].map((el) => sig(el));
       return {
         beforeMount: state.beforeMount,
         afterMount: state.afterMount,
@@ -1202,6 +1424,7 @@ function installMotionCollector() {
         frameSamples: [...state.frameMap.values()],
         imagePeaks: [...state.imagePeaks.values()],
         transformDoubleOffsets,
+        disallowedVoidOkTargets,
         rafDeltas: state.rafDeltas,
         gpu: {
           peakActiveWebglCanvases: state.peakActiveWebglCanvases,
@@ -1518,6 +1741,8 @@ function samplePinnedStageInPage(stageIndex) {
   const extraVisualSelector = [
     '[style*="clip-path"]',
     '[style*="transform"]',
+    '[style*="opacity"]',
+    '[data-beat-caption]',
     '[data-aperture-plate]',
     '[data-stage-plate]',
     '[data-z-plane]',
@@ -1540,16 +1765,30 @@ function samplePinnedStageInPage(stageIndex) {
     if (!isMicroIndicator(el, r)) visualSet.add(el);
   }
 
+  const childIdMap = window.__auditMotionChildIds || (window.__auditMotionChildIds = new WeakMap());
+  let childSeq = window.__auditMotionChildSeq || 0;
+  const childIdOf = (el) => {
+    let cid = childIdMap.get(el);
+    if (!cid) {
+      childSeq += 1;
+      window.__auditMotionChildSeq = childSeq;
+      cid = `c-${childSeq}`;
+      childIdMap.set(el, cid);
+    }
+    return cid;
+  };
+
   const scrollBucket = Math.round(window.scrollY / 24);
   const childStates = [...visualSet].slice(0, 36).map((child) => {
     const r = child.getBoundingClientRect();
     const cs = getComputedStyle(child);
     const clipPath = cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : 'none';
-    const isSvg = child.namespaceURI === 'http://www.w3.org/2000/svg';
+    const isSvg = child.namespaceURI === 'http://www.w3.org/2000/svg' || child.tagName?.toLowerCase() === 'svg';
     const rawOffset = isSvg ? parseFloat(cs.strokeDashoffset) : NaN;
     const dashOffset = Number.isFinite(rawOffset) ? Number(rawOffset.toFixed(2)) : null;
     const dashNums = isSvg && cs.strokeDasharray && cs.strokeDasharray !== 'none' ? parseNums(cs.strokeDasharray) : [];
     const alpha = effectiveAlpha(child);
+    const areaShare = Number(Math.min(1, (Math.max(0, r.width) * Math.max(0, r.height)) / stageArea).toFixed(4));
     const tag = child.tagName?.toLowerCase();
     let mediaActive = false;
     let videoTime = null;
@@ -1562,8 +1801,13 @@ function samplePinnedStageInPage(stageIndex) {
       }
     }
     return {
+      id: childIdOf(child),
       x: Math.round(r.left - stageRect.left),
       y: Math.round(r.top - stageRect.top),
+      cx: Number((r.left + r.width / 2 - stageRect.left).toFixed(2)),
+      cy: Number((r.top + r.height / 2 - stageRect.top).toFixed(2)),
+      areaShare,
+      ...(isSvg ? { isSvg: true } : {}),
       scale: Number(scaleOf(child).toFixed(4)),
       opacity: Number(alpha.toFixed(4)),
       ...(clipPath !== 'none' ? { clipPath, clipNums: parseNums(clipPath) } : {}),
@@ -1573,6 +1817,118 @@ function samplePinnedStageInPage(stageIndex) {
       ...(videoTime !== null ? { videoTime } : {}),
     };
   });
+
+  let zSandwich = null;
+  if (isZSandwich) {
+    const zRoot = stage.hasAttribute('data-z-sandwich')
+      ? stage
+      : stage.querySelector('[data-z-sandwich]') || stage.closest('[data-z-sandwich]');
+    const backEl = zRoot?.querySelector('[data-z-plane="back"]') || zRoot?.querySelector('h1, h2, h3');
+    const subjectEl = zRoot?.querySelector('[data-z-plane="subject"]');
+    if (backEl && subjectEl) {
+      const subjectImg = subjectEl.tagName === 'IMG' ? subjectEl : subjectEl.querySelector('img');
+      const cutoutCache = window.__auditZCutoutCache || (window.__auditZCutoutCache = new WeakMap());
+      let uBounds = subjectImg ? cutoutCache.get(subjectImg) : null;
+      if (!uBounds) {
+        uBounds = { u0: 0, v0: 0, u1: 1, v1: 1 };
+        if (subjectImg && subjectImg.complete && subjectImg.naturalWidth > 0) {
+          try {
+            const c = document.createElement('canvas');
+            c.width = 96;
+            c.height = 96;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(subjectImg, 0, 0, 96, 96);
+              const d = ctx.getImageData(0, 0, 96, 96).data;
+              let x0 = 96, y0 = 96, x1 = 0, y1 = 0;
+              for (let py = 0; py < 96; py += 1) {
+                for (let px = 0; px < 96; px += 1) {
+                  if (d[(py * 96 + px) * 4 + 3] >= 140) {
+                    x0 = Math.min(x0, px);
+                    y0 = Math.min(y0, py);
+                    x1 = Math.max(x1, px + 1);
+                    y1 = Math.max(y1, py + 1);
+                  }
+                }
+              }
+              if (x1 > x0 && y1 > y0) {
+                uBounds = { u0: x0 / 96, v0: y0 / 96, u1: x1 / 96, v1: y1 / 96 };
+              }
+            }
+            cutoutCache.set(subjectImg, uBounds);
+          } catch {
+            cutoutCache.set(subjectImg, uBounds);
+          }
+        }
+      }
+      const br = backEl.getBoundingClientRect();
+      const sr = (subjectImg || subjectEl).getBoundingClientRect();
+      const opaqueRect = {
+        left: sr.left + uBounds.u0 * sr.width,
+        top: sr.top + uBounds.v0 * sr.height,
+        right: sr.left + uBounds.u1 * sr.width,
+        bottom: sr.top + uBounds.v1 * sr.height,
+      };
+      const bisectedWords = [];
+      if (pinned) {
+        const walker = document.createTreeWalker(backEl, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let charsChecked = 0;
+        for (let node = walker.nextNode(); node && charsChecked < 160; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest('script, style, [aria-hidden="true"]')) continue;
+          if (effectiveAlpha(parent) < 0.5) continue;
+          const raw = node.data || '';
+          for (const match of raw.matchAll(/[\p{L}\p{N}]+/gu)) {
+            const word = match[0];
+            const startOffset = match.index ?? 0;
+            const wordLen = word.length;
+            if (wordLen < 2) continue;
+            charsChecked += wordLen;
+            const struckFlags = [];
+            for (let k = 0; k < wordLen; k += 1) {
+              range.setStart(node, startOffset + k);
+              range.setEnd(node, startOffset + k + 1);
+              const cr = range.getBoundingClientRect();
+              const ox = Math.max(0, Math.min(cr.right, opaqueRect.right) - Math.max(cr.left, opaqueRect.left));
+              const oy = Math.max(0, Math.min(cr.bottom, opaqueRect.bottom) - Math.max(cr.top, opaqueRect.top));
+              const share = cr.width > 0 && cr.height > 0 ? (ox * oy) / (cr.width * cr.height) : 0;
+              struckFlags.push(share >= 0.55);
+            }
+            const struckCount = struckFlags.filter(Boolean).length;
+            if (struckCount <= 0 || struckCount >= wordLen) continue;
+            const fragments = [];
+            let cur = '';
+            for (let k = 0; k < wordLen; k += 1) {
+              if (struckFlags[k]) {
+                if (cur) {
+                  fragments.push(cur);
+                  cur = '';
+                }
+              } else {
+                cur += word[k];
+              }
+            }
+            if (cur) fragments.push(cur);
+            const minFragmentLen = fragments.length ? Math.min(...fragments.map((f) => f.length)) : 0;
+            if (minFragmentLen > 0 && minFragmentLen < 4) {
+              bisectedWords.push({ word, fragments, minFragmentLen, struckCount, wordLen });
+            }
+          }
+        }
+      }
+      zSandwich = {
+        backCenter: { x: Math.round(br.left + br.width / 2), y: Math.round(br.top + br.height / 2) },
+        subjectCenter: {
+          x: Math.round((opaqueRect.left + opaqueRect.right) / 2),
+          y: Math.round((opaqueRect.top + opaqueRect.bottom) / 2),
+        },
+        opaqueW: Math.round(opaqueRect.right - opaqueRect.left),
+        opaqueH: Math.round(opaqueRect.bottom - opaqueRect.top),
+        ...(bisectedWords.length ? { bisectedWords } : {}),
+      };
+    }
+  }
 
   // Collect leaf text blocks inside the stage (avoid ancestor/descendant self-overlap).
   const textEls = [];
@@ -1663,6 +2019,7 @@ function samplePinnedStageInPage(stageIndex) {
     visibleBottom,
     progress,
     childStates,
+    ...(zSandwich ? { zSandwich } : {}),
     boxes,
     clipped,
     headerSlices,
@@ -1789,7 +2146,15 @@ function samplePageStopInPage(auditColumns = true) {
   const containers = [];
   if (auditColumns && vw >= 1024) {
     const EXEMPT_VOID_SEL =
-      '[data-z-sandwich], [data-audit-void-ok], [data-audit-motion-stage], [data-sticky-stage], [data-pinned], .media-stage';
+      '[data-z-sandwich], [data-audit-motion-stage], [data-sticky-stage], [data-pinned], .media-stage';
+    const hasScopedVoidOk = (el) => {
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        const tag = cur.tagName.toLowerCase();
+        if (tag === 'main' || tag === 'body' || tag === 'html') break;
+        if (cur.hasAttribute('data-audit-void-ok')) return true;
+      }
+      return false;
+    };
     const mergeIntervals = (intervals, minY, maxY) => {
       const span = maxY - minY;
       if (span <= 0 || !intervals.length) return 0;
@@ -1860,7 +2225,12 @@ function samplePageStopInPage(auditColumns = true) {
       const seenContainers = new Set();
       for (const cand of mainEl.querySelectorAll('.column-grid, .grid, section > div, section')) {
         if (seenContainers.has(cand)) continue;
-        if (cand.matches(EXEMPT_VOID_SEL) || cand.closest(EXEMPT_VOID_SEL) || cand.querySelector('[data-z-sandwich], [data-audit-motion-stage]')) {
+        if (
+          hasScopedVoidOk(cand) ||
+          cand.matches(EXEMPT_VOID_SEL) ||
+          cand.closest(EXEMPT_VOID_SEL) ||
+          cand.querySelector('[data-z-sandwich], [data-audit-motion-stage]')
+        ) {
           continue;
         }
         const cs = getComputedStyle(cand);
@@ -2150,7 +2520,13 @@ export async function auditMotion(options, hooks = {}) {
           for (let s = 0; s <= stepsCount; s += 1) {
             const snap = await page.evaluate(samplePinnedStageInPage, stage.index);
             if (snap) {
-              samples.push({ scrollY: snap.scrollY, pinned: snap.pinned, progress: snap.progress, childStates: snap.childStates });
+              samples.push({
+                scrollY: snap.scrollY,
+                pinned: snap.pinned,
+                progress: snap.progress,
+                childStates: snap.childStates,
+                ...(snap.zSandwich ? { zSandwich: snap.zSandwich } : {}),
+              });
               steps.push({
                 scrollY: snap.scrollY,
                 pinned: snap.pinned,
@@ -2169,7 +2545,13 @@ export async function auditMotion(options, hooks = {}) {
             }
           }
           await page.evaluate(() => window.__auditMotion?.setWheelActive(false));
-          stickyStages.push({ sig: stage.sig, innerHeight: height, samples });
+          stickyStages.push({
+            sig: stage.sig,
+            innerHeight: height,
+            stageWidth: width,
+            pinTravelPx: Math.max(0, stage.endY - stage.startY),
+            samples,
+          });
           stageSnapshots.push({ stageSig: stage.sig, steps });
         }
 
@@ -2348,7 +2730,13 @@ export async function auditMotion(options, hooks = {}) {
             for (let s = 0; s <= stepsCount; s += 1) {
               const snap = await laptopPage.evaluate(samplePinnedStageInPage, stage.index);
               if (snap) {
-                samples.push({ scrollY: snap.scrollY, pinned: snap.pinned, progress: snap.progress, childStates: snap.childStates });
+                samples.push({
+                  scrollY: snap.scrollY,
+                  pinned: snap.pinned,
+                  progress: snap.progress,
+                  childStates: snap.childStates,
+                  ...(snap.zSandwich ? { zSandwich: snap.zSandwich } : {}),
+                });
                 steps.push({
                   scrollY: snap.scrollY,
                   pinned: snap.pinned,
@@ -2366,7 +2754,13 @@ export async function auditMotion(options, hooks = {}) {
                 await laptopPage.waitForTimeout(20);
               }
             }
-            laptopSticky.push({ sig: stage.sig, innerHeight: laptopHeight, samples });
+            laptopSticky.push({
+              sig: stage.sig,
+              innerHeight: laptopHeight,
+              stageWidth: laptopWidth,
+              pinTravelPx: Math.max(0, stage.endY - stage.startY),
+              samples,
+            });
             laptopSnaps.push({ stageSig: stage.sig, steps });
           }
           await laptopCtx.close();

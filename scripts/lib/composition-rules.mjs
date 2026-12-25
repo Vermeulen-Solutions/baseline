@@ -326,12 +326,76 @@ export function unreadableText(lines = [], grounds = [], { minLow = 0.3, minSpre
  * (`struck`, of the line's `letters`) while the rest show. Each comes with the point to look at;
  * `coveringShown` keeps the ones where something else than the line's own element lies on top there.
  */
+export function hasZSandwichWordBisection(line, ground, { minFragmentLetters = 4 } = {}) {
+  if (!line?.zSandwich || line.zSandwichRevealed) return null;
+  const struckList = ground?.struck ?? [];
+  const letters = Array.isArray(line.letters) ? line.letters : [];
+  if (!struckList.length || letters.length < 2) return null;
+
+  let spans = Array.isArray(line.wordSpans) && line.wordSpans.length > 0 ? line.wordSpans : null;
+  if (!spans) {
+    const widths = letters.map(([, w]) => Number(w || 0)).filter((w) => w > 0).sort((a, b) => a - b);
+    const medW = widths[Math.floor(widths.length / 2)] || 12;
+    const gapThreshold = Math.max(4, medW * 0.45);
+    spans = [];
+    let wStart = 0;
+    for (let i = 1; i < letters.length; i += 1) {
+      const prevEnd = Number(letters[i - 1][0] || 0) + Number(letters[i - 1][1] || 0);
+      const nextStart = Number(letters[i][0] || 0);
+      if (nextStart - prevEnd > gapThreshold) {
+        spans.push([wStart, i - 1]);
+        wStart = i;
+      }
+    }
+    spans.push([wStart, letters.length - 1]);
+  }
+
+  const struckSet = new Set(struckList);
+  for (const [startIdx, endIdx] of spans) {
+    if (startIdx < 0 || endIdx < startIdx || endIdx >= letters.length) continue;
+    const wordLen = endIdx - startIdx + 1;
+    if (wordLen < 2) continue;
+    let struckCount = 0;
+    let firstStruck = -1;
+    let curRun = 0;
+    const visibleRuns = [];
+    for (let k = startIdx; k <= endIdx; k += 1) {
+      if (struckSet.has(k)) {
+        struckCount += 1;
+        if (firstStruck === -1) firstStruck = k;
+        if (curRun > 0) {
+          visibleRuns.push(curRun);
+          curRun = 0;
+        }
+      } else {
+        curRun += 1;
+      }
+    }
+    if (curRun > 0) visibleRuns.push(curRun);
+    if (struckCount <= 0 || struckCount >= wordLen) continue;
+    if (visibleRuns.some((len) => len > 0 && len < minFragmentLetters)) {
+      const [at, wide] = letters[firstStruck] ?? [line.x + line.w / 2, 0];
+      return {
+        ...(line.node !== undefined ? { node: line.node } : {}),
+        text: line.text,
+        hidden: Math.max(0.01, Math.round((100 * struckSet.size) / letters.length) / 100),
+        letters: struckSet.size,
+        x: Math.round(at + wide / 2),
+        y: Math.round(line.y + line.h / 2),
+        zSandwichBisected: true,
+      };
+    }
+  }
+  return null;
+}
+
 export function coveredText(lines = [], grounds = [], { minShare = 1 / 16, minWidth = 10, minPainted = 0.03, maxStruck = 0.4 } = {}) {
   return lines.map((line, i) => ({ line, ground: grounds[i] })).filter(({ ground }) => ground && ground.hidden !== undefined)
     .map(({ line, ground }) => {
       const whole = ground.painted < 0.01;
       // Intentional 3-plane Z-axis depth sandwich ([data-z-sandwich]) on monumental display headings (>= 72px)
-      // may tuck behind a foreground cutout when visible ink paints (>= 4% of box) and at least 35% of the span stays uncovered.
+      // may tuck behind a foreground cutout when visible ink paints (>= 4% of box), at least 35% of the span
+      // stays uncovered, and no word is bisected into < 4-letter fragments without counter-gliding reveal.
       if (
         line.zSandwich &&
         (line.size ?? 0) >= 72 &&
@@ -339,6 +403,8 @@ export function coveredText(lines = [], grounds = [], { minShare = 1 / 16, minWi
         (ground.painted ?? 0) >= Math.max(0.04, minPainted) &&
         (ground.hidden ?? 0) <= 0.65
       ) {
+        const bisected = hasZSandwichWordBisection(line, ground);
+        if (bisected) return bisected;
         return null;
       }
       const width = Math.round(ground.hidden * line.w);
