@@ -34,6 +34,7 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 | Cannot operate menus, dialogs, or forms by keyboard, or focus vanishes on close | [Keyboard-Only Full-Flow Walkthrough](#keyboard-only-full-flow-walkthrough) |
 | Web fonts are heavy (over 120 KB) or text pops in late | [Web-Font Subsetting & Splitting Pass](#web-font-subsetting--splitting-pass) |
 | First load feels heavy or LCP is slow | [First-Load Weight & LCP Trim Pass](#first-load-weight--lcp-trim-pass) |
+| Pinned stage freezes, snaps, clips on laptop screens, or slices text during wheel scroll | [Stage 4.5 Kinetic Sandbox & Motion Glitch Audit](#stage-45-kinetic-sandbox--motion-glitch-audit) |
 | Cards or sections have redundant taglines, helper text, or filler labels | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 | CSS, components, or scripts feel over-engineered after a pass | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 | Same class of bug keeps recurring across recent fixes | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
@@ -273,15 +274,15 @@ palette: a lane is a starting point for tokens, not a direction.
 
 Brand goals and personality: [E.g., Editorial craftsmanship, technical precision, high-contrast typography, restrained color palette].
 
-Before choosing the direction, serve HTML/browser concepts with `npm run design:review` so I can pin comments directly on elements without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` for side-by-side comparison of two or three structurally distinct directions before proving the selected direction in Astro.
+Before choosing the direction, follow `site-art-direction/references/design-iteration.md`: on `task` and `editorial` sites, serve two or three structurally distinct HTML/browser concepts under `audit/visual-concepts/` with `npm run design:review` so I can pin comments directly on elements without a separate desktop app; on `Motion Tier: impression`, skip standalone static HTML concepts and fold direction comparison directly into two live Astro variants inside the Stage 4.5 Kinetic Sandbox (`npm run design:review -- serve --proxy`).
 
 The stage has five parts, each with its own reference under
 .agents/skills/site-art-direction/references/:
-1. Reference research (reference-research.md): candidates found, captured and judged, the selected ones saved in audit/references/references.md.
-2. The distinctive direction (distinctive-direction.md): the governing idea and the signature moments.
-3. The world (world-building.md, with `npm run design:world`): what the site is made of, taken from this client's own things, and the one working feature.
-4. Two or three structurally distinct concepts side by side, held against the selected references, with your recommendation.
-5. Once we agree: the complete Art Direction Record in AGENTS.md with its World and Decisions, and the tokens in src/styles/global.css.
+1. Reference research (reference-research.md): candidates found, captured and judged (including at least one live kinetic showcase benchmark from `https://gsap.com/showcase/` or a motion gallery when `Motion Tier` is `impression`, measured with `design:world -- digest` and a wheel filmstrip), the selected ones saved in audit/references/references.md.
+2. The distinctive direction (distinctive-direction.md): the governing idea, Motion Tier, and the signature moments.
+3. The world (world-building.md, with `npm run design:world`, for tactile lanes and briefs declaring a physical world; non-tactile briefs omit `World` and keep the three anti-template `Decisions`): what the site is made of, taken from this client's own things, and the one working feature.
+4. Two or three structurally distinct concepts side by side (`audit/visual-concepts/` on `task` and `editorial`, or two live Stage 4.5 Kinetic Sandbox Astro variants on `impression`), held against the selected references, with your recommendation.
+5. Once we agree: the complete Art Direction Record in AGENTS.md with its Decisions, Motion Tier, and optional World, and the tokens in src/styles/global.css.
 
 The gate: `npm run check:art-direction -- --require-record --require-references` passes.
 ```
@@ -318,6 +319,18 @@ Let's calibrate our design tokens in src/styles/global.css to match our Art Dire
 1. Initialize or update from the closest Aesthetic Lane preset or brand seed (`npm run design:tokens -- --init-client --lane <lane-id>` or `--seed-accent <hex> --type-scale <ratio> --write`).
 2. Customize the `@theme`, `:root`, and `[data-surface="dark"]` tokens in `src/styles/global.css` for our brand palette, loaded font families, and spatial density.
 3. Run `npm run design:tokens -- --write-calibration` and `npm run verify` to verify the 14 built-in WCAG AA contrast pairs (plus any `@contrast-pair` comments the site declares) across light and dark surfaces, fluid `clamp()` bounds, custom font loading, EmDash edit proxies, and `/_styleguide` swatch coverage.
+```
+
+### Stage 4.5 Kinetic Sandbox & Motion Glitch Audit
+Use this prompt when `AGENTS.md` selects `Motion Tier: impression` (or when auditing pinned stages, smooth scroll, and page transitions on an existing showcase route).
+
+```markdown
+Our Art Direction Record selects `Motion Tier: impression`. Follow `.agents/skills/astro-site-design/references/impression-motion.md` and Stage 4.5 in `.agents/skills/new-site-workflow/references/art-direction-and-calibration.md`:
+
+1. Scaffold the impression runtime with `npm run setup:impression -- --target . --apply` (ticker-coupled `lenis@1.3.28` is enabled by default; pass `--no-lenis` only when recorded for form/directory-heavy sites, `--transitions` for self-contained `PageCurtain.astro` over `<ClientRouter />` when persisting `<ShaderSurface persistId>` or cross-route `Flip`, and `--webgl` when installing `ogl@1.0.11` with the `300 KB` script budget), then install the printed exact packages.
+2. Deal borderless showcase openings and cadences via `npm run design:layout -- --tier impression --avoid <prior-ids>`, prepare real showcase mediums (`AmbientVideo` via `npm run media:prepare -- --preset preserve --reason "..."`, optical or procedural `ShaderSurface`, and `npm run design:craft -- aperture <photo> --mode room --backend auto --contact-shadow` cutouts), and build the site shell plus two structurally distinct live Astro variants of Act I Hero and Act II full-bleed `100svh` Flagship Stage under one signature `CustomEase`. Leave lower sections unbuilt until we pick the winning variant.
+3. Run `npm run audit:motion -- --base <origin> --routes /` until zero wheel-scroll glitches remain, and capture `npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/sandbox-strip.png` to inspect every frame sequentially.
+4. Serve the live route through `npm run design:review -- serve --proxy <origin> --open` so we can compare both variants, dial `--motion-scrub`, `--motion-parallax`, and `--lenis-lerp` live in Tune across `1440`, `1366x768`, and `390` (plus `prefers-reduced-motion: reduce`), bake the chosen values into `:root`, and then carry Acts III, IV, and the Act V Closing Curtain across lower sections and secondary routes.
 ```
 
 ---
@@ -360,14 +373,17 @@ is shorter.
 1. The comparison pass ("raise each representative page to its references"):
    the page beside its selected references on one sheet (`npm run design:sheet`),
    a fresh reviewer naming the five biggest things the references do that the
-   page does not, those built from the site's world and recorded.
+   page does not on `task` and `editorial` tiers (or 1 to 3 structural, scale,
+   or medium moves where subtractions count on `Motion Tier: impression`),
+   built and recorded.
    Gate: `npm run check:art-direction -- --require-comparison`.
 2. The look pass ("look at every screen"): `npm run design:look`, a line for
    every screen at phone and desktop width, the faults fixed.
    Gate: `npm run design:look -- --check`.
 3. The craft pass ("dual-assessment critique"): two isolated assessments (blind
    design review at 390 and 1440 wide; automated `audit:ui`, `audit:composition`,
-   `check:quality`, and `check:css` evidence), saved to `audit/critique/<slug>.md`,
+   `check:quality`, and `check:css` evidence, plus `audit:motion` on
+   `Motion Tier: impression`), saved to `audit/critique/<slug>.md`,
    each finding acted on with the matching verb in
    `.agents/skills/astro-site-design/references/refinement-passes.md`, then
    `polish`. Gate: `npm run check:art-direction -- --require-critique`.
@@ -392,8 +408,12 @@ report: change no files.
 Run the dual-assessment critique in
 .agents/skills/new-site-workflow/references/design-critique.md: two isolated
 assessments (blind design review in a browser at 390 and 1440 wide; automated
-`audit:ui`, `audit:composition`, `check:quality`, and `check:css` evidence), one
-report saved to `audit/critique/<slug>.md` with heuristic scores, the
+`audit:ui`, `audit:composition`, `check:quality`, and `check:css` evidence, plus
+`audit:motion` when `Motion Tier` is `impression`), one
+report saved to `audit/critique/<slug>.md` with heuristic scores (or the 5-axis
+Studio Spatial & Kinetic Feel Check in place of the 10-row B2B table on
+`Motion Tier: impression` showcase routes, alongside the 6-point Visual
+Self-Critique Rubric), the
 design-specificity verdict, cognitive-load count, priority issues P0 to P3, and
 persona red flags.
 
@@ -436,6 +456,8 @@ Against that origin run:
 - npm run check:quality -- --base <origin> --sitemap (on the first run add
   --init to write page-budget.json, then review its numbers with me);
 - npm run audit:ui -- --base <origin> --sitemap --widths auto;
+- on Motion Tier: impression sites, npm run audit:motion -- --base <origin>
+  --routes <all routes>;
 - on EmDash, npm run audit:html on the fresh build; on static sites,
   npm run check:dev-tools.
 
@@ -721,7 +743,7 @@ fit, identity continuity, readability, function and maintainability. Resolve the
 direction decision before broad implementation; ask only consequential questions
 not already answered. Record which previous visual decisions are superseded.
 
-At the concept checkpoint, serve HTML/browser concepts with `npm run design:review` so I can pin element, region, and copy-diff comments directly in the browser without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before proving the selected direction in Astro.
+At the concept checkpoint, serve HTML/browser concepts with `npm run design:review` on `task` and `editorial` tiers (or fold direction comparison into two live Astro variants inside the Stage 4.5 Kinetic Sandbox via `npm run design:review -- serve --proxy` when `Motion Tier` is `impression`) so I can pin element, region, and copy-diff comments directly in the browser without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before rolling out the selected direction across routes.
 
 Calibrate the selected system on the installed styleguide, implement one real
 page per archetype and critique it in the browser before rolling it out. Keep
@@ -947,14 +969,14 @@ Please:
 
 ## 10. Design Iteration: Browser Review and Astro Rollout
 
-For a new site or substantial overhaul, serve HTML/browser concepts and live local Astro routes with `npm run design:review` (supporting element-pinned, region-drag and copy-diff comments, live tuning sliders, responsive resizing across `320-1600px`, Pause/Replay controls, an unsent-changes badge and Send verdicts). Use `site-art-direction/references/design-iteration.md` for HTML side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
+For a new site or substantial overhaul, serve HTML/browser concepts (`task` and `editorial` tiers) and live local Astro routes (`Motion Tier: impression` Stage 4.5 Kinetic Sandbox and section rollout) with `npm run design:review` (supporting element-pinned, region-drag and copy-diff comments, live tuning sliders including `--motion-scrub` / `--motion-parallax` / `--lenis-lerp`, responsive resizing across `320-1600px`, Pause/Replay controls, an unsent-changes badge and Send verdicts). Use `site-art-direction/references/design-iteration.md` for side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
 
 ### Browser-native concept and Astro iteration, one agent
 
 ```markdown
 Follow new-site-workflow, site-art-direction (`references/reference-research.md`, `references/design-iteration.md`) and astro-site-design. Keep this work in one agent unless I request a handoff.
 Preserve [fixed branding/content/features], and explore [changeable scope] for [representative route].
-Compare two or three structurally distinct native HTML/Astro concepts under audit/visual-concepts/ with real copy or labeled drafts at 1440×900 and 390×844, served with `npm run design:review -- serve --dir audit/visual-concepts/<round> --open` so I can pin comments directly on elements. Present the shortlisted references, recommended direction and open choices before broad implementation; after selection, calibrate primitives on /_styleguide, settle one section at a time with `--proxy`, roll out routes with browser checks at 390/768/1440 and finish [authorized commit/push/deploy targets, or local-only].
+On `task` and `editorial` tiers, compare two or three structurally distinct native HTML concepts under audit/visual-concepts/ with real copy or labeled drafts at 1440×900 and 390×844, served with `npm run design:review -- serve --dir audit/visual-concepts/<round> --open`; on `Motion Tier: impression`, fold direction comparison directly into two live Astro variants inside the Stage 4.5 Kinetic Sandbox served with `npm run design:review -- serve --proxy <origin> --open` (`astro-site-design/references/impression-motion.md`) so I can pin comments and tune `--motion-*` sliders live. Present the shortlisted references, recommended direction and open choices before broad implementation; after selection, calibrate primitives on /_styleguide, settle one section at a time with `--proxy`, roll out routes with browser checks at 390/768/1440 (plus `audit:motion` on `impression`) and finish [authorized commit/push/deploy targets, or local-only].
 ```
 
 ---

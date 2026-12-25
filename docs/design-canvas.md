@@ -55,7 +55,7 @@ Switching back to **`Real`** restores the original DOM byte-for-byte with zero r
 
 ### 1. Design (Mood and Element Tune)
 
-Auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** (`Pick element` plus spacing/radius/type sliders and numeric `:root` tokens). **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
+Auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** (`Pick element` plus spacing/radius/type sliders, numeric `:root` tokens, and automatic live **Motion scrub** `--motion-scrub`, **Motion parallax** `--motion-parallax`, and **Lenis lerp** `--lenis-lerp` sliders whenever `MotionHead` or motion tokens are present). **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
 
 ![Design tab showing Dual preview, macro dials, palette swatches, and live WCAG 2.1 badges](images/review-canvas-design.png)
 
