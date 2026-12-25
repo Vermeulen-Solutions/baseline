@@ -435,7 +435,8 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
     assert.equal(imgHost.dataset.shaderTextureReady, 'true');
     detachImg();
 
-    // Swapping persisted canvas to a non-image route releases photo VRAM back to 1x1 fallback pixel!
+    // Swapping persisted canvas to a non-image route releases photo VRAM synchronously at astro:after-swap
+    // (before astro:page-load mounts behaviours) so stale photo pixels never flash in View Transitions or PageCurtain!
     const nonImgHost = {
       dataset: {},
       isConnected: true,
@@ -443,17 +444,51 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
       querySelector: (sel) => (sel === 'canvas' ? persistedCanvas : null),
       canvas: persistedCanvas,
     };
+    persistedCanvas.closest = (sel) => (sel === '[data-shader-surface]' ? nonImgHost : null);
+    const uploadsBeforeSwap = texUploads.length;
+    docListeners.get('astro:after-swap')?.();
+    assert.ok(texUploads.length > uploadsBeforeSwap && texUploads.at(-1)?.kind === 'pixel', 'astro:after-swap synchronously releases photo VRAM before astro:page-load');
+
     const detachNonImg = mountShaderSurface(nonImgHost, {
       preset: 'caustics',
       hasImage: false,
       persist: true,
     });
     assert.equal(lastHasTex, 0, 'non-image swap clears u_has_texture');
-    assert.equal(texUploads.at(-1)?.kind, 'pixel', 'non-image swap releases photo VRAM to 1x1 pixel');
     detachNonImg();
-    persistedCanvas.isConnected = false;
-    docListeners.get('astro:after-swap')?.();
+
+    // Navigating back to an image route re-uploads the photo texture (1 -> 0 -> 1 round-trip).
+    const returnImgHost = makePhotoHost(persistedCanvas, heroImg, '40% 25%');
+    persistedCanvas.closest = (sel) => (sel === '[data-shader-surface]' ? returnImgHost : null);
+    const detachReturnImg = mountShaderSurface(returnImgHost, {
+      preset: 'glass',
+      hasImage: true,
+      focus: '40% 25%',
+      persist: true,
+    });
+    assert.equal(lastHasTex, 1, 'returning to image route restores u_has_texture = 1');
+    assert.equal(returnImgHost.dataset.shaderTextureReady, 'true');
+
+    // Switching to prefers-reduced-motion: reduce on an image route disposes the persisted WebGL context cleanly.
+    detachReturnImg();
+    const rmSwapHost = makePhotoHost(persistedCanvas, heroImg);
+    const detachRmSwap = mountShaderSurface(rmSwapHost, {
+      preset: 'glass',
+      hasImage: true,
+      persist: true,
+      reducedMotion: true,
+    });
+    assert.equal(persistedCanvas.__baselineShaderState, undefined, 'reducedMotion + hasImage disposes any prior persisted WebGL context');
     assert.ok(deletedTextures >= 1, 'disposing persisted GPU deletes texture');
+    detachRmSwap();
+
+    // MPA BFCache non-persisted unmount (pagehide) clears data-shader-texture-ready so a lost context on pageshow never covers the poster.
+    const mpaCanvas = makeCanvas();
+    const mpaHost = makePhotoHost(mpaCanvas, heroImg);
+    const disposeMpa = mountShaderSurface(mpaHost, { preset: 'glass', hasImage: true, persist: false });
+    assert.equal(mpaHost.dataset.shaderTextureReady, 'true');
+    disposeMpa();
+    assert.equal(mpaHost.dataset.shaderTextureReady, undefined, 'disposeGpu clears data-shader-texture-ready');
 
     // 3. CORS SecurityError with unrecoverable cross-origin URL falls back cleanly to poster (canvas stays hidden).
     throwSecurityOnImg = true;
@@ -494,12 +529,25 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       const onePxPng =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNkaGBgYAAAAIoAAf+c6ZcAAAAASUVORK5CYII=';
-      await page.setContent(`<!doctype html><html><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
-        <div id="host" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;">
-          <div class="shader-surface__poster"><img src="${onePxPng}" alt="" width="4" height="4" /></div>
+      const shaderStyle = /<style is:global>([\s\S]*?)<\/style>/.exec(read('src/components/ShaderSurface.astro'))?.[1] ?? '';
+      const respImgStyle = /<style>([\s\S]*?)<\/style>/.exec(read('src/components/ResponsiveImage.astro'))?.[1] ?? '';
+      await page.setContent(`<!doctype html><html><head><style>${respImgStyle}\n${shaderStyle}</style></head><body style="margin:0;--color-page:oklch(12% 0.01 250);--color-surface:oklch(20% 0.02 250);--color-action:oklch(68% 0.14 70);">
+        <div id="host" class="shader-surface" data-shader-surface data-shader-has-image="true" data-shader-focus="40% 30%" style="position:relative;width:480px;height:270px;--shader-focus:40% 30%;">
+          <div class="shader-surface__poster"><span class="image-fallback" style="aspect-ratio:16/9"><img src="${onePxPng}" alt="" /></span></div>
           <canvas class="shader-surface__canvas" width="480" height="270"></canvas>
         </div>
       </body></html>`);
+
+      const posterFit = await page.evaluate(() => {
+        const img = document.querySelector('#host .image-fallback > img');
+        const wrap = document.querySelector('#host .image-fallback');
+        return {
+          objectFit: getComputedStyle(img).objectFit,
+          wrapHeight: Math.round(wrap.getBoundingClientRect().height),
+        };
+      });
+      assert.equal(posterFit.objectFit, 'cover', 'ShaderSurface poster beats ResponsiveImage .image-fallback > img object-fit: contain');
+      assert.equal(posterFit.wrapHeight, 270, 'ShaderSurface poster .image-fallback stretches to full stage block-size');
 
       const result = await page.evaluate(async (presets) => {
         const compileAll = (contextKind) => {

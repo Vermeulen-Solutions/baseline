@@ -382,16 +382,27 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         <html data-astro-transition-fallback="old">
           <head>
             <style>
-              /* Unlayered Astro fallback rule that normally fades root to opacity 0 */
+              /* Real unlayered Astro ViewTransitionStyleSheet.addFallback() rules targeting [data-astro-transition-scope] */
               html[data-astro-transition-fallback="old"] { opacity: 0; animation: astroFadeOut 250ms both; }
+              [data-astro-transition-fallback="old"] [data-astro-transition-scope="astro-demo-1"] {
+                animation-duration: 180ms;
+                animation-fill-mode: both;
+                animation-name: astroFadeOut;
+              }
               @keyframes astroFadeOut { to { opacity: 0; } }
               ${styleBlock}
             </style>
           </head>
           <body>
             <div class="page-curtain" data-page-curtain data-mode="curtain" data-duration="0.2" data-state="idle" aria-hidden="true"></div>
-            <button id="cta" style="margin:60px;width:160px;height:48px;">Commission</button>
-            <div id="follower" style="position:fixed;top:0;left:0;width:24px;height:24px;pointer-events:none;"><span data-cursor-text></span></div>
+            <main id="scoped-main" data-astro-transition-scope="astro-demo-1">
+              <button id="cta" style="margin:60px;width:160px;height:48px;">Commission</button>
+              <ul>
+                <li id="row-custom" class="index-list__row" data-cursor-label="Inspect piece"><a id="link-custom" href="#a">Piece A</a></li>
+                <li id="row-default" class="index-list__row"><a id="link-default" href="#b">Piece B</a></li>
+              </ul>
+            </main>
+            <div id="follower" style="position:fixed;top:0;left:0;width:24px;height:24px;pointer-events:none;"><span data-cursor-text>Default dossier</span></div>
             <script type="module">${compiledCurtainJs}</script>
           </body>
         </html>`);
@@ -422,9 +433,11 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
         const stateWhileCovered = document.querySelector('[data-page-curtain]')?.dataset.state;
         // While curtain is active, even if data-astro-transition-fallback="old" is set on <html>,
-        // our @layer components !important override must hold computed root opacity at 1.
+        // our @layer components !important override must hold computed root opacity at 1 AND suppress
+        // animations on [data-astro-transition-scope] descendants.
         document.documentElement.setAttribute('data-astro-transition-fallback', 'old');
         const rootOpacityWhileCovered = getComputedStyle(document.documentElement).opacity;
+        const scopedAnimationName = getComputedStyle(document.getElementById('scoped-main')).animationName;
 
         // 2. Dispatch astro:before-swap with a fake non-VT viewTransition + parsed newDocument.
         const newDoc = new DOMParser().parseFromString('<!doctype html><html><body><h1 data-motion-opening>Next</h1></body></html>', 'text/html');
@@ -466,6 +479,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           hasVT,
           stateWhileCovered,
           rootOpacityWhileCovered,
+          scopedAnimationName,
           skippedCount,
           fallbackRemovedOnCurrent,
           fallbackRemovedOnNew,
@@ -477,11 +491,43 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(probe.hasVT, false);
       assert.equal(probe.stateWhileCovered, 'covered');
       assert.equal(probe.rootOpacityWhileCovered, '1');
+      assert.equal(probe.scopedAnimationName, 'none');
       assert.equal(probe.skippedCount, 1);
       assert.equal(probe.fallbackRemovedOnCurrent, true);
       assert.equal(probe.fallbackRemovedOnNew, true);
       assert.equal(probe.newDocHasMotionPrep, true);
       assert.equal(probe.finalState, 'idle');
+
+      // Exercise cursorFollower default-label preservation and outer-wrapper data-cursor-label resolution.
+      const { MOTION_RUNTIME_TS } = await import('../scripts/setup-impression.mjs');
+      const followerBody = /export function cursorFollower\([\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
+      const canTrackBody = /function canTrackFinePointer[\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
+      const editBody = /export function isEditMode[\s\S]*?\n\}/.exec(MOTION_RUNTIME_TS)?.[0] ?? '';
+      const helperJs = ts
+        .transpileModule(`${editBody}\n${canTrackBody}\n${followerBody}`, {
+          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+        })
+        .outputText.replace(/export\s+/g, '');
+      const labelProbe = await page.evaluate((code) => {
+        const gsapStub = {
+          quickTo: (el, prop) => (v) => { el.dataset[prop] = String(v); },
+          set: (el, vars) => { Object.assign(el.dataset, vars); },
+          killTweensOf: () => {},
+        };
+        const { cursorFollower } = new Function('gsap', `${code}\nreturn { cursorFollower };`)(gsapStub);
+        const follower = document.getElementById('follower');
+        const stop = cursorFollower(follower, { activeSelector: '.index-list__row, a[href]' });
+        const linkCustom = document.getElementById('link-custom');
+        const linkDefault = document.getElementById('link-default');
+        linkCustom.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 120 }));
+        const onCustomRow = follower.querySelector('[data-cursor-text]')?.textContent;
+        linkDefault.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 100, clientY: 160 }));
+        const onDefaultRow = follower.querySelector('[data-cursor-text]')?.textContent;
+        stop();
+        return { onCustomRow, onDefaultRow };
+      }, helperJs);
+      assert.equal(labelProbe.onCustomRow, 'Inspect piece', 'cursorFollower reads data-cursor-label on ancestor row wrapper');
+      assert.equal(labelProbe.onDefaultRow, 'Default dossier', 'cursorFollower restores initial [data-cursor-text] label on rows without data-cursor-label');
       assert.deepEqual(errors, []);
       await context.close();
     } finally {

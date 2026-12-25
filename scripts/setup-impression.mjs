@@ -346,10 +346,11 @@ export function cursorFollower(
   const xTo = gsap.quickTo(follower, 'x', { duration, ease });
   const yTo = gsap.quickTo(follower, 'y', { duration, ease });
   const labelNode = follower.querySelector<HTMLElement>('[data-cursor-text]');
+  const defaultLabel = labelNode?.textContent ?? '';
   let isFixed = window.getComputedStyle(follower).position === 'fixed';
   let cachedScopeRect: DOMRect | null = null;
   let visible = false;
-  let lastLabel = '';
+  let lastLabel = defaultLabel;
 
   const invalidateRect = () => {
     cachedScopeRect = null;
@@ -390,7 +391,14 @@ export function cursorFollower(
       const targetEl = event.target instanceof Element ? event.target.closest<HTMLElement>(activeSelector) : null;
       follower.dataset.active = targetEl ? 'true' : 'false';
       if (labelNode) {
-        const nextLabel = targetEl?.dataset?.cursorLabel || '';
+        const labeledEl =
+          event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cursor-label]') : null;
+        const scopedLabeledEl = labeledEl && (!scopeEl || scopeEl.contains(labeledEl)) ? labeledEl : null;
+        const rawLabel =
+          scopedLabeledEl?.dataset?.cursorLabel !== undefined
+            ? scopedLabeledEl.dataset.cursorLabel
+            : targetEl?.dataset?.cursorLabel;
+        const nextLabel = rawLabel !== undefined ? rawLabel : defaultLabel;
         if (nextLabel !== lastLabel) {
           lastLabel = nextLabel;
           labelNode.textContent = nextLabel;
@@ -859,6 +867,10 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
       animation: none !important;
       opacity: 1 !important;
       transform: none !important;
+    }
+
+    html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])) [data-astro-transition-scope] {
+      animation: none !important;
     }
 
     @media (prefers-reduced-motion: reduce) {

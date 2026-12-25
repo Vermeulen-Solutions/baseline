@@ -723,7 +723,7 @@ export function detectAsymmetricColumnVoid(
   const activeRuns = new Map();
   const bestCompleted = new Map();
 
-  const commitRun = (sig, run) => {
+  const commitRun = (runKey, run) => {
     if (!run || run.count < minConsecutiveStops) return;
     const scrollSpan = Math.max(0, run.lastScrollY - run.firstScrollY);
     const docSpan =
@@ -732,9 +732,9 @@ export function detectAsymmetricColumnVoid(
         : 0;
     const spanPx = Math.max(scrollSpan, docSpan);
     if (spanPx < minSpanPx) return;
-    const prev = bestCompleted.get(sig);
+    const prev = bestCompleted.get(runKey);
     if (!prev || spanPx > prev.spanPx) {
-      bestCompleted.set(sig, { ...run, spanPx });
+      bestCompleted.set(runKey, { ...run, spanPx });
     }
   };
 
@@ -744,6 +744,7 @@ export function detectAsymmetricColumnVoid(
     for (const c of candidates) {
       if (!c || c.exempt) continue;
       const sig = c.sig || 'div.column-grid';
+      const runKey = c.id || sig;
       const widthShare = Number(c.voidWidthShare ?? 0);
       const sparseCov = Number(c.sparseCoverage ?? 1);
       const denseCov = Number(c.denseCoverage ?? 0);
@@ -754,12 +755,15 @@ export function detectAsymmetricColumnVoid(
       ) {
         continue;
       }
-      matchedThisStop.add(sig);
+      const alreadyMatchedInStop = matchedThisStop.has(runKey);
+      matchedThisStop.add(runKey);
       const docTop = Number.isFinite(c.docTop) ? Number(c.docTop) : undefined;
       const docBottom = Number.isFinite(c.docBottom) ? Number(c.docBottom) : undefined;
-      const existing = activeRuns.get(sig);
+      const existing = activeRuns.get(runKey);
       if (existing) {
-        existing.count += 1;
+        if (!alreadyMatchedInStop) {
+          existing.count += 1;
+        }
         existing.lastScrollY = stop.scrollY;
         existing.maxWidthShare = Math.max(existing.maxWidthShare, widthShare);
         existing.minSparseCov = Math.min(existing.minSparseCov, sparseCov);
@@ -767,7 +771,7 @@ export function detectAsymmetricColumnVoid(
         if (docTop !== undefined) existing.minDocTop = Math.min(existing.minDocTop, docTop);
         if (docBottom !== undefined) existing.maxDocBottom = Math.max(existing.maxDocBottom, docBottom);
       } else {
-        activeRuns.set(sig, {
+        activeRuns.set(runKey, {
           sig,
           side: c.voidSide || 'right',
           count: 1,
@@ -781,15 +785,15 @@ export function detectAsymmetricColumnVoid(
         });
       }
     }
-    for (const [sig, run] of [...activeRuns.entries()]) {
-      if (!matchedThisStop.has(sig)) {
-        commitRun(sig, run);
-        activeRuns.delete(sig);
+    for (const [runKey, run] of [...activeRuns.entries()]) {
+      if (!matchedThisStop.has(runKey)) {
+        commitRun(runKey, run);
+        activeRuns.delete(runKey);
       }
     }
   }
-  for (const [sig, run] of activeRuns.entries()) {
-    commitRun(sig, run);
+  for (const [runKey, run] of activeRuns.entries()) {
+    commitRun(runKey, run);
   }
 
   const issues = [];
@@ -1870,6 +1874,13 @@ function samplePageStopInPage(auditColumns = true) {
         if (hasFullBandBackdrop(cand, cr)) continue;
 
         seenContainers.add(cand);
+        let voidId = cand.dataset.auditVoidId;
+        if (!voidId) {
+          const seq = Number(document.documentElement.dataset.auditVoidSeq || '0') + 1;
+          document.documentElement.dataset.auditVoidSeq = String(seq);
+          voidId = `void-${seq}`;
+          cand.dataset.auditVoidId = voidId;
+        }
         // Evaluate horizontal split seams between adjacent column groups.
         for (let splitIdx = 1; splitIdx < colBoxes.length; splitIdx += 1) {
           const leftGroup = colBoxes.slice(0, splitIdx);
@@ -1895,6 +1906,7 @@ function samplePageStopInPage(auditColumns = true) {
 
           if (rightShare >= 0.55) {
             containers.push({
+              id: voidId,
               sig: sig(cand),
               voidSide: 'right',
               voidWidthShare: Number(rightShare.toFixed(4)),
@@ -1905,6 +1917,7 @@ function samplePageStopInPage(auditColumns = true) {
             });
           } else if (leftShare >= 0.55) {
             containers.push({
+              id: voidId,
               sig: sig(cand),
               voidSide: 'left',
               voidWidthShare: Number(leftShare.toFixed(4)),
@@ -2222,13 +2235,21 @@ export async function auditMotion(options, hooks = {}) {
                   }
                   return new Promise((resolve) => {
                     const probe = new Image();
+                    let done = false;
+                    const settle = (val) => {
+                      if (done) return;
+                      done = true;
+                      clearTimeout(timer);
+                      resolve(val);
+                    };
+                    const timer = setTimeout(() => settle(item), 4000);
                     probe.onload = () =>
-                      resolve({
+                      settle({
                         ...item,
                         naturalWidth: probe.naturalWidth || item.naturalWidth,
                         naturalHeight: probe.naturalHeight || item.naturalHeight,
                       });
-                    probe.onerror = () => resolve(item);
+                    probe.onerror = () => settle(item);
                     probe.src = item.src;
                   });
                 }),

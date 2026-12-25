@@ -491,7 +491,9 @@ interface PersistedGpuState {
   elapsed: number;
   ptrX: number;
   ptrY: number;
+  hostRef: HTMLElement | null;
   detachHost: (() => void) | null;
+  removeSwapListener: (() => void) | null;
   disposeGpu: () => void;
   swapCheckBound: boolean;
 }
@@ -547,11 +549,16 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const hasImage = Boolean(options.hasImage || host.dataset?.shaderHasImage === 'true');
   const focusUv = parseFocusUv(options.focus ?? host.dataset?.shaderFocus);
+  const reducedMotion =
+    options.reducedMotion ??
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   // Zero-WebGL-context fast path when an image poster is present under prefers-reduced-motion: reduce.
-  if (options.reducedMotion && hasImage) {
+  if (reducedMotion && hasImage) {
     if (host.dataset) delete host.dataset.shaderTextureReady;
-    canvas.__baselineShaderState?.detachHost?.();
+    canvas.__baselineShaderState?.disposeGpu?.();
     return () => {};
   }
 
@@ -563,22 +570,32 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   let gpu = options.persist ? canvas.__baselineShaderState : undefined;
   let reusedPersistedContext = false;
+  let initialContextLost = false;
 
   if (gpu) {
     reusedPersistedContext = true;
     gpu.detachHost?.();
     gpu.detachHost = null;
+    gpu.hostRef = host;
+    const isLost = typeof gpu.gl.isContextLost === 'function' && gpu.gl.isContextLost();
+    initialContextLost = isLost;
     if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
-      const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
-      if (nextCompiled) {
-        if (gpu.compiled) {
-          gpu.gl.deleteProgram(gpu.compiled.program);
-          gpu.gl.deleteShader(gpu.compiled.vs);
-          gpu.gl.deleteShader(gpu.compiled.fs);
-        }
-        gpu.compiled = nextCompiled;
+      if (isLost) {
+        gpu.compiled = null;
         gpu.vertexSrc = vertexSrc;
         gpu.fragmentSrc = fragmentSrc;
+      } else {
+        const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+        if (nextCompiled) {
+          if (gpu.compiled) {
+            gpu.gl.deleteProgram(gpu.compiled.program);
+            gpu.gl.deleteShader(gpu.compiled.vs);
+            gpu.gl.deleteShader(gpu.compiled.fs);
+          }
+          gpu.compiled = nextCompiled;
+          gpu.vertexSrc = vertexSrc;
+          gpu.fragmentSrc = fragmentSrc;
+        }
       }
     }
     // Release multi-MB photo VRAM back to a 1x1 pixel when a persisted canvas swaps to a non-image route.
@@ -599,10 +616,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       (!needs300 ? (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
     if (!gl) return () => {};
 
-    const compiled = compileProgram(gl, vertexSrc, fragmentSrc);
-    if (!compiled) return () => {};
+    const isLost = typeof gl.isContextLost === 'function' && gl.isContextLost();
+    initialContextLost = isLost;
+    const compiled = isLost ? null : compileProgram(gl, vertexSrc, fragmentSrc);
+    if (!compiled && !isLost) {
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+      return () => {};
+    }
 
-    const buffer = gl.createBuffer();
+    const buffer = isLost ? null : gl.createBuffer();
     const state: PersistedGpuState = {
       gl,
       compiled,
@@ -617,11 +639,21 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       elapsed: 0,
       ptrX: 0.5,
       ptrY: 0.5,
+      hostRef: host,
       detachHost: null,
+      removeSwapListener: null,
       swapCheckBound: false,
       disposeGpu: () => {
         state.detachHost?.();
         state.detachHost = null;
+        state.removeSwapListener?.();
+        state.removeSwapListener = null;
+        state.swapCheckBound = false;
+        if (state.hostRef?.dataset) {
+          delete state.hostRef.dataset.shaderTextureReady;
+          delete state.hostRef.dataset.shaderReady;
+        }
+        state.hostRef = null;
         if (state.compiled) {
           state.gl.deleteProgram(state.compiled.program);
           state.gl.deleteShader(state.compiled.vs);
@@ -643,7 +675,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         }
       },
     };
-    resetToFallbackPixelTexture(gl, state);
+    if (!isLost) {
+      resetToFallbackPixelTexture(gl, state);
+    } else if (host.dataset) {
+      delete host.dataset.shaderTextureReady;
+    }
     gpu = state;
     if (options.persist) {
       canvas.__baselineShaderState = state;
@@ -714,7 +750,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   let lastNow = performance.now();
   let rafId = 0;
   let inView = true;
-  let contextLost = false;
+  let contextLost = initialContextLost;
   let hostDetached = false;
 
   const drawFrame = (dtSec: number) => {
@@ -831,11 +867,46 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     syncPosterTexture();
   }
 
+  const bindPersistedSwapGuard = () => {
+    if (!options.persist || !gpu || gpu.swapCheckBound) return;
+    gpu.swapCheckBound = true;
+    const activeGpu = gpu;
+    const onAfterSwap = () => {
+      const connected = canvas.isConnected !== undefined ? canvas.isConnected : host.isConnected !== false;
+      if (!connected) {
+        activeGpu.disposeGpu();
+        return;
+      }
+      // Synchronously release photo VRAM and clear stale photo pixels during astro:after-swap
+      // (before View Transition ::view-transition-new snapshots or PageCurtain uncover, and before astro:page-load).
+      if (activeGpu.hasPhotoTexture) {
+        const incomingHost =
+          typeof canvas.closest === 'function' ? canvas.closest<HTMLElement>('[data-shader-surface]') : null;
+        if (!incomingHost || incomingHost.dataset?.shaderHasImage !== 'true') {
+          resetToFallbackPixelTexture(activeGpu.gl, activeGpu);
+          if (typeof activeGpu.gl.clearColor === 'function' && typeof activeGpu.gl.clear === 'function') {
+            const ground = incomingHost
+              ? resolveTokenRgb(incomingHost, incomingHost.dataset?.shaderColorA || '--color-page', [0.07, 0.07, 0.09])
+              : [0.07, 0.07, 0.09];
+            activeGpu.gl.clearColor(ground[0], ground[1], ground[2], 1);
+            activeGpu.gl.clear(activeGpu.gl.COLOR_BUFFER_BIT);
+          }
+        }
+      }
+    };
+    activeGpu.removeSwapListener = () => {
+      document.removeEventListener?.('astro:after-swap', onAfterSwap);
+    };
+    document.addEventListener('astro:after-swap', onAfterSwap);
+  };
+
   // Paint a crisp frame immediately with dt=0 (keeping gpu.elapsed continuous across swaps while
   // applying any new route preset or token uniforms before first paint).
   drawFrame(0);
 
-  if (options.reducedMotion) {
+  bindPersistedSwapGuard();
+
+  if (reducedMotion) {
     return () => {
       if (!options.persist) {
         gpu?.disposeGpu();
@@ -1025,18 +1096,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   gpu.detachHost = detachHost;
 
   if (options.persist) {
-    if (!gpu.swapCheckBound) {
-      gpu.swapCheckBound = true;
-      const activeGpu = gpu;
-      const onAfterSwap = () => {
-        const connected = canvas.isConnected !== undefined ? canvas.isConnected : host.isConnected !== false;
-        if (!connected) {
-          document.removeEventListener?.('astro:after-swap', onAfterSwap);
-          activeGpu.disposeGpu();
-        }
-      };
-      document.addEventListener('astro:after-swap', onAfterSwap);
-    }
+    bindPersistedSwapGuard();
     return detachHost;
   }
 

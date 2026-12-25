@@ -500,6 +500,27 @@ test('9-12. sticky-header-slice, asymmetric-column-void, gpu-surface-budget, and
     [],
   );
 
+  // Duplicate seam candidates on a 3-column grid within a SINGLE stop must never self-accumulate to count >= 2,
+  // and distinct DOM containers sharing the generic `div.column-grid` signature must not merge into one run.
+  assert.deepEqual(
+    detectAsymmetricColumnVoid([
+      {
+        scrollY: 2000,
+        containers: [
+          { id: 'void-1', sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.8, sparseCoverage: 0.04, denseCoverage: 0.65, docTop: 2000, docBottom: 2500 },
+          { id: 'void-1', sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.68, sparseCoverage: 0.04, denseCoverage: 0.65, docTop: 2000, docBottom: 2500 },
+        ],
+      },
+      {
+        scrollY: 2600,
+        containers: [
+          { id: 'void-2', sig: 'div.column-grid', voidSide: 'right', voidWidthShare: 0.62, sparseCoverage: 0.06, denseCoverage: 0.55, docTop: 2600, docBottom: 3100 },
+        ],
+      },
+    ], { width: 1440, innerHeight: 900 }),
+    [],
+  );
+
   // gpu-surface-budget allows <= 2 WebGL + <= 1 video (<= 3 combined) and flags > 2 WebGL, > 2 video, or > 3 combined.
   assert.deepEqual(detectGpuSurfaceBudget({ peakActiveWebglCanvases: 2, peakPlayingVideos: 1, peakConcurrentGpuPlates: 3 }), []);
   assert.equal(detectGpuSurfaceBudget({ peakActiveWebglCanvases: 2, peakPlayingVideos: 2, peakConcurrentGpuPlates: 4 }).length, 1);

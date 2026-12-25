@@ -172,11 +172,13 @@ const hasOverlay = Astro.slots.has('default');
     block-size: 100%;
   }
 
-  :where(.shader-surface__poster .image-fallback),
-  :where(.shader-surface__poster img) {
+  :where(.shader-surface__poster img),
+  .shader-surface__poster .image-fallback,
+  .shader-surface__poster .image-fallback > img {
     display: block;
     inline-size: 100%;
     block-size: 100%;
+    aspect-ratio: auto;
     max-inline-size: none;
     object-fit: cover;
     object-position: var(--shader-focus, 50% 50%);
