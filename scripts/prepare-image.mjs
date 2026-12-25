@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
-import { LIMITS, imageBytes, imageFrameCount, imageHash, imagePath, imagePolicy, requireImageFact } from './prepare-images.mjs';
+import { LIMITS, detectAmbientVideo, imageBytes, imageFrameCount, imageHash, imagePath, imagePolicy, requireImageFact } from './prepare-images.mjs';
 
 const formats = { jpeg: ['jpg', 'image/jpeg'], png: ['png', 'image/png'], webp: ['webp', 'image/webp'], avif: ['avif', 'image/avif'], heif: ['avif', 'image/avif'], gif: ['gif', 'image/gif'], tiff: ['tiff', 'image/tiff'] };
 export async function prepareImage({ source, output, policy }) {
@@ -10,10 +10,14 @@ export async function prepareImage({ source, output, policy }) {
   requireImageFact(bytes.length > 0, 'Empty image source');
   sharp.cache({ memory: 16, files: 0, items: 0 }); sharp.concurrency(1);
   const svg = /^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(bytes.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').trimStart());
+  const ambientVideo = svg ? null : detectAmbientVideo(bytes);
   let width, height, frames = 1, extension, mimeType, treatment, result = bytes;
   if (svg) {
     requireImageFact(policy.preset === 'preserve', 'SVG requires a reviewed preserve preset; no automatic rasterization or sanitation');
     extension = 'svg'; mimeType = 'image/svg+xml'; width = null; height = null; treatment = 'reviewed-original';
+  } else if (ambientVideo) {
+    requireImageFact(policy.preset === 'preserve', 'Ambient video (MP4/WebM) requires a reviewed preserve preset; no automatic re-encoding');
+    extension = ambientVideo.extension; mimeType = ambientVideo.mimeType; width = null; height = null; treatment = 'reviewed-original';
   } else {
     const input = sharp(bytes, { animated: true, limitInputPixels: LIMITS.pixels, sequentialRead: true, failOn: 'warning' }), meta = await input.metadata();
     requireImageFact(formats[meta.format] && (meta.format !== 'heif' || meta.compression === 'av1'), 'Unsupported image type; provide a supported image export');

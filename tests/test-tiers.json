@@ -554,5 +554,9 @@
   "audit-motion.test.mjs": {
     "tier": "unit",
     "reason": "Deterministic motion glitch rules, CLI argument validation, check-quality opening arrival settle logic, and review overlay GSAP/Lenis pause/speed contracts; no browser"
+  },
+  "showcase-mediums.test.mjs": {
+    "tier": "unit",
+    "reason": "AmbientVideo, ShaderSurface WebGL2/WebGL1 shader runtime, token color conversion, and IndexList floating preview contracts with mocked GL; no browser"
   }
 }

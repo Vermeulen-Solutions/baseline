@@ -72,6 +72,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/craft/aperture-matting.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/craft/aperture-plate.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -2203,6 +2207,18 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "src/components/AmbientVideo.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/components/ShaderSurface.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/lib/shader-surface.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "src/components/dev/ExpressiveDemo.astro": {
       "disposition": "shared",
       "static": "copy"
@@ -2300,6 +2316,10 @@
       "static": "copy"
     },
     "tests/setup-impression.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/showcase-mediums.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },

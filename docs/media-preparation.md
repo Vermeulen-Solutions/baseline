@@ -51,7 +51,7 @@ Transformed files are oriented using EXIF, converted to sRGB and written without
 
 High-bit-depth artwork requires a reviewed preservation decision because WebP lossless encodes 8-bit pixels; lossless compression alone cannot retain a 16-bit source's full precision.
 
-SVG and animation/multiple-page images require an explicit reviewed `preserve` preset. This is a passthrough decision, not SVG sanitization. PDF, video, HEIC and unsupported/corrupt inputs are rejected; provide a suitable source export or use the site's separate document/video workflow.
+SVG, animation/multiple-page images, and verified `.mp4` (ISO BMFF `ftyp` video major brands) or `.webm` (Matroska `webm` DocType) muted ambient video loops require an explicit reviewed `preserve` preset with `--reason`. This is a passthrough decision, not SVG sanitization or video transcoding. PDF, HEIC, generic `.mkv` containers, and unsupported/corrupt inputs are rejected; provide a suitable source export or use the site's separate document/video workflow.
 
 PNG animation controls are checked explicitly because Sharp can report APNG as a single-frame PNG. Preserved animations keep their source bytes; integrate them with the native image component's `optimize={false}` option and verify playback.
 

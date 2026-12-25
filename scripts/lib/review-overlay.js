@@ -3074,6 +3074,19 @@
         entry.after = valueStr;
       }
       ctrl.targetEl.style.setProperty(ctrl.property, valueStr);
+      if (ctrl.property === '--lenis-lerp' && window.smoothScroll?.options) {
+        const parsedLerp = Number(rawNum);
+        if (Number.isFinite(parsedLerp)) window.smoothScroll.options.lerp = parsedLerp;
+      }
+      if (ctrl.property.startsWith('--motion-') || ctrl.property === '--lenis-lerp') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('baseline:tune', {
+              detail: { property: ctrl.property, value: valueStr, numericValue: Number(rawNum), reset: false },
+            }),
+          );
+        } catch {}
+      }
       this._syncTunerFooter();
       this._scheduleLayout();
     }
@@ -3177,10 +3190,17 @@
     }
 
     _resetTuner() {
+      let hadMotionEdit = false;
       for (const entry of this._tunerEdits.values()) {
+        if (entry.property.startsWith('--motion-') || entry.property === '--lenis-lerp') hadMotionEdit = true;
         try { entry.restore(); } catch {}
       }
       this._tunerEdits.clear();
+      if (hadMotionEdit) {
+        try {
+          window.dispatchEvent(new CustomEvent('baseline:tune', { detail: { reset: true } }));
+        } catch {}
+      }
       this._renderTuner();
       this._scheduleLayout();
       this._notify('Reset');

@@ -42,14 +42,28 @@ export function pageTransitionScript(): string {
   const path = (url) => { try { return new URL(url, location.href).pathname.replace(/\\/+$/, '') || '/'; } catch { return ''; } };
   const same = (a, b) => { try { const x = new URL(a, location.href), y = new URL(b, location.href); return x.origin === y.origin && x.pathname === y.pathname; } catch { return false; } };
   // The parts of a card, and the hero parts of a detail page, as [part name, element] pairs.
-  const cardParts = (card) => {
+  const cardParts = (card, incoming) => {
     const found = new Map();
-    const media = card.querySelector('[data-vt-media], .card-media');
+    const media = card.querySelector('[data-vt-media], .card-media, .index-list__preview');
     const title = card.querySelector('[data-vt-title]');
-    if (media) found.set('media', media);
+    const hiddenHoverPreview = Boolean(incoming && media && media.classList && media.classList.contains('index-list__preview'));
+    if (media && !hiddenHoverPreview) found.set('media', media);
     if (title) found.set('title', title);
     card.querySelectorAll('[data-vt-part]').forEach((el) => { const name = el.getAttribute('data-vt-part'); if (PART.test(name || '') && !found.has(name)) found.set(name, el); });
     return found;
+  };
+  const findCard = (link) => {
+    if (!link) return null;
+    const direct = link.closest('[data-vt-card], .card, .index-list__row');
+    if (direct) return direct;
+    let cur = link.parentElement || link.parent || null;
+    for (let step = 0; cur && step < 3; step += 1, cur = cur.parentElement || cur.parent || null) {
+      if (typeof cur.querySelector !== 'function' || typeof cur.querySelectorAll !== 'function') continue;
+      if (!cur.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]')) continue;
+      const anchors = [...cur.querySelectorAll('a[href]')];
+      if (anchors.length > 0 && anchors.every((a) => same(a.href, link.href))) return cur;
+    }
+    return null;
   };
   const heroParts = () => {
     const found = new Map();
@@ -61,20 +75,25 @@ export function pageTransitionScript(): string {
     return found;
   };
   const named = [];
-  const nameAs = (el, name, cls) => {
+  const nameAs = (el, name, cls, markMorphed) => {
     if (!(el instanceof HTMLElement) || el.style.viewTransitionName) return false;
     el.style.viewTransitionName = name;
     el.style.viewTransitionClass = cls;
+    if (markMorphed && typeof el.setAttribute === 'function') el.setAttribute('data-vt-morphed', '');
     named.push(el);
     return true;
   };
-  const nameParts = (parts, only) => {
+  const nameParts = (parts, only, markMorphed) => {
     const done = [];
-    parts.forEach((el, part) => { if ((!only || only.includes(part)) && nameAs(el, 'hero-' + part, part === 'media' ? 'vt-media' : 'vt-part')) done.push(part); });
+    parts.forEach((el, part) => { if ((!only || only.includes(part)) && nameAs(el, 'hero-' + part, part === 'media' ? 'vt-media' : 'vt-part', markMorphed)) done.push(part); });
     return done;
   };
   const clear = () => {
-    named.splice(0).forEach((el) => { el.style.viewTransitionName = ''; el.style.viewTransitionClass = ''; });
+    named.splice(0).forEach((el) => {
+      el.style.viewTransitionName = '';
+      el.style.viewTransitionClass = '';
+      if (typeof el.removeAttribute === 'function') el.removeAttribute('data-vt-morphed');
+    });
     root.removeAttribute('data-vt-direction');
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');
@@ -111,7 +130,7 @@ export function pageTransitionScript(): string {
     let dir = depth(to) < depth(location.href) ? 'back' : 'forward';
     if (traverse && event.activation.from && event.activation.entry && typeof event.activation.entry.index === 'number' && typeof event.activation.from.index === 'number') dir = event.activation.entry.index < event.activation.from.index ? 'back' : 'forward';
     if (override) dir = override.getAttribute('data-vt-direction') === 'back' ? 'back' : 'forward';
-    const card = !traverse && link ? link.closest('[data-vt-card], .card') : null;
+    const card = !traverse && link ? findCard(link) : null;
     let parts = card ? nameParts(cardParts(card)) : [];
     // Going back from a detail page (history Back, or a link marked back): its hero parts return into
     // the card that links here. Going up by path depth alone (to the home page) names nothing.
@@ -151,10 +170,10 @@ export function pageTransitionScript(): string {
     root.style.setProperty('--vt-y', y + '%');
     const parts = mine && Array.isArray(mine.parts) ? mine.parts.filter((part) => PART.test(part)) : [];
     if (parts.length && mine.from) {
-      const link = [...document.querySelectorAll('a[href]')].find((a) => path(a.href) === mine.from && a.closest('[data-vt-card], .card'));
-      if (link) nameParts(cardParts(link.closest('[data-vt-card], .card')), parts);
+      const link = [...document.querySelectorAll('a[href]')].find((a) => path(a.href) === mine.from && Boolean(findCard(a)));
+      if (link) nameParts(cardParts(findCard(link), true), parts, true);
     } else if (parts.length) {
-      nameParts(heroParts(), parts);
+      nameParts(heroParts(), parts, true);
     }
     if (root.hasAttribute('data-transition-style')) {
       document.querySelectorAll('[data-arrive]').forEach((el, index) => {
@@ -169,7 +188,11 @@ export function pageTransitionScript(): string {
     revealed = true;
     uaTransition = false;
     clear();
-    document.querySelectorAll('[style*="view-transition-name: hero-"]').forEach((el) => { el.style.viewTransitionName = ''; el.style.viewTransitionClass = ''; });
+    document.querySelectorAll('[style*="view-transition-name: hero-"]').forEach((el) => {
+      el.style.viewTransitionName = '';
+      el.style.viewTransitionClass = '';
+      if (typeof el.removeAttribute === 'function') el.removeAttribute('data-vt-morphed');
+    });
   });
 })();`;
 }

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   IMPRESSION_SCRIPT_BUDGET_KB,
+  IMPRESSION_WEBGL_SCRIPT_BUDGET_KB,
   mergePageBudget,
   parseArgs,
   patchInterludeComponent,
@@ -45,11 +46,14 @@ function makeInterludeFixture(root) {
   fs.writeFileSync(path.join(root, 'src/transitions/columns.ts'), 'export const columns = 1;\n', 'utf8');
 }
 
-test('dry run plans GSAP runtime, FOUC-free head gate, and page-budget.json with zero warnings', () => {
+test('dry run plans GSAP runtime, FOUC-free head gate, Lenis SmoothScroll by default, and 240 KB page-budget.json with zero warnings', () => {
   const target = makeTempDir('impression-dry-');
   try {
     const res = setupImpression({ target });
     assert.equal(res.apply, false);
+    assert.equal(res.lenis, true);
+    assert.equal(IMPRESSION_SCRIPT_BUDGET_KB, 240);
+    assert.equal(IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, 300);
     assert.deepEqual(res.warnings, []);
     assert.deepEqual(
       res.actions.map((a) => `${a.action}:${a.path}`),
@@ -57,23 +61,24 @@ test('dry run plans GSAP runtime, FOUC-free head gate, and page-budget.json with
         'write:src/lib/motion.ts',
         'write:src/components/MotionHead.astro',
         'write:page-budget.json',
+        'write:src/components/SmoothScroll.astro',
       ],
     );
     assert.equal(fs.existsSync(path.join(target, 'src/lib/motion.ts')), false);
     assert.equal(fs.existsSync(path.join(target, 'src/components/MotionHead.astro')), false);
+    assert.equal(fs.existsSync(path.join(target, 'src/components/SmoothScroll.astro')), false);
     assert.equal(fs.existsSync(path.join(target, 'page-budget.json')), false);
-    assert.ok(res.nextSteps.some((s) => s.includes(PINNED_GSAP)));
-    assert.ok(!res.nextSteps.some((s) => s.includes(PINNED_LENIS)));
+    assert.ok(res.nextSteps.some((s) => s.includes(PINNED_GSAP) && s.includes(PINNED_LENIS)));
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
 
-test('apply writes GSAP Astro runtime, MotionHead gate, and valid page-budget.json idempotently', () => {
+test('apply writes GSAP Astro runtime, MotionHead gate (2200ms + VT morph exemption), ticker-synced SmoothScroll, and 240 KB page-budget.json idempotently', () => {
   const target = makeTempDir('impression-apply-');
   try {
     const first = setupImpression({ target, apply: true });
-    assert.equal(first.actions.filter((a) => a.action === 'write').length, 3);
+    assert.equal(first.actions.filter((a) => a.action === 'write').length, 4);
     assert.deepEqual(first.warnings, []);
 
     const runtime = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
@@ -81,6 +86,7 @@ test('apply writes GSAP Astro runtime, MotionHead gate, and valid page-budget.js
     assert.match(runtime, /ScrollTrigger/);
     assert.match(runtime, /SplitText/);
     assert.match(runtime, /CustomEase/);
+    assert.match(runtime, /gsap\.ticker\.lagSmoothing\(0\)/);
     assert.match(runtime, /gsap\.context\(/);
     assert.match(runtime, /gsap\.matchMedia\(/);
     assert.match(runtime, /prefers-reduced-motion: reduce/);
@@ -90,6 +96,13 @@ test('apply writes GSAP Astro runtime, MotionHead gate, and valid page-budget.js
     assert.match(runtime, /has\('_edit'\)/);
     assert.match(runtime, /emdash-toolbar/);
     assert.match(runtime, /baseline:lenis/);
+    assert.match(runtime, /baseline:tune/);
+    assert.match(runtime, /--motion-scrub/);
+    assert.match(runtime, /--motion-parallax/);
+    assert.match(runtime, /--lenis-lerp/);
+    assert.match(runtime, /scrollState/);
+    assert.match(runtime, /onScrollVelocity/);
+    assert.match(runtime, /pointerTo/);
     assert.match(runtime, /ScrollTrigger\.update\(\)/);
     assert.match(runtime, /window\.__baselineMotion\s*=\s*\{\s*gsap,\s*ScrollTrigger/);
     assert.match(runtime, /dataset\.motionReady\s*=\s*'true'/);
@@ -103,29 +116,37 @@ test('apply writes GSAP Astro runtime, MotionHead gate, and valid page-budget.js
     assert.match(head, /has\('_edit'\)/);
     assert.match(head, /@layer components/);
     assert.match(head, /@keyframes baseline-motion-reveal/);
-    assert.match(head, /900ms/);
+    assert.match(head, /2200ms/);
+    assert.match(head, /view-transition-name/);
+    assert.match(head, /data-vt-morphed/);
     assert.match(head, /data-motion-ready="true"/);
+
+    const smooth = fs.readFileSync(path.join(target, 'src/components/SmoothScroll.astro'), 'utf8');
+    assert.match(smooth, /autoRaf:\s*false/);
+    assert.match(smooth, /ticker\.lagSmoothing\(0\)/);
+    assert.match(smooth, /lenis\.raf\(time \* 1000\)/);
+    assert.match(smooth, /--lenis-lerp/);
 
     const budgetText = fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8');
     const parsedBudget = parseBudget(budgetText);
-    assert.equal(parsedBudget.limits.scriptKB, IMPRESSION_SCRIPT_BUDGET_KB);
+    assert.equal(parsedBudget.limits.scriptKB, 240);
 
-    // Optional files are not written by default.
-    assert.equal(fs.existsSync(path.join(target, 'src/components/SmoothScroll.astro')), false);
+    // Optional PinnedScene and PageCurtain are not written by default.
     assert.equal(fs.existsSync(path.join(target, 'src/components/PinnedScene.astro')), false);
+    assert.equal(fs.existsSync(path.join(target, 'src/components/PageCurtain.astro')), false);
 
     // Second apply is idempotent.
     const second = setupImpression({ target, apply: true });
     assert.deepEqual(
       second.actions.map((a) => a.action),
-      ['skip-existing', 'skip-existing', 'skip-existing'],
+      ['skip-existing', 'skip-existing', 'skip-existing', 'skip-existing'],
     );
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
 
-test('merges existing page-budget.json preserving site rules while raising scriptKB to 200', () => {
+test('merges existing page-budget.json preserving site rules while raising scriptKB to 240 (or 300 with --webgl)', () => {
   const target = makeTempDir('impression-budget-');
   try {
     const existing = {
@@ -140,36 +161,72 @@ test('merges existing page-budget.json preserving site rules while raising scrip
 
     const merged = parseBudget(fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8'));
     assert.equal(merged.limits.htmlKB, 120);
-    assert.equal(merged.limits.scriptKB, 200);
+    assert.equal(merged.limits.scriptKB, 240);
     assert.deepEqual(merged.islands, ['/contact']);
     assert.deepEqual(merged.copyAllow, ['atelier']);
 
-    // Already above 200 skips without lowering unless --force.
+    // Already above 240 skips without lowering unless --force.
     const higher = mergePageBudget(JSON.stringify({ limits: { scriptKB: 260 } }));
     assert.equal(higher.action, 'skip-existing');
+
+    // Explicit --webgl raises scriptKB tier to 300.
+    const webglOpts = parseArgs(['--target', target, '--webgl', '--apply']);
+    assert.equal(webglOpts.webgl, true);
+    setupImpression(webglOpts);
+    const webglMerged = parseBudget(fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8'));
+    assert.equal(webglMerged.limits.scriptKB, 300);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
 
-test('opt-in --lenis and --css-scene scaffold SmoothScroll (with baseline:lenis) and PinnedScene', () => {
+test('--no-lenis opts out of SmoothScroll, while --transitions scaffolds zero-clone PageCurtain and --css-scene scaffolds PinnedScene', () => {
+  const noLenisTarget = makeTempDir('impression-nolenis-');
   const target = makeTempDir('impression-optin-');
   try {
-    const opts = parseArgs(['--target', target, '--lenis', '--css-scene', '--apply']);
+    const noLenisOpts = parseArgs(['--target', noLenisTarget, '--no-lenis', '--apply']);
+    assert.equal(noLenisOpts.lenis, false);
+    const noLenisRes = setupImpression(noLenisOpts);
+    assert.equal(fs.existsSync(path.join(noLenisTarget, 'src/components/SmoothScroll.astro')), false);
+    assert.ok(!noLenisRes.nextSteps.some((s) => s.includes(PINNED_LENIS)));
+
+    const opts = parseArgs(['--target', target, '--lenis', '--transitions', '--transition', 'wipe', '--css-scene', '--apply']);
     assert.equal(opts.lenis, true);
+    assert.equal(opts.transitions, true);
+    assert.equal(opts.transition, 'wipe');
     assert.equal(opts.cssScene, true);
     assert.equal(parseArgs(['--target', target, '--no-scene']).cssScene, false);
+    assert.equal(parseArgs(['--target', target, '--no-transitions']).transitions, false);
 
     const res = setupImpression(opts);
     assert.ok(res.nextSteps.some((s) => s.includes(PINNED_LENIS)));
+    assert.ok(res.nextSteps.some((s) => s.includes('ClientRouter') && s.includes('PageCurtain')));
 
     const smooth = fs.readFileSync(path.join(target, 'src/components/SmoothScroll.astro'), 'utf8');
     assert.match(smooth, /emdash-toolbar/);
     assert.match(smooth, /has\('_edit'\)/);
     assert.match(smooth, /interlude:idle/);
+    assert.match(smooth, /page-curtain:idle/);
     assert.match(smooth, /prefers-reduced-motion: reduce/);
     assert.match(smooth, /if \(reducedMotion\.matches\) return;/);
     assert.match(smooth, /new CustomEvent\('baseline:lenis'/);
+
+    const curtain = fs.readFileSync(path.join(target, 'src/components/PageCurtain.astro'), 'utf8');
+    assert.match(curtain, /data-page-curtain/);
+    assert.match(curtain, /transition:persist/);
+    assert.match(curtain, /mode = 'wipe'/);
+    assert.match(curtain, /has\('_edit'\)/);
+    assert.match(curtain, /emdash-toolbar/);
+    assert.match(curtain, /@layer components/);
+    assert.match(curtain, /astro:before-preparation/);
+    assert.match(curtain, /astro:after-swap/);
+    assert.match(curtain, /page-curtain:idle/);
+    assert.match(curtain, /activeNavId/);
+    assert.match(curtain, /activeTweenController/);
+    assert.match(curtain, /event\.defaultPrevented/);
+    assert.match(curtain, /isReverseMorphNavigation/);
+    assert.match(curtain, /::view-transition-old\(root\)/);
+    assert.doesNotMatch(curtain, /pointer-events:\s*auto/);
 
     const scene = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
     assert.match(scene, /@layer components/);
@@ -182,6 +239,7 @@ test('opt-in --lenis and --css-scene scaffold SmoothScroll (with baseline:lenis)
     assert.match(scene, /contain 56% contain 74%/);
     assert.doesNotMatch(scene, /\banimation:\s+/);
   } finally {
+    fs.rmSync(noLenisTarget, { recursive: true, force: true });
     fs.rmSync(target, { recursive: true, force: true });
   }
 });
@@ -251,7 +309,9 @@ test('scaffolded src/lib/motion.ts pre-registers and exports Flip alongside Scro
     const runtime = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
     assert.match(runtime, /import \{ Flip \} from 'gsap\/Flip';/);
     assert.match(runtime, /gsap\.registerPlugin\(ScrollTrigger, SplitText, CustomEase, Flip\);/);
-    assert.match(runtime, /window\.__baselineMotion = \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
+    assert.match(runtime, /window\.__baselineMotion = \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip/);
+    assert.match(runtime, /currentDocumentMounted/);
+    assert.match(runtime, /initMotion\(\{ retune: true \}\)/);
     assert.match(runtime, /export \{ gsap, ScrollTrigger, SplitText, CustomEase, Flip \};/);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });

@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_LIMITS, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
+  DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, resolveEffectiveBudget,
+  SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
   formatIssue, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, jsonLdGraphIssues, metadataIssues, duplicateIssues,
   artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches,
@@ -200,6 +201,27 @@ test('limits layer defaults, site limits and one route, with or without a traili
   assert.equal(limitsFor(budget, '/gallery/').htmlKB, 200);
   assert.equal(limitsFor(budget, '/about').imagesKB, DEFAULT_LIMITS.imagesKB);
   assert.deepEqual(limitsFor(null, '/'), { ...DEFAULT_LIMITS });
+});
+
+test('resolveEffectiveBudget raises scriptKB to 240 on impression and 300 with ogl while keeping 120 on editorial/task', () => {
+  assert.equal(IMPRESSION_SCRIPT_BUDGET_KB, 240);
+  assert.equal(IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, 300);
+  assert.equal(limitsFor(resolveEffectiveBudget(null, { tier: 'editorial', hasOgl: false }), '/').scriptKB, 120);
+  assert.equal(limitsFor(resolveEffectiveBudget(null, { tier: 'task', hasOgl: true }), '/').scriptKB, 120);
+  assert.equal(limitsFor(resolveEffectiveBudget(null, { tier: 'impression', hasOgl: false }), '/').scriptKB, 240);
+  assert.equal(limitsFor(resolveEffectiveBudget(null, { tier: 'impression', hasOgl: true }), '/').scriptKB, 300);
+
+  const legacy200 = parseBudget(JSON.stringify({ limits: { scriptKB: 200, htmlKB: 140 } }));
+  const upgraded = resolveEffectiveBudget(legacy200, { tier: 'impression', hasOgl: false });
+  assert.equal(limitsFor(upgraded, '/').scriptKB, 240);
+  assert.equal(limitsFor(upgraded, '/').htmlKB, 140);
+  assert.equal(limitsFor(resolveEffectiveBudget(upgraded, { tier: 'impression', hasOgl: true }), '/').scriptKB, 300);
+
+  const customTighter = parseBudget(JSON.stringify({ limits: { scriptKB: 180 } }));
+  assert.equal(limitsFor(resolveEffectiveBudget(customTighter, { tier: 'impression', hasOgl: false }), '/').scriptKB, 180);
+
+  const explicitHigher = parseBudget(JSON.stringify({ limits: { scriptKB: 320 } }));
+  assert.equal(limitsFor(resolveEffectiveBudget(explicitHigher, { tier: 'impression', hasOgl: false }), '/').scriptKB, 320);
 });
 
 test('layout shift is the largest session window, ignoring shifts after input', () => {

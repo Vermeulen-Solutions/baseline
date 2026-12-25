@@ -25,7 +25,8 @@ import { ranked } from './lib/craft/style-random.mjs';
 import { inkScreen } from './lib/craft/ink-screen.mjs';
 import { inkSource } from './lib/craft/ink-source.mjs';
 import { makeStudy } from './lib/craft/layout-engine.mjs';
-import { aperture, buildCheckStrip, refineCutout } from './lib/craft/aperture-mask.mjs';
+import { aperture, buildCheckStrip, estimateEdgeBackground, refineCutout } from './lib/craft/aperture-mask.mjs';
+import { MATTING_BACKENDS, resolveApertureMatting } from './lib/craft/aperture-matting.mjs';
 import { expose, plateCSS, plateFiles } from './lib/craft/aperture-plate.mjs';
 import { bottle, turnFiles } from './lib/craft/lathe.mjs';
 import { expandParts } from './lib/craft/iso-shapes.mjs';
@@ -53,8 +54,10 @@ function usage() {
     '  layout <photo>        Test headline/menu/action placements avoiding --keep boxes (Playwright offline)',
     '                        --keep l,t,r,b [--keep ...] --title "..." [--line "..."] [--action "..."]',
     '                        [--menu "A,B"] [--at low-left,...] [--weight 300-900] [--scale 0.65-1.4] [--out dir] [--json]',
-    '  aperture <photo>      Subject cutout, window reveal, or round-bottle lathe (Playwright offline)',
-    '                        [--mode light|dark|studio|bottle] [--box l,t,r,b] [--sample x,y] [--level 1-255]',
+    '  aperture <photo>      Subject cutout, window reveal, or round-bottle lathe (ONNX / Gemini / offline flood)',
+    '                        [--mode light|dark|studio|bottle|room] [--backend auto|onnx|gemini|flood]',
+    '                        [--subject "..."] [--install-onnx] [--strict-backend]',
+    '                        [--box l,t,r,b] [--sample x,y] [--level 1-255]',
     '                        [--min 0.01-40] [--fill holes|hull|none] [--omit x,y] [--largest]',
     '                        [--no-defringe] [--no-hole-check] [--contact-shadow] [--shadow-spill]',
     '                        [--optical-size 64-2048] [--pad 0-0.4] [--no-check-strip]',
@@ -290,15 +293,17 @@ export async function runLayout(args) {
   return { tool: 'layout', folder: written.replaceAll('\\', '/'), studies: result.studies.length, files: ['pairs.jpg', 'layout.json'], json: v.json };
 }
 
-export async function runAperture(args) {
+export async function runAperture(args, runtimeHooks = {}) {
   const { values: v, positionals } = parseArgs({
     args,
     allowPositionals: true,
     options: {
-      ...Object.fromEntries(['box', 'mode', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out', 'optical-size', 'pad'].map((k) => [k, { type: 'string' }])),
+      ...Object.fromEntries(['box', 'mode', 'backend', 'subject', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out', 'optical-size', 'pad'].map((k) => [k, { type: 'string' }])),
       omit: { type: 'string', multiple: true },
       json: { type: 'boolean' },
       largest: { type: 'boolean' },
+      'install-onnx': { type: 'boolean' },
+      'strict-backend': { type: 'boolean' },
       'no-defringe': { type: 'boolean' },
       'no-hole-check': { type: 'boolean' },
       'contact-shadow': { type: 'boolean' },
@@ -311,8 +316,12 @@ export async function runAperture(args) {
   readPictureDataUri(source);
   const fill = v.fill ?? 'holes';
   if (!['holes', 'none', 'hull'].includes(fill)) throw new Error('Use holes, none, or hull for --fill.');
-  if (v.mode !== undefined && (!['light', 'dark', 'studio', 'bottle'].includes(v.mode) || v.sample !== undefined)) {
-    throw new Error('Use light, dark, studio, bottle, or --sample x,y.');
+  if (v.mode !== undefined && (!['light', 'dark', 'studio', 'bottle', 'room'].includes(v.mode) || v.sample !== undefined)) {
+    throw new Error('Use light, dark, studio, bottle, room, or --sample x,y.');
+  }
+  const backend = v.backend ?? (v.mode === 'room' ? 'auto' : 'flood');
+  if (!MATTING_BACKENDS.includes(backend)) {
+    throw new Error(`Invalid --backend "${backend}". Use: ${MATTING_BACKENDS.join(', ')}.`);
   }
   const opticalSize = v['optical-size'] === undefined ? null : Number(v['optical-size']);
   if (opticalSize !== null && (!Number.isInteger(opticalSize) || opticalSize < 64 || opticalSize > 2048)) {
@@ -333,8 +342,9 @@ export async function runAperture(args) {
   if (box[2] <= box[0] || box[3] <= box[1]) throw new Error('Give --box left,top,right,bottom in order.');
   const sample = v.sample ? parseNums(v.sample, 2) : undefined;
   const omit = (v.omit ?? []).slice(0, 64).map((raw) => parseNums(raw, 2));
+  const floodMode = v.mode === 'room' ? 'studio' : v.mode;
   const opts = {
-    mode: v.mode,
+    mode: floodMode,
     box,
     fill,
     sample,
@@ -345,13 +355,97 @@ export async function runAperture(args) {
   };
   const paper = v.paper ? `#${v.paper.replace(/^#/, '').toLowerCase()}` : null;
   const alt = (v.alt ?? '').slice(0, 500);
-  const data = await withPictureLab(async (page, read) => {
-    const { src } = await read(source);
-    if (!src.startsWith('data:image/webp;base64,')) throw new Error('Browser did not return WebP canvas output.');
-    const out = await page.evaluate(aperture, { src, options: opts });
-    const shape = opts.mode === 'bottle' ? await bottle(page, out) : null;
-    return { ...out, src, alt, paper: paper ?? out.report.paper, shape };
-  });
+
+  let sharpMod = null;
+  try { sharpMod = (await import('sharp')).default; } catch { /* sharp optional */ }
+
+  let data = null;
+  let warnings = [];
+  let backendUsed = 'flood';
+
+  if (backend !== 'flood' && v.mode !== 'bottle' && sharpMod) {
+    const srcInput = readFileSync(source);
+    const meta = await sharpMod(srcInput, { limitInputPixels: 50_000_000 }).metadata();
+    const swapped = (meta.orientation ?? 1) >= 5;
+    const natW = (swapped ? meta.height : meta.width) ?? 1;
+    const natH = (swapped ? meta.width : meta.height) ?? 1;
+    if (!natW || !natH || natW * natH > 50_000_000) {
+      throw new Error(`Could not decode image (must be readable and <= 50 MP): ${source}`);
+    }
+    const photoScale = Math.min(1, 2000 / Math.max(natW, natH));
+    const photoW = Math.max(1, Math.round(natW * photoScale));
+    const photoH = Math.max(1, Math.round(natH * photoScale));
+    const photoWebpBuf = await sharpMod(srcInput, { limitInputPixels: 50_000_000 })
+      .rotate()
+      .resize(photoW, photoH, { fit: 'fill' })
+      .webp({ quality: 94 })
+      .toBuffer();
+    const scale = Math.min(1, 1280 / Math.max(natW, natH));
+    const workW = Math.max(1, Math.round(natW * scale));
+    const workH = Math.max(1, Math.round(natH * scale));
+    const webpBuf = workW === photoW && workH === photoH
+      ? photoWebpBuf
+      : await sharpMod(photoWebpBuf).resize(workW, workH, { fit: 'fill' }).webp({ quality: 92 }).toBuffer();
+
+    const matting = await resolveApertureMatting({
+      imageBuffer: webpBuf,
+      mimeType: 'image/webp',
+      width: workW,
+      height: workH,
+      backend,
+      box,
+      subject: v.subject ?? (alt || 'primary foreground subject'),
+      installOnnx: Boolean(v['install-onnx']),
+      strict: Boolean(v['strict-backend']),
+      env: runtimeHooks.env ?? process.env,
+      sharpMod,
+      loaders: runtimeHooks.loaders ?? {},
+    });
+    warnings = [...(matting.warnings ?? [])];
+
+    if (matting.ok && matting.maskDataUri) {
+      backendUsed = matting.backendUsed;
+      const rawWork = await sharpMod(webpBuf).ensureAlpha().raw().toBuffer();
+      const edgeBg = estimateEdgeBackground({ width: workW, height: workH, data: rawWork });
+      const derivedPaper = '#' + edgeBg.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('');
+      const resolvedPaper = paper ?? derivedPaper;
+      data = {
+        w: photoW,
+        h: photoH,
+        src: `data:image/webp;base64,${photoWebpBuf.toString('base64')}`,
+        mask: matting.maskDataUri,
+        alt,
+        paper: resolvedPaper,
+        shape: null,
+        report: {
+          mode: v.mode ?? 'room',
+          backend: backendUsed,
+          backendRequested: backend,
+          box,
+          fill,
+          largest: Boolean(v.largest),
+          parts: matting.parts,
+          bounds: matting.bounds,
+          percent: matting.percent,
+          paper: resolvedPaper,
+          review: [],
+        },
+      };
+    }
+  }
+
+  if (!data) {
+    data = await withPictureLab(async (page, read) => {
+      const { src } = await read(source);
+      if (!src.startsWith('data:image/webp;base64,')) throw new Error('Browser did not return WebP canvas output.');
+      const out = await page.evaluate(aperture, { src, options: opts });
+      const shape = opts.mode === 'bottle' ? await bottle(page, out) : null;
+      return { ...out, src, alt, paper: paper ?? out.report.paper, shape };
+    });
+    data.report.backend = 'flood';
+    data.report.backendRequested = backend;
+  }
+
   const js = `(${expose.toString()})();\n`;
   const { files } = plateFiles(data, plateCSS, js);
   if (data.shape) turnFiles(data, files);
@@ -359,82 +453,81 @@ export async function runAperture(args) {
   files['photo.webp'] = photoBuf;
 
   let refinement = null;
-  if (data.report.bounds && data.report.percent < 100) {
-    let sharpMod = null;
-    try { sharpMod = (await import('sharp')).default; } catch { /* sharp optional */ }
-    if (sharpMod) {
-      const maskBuf = Buffer.from(data.mask.split(',')[1], 'base64');
-      const maskMeta = await sharpMod(maskBuf).metadata();
-      const mw = maskMeta.width ?? data.w;
-      const mh = maskMeta.height ?? data.h;
-      const srcRaw = await sharpMod(photoBuf).resize(mw, mh, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
-      const maskRaw = await sharpMod(maskBuf).resize(mw, mh, { fit: 'fill', kernel: 'nearest' }).ensureAlpha().raw().toBuffer();
-      const alphaMask = new Uint8Array(mw * mh);
-      for (let i = 0; i < mw * mh; i++) alphaMask[i] = maskRaw[i * 4 + 3];
+  if (data.report.bounds && data.report.percent < 100 && sharpMod) {
+    const maskBuf = Buffer.from(data.mask.split(',')[1], 'base64');
+    const maskMeta = await sharpMod(maskBuf).metadata();
+    const mw = maskMeta.width ?? data.w;
+    const mh = maskMeta.height ?? data.h;
+    const srcRaw = await sharpMod(photoBuf).resize(mw, mh, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
+    const maskRaw = await sharpMod(maskBuf).resize(mw, mh, { fit: 'fill', kernel: 'nearest' }).ensureAlpha().raw().toBuffer();
+    const alphaMask = new Uint8Array(mw * mh);
+    for (let i = 0; i < mw * mh; i++) alphaMask[i] = maskRaw[i * 4 + 3];
 
-      const refined = refineCutout(
-        { width: mw, height: mh, data: srcRaw },
-        alphaMask,
-        {
-          defringe: !v['no-defringe'],
-          holeCheck: !v['no-hole-check'],
-          contactShadow: Boolean(v['contact-shadow']),
-          shadowSpill: Boolean(v['shadow-spill']),
-          opticalSize,
-          pad,
-        },
-      );
-      const { cutout } = refined;
-      files['cutout.png'] = await sharpMod(
-        Buffer.from(cutout.data.buffer, cutout.data.byteOffset, cutout.data.byteLength),
-        { raw: { width: cutout.width, height: cutout.height, channels: 4 } },
+    const refined = refineCutout(
+      { width: mw, height: mh, data: srcRaw },
+      alphaMask,
+      {
+        defringe: !v['no-defringe'],
+        holeCheck: !v['no-hole-check'],
+        contactShadow: Boolean(v['contact-shadow']),
+        shadowSpill: Boolean(v['shadow-spill']),
+        opticalSize,
+        pad,
+      },
+    );
+    const { cutout } = refined;
+    files['cutout.png'] = await sharpMod(
+      Buffer.from(cutout.data.buffer, cutout.data.byteOffset, cutout.data.byteLength),
+      { raw: { width: cutout.width, height: cutout.height, channels: 4 } },
+    ).png().toBuffer();
+
+    let checkStrip = null;
+    if (!v['no-check-strip']) {
+      const stripMaxW = 480;
+      const stripScale = Math.min(1, stripMaxW / cutout.width);
+      const sw = Math.max(1, Math.round(cutout.width * stripScale));
+      const sh = Math.max(1, Math.round(cutout.height * stripScale));
+      const stripSrc = stripScale < 1
+        ? await sharpMod(files['cutout.png']).resize(sw, sh).ensureAlpha().raw().toBuffer()
+        : cutout.data;
+      const strip = buildCheckStrip({ width: sw, height: sh, data: stripSrc });
+      files['cutout.check.png'] = await sharpMod(
+        Buffer.from(strip.data.buffer, strip.data.byteOffset, strip.data.byteLength),
+        { raw: { width: strip.width, height: strip.height, channels: 4 } },
       ).png().toBuffer();
-
-      let checkStrip = null;
-      if (!v['no-check-strip']) {
-        const stripMaxW = 480;
-        const stripScale = Math.min(1, stripMaxW / cutout.width);
-        const sw = Math.max(1, Math.round(cutout.width * stripScale));
-        const sh = Math.max(1, Math.round(cutout.height * stripScale));
-        const stripSrc = stripScale < 1
-          ? await sharpMod(files['cutout.png']).resize(sw, sh).ensureAlpha().raw().toBuffer()
-          : cutout.data;
-        const strip = buildCheckStrip({ width: sw, height: sh, data: stripSrc });
-        files['cutout.check.png'] = await sharpMod(
-          Buffer.from(strip.data.buffer, strip.data.byteOffset, strip.data.byteLength),
-          { raw: { width: strip.width, height: strip.height, channels: 4 } },
-        ).png().toBuffer();
-        checkStrip = 'cutout.check.png';
-      }
-
-      data.report.haloScore = refined.haloScore;
-      data.report.haloBefore = refined.haloBefore;
-      data.report.holesDetected = refined.holesDetected;
-      data.report.highlightsKept = refined.highlightsKept;
-      if (refined.scale !== null) {
-        data.report.opticalSize = opticalSize;
-        data.report.opticalScale = refined.scale;
-        data.report.shadowClipped = refined.shadowClipped;
-      }
-      if (checkStrip) data.report.checkStrip = checkStrip;
-      refinement = {
-        haloScore: refined.haloScore,
-        haloBefore: refined.haloBefore,
-        holesDetected: refined.holesDetected,
-        highlightsKept: refined.highlightsKept,
-        checkStrip,
-      };
-      files['use.txt'] += '\nInspect cutout.check.png on black, mid-grey and white before shipping cutout.png.\n';
+      checkStrip = 'cutout.check.png';
     }
+
+    data.report.haloScore = refined.haloScore;
+    data.report.haloBefore = refined.haloBefore;
+    data.report.holesDetected = refined.holesDetected;
+    data.report.highlightsKept = refined.highlightsKept;
+    if (refined.scale !== null) {
+      data.report.opticalSize = opticalSize;
+      data.report.opticalScale = refined.scale;
+      data.report.shadowClipped = refined.shadowClipped;
+    }
+    if (checkStrip) data.report.checkStrip = checkStrip;
+    refinement = {
+      haloScore: refined.haloScore,
+      haloBefore: refined.haloBefore,
+      holesDetected: refined.holesDetected,
+      highlightsKept: refined.highlightsKept,
+      checkStrip,
+    };
+    files['use.txt'] += '\nInspect cutout.check.png on black, mid-grey and white before shipping cutout.png.\n';
   }
 
   files['aperture.json'] = JSON.stringify({ report: data.report, paper: data.paper, width: data.w, height: data.h, files: Object.keys(files) }, null, 2) + '\n';
-  const outDir = v.out ?? join('audit', 'craft', 'aperture', opts.mode ?? 'cutout');
+  const outDir = v.out ?? join('audit', 'craft', 'aperture', v.mode ?? 'cutout');
   const written = writeOutFiles(outDir, files);
   return {
     tool: 'aperture',
+    backendRequested: backend,
+    backendUsed,
     folder: written.replaceAll('\\', '/'),
     ...(refinement ? refinement : {}),
+    ...(warnings.length ? { warnings } : {}),
     files: Object.keys(files),
     json: v.json,
   };

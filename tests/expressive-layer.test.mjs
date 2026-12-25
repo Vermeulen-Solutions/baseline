@@ -68,8 +68,8 @@ test('photograph treatments apply only where a frame or image asks for one, and 
   assert.match(stage, /data-tone=\{tone === 'warm' \|\| tone === 'mono' \|\| tone === 'duotone' \? tone : undefined\}/);
 });
 
-test('the fitted line stays between a rem floor and 2.5 times it, so browser zoom can always double it', () => {
-  assert.match(css, /font-size: clamp\(var\(--display-fit-min, 3rem\), calc\(100cqi \/ var\(--fit, 6\)\), calc\(var\(--display-fit-min, 3rem\) \* 2\.5\)\);/);
+test('the fitted line stays between a rem floor and 2.5 times it by default while exposing --display-fit-max for showcase monuments', () => {
+  assert.match(css, /font-size: clamp\(var\(--display-fit-min, 3rem\), calc\(100cqi \/ var\(--fit, 6\)\), var\(--display-fit-max, calc\(var\(--display-fit-min, 3rem\) \* 2\.5\)\)\);/);
   assert.match(css, /text-wrap: balance;/);
   assert.doesNotMatch(block(css, css.indexOf('.display-fit > :where(*)')), /white-space: nowrap/);
 });
@@ -404,4 +404,70 @@ test('the transition script guards UA visual transitions, skips slow fresh revea
   assert.doesNotThrow(() => {
     safe.listeners.pageswap({ viewTransition: {}, activation: { navigationType: 'push', entry: { url: 'http://[::1' } } });
   });
+});
+
+test('IndexList rows, single-entry editorial wrappers without .card, and data-vt-morphed lifecycle pair cleanly', async () => {
+  const withAttrMutators = (node) => {
+    node.setAttribute = (k, v) => { node.attrs[k] = String(v); };
+    node.removeAttribute = (k) => { delete node.attrs[k]; };
+    for (const child of node.children) withAttrMutators(child);
+    return node;
+  };
+
+  const indexAndEditorial = (el) => [
+    withAttrMutators(el('ul', { class: 'index-list' }, [
+      el('li', { class: 'index-list__row' }, [
+        el('span', { class: 'index-list__title', 'data-vt-title': '' }, [el('a', { href: 'https://site.test/works/dusk/' })]),
+        el('span', { class: 'index-list__preview', 'data-vt-media': '' }),
+      ]),
+      el('li', { class: 'index-list__row' }, [
+        el('span', { class: 'index-list__title' }, [el('a', { href: 'https://site.test/works/dawn/' })]),
+        el('span', { class: 'index-list__preview', 'data-vt-media': '' }),
+      ]),
+    ])),
+    withAttrMutators(el('section', { class: 'editorial-list' }, [
+      el('article', {}, [
+        el('figure', { 'data-vt-media': '' }),
+        el('h2', { 'data-vt-title': '' }, [el('a', { href: 'https://site.test/works/solo/' })]),
+      ]),
+      el('article', {}, [
+        el('figure', { 'data-vt-media': '' }),
+        el('h2', { 'data-vt-title': '' }, [el('a', { href: 'https://site.test/works/duo/' })]),
+      ]),
+    ])),
+  ];
+
+  // 1. Clicking an IndexList row names its preview and opted-in title, leaving sibling rows unnamed.
+  const indexPage = await runScript({ href: 'https://site.test/works/', page: indexAndEditorial });
+  const rowLink = indexPage.find('[href="https://site.test/works/dusk/"]');
+  indexPage.listeners.click({ target: rowLink, clientX: 120, clientY: 160 });
+  swap(indexPage, 'https://site.test/works/dusk/');
+  const pickedRow = rowLink.closest('.index-list__row');
+  const otherRow = indexPage.find('[href="https://site.test/works/dawn/"]').closest('.index-list__row');
+  assert.equal(pickedRow.querySelector('.index-list__preview').style.viewTransitionName, 'hero-media');
+  assert.equal(pickedRow.querySelector('[data-vt-title]').style.viewTransitionName, 'hero-title');
+  assert.equal(otherRow.querySelector('.index-list__preview').style.viewTransitionName, '');
+
+  // 2. Clicking a single-entry editorial <article> without .card or [data-vt-card] pairs its parts without leaking to the outer section.
+  const soloPage = await runScript({ href: 'https://site.test/works/', page: indexAndEditorial });
+  const soloLink = soloPage.find('[href="https://site.test/works/solo/"]');
+  soloPage.listeners.click({ target: soloLink, clientX: 80, clientY: 90 });
+  swap(soloPage, 'https://site.test/works/solo/');
+  const duoLink = soloPage.find('[href="https://site.test/works/duo/"]');
+  assert.equal(soloLink.parent.parent.querySelector('[data-vt-media]').style.viewTransitionName, 'hero-media');
+  assert.equal(soloLink.parent.style.viewTransitionName, 'hero-title');
+  assert.equal(duoLink.parent.parent.querySelector('[data-vt-media]').style.viewTransitionName, '');
+
+  // 3. Arriving page sets data-vt-morphed during pagereveal (shielding MotionHead opacity: 0) and removes it when finished.
+  const arriving = await runScript({
+    href: 'https://site.test/works/solo/',
+    page: (el) => detail(el).map(withAttrMutators),
+  });
+  arriving.storage.set('baseline:page-transition', soloPage.storage.get('baseline:page-transition'));
+  const finishReveal = reveal(arriving);
+  assert.equal(arriving.find('[data-vt-hero-media]').hasAttribute('data-vt-morphed'), true);
+  assert.equal(arriving.find('[data-vt-hero-title]').hasAttribute('data-vt-morphed'), true);
+  await finishReveal();
+  assert.equal(arriving.find('[data-vt-hero-media]').hasAttribute('data-vt-morphed'), false);
+  assert.equal(arriving.find('[data-vt-hero-title]').hasAttribute('data-vt-morphed'), false);
 });

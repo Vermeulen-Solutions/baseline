@@ -130,18 +130,17 @@
 	}
 
 	/* One large line, sized to its container. Set --fit on the box to the line's width in ems
-	   (measure once: scrollWidth / font-size). A size that follows the container does not grow
-	   with browser zoom, so it is held between a rem floor and a cap of 2.5 times that floor, the
-	   rule design:tokens applies to fluid type: zooming far enough always doubles the line (WCAG
-	   1.4.4), and at high zoom or with a long translation it wraps instead of overflowing. Raise
-	   --display-fit-min for a larger line; the cap follows it. */
+	   (measure once: scrollWidth / font-size). By default the ceiling is 2.5 times --display-fit-min
+	   so 500% browser zoom always doubles the line (WCAG 1.4.4); showcase heroes or closing curtains
+	   may set --display-fit-max (for example 22rem) to reach 10vw-25vw scale on wide screens while
+	   keeping a comfortable phone floor. */
 	.display-fit {
 		container-type: inline-size;
 	}
 
 	.display-fit > :where(*) {
 		font-family: var(--font-display);
-		font-size: clamp(var(--display-fit-min, 3rem), calc(100cqi / var(--fit, 6)), calc(var(--display-fit-min, 3rem) * 2.5));
+		font-size: clamp(var(--display-fit-min, 3rem), calc(100cqi / var(--fit, 6)), var(--display-fit-max, calc(var(--display-fit-min, 3rem) * 2.5)));
 		line-height: var(--display-fit-leading, 0.92);
 		letter-spacing: var(--display-fit-tracking, -0.035em);
 		text-wrap: balance;

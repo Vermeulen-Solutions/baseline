@@ -575,6 +575,27 @@ test('validateCritiqueReport rejects freeform summaries and accepts structured d
 
   const inflated = degraded + '\n**Normalized total:** 33 / 36 (**92% — Excellent**)\n';
   assert.ok(validateCritiqueReport(inflated, { allowDegraded: true }).some((m) => /Excellent/i.test(m)));
+
+  // Motion Tier: impression accepts the 5-axis Studio Spatial & Kinetic Feel Check table without requiring B2B Nielsen or cognitive-load lines.
+  const impressionFeelReport = [
+    'Method: dual-agent (A: rev-1, B: aud-1)',
+    '',
+    '| # | Feel axis | Verdict | Evidence |',
+    '| --- | --- | --- | --- |',
+    '| 1 | Arrival & monumental scale | Pass | 18vw hero wordmark settles over 1.5s |',
+    '| 2 | Spatial depth & medium variety | Pass | AmbientVideo + aperture cutout z-sandwich |',
+    '| 3 | Scroll physics & pin pacing | Pass | Ticker-coupled Lenis + 100svh flagship stage |',
+    '| 4 | Restraint & breathing room | Pass | Single floating IndexList, 0 extra spec ledgers |',
+    '| 5 | Act V closing curtain & route handoff | Pass | Full-bleed closing curtain morphs cleanly |',
+    '',
+    'Design specificity verdict: distinct ceramic studio world.',
+    'Persona red flags: curator reached exhibition works in one scroll.',
+    '',
+    'Questions skipped: 0 priority issues',
+  ].join('\n');
+  assert.deepEqual(validateCritiqueReport(impressionFeelReport, { tier: 'impression' }), []);
+  // Non-impression tiers still require the Nielsen Heuristic table and cognitive-load assessment.
+  assert.ok(validateCritiqueReport(impressionFeelReport, { tier: 'editorial' }).some((m) => /Nielsen heuristic/i.test(m)));
 });
 
 test('auditDesignTokens explains dark-surface action inheritance when a restored light surface fails link contrast', () => {

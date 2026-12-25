@@ -81,6 +81,17 @@ export function parseTextScale(value) {
   });
 }
 
+/**
+ * Container-fitted display wordmarks (.display-fit, [data-display-fit], or container-type: inline-size)
+ * already computed at >= 48px (>= 300% of 16px default body text) are geometrically fitted to container
+ * width and scale natively with rem under root:1.6 / root:2; exempting them from text:1.5 / text:2 inline
+ * pixel multiplication prevents overriding cqi clamps with 96px-192px pixel sizes on 390px viewports.
+ */
+export function isContainerFittedDisplay({ fontSizePx = 0, inDisplayFit = false, inInlineSizeContainer = false } = {}) {
+  if (!Number.isFinite(fontSizePx) || fontSizePx < 48) return false;
+  return Boolean(inDisplayFit || inInlineSizeContainer);
+}
+
 // Breakpoint edges in the media queries of a page: for each, the first width at which the wider
 // layout applies (min-width: 768px and max-width: 767px both give 768). em and rem count as 16px,
 // as media queries do. Returns [{ edge, count }] sorted by edge; print-only queries are skipped.

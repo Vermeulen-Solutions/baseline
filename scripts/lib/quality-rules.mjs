@@ -15,6 +15,8 @@ export const DEFAULT_LIMITS = Object.freeze({
   descriptionMinChars: 70,
   descriptionMaxChars: 160,
 });
+export const IMPRESSION_SCRIPT_BUDGET_KB = 240;
+export const IMPRESSION_WEBGL_SCRIPT_BUDGET_KB = 300;
 const LIMIT_KEYS = Object.keys(DEFAULT_LIMITS);
 export const PHONE = Object.freeze({ width: 390, height: 844 });
 export const DESKTOP = Object.freeze({ width: 1440, height: 900 });
@@ -138,6 +140,29 @@ export function normalRoute(route) {
 
 export function limitsFor(budget, route) {
   return { ...DEFAULT_LIMITS, ...(budget?.limits ?? {}), ...(budget?.pages?.[normalRoute(route)] ?? {}) };
+}
+
+/**
+ * Resolves the decoded scriptKB ceiling for a site's recorded Motion Tier and dependencies:
+ * - non-impression tiers default to 120 KB;
+ * - Motion Tier: impression defaults to 240 KB (GSAP + Lenis + ClientRouter + ShaderSurface);
+ * - Motion Tier: impression with `ogl` declared in package.json dependencies allows 300 KB.
+ * Upgrades legacy 200 KB (or 240 KB when `ogl` is installed) scaffold defaults while respecting
+ * custom tighter or higher `scriptKB` values in `page-budget.json`.
+ */
+export function resolveEffectiveBudget(budget, { tier = null, hasOgl = false } = {}) {
+  if (tier !== 'impression') return budget;
+  const impressionScriptKB = hasOgl ? IMPRESSION_WEBGL_SCRIPT_BUDGET_KB : IMPRESSION_SCRIPT_BUDGET_KB;
+  const existing = budget?.limits?.scriptKB;
+  const isScaffoldDefault = existing === undefined || existing === 200 || (hasOgl && existing === IMPRESSION_SCRIPT_BUDGET_KB);
+  if (!isScaffoldDefault) return budget;
+  return {
+    ...(budget ?? { limits: {}, pages: {}, jsonLd: {}, islands: [], copy: [], copyAllow: [], copyTells: true, copyTerms: {} }),
+    limits: {
+      ...(budget?.limits ?? {}),
+      scriptKB: Math.max(impressionScriptKB, Number.isFinite(existing) ? existing : 0),
+    },
+  };
 }
 
 // The largest session window, as Chromium scores cumulative layout shift.

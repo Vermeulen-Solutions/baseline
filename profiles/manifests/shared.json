@@ -267,7 +267,12 @@
     "src/dev/ExpressiveCompareBefore.astro",
     "src/dev/ExpressiveCompareAfter.astro",
     "src/lib/behaviours.ts",
-    "tests/behaviours.test.mjs"
+    "tests/behaviours.test.mjs",
+    "scripts/lib/craft/aperture-matting.mjs",
+    "src/components/AmbientVideo.astro",
+    "src/components/ShaderSurface.astro",
+    "src/lib/shader-surface.ts",
+    "tests/showcase-mediums.test.mjs"
   ],
   "packages": {
     "dependencies": [

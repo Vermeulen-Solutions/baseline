@@ -1,0 +1,383 @@
+---
+/**
+ * Atmospheric muted video plate for hero, flagship, and closing stages.
+ * Renders a native ResponsiveImage poster immediately for fast LCP and reduced-motion / Save-Data /
+ * EmDash visual-editor fallback, lazy-hydrates the <video> sources only when intersecting and motion
+ * is allowed, pauses offscreen or in background tabs, and optionally exposes a WCAG 2.2.2 pause toggle.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import ResponsiveImage from './ResponsiveImage.astro';
+import type { ResponsiveImageProps } from '../lib/responsive-image';
+
+export interface AmbientVideoSource {
+  src: string;
+  type?: string;
+  media?: string;
+}
+
+interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
+  /** Single video URL (WebM or MP4), or pass `sources` for multi-codec sets (WebM first, MP4 fallback). */
+  src?: string;
+  sources?: readonly AmbientVideoSource[];
+  /** Poster image rendered via ResponsiveImage for instant LCP and static reduced-motion fallback. */
+  poster: ResponsiveImageProps['src'];
+  /** Accessible description when the plate carries editorial meaning; empty string when purely decorative. */
+  alt?: string;
+  posterWidth?: number;
+  posterHeight?: number;
+  sizes?: string;
+  /** Span the full viewport width (.bleed) or stay inside the parent frame. */
+  bleed?: boolean;
+  /** CSS aspect-ratio (for example `16 / 9` or `4 / 5`), or `fill` to stretch inside an absolute/grid stage. */
+  aspect?: string;
+  /** CSS object-position focus point, such as `50% 35%`. */
+  focus?: string;
+  /** Eager high-priority poster loading for first-screen hero stages. */
+  priority?: boolean;
+  /** Photograph treatment from expressive.css (`warm`, `mono`, or `duotone`). */
+  tone?: 'warm' | 'mono' | 'duotone';
+  /** Optional visible pause/play button when motion plays > 5s beside reading copy (WCAG 2.2.2). */
+  controls?: 'none' | 'toggle' | boolean;
+  pauseLabel?: string;
+  playLabel?: string;
+  /** Mark as destination of a card or index-row Cross-Document View Transition morph (data-vt-hero-media). */
+  heroMedia?: boolean;
+  optimizePoster?: boolean;
+}
+
+const {
+  src,
+  sources = [],
+  poster,
+  alt = '',
+  posterWidth,
+  posterHeight,
+  sizes,
+  bleed = false,
+  aspect = '16 / 9',
+  focus,
+  priority = false,
+  tone,
+  controls = 'none',
+  pauseLabel = 'Pause background motion',
+  playLabel = 'Play background motion',
+  heroMedia = false,
+  optimizePoster = true,
+  class: className,
+  style,
+  ...attributes
+} = Astro.props;
+
+const inferMime = (url: string): string | undefined => {
+  const clean = url.split(/[?#]/)[0]?.toLowerCase() ?? '';
+  if (clean.endsWith('.webm')) return 'video/webm';
+  if (clean.endsWith('.mp4') || clean.endsWith('.m4v')) return 'video/mp4';
+  return undefined;
+};
+
+const normalizedSources: AmbientVideoSource[] = [
+  ...sources.filter((item) => item && typeof item.src === 'string' && item.src.trim()),
+  ...(typeof src === 'string' && src.trim() && !sources.length
+    ? [{ src: src.trim(), type: inferMime(src.trim()) }]
+    : []),
+];
+
+const isFill = aspect === 'fill';
+const ratioRule = !isFill && typeof aspect === 'string' && /^[\d.\s/]{1,24}$/.test(aspect)
+  ? `--ambient-aspect: ${aspect}`
+  : undefined;
+const focusRule = typeof focus === 'string' && /^[\w\s%.-]{1,40}$/.test(focus)
+  ? `--ambient-focus: ${focus}`
+  : undefined;
+const inlineStyle = [ratioRule, focusRule, typeof style === 'string' ? style : undefined].filter(Boolean).join('; ') || undefined;
+const toneValue = tone === 'warm' || tone === 'mono' || tone === 'duotone' ? tone : undefined;
+const showToggle = controls === true || controls === 'toggle';
+const hasOverlay = Astro.slots.has('default');
+---
+
+<div
+  {...attributes}
+  class:list={['ambient-video', bleed && 'bleed', className]}
+  data-ambient-video
+  data-fill={isFill ? '' : undefined}
+  data-tone={toneValue}
+  data-vt-hero-media={heroMedia ? '' : undefined}
+  data-audit-crop-ok=""
+  style={inlineStyle}
+>
+  <div class="ambient-video__poster">
+    <ResponsiveImage
+      src={poster}
+      alt={alt}
+      width={posterWidth}
+      height={posterHeight}
+      sizes={sizes ?? (bleed ? '100vw' : '(max-width: 88rem) 100vw, 88rem')}
+      loading={priority ? 'eager' : 'lazy'}
+      fetchpriority={priority ? 'high' : undefined}
+      optimize={optimizePoster}
+    />
+  </div>
+
+  {normalizedSources.length > 0 && (
+    <video
+      class="ambient-video__media"
+      muted
+      loop
+      playsinline
+      preload="none"
+      aria-hidden="true"
+      tabindex="-1"
+    >
+      {normalizedSources.map((entry) => (
+        <source
+          data-src={entry.src}
+          type={entry.type ?? inferMime(entry.src)}
+          media={entry.media}
+        />
+      ))}
+    </video>
+  )}
+
+  {hasOverlay && (
+    <div class="ambient-video__overlay">
+      <slot />
+    </div>
+  )}
+
+  {showToggle && normalizedSources.length > 0 && (
+    <button
+      type="button"
+      class="ambient-video__toggle"
+      data-ambient-toggle
+      data-pause-label={pauseLabel}
+      data-play-label={playLabel}
+      aria-pressed="false"
+      aria-label={pauseLabel}
+    >
+      <span class="ambient-video__toggle-dot" aria-hidden="true"></span>
+      <span data-ambient-toggle-text>Pause</span>
+    </button>
+  )}
+</div>
+
+<style is:global>
+@layer components {
+  :where(.ambient-video) {
+    position: relative;
+    overflow: clip;
+    isolation: isolate;
+    aspect-ratio: var(--ambient-aspect, 16 / 9);
+    background-color: var(--color-surface);
+  }
+
+  :where(.ambient-video[data-fill]) {
+    aspect-ratio: auto;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where(.ambient-video__poster),
+  :where(.ambient-video__media) {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where(.ambient-video__poster img),
+  :where(.ambient-video__media) {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: none;
+    object-fit: cover;
+    object-position: var(--ambient-focus, 50% 50%);
+  }
+
+  :where(.ambient-video__media) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :where(.ambient-video[data-playing="true"] .ambient-video__media) {
+    opacity: 1;
+  }
+
+  :where(.ambient-video__overlay) {
+    position: relative;
+    z-index: var(--z-raised);
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where(.ambient-video__toggle) {
+    position: absolute;
+    inset-block-end: var(--spacing-s);
+    inset-inline-end: var(--spacing-s);
+    z-index: var(--z-layer-2);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-3xs);
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    padding-block: var(--spacing-3xs);
+    padding-inline: var(--spacing-s);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    background-color: color-mix(in oklch, var(--color-page) 82%, transparent);
+    color: var(--color-text);
+    font-family: inherit;
+    font-size: var(--text-step--1);
+    line-height: 1;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+
+  :where(.ambient-video__toggle:focus-visible) {
+    outline: var(--focus-ring-width, 0.2rem) solid var(--color-focus);
+    outline-offset: var(--focus-ring-offset, 0.2rem);
+  }
+
+  :where(.ambient-video__toggle-dot) {
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: var(--radius-pill);
+    background-color: currentColor;
+  }
+
+  :where(.ambient-video[data-user-paused="true"] .ambient-video__toggle-dot) {
+    opacity: 0.45;
+  }
+
+  @media (hover: hover) {
+    :where(.ambient-video__toggle:hover) {
+      background-color: var(--color-page);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :where(.ambient-video__media) {
+      transition: opacity var(--duration-slower) var(--ease-smooth);
+    }
+
+    :where(.ambient-video__toggle) {
+      transition: background-color var(--duration-fast) var(--ease-smooth);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(.ambient-video__media),
+    :where(.ambient-video__toggle) {
+      display: none;
+    }
+  }
+}
+</style>
+
+<script>
+  import { registerBehaviours } from '../lib/behaviours';
+
+  type NetworkInformationLike = { saveData?: boolean };
+
+  const isSaveData = (): boolean => {
+    const nav = navigator as Navigator & { connection?: NetworkInformationLike };
+    return Boolean(nav.connection?.saveData);
+  };
+
+  const isEditMode = (): boolean =>
+    new URLSearchParams(window.location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
+
+  registerBehaviours([
+    [
+      '[data-ambient-video]',
+      (root, { reducedMotion, signal }) => {
+        if (reducedMotion || isSaveData() || isEditMode()) return;
+        const video = root.querySelector<HTMLVideoElement>('video.ambient-video__media');
+        if (!video) return;
+
+        let hydrated = false;
+        let inView = false;
+        let userPaused = false;
+        const toggle = root.querySelector<HTMLButtonElement>('[data-ambient-toggle]');
+        const toggleText = root.querySelector<HTMLElement>('[data-ambient-toggle-text]');
+
+        const hydrateSources = () => {
+          if (hydrated) return;
+          hydrated = true;
+          for (const sourceEl of video.querySelectorAll<HTMLSourceElement>('source[data-src]')) {
+            const url = sourceEl.dataset.src;
+            if (url && !sourceEl.getAttribute('src')) {
+              sourceEl.setAttribute('src', url);
+            }
+          }
+          video.load();
+        };
+
+        const syncPlayback = () => {
+          if (userPaused || !inView || document.visibilityState === 'hidden') {
+            video.pause();
+            if (userPaused) delete root.dataset.playing;
+            return;
+          }
+          hydrateSources();
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.then === 'function') {
+            playPromise
+              .then(() => {
+                if (!signal.aborted && !userPaused) root.dataset.playing = 'true';
+              })
+              .catch(() => {});
+          } else {
+            root.dataset.playing = 'true';
+          }
+        };
+
+        video.addEventListener(
+          'playing',
+          () => {
+            if (!userPaused) root.dataset.playing = 'true';
+          },
+          { signal },
+        );
+
+        if (toggle) {
+          toggle.addEventListener(
+            'click',
+            () => {
+              userPaused = !userPaused;
+              root.dataset.userPaused = userPaused ? 'true' : 'false';
+              toggle.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+              toggle.setAttribute(
+                'aria-label',
+                (userPaused ? toggle.dataset.playLabel : toggle.dataset.pauseLabel) || 'Toggle background motion',
+              );
+              if (toggleText) toggleText.textContent = userPaused ? 'Play' : 'Pause';
+              syncPlayback();
+            },
+            { signal },
+          );
+        }
+
+        document.addEventListener('visibilitychange', syncPlayback, { signal });
+
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.target !== root) continue;
+              inView = entry.isIntersecting;
+              syncPlayback();
+            }
+          },
+          { rootMargin: '240px 0px', threshold: 0.01 },
+        );
+        observer.observe(root);
+
+        return () => {
+          observer.disconnect();
+          video.pause();
+          delete root.dataset.playing;
+        };
+      },
+    ],
+  ]);
+</script>

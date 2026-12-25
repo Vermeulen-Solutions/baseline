@@ -120,6 +120,12 @@
   const TUNER_TOKEN_RE = /^--(spacing|radius|duration|measure|text)-/;
   const TUNER_NUMERIC_RE = /^(-?\d*\.?\d+)(px|rem|em|ms|s|ch)$/;
   const TUNER_ANY_NUM_RE = /^(-?\d*\.?\d+)\s*(px|rem|em|ms|s|ch|%|vw|vh|deg)?$/i;
+  const MOTION_TUNER_SPECS = [
+    { property: '--motion-scrub', label: 'Motion scrub', min: 0, max: 3, step: 0.05, defaultValue: 1 },
+    { property: '--motion-parallax', label: 'Motion parallax', min: 0, max: 2.5, step: 0.05, defaultValue: 1 },
+    { property: '--lenis-lerp', label: 'Lenis lerp', min: 0.02, max: 0.25, step: 0.005, defaultValue: 0.095 },
+  ];
+  const MOTION_TUNER_BY_PROP = new Map(MOTION_TUNER_SPECS.map((spec) => [spec.property, spec]));
 
   function parseNumericCss(raw) {
     const m = TUNER_ANY_NUM_RE.exec(String(raw || '').trim());
@@ -215,6 +221,35 @@
 
   function discoverRootTokens(excludeNames) {
     const found = new Map();
+    const hasMotionRuntime = Boolean(
+      window.__baselineMotion ||
+      window.smoothScroll ||
+      document.documentElement?.dataset?.motionReady === 'true' ||
+      document.documentElement?.classList?.contains('lenis'),
+    );
+    if (hasMotionRuntime) {
+      const rootComputed = typeof window.getComputedStyle === 'function'
+        ? window.getComputedStyle(document.documentElement)
+        : null;
+      for (const spec of MOTION_TUNER_SPECS) {
+        if (excludeNames.has(spec.property)) continue;
+        const raw = rootComputed ? rootComputed.getPropertyValue(spec.property).trim() : '';
+        const parsed = parseNumericCss(raw);
+        const value = parsed ? Math.min(spec.max, Math.max(spec.min, parsed.num)) : spec.defaultValue;
+        found.set(spec.property, {
+          targetEl: document.documentElement,
+          targetSelector: ':root',
+          property: spec.property,
+          label: spec.label,
+          min: spec.min,
+          max: spec.max,
+          step: spec.step,
+          unit: '',
+          value,
+          initialDisplay: raw || String(value),
+        });
+      }
+    }
     const walkRules = (rules) => {
       if (!rules) return;
       for (const rule of rules) {
@@ -223,7 +258,27 @@
           if (isRoot) {
             for (let i = 0; i < rule.style.length; i++) {
               const name = rule.style[i];
-              if (!TUNER_TOKEN_RE.test(name) || excludeNames.has(name)) continue;
+              if (excludeNames.has(name)) continue;
+              const motionSpec = MOTION_TUNER_BY_PROP.get(name);
+              if (motionSpec) {
+                const raw = rule.style.getPropertyValue(name).trim();
+                const parsed = parseNumericCss(raw);
+                if (!parsed) continue;
+                found.set(name, {
+                  targetEl: document.documentElement,
+                  targetSelector: ':root',
+                  property: name,
+                  label: motionSpec.label,
+                  min: motionSpec.min,
+                  max: Math.max(motionSpec.max, parsed.num),
+                  step: motionSpec.step,
+                  unit: '',
+                  value: Math.min(Math.max(motionSpec.min, parsed.num), Math.max(motionSpec.max, parsed.num)),
+                  initialDisplay: raw,
+                });
+                continue;
+              }
+              if (!TUNER_TOKEN_RE.test(name)) continue;
               const raw = rule.style.getPropertyValue(name).trim();
               if (!raw || /\b(clamp|calc|min|max|var)\s*\(/i.test(raw)) continue;
               const m = TUNER_NUMERIC_RE.exec(raw);

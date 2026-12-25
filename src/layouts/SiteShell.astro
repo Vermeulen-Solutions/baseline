@@ -664,11 +664,52 @@ const routerSupport = pageTransitions !== 'cross-document';
             clearTimeout(vtTimer);
             document.documentElement.removeAttribute('data-vt-loading');
           };
+          const samePathUrl = (a, b) => {
+            try {
+              const ua = new URL(a, location.href);
+              const ub = new URL(b, location.href);
+              return ua.origin === ub.origin && ua.pathname === ub.pathname;
+            } catch {
+              return false;
+            }
+          };
+          const findMorphCard = (el) => {
+            if (!el || typeof el.closest !== 'function') return null;
+            const direct = el.closest('[data-vt-card], .card.card--clickable, .card, .index-list__row');
+            if (direct) {
+              return direct.querySelector('.card-media, [data-vt-media], .index-list__preview, [data-vt-title]')
+                ? direct
+                : null;
+            }
+            const anchor = el instanceof HTMLAnchorElement ? el : el.closest('a[href]');
+            if (!anchor) return null;
+            let cur = anchor.parentElement;
+            for (let step = 0; cur && step < 3; step += 1, cur = cur.parentElement) {
+              if (!cur.querySelector('.card-media, [data-vt-media], .index-list__preview, [data-vt-title]')) continue;
+              const links = Array.from(cur.querySelectorAll('a[href]'));
+              if (links.length > 0 && links.every((a) => samePathUrl(a.href, anchor.href))) return cur;
+            }
+            return null;
+          };
+          const isCurtainActive = () =>
+            Boolean(
+              document.querySelector(
+                '[data-page-curtain]:not([data-state="idle"]), [data-interlude]:not([data-state="idle"])',
+              ),
+            );
+          const isVisibleMorphPlate = (el) => {
+            if (!(el instanceof HTMLElement)) return false;
+            const cs = window.getComputedStyle(el);
+            return cs.display !== 'none' && cs.visibility !== 'hidden' && (Number.parseFloat(cs.opacity) || 0) > 0.01;
+          };
           const cleanupMorphNames = () => {
             clearAssignedElements();
-            document.querySelectorAll('.card-media, [data-vt-media], .card-title, [data-vt-title], [data-vt-hero-media], [data-vt-hero-title], .article-stack img, .content--feature img, #post-title').forEach((el) => {
-              if (el instanceof HTMLElement && (el.style.viewTransitionName === 'hero-media' || el.style.viewTransitionName === 'hero-title')) {
-                el.style.viewTransitionName = '';
+            document.querySelectorAll('.card-media, [data-vt-media], .index-list__preview, .card-title, [data-vt-title], [data-vt-hero-media], [data-vt-hero-title], .article-stack img, .content--feature img, #post-title, [data-vt-morphed]').forEach((el) => {
+              if (el instanceof HTMLElement) {
+                if (el.style.viewTransitionName === 'hero-media' || el.style.viewTransitionName === 'hero-title') {
+                  el.style.viewTransitionName = '';
+                }
+                el.removeAttribute('data-vt-morphed');
               }
             });
           };
@@ -714,9 +755,8 @@ const routerSupport = pageTransitions !== 'cross-document';
             );
             savedScroll = isNoScroll ? { left: window.scrollX, top: window.scrollY } : null;
 
-            // Derive active card morphing intent directly from the source element
-            const card = sourceEl?.closest('[data-vt-card], .card.card--clickable, .card');
-            activeMorphCard = card && card.querySelector('.card-media, [data-vt-media]') ? card : null;
+            // Derive active card morphing intent directly from the source element (cards, IndexList rows, or single-entry editorial wrappers)
+            activeMorphCard = findMorphCard(sourceEl);
 
             // Derive navigation direction (TurnSignal pattern):
             // History traversal (popstate / back-forward buttons) uses router direction.
@@ -725,13 +765,15 @@ const routerSupport = pageTransitions !== 'cross-document';
             const isHistoryTraversal = Boolean(
               event && 'navigationType' in event && event.navigationType === 'traverse'
             );
+            const overrideDir = !isHistoryTraversal
+              ? sourceEl?.closest('[data-vt-direction]')?.getAttribute('data-vt-direction')
+              : null;
 
             if (isHistoryTraversal) {
               direction = (event && 'direction' in event && (event.direction === 'back' || event.direction === 'backward'))
                 ? 'back'
                 : 'forward';
             } else {
-              const overrideDir = sourceEl?.closest('[data-vt-direction]')?.getAttribute('data-vt-direction');
               if (overrideDir === 'back' || overrideDir === 'backward') {
                 direction = 'back';
               } else if (overrideDir === 'forward') {
@@ -758,25 +800,20 @@ const routerSupport = pageTransitions !== 'cross-document';
             document.documentElement.setAttribute('data-vt-direction', direction);
 
             const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const explicitBackward = direction === 'back' && (isHistoryTraversal || overrideDir === 'back' || overrideDir === 'backward');
+            let outgoingMedia = null;
+            let outgoingTitle = null;
             let leavingHero = false;
 
             if (!reducedMotion) {
               if (activeMorphCard) {
-                const media = activeMorphCard.querySelector('.card-media, [data-vt-media]');
-                const title = activeMorphCard.querySelector('.card-title, [data-vt-title]');
-                assignTransitionName(media, 'hero-media');
-                assignTransitionName(title, 'hero-title');
-              } else {
-                const heroMedia = document.querySelector('[data-vt-hero-media], [data-vt-media], .article-stack img, .content--feature img');
-                const heroTitle = document.querySelector('[data-vt-hero-title], [data-vt-title], #post-title');
-                if (heroMedia instanceof HTMLElement && !heroMedia.style.viewTransitionName) {
-                  assignTransitionName(heroMedia, 'hero-media');
-                  leavingHero = true;
-                }
-                if (heroTitle instanceof HTMLElement && !heroTitle.style.viewTransitionName) {
-                  assignTransitionName(heroTitle, 'hero-title');
-                  leavingHero = true;
-                }
+                const candidateMedia = activeMorphCard.querySelector('.card-media, [data-vt-media], .index-list__preview');
+                outgoingMedia = candidateMedia && isVisibleMorphPlate(candidateMedia) ? candidateMedia : null;
+                outgoingTitle = activeMorphCard.querySelector('[data-vt-title], .card-title');
+              } else if (explicitBackward) {
+                outgoingMedia = document.querySelector('[data-vt-hero-media], [data-vt-media], .article-stack img, .content--feature img');
+                outgoingTitle = document.querySelector('[data-vt-hero-title], [data-vt-title], #post-title');
+                leavingHero = Boolean(outgoingMedia || outgoingTitle);
               }
             }
 
@@ -789,32 +826,46 @@ const routerSupport = pageTransitions !== 'cross-document';
                   if (signal?.aborted || navToken !== activeNavToken) return;
 
                   if ('newDocument' in event && event.newDocument) {
-                    if (!reducedMotion) {
+                    if (!reducedMotion && !isCurtainActive()) {
                       if (activeMorphCard) {
                         const destMedia = event.newDocument.querySelector('[data-vt-hero-media], [data-vt-media], .article-stack img, .content--feature img');
                         const destTitle = event.newDocument.querySelector('[data-vt-hero-title], [data-vt-title], #post-title');
-                        if (destMedia instanceof HTMLElement && !destMedia.style.viewTransitionName) {
+                        if (outgoingMedia instanceof HTMLElement && destMedia instanceof HTMLElement && !destMedia.style.viewTransitionName) {
+                          assignTransitionName(outgoingMedia, 'hero-media');
                           destMedia.style.viewTransitionName = 'hero-media';
+                          destMedia.setAttribute('data-vt-morphed', '');
                         }
-                        if (destTitle instanceof HTMLElement && !destTitle.style.viewTransitionName) {
+                        if (outgoingTitle instanceof HTMLElement && destTitle instanceof HTMLElement && !destTitle.style.viewTransitionName) {
+                          assignTransitionName(outgoingTitle, 'hero-title');
                           destTitle.style.viewTransitionName = 'hero-title';
+                          destTitle.setAttribute('data-vt-morphed', '');
                         }
                       } else if (leavingHero) {
                         const sourceUrl = event && 'from' in event && event.from ? event.from : location;
                         const fromPath = (sourceUrl.pathname || '').replace(/\/+$/, '') || '/';
-                        const targetCard = event.newDocument.querySelector(
-                          `[data-vt-card] a[href="${fromPath}"], [data-vt-card] a[href="${fromPath}/"], ` +
-                          `a[href="${fromPath}"].card-link, a[href="${fromPath}/"].card-link, ` +
-                          `a[href="${fromPath}"].clickable-parent, a[href="${fromPath}/"].clickable-parent`
-                        )?.closest('[data-vt-card], .card');
-                        if (targetCard) {
-                          const cardMedia = targetCard.querySelector('.card-media, [data-vt-media]');
-                          const cardTitle = targetCard.querySelector('.card-title, [data-vt-title]');
-                          if (cardMedia instanceof HTMLElement && !cardMedia.style.viewTransitionName) {
-                            cardMedia.style.viewTransitionName = 'hero-media';
+                        const matchedAnchor = Array.from(event.newDocument.querySelectorAll('a[href]')).find((a) => {
+                          try {
+                            const p = new URL(a.getAttribute('href') || '', location.origin).pathname.replace(/\/+$/, '') || '/';
+                            return p === fromPath && Boolean(findMorphCard(a));
+                          } catch {
+                            return false;
                           }
-                          if (cardTitle instanceof HTMLElement && !cardTitle.style.viewTransitionName) {
+                        });
+                        const targetCard = matchedAnchor ? findMorphCard(matchedAnchor) : null;
+                        if (targetCard) {
+                          const rawCardMedia = targetCard.querySelector('.card-media, [data-vt-media], .index-list__preview');
+                          // Unhovered .index-list__preview rests at opacity: 0 on arrival; skip reverse media morph into hidden hover plates.
+                          const cardMedia = rawCardMedia && !rawCardMedia.classList.contains('index-list__preview') ? rawCardMedia : null;
+                          const cardTitle = targetCard.querySelector('[data-vt-title], .card-title');
+                          if (outgoingMedia instanceof HTMLElement && cardMedia instanceof HTMLElement && !cardMedia.style.viewTransitionName) {
+                            assignTransitionName(outgoingMedia, 'hero-media');
+                            cardMedia.style.viewTransitionName = 'hero-media';
+                            cardMedia.setAttribute('data-vt-morphed', '');
+                          }
+                          if (outgoingTitle instanceof HTMLElement && cardTitle instanceof HTMLElement && !cardTitle.style.viewTransitionName) {
+                            assignTransitionName(outgoingTitle, 'hero-title');
                             cardTitle.style.viewTransitionName = 'hero-title';
+                            cardTitle.setAttribute('data-vt-morphed', '');
                           }
                         }
                       }

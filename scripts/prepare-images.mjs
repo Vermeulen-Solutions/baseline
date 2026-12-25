@@ -99,8 +99,35 @@ function refusePreparedSource(source) {
     const next = path.dirname(parent); if (next === parent) break; parent = next;
   }
 }
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'f4v ', 'dash', 'mp71', 'MSNV']);
+const IMAGE_FTYP_BRANDS = new Set(['avif', 'avis', 'heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1']);
+export function detectAmbientVideo(bytes) {
+  if (!bytes || bytes.length < 16) return null;
+  if (bytes.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const boxSize = bytes.readUInt32BE(0);
+    const majorBrand = bytes.subarray(8, 12).toString('ascii');
+    if ((boxSize === 0 || (boxSize >= 16 && boxSize <= bytes.length)) && !IMAGE_FTYP_BRANDS.has(majorBrand)) {
+      if (MP4_BRANDS.has(majorBrand)) {
+        return { extension: 'mp4', mimeType: 'video/mp4' };
+      }
+      const end = Math.min(boxSize === 0 ? 64 : boxSize, 64, bytes.length);
+      for (let offset = 16; offset + 4 <= end; offset += 4) {
+        if (MP4_BRANDS.has(bytes.subarray(offset, offset + 4).toString('ascii'))) {
+          return { extension: 'mp4', mimeType: 'video/mp4' };
+        }
+      }
+    }
+  }
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    const head = bytes.subarray(0, Math.min(bytes.length, 96));
+    if (head.includes(Buffer.from('webm', 'ascii'))) {
+      return { extension: 'webm', mimeType: 'video/webm' };
+    }
+  }
+  return null;
+}
 export function preparedImageName(entry, extension) {
-  requireImageFact(/^(jpg|png|webp|avif|gif|tiff|svg)$/.test(extension), 'Unsupported prepared extension');
+  requireImageFact(/^(jpg|png|webp|avif|gif|tiff|svg|mp4|webm)$/.test(extension), 'Unsupported prepared extension');
   const stem = path.posix.basename(entry.path, path.posix.extname(entry.path)).normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'image';
   return `${stem}-${entry.id.slice(0, 16)}.${extension}`;
 }
