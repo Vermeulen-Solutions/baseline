@@ -15,9 +15,12 @@ import {
   refineCutout,
 } from '../scripts/lib/craft/aperture-mask.mjs';
 import {
+  computeOnnxModuleUrls,
+  ensureOnnxCachePackageJson,
   resolveApertureMatting,
   resolveOnnxCacheDir,
   tryGeminiSegmentation,
+  tryOnnxMatting,
 } from '../scripts/lib/craft/aperture-matting.mjs';
 import { expandParts, splitAtTurns } from '../scripts/lib/craft/iso-shapes.mjs';
 import { hashIllustrationId, renderIllustration, renderReviewSheet, validateIllustration } from '../scripts/lib/craft/iso-render.mjs';
@@ -550,6 +553,63 @@ test('aperture matting supports lazy ONNX, GEMINI_API_KEY grayscale masks with s
     assert.ok(fallback.warnings.some((msg) => /ONNX/.test(msg)));
     assert.ok(fallback.warnings.some((msg) => /GEMINI_API_KEY/.test(msg)));
     assert.ok(fallback.warnings.some((msg) => /Falling back/.test(msg)));
+
+    // 5. npm 11 allowScripts merge, trailing-slash publicPath URL, and child-process isolation path.
+    const fakeCacheDir = path.join(dir, 'onnx-cache');
+    fs.mkdirSync(fakeCacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(fakeCacheDir, 'package.json'),
+      JSON.stringify({ name: 'baseline-onnx-cache', private: true, allowScripts: { custom: true } }, null, 2),
+      'utf8',
+    );
+    const cachePkgPath = ensureOnnxCachePackageJson(fakeCacheDir);
+    const cachePkg = JSON.parse(fs.readFileSync(cachePkgPath, 'utf8'));
+    assert.deepEqual(cachePkg.allowScripts, {
+      custom: true,
+      'onnxruntime-node': true,
+      sharp: true,
+    });
+
+    const fakePkgDir = path.join(fakeCacheDir, 'node_modules', '@imgly', 'background-removal-node', 'dist');
+    fs.mkdirSync(fakePkgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(fakeCacheDir, 'node_modules', '@imgly', 'background-removal-node', 'package.json'),
+      JSON.stringify({ name: '@imgly/background-removal-node', version: '1.4.5', main: './dist/index.mjs' }),
+      'utf8',
+    );
+    const fakeEntry = path.join(fakePkgDir, 'index.mjs');
+    const urls = computeOnnxModuleUrls(fakeEntry);
+    assert.ok(urls.entryUrl.startsWith('file:///'));
+    assert.ok(urls.publicPath.startsWith('file:///') && urls.publicPath.endsWith('/'), 'publicPath must end with trailing slash');
+
+    const expectedPngB64 = onnxPng.toString('base64');
+    fs.writeFileSync(
+      fakeEntry,
+      [
+        'export async function removeBackground(blob, config) {',
+        "  if (!config || typeof config.publicPath !== 'string' || !config.publicPath.endsWith('/')) {",
+        "    throw new Error('missing trailing-slash publicPath');",
+        '  }',
+        '  if (!(blob instanceof Blob) || blob.size === 0) {',
+        "    throw new Error('expected non-empty input Blob');",
+        '  }',
+        `  return new Blob([Buffer.from('${expectedPngB64}', 'base64')], { type: 'image/png' });`,
+        '}',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const isolatedRes = await tryOnnxMatting({
+      imageBuffer: photoPng,
+      mimeType: 'image/png',
+      width: w,
+      height: h,
+      env: { BASELINE_ONNX_CACHE_DIR: fakeCacheDir },
+      sharpMod: sharp,
+    });
+    assert.equal(isolatedRes.ok, true, isolatedRes.reason);
+    assert.equal(isolatedRes.backend, 'onnx');
+    assert.ok(isolatedRes.percent > 15 && isolatedRes.percent < 60);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

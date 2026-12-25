@@ -95,6 +95,24 @@ export interface MotionTuningState {
   lenisLerp: number;
 }
 
+export interface MagneticOptions {
+  strengthX?: number;
+  strengthY?: number;
+  duration?: number;
+  ease?: string;
+  inner?: HTMLElement | null;
+  innerFactor?: number;
+}
+
+export interface CursorFollowerOptions {
+  scope?: HTMLElement | Document | Window | null;
+  activeSelector?: string;
+  offsetX?: number;
+  offsetY?: number;
+  duration?: number;
+  ease?: string;
+}
+
 export interface MotionKit {
   gsap: typeof gsap;
   ScrollTrigger: typeof ScrollTrigger;
@@ -106,6 +124,8 @@ export interface MotionKit {
   tuning: MotionTuningState;
   onScrollVelocity: (listener: (state: ScrollVelocityState) => void) => () => void;
   pointerTo: (target: gsap.TweenTarget, prop: string, varsOrDuration?: gsap.TweenVars | number, ease?: string) => gsap.QuickToFunc;
+  magnetic: (el: HTMLElement | null, options?: MagneticOptions) => () => void;
+  cursorFollower: (follower: HTMLElement | null, options?: CursorFollowerOptions) => () => void;
   scrubValue: (base?: number) => number;
   parallaxValue: (base: number) => number;
   isIncomingMorph: (element: Element | null) => boolean;
@@ -219,9 +239,195 @@ export function isIncomingMorph(element: Element | null): boolean {
   );
 }
 
-function isEditMode(): boolean {
+export function isEditMode(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
+}
+
+function canTrackFinePointer(reduced = false): boolean {
+  if (reduced || typeof window === 'undefined' || isEditMode()) return false;
+  if (typeof window.matchMedia !== 'function') return false;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+export function magnetic(
+  el: HTMLElement | null,
+  options: MagneticOptions = {},
+  reduced = false,
+): () => void {
+  if (!el || !canTrackFinePointer(reduced)) return () => {};
+  const strengthX = Number.isFinite(options.strengthX) ? Number(options.strengthX) : 14;
+  const strengthY = Number.isFinite(options.strengthY) ? Number(options.strengthY) : 10;
+  const duration = Number.isFinite(options.duration) ? Number(options.duration) : 0.38;
+  const ease = options.ease || 'power3.out';
+  const inner = options.inner ?? null;
+  const innerFactor = Number.isFinite(options.innerFactor) ? Number(options.innerFactor) : 0.45;
+
+  const xTo = gsap.quickTo(el, 'x', { duration, ease });
+  const yTo = gsap.quickTo(el, 'y', { duration, ease });
+  const innerXTo = inner ? gsap.quickTo(inner, 'x', { duration, ease }) : null;
+  const innerYTo = inner ? gsap.quickTo(inner, 'y', { duration, ease }) : null;
+
+  let cachedRect: DOMRect | null = null;
+  const invalidateRect = () => {
+    cachedRect = null;
+  };
+  const controller = new AbortController();
+  const { signal } = controller;
+
+  el.addEventListener(
+    'pointerenter',
+    () => {
+      cachedRect = el.getBoundingClientRect();
+    },
+    { passive: true, signal },
+  );
+
+  el.addEventListener(
+    'pointermove',
+    (event: PointerEvent) => {
+      const rect = cachedRect ?? (cachedRect = el.getBoundingClientRect());
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = (event.clientX - rect.left) / rect.width - 0.5;
+      const ny = (event.clientY - rect.top) / rect.height - 0.5;
+      const dx = Math.max(-strengthX, Math.min(strengthX, nx * 2 * strengthX));
+      const dy = Math.max(-strengthY, Math.min(strengthY, ny * 2 * strengthY));
+      xTo(dx);
+      yTo(dy);
+      if (innerXTo && innerYTo) {
+        innerXTo(dx * innerFactor);
+        innerYTo(dy * innerFactor);
+      }
+    },
+    { passive: true, signal },
+  );
+
+  const resetPosition = () => {
+    cachedRect = null;
+    xTo(0);
+    yTo(0);
+    if (innerXTo && innerYTo) {
+      innerXTo(0);
+      innerYTo(0);
+    }
+  };
+
+  el.addEventListener('pointerleave', resetPosition, { passive: true, signal });
+  el.addEventListener('pointercancel', resetPosition, { passive: true, signal });
+  window.addEventListener('scroll', invalidateRect, { passive: true, signal });
+  window.addEventListener('resize', invalidateRect, { passive: true, signal });
+
+  return () => {
+    controller.abort();
+    gsap.killTweensOf(el);
+    gsap.set(el, { clearProps: 'x,y' });
+    if (inner) {
+      gsap.killTweensOf(inner);
+      gsap.set(inner, { clearProps: 'x,y' });
+    }
+  };
+}
+
+export function cursorFollower(
+  follower: HTMLElement | null,
+  options: CursorFollowerOptions = {},
+  reduced = false,
+): () => void {
+  if (!follower || !canTrackFinePointer(reduced)) return () => {};
+  const scopeEl = options.scope instanceof HTMLElement ? options.scope : null;
+  const listenTarget: EventTarget = options.scope ?? window;
+  const activeSelector = options.activeSelector || '[data-cursor], a[href], button';
+  const offsetX = Number.isFinite(options.offsetX) ? Number(options.offsetX) : 0;
+  const offsetY = Number.isFinite(options.offsetY) ? Number(options.offsetY) : 0;
+  const duration = Number.isFinite(options.duration) ? Number(options.duration) : 0.28;
+  const ease = options.ease || 'power3.out';
+
+  const xTo = gsap.quickTo(follower, 'x', { duration, ease });
+  const yTo = gsap.quickTo(follower, 'y', { duration, ease });
+  const labelNode = follower.querySelector<HTMLElement>('[data-cursor-text]');
+  const defaultLabel = labelNode?.textContent ?? '';
+  let isFixed = window.getComputedStyle(follower).position === 'fixed';
+  let cachedScopeRect: DOMRect | null = null;
+  let visible = false;
+  let lastLabel = defaultLabel;
+
+  const invalidateRect = () => {
+    cachedScopeRect = null;
+  };
+  const controller = new AbortController();
+  const { signal } = controller;
+
+  if (scopeEl) {
+    scopeEl.addEventListener(
+      'pointerenter',
+      () => {
+        isFixed = window.getComputedStyle(follower).position === 'fixed';
+        cachedScopeRect = scopeEl.getBoundingClientRect();
+      },
+      { passive: true, signal },
+    );
+  }
+
+  listenTarget.addEventListener(
+    'pointermove',
+    (rawEvent: Event) => {
+      const event = rawEvent as PointerEvent;
+      let tx = event.clientX + offsetX;
+      let ty = event.clientY + offsetY;
+      if (!isFixed && scopeEl) {
+        const rect = cachedScopeRect ?? (cachedScopeRect = scopeEl.getBoundingClientRect());
+        tx = event.clientX - rect.left + offsetX;
+        ty = event.clientY - rect.top + offsetY;
+      }
+      if (!visible) {
+        visible = true;
+        gsap.set(follower, { x: tx, y: ty });
+        follower.dataset.visible = 'true';
+      } else {
+        xTo(tx);
+        yTo(ty);
+      }
+      const targetEl = event.target instanceof Element ? event.target.closest<HTMLElement>(activeSelector) : null;
+      follower.dataset.active = targetEl ? 'true' : 'false';
+      if (labelNode) {
+        const labeledEl =
+          event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cursor-label]') : null;
+        const scopedLabeledEl = labeledEl && (!scopeEl || scopeEl.contains(labeledEl)) ? labeledEl : null;
+        const rawLabel =
+          scopedLabeledEl?.dataset?.cursorLabel !== undefined
+            ? scopedLabeledEl.dataset.cursorLabel
+            : targetEl?.dataset?.cursorLabel;
+        const nextLabel = rawLabel !== undefined ? rawLabel : defaultLabel;
+        if (nextLabel !== lastLabel) {
+          lastLabel = nextLabel;
+          labelNode.textContent = nextLabel;
+        }
+      }
+    },
+    { passive: true, signal },
+  );
+
+  const hideTarget: EventTarget = scopeEl ?? document.documentElement;
+  const onLeave = () => {
+    visible = false;
+    cachedScopeRect = null;
+    follower.dataset.visible = 'false';
+    follower.dataset.active = 'false';
+  };
+  hideTarget.addEventListener('pointerleave', onLeave, { passive: true, signal });
+  window.addEventListener('scroll', invalidateRect, { passive: true, signal });
+  window.addEventListener('resize', invalidateRect, { passive: true, signal });
+
+  return () => {
+    controller.abort();
+    gsap.killTweensOf(follower);
+    if (labelNode) {
+      labelNode.textContent = defaultLabel;
+    }
+    delete follower.dataset.visible;
+    delete follower.dataset.active;
+  };
 }
 
 function markMotionReady(): void {
@@ -310,6 +516,16 @@ export function initMotion(options: { retune?: boolean } = {}): void {
           tuning,
           onScrollVelocity,
           pointerTo,
+          magnetic: (el, opts) => {
+            const stop = magnetic(el, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
+          cursorFollower: (follower, opts) => {
+            const stop = cursorFollower(follower, opts, reducedMotion);
+            cleanups.push(stop);
+            return stop;
+          },
           scrubValue,
           parallaxValue,
           isIncomingMorph,
@@ -412,7 +628,19 @@ export function registerMotion(setup: MotionRegistrar): () => void {
 function bindLifecycle(): void {
   if (listenersBound || typeof window === 'undefined' || typeof document === 'undefined') return;
   listenersBound = true;
-  document.addEventListener('astro:before-swap', teardownMotion);
+  document.addEventListener('astro:before-swap', (rawEvent: Event) => {
+    teardownMotion();
+    const newDoc = (rawEvent as Event & { newDocument?: Document }).newDocument;
+    if (newDoc?.documentElement) {
+      const reduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduced && !isEditMode()) {
+        delete newDoc.documentElement.dataset.motionReady;
+        newDoc.documentElement.classList.add('motion-prep');
+      }
+    }
+  });
   document.addEventListener('astro:page-load', () => {
     if (currentDocumentMounted) {
       ScrollTrigger.refresh();
@@ -635,6 +863,17 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
     html:has(.page-curtain:not([data-state="idle"]))::view-transition-new(root) {
       animation: none;
       mix-blend-mode: normal;
+    }
+
+    html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])),
+    html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])) body {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+
+    html[data-astro-transition-fallback]:has(.page-curtain:not([data-state="idle"])) [data-astro-transition-scope] {
+      animation: none !important;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -902,6 +1141,22 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
       };
     });
 
+    document.addEventListener('astro:before-swap', (rawEvent) => {
+      const layer = getLayer();
+      if (!layer || !layer.dataset.state || layer.dataset.state === 'idle') return;
+      const event = rawEvent as Event & {
+        newDocument?: Document;
+        viewTransition?: { skipTransition?: () => void };
+      };
+      if (typeof document.startViewTransition !== 'function') {
+        try {
+          event.viewTransition?.skipTransition?.();
+        } catch {}
+      }
+      document.documentElement.removeAttribute('data-astro-transition-fallback');
+      event.newDocument?.documentElement?.removeAttribute('data-astro-transition-fallback');
+    });
+
     document.addEventListener('astro:after-swap', () => {
       const swapNavId = activeNavId;
       const layer = getLayer();
@@ -909,6 +1164,7 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         resetLayer(layer);
         return;
       }
+      document.documentElement.removeAttribute('data-astro-transition-fallback');
       const mode = layer.dataset.mode || 'curtain';
       const dur = Math.min(1.2, Math.max(0.16, Number.parseFloat(layer.dataset.duration || '0.46') || 0.46));
       layer.dataset.state = 'uncovering';

@@ -5,11 +5,12 @@
 //   3. Clean fallback to the offline flood-fill / chroma separator when neither is available.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawnNpmSync } from '../../process-runner.mjs';
 
 export const MATTING_BACKENDS = Object.freeze(['auto', 'onnx', 'gemini', 'flood']);
 const ONNX_PACKAGE_NAME = '@imgly/background-removal-node';
@@ -91,52 +92,115 @@ export async function buildMattingMaskPayload(alphaMask, width, height, { box = 
   };
 }
 
-async function defaultLoadOnnxModule({ cacheDir, installOnnx = false, runInstall } = {}) {
-  const tryLoadFromPkgJson = async (pkgJsonPath) => {
-    if (!existsSync(pkgJsonPath)) return null;
-    try {
-      const req = createRequire(pkgJsonPath);
-      const resolved = req.resolve(ONNX_PACKAGE_NAME);
-      const mod = await import(pathToFileURL(resolved).href);
-      return mod.default ?? mod;
-    } catch {
-      return null;
-    }
-  };
+const ONNX_CHILD_SCRIPT = [
+  "import { readFileSync, writeFileSync } from 'node:fs';",
+  'const [entryUrl, publicPath, inPath, outPath, mime] = process.argv.slice(1);',
+  'const rawMod = await import(entryUrl);',
+  'const mod = rawMod.default ?? rawMod;',
+  "const removeFn = typeof mod === 'function' ? mod : (typeof mod?.removeBackground === 'function' ? mod.removeBackground : null);",
+  "if (!removeFn) { throw new Error('removeBackground function not exported by ONNX module'); }",
+  'const inputBuf = readFileSync(inPath);',
+  'const result = await removeFn(new Blob([inputBuf], { type: mime }), { publicPath });',
+  'let outBuf;',
+  'if (Buffer.isBuffer(result)) { outBuf = result; }',
+  'else if (result instanceof Uint8Array) { outBuf = Buffer.from(result.buffer, result.byteOffset, result.byteLength); }',
+  "else if (result && typeof result.arrayBuffer === 'function') { outBuf = Buffer.from(await result.arrayBuffer()); }",
+  "else { throw new Error('ONNX matting returned an unsupported output buffer.'); }",
+  'writeFileSync(outPath, outBuf);',
+].join('\n');
 
-  const localLoaded = await tryLoadFromPkgJson(path.join(process.cwd(), 'package.json'));
-  if (localLoaded) return localLoaded;
+export function ensureOnnxCachePackageJson(cacheDir) {
+  mkdirSync(cacheDir, { recursive: true });
+  const cachePkgJson = path.join(cacheDir, 'package.json');
+  let pkg = { name: 'baseline-onnx-cache', private: true, version: '0.0.0' };
+  if (existsSync(cachePkgJson)) {
+    try {
+      const parsed = JSON.parse(readFileSync(cachePkgJson, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        pkg = parsed;
+      }
+    } catch {}
+  }
+  const existingAllow =
+    pkg.allowScripts && typeof pkg.allowScripts === 'object' && !Array.isArray(pkg.allowScripts)
+      ? pkg.allowScripts
+      : {};
+  pkg.allowScripts = {
+    ...existingAllow,
+    'onnxruntime-node': true,
+    sharp: true,
+  };
+  writeFileSync(cachePkgJson, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+  return cachePkgJson;
+}
+
+export function computeOnnxModuleUrls(resolvedPath) {
+  const entryUrl = pathToFileURL(resolvedPath).href;
+  const entryDir = path.dirname(resolvedPath);
+  const dirWithSep = entryDir.endsWith(path.sep) ? entryDir : entryDir + path.sep;
+  const publicPath = pathToFileURL(dirWithSep).href;
+  return { entryUrl, publicPath };
+}
+
+function tryResolveOnnxFromPkgJson(pkgJsonPath) {
+  if (!existsSync(pkgJsonPath)) return null;
+  try {
+    const req = createRequire(pkgJsonPath);
+    return req.resolve(ONNX_PACKAGE_NAME);
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOnnxEntryPath({ cacheDir, installOnnx = false, runInstall, env = process.env } = {}) {
+  const localResolved = tryResolveOnnxFromPkgJson(path.join(process.cwd(), 'package.json'));
+  if (localResolved) return localResolved;
 
   const cachePkgJson = path.join(cacheDir, 'package.json');
-  const cached = await tryLoadFromPkgJson(cachePkgJson);
-  if (cached) return cached;
+  const cachedResolved = tryResolveOnnxFromPkgJson(cachePkgJson);
+  if (cachedResolved) return cachedResolved;
 
   if (!installOnnx) return null;
 
-  mkdirSync(cacheDir, { recursive: true });
-  if (!existsSync(cachePkgJson)) {
-    writeFileSync(
-      cachePkgJson,
-      JSON.stringify({ name: 'baseline-onnx-cache', private: true, version: '0.0.0' }, null, 2) + '\n',
-      'utf8',
-    );
-  }
+  ensureOnnxCachePackageJson(cacheDir);
 
   if (typeof runInstall === 'function') {
     await runInstall(cacheDir, PINNED_ONNX_PKG);
   } else {
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const res = spawnSync(
-      npmCmd,
+    const res = spawnNpmSync(
       ['install', '--no-audit', '--no-fund', '--save-exact', '--prefix', cacheDir, PINNED_ONNX_PKG],
-      { encoding: 'utf8', timeout: 180000 },
+      { encoding: 'utf8', timeout: 180000, env },
     );
+    if (res.error) {
+      throw new Error(`On-demand ONNX install failed: ${res.error.message}`);
+    }
     if (res.status !== 0) {
-      throw new Error(`On-demand ONNX install exited with status ${res.status}`);
+      const stderrTail = String(res.stderr || '')
+        .trim()
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .slice(-4)
+        .join(' | ');
+      throw new Error(
+        `On-demand ONNX install exited with status ${res.status}${stderrTail ? ` (${stderrTail})` : ''}`,
+      );
     }
   }
 
-  return tryLoadFromPkgJson(cachePkgJson);
+  return tryResolveOnnxFromPkgJson(cachePkgJson);
+}
+
+async function decodeMattingOutputBuffer(outBuf, { width, height, box, sharpMod }) {
+  const raw = await sharpMod(outBuf).resize(width, height, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
+  const alpha = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i += 1) {
+    alpha[i] = raw[i * 4 + 3];
+  }
+  const payload = await buildMattingMaskPayload(alpha, width, height, { box, sharpMod });
+  if (!payload.bounds) {
+    return { ok: false, available: true, reason: 'ONNX matting produced an empty foreground mask.' };
+  }
+  return { ok: true, backend: 'onnx', ...payload };
 }
 
 export async function tryOnnxMatting({
@@ -155,19 +219,53 @@ export async function tryOnnxMatting({
     return { ok: false, available: false, reason: 'sharp is required to decode ONNX matting masks.' };
   }
   const cacheDir = resolveOnnxCacheDir(env);
-  let mod = null;
+
+  // Fast in-process path when unit tests inject `loadOnnxModule`.
+  if (typeof loadOnnxModule === 'function') {
+    let mod = null;
+    try {
+      mod = await loadOnnxModule({ cacheDir, installOnnx });
+    } catch (err) {
+      return { ok: false, available: false, reason: `ONNX loader failed: ${err?.message || err}` };
+    }
+    const removeFn = typeof mod === 'function'
+      ? mod
+      : (typeof mod?.removeBackground === 'function' ? mod.removeBackground : null);
+    if (!removeFn) {
+      return {
+        ok: false,
+        available: false,
+        reason: 'Local ONNX matting (@imgly/background-removal-node) is not installed; pass --install-onnx or set GEMINI_API_KEY.',
+      };
+    }
+    try {
+      const inputBlob = new Blob([imageBuffer], { type: mimeType });
+      const result = await removeFn(inputBlob);
+      let outBuf;
+      if (Buffer.isBuffer(result)) {
+        outBuf = result;
+      } else if (result instanceof Uint8Array) {
+        outBuf = Buffer.from(result.buffer, result.byteOffset, result.byteLength);
+      } else if (result && typeof result.arrayBuffer === 'function') {
+        outBuf = Buffer.from(await result.arrayBuffer());
+      } else {
+        return { ok: false, available: true, reason: 'ONNX matting returned an unsupported output buffer.' };
+      }
+      return await decodeMattingOutputBuffer(outBuf, { width, height, box, sharpMod });
+    } catch (err) {
+      return { ok: false, available: true, reason: `ONNX matting failed: ${err?.message || err}` };
+    }
+  }
+
+  // Child-process isolated path: avoids sharp@0.32 vs sharp@0.35 libvips symbol clashes and frees ~300 MB ONNX RAM on exit.
+  let resolvedPath = null;
   try {
-    mod = typeof loadOnnxModule === 'function'
-      ? await loadOnnxModule({ cacheDir, installOnnx })
-      : await defaultLoadOnnxModule({ cacheDir, installOnnx, runInstall });
+    resolvedPath = await resolveOnnxEntryPath({ cacheDir, installOnnx, runInstall, env });
   } catch (err) {
     return { ok: false, available: false, reason: `ONNX loader failed: ${err?.message || err}` };
   }
 
-  const removeFn = typeof mod === 'function'
-    ? mod
-    : (typeof mod?.removeBackground === 'function' ? mod.removeBackground : null);
-  if (!removeFn) {
+  if (!resolvedPath) {
     return {
       ok: false,
       available: false,
@@ -175,32 +273,35 @@ export async function tryOnnxMatting({
     };
   }
 
-  try {
-    const inputBlob = new Blob([imageBuffer], { type: mimeType });
-    const result = await removeFn(inputBlob);
-    let outBuf;
-    if (Buffer.isBuffer(result)) {
-      outBuf = result;
-    } else if (result instanceof Uint8Array) {
-      outBuf = Buffer.from(result.buffer, result.byteOffset, result.byteLength);
-    } else if (result && typeof result.arrayBuffer === 'function') {
-      outBuf = Buffer.from(await result.arrayBuffer());
-    } else {
-      return { ok: false, available: true, reason: 'ONNX matting returned an unsupported output buffer.' };
-    }
+  const { entryUrl, publicPath } = computeOnnxModuleUrls(resolvedPath);
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'baseline-onnx-'));
+  const tmpInPath = path.join(tmpDir, 'input.bin');
+  const tmpOutPath = path.join(tmpDir, 'output.png');
 
-    const raw = await sharpMod(outBuf).resize(width, height, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
-    const alpha = new Uint8Array(width * height);
-    for (let i = 0; i < width * height; i += 1) {
-      alpha[i] = raw[i * 4 + 3];
+  try {
+    writeFileSync(tmpInPath, imageBuffer);
+    const childRes = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', ONNX_CHILD_SCRIPT, '--', entryUrl, publicPath, tmpInPath, tmpOutPath, mimeType],
+      { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024, env },
+    );
+    if (childRes.error) {
+      return { ok: false, available: true, reason: `ONNX matting failed: ${childRes.error.message}` };
     }
-    const payload = await buildMattingMaskPayload(alpha, width, height, { box, sharpMod });
-    if (!payload.bounds) {
-      return { ok: false, available: true, reason: 'ONNX matting produced an empty foreground mask.' };
+    if (childRes.status !== 0 || !existsSync(tmpOutPath)) {
+      const detail = String(childRes.stderr || '').trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
+      return {
+        ok: false,
+        available: true,
+        reason: `ONNX matting failed: child exited with status ${childRes.status}${detail ? ` (${detail})` : ''}`,
+      };
     }
-    return { ok: true, backend: 'onnx', ...payload };
+    const outBuf = readFileSync(tmpOutPath);
+    return await decodeMattingOutputBuffer(outBuf, { width, height, box, sharpMod });
   } catch (err) {
     return { ok: false, available: true, reason: `ONNX matting failed: ${err?.message || err}` };
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 

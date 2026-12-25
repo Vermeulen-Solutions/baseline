@@ -75,7 +75,7 @@ export const siteFrames = {
     }
   },
   showcase: {
-    cue:'Keep the whole object visible, including its shadow.',
+    cue:'Keep the whole object visible, including its shadow. Compose over continuous open ground without 1px cell borders.',
     fit:6, level:[5.7,12.2],
     wide:['1fr 1.7fr .8fr','NNN/TW./CWA','auto 1fr auto'],
     narrow:['minmax(min-content,1fr) .75fr 1fr','NNN/WWW/TTT/CCC/AAA','auto 1fr auto auto auto'],
@@ -776,6 +776,103 @@ export const siteFrames = {
     small:{N:'flex-direction: row; justify-self: stretch;'+spread,T:middle,C:middle,A:middle,S:fill,
       'W :is(img,svg)':hung('19svh','left'),'S :is(img,svg)':hung('39svh','right')}
   },
+  'stage-hud': {
+    cue:'Pin the full-bleed stage and dock compact HUD copy to one corner over open ground without 1px cell borders.',
+    level:[5.4,10.8], order:'NWTCA',
+    wide:['3fr 4fr 2fr','NNN/WWW/TCA','auto 1fr auto'],
+    narrow:[single,'N/W/T/C/A','auto minmax(52svh, 1fr) auto auto auto'],
+    roles:{W:'Full-viewport 100svh stage plate, shader, or ambient video',C:'Compact corner HUD datum'},
+    rules:{
+      page:'padding: 0; gap: 0;',N:spread+up+' padding: var(--space);',
+      W:bleed+' grid-row: 1 / -1; z-index: -1;','W :is(img,video,canvas)':cover,
+      T:strong+down+' padding: var(--space);',C:down+' padding-block: var(--space);',A:right+down+' padding: var(--space);'
+    },
+    small:{
+      page:'padding: 0; gap: .75rem;',N:'padding: var(--space) var(--space) 0;'+spread,
+      W:'grid-row: auto; min-block-size: 52svh; z-index: 0;',
+      T:'padding-inline: var(--space);',C:'padding-inline: var(--space);',A:'padding: 0 var(--space) var(--space);'
+    }
+  },
+  'z-sandwich': {
+    cue:'Layer monumental type behind a foreground alpha cutout with counter-drifting datum planes without 1px cell borders.',
+    fit:6, level:[8.2,13.4], order:'NTWCA',
+    wide:['2fr 5fr 2fr','NNN/TTT/.W./C.A','auto auto 1fr auto'],
+    narrow:[single,'N/T/W/C/A','auto auto minmax(44svh, 1fr) auto auto'],
+    roles:{T:'Monumental back-plane wordmark (>= 35% uncovered span)',W:'Foreground transparent RGBA cutout with contact shadow'},
+    rules:{
+      N:spread+up,T:face(720,-.032,.92)+middle+' z-index: 1;',
+      W:middle+fill+' z-index: 2; margin-block-start: -8svh;','W :is(img,svg,canvas)':hung('72svh'),
+      C:down+' z-index: 3;',A:right+down+' z-index: 3;'
+    },
+    small:{
+      N:spread,T:'line-height: .94;',W:'margin-block-start: -3svh;','W :is(img,svg,canvas)':hung('48svh'),A:'justify-self: start;'
+    }
+  },
+  'asymmetric-diptych': {
+    cue:'Tension a dominant bleed plate against an offset detail across open ground without 1px cell borders.',
+    level:[5.8,10.6], order:'NWTCSA',
+    wide:['7fr 1fr 4fr','NNN/W.S/W.T/WCA','auto 1fr auto auto'],
+    narrow:['3fr 2fr','NN/WW/.S/TT/CC/AA','auto minmax(42svh, 1fr) auto auto auto auto'],
+    roles:{W:'Dominant bleed plate',S:'Counter-weighted detail crop'},
+    rules:{
+      page:'padding-inline-start: 0;',N:spread+up+' padding-inline-start: var(--space);',
+      W:bleed,'W :is(img,video,canvas)':cover,
+      S:up,'S :is(img,video)':hung('36svh','right'),
+      T:strong+down,C:down,A:right+down
+    },
+    small:{
+      page:'padding-inline: var(--space);',N:'padding-inline-start: 0;'+spread,
+      W:'margin-inline: calc(-1 * var(--space)); min-block-size: 42svh;',
+      'S :is(img,video)':hung('26svh','right'),A:'justify-self: start;'
+    }
+  },
+  'dark-field': {
+    cue:'Float monumental type and one decisive action inside an unbroken atmospheric ground without 1px cell borders.',
+    fit:6, level:[7.2,12.8], order:'NTCAW',
+    wide:['1fr 5fr 2fr','NNN/.TT/.C./.WA','auto auto auto 1fr'],
+    narrow:[single,'N/T/C/W/A','auto auto auto minmax(44svh, 1fr) auto'],
+    roles:{W:'Atmospheric shader, video, or nocturnal plate over unbroken ground'},
+    rules:{
+      page:'background: var(--shade, #0d0e11); color: var(--lit, #f4f3ef);',
+      N:spread+up,T:face(680,-.028,.95),C:'max-inline-size: 36ch;',
+      W:bleed,'W :is(img,video,canvas)':cover,A:right+down
+    },
+    small:{
+      N:spread,W:'min-block-size: 44svh;',A:'justify-self: start;'
+    }
+  },
+  'editorial-bleed': {
+    cue:'Run the lead plate full bleed to the viewport edge and anchor asymmetric type without 1px cell borders.',
+    fit:6, level:[6.8,12.4], order:'NWTCA',
+    wide:['5fr 2fr 3fr','WWN/WW./WWT/CCA','auto 1fr auto auto'],
+    narrow:[single,'N/W/T/C/A','auto minmax(48svh, 1fr) auto auto auto'],
+    roles:{W:'Edge-to-edge bleed photograph, video, or optical shader'},
+    rules:{
+      page:'padding-inline-start: 0; padding-block-start: 0;',
+      W:bleed,'W :is(img,video,canvas)':cover,
+      N:right+up+' padding-top: var(--space);',T:face(700,-.03,.94)+down,
+      C:'padding-inline-start: var(--space); max-inline-size: 42ch;',A:right+down
+    },
+    small:{
+      page:'padding: var(--space);',N:'padding-top: 0;'+spread,
+      W:'margin-inline: calc(-1 * var(--space)); min-block-size: 48svh;',
+      C:'padding-inline-start: 0;',A:'justify-self: start;'
+    }
+  },
+  'kinetic-index': {
+    cue:'Couple a live preview plate to a borderless hairline index over continuous ground without 1px cell borders.',
+    level:[5.9,11.2], order:'NTCWL',
+    wide:['6fr 1fr 5fr','NNN/W.T/W.C/W.L','auto auto auto 1fr'],
+    narrow:[single,'N/T/C/W/L','auto auto auto minmax(38svh, 1fr) auto'],
+    roles:{W:'Active preview stage or optical shader',L:'Ruled hairline index rows with floating preview'},
+    rules:{
+      N:spread+up,W:bleed,'W :is(img,video,canvas)':cover,
+      T:strong+up,C:up+' max-inline-size: 36ch;',L:'display: grid; align-content: start; gap: 0;'
+    },
+    small:{
+      N:spread,W:'min-block-size: 38svh;'
+    }
+  },
 };
 
 // A shared full scene replaces the W area only on wide screens. The foreground
@@ -880,3 +977,10 @@ export function scene(position,id) {
     small
   };
 }
+
+Object.assign(siteFrames, {
+  horizon: scene('low-left', 'horizon'),
+  macro: scene('low-right', 'macro'),
+  spectrum: scene('mid-left', 'spectrum'),
+  habitat: scene('high-left', 'habitat'),
+});

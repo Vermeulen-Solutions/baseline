@@ -1,11 +1,19 @@
 /**
- * Lightweight zero-dependency WebGL2 / WebGL1 fragment-shader surface runtime (~4 KB).
- * Couples atmospheric backgrounds to CSS design tokens (including direct OKLCH math), pointer
- * proximity, and Lenis / native scroll velocity, while pausing offscreen or under
- * prefers-reduced-motion and persisting WebGL contexts across Astro <ClientRouter /> swaps.
+ * Lightweight zero-dependency WebGL2 / WebGL1 fragment-shader surface runtime (~5 KB).
+ * Couples atmospheric backgrounds and optional ResponsiveImage photo textures (refract, glass,
+ * ripple) to CSS design tokens (including direct OKLCH math), pointer proximity/velocity,
+ * and Lenis / native scroll velocity, while pausing offscreen or under prefers-reduced-motion
+ * and persisting WebGL contexts across Astro <ClientRouter /> swaps.
  */
 
-export type ShaderPresetName = 'caustics' | 'wash' | 'cloth' | 'grain';
+export type ShaderPresetName =
+  | 'caustics'
+  | 'wash'
+  | 'cloth'
+  | 'grain'
+  | 'refract'
+  | 'glass'
+  | 'ripple';
 
 export interface ShaderSurfaceOptions {
   preset?: ShaderPresetName;
@@ -18,6 +26,8 @@ export interface ShaderSurfaceOptions {
   maxDpr?: number;
   reducedMotion?: boolean;
   persist?: boolean;
+  hasImage?: boolean;
+  focus?: string;
   signal?: AbortSignal;
 }
 
@@ -41,12 +51,17 @@ varying vec2 v_uv;
 uniform float u_time;
 uniform vec2 u_resolution;
 uniform vec2 u_pointer;
+uniform float u_pointer_velocity;
 uniform float u_scroll;
 uniform float u_velocity;
 uniform float u_intensity;
 uniform vec3 u_color_a;
 uniform vec3 u_color_b;
 uniform vec3 u_color_accent;
+uniform sampler2D u_texture;
+uniform vec2 u_tex_resolution;
+uniform vec2 u_tex_focus;
+uniform float u_has_texture;
 
 float bHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -61,6 +76,15 @@ float bNoise(vec2 p) {
     mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), u.x),
     u.y
   );
+}
+
+vec2 bCoverUv(vec2 uv) {
+  float sAspect = u_resolution.x / max(u_resolution.y, 1.0);
+  float tAspect = u_tex_resolution.x / max(u_tex_resolution.y, 1.0);
+  vec2 scale = sAspect > tAspect
+    ? vec2(1.0, tAspect / max(sAspect, 0.0001))
+    : vec2(sAspect / max(tAspect, 0.0001), 1.0);
+  return clamp(uv * scale + (1.0 - scale) * u_tex_focus, 0.001, 0.999);
 }
 `;
 
@@ -122,9 +146,121 @@ void main() {
   col += fine * 0.035 * u_intensity;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`,
+
+  refract: `${COMMON_HEADER}
+void main() {
+  vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
+  vec2 uv = (v_uv - 0.5) * aspect;
+  vec2 ptr = (u_pointer - 0.5) * aspect;
+  float dist = length(uv - ptr);
+  float t = u_time * 0.24 + u_scroll * 1.1;
+  float vel = clamp(abs(u_velocity) * 0.03 + u_pointer_velocity * 0.45, 0.0, 0.9);
+  float n1 = bNoise(uv * 3.0 + vec2(t, -t * 0.7));
+  float n2 = bNoise(uv * 3.2 - vec2(t * 0.6, t * 0.9));
+  float lens = exp(-dist * 2.8) * (0.35 + vel * 0.65);
+  vec2 bend = (vec2(n1 - 0.5, n2 - 0.5) * (0.022 + vel * 0.018) + (uv - ptr) * lens * -0.045) * u_intensity;
+  float sheen = pow(clamp(1.0 - abs(n1 - n2) * 1.8, 0.0, 1.0), 3.0);
+  if (u_has_texture > 0.5) {
+    vec2 baseUv = bCoverUv(v_uv + bend);
+    vec2 disp = bend * 0.16;
+    float r = texture2D(u_texture, clamp(baseUv + disp, 0.001, 0.999)).r;
+    float g = texture2D(u_texture, baseUv).g;
+    float b = texture2D(u_texture, clamp(baseUv - disp, 0.001, 0.999)).b;
+    vec3 col = vec3(r, g, b);
+    col = mix(col, u_color_accent, sheen * 0.09 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  } else {
+    vec3 col = mix(u_color_a, u_color_b, smoothstep(-0.6, 0.7, uv.y + bend.y * 5.0));
+    col = mix(col, u_color_accent, (sheen * 0.24 + lens * 0.2) * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  }
+}`,
+
+  glass: `${COMMON_HEADER}
+void main() {
+  vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
+  vec2 uv = (v_uv - 0.5) * aspect;
+  vec2 ptr = (u_pointer - 0.5) * aspect;
+  float vel = clamp(abs(u_velocity) * 0.025 + u_pointer_velocity * 0.35, 0.0, 0.85);
+  float focusBand = exp(-abs(uv.x - ptr.x) * 3.2);
+  float flutePhase = uv.x * 34.0 + sin(uv.y * 2.2 + u_time * 0.18 + u_scroll * 1.6) * 0.55;
+  float rib = sin(flutePhase);
+  float ribEdge = pow(clamp(1.0 - abs(rib), 0.0, 1.0), 3.4);
+  float strength = (0.011 + focusBand * 0.014 + vel * 0.012) * u_intensity;
+  vec2 offset = vec2(rib * strength, cos(flutePhase) * strength * 0.22);
+  if (u_has_texture > 0.5) {
+    vec2 baseUv = bCoverUv(v_uv + offset);
+    float r = texture2D(u_texture, clamp(baseUv + vec2(strength * 0.18, 0.0), 0.001, 0.999)).r;
+    float g = texture2D(u_texture, baseUv).g;
+    float b = texture2D(u_texture, clamp(baseUv - vec2(strength * 0.18, 0.0), 0.001, 0.999)).b;
+    vec3 col = vec3(r, g, b);
+    col = mix(col, mix(u_color_b, u_color_accent, 0.45), ribEdge * 0.08 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  } else {
+    vec3 col = mix(u_color_a, u_color_b, clamp(0.5 + uv.y * 0.6 + rib * 0.18, 0.0, 1.0));
+    col = mix(col, u_color_accent, ribEdge * 0.22 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  }
+}`,
+
+  ripple: `${COMMON_HEADER}
+void main() {
+  vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
+  vec2 uv = (v_uv - 0.5) * aspect;
+  vec2 ptr = (u_pointer - 0.5) * aspect;
+  vec2 delta = uv - ptr;
+  float dist = length(delta);
+  float t = u_time * 1.35;
+  float vel = clamp(abs(u_velocity) * 0.035 + u_pointer_velocity * 0.6, 0.0, 1.0);
+  float ring = sin(dist * 22.0 - t * 2.2) * exp(-dist * 3.4) * (0.3 + vel * 0.7);
+  float swell = sin(uv.y * 6.5 - u_time * 0.45 - u_scroll * 3.0) * 0.25;
+  vec2 dir = delta / max(dist, 0.001);
+  vec2 wave = (dir * ring * 0.024 + vec2(swell, ring) * 0.006) * u_intensity;
+  float glint = pow(clamp(ring + 0.5, 0.0, 1.0), 4.0) * exp(-dist * 2.2);
+  if (u_has_texture > 0.5) {
+    vec2 baseUv = bCoverUv(v_uv + wave);
+    vec3 col = texture2D(u_texture, baseUv).rgb;
+    col = mix(col, u_color_accent, glint * 0.11 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  } else {
+    vec3 col = mix(u_color_a, u_color_b, clamp(0.5 + uv.y * 0.65 + ring * 0.35, 0.0, 1.0));
+    col = mix(col, u_color_accent, glint * 0.28 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  }
+}`,
 };
 
 let probeCtx: CanvasRenderingContext2D | null | undefined;
+
+export function parseFocusUv(raw?: string): [number, number] {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean) return [0.5, 0.5];
+  const tokens = clean.split(/\s+/).filter(Boolean);
+  const parseAxis = (token: string | undefined, axis: 'x' | 'y'): number => {
+    if (!token || token === 'center') return 0.5;
+    if (axis === 'x') {
+      if (token === 'left') return 0;
+      if (token === 'right') return 1;
+    } else {
+      if (token === 'top') return 0;
+      if (token === 'bottom') return 1;
+    }
+    if (token.endsWith('%')) {
+      const pct = Number.parseFloat(token) / 100;
+      return Number.isFinite(pct) ? Math.min(1, Math.max(0, pct)) : 0.5;
+    }
+    const num = Number.parseFloat(token);
+    if (Number.isFinite(num) && num >= 0 && num <= 1) return num;
+    return 0.5;
+  };
+  if (tokens.length === 1) {
+    if (tokens[0] === 'top' || tokens[0] === 'bottom') {
+      return [0.5, parseAxis(tokens[0], 'y')];
+    }
+    return [parseAxis(tokens[0], 'x'), 0.5];
+  }
+  return [parseAxis(tokens[0], 'x'), parseAxis(tokens[1], 'y')];
+}
 
 function linearToSrgb(channel: number): number {
   const v = Math.min(1, Math.max(0, channel));
@@ -347,10 +483,17 @@ interface PersistedGpuState {
   vertexSrc: string;
   fragmentSrc: string;
   buffer: WebGLBuffer | null;
+  texture: WebGLTexture | null;
+  texWidth: number;
+  texHeight: number;
+  hasPhotoTexture: boolean;
+  uploadedSrc: string;
   elapsed: number;
   ptrX: number;
   ptrY: number;
+  hostRef: HTMLElement | null;
   detachHost: (() => void) | null;
+  removeSwapListener: (() => void) | null;
   disposeGpu: () => void;
   swapCheckBound: boolean;
 }
@@ -359,9 +502,75 @@ type PersistedCanvas = HTMLCanvasElement & {
   __baselineShaderState?: PersistedGpuState;
 };
 
+function supportsTextureApi(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  return (
+    typeof gl.createTexture === 'function' &&
+    typeof gl.bindTexture === 'function' &&
+    typeof gl.texImage2D === 'function' &&
+    typeof gl.texParameteri === 'function' &&
+    typeof gl.uniform1i === 'function'
+  );
+}
+
+function readPosterImg(hostEl: HTMLElement | null | undefined): HTMLImageElement | null {
+  if (!hostEl || typeof hostEl.querySelector !== 'function') return null;
+  return hostEl.querySelector<HTMLImageElement>('.shader-surface__poster img');
+}
+
+function readPosterSrc(img: HTMLImageElement | null | undefined): string {
+  if (!img) return '';
+  return img.currentSrc || (typeof img.getAttribute === 'function' ? img.getAttribute('src') : '') || '';
+}
+
+function resetToFallbackPixelTexture(
+  gl: WebGLRenderingContext | WebGL2RenderingContext,
+  state: PersistedGpuState,
+): void {
+  if (!supportsTextureApi(gl)) return;
+  if (!state.texture) {
+    state.texture = gl.createTexture();
+  }
+  if (!state.texture) return;
+  gl.bindTexture(gl.TEXTURE_2D, state.texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    1,
+    1,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    new Uint8Array([18, 18, 22, 255]),
+  );
+  state.texWidth = 1;
+  state.texHeight = 1;
+  state.hasPhotoTexture = false;
+  state.uploadedSrc = '';
+}
+
 export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOptions = {}): () => void {
   const canvas = host.querySelector<PersistedCanvas>('canvas');
   if (!canvas) return () => {};
+
+  const hasImage = Boolean(options.hasImage || host.dataset?.shaderHasImage === 'true');
+  const focusUv = parseFocusUv(options.focus ?? host.dataset?.shaderFocus);
+  const reducedMotion =
+    options.reducedMotion ??
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // Zero-WebGL-context fast path when an image poster is present under prefers-reduced-motion: reduce.
+  if (reducedMotion && hasImage) {
+    if (host.dataset) delete host.dataset.shaderTextureReady;
+    canvas.__baselineShaderState?.disposeGpu?.();
+    return () => {};
+  }
 
   const preset: ShaderPresetName =
     options.preset && options.preset in SHADER_PRESETS ? options.preset : 'caustics';
@@ -371,22 +580,72 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   let gpu = options.persist ? canvas.__baselineShaderState : undefined;
   let reusedPersistedContext = false;
+  let initialContextLost = false;
 
   if (gpu) {
     reusedPersistedContext = true;
     gpu.detachHost?.();
     gpu.detachHost = null;
-    if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
-      const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
-      if (nextCompiled) {
-        if (gpu.compiled) {
-          gpu.gl.deleteProgram(gpu.compiled.program);
-          gpu.gl.deleteShader(gpu.compiled.vs);
-          gpu.gl.deleteShader(gpu.compiled.fs);
+    gpu.hostRef = host;
+    const isLost = typeof gpu.gl.isContextLost === 'function' && gpu.gl.isContextLost();
+    const programInvalidated =
+      !isLost &&
+      Boolean(
+        gpu.compiled &&
+          typeof gpu.gl.isProgram === 'function' &&
+          !gpu.gl.isProgram(gpu.compiled.program),
+      );
+    initialContextLost = isLost;
+    if (isLost) {
+      gpu.compiled = null;
+      gpu.buffer = null;
+      gpu.texture = null;
+      gpu.texWidth = 1;
+      gpu.texHeight = 1;
+      gpu.hasPhotoTexture = false;
+      gpu.uploadedSrc = '';
+      gpu.vertexSrc = vertexSrc;
+      gpu.fragmentSrc = fragmentSrc;
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+    } else if (programInvalidated) {
+      gpu.compiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+      gpu.vertexSrc = vertexSrc;
+      gpu.fragmentSrc = fragmentSrc;
+      gpu.buffer = gpu.gl.createBuffer();
+      gpu.texture = null;
+      resetToFallbackPixelTexture(gpu.gl, gpu);
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+    } else {
+      if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
+        const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+        if (nextCompiled) {
+          if (gpu.compiled) {
+            gpu.gl.deleteProgram(gpu.compiled.program);
+            gpu.gl.deleteShader(gpu.compiled.vs);
+            gpu.gl.deleteShader(gpu.compiled.fs);
+          }
+          gpu.compiled = nextCompiled;
+          gpu.vertexSrc = vertexSrc;
+          gpu.fragmentSrc = fragmentSrc;
         }
-        gpu.compiled = nextCompiled;
-        gpu.vertexSrc = vertexSrc;
-        gpu.fragmentSrc = fragmentSrc;
+      }
+      if (!gpu.buffer) {
+        gpu.buffer = gpu.gl.createBuffer();
+      }
+      if (!gpu.texture) {
+        resetToFallbackPixelTexture(gpu.gl, gpu);
+      }
+      // Release multi-MB photo VRAM back to a 1x1 pixel when a persisted canvas swaps to a non-image route
+      // or to an image route whose poster is a different (not yet uploaded) or unloaded resource.
+      if (gpu.hasPhotoTexture) {
+        const nextImg = hasImage ? readPosterImg(host) : null;
+        const nextSrc =
+          nextImg && nextImg.complete && nextImg.naturalWidth > 0 && nextImg.naturalHeight > 0
+            ? readPosterSrc(nextImg)
+            : '';
+        if (!hasImage || !nextSrc || nextSrc !== gpu.uploadedSrc) {
+          resetToFallbackPixelTexture(gpu.gl, gpu);
+        }
       }
     }
   } else {
@@ -403,24 +662,44 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       (!needs300 ? (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
     if (!gl) return () => {};
 
-    const compiled = compileProgram(gl, vertexSrc, fragmentSrc);
-    if (!compiled) return () => {};
+    const isLost = typeof gl.isContextLost === 'function' && gl.isContextLost();
+    initialContextLost = isLost;
+    const compiled = isLost ? null : compileProgram(gl, vertexSrc, fragmentSrc);
+    if (!compiled && !isLost) {
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+      return () => {};
+    }
 
-    const buffer = gl.createBuffer();
+    const buffer = isLost ? null : gl.createBuffer();
     const state: PersistedGpuState = {
       gl,
       compiled,
       vertexSrc,
       fragmentSrc,
       buffer,
+      texture: null,
+      texWidth: 1,
+      texHeight: 1,
+      hasPhotoTexture: false,
+      uploadedSrc: '',
       elapsed: 0,
       ptrX: 0.5,
       ptrY: 0.5,
+      hostRef: host,
       detachHost: null,
+      removeSwapListener: null,
       swapCheckBound: false,
       disposeGpu: () => {
         state.detachHost?.();
         state.detachHost = null;
+        state.removeSwapListener?.();
+        state.removeSwapListener = null;
+        state.swapCheckBound = false;
+        if (state.hostRef?.dataset) {
+          delete state.hostRef.dataset.shaderTextureReady;
+          delete state.hostRef.dataset.shaderReady;
+        }
+        state.hostRef = null;
         if (state.compiled) {
           state.gl.deleteProgram(state.compiled.program);
           state.gl.deleteShader(state.compiled.vs);
@@ -431,11 +710,22 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           state.gl.deleteBuffer(state.buffer);
           state.buffer = null;
         }
+        if (state.texture && typeof state.gl.deleteTexture === 'function') {
+          state.gl.deleteTexture(state.texture);
+          state.texture = null;
+        }
+        state.hasPhotoTexture = false;
+        state.uploadedSrc = '';
         if (canvas.__baselineShaderState === state) {
           delete canvas.__baselineShaderState;
         }
       },
     };
+    if (!isLost) {
+      resetToFallbackPixelTexture(gl, state);
+    } else if (host.dataset) {
+      delete host.dataset.shaderTextureReady;
+    }
     gpu = state;
     if (options.persist) {
       canvas.__baselineShaderState = state;
@@ -443,6 +733,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   }
 
   const gl = gpu.gl;
+  const canTexture = supportsTextureApi(gl);
 
   const setupGeometry = () => {
     if (!gpu?.compiled || !gpu.buffer) return;
@@ -497,13 +788,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   let targetPtrX = gpu.ptrX;
   let targetPtrY = gpu.ptrY;
+  let targetPtrVel = 0;
+  let ptrVelocity = 0;
   let scrollProgress = 0;
   let targetVelocity = 0;
   let velocity = 0;
   let lastNow = performance.now();
   let rafId = 0;
   let inView = true;
-  let contextLost = false;
+  let contextLost = initialContextLost;
   let hostDetached = false;
 
   const drawFrame = (dtSec: number) => {
@@ -511,6 +804,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     gpu.elapsed += dtSec * baseSpeed;
     gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
     gpu.ptrY += (targetPtrY - gpu.ptrY) * 0.08;
+    ptrVelocity += (targetPtrVel - ptrVelocity) * 0.14;
+    targetPtrVel *= 0.88;
     velocity += (targetVelocity - velocity) * 0.12;
     targetVelocity *= 0.92;
 
@@ -519,21 +814,151 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     gl.uniform1f(gl.getUniformLocation(p, 'u_time'), gpu.elapsed);
     gl.uniform2f(gl.getUniformLocation(p, 'u_resolution'), width, height);
     gl.uniform2f(gl.getUniformLocation(p, 'u_pointer'), gpu.ptrX, gpu.ptrY);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_pointer_velocity'), ptrVelocity);
     gl.uniform1f(gl.getUniformLocation(p, 'u_scroll'), scrollProgress);
     gl.uniform1f(gl.getUniformLocation(p, 'u_velocity'), velocity);
     gl.uniform1f(gl.getUniformLocation(p, 'u_intensity'), baseIntensity * parallaxScale);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_a'), colorA[0], colorA[1], colorA[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_b'), colorB[0], colorB[1], colorB[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_accent'), colorAccent[0], colorAccent[1], colorAccent[2]);
+    if (canTexture && gpu.texture) {
+      if (typeof gl.activeTexture === 'function' && gl.TEXTURE0 !== undefined) {
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, gpu.texture);
+      gl.uniform1i(gl.getUniformLocation(p, 'u_texture'), 0);
+      gl.uniform2f(gl.getUniformLocation(p, 'u_tex_resolution'), gpu.texWidth, gpu.texHeight);
+      gl.uniform2f(gl.getUniformLocation(p, 'u_tex_focus'), focusUv[0], 1 - focusUv[1]);
+      gl.uniform1f(gl.getUniformLocation(p, 'u_has_texture'), gpu.hasPhotoTexture ? 1 : 0);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     host.dataset.shaderReady = 'true';
+  };
+
+  const posterImg = hasImage ? readPosterImg(host) : null;
+  let corsFailedSrc = '';
+
+  const uploadTextureFromSource = (
+    source: TexImageSource,
+    srcKey: string,
+    natW: number,
+    natH: number,
+    allowCorsRetry: boolean,
+  ) => {
+    if (hostDetached || contextLost || !gpu || !canTexture) return;
+    try {
+      if (!gpu.texture) {
+        gpu.texture = gl.createTexture();
+      }
+      if (!gpu.texture) return;
+      gl.bindTexture(gl.TEXTURE_2D, gpu.texture);
+      if (typeof gl.pixelStorei === 'function' && gl.UNPACK_FLIP_Y_WEBGL !== undefined) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      }
+      // WebGL1 NPOT-safe parameters (no mipmaps, CLAMP_TO_EDGE + LINEAR).
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gpu.texWidth = Math.max(1, natW);
+      gpu.texHeight = Math.max(1, natH);
+      gpu.hasPhotoTexture = true;
+      gpu.uploadedSrc = srcKey;
+      host.dataset.shaderTextureReady = 'true';
+      drawFrame(0);
+    } catch {
+      if (allowCorsRetry && srcKey && typeof Image === 'function') {
+        const retryImg = new Image();
+        retryImg.crossOrigin = 'anonymous';
+        retryImg.onload = () => {
+          if (hostDetached) return;
+          uploadTextureFromSource(
+            retryImg,
+            srcKey,
+            retryImg.naturalWidth || natW,
+            retryImg.naturalHeight || natH,
+            false,
+          );
+        };
+        retryImg.onerror = () => {
+          corsFailedSrc = srcKey;
+          if (gpu) resetToFallbackPixelTexture(gl, gpu);
+          delete host.dataset.shaderTextureReady;
+        };
+        retryImg.src = srcKey;
+        return;
+      }
+      corsFailedSrc = srcKey;
+      resetToFallbackPixelTexture(gl, gpu);
+      delete host.dataset.shaderTextureReady;
+    }
+  };
+
+  const syncPosterTexture = () => {
+    if (!hasImage || !canTexture || !posterImg || hostDetached || contextLost || !gpu) return;
+    if (!posterImg.complete || posterImg.naturalWidth <= 0 || posterImg.naturalHeight <= 0) return;
+    const currentSrc = readPosterSrc(posterImg);
+    if (!currentSrc || currentSrc === corsFailedSrc) return;
+    if (gpu.hasPhotoTexture && gpu.uploadedSrc === currentSrc && gpu.texture) {
+      host.dataset.shaderTextureReady = 'true';
+      return;
+    }
+    uploadTextureFromSource(posterImg, currentSrc, posterImg.naturalWidth, posterImg.naturalHeight, true);
+  };
+
+  if (hasImage) {
+    syncPosterTexture();
+  }
+
+  const bindPersistedSwapGuard = () => {
+    if (!options.persist || !gpu || gpu.swapCheckBound) return;
+    gpu.swapCheckBound = true;
+    const activeGpu = gpu;
+    const onAfterSwap = () => {
+      const connected = canvas.isConnected !== undefined ? canvas.isConnected : host.isConnected !== false;
+      if (!connected) {
+        activeGpu.disposeGpu();
+        return;
+      }
+      // Synchronously reconcile photo VRAM and canvas visibility during astro:after-swap
+      // (before View Transition ::view-transition-new snapshots or PageCurtain uncover, and before astro:page-load).
+      if (activeGpu.hasPhotoTexture) {
+        const incomingHost =
+          typeof canvas.closest === 'function' ? canvas.closest<HTMLElement>('[data-shader-surface]') : null;
+        const incomingHasImage = incomingHost?.dataset?.shaderHasImage === 'true';
+        const incomingImg = incomingHasImage ? readPosterImg(incomingHost) : null;
+        const incomingSrc =
+          incomingImg && incomingImg.complete && incomingImg.naturalWidth > 0 && incomingImg.naturalHeight > 0
+            ? readPosterSrc(incomingImg)
+            : '';
+        if (incomingHasImage && incomingHost && incomingSrc && incomingSrc === activeGpu.uploadedSrc) {
+          if (incomingHost.dataset) incomingHost.dataset.shaderTextureReady = 'true';
+        } else {
+          resetToFallbackPixelTexture(activeGpu.gl, activeGpu);
+          if (!incomingHasImage && typeof activeGpu.gl.clearColor === 'function' && typeof activeGpu.gl.clear === 'function') {
+            const ground = incomingHost
+              ? resolveTokenRgb(incomingHost, incomingHost.dataset?.shaderColorA || '--color-page', [0.07, 0.07, 0.09])
+              : [0.07, 0.07, 0.09];
+            activeGpu.gl.clearColor(ground[0], ground[1], ground[2], 1);
+            activeGpu.gl.clear(activeGpu.gl.COLOR_BUFFER_BIT);
+          }
+        }
+      }
+    };
+    activeGpu.removeSwapListener = () => {
+      document.removeEventListener?.('astro:after-swap', onAfterSwap);
+    };
+    document.addEventListener('astro:after-swap', onAfterSwap);
   };
 
   // Paint a crisp frame immediately with dt=0 (keeping gpu.elapsed continuous across swaps while
   // applying any new route preset or token uniforms before first paint).
   drawFrame(0);
 
-  if (options.reducedMotion) {
+  bindPersistedSwapGuard();
+
+  if (reducedMotion) {
     return () => {
       if (!options.persist) {
         gpu?.disposeGpu();
@@ -541,7 +966,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     };
   }
 
-  const shouldAnimate = () => !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
+  let liveReduced = Boolean(reducedMotion);
+  const shouldAnimate = () =>
+    !liveReduced && !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
@@ -572,13 +999,28 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     options.signal.addEventListener('abort', () => gpu?.disposeGpu(), { once: true });
   }
 
+  if (posterImg && typeof posterImg.addEventListener === 'function') {
+    posterImg.addEventListener(
+      'load',
+      () => {
+        syncPosterTexture();
+      },
+      { signal: activeSignal },
+    );
+  }
+
   window.addEventListener(
     'pointermove',
     (event: PointerEvent) => {
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      targetPtrX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-      targetPtrY = 1 - Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+      const nextX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      const nextY = 1 - Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+      const dx = nextX - targetPtrX;
+      const dy = nextY - targetPtrY;
+      targetPtrVel = Math.min(1.5, targetPtrVel + Math.hypot(dx, dy) * 3.2);
+      targetPtrX = nextX;
+      targetPtrY = nextY;
     },
     { passive: true, signal: activeSignal },
   );
@@ -622,11 +1064,29 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   document.addEventListener('visibilitychange', updateLoop, { signal: activeSignal });
 
+  if (options.reducedMotion === undefined && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const rmMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+    rmMedia.addEventListener?.(
+      'change',
+      () => {
+        liveReduced = rmMedia.matches;
+        updateLoop();
+      },
+      { signal: activeSignal },
+    );
+  }
+
   canvas.addEventListener(
     'webglcontextlost',
     (event) => {
       event.preventDefault();
       contextLost = true;
+      if (gpu) {
+        gpu.texture = null;
+        gpu.hasPhotoTexture = false;
+        gpu.uploadedSrc = '';
+      }
+      delete host.dataset.shaderTextureReady;
       updateLoop();
     },
     { signal: activeSignal },
@@ -639,8 +1099,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       contextLost = false;
       gpu.compiled = compileProgram(gl, gpu.vertexSrc, gpu.fragmentSrc);
       gpu.buffer = gl.createBuffer();
+      gpu.texture = null;
+      resetToFallbackPixelTexture(gl, gpu);
       setupGeometry();
       syncSize();
+      syncPosterTexture();
       updateLoop();
     },
     { signal: activeSignal },
@@ -649,6 +1112,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const resizeObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => {
         syncSize();
+        syncPosterTexture();
         if (!rafId) drawFrame(0);
       })
     : null;
@@ -698,18 +1162,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   gpu.detachHost = detachHost;
 
   if (options.persist) {
-    if (!gpu.swapCheckBound) {
-      gpu.swapCheckBound = true;
-      const activeGpu = gpu;
-      const onAfterSwap = () => {
-        const connected = canvas.isConnected !== undefined ? canvas.isConnected : host.isConnected !== false;
-        if (!connected) {
-          document.removeEventListener?.('astro:after-swap', onAfterSwap);
-          activeGpu.disposeGpu();
-        }
-      };
-      document.addEventListener('astro:after-swap', onAfterSwap);
-    }
+    bindPersistedSwapGuard();
     return detachHost;
   }
 

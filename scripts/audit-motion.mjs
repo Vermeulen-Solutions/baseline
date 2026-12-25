@@ -3,11 +3,12 @@
  * Deterministic motion glitch auditor (npm run audit:motion).
  *
  * Drives Chromium with real mouse wheel scroll profiles (slow scrub, normal wheel notches,
- * fast flick + reversal) while collecting a 60Hz requestAnimationFrame telemetry buffer,
- * plus a prefers-reduced-motion: reduce pass.
+ * fast flick + reversal) plus a full-page 0..maxScroll geometry sweep while collecting
+ * a 60Hz requestAnimationFrame telemetry buffer, GPU surface counts, and a
+ * prefers-reduced-motion: reduce pass.
  *
  * Usage:
- *   npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--json] [--out report.json]
+ *   npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--max-raf-p95 45] [--json] [--out report.json]
  *
  * Exit codes:
  *   0 = zero blocking glitches
@@ -35,6 +36,10 @@ export const DEFECT_KINDS = Object.freeze([
   'transform-percent-double-offset',
   'dynamic-soft-photo',
   'reduced-motion-stuck',
+  'sticky-header-slice',
+  'asymmetric-column-void',
+  'gpu-surface-budget',
+  'frame-pacing-jank',
 ]);
 
 export function heightForWidth(width) {
@@ -50,6 +55,7 @@ export function parseArgs(argv) {
     routes: [],
     widths: [...DEFAULT_WIDTHS],
     laptop: true,
+    maxRafP95: null,
     json: false,
     out: null,
     help: false,
@@ -66,6 +72,13 @@ export function parseArgs(argv) {
     else if (flag === '--routes') out.routes.push(...value().split(',').map((r) => restoreGitBashRoute(r.trim())).filter(Boolean));
     else if (flag === '--widths') out.widths = value().split(',').map((n) => Number(n.trim()));
     else if (flag === '--no-laptop') out.laptop = false;
+    else if (flag === '--max-raf-p95') {
+      const lim = Number(value());
+      if (!Number.isFinite(lim) || lim <= 0 || lim > 2000) {
+        throw new Error('--max-raf-p95 must be a number between 1 and 2000 (ms)');
+      }
+      out.maxRafP95 = lim;
+    }
     else if (flag === '--json') out.json = true;
     else if (flag === '--out') out.out = msysToNative(value());
     else throw new Error(`Unknown flag: ${flag}`);
@@ -89,6 +102,23 @@ export function parseArgs(argv) {
     throw new Error('--widths must be integers between 280 and 3840');
   }
   return out;
+}
+
+export function computeRafStats(deltas = []) {
+  const clean = (Array.isArray(deltas) ? deltas : [])
+    .map(Number)
+    .filter((d) => Number.isFinite(d) && d > 0 && d < 2000)
+    .sort((a, b) => a - b);
+  if (!clean.length) {
+    return { rafP50Ms: 0, rafP95Ms: 0, rafMaxMs: 0, rafSamples: 0 };
+  }
+  const pick = (p) => clean[Math.min(clean.length - 1, Math.max(0, Math.ceil(clean.length * p) - 1))];
+  return {
+    rafP50Ms: Number(pick(0.5).toFixed(2)),
+    rafP95Ms: Number(pick(0.95).toFixed(2)),
+    rafMaxMs: Number(clean[clean.length - 1].toFixed(2)),
+    rafSamples: clean.length,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -164,13 +194,25 @@ export function detectTweenConflictSnap({ activeTweens = [], frameSamples = [] }
       const curr = track.frames[i];
       if (!prev || !curr) continue;
       if (prev.steady === false || curr.steady === false) continue;
+      if (prev.epoch !== curr.epoch) continue;
       if (Number.isFinite(prev.t) && Number.isFinite(curr.t)) {
         const dt = curr.t - prev.t;
         if (dt <= 0 || dt > maxFrameDtMs) continue;
       }
-      const prevDocY = prev.fixedOrSticky ? prev.top : (prev.top + (prev.scrollY ?? 0));
-      const currDocY = curr.fixedOrSticky ? curr.top : (curr.top + (curr.scrollY ?? 0));
-      const dy = Number.isFinite(prevDocY) && Number.isFinite(currDocY) ? Math.abs(currDocY - prevDocY) : 0;
+      let dy = 0;
+      if (prev.sticky || curr.sticky) {
+        const dScroll = (curr.scrollY ?? 0) - (prev.scrollY ?? 0);
+        const minExpected = Math.min(0, -dScroll);
+        const maxExpected = Math.max(0, -dScroll);
+        const dTop = (curr.top ?? 0) - (prev.top ?? 0);
+        if (Number.isFinite(dTop) && Number.isFinite(dScroll)) {
+          dy = dTop < minExpected ? minExpected - dTop : dTop > maxExpected ? dTop - maxExpected : 0;
+        }
+      } else {
+        const prevDocY = prev.fixedOrSticky ? prev.top : (prev.top + (prev.scrollY ?? 0));
+        const currDocY = curr.fixedOrSticky ? curr.top : (curr.top + (curr.scrollY ?? 0));
+        dy = Number.isFinite(prevDocY) && Number.isFinite(currDocY) ? Math.abs(currDocY - prevDocY) : 0;
+      }
       const dScale = Number.isFinite(prev.scale) && Number.isFinite(curr.scale) ? Math.abs(curr.scale - prev.scale) : 0;
       if (dy > snapDyPx || dScale > snapDScale) {
         seenSnap.add(target);
@@ -191,41 +233,52 @@ export function detectTweenConflictSnap({ activeTweens = [], frameSamples = [] }
 }
 
 export function stageDeltaChanged(a, b, minChangePct = 0.01) {
+  const kidsA = Array.isArray(a.childStates) ? a.childStates : [];
+  const kidsB = Array.isArray(b.childStates) ? b.childStates : [];
+  if (kidsA.length > 0 && kidsB.length > 0) {
+    if (kidsA.length !== kidsB.length) return true;
+    const clipThreshold = Math.max(0.75, minChangePct * 100);
+    for (let i = 0; i < kidsA.length; i += 1) {
+      const ca = kidsA[i];
+      const cb = kidsB[i];
+      if (!ca || !cb) continue;
+      if (Math.abs((cb.opacity ?? 1) - (ca.opacity ?? 1)) >= minChangePct) return true;
+      if (Math.abs((cb.scale ?? 1) - (ca.scale ?? 1)) >= minChangePct) return true;
+      if (Math.abs((cb.x ?? 0) - (ca.x ?? 0)) >= 2 || Math.abs((cb.y ?? 0) - (ca.y ?? 0)) >= 2) return true;
+      const clipA = ca.clipPath || 'none';
+      const clipB = cb.clipPath || 'none';
+      if (clipA !== clipB) {
+        const numsA = Array.isArray(ca.clipNums) ? ca.clipNums : null;
+        const numsB = Array.isArray(cb.clipNums) ? cb.clipNums : null;
+        if (numsA && numsB && numsA.length > 0 && numsA.length === numsB.length) {
+          if (numsA.some((n, idx) => Math.abs((numsB[idx] ?? n) - n) >= clipThreshold)) return true;
+        } else {
+          return true;
+        }
+      }
+      if (Number.isFinite(ca.dashOffset) && Number.isFinite(cb.dashOffset) && Math.abs(cb.dashOffset - ca.dashOffset) >= 1.5) {
+        return true;
+      }
+      if (Array.isArray(ca.dashNums) && Array.isArray(cb.dashNums) && ca.dashNums.length > 0 && ca.dashNums.length === cb.dashNums.length) {
+        if (ca.dashNums.some((n, idx) => Math.abs((cb.dashNums[idx] ?? n) - n) >= 1.5)) return true;
+      }
+      if (ca.mediaActive && cb.mediaActive) {
+        if (ca.scrollBucket !== undefined && cb.scrollBucket !== undefined && ca.scrollBucket !== cb.scrollBucket) {
+          return true;
+        }
+        if (Number.isFinite(ca.videoTime) && Number.isFinite(cb.videoTime) && Math.abs(cb.videoTime - ca.videoTime) >= 0.02) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  if (kidsA.length !== kidsB.length) return true;
   if (Number.isFinite(a.progress) && Number.isFinite(b.progress)) {
     if (Math.abs(b.progress - a.progress) >= minChangePct) return true;
   }
-  const kidsA = Array.isArray(a.childStates) ? a.childStates : [];
-  const kidsB = Array.isArray(b.childStates) ? b.childStates : [];
-  if (kidsA.length !== kidsB.length) return true;
-  const clipThreshold = Math.max(0.75, minChangePct * 100);
-  for (let i = 0; i < kidsA.length; i += 1) {
-    const ca = kidsA[i];
-    const cb = kidsB[i];
-    if (!ca || !cb) continue;
-    if (Math.abs((cb.opacity ?? 1) - (ca.opacity ?? 1)) >= minChangePct) return true;
-    if (Math.abs((cb.scale ?? 1) - (ca.scale ?? 1)) >= minChangePct) return true;
-    if (Math.abs((cb.x ?? 0) - (ca.x ?? 0)) >= 2 || Math.abs((cb.y ?? 0) - (ca.y ?? 0)) >= 2) return true;
-    const clipA = ca.clipPath || 'none';
-    const clipB = cb.clipPath || 'none';
-    if (clipA !== clipB) {
-      const numsA = Array.isArray(ca.clipNums) ? ca.clipNums : null;
-      const numsB = Array.isArray(cb.clipNums) ? cb.clipNums : null;
-      if (numsA && numsB && numsA.length > 0 && numsA.length === numsB.length) {
-        if (numsA.some((n, idx) => Math.abs((numsB[idx] ?? n) - n) >= clipThreshold)) return true;
-      } else {
-        return true;
-      }
-    }
-    if (Number.isFinite(ca.dashOffset) && Number.isFinite(cb.dashOffset) && Math.abs(cb.dashOffset - ca.dashOffset) >= 1.5) {
-      return true;
-    }
-    if (Array.isArray(ca.dashNums) && Array.isArray(cb.dashNums) && ca.dashNums.length > 0 && ca.dashNums.length === cb.dashNums.length) {
-      if (ca.dashNums.some((n, idx) => Math.abs((cb.dashNums[idx] ?? n) - n) >= 1.5)) return true;
-    }
-  }
   if (a.transformSignature !== undefined && b.transformSignature !== undefined && a.transformSignature !== b.transformSignature) {
-    // Only treat signature difference as change when childStates were not supplied.
-    if (!kidsA.length && !kidsB.length) return true;
+    return true;
   }
   return false;
 }
@@ -578,7 +631,252 @@ export function detectReducedMotionStuck(elements = [], { minOpacity = 0.9 } = {
   return issues;
 }
 
-export function evaluateMotionTelemetry(telemetry = {}, { route = '/', width = 1440 } = {}) {
+/**
+ * 8. sticky-header-slice:
+ * Catches obscuring fixed/sticky top bars slicing unheld releasing stage headings/controls or
+ * under-offset sticky elements across >= 2 scroll stops (excluding [data-z-sandwich]).
+ */
+export function detectStickyHeaderSlice(sliceSamples = [], { minStops = 2, minSlicePx = 4 } = {}) {
+  const tallies = new Map();
+  for (const sample of Array.isArray(sliceSamples) ? sliceSamples : []) {
+    if (!sample || sample.zSandwich) continue;
+    const slicePx = Number(sample.slicePx ?? 0);
+    if (!Number.isFinite(slicePx) || slicePx < minSlicePx) continue;
+    const scrollBucket = Math.round(Number(sample.scrollY ?? 0) / 8);
+    const target = sample.target || sample.stageSig || sample.sig || 'sticky-element';
+    const itemSig = sample.itemSig || sample.sig || 'heading';
+    const key = `${target}\0${itemSig}`;
+    const entry = tallies.get(key) || {
+      target,
+      itemSig,
+      text: String(sample.text || '').slice(0, 40),
+      headerSig: sample.headerSig || 'header',
+      cause: sample.cause || 'stage-release-slice',
+      stops: new Set(),
+      worstPx: 0,
+      minScrollY: Infinity,
+      maxScrollY: -Infinity,
+    };
+    entry.stops.add(scrollBucket);
+    entry.worstPx = Math.max(entry.worstPx, slicePx);
+    const sy = Number(sample.scrollY ?? 0);
+    if (Number.isFinite(sy)) {
+      entry.minScrollY = Math.min(entry.minScrollY, sy);
+      entry.maxScrollY = Math.max(entry.maxScrollY, sy);
+    }
+    tallies.set(key, entry);
+  }
+
+  const issues = [];
+  const seenTarget = new Set();
+  for (const hit of [...tallies.values()].sort((a, b) => b.worstPx - a.worstPx)) {
+    if (hit.stops.size < minStops) continue;
+    if (seenTarget.has(hit.target)) continue;
+    seenTarget.add(hit.target);
+    const label = hit.text ? `"${hit.text}" (${hit.itemSig})` : hit.itemSig;
+    const where =
+      hit.cause === 'under-offset-sticky'
+        ? `sticks underneath obscuring ${hit.headerSig}`
+        : `slides unheld underneath obscuring ${hit.headerSig} during stage release`;
+    const range =
+      Number.isFinite(hit.minScrollY) && Number.isFinite(hit.maxScrollY)
+        ? ` (scrollY ${Math.round(hit.minScrollY)}..${Math.round(hit.maxScrollY)})`
+        : '';
+    issues.push({
+      kind: 'sticky-header-slice',
+      target: hit.target,
+      cause: hit.cause,
+      slicePx: Math.round(hit.worstPx),
+      stops: hit.stops.size,
+      detail: `${label} ${where} by ${Math.round(hit.worstPx)}px across ${hit.stops.size} stops${range}`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * 9. asymmetric-column-void:
+ * On desktop viewports (width >= 1024), flags multi-column main containers where one side owns
+ * >= 55% of viewport width with <= 12% leaf vertical coverage while the opposite side has >= 40%
+ * coverage across >= 2 consecutive stops spanning >= 35% innerHeight.
+ */
+export function detectAsymmetricColumnVoid(
+  columnVoidStops = [],
+  {
+    width = 1440,
+    innerHeight = 900,
+    minViewportWidth = 1024,
+    minDominantWidthShare = 0.55,
+    maxVoidCoverage = 0.12,
+    minOppositeCoverage = 0.4,
+    minConsecutiveStops = 2,
+    minHeightShare = 0.35,
+  } = {},
+) {
+  if (width < minViewportWidth) return [];
+  const stops = (Array.isArray(columnVoidStops) ? columnVoidStops : [])
+    .filter((s) => s && Number.isFinite(s.scrollY))
+    .sort((a, b) => a.scrollY - b.scrollY);
+  if (stops.length < minConsecutiveStops) return [];
+
+  const minSpanPx = innerHeight * minHeightShare;
+  const activeRuns = new Map();
+  const bestCompleted = new Map();
+
+  const commitRun = (run) => {
+    if (!run || run.count < minConsecutiveStops) return;
+    const scrollSpan = Math.max(0, run.lastScrollY - run.firstScrollY);
+    const docSpan =
+      Number.isFinite(run.minDocTop) && Number.isFinite(run.maxDocBottom) && run.maxDocBottom > run.minDocTop
+        ? run.maxDocBottom - run.minDocTop
+        : 0;
+    const spanPx = Math.max(scrollSpan, docSpan);
+    if (spanPx < minSpanPx) return;
+    const prev = bestCompleted.get(run.containerKey);
+    if (!prev || spanPx > prev.spanPx) {
+      bestCompleted.set(run.containerKey, { ...run, spanPx });
+    }
+  };
+
+  for (const stop of stops) {
+    const matchedThisStop = new Set();
+    const candidates = Array.isArray(stop.containers) ? stop.containers : [];
+    for (const c of candidates) {
+      if (!c || c.exempt) continue;
+      const sig = c.sig || 'div.column-grid';
+      const side = c.voidSide || 'right';
+      const containerKey = c.id || sig;
+      const runKey = `${containerKey}\0${side}`;
+      const widthShare = Number(c.voidWidthShare ?? 0);
+      const sparseCov = Number(c.sparseCoverage ?? 1);
+      const denseCov = Number(c.denseCoverage ?? 0);
+      if (
+        widthShare < minDominantWidthShare ||
+        sparseCov > maxVoidCoverage ||
+        denseCov < minOppositeCoverage
+      ) {
+        continue;
+      }
+      const alreadyMatchedInStop = matchedThisStop.has(runKey);
+      matchedThisStop.add(runKey);
+      const docTop = Number.isFinite(c.docTop) ? Number(c.docTop) : undefined;
+      const docBottom = Number.isFinite(c.docBottom) ? Number(c.docBottom) : undefined;
+      const existing = activeRuns.get(runKey);
+      if (existing) {
+        if (!alreadyMatchedInStop) {
+          existing.count += 1;
+        }
+        existing.lastScrollY = stop.scrollY;
+        existing.maxWidthShare = Math.max(existing.maxWidthShare, widthShare);
+        existing.minSparseCov = Math.min(existing.minSparseCov, sparseCov);
+        existing.maxDenseCov = Math.max(existing.maxDenseCov, denseCov);
+        if (docTop !== undefined) existing.minDocTop = Math.min(existing.minDocTop, docTop);
+        if (docBottom !== undefined) existing.maxDocBottom = Math.max(existing.maxDocBottom, docBottom);
+      } else {
+        activeRuns.set(runKey, {
+          containerKey,
+          sig,
+          side,
+          count: 1,
+          firstScrollY: stop.scrollY,
+          lastScrollY: stop.scrollY,
+          maxWidthShare: widthShare,
+          minSparseCov: sparseCov,
+          maxDenseCov: denseCov,
+          minDocTop: docTop ?? Infinity,
+          maxDocBottom: docBottom ?? -Infinity,
+        });
+      }
+    }
+    for (const [runKey, run] of [...activeRuns.entries()]) {
+      if (!matchedThisStop.has(runKey)) {
+        commitRun(run);
+        activeRuns.delete(runKey);
+      }
+    }
+  }
+  for (const run of activeRuns.values()) {
+    commitRun(run);
+  }
+
+  const issues = [];
+  for (const hit of bestCompleted.values()) {
+    issues.push({
+      kind: 'asymmetric-column-void',
+      target: hit.sig,
+      side: hit.side,
+      voidWidthPct: Math.round(hit.maxWidthShare * 100),
+      sparseCoveragePct: Math.round(hit.minSparseCov * 100),
+      denseCoveragePct: Math.round(hit.maxDenseCov * 100),
+      stops: hit.count,
+      spanPx: Math.round(hit.spanPx),
+      detail: `${hit.side} column side owns ${Math.round(hit.maxWidthShare * 100)}% of viewport width with <=${Math.round(hit.minSparseCov * 100)}% vertical coverage while opposite column holds ${Math.round(hit.maxDenseCov * 100)}% across ${hit.count} consecutive stops (${Math.round(hit.spanPx)}px span, scrollY ${Math.round(hit.firstScrollY)}..${Math.round(hit.lastScrollY)})`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * 10. gpu-surface-budget:
+ * Flags routes exceeding concurrent active GPU surface limits (> 2 active WebGL canvases,
+ * > 2 playing videos, or > 3 combined active GPU plates).
+ */
+export function detectGpuSurfaceBudget(
+  gpu = {},
+  { maxWebglCanvases = 2, maxPlayingVideos = 2, maxCombinedPlates = 3 } = {},
+) {
+  const webgl = Number(gpu?.peakActiveWebglCanvases ?? 0);
+  const videos = Number(gpu?.peakPlayingVideos ?? 0);
+  const combined = Number(gpu?.peakConcurrentGpuPlates ?? webgl + videos);
+  const reasons = [];
+  if (webgl > maxWebglCanvases) reasons.push(`${webgl} active WebGL canvases (limit ${maxWebglCanvases})`);
+  if (videos > maxPlayingVideos) reasons.push(`${videos} playing videos (limit ${maxPlayingVideos})`);
+  if (combined > maxCombinedPlates) reasons.push(`${combined} concurrent GPU plates (limit ${maxCombinedPlates})`);
+  if (!reasons.length) return [];
+  return [{
+    kind: 'gpu-surface-budget',
+    target: 'viewport-gpu',
+    peakActiveWebglCanvases: webgl,
+    peakPlayingVideos: videos,
+    peakConcurrentGpuPlates: combined,
+    detail: `Concurrent GPU surface budget exceeded: ${reasons.join('; ')}`,
+  }];
+}
+
+/**
+ * 11. frame-pacing-jank:
+ * Flags wheel-scroll rAF p95 exceeding budget on hardware GPU renderers (or whenever an explicit
+ * --max-raf-p95 limit is passed on the CLI).
+ */
+export function detectFramePacingJank(
+  framePacing = {},
+  { maxRafP95Ms = null, defaultLimitMs = 45, minSamples = 12 } = {},
+) {
+  const explicit = Number.isFinite(maxRafP95Ms) && maxRafP95Ms > 0 ? Number(maxRafP95Ms) : null;
+  const isSoftware = Boolean(framePacing?.isSoftwareRenderer);
+  if (isSoftware && explicit === null) return [];
+  const samples = Number(framePacing?.rafSamples ?? 0);
+  const p95 = Number(framePacing?.rafP95Ms ?? 0);
+  const p50 = Number(framePacing?.rafP50Ms ?? 0);
+  const max = Number(framePacing?.rafMaxMs ?? p95);
+  const limit = explicit ?? defaultLimitMs;
+  if (samples < minSamples || !Number.isFinite(p95) || p95 <= limit) return [];
+  return [{
+    kind: 'frame-pacing-jank',
+    target: 'window.requestAnimationFrame',
+    rafP50Ms: Number(p50.toFixed(2)),
+    rafP95Ms: Number(p95.toFixed(2)),
+    rafMaxMs: Number(max.toFixed(2)),
+    limitMs: limit,
+    detail: `Wheel-scroll rAF p95=${p95.toFixed(1)}ms exceeded ${limit}ms budget (p50=${p50.toFixed(1)}ms, max=${max.toFixed(1)}ms across ${samples} frames)`,
+  }];
+}
+
+export function evaluateMotionTelemetry(
+  telemetry = {},
+  { route = '/', width = 1440, innerHeight = heightForWidth(width), maxRafP95 = null } = {},
+) {
+  const rafStats = telemetry.rafStats || computeRafStats(telemetry.rafDeltas);
   const raw = [
     ...detectHeroFoucFlash(telemetry.beforeMount, telemetry.afterMount),
     ...detectTweenConflictSnap({ activeTweens: telemetry.activeTweens, frameSamples: telemetry.frameSamples }),
@@ -591,6 +889,13 @@ export function evaluateMotionTelemetry(telemetry = {}, { route = '/', width = 1
     ...detectTransformDoubleOffset(telemetry.transformDoubleOffsets),
     ...detectDynamicSoftPhoto(telemetry.imagePeaks),
     ...detectReducedMotionStuck(telemetry.reducedMotionElements),
+    ...detectStickyHeaderSlice(telemetry.headerSlices),
+    ...detectAsymmetricColumnVoid(telemetry.columnVoidStops, { width, innerHeight }),
+    ...detectGpuSurfaceBudget(telemetry.gpu),
+    ...detectFramePacingJank(
+      { ...rafStats, isSoftwareRenderer: telemetry.gpu?.isSoftwareRenderer },
+      { maxRafP95Ms: maxRafP95 },
+    ),
   ];
   return raw.map((glitch) => ({ ...glitch, route, width }));
 }
@@ -608,6 +913,55 @@ export function formatMotionReport(report) {
 // Browser telemetry harness (runs in Chromium via Playwright).
 
 function installMotionCollector() {
+  const webglCanvases = new WeakSet();
+  const activeDrawCanvases = new WeakMap();
+  const origGetContext = HTMLCanvasElement.prototype.getContext;
+
+  HTMLCanvasElement.prototype.getContext = function patchedGetContext(type, ...rest) {
+    const ctx = origGetContext.call(this, type, ...rest);
+    if (ctx && typeof type === 'string' && /^(?:webgl2?|experimental-webgl)$/i.test(type)) {
+      webglCanvases.add(this);
+      if (!ctx.__auditHooked && typeof ctx.drawArrays === 'function') {
+        try {
+          ctx.__auditHooked = true;
+          const canvasRef = this;
+          const origDrawArrays = ctx.drawArrays;
+          ctx.drawArrays = function (...dArgs) {
+            activeDrawCanvases.set(canvasRef, performance.now());
+            return origDrawArrays.apply(this, dArgs);
+          };
+          if (typeof ctx.drawElements === 'function') {
+            const origDrawElements = ctx.drawElements;
+            ctx.drawElements = function (...dArgs) {
+              activeDrawCanvases.set(canvasRef, performance.now());
+              return origDrawElements.apply(this, dArgs);
+            };
+          }
+        } catch {}
+      }
+    }
+    return ctx;
+  };
+
+  const detectSoftwareGpu = () => {
+    try {
+      const probe = document.createElement('canvas');
+      probe.width = 1;
+      probe.height = 1;
+      const gl = origGetContext.call(probe, 'webgl') || origGetContext.call(probe, 'experimental-webgl');
+      if (!gl) return true;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const unmasked = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      const baseRenderer = String(gl.getParameter(gl.RENDERER) || '');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /swiftshader|llvmpipe|software|microsoft basic render|mesa offscreen|lavapipe|subzero/i.test(
+        `${unmasked} ${baseRenderer}`,
+      );
+    } catch {
+      return true;
+    }
+  };
+
   const sig = (el) => {
     if (!el || el.nodeType !== 1) return 'node';
     const id = el.id ? `#${el.id}` : '';
@@ -637,12 +991,15 @@ function installMotionCollector() {
     return 1;
   };
 
-  const isFixedOrSticky = (el) => {
+  const positioningFlags = (el) => {
+    let fixed = false;
+    let sticky = false;
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
       const pos = getComputedStyle(node).position;
-      if (pos === 'fixed' || pos === 'sticky') return true;
+      if (pos === 'fixed') fixed = true;
+      else if (pos === 'sticky') sticky = true;
     }
-    return false;
+    return { fixed, sticky };
   };
 
   let nextId = 1;
@@ -757,7 +1114,14 @@ function installMotionCollector() {
   };
 
   const state = {
-    steady: true,
+    steady: false,
+    epoch: 0,
+    wheelActive: false,
+    lastRafTs: null,
+    rafDeltas: [],
+    peakActiveWebglCanvases: 0,
+    peakPlayingVideos: 0,
+    peakConcurrentGpuPlates: 0,
     beforeMount: [],
     afterMount: [],
     afterCaptured: false,
@@ -768,8 +1132,48 @@ function installMotionCollector() {
     running: true,
   };
 
+  const sampleGpuSurfaces = (nowTs) => {
+    let activeWebgl = 0;
+    for (const c of document.querySelectorAll('canvas')) {
+      if (!webglCanvases.has(c)) continue;
+      const r = c.getBoundingClientRect();
+      if (r.width < 32 || r.height < 32 || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      if (effectiveOpacity(c) <= 0.05) continue;
+      const lastDraw = activeDrawCanvases.get(c);
+      const shaderHost = c.closest('[data-shader-surface]');
+      if ((lastDraw !== undefined && nowTs - lastDraw <= 240) || shaderHost?.dataset?.shaderReady === 'true') {
+        activeWebgl += 1;
+      }
+    }
+    let playingVideos = 0;
+    for (const v of document.querySelectorAll('video')) {
+      if (v.paused || v.ended || v.readyState < 2) continue;
+      const r = v.getBoundingClientRect();
+      if (r.width < 32 || r.height < 32 || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      if (effectiveOpacity(v) <= 0.05) continue;
+      playingVideos += 1;
+    }
+    state.peakActiveWebglCanvases = Math.max(state.peakActiveWebglCanvases, activeWebgl);
+    state.peakPlayingVideos = Math.max(state.peakPlayingVideos, playingVideos);
+    state.peakConcurrentGpuPlates = Math.max(state.peakConcurrentGpuPlates, activeWebgl + playingVideos);
+  };
+
   window.__auditMotion = {
-    setSteady(v) { state.steady = Boolean(v); },
+    setSteady(v) {
+      const next = Boolean(v);
+      if (next && !state.steady) state.epoch += 1;
+      state.steady = next;
+    },
+    setWheelActive(v) {
+      state.wheelActive = Boolean(v);
+      state.lastRafTs = null;
+    },
+    isWebglCanvasActive(canvas) {
+      if (!canvas || !webglCanvases.has(canvas)) return false;
+      const lastDraw = activeDrawCanvases.get(canvas);
+      if (lastDraw !== undefined && performance.now() - lastDraw <= 600) return true;
+      return canvas.closest('[data-shader-surface]')?.dataset?.shaderReady === 'true';
+    },
     captureBefore() {
       if (!state.beforeMount.length) state.beforeMount = captureAboveFold();
     },
@@ -781,6 +1185,7 @@ function installMotionCollector() {
     },
     exportTelemetry() {
       state.running = false;
+      sampleGpuSurfaces(performance.now());
       const htmlStyle = getComputedStyle(document.documentElement);
       const bodyStyle = document.body ? getComputedStyle(document.body) : null;
       const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
@@ -797,6 +1202,13 @@ function installMotionCollector() {
         frameSamples: [...state.frameMap.values()],
         imagePeaks: [...state.imagePeaks.values()],
         transformDoubleOffsets,
+        rafDeltas: state.rafDeltas,
+        gpu: {
+          peakActiveWebglCanvases: state.peakActiveWebglCanvases,
+          peakPlayingVideos: state.peakPlayingVideos,
+          peakConcurrentGpuPlates: state.peakConcurrentGpuPlates,
+          isSoftwareRenderer: detectSoftwareGpu(),
+        },
         smoothScroll: {
           htmlScrollBehavior: htmlStyle.scrollBehavior || 'auto',
           bodyScrollBehavior: bodyStyle?.scrollBehavior || 'auto',
@@ -815,17 +1227,41 @@ function installMotionCollector() {
   }, { once: true });
 
   const mo = new MutationObserver(() => {
-    if (document.documentElement.dataset.motionReady === 'true' && !state.afterCaptured) {
+    if (document.documentElement?.dataset.motionReady === 'true' && !state.afterCaptured) {
       window.__auditMotion.captureAfter();
       setTimeout(() => window.__auditMotion.captureAfter(), 60);
       setTimeout(() => window.__auditMotion.captureAfter(), 160);
     }
   });
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-ready'] });
+  let moAttached = false;
+  const attachMotionObserver = () => {
+    if (moAttached || !document.documentElement) return;
+    moAttached = true;
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion-ready'] });
+  };
+  attachMotionObserver();
+  if (!moAttached) {
+    document.addEventListener('readystatechange', attachMotionObserver);
+    document.addEventListener('DOMContentLoaded', attachMotionObserver, { once: true });
+  }
 
   const sampleFrame = (t) => {
+    if (!moAttached) attachMotionObserver();
     if (!state.running) return;
+    if (state.wheelActive) {
+      if (state.lastRafTs !== null) {
+        const dt = t - state.lastRafTs;
+        if (dt > 0 && dt < 2000 && state.rafDeltas.length < 1200) {
+          state.rafDeltas.push(dt);
+        }
+      }
+      state.lastRafTs = t;
+    } else {
+      state.lastRafTs = null;
+    }
+
     if (document.body) {
+      sampleGpuSurfaces(t);
       recordTweenAxes();
       sampleDoubleOffsetTargets(state.doubleOffsets, true);
       const gsapRef = window.__baselineMotion?.gsap || window.gsap || null;
@@ -842,13 +1278,16 @@ function installMotionCollector() {
           state.frameMap.set(id, track);
         }
         if (track.frames.length < 360) {
+          const posFlags = positioningFlags(el);
           track.frames.push({
             t,
             scrollY: window.scrollY,
             top: r.top,
             scale: transformScale(el),
-            fixedOrSticky: isFixedOrSticky(el),
+            fixedOrSticky: posFlags.fixed,
+            sticky: posFlags.sticky && !posFlags.fixed,
             steady: state.steady,
+            epoch: state.epoch,
           });
         }
         if (gsapRef?.getTweensOf) {
@@ -963,6 +1402,36 @@ function samplePinnedStageInPage(stageIndex) {
     return op;
   };
 
+  const hasObscuringFill = (el) => {
+    const checkStyle = (node) => {
+      const cs = getComputedStyle(node);
+      if (cs.backdropFilter && cs.backdropFilter !== 'none') return true;
+      if (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none') return true;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+      const bg = String(cs.backgroundColor || '').trim();
+      if (!bg || bg === 'transparent') return false;
+      const rgba = /^rgba?\(([^)]+)\)/i.exec(bg);
+      if (rgba) {
+        const parts = rgba[1].split(/[,/]/).map((s) => s.trim()).filter(Boolean);
+        if (parts.length >= 4) return Number.parseFloat(parts[3]) >= 0.2;
+        return true;
+      }
+      if (/^oklch\(/i.test(bg)) {
+        const slash = bg.split('/')[1];
+        if (slash) return Number.parseFloat(slash) >= 0.2;
+        return true;
+      }
+      return true;
+    };
+    if (checkStyle(el)) return true;
+    const hr = el.getBoundingClientRect();
+    for (const child of el.children) {
+      const cr = child.getBoundingClientRect();
+      if (cr.width >= hr.width * 0.65 && cr.height >= 24 && checkStyle(child)) return true;
+    }
+    return false;
+  };
+
   const scaleOf = (el) => {
     const m = /^matrix(?:3d)?\(([^)]+)\)/.exec(getComputedStyle(el).transform);
     if (!m) return 1;
@@ -971,17 +1440,35 @@ function samplePinnedStageInPage(stageIndex) {
   };
 
   const stageRect = stage.getBoundingClientRect();
-  const pinned = stageRect.top <= 96 && stageRect.bottom >= window.innerHeight * 0.5;
+  const stageArea = Math.max(1, stageRect.width * stageRect.height);
+  const rawStickyTop = Number.parseFloat(getComputedStyle(stage).top);
+  const minPinnedTop = Number.isFinite(rawStickyTop) ? Math.min(-8, rawStickyTop - 8) : -8;
+  const pinned = stageRect.top >= minPinnedTop && stageRect.top <= 96 && stageRect.bottom >= window.innerHeight * 0.5;
+  const isZSandwich = Boolean(
+    stage.hasAttribute('data-z-sandwich') ||
+      stage.closest('[data-z-sandwich]') ||
+      stage.querySelector('[data-z-sandwich]'),
+  );
 
   let headerBottom = 0;
+  const obscuringHeaders = [];
   for (const hdr of document.querySelectorAll('header, [role="banner"], [data-sticky-header]')) {
     if (hdr === stage || stage.contains(hdr) || hdr.contains(stage)) continue;
     const hs = getComputedStyle(hdr);
     if (hs.display === 'none' || hs.visibility === 'hidden') continue;
     if (hs.position !== 'fixed' && hs.position !== 'sticky') continue;
     const hr = hdr.getBoundingClientRect();
-    if (hr.top <= 4 && hr.height > 0 && hr.height < window.innerHeight * 0.25) {
+    if (hr.top <= 8 && hr.height >= 24 && hr.height < window.innerHeight * 0.25) {
       headerBottom = Math.max(headerBottom, hr.bottom);
+      if (hr.width >= window.innerWidth * 0.5 && effectiveAlpha(hdr) >= 0.35 && hasObscuringFill(hdr)) {
+        obscuringHeaders.push({
+          sig: sig(hdr),
+          top: Math.max(0, hr.top),
+          bottom: hr.bottom,
+          left: hr.left,
+          right: hr.right,
+        });
+      }
     }
   }
   const visibleTop = Math.max(0, stageRect.top, headerBottom);
@@ -1008,12 +1495,53 @@ function samplePinnedStageInPage(stageIndex) {
     return matches ? matches.slice(0, 8).map((v) => Number(Number(v).toFixed(2))) : [];
   };
 
-  const visualSet = new Set([...stage.children]);
-  for (const el of stage.querySelectorAll('[style*="clip-path"], [data-aperture-plate], figure, picture, img, svg path, svg line, svg polyline, svg circle, svg rect')) {
-    if (visualSet.size >= 32) break;
-    visualSet.add(el);
+  const MICRO_PROGRESS_SEL =
+    '[role="progressbar"], progress, [data-aperture-progress], [data-rack-progress], [data-scroll-progress]';
+  const isMicroIndicator = (el, r) => {
+    if (r.width < 2 || r.height < 2) return true;
+    if (el.matches?.(MICRO_PROGRESS_SEL) || el.closest?.(MICRO_PROGRESS_SEL)) return true;
+    const area = r.width * r.height;
+    if ((r.height <= 6 || r.width <= 6) && area < stageArea * 0.008) return true;
+    const isSvgNode = el.namespaceURI === 'http://www.w3.org/2000/svg' || el.tagName?.toLowerCase() === 'svg';
+    if (isSvgNode) {
+      const diag = Math.hypot(r.width, r.height);
+      if (area < stageArea * 0.015 || diag < 24) return true;
+    }
+    return false;
+  };
+
+  const visualSet = new Set();
+  for (const child of stage.children) {
+    const r = child.getBoundingClientRect();
+    if (!isMicroIndicator(child, r)) visualSet.add(child);
   }
-  const childStates = [...visualSet].slice(0, 32).map((child) => {
+  const extraVisualSelector = [
+    '[style*="clip-path"]',
+    '[style*="transform"]',
+    '[data-aperture-plate]',
+    '[data-stage-plate]',
+    '[data-z-plane]',
+    '[data-rack-track]',
+    '[data-plate-parallax]',
+    'figure',
+    'picture',
+    'img',
+    'canvas',
+    'video',
+    'svg path',
+    'svg line',
+    'svg polyline',
+    'svg circle',
+    'svg rect',
+  ].join(', ');
+  for (const el of stage.querySelectorAll(extraVisualSelector)) {
+    if (visualSet.size >= 36) break;
+    const r = el.getBoundingClientRect();
+    if (!isMicroIndicator(el, r)) visualSet.add(el);
+  }
+
+  const scrollBucket = Math.round(window.scrollY / 24);
+  const childStates = [...visualSet].slice(0, 36).map((child) => {
     const r = child.getBoundingClientRect();
     const cs = getComputedStyle(child);
     const clipPath = cs.clipPath && cs.clipPath !== 'none' ? cs.clipPath : 'none';
@@ -1021,14 +1549,28 @@ function samplePinnedStageInPage(stageIndex) {
     const rawOffset = isSvg ? parseFloat(cs.strokeDashoffset) : NaN;
     const dashOffset = Number.isFinite(rawOffset) ? Number(rawOffset.toFixed(2)) : null;
     const dashNums = isSvg && cs.strokeDasharray && cs.strokeDasharray !== 'none' ? parseNums(cs.strokeDasharray) : [];
+    const alpha = effectiveAlpha(child);
+    const tag = child.tagName?.toLowerCase();
+    let mediaActive = false;
+    let videoTime = null;
+    if (r.width >= 120 && r.height >= 120 && alpha >= 0.25) {
+      if (tag === 'canvas' && window.__auditMotion?.isWebglCanvasActive?.(child)) {
+        mediaActive = true;
+      } else if (tag === 'video' && !child.paused && !child.ended && child.readyState >= 2) {
+        mediaActive = true;
+        videoTime = Number((child.currentTime || 0).toFixed(2));
+      }
+    }
     return {
       x: Math.round(r.left - stageRect.left),
       y: Math.round(r.top - stageRect.top),
       scale: Number(scaleOf(child).toFixed(4)),
-      opacity: Number(effectiveAlpha(child).toFixed(4)),
+      opacity: Number(alpha.toFixed(4)),
       ...(clipPath !== 'none' ? { clipPath, clipNums: parseNums(clipPath) } : {}),
       ...(dashOffset !== null ? { dashOffset } : {}),
       ...(dashNums.length ? { dashNums } : {}),
+      ...(mediaActive ? { mediaActive: true, scrollBucket } : {}),
+      ...(videoTime !== null ? { videoTime } : {}),
     };
   });
 
@@ -1038,7 +1580,6 @@ function samplePinnedStageInPage(stageIndex) {
     if (el.closest('[hidden], template, [aria-hidden="true"]')) continue;
     const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
     if (!text) continue;
-    // Keep leaf-most text elements so parent containers don't double-count against their own children.
     if ([...el.children].some((c) => (c.innerText || c.textContent || '').trim().length > 0)) continue;
     textEls.push(el);
   }
@@ -1075,6 +1616,46 @@ function samplePinnedStageInPage(stageIndex) {
     });
   }
 
+  // Check for stage release header slice: stage has unpinned (stageRect.top < -4) while still filling
+  // >= 48% of the viewport, and visible stage headings/controls slide underneath an obscuring header bar.
+  const headerSlices = [];
+  if (
+    !isZSandwich &&
+    obscuringHeaders.length > 0 &&
+    stageRect.top < -4 &&
+    stageRect.bottom > Math.max(headerBottom + 180, window.innerHeight * 0.48)
+  ) {
+    const stageSig = sig(stage);
+    for (const el of stage.querySelectorAll('h1, h2, h3, button, [role="tab"], [data-rack-step], summary')) {
+      if (el.closest('[hidden], template, [aria-hidden="true"], [data-z-sandwich]')) continue;
+      const alpha = effectiveAlpha(el);
+      if (alpha < 0.55) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 16 || r.height < 12) continue;
+      const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+      for (const hdr of obscuringHeaders) {
+        const overlapX = Math.min(r.right, hdr.right) - Math.max(r.left, hdr.left);
+        if (overlapX < 24) continue;
+        if (r.top < hdr.bottom - 4 && r.bottom > hdr.top + 4) {
+          const slicePx = Math.min(r.bottom, hdr.bottom) - Math.max(r.top, hdr.top);
+          if (slicePx >= 4) {
+            headerSlices.push({
+              scrollY: window.scrollY,
+              target: stageSig,
+              stageSig,
+              itemSig: sig(el),
+              text,
+              headerSig: hdr.sig,
+              slicePx,
+              cause: 'stage-release-slice',
+              zSandwich: false,
+            });
+          }
+        }
+      }
+    }
+  }
+
   return {
     scrollY: window.scrollY,
     pinned,
@@ -1084,6 +1665,292 @@ function samplePinnedStageInPage(stageIndex) {
     childStates,
     boxes,
     clipped,
+    headerSlices,
+  };
+}
+
+function samplePageStopInPage(auditColumns = true) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const scrollY = window.scrollY;
+
+  const sig = (el) => {
+    const id = el.id ? `#${el.id}` : '';
+    const cls = el.classList?.length ? `.${[...el.classList].slice(0, 2).join('.')}` : '';
+    return `${el.tagName.toLowerCase()}${id}${cls}`;
+  };
+
+  const effectiveAlpha = (el) => {
+    let op = 1;
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      const s = getComputedStyle(node);
+      if (s.display === 'none' || s.visibility === 'hidden') return 0;
+      if (/^inset\(\s*(?:[5-9]\d|100)%|^circle\(\s*0(?:px|%)?[\s)]/.test(s.clipPath || '')) return 0;
+      op *= parseFloat(s.opacity) || 0;
+      if (op === 0) return 0;
+    }
+    return op;
+  };
+
+  const hasObscuringFill = (el) => {
+    const checkStyle = (node) => {
+      const cs = getComputedStyle(node);
+      if (cs.backdropFilter && cs.backdropFilter !== 'none') return true;
+      if (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none') return true;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+      const bg = String(cs.backgroundColor || '').trim();
+      if (!bg || bg === 'transparent') return false;
+      const rgba = /^rgba?\(([^)]+)\)/i.exec(bg);
+      if (rgba) {
+        const parts = rgba[1].split(/[,/]/).map((s) => s.trim()).filter(Boolean);
+        if (parts.length >= 4) return Number.parseFloat(parts[3]) >= 0.2;
+        return true;
+      }
+      if (/^oklch\(/i.test(bg)) {
+        const slash = bg.split('/')[1];
+        if (slash) return Number.parseFloat(slash) >= 0.2;
+        return true;
+      }
+      return true;
+    };
+    if (checkStyle(el)) return true;
+    const hr = el.getBoundingClientRect();
+    for (const child of el.children) {
+      const cr = child.getBoundingClientRect();
+      if (cr.width >= hr.width * 0.65 && cr.height >= 24 && checkStyle(child)) return true;
+    }
+    return false;
+  };
+
+  let headerBottom = 0;
+  const obscuringHeaders = [];
+  const headerElements = new Set();
+  for (const hdr of document.querySelectorAll('header, [role="banner"], [data-sticky-header]')) {
+    const hs = getComputedStyle(hdr);
+    if (hs.display === 'none' || hs.visibility === 'hidden') continue;
+    if (hs.position !== 'fixed' && hs.position !== 'sticky') continue;
+    const hr = hdr.getBoundingClientRect();
+    if (hr.top <= 8 && hr.height >= 24 && hr.height < vh * 0.25) {
+      headerElements.add(hdr);
+      headerBottom = Math.max(headerBottom, hr.bottom);
+      if (hr.width >= vw * 0.5 && effectiveAlpha(hdr) >= 0.35 && hasObscuringFill(hdr)) {
+        obscuringHeaders.push({
+          el: hdr,
+          sig: sig(hdr),
+          top: Math.max(0, hr.top),
+          bottom: hr.bottom,
+          left: hr.left,
+          right: hr.right,
+        });
+      }
+    }
+  }
+
+  // 1. Under-offset position: sticky elements outside stages colliding with obscuring header bars.
+  const headerSlices = [];
+  if (obscuringHeaders.length > 0) {
+    for (const el of document.querySelectorAll('main *')) {
+      if (headerElements.has(el)) continue;
+      if (el.hasAttribute('data-audit-motion-stage') || el.closest('[data-audit-motion-stage], [data-z-sandwich]')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'sticky') continue;
+      const stickyTop = Number.parseFloat(cs.top);
+      if (!Number.isFinite(stickyTop)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 24 || r.height < 16 || r.height >= vh * 0.5) continue;
+      // Confirm the element is actively stuck at its sticky top offset.
+      if (Math.abs(r.top - stickyTop) > 3) continue;
+      if (effectiveAlpha(el) < 0.55) continue;
+      for (const hdr of obscuringHeaders) {
+        if (stickyTop >= hdr.bottom - 4) continue;
+        const overlapX = Math.min(r.right, hdr.right) - Math.max(r.left, hdr.left);
+        if (overlapX < 24) continue;
+        if (r.top < hdr.bottom - 4 && r.bottom > hdr.top + 4) {
+          const slicePx = Math.min(r.bottom, hdr.bottom) - Math.max(r.top, hdr.top);
+          if (slicePx >= 4) {
+            const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+            headerSlices.push({
+              scrollY,
+              target: sig(el),
+              itemSig: sig(el),
+              text,
+              headerSig: hdr.sig,
+              slicePx,
+              cause: 'under-offset-sticky',
+              zSandwich: false,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Asymmetric column void inspection on desktop widths.
+  const containers = [];
+  if (auditColumns && vw >= 1024) {
+    const EXEMPT_VOID_SEL =
+      '[data-z-sandwich], [data-audit-void-ok], [data-audit-motion-stage], [data-sticky-stage], [data-pinned], .media-stage';
+    const mergeIntervals = (intervals, minY, maxY) => {
+      const span = maxY - minY;
+      if (span <= 0 || !intervals.length) return 0;
+      const clipped = intervals
+        .map(([a, b]) => [Math.max(minY, a), Math.min(maxY, b)])
+        .filter(([a, b]) => b > a)
+        .sort((x, y) => x[0] - y[0]);
+      if (!clipped.length) return 0;
+      let covered = 0;
+      let [curA, curB] = clipped[0];
+      for (let i = 1; i < clipped.length; i += 1) {
+        const [na, nb] = clipped[i];
+        if (na <= curB + 4) {
+          curB = Math.max(curB, nb);
+        } else {
+          covered += curB - curA;
+          curA = na;
+          curB = nb;
+        }
+      }
+      covered += curB - curA;
+      return covered / span;
+    };
+
+    const collectLeafIntervals = (rootEl) => {
+      const intervals = [];
+      const LEAF_SEL =
+        'h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, img, picture, video, canvas, svg, table, pre, a, button, input, textarea, select, [role="img"], [data-shader-surface], [data-ambient-video], .ui-specimen';
+      const BLOCK_INNER_SEL = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, img, video, canvas, svg, table, pre';
+      const candidates = [
+        ...(rootEl.matches?.(LEAF_SEL) ? [rootEl] : []),
+        ...rootEl.querySelectorAll(LEAF_SEL),
+      ];
+      for (const leaf of candidates) {
+        if (leaf.closest('[hidden], template')) continue;
+        const tag = leaf.tagName.toLowerCase();
+        const isVisualPlate =
+          /^(?:img|picture|video|canvas|svg)$/.test(tag) ||
+          leaf.matches?.('[role="img"], [data-shader-surface], [data-ambient-video], .ui-specimen');
+        if (!isVisualPlate && leaf.closest('[aria-hidden="true"]')) continue;
+        const isMediaOrControl = isVisualPlate || /^(?:a|button|input|textarea|select)$/.test(tag);
+        if (!isMediaOrControl && leaf.querySelector(BLOCK_INNER_SEL)) continue;
+        if (effectiveAlpha(leaf) < 0.2) continue;
+        const lr = leaf.getBoundingClientRect();
+        if (lr.width < 4 || lr.height < 4) continue;
+        intervals.push([lr.top, lr.bottom]);
+      }
+      if (!intervals.length && getComputedStyle(rootEl).backgroundImage !== 'none' && effectiveAlpha(rootEl) >= 0.2) {
+        const rr = rootEl.getBoundingClientRect();
+        if (rr.width >= 4 && rr.height >= 4) intervals.push([rr.top, rr.bottom]);
+      }
+      return intervals;
+    };
+
+    const hasFullBandBackdrop = (el, cr) => {
+      const sectionHost = el.closest('section, .section') || el;
+      for (const media of sectionHost.querySelectorAll('img, video, canvas, [data-shader-surface], [data-ambient-video]')) {
+        const mr = media.getBoundingClientRect();
+        if (mr.width >= vw * 0.78 && mr.height >= Math.min(cr.height, vh) * 0.75 && effectiveAlpha(media) >= 0.25) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      const seenContainers = new Set();
+      for (const cand of mainEl.querySelectorAll('.column-grid, .grid, section > div, section')) {
+        if (seenContainers.has(cand)) continue;
+        if (cand.matches(EXEMPT_VOID_SEL) || cand.closest(EXEMPT_VOID_SEL) || cand.querySelector('[data-z-sandwich], [data-audit-motion-stage]')) {
+          continue;
+        }
+        const cs = getComputedStyle(cand);
+        if (cs.display !== 'grid' && cs.display !== 'flex') continue;
+        const cr = cand.getBoundingClientRect();
+        if (cr.width < vw * 0.68 || cr.height < vh * 0.45) continue;
+        const visTop = Math.max(headerBottom, 0, cr.top);
+        const visBottom = Math.min(vh, cr.bottom);
+        const visH = visBottom - visTop;
+        if (visH < Math.min(180, vh * 0.2)) continue;
+
+        const cols = [...cand.children].filter((child) => {
+          if (child.hidden || child.hasAttribute('hidden')) return false;
+          const s = getComputedStyle(child);
+          if (s.display === 'none' || s.visibility === 'hidden' || s.position === 'absolute' || s.position === 'fixed') return false;
+          const r = child.getBoundingClientRect();
+          return r.width >= 80;
+        });
+        if (cols.length < 2 || cols.length > 4) continue;
+
+        const colBoxes = cols.map((col) => ({ col, rect: col.getBoundingClientRect() })).sort((a, b) => a.rect.left - b.rect.left);
+        // Verify columns actually sit side-by-side horizontally rather than stacked rows.
+        const firstBox = colBoxes[0].rect;
+        const lastBox = colBoxes[colBoxes.length - 1].rect;
+        if (lastBox.left < firstBox.right - 12) continue;
+        if (hasFullBandBackdrop(cand, cr)) continue;
+
+        seenContainers.add(cand);
+        let voidId = cand.dataset.auditVoidId;
+        if (!voidId) {
+          const seq = Number(document.documentElement.dataset.auditVoidSeq || '0') + 1;
+          document.documentElement.dataset.auditVoidSeq = String(seq);
+          voidId = `void-${seq}`;
+          cand.dataset.auditVoidId = voidId;
+        }
+        // Evaluate horizontal split seams between adjacent column groups.
+        for (let splitIdx = 1; splitIdx < colBoxes.length; splitIdx += 1) {
+          const leftGroup = colBoxes.slice(0, splitIdx);
+          const rightGroup = colBoxes.slice(splitIdx);
+          const leftMaxRight = Math.max(...leftGroup.map((g) => g.rect.right));
+          const rightMinLeft = Math.min(...rightGroup.map((g) => g.rect.left));
+          if (rightMinLeft < leftMaxRight - 12) continue;
+          const seamX = (leftMaxRight + rightMinLeft) / 2;
+          const leftShare = seamX / vw;
+          const rightShare = (vw - seamX) / vw;
+          if (leftShare < 0.55 && rightShare < 0.55) continue;
+
+          const leftCov = mergeIntervals(
+            leftGroup.flatMap((g) => collectLeafIntervals(g.col)),
+            visTop,
+            visBottom,
+          );
+          const rightCov = mergeIntervals(
+            rightGroup.flatMap((g) => collectLeafIntervals(g.col)),
+            visTop,
+            visBottom,
+          );
+
+          if (rightShare >= 0.55) {
+            containers.push({
+              id: voidId,
+              sig: sig(cand),
+              voidSide: 'right',
+              voidWidthShare: Number(rightShare.toFixed(4)),
+              sparseCoverage: Number(rightCov.toFixed(4)),
+              denseCoverage: Number(leftCov.toFixed(4)),
+              docTop: Math.round(scrollY + visTop),
+              docBottom: Math.round(scrollY + visBottom),
+            });
+          } else if (leftShare >= 0.55) {
+            containers.push({
+              id: voidId,
+              sig: sig(cand),
+              voidSide: 'left',
+              voidWidthShare: Number(leftShare.toFixed(4)),
+              sparseCoverage: Number(leftCov.toFixed(4)),
+              denseCoverage: Number(rightCov.toFixed(4)),
+              docTop: Math.round(scrollY + visTop),
+              docBottom: Math.round(scrollY + visBottom),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    scrollY,
+    headerSlices,
+    containers,
   };
 }
 
@@ -1233,7 +2100,7 @@ export async function auditMotion(options, hooks = {}) {
       for (const width of options.widths) {
         const height = heightForWidth(width);
 
-        // Pass 1: full motion with real wheel profiles.
+        // Pass 1: full motion with real wheel profiles + full-page stop sweep.
         const context = await browser.newContext({
           viewport: { width, height },
           deviceScaleFactor: width < 500 ? 2 : 1,
@@ -1254,19 +2121,28 @@ export async function auditMotion(options, hooks = {}) {
         // Pre-scroll interactive Flip filter check (catches ScrollTrigger.batch() items stuck at opacity: 0).
         const filterProbes = width >= 768 ? await probeInteractiveFilters(page) : [];
 
-        // Discover sticky/pinned tracks and scrub them across 25+ real wheel increments.
+        // Discover sticky/pinned tracks and scrub them across real wheel increments,
+        // extending into the release window (+ Math.round(height * 0.55)).
         const stages = await page.evaluate(discoverPinnedStagesInPage);
         const stickyStages = [];
         const stageSnapshots = [];
+        const headerSlices = [];
+        const releaseWindowPx = Math.round(height * 0.55);
 
         for (const stage of stages) {
-          // Scroll up to the start of the stage first.
+          await page.evaluate(() => {
+            window.__auditMotion?.setSteady(false);
+            window.__auditMotion?.setWheelActive(false);
+          });
           await page.evaluate((y) => window.scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.max(0, stage.startY - 40));
           await page.waitForTimeout(120);
-          await page.evaluate(() => window.__auditMotion?.setSteady(true));
+          await page.evaluate(() => {
+            window.__auditMotion?.setSteady(true);
+            window.__auditMotion?.setWheelActive(true);
+          });
 
-          const span = Math.max(200, stage.endY - stage.startY + 80);
-          const stepsCount = Math.max(28, Math.min(60, Math.ceil(span / 40)));
+          const span = Math.max(200, stage.endY - stage.startY + releaseWindowPx);
+          const stepsCount = Math.max(30, Math.min(72, Math.ceil(span / 40)));
           const dy = Math.max(12, Math.round(span / stepsCount));
           const samples = [];
           const steps = [];
@@ -1283,20 +2159,31 @@ export async function auditMotion(options, hooks = {}) {
                 boxes: snap.boxes,
                 clipped: snap.clipped,
               });
+              if (Array.isArray(snap.headerSlices) && snap.headerSlices.length) {
+                headerSlices.push(...snap.headerSlices);
+              }
             }
             if (s < stepsCount) {
               await page.mouse.wheel(0, dy);
               await page.waitForTimeout(24);
             }
           }
+          await page.evaluate(() => window.__auditMotion?.setWheelActive(false));
           stickyStages.push({ sig: stage.sig, innerHeight: height, samples });
           stageSnapshots.push({ stageSig: stage.sig, steps });
         }
 
         // Scroll profile 1: slow steady wheel scrub from top.
-        await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
-        await page.waitForTimeout(80);
-        await page.evaluate(() => window.__auditMotion?.setSteady(true));
+        await page.evaluate(() => {
+          window.__auditMotion?.setSteady(false);
+          window.__auditMotion?.setWheelActive(false);
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        });
+        await page.waitForTimeout(100);
+        await page.evaluate(() => {
+          window.__auditMotion?.setSteady(true);
+          window.__auditMotion?.setWheelActive(true);
+        });
         const maxScroll = await page.evaluate(() => Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
         const slowSteps = Math.min(18, Math.max(6, Math.ceil(maxScroll / 160)));
         for (let i = 0; i < slowSteps; i += 1) {
@@ -1321,9 +2208,73 @@ export async function auditMotion(options, hooks = {}) {
           await page.waitForTimeout(16);
         }
         await page.waitForTimeout(180);
+        await page.evaluate(() => window.__auditMotion?.setWheelActive(false));
+
+        // Full-page 0..maxScroll geometry stop sweep (catches lower-page asymmetric column voids and under-offset sticky slices).
+        const columnVoidStops = [];
+        if (maxScroll > 0) {
+          const stopStepPx = Math.max(72, Math.round(height * 0.085));
+          const maxStops = Math.min(84, Math.ceil(maxScroll / stopStepPx) + 1);
+          for (let sIdx = 0; sIdx < maxStops; sIdx += 1) {
+            const targetY = sIdx === maxStops - 1 ? maxScroll : Math.min(maxScroll, sIdx * stopStepPx);
+            await page.evaluate((y) => {
+              window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+              window.__baselineMotion?.ScrollTrigger?.update?.();
+            }, targetY);
+            await page.waitForTimeout(18);
+            const stopSnap = await page.evaluate(samplePageStopInPage, width >= 1024);
+            if (stopSnap) {
+              if (Array.isArray(stopSnap.headerSlices) && stopSnap.headerSlices.length) {
+                headerSlices.push(...stopSnap.headerSlices);
+              }
+              if (width >= 1024) {
+                columnVoidStops.push({
+                  scrollY: stopSnap.scrollY,
+                  containers: stopSnap.containers,
+                });
+              }
+            }
+            if (targetY >= maxScroll) break;
+          }
+        }
 
         const rawTelemetry = await page.evaluate(() => window.__auditMotion?.exportTelemetry?.() || {});
+        if (Array.isArray(rawTelemetry.imagePeaks) && rawTelemetry.imagePeaks.length > 0) {
+          // Resolve true decoded pixel bounds for srcset/sizes images (DOM img.naturalWidth is density-normalized by sizes).
+          rawTelemetry.imagePeaks = await page.evaluate(
+            async (peaks) =>
+              Promise.all(
+                peaks.map((item) => {
+                  if (!item?.src || /\.svg(?:[?#]|$)/i.test(item.src) || /^data:image\/svg\+xml/i.test(item.src)) {
+                    return item;
+                  }
+                  return new Promise((resolve) => {
+                    const probe = new Image();
+                    let done = false;
+                    const settle = (val) => {
+                      if (done) return;
+                      done = true;
+                      clearTimeout(timer);
+                      resolve(val);
+                    };
+                    const timer = setTimeout(() => settle(item), 4000);
+                    probe.onload = () =>
+                      settle({
+                        ...item,
+                        naturalWidth: probe.naturalWidth || item.naturalWidth,
+                        naturalHeight: probe.naturalHeight || item.naturalHeight,
+                      });
+                    probe.onerror = () => settle(item);
+                    probe.src = item.src;
+                  });
+                }),
+              ),
+            rawTelemetry.imagePeaks,
+          );
+        }
         await context.close();
+
+        const rafStats = computeRafStats(rawTelemetry.rafDeltas);
 
         // Pass 2: prefers-reduced-motion: reduce check.
         const reducedCtx = await browser.newContext({
@@ -1340,12 +2291,15 @@ export async function auditMotion(options, hooks = {}) {
         const routeGlitches = evaluateMotionTelemetry(
           {
             ...rawTelemetry,
+            rafStats,
             stickyStages,
             stageSnapshots,
+            headerSlices,
+            columnVoidStops,
             filterProbes,
             reducedMotionElements,
           },
-          { route, width },
+          { route, width, innerHeight: height, maxRafP95: options.maxRafP95 },
         );
         glitches.push(...routeGlitches);
         summaries.push({
@@ -1353,6 +2307,14 @@ export async function auditMotion(options, hooks = {}) {
           width,
           stagesAudited: stages.length,
           glitchCount: routeGlitches.length,
+          rafP50Ms: rafStats.rafP50Ms,
+          rafP95Ms: rafStats.rafP95Ms,
+          rafMaxMs: rafStats.rafMaxMs,
+          rafSamples: rafStats.rafSamples,
+          isSoftwareRenderer: Boolean(rawTelemetry.gpu?.isSoftwareRenderer),
+          peakActiveWebglCanvases: Number(rawTelemetry.gpu?.peakActiveWebglCanvases ?? 0),
+          peakPlayingVideos: Number(rawTelemetry.gpu?.peakPlayingVideos ?? 0),
+          peakConcurrentGpuPlates: Number(rawTelemetry.gpu?.peakConcurrentGpuPlates ?? 0),
         });
         hooks.progress?.(`${route} @ ${width}px: ${routeGlitches.length} glitch${routeGlitches.length === 1 ? '' : 'es'}`);
 
@@ -1366,17 +2328,20 @@ export async function auditMotion(options, hooks = {}) {
             reducedMotion: 'no-preference',
           });
           const laptopPage = await laptopCtx.newPage();
+          await laptopPage.addInitScript(installMotionCollector);
           await laptopPage.goto(url, { waitUntil: 'load', timeout: 60000 });
           await laptopPage.waitForTimeout(350);
           await laptopPage.mouse.move(Math.round(laptopWidth / 2), Math.round(laptopHeight / 2));
           const laptopStages = await laptopPage.evaluate(discoverPinnedStagesInPage);
           const laptopSticky = [];
           const laptopSnaps = [];
+          const laptopSlices = [];
+          const laptopReleasePx = Math.round(laptopHeight * 0.55);
           for (const stage of laptopStages) {
             await laptopPage.evaluate((y) => window.scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.max(0, stage.startY - 40));
             await laptopPage.waitForTimeout(100);
-            const span = Math.max(200, stage.endY - stage.startY + 80);
-            const stepsCount = Math.max(16, Math.min(36, Math.ceil(span / 60)));
+            const span = Math.max(200, stage.endY - stage.startY + laptopReleasePx);
+            const stepsCount = Math.max(18, Math.min(44, Math.ceil(span / 55)));
             const dy = Math.max(16, Math.round(span / stepsCount));
             const samples = [];
             const steps = [];
@@ -1392,6 +2357,9 @@ export async function auditMotion(options, hooks = {}) {
                   boxes: snap.boxes,
                   clipped: snap.clipped,
                 });
+                if (Array.isArray(snap.headerSlices) && snap.headerSlices.length) {
+                  laptopSlices.push(...snap.headerSlices);
+                }
               }
               if (s < stepsCount) {
                 await laptopPage.mouse.wheel(0, dy);
@@ -1403,8 +2371,8 @@ export async function auditMotion(options, hooks = {}) {
           }
           await laptopCtx.close();
           const laptopGlitches = evaluateMotionTelemetry(
-            { stickyStages: laptopSticky, stageSnapshots: laptopSnaps },
-            { route, width: laptopWidth },
+            { stickyStages: laptopSticky, stageSnapshots: laptopSnaps, headerSlices: laptopSlices },
+            { route, width: laptopWidth, innerHeight: laptopHeight },
           );
           glitches.push(...laptopGlitches);
           summaries.push({
@@ -1434,7 +2402,7 @@ export async function auditMotion(options, hooks = {}) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log('Usage: npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--json] [--out report.json]');
+    console.log('Usage: npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--max-raf-p95 45] [--json] [--out report.json]');
     return;
   }
   options.base = await reachableBase(options.base);

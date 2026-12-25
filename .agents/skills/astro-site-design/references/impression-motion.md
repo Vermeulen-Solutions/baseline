@@ -7,11 +7,11 @@ Read this when the Art Direction Record selects `Motion Tier: impression` (the d
 - **`task`:** utility, documentation, directories, dashboards, and schedules. Keep pages still and direct; omit GSAP scroll choreography, Lenis, and scripted page curtains.
 - **`editorial`:** long-form publications, monographs, and reading rooms. Use display-to-body contrast, tonal ground cuts, and pure-CSS scroll-driven staging (`@supports (animation-timeline: view())`) on native scroll unless the record documents a scroll-smoothing dependency decision.
 - **`impression`:** run `npm run setup:impression -- --target . --apply` to scaffold:
-  - `src/lib/motion.ts` (`gsap@3.15.1` with `gsap.ticker.lagSmoothing(0)`, `MotionKit` exposing `scrollState`, `onScrollVelocity`, `pointerTo`, `tuning`, `scrubValue`, `parallaxValue`, and `isIncomingMorph`);
+  - `src/lib/motion.ts` (`gsap@3.15.1` with `gsap.ticker.lagSmoothing(0)`, `MotionKit` exposing `scrollState`, `onScrollVelocity`, `pointerTo`, `magnetic`, `cursorFollower`, `tuning`, `scrubValue`, `parallaxValue`, and `isIncomingMorph`, plus SPA `astro:before-swap` `motion-prep` continuity);
   - `src/components/MotionHead.astro` (synchronous FOUC-free head gate with a `2200ms` CSS safety fallback and automatic exemption for `[data-vt-morphed]` incoming View Transition morph targets);
   - `src/components/SmoothScroll.astro` (`lenis@1.3.28` **enabled by default**, `autoRaf: false` driven directly by `gsap.ticker` for zero two-RAF jitter; pass `--no-lenis` for form-heavy or directory-led sites, or `--lenis` explicitly);
   - `page-budget.json` (`scriptKB: 240` decoded script budget by default, or `scriptKB: 300` when `--webgl` installs `ogl@1.0.11`).
-  - Cross-page routing uses repaired MPA Cross-Document View Transitions (`SiteShell transitionStyle` + `MotionHead` morph awareness) by default; pass `--transitions` to scaffold self-contained `src/components/PageCurtain.astro` (~3 KB GSAP curtain over `<ClientRouter />`, zero external clone) whenever persistent `<ShaderSurface persistId>` or cross-route `Flip` is used (`--interlude-src` and `--css-scene` remain supported opt-ins).
+  - Cross-page routing uses repaired MPA Cross-Document View Transitions (`SiteShell transitionStyle` + `MotionHead` morph awareness) by default; pass `--transitions` to scaffold self-contained `src/components/PageCurtain.astro` (~3 KB GSAP curtain over `<ClientRouter />`, zero external clone, suppressing Astro's non-VT `[data-astro-transition-fallback]` fade automatically) whenever persistent `<ShaderSurface persistId>` or cross-route `Flip` is used (`--interlude-src` and `--css-scene` remain supported opt-ins).
 - **`custom`:** bespoke fixed-stage 2.5D worlds, WebGL/Three.js scenes, or stark zero-motion manifestos per [capability routing](../../site-art-direction/references/capability-routing.md).
 
 Core UI controls (`<details>`, `<dialog>`, menus, disclosures, forms) stay functional without JavaScript and follow [interaction-motion.md](interaction-motion.md). Under `prefers-reduced-motion: reduce`, or when script is disabled, every word, video poster, shader canvas, and image paints immediately in its settled readable layout.
@@ -44,7 +44,7 @@ Before writing page templates, lock **one signature `CustomEase` curve** matched
      - **Masthead splits and batch rows:** `SplitText` line-masked `<h1>` and `<h2>` entrances (`start: 'clamp(top 86%)', once: true`) and `ScrollTrigger.batch()` row entrances (`opacity: 0`, never `autoAlpha: 0`, with `focusin` reveal safety).
 4. **Act IV: Tactile interactive micro-choreography.**
    - Animate filter, tab, and specimen-mode changes with **`Flip`** (`Flip.getState()` -> DOM update -> `Flip.from()`).
-   - Drive zero-allocation 60fps pointer parallax, floating plates, or magnetic controls on `@media (hover: hover) and (pointer: fine)` surfaces via **`pointerTo(el, 'x', 0.35)`** (`gsap.quickTo()`).
+   - Drive zero-allocation 60fps magnetic controls, floating cursor badges, or stage drift on `@media (hover: hover) and (pointer: fine)` surfaces via **`magnetic(el, options)`**, **`cursorFollower(follower, options)`**, and **`pointerTo(el, 'x', 0.35)`** (`gsap.quickTo()`).
 5. **Act V: Monumental Closing Curtain (forbidding B2B sitemap footers on showcase routes).**
    - Close every `impression` showcase route on an art-directed **Act V Closing Curtain**: a full-viewport or tall grounded threshold combining a monumental `.display-fit` (`--display-fit-max: 22rem`) wordmark or invitation, an `<AmbientVideo>` or `<ShaderSurface>` backdrop, one decisive contact or commission threshold, and a single bottom hairline holding at most 3 to 4 essential links. Avoid multi-column small-type B2B sitemap footers (`audit:composition` flags cramped `>= 10`-link `<= 15px` utility footers on `impression`).
 
@@ -60,6 +60,7 @@ Every GSAP plugin — including all formerly Club GSAP plugins — is **100% fre
 | `reducedMotion` | `true` when `prefers-reduced-motion: reduce` matches |
 | `scrollState` & `onScrollVelocity(cb)` | Live `{ scroll, limit, velocity, direction, progress }` fed by `SmoothScroll.astro` (`baseline:lenis`) or native scroll fallback; returns an unsubscribe cleanup |
 | `pointerTo(target, prop, duration?, ease?)` | Thin `gsap.quickTo()` helper for 60fps cursor tracking without per-move tween allocation |
+| `magnetic(el, options?)` & `cursorFollower(follower, options?)` | Zero-allocation `gsap.quickTo()` tactile pull and cursor-following indicator helpers (auto-guarded on `(hover: hover) and (pointer: fine)`, reduced motion, and `?_edit`, with cached `DOMRect` and automatic lifecycle cleanup) |
 | `tuning`, `scrubValue(base)`, `parallaxValue(base)` | Live `--motion-scrub`, `--motion-parallax`, and `--lenis-lerp` multipliers updated whenever the owner drags Tune sliders in `npm run design:review` (`baseline:tune`) |
 | `isIncomingMorph(target?)` | `true` when `[data-vt-morphed]` or active `view-transition-name` indicates an incoming shared-element View Transition so arrival timelines skip hiding morphed elements |
 
@@ -68,7 +69,7 @@ Every GSAP plugin — including all formerly Club GSAP plugins — is **100% fre
 Match the selected showcase references' actual visual mediums rather than substituting flat CSS cards:
 
 - **Atmospheric muted video plates (`<AmbientVideo>`):** stage clean `.mp4` or `.webm` loops through `npm run media:prepare -- --source <clip> --out <stage> --preset preserve --reason "Muted atmospheric hero plate"` (magic-byte verified) and render `<AmbientVideo src={...} poster={posterAsset} alt="..." priority />`. It paints the optimized `<ResponsiveImage>` poster immediately for LCP, `prefers-reduced-motion: reduce`, `saveData`, and `?_edit`, lazy-hydrates video sources via `IntersectionObserver`, pauses offscreen, and supports `controls` for WCAG 2.2.2 pause/play.
-- **Token-coupled WebGL fragment shaders (`<ShaderSurface>`):** render `<ShaderSurface preset="caustics" speed={0.8} intensity={0.9} persistId="ground-shader" />` (`caustics`, `wash`, `cloth`, `grain`, or a custom `fragment` GLSL string). Zero npm dependencies, 1x1 canvas OKLCH token resolution (`--color-page`, `--color-surface`, `--color-action`), coupled automatically to `baseline:lenis` scroll velocity and fine-pointer coordinates, DPR-capped at `1.5`, rendering one static frame under `prefers-reduced-motion: reduce` and persisting across `<ClientRouter />` swaps when `persistId` is set.
+- **Token- and photo-coupled WebGL fragment shaders (`<ShaderSurface>`):** render `<ShaderSurface preset="glass" image={heroPhoto} alt="..." priority focus="50% 45%" />` for optical photo refraction (`refract`, `glass`, `ripple`, backed by a zero-LCP-penalty `<ResponsiveImage>` underlay that stays visible with zero WebGL contexts under `prefers-reduced-motion: reduce`), or `<ShaderSurface preset="caustics" speed={0.8} intensity={0.9} persistId="ground-shader" />` (`caustics`, `wash`, `cloth`, `grain`, or a custom `fragment` GLSL string) for living atmospheric grounds. Zero npm dependencies, 1x1 canvas OKLCH token resolution (`--color-page`, `--color-surface`, `--color-action`), coupled automatically to `baseline:lenis` scroll velocity and fine-pointer velocity, DPR-capped at `1.5`, and persisting across `<ClientRouter />` swaps when `persistId` is set (keeping concurrent active GPU surfaces within `audit:motion`'s `<= 2` WebGL / `<= 3` combined plate budget).
 - **Real-room and studio alpha cutouts (`design:craft -- aperture`):** extract foreground architecture, furniture, vessels, garments, or dishes from real photography with `npm run design:craft -- aperture <photo> --mode room --backend auto --subject "<noun>" --contact-shadow` (`--backend auto` tries lazy-cached local ONNX matting in `%LOCALAPPDATA%/baseline-onnx` or `~/.cache/baseline-onnx` via `--install-onnx`, then `GEMINI_API_KEY` segmentation when set, then offline edge flood-fill, all passing through alpha feathering, edge decontamination, and contact-shadow plate assembly).
 - **Floating preview indexes (`<IndexList preview previewMode="floating" vtTitle />`):** replace uniform thumbnail card grids and secondary `<dl>` tables with hairline rows whose floating image plate follows the cursor with critically damped 60fps easing.
 - **Two-ink prints (`design:craft -- ink`) and anti-banding grounds (`design:craft -- gradient`):** tactile halftone separations and dithered stage grounds.
@@ -176,6 +177,8 @@ registerMotion(({
   reducedMotion,
   onScrollVelocity,
   pointerTo,
+  magnetic,
+  cursorFollower,
   scrubValue,
   parallaxValue,
   isIncomingMorph,
@@ -266,23 +269,13 @@ registerMotion(({
     );
   }
 
-  // Act IV: Fine-pointer stage drift via pointerTo + Flip filter safety
-  const magnetic = document.querySelector<HTMLElement>('[data-pointer-drift]');
-  if (magnetic && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    const xTo = pointerTo(magnetic, 'x', 0.4);
-    const yTo = pointerTo(magnetic, 'y', 0.4);
-    const onMove = (e: PointerEvent) => {
-      const rect = magnetic.getBoundingClientRect();
-      xTo(((e.clientX - rect.left) / Math.max(rect.width, 1) - 0.5) * 18);
-      yTo(((e.clientY - rect.top) / Math.max(rect.height, 1) - 0.5) * 14);
-    };
-    const onLeave = () => { xTo(0); yTo(0); };
-    magnetic.addEventListener('pointermove', onMove);
-    magnetic.addEventListener('pointerleave', onLeave);
-    cleanups.push(() => {
-      magnetic.removeEventListener('pointermove', onMove);
-      magnetic.removeEventListener('pointerleave', onLeave);
-    });
+  // Act IV: Fine-pointer magnetic controls, cursor follower, and Flip filter safety
+  for (const cta of gsap.utils.toArray<HTMLElement>('[data-magnetic]')) {
+    magnetic(cta, { strengthX: 12, strengthY: 8 });
+  }
+  const follower = document.querySelector<HTMLElement>('[data-cursor-follower]');
+  if (follower) {
+    cursorFollower(follower, { scope: follower.closest('section') ?? undefined });
   }
 
   for (const group of gsap.utils.toArray<HTMLElement>('[data-flip-group]')) {
@@ -313,8 +306,8 @@ registerMotion(({
 
 On `Motion Tier: impression`, standalone static HTML mockups in `audit/visual-concepts/` cannot prove real GSAP timing, ticker-coupled Lenis inertia, `<AmbientVideo>`, or `<ShaderSurface>`. Fold direction comparison directly into **two live Astro variants inside the Stage 4.5 Kinetic Sandbox**:
 
-1. **Build two structurally distinct live Astro sandbox variants (Act I + Act II):** right after `/_styleguide` token calibration and `npm run setup:impression -- --target . --apply`, build the site shell plus two distinct Act I Hero + Act II Flagship Stage variants on live local Astro routes (or via `design:review` section remix variants `A` and `B`) using real copy, real prepared mediums (`<AmbientVideo>`, `<ShaderSurface>`, `design:craft -- aperture --mode room` cutouts), and two candidate `design:layout` / kinetic postures. Leave lower sections unbuilt until the winning sandbox variant is chosen.
-2. **Run deterministic wheel-scroll glitch detection:** run `npm run audit:motion -- --base <origin> --routes /` to catch FOUC flashes (`hero-fouc-flash`), CSS-vs-GSAP double transform offsets (`transform-percent-double-offset`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), laptop-height pinned clipping at `1280x800` (`pinned-stage-clip`), unrevealed `Flip` + `batch()` filter items (`interactive-filter-stuck`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
+1. **Build two structurally distinct live Astro sandbox variants (Act I + Act II):** right after `/_styleguide` token calibration and `npm run setup:impression -- --target . --apply`, deal borderless showcase layout grammars via `npm run design:layout -- --tier impression --avoid <prior-ids>` and build the site shell plus two distinct Act I Hero + Act II Flagship Stage variants on live local Astro routes (or via `design:review` section remix variants `A` and `B`) using real copy, real prepared mediums (`<AmbientVideo>`, `<ShaderSurface preset="glass|refract|ripple" image={...}>`, `design:craft -- aperture --mode room` cutouts), and two candidate kinetic postures. Leave lower sections unbuilt until the winning sandbox variant is chosen.
+2. **Run deterministic wheel-scroll glitch detection:** run `npm run audit:motion -- --base <origin> --routes /` to catch FOUC flashes (`hero-fouc-flash`), CSS-vs-GSAP double transform offsets (`transform-percent-double-offset`), transform collisions (`tween-conflict-snap`), dead pinned scroll plateaus (`sticky-dead-zone`), laptop-height pinned clipping at `1280x800` (`pinned-stage-clip`), releasing stage header collisions (`sticky-header-slice`), multi-column dead voids (`asymmetric-column-void`), concurrent WebGL/video overloads (`gpu-surface-budget`), wheel `rAF` stalls (`frame-pacing-jank`), unrevealed `Flip` + `batch()` filter items (`interactive-filter-stuck`), text overlaps, blurry mid-scroll upscaling (`dynamic-soft-photo`), and stuck reduced-motion states.
 3. **Capture and read the wheel filmstrip:** run `npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/sandbox-strip.png` and inspect every frame sequentially to confirm that entry, progression, peak, hold, and exit frames show coordinated multi-plane movement without frozen screens or snaps.
 4. **Calibrate physics live in `npm run design:review`:** serve the sandbox through `npm run design:review -- serve --proxy http://127.0.0.1:<port> --open`, dial the built-in **Motion scrub** (`--motion-scrub`), **Motion parallax** (`--motion-parallax`), and **Lenis lerp** (`--lenis-lerp`) Tune sliders alongside **Pause/Resume** across `1440`, `1366x768`, and `390`, check `prefers-reduced-motion: reduce`, and bake the winning token values into `:root` in `src/styles/global.css`.
 5. **Roll out Acts III, IV, and V across lower sections and secondary routes in Stage 5:** import `src/lib/site-motion.ts` once in `Base.astro` so primary and secondary routes share one grammar, build lower bands (`IndexList preview previewMode="floating" vtTitle`, `.parallax-frame`, `[data-band-curtain]`), close showcase routes with the **Act V Closing Curtain**, and verify every route.

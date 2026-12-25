@@ -1365,8 +1365,8 @@
       "static": "omit-until-explicitly-allowlisted"
     },
     "scripts/process-runner.mjs": {
-      "disposition": "emdash-only",
-      "static": "omit-until-explicitly-allowlisted"
+      "disposition": "shared",
+      "static": "copy"
     },
     "scripts/audit-html-integrity.mjs": {
       "disposition": "emdash-only",
