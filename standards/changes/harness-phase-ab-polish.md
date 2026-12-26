@@ -21,6 +21,7 @@ Fixes ten harness and review-canvas issues uncovered during Phase A and Phase B 
 - Focuses inline `Edit text` targets explicitly (`window.focus()`, `el.focus()`) and suppresses outer single-key shortcuts while inline editing is active.
 - Stamps `data-baseline-crop-target` once at `scrollY = 0` inside `scripts/capture-sections.mjs` so sticky headers never shift section crop indices or drop footers after scrolling.
 - Preserves the active route path when switching between `Full` and `Dual` preview modes in Studio Shell v3.
+- Tightens the maintainer-only `baseline-review-loop` Phase B Owner Persona rubric so bare, low-ambition text-and-hairlines pages (`[bare-page]`, `[no-signature]`, near-zero visual depth) are capped at `<= 6.5/10` with `rethink` instead of earning `Approve` for tidy spacing, and raises the recommended `wait` timeout to `600s`.
 
 ## For sites
 
