@@ -33,6 +33,8 @@ Choose blocks from editorial needs, not merely because a design contains reusabl
 
 ### Placement: code, settings, sections, or collections
 
+Before adding a new collection, check [Reuse or cut first](../new-site-workflow/references/discovery-and-content.md#reuse-or-cut-first) against existing collections and page content so simpler reuse (within each table's 50-column physical budget) or launch cuts are presented alongside the requested build.
+
 Decide where each part of a migrated or new site lives before creating schemas:
 
 - **Template code and CSS:** brand palette, typography, header, footer, and shared page chrome that stay uniform across routes.

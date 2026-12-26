@@ -43,6 +43,18 @@ In the fact's established home (`PRODUCT.md` linked from `AGENTS.md` on a new si
 
 Separate supplied facts, user-approved decisions, agent recommendations and working assumptions. Do not call a recommendation approved merely because it was saved. Record any inferred visual or craft preference in `PRODUCT.md` (`## Assumptions`) marked `[guess]` until the owner confirms or rejects it (`site-art-direction/references/design-iteration.md`), and reconcile brief adjectives against owner-supplied references before concepts (`site-art-direction/references/reference-research.md`). Ask directly about an unresolved choice that changes the work; otherwise continue the authorized next stage with labeled reversible assumptions. For marketing copy, establish audience, offer and page purpose before drafting; missing testimonials alone do not block honest drafts. Respect an explicit discovery-only or review-before-design scope.
 
+## Reuse or cut first
+
+Before Stage 3 models a new page archetype, a new collection (CMS or Content Collection), or a new custom interactive widget, run this check whenever a brief, migration inventory, or day-2 request introduces one. Every extra archetype, collection, or widget adds templates, editor forms, migration surface, and long-term maintenance; on EmDash, extra collections complicate the admin for non-technical editors, while folding fields into an existing collection still has to stay within that table's 50-physical-column D1 budget.
+
+| Proposed addition | Check first before building it | Simpler option to present alongside the request |
+| --- | --- | --- |
+| New page archetype | Does an existing route already serve the same visitor task, or can a section on an existing page (such as an intro band, FAQ block, or pricing ledger) answer the question without another top-level destination? | Fold it into an existing route or cut it from launch and record it under `Capabilities and Constraints → Deferred or excluded` in `PRODUCT.md`. |
+| New collection | Does an existing collection already model a compatible record shape that needs only a `select` category/type field, an optional field, or a repeater, or is the list static editorial prose that belongs on a page? | Extend the existing collection (staying inside EmDash's 50-column physical table budget) or keep it in page content/blocks instead of adding a table, listing route, and editor workflow. |
+| New custom interactive widget | Can native HTML (`<details>`, `<dialog>`, `popover`, `<input type="range">`), a shipped primitive in [shipped-primitives.md](../../astro-site-design/references/shipped-primitives.md) (`Tabs`, `Disclosure`, `BeforeAfter`, `IndexList`, `SearchDialog`, `CopyButton`), or an existing site component cover the interaction with a small adjustment? | Reuse the native control or shipped primitive and keep client JavaScript, focus handling, and reduced-motion behavior out of custom code. |
+
+Present the simpler reuse-or-cut option alongside the requested build in plain language, naming what each costs in routes, collections, editor work, and maintenance. Record the owner's choice (or the working assumption when work is already authorized with a clear default) in `PRODUCT.md` under `Decisions and open questions` (and `Deferred or excluded` for cut items) before creating the new schema, route, or component. Do not drop a confirmed requirement silently: cutting or merging is a visible proposal for the owner to pick or reject.
+
 ## Plan important pages before composition
 
 During Stage 3, select the representative route that exercises the most important journey or uncertainty; it need not be the homepage. In existing page notes or the route inventory, give each materially different priority page a compact brief:
