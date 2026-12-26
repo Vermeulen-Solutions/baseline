@@ -94,7 +94,7 @@ test('older installed inventory preserves legacy primitives, calibrated tokens a
 test('historical core-skill sites remain valid and cannot acquire uninstalled skills through bounded sync', () => fixture(async root => {
   const configPath = path.join(root, 'baseline.config.json');
   const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
-  config.skills = config.skills.filter(skill => skill !== 'site-migration');
+  config.skills = config.skills.filter(skill => !['site-migration', 'site-copy'].includes(skill));
   assert.equal(config.skills.length, 3);
   await fs.writeFile(configPath, JSON.stringify(config));
   const originalConfig = await fs.readFile(configPath);
@@ -103,6 +103,7 @@ test('historical core-skill sites remain valid and cannot acquire uninstalled sk
   // Even a mistakenly retained managed record (synthetic historical canvas or excluded skill) must not widen installed skills.
   const syntheticTarget = '.agents/skills/penpot-site-design/SKILL.md';
   const migrationTarget = '.agents/skills/site-migration/SKILL.md';
+  const copyTarget = '.agents/skills/site-copy/SKILL.md';
   await fs.mkdir(path.dirname(path.join(root, syntheticTarget)), { recursive: true });
   await fs.writeFile(path.join(root, syntheticTarget), '# historical canvas skill\n');
   managed.files[syntheticTarget] = { source: syntheticTarget, ownership: 'shared', sha256: createHash('sha256').update('# historical canvas skill\n').digest('hex') };
@@ -110,15 +111,17 @@ test('historical core-skill sites remain valid and cannot acquire uninstalled sk
   const originalManaged = await fs.readFile(managedPath);
   const originalSynthetic = await fs.readFile(path.join(root, syntheticTarget));
   const originalMigration = await fs.readFile(path.join(root, migrationTarget));
+  const originalCopy = await fs.readFile(path.join(root, copyTarget));
   const commit = '2'.repeat(40);
   const stage = await stageBaseline({ root, commit, readSource: async relative => {
     assert.ok(!relative.startsWith('.agents/skills/penpot-site-design/'));
     assert.ok(!relative.startsWith('.agents/skills/site-migration/'), 'uninstalled skill must never be fetched');
+    assert.ok(!relative.startsWith('.agents/skills/site-copy/'), 'uninstalled skill must never be fetched');
     return fs.readFile(new URL(relative, source));
   } });
   assert.equal(stage.entries.length, 0);
   assert.deepEqual(await fs.readFile(managedPath), originalManaged);
-  for (const extraTarget of [syntheticTarget, migrationTarget]) {
+  for (const extraTarget of [syntheticTarget, migrationTarget, copyTarget]) {
     stage.entries.push({ target: extraTarget });
     await fs.writeFile(path.join(root, `.baseline/updates/${commit}/stage.json`), JSON.stringify(stage));
     await assert.rejects(applyBaseline({ root, commit }), /membership/);
@@ -130,6 +133,7 @@ test('historical core-skill sites remain valid and cannot acquire uninstalled sk
   assert.deepEqual(JSON.parse(await fs.readFile(managedPath, 'utf8')).files, JSON.parse(originalManaged).files);
   assert.deepEqual(await fs.readFile(path.join(root, syntheticTarget)), originalSynthetic);
   assert.deepEqual(await fs.readFile(path.join(root, migrationTarget)), originalMigration);
+  assert.deepEqual(await fs.readFile(path.join(root, copyTarget)), originalCopy);
 }));
 
 test('profile sync stages shared changes and skills, preserves calibrated tokens and excludes client files and packages', () => fixture(async root => {

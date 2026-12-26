@@ -4,7 +4,7 @@ Default task: build or maintain this website. Use the user's request and existin
 
 Read `baseline.config.json` and `README.md` first. This project uses Astro static output, file-owned content and the shared Baseline design system. Keep the npm lockfile and use `npm ci` after the initial `npm install`.
 
-Use `new-site-workflow`, `site-art-direction` and `astro-site-design` (with critique and refinement passes in `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md`); their EmDash-only sections do not apply here. Do not load CMS skills or add database, React, server-adapter or EmDash dependencies. `static-sveltia` adds the pinned admin SPA and paired form only; read `docs/sveltia-cms.md` for OAuth proxy/PAT setup.
+Use `new-site-workflow`, `site-art-direction`, `astro-site-design` and `site-copy` (with critique and refinement passes in `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md`); their EmDash-only sections do not apply here. Do not load CMS skills or add database, React, server-adapter or EmDash dependencies. `static-sveltia` adds the pinned admin SPA and paired form only; read `docs/sveltia-cms.md` for OAuth proxy/PAT setup.
 
 For an audit request, lead with an actionable follow-up plan and the meaningful decisions it needs, using findings as supporting evidence; an audit alone does not authorize edits. Follow `new-site-workflow`'s **Audit requests and release completion** guidance: agree scope, then finish verification, commit, push and applicable deployment without repeated check-ins. Respect audit-only or local-only scope.
 

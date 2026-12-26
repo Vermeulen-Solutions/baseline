@@ -1,6 +1,6 @@
 # Copy voice and the tells of model copy
 
-Read before drafting a page's copy (Stage 3, or any rewrite), and again before handing copy to the owner. [copywriting.md](copywriting.md) routes the rest: the brief, claims and proof, microcopy, languages. This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell`. For concrete before-and-after interface microcopy and voice pairs, see [composition-and-copy-contrast.md](../../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
+Read before drafting or rewriting site copy (Stage 3, Stage 5, or any standalone copy edit), and again before handing copy to the owner. [SKILL.md](../SKILL.md) owns the standalone copy loop, content homes, translation rules, and `page-budget.json` enforcement. This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell` and glossary violations as `copy-glossary`. For concrete before-and-after interface microcopy and voice pairs, see [composition-and-copy-contrast.md](../../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
 
 ## Why model copy reads as model copy
 
@@ -29,7 +29,7 @@ Before the first sentence, write down from the brief, the owner's files and any 
 | A limit: what it does not do, who it is wrong for, when it is closed | one admission a page |
 | The offer: price, terms, the one next step | buttons and the close |
 
-An empty field stays empty: its section shrinks or goes, and a `[[placeholder: …]]` marks a fact the owner must supply ([content-patterns.md](content-patterns.md)). A limit comes from the brief or a plain fact of the trade, never invented.
+An empty field stays empty: its section shrinks or goes, and a `[[placeholder: …]]` marks a fact the owner must supply ([content-patterns.md](../../new-site-workflow/references/content-patterns.md)). A limit comes from the brief or a plain fact of the trade, never invented.
 
 ## 2. The voice
 

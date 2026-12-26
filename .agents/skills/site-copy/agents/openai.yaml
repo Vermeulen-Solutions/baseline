@@ -1,0 +1,4 @@
+interface:
+  display_name: "Site Copy"
+  short_description: "Edit site copy, microcopy, tone and translations"
+  default_prompt: "Use $site-copy to write, rewrite, clarify or translate website copy, microcopy and tone using the site's voice facts and copy checks."

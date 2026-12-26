@@ -152,6 +152,34 @@ test('every consolidated design-critique and refinement reference ships on all p
   assert.ok(!fs.existsSync(path.join(root, '.agents/skills/impeccable')), 'vendored impeccable folder should be removed');
 });
 
+test('standalone site-copy skill ships across all profiles with valid links and no duplicate workflow copy files', () => {
+  const copyFiles = [
+    '.agents/skills/site-copy/SKILL.md',
+    '.agents/skills/site-copy/agents/openai.yaml',
+    '.agents/skills/site-copy/references/copy-voice.md',
+  ];
+  for (const file of copyFiles) assert.ok(fs.existsSync(path.join(root, file)), `missing ${file}`);
+  for (const legacy of [
+    '.agents/skills/new-site-workflow/references/copywriting.md',
+    '.agents/skills/new-site-workflow/references/copy-voice.md',
+  ]) {
+    assert.ok(!fs.existsSync(path.join(root, legacy)), `moved copy file should be removed: ${legacy}`);
+  }
+  for (const profile of PROFILE_IDS) {
+    const manifest = profileManifest(profile);
+    assert.ok(manifest.skills.includes('site-copy'), `${profile}: missing site-copy in skills`);
+    for (const file of copyFiles) {
+      assert.ok(manifest.skillFiles.includes(file), `${profile}: unshipped ${file}`);
+      if (!file.endsWith('.md')) continue;
+      for (const [, href] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^https?:/.test(href) || href.startsWith('#')) continue;
+        const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), href.split('#')[0]));
+        assert.ok(manifest.files.includes(target) || manifest.skillFiles.includes(target), `${profile}: unshipped link ${target} in ${file}`);
+      }
+    }
+  }
+});
+
 test('on-demand skill contrast examples ship to applicable profiles with valid links', () => {
   const sharedExamples = [
     '.agents/skills/site-art-direction/examples/art-direction-contrast.md',

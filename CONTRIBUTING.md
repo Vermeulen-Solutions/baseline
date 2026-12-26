@@ -126,7 +126,7 @@ explicitly apply under [skill synchronization](docs/skill-synchronization.md).
 Preserve dirty mirrors and backups.
 
 Vermeulen-maintained skills include new-site-workflow, site-art-direction,
-astro-site-design, emdash-content-modeling, emdash-site-setup, emdash-production-cutover, site-migration and wordpress-to-emdash-content. `baseline-review-loop` is a maintainer-only evaluation skill excluded from client site distributions; it tests `design:review` workflows and visual output fidelity in isolated disposable trials using `npm run review:capture-sections` (`--compare` and loopback `--serve` for interactive before/after inspection).
+astro-site-design, site-copy, emdash-content-modeling, emdash-site-setup, emdash-production-cutover, site-migration and wordpress-to-emdash-content. `baseline-review-loop` is a maintainer-only evaluation skill excluded from client site distributions; it tests `design:review` workflows and visual output fidelity in isolated disposable trials using `npm run review:capture-sections` (`--compare` and loopback `--serve` for interactive before/after inspection).
 sync:site-skills distributes reviewed snapshots; it does not own client content
 or AGENTS.md. The former vendored critique skill has been unbundled; its adapted rubric, craft-floor, and refinement guides live in `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md` under `THIRD_PARTY_NOTICES.md`. Checked-in mirror drift is pending
 review, not evidence of synchronization.

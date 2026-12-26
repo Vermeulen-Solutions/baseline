@@ -20,7 +20,7 @@ const localHash = (bytes, ...known) => {
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const coreSkills = ['new-site-workflow', 'site-art-direction', 'astro-site-design'];
 const legacySkills = [...coreSkills, 'impeccable'];
-const skills = [...legacySkills, 'penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design', 'site-migration'];
+const skills = [...legacySkills, 'penpot-site-design', 'openpencil-site-design', 'opendesign-site-design', 'brilliant-site-design', 'site-migration', 'site-copy'];
 // Keep this script self-contained: older generated sites cannot acquire new
 // module paths through bounded sync. Both provenance URLs identify this one repo;
 // downloads always use its canonical name, never a URL supplied by the site.

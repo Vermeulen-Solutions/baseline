@@ -1,6 +1,6 @@
 // Tells of model-written website copy, counted in the text a visitor reads (English and French).
 // Used by check:quality (`copy-tell` findings); the guide is
-// .agents/skills/new-site-workflow/references/copy-voice.md, which explains each tell and its fix.
+// .agents/skills/site-copy/references/copy-voice.md, which explains each tell and its fix.
 //
 // One tell proves little. The rules here report only what is a tell on its own (a banned word or
 // stock line, template residue, a stale copyright year) and a device used so often on one page that
