@@ -55,21 +55,21 @@ flowchart LR
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#1-notes-pins-doubts-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes.png" alt="Notes tab with Needs your call doubt pin, copy diff, element note, and pre-Send manifest" width="430" /></a><br />
+      <a href="docs/design-canvas.md#1-notes-pins-doubts-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes-v3.png" alt="Notes tab with Needs your call doubt pin, copy diff, element note, and pre-Send manifest" width="430" /></a><br />
       <sub><strong>Notes</strong> · Pins, <code>DOUBT -> PERSON</code> &amp; copy diffs</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#tune-drawer-tokens-wcag-contrast-and-motion-sliders"><img src="docs/images/review-canvas-design.png" alt="Top-bar Tune drawer with macro dials, OKLCH palette swatches, live WCAG 2.1 contrast badges, and motion scrub/parallax/lerp sliders" width="430" /></a><br />
+      <a href="docs/design-canvas.md#tune-drawer-tokens-wcag-contrast-and-motion-sliders"><img src="docs/images/review-canvas-tune-v3.png" alt="Top-bar Tune drawer with macro dials, OKLCH palette swatches, live WCAG 2.1 contrast badges, and motion scrub/parallax/lerp sliders" width="430" /></a><br />
       <sub><strong>Tune</strong> · Live tokens, WCAG badges &amp; motion sliders</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip" width="430" /></a><br />
+      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix-v3.png" alt="Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip" width="430" /></a><br />
       <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants on the canvas</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#4-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with live section reordering and Add section composer" width="430" /></a><br />
+      <a href="docs/design-canvas.md#4-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers-v3.png" alt="Layers tab with live section reordering and Add section composer" width="430" /></a><br />
       <sub><strong>Layers</strong> · Reorder &amp; <code>+ Add section</code></sub>
     </td>
   </tr>

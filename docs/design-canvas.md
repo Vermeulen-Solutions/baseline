@@ -59,7 +59,7 @@ Clicking an element, dragging across a region seam, or saving an inline copy edi
 
 When the agent hits an ambiguous layout or brand trade-off, it raises an explicit **`DOUBT -> PERSON`** question (`raise-doubt`). Open doubts surface at the top of **`Notes`** inside the **`Needs your call`** banner so you can pick an option or reply directly in context instead of answering buried chat prompts. A unified pre-`Send` manifest summarizes pending notes, Tune overrides, and section reorders alongside the overall verdict (**`Approve`**, **`On track`**, **`Refine`**, or **`Rethink`**) before waking your assistant over `/__review/events` SSE.
 
-![Notes tab showing Needs your call doubt pin, copy diff, element note, and pre-Send manifest](images/review-canvas-notes.png)
+![Notes tab showing Needs your call doubt pin, copy diff, element note, and pre-Send manifest](images/review-canvas-notes-v3.png)
 
 ### 2. Harness (Context, Decisions, and Human-Gated Learnings)
 
@@ -75,7 +75,7 @@ Pick **`Remix`** in the bottom mode pill and click any section or block to open 
 
 Published variants preview in place via native CSS `@scope` (with hoisted, prefixed `@keyframes` and rejected global selectors). When the **`Remix`** tab or **`Remix`** mode is active, each ready remix projects a crisp `100%`-scale floating **A/B/C staging strip** right above its target section (showing `Current | A | B | C`, or `None | A` for `mode: "insert"`, plus `Keep`) so you can compare and keep variants directly on the canvas across both `Dual` panes. Switching back to **`Notes`** or **`Harness`** hides the staging strip so the page renders unobstructed.
 
-![Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip](images/review-canvas-remix.png)
+![Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip](images/review-canvas-remix-v3.png)
 
 ### 4. Layers (Reorder and Add section)
 
@@ -83,13 +83,13 @@ Lists top-level page bands using human-readable titles (preferring `aria-label` 
 
 Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`** to choose `Before` or `After`, describe the section purpose and direction (selecting a starting pattern or custom intent), and request `2` or `3` variants (`kind: "insert"`).
 
-![Layers tab showing section order and the Add section composer](images/review-canvas-layers.png)
+![Layers tab showing section order and the Add section composer](images/review-canvas-layers-v3.png)
 
 ### Tune drawer (Tokens, WCAG contrast, and motion sliders)
 
 Click **`Tune`** in the top bar whenever you want to adjust typography, palette, spacing, or motion live without cluttering the main review tabs. The slide-over drawer auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** plus automatic live **Motion scrub** (`--motion-scrub`), **Motion parallax** (`--motion-parallax`), and **Lenis lerp** (`--lenis-lerp`) sliders whenever `MotionHead` or motion tokens are present. **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
 
-![Top-bar Tune drawer showing macro dials, palette swatches, live WCAG 2.1 contrast badges, and motion scrub, parallax, and Lenis lerp sliders](images/review-canvas-design.png)
+![Top-bar Tune drawer showing macro dials, palette swatches, live WCAG 2.1 contrast badges, and motion scrub, parallax, and Lenis lerp sliders](images/review-canvas-tune-v3.png)
 
 ## Agent CLI commands
 
