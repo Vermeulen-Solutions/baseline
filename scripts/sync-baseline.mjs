@@ -127,8 +127,18 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
   const entries = [], retired = [], payloads = new Map();
   const skillQueue = [], skillSeen = new Set();
   const skillLinkPattern = /(?:\[[^\]]*\]\(([^)#?\s]+)(?:[#?][^)]*)?\)|`((?:\.\.?\/|references\/|examples\/|agents\/)[^`\s*<>]+)`)/g;
+  const enqueueSkillCandidate = candidate => {
+    if (Object.hasOwn(managed.files, candidate) || skillSeen.has(candidate)) return;
+    if (!selected(candidate, { ownership: 'shared', source: candidate }, config.skills)) return;
+    skillSeen.add(candidate);
+    skillQueue.push(candidate);
+  };
   const enqueueSkillLinks = (fromTarget, contentBytes) => {
     if (!fromTarget.startsWith('.agents/skills/') || !/\.(?:md|html)$/.test(fromTarget)) return;
+    // Skill manifests (agents/openai.yaml) are sibling metadata not linked from Markdown.
+    if (/^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(fromTarget)) {
+      enqueueSkillCandidate(path.posix.join(path.posix.dirname(fromTarget), 'agents/openai.yaml'));
+    }
     const text = String(contentBytes);
     for (const match of text.matchAll(skillLinkPattern)) {
       const raw = match[1] || match[2];
@@ -136,10 +146,7 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
       let candidate;
       try { candidate = safe(path.posix.normalize(path.posix.join(path.posix.dirname(fromTarget), raw))); } catch { continue; }
       if (!/\.(?:md|html|ya?ml)$/.test(candidate) || /(?:^|\/)(?:node_modules|\.DS_Store)(?:\/|$)/.test(candidate)) continue;
-      if (Object.hasOwn(managed.files, candidate) || skillSeen.has(candidate)) continue;
-      if (!selected(candidate, { ownership: 'shared', source: candidate }, config.skills)) continue;
-      skillSeen.add(candidate);
-      skillQueue.push(candidate);
+      enqueueSkillCandidate(candidate);
     }
   };
   for (const [target, record] of Object.entries(managed.files)) {

@@ -117,7 +117,8 @@ test('redirects to undeclared hosts, user-info URLs, missing destinations and er
 test('empty query markers and encoded/repeated query values survive exact path comparison', async () => site(async ({ directory, origin, requests }) => {
   for (const requestPath of ['/empty/?', '/encoded/?q=one%20two&q=three&empty=']) {
     const manifest=manifestFor(origin);manifest.urls[0].requestPath=requestPath;manifest.urls[0].expected={status:200};
-    assert.equal((await collect(manifest,directory)).report.exitCode,0);
+    const { report } = await collect(manifest,directory);
+    assert.equal(report.exitCode,0,JSON.stringify(report));
     assert.ok(requests.some(request=>request.path===requestPath || (requestPath === '/empty/?' && request.path === '/empty/')));
   }
 },(req,res)=>{
@@ -160,20 +161,20 @@ test('removals and exclusions remain visible, excluded pages are never fetched',
 }, (req, res) => { if (req.url === '/gone/') { res.writeHead(410); res.end(); return true; } return false; }));
 
 test('timeout and cancellation retain completed evidence and do not become clean passes', async () => site(async ({ directory, origin }) => {
-  const manifest = manifestFor(origin); manifest.http = { timeoutMs: 100, concurrency: 1, runTimeoutMs: 5000 };
+  const manifest = manifestFor(origin); manifest.http = { timeoutMs: 250, concurrency: 1, runTimeoutMs: 5000 };
   manifest.urls[0].expected = { status: 200 };
   manifest.urls.push({ ...structuredClone(manifest.urls[0]), id: 'slow', sourceUrl: manifest.sourceOrigin + '/slow/', requestPath: '/slow/' });
   const report = (await collect(manifest, directory)).report;
   assert.equal(check(report, 'status').status, 'pass'); assert.equal(report.checks.find(item => item.id === 'url:slow:status').status, 'unverified'); assert.equal(report.exitCode, 2);
   const controller = new AbortController(); controller.abort();
   assert.equal((await collect(manifest, directory, controller.signal)).report.exitCode, 2);
-  const during = new AbortController(), timeout = setTimeout(() => during.abort(), 30);
+  const during = new AbortController(), timeout = setTimeout(() => during.abort(), 60);
   try { assert.equal((await collect(manifest, directory, during.signal)).report.exitCode, 2); }
   finally { clearTimeout(timeout); }
 }, (req) => req.url === '/slow/'));
 
 test('a broken reference and a timed-out reference retain failure plus required unknown coverage', async () => site(async ({ directory, origin }) => {
-  const manifest = manifestFor(origin); manifest.http = { timeoutMs: 100 };
+  const manifest = manifestFor(origin); manifest.http = { timeoutMs: 250 };
   manifest.urls[0].expected = { status: 200, links: required('reachable') };
   const report = (await collect(manifest, directory)).report;
   assert.equal(check(report, 'links').status, 'fail'); assert.equal(check(report, 'collection').status, 'unverified'); assert.equal(report.exitCode, 2);
@@ -183,7 +184,7 @@ test('a broken reference and a timed-out reference retain failure plus required 
 }));
 
 test('streamed over-budget bodies and a stalled 404 preserve bounded partial evidence', async () => site(async ({ directory, origin }) => {
-  const manifest=manifestFor(origin);manifest.http={maxResponseBytes:1000,timeoutMs:100};
+  const manifest=manifestFor(origin);manifest.http={maxResponseBytes:1000,timeoutMs:250};
   manifest.urls[0].requestPath='/large/';manifest.urls[0].expected={status:200,title:required('Expected')};
   assert.equal((await collect(manifest,directory)).report.exitCode,2);
   manifest.urls[0].requestPath='/stalled-error/';

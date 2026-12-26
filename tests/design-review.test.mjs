@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
 import {
   parseArgs,
   resolveRequest,
@@ -271,7 +273,7 @@ test('proxy review server injects overlay into upstream HTML, relaxes CSP, and p
     res.end(html);
   });
 
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  await listenLoopback(upstream);
   const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
   const proxyServer = createReviewServer({ proxy: upstreamOrigin, port: 0, store: storePath });
 
@@ -404,7 +406,7 @@ test('proxy review server tunnels WebSocket upgrades to loopback upstream and re
     socket.on('data', (chunk) => socket.write(`echo:${chunk.toString()}`));
   });
 
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  await listenLoopback(upstream);
   const upstreamPort = upstream.address().port;
   const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstreamPort}`, port: 0, store: storePath });
 
@@ -629,11 +631,19 @@ test('parseArgs supports --strict-port only on serve and auto-port fallback bind
   const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-port-'));
   const storePath = path.join(dir, 'review-comments.json');
   writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hi</h1></body></html>');
-  const first = createReviewServer({ dir, port: 0, store: storePath });
+  // Verify port: 0 always binds within the Fetch-safe dynamic loopback range (49152–65535).
+  const seedPort = await availableLoopbackPort({ nextPort: () => randomInt(49152, 65520) });
+  const ephemeralProbe = createReviewServer({ dir, port: 0, store: storePath });
+  const first = createReviewServer({ dir, port: seedPort, store: storePath, fallbackPort: true, maxPortOffset: 10 });
   let second = null;
   let strict = null;
   try {
-    await new Promise((resolve) => first.on('listening', resolve));
+    await Promise.all([
+      ephemeralProbe.listening ? Promise.resolve() : new Promise((resolve) => ephemeralProbe.once('listening', resolve)),
+      first.listening ? Promise.resolve() : new Promise((resolve) => first.once('listening', resolve)),
+    ]);
+    const ephemeralPort = ephemeralProbe.address().port;
+    assert.ok(ephemeralPort >= 49152 && ephemeralPort <= 65535, `expected dynamic loopback port, got ${ephemeralPort}`);
     const busyPort = first.address().port;
 
     second = createReviewServer({ dir, port: busyPort, store: storePath, fallbackPort: true, maxPortOffset: 10 });
@@ -650,9 +660,11 @@ test('parseArgs supports --strict-port only on serve and auto-port fallback bind
     });
     assert.equal(err?.code, 'EADDRINUSE');
   } finally {
+    ephemeralProbe.closeAllConnections?.();
     first.closeAllConnections?.();
     second?.closeAllConnections?.();
     strict?.closeAllConnections?.();
+    ephemeralProbe.close();
     first.close();
     second?.close();
     strict?.close();
@@ -826,7 +838,7 @@ test('ack/dismiss CLI, fs.watch SSE push, /__review/status, stripAstroDevToolbar
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(rawAstroHtml);
   });
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  await listenLoopback(upstream);
   const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
   let sseReq = null;
   try {
@@ -1132,7 +1144,7 @@ test('phase 1 route discovery extracts same-origin sitemap and nav paths and ski
   const storePath = path.join(dir, 'review-comments.json');
   let proxySrv = null;
   try {
-    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    await listenLoopback(upstream);
     const uPort = upstream.address().port;
     proxySrv = createReviewServer({ proxy: `http://127.0.0.1:${uPort}`, port: 0, store: storePath, noCapture: true });
     await new Promise((resolve) => proxySrv.on('listening', resolve));
@@ -1562,7 +1574,7 @@ test('whole-site overview: --routes flag, /__review/overview, status probing, ca
     res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
     res.end('<html><body>Not found</body></html>');
   });
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  await listenLoopback(upstream);
   const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
   const server = createReviewServer({ proxy: upstreamOrigin, routes: ['/', '/about', '/missing'], port: 0, store: storePath, noCapture: true });
   try {
@@ -1872,7 +1884,7 @@ test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><html><body><h1>Upstream</h1></body></html>');
   });
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  await listenLoopback(upstream);
   const staticServer = createReviewServer({ dir, port: 0, store: storePath });
   const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
   try {

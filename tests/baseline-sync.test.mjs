@@ -427,9 +427,15 @@ test('existing static site reports moved workflow copy files as retired until si
   });
   assert.ok(adoptStage.entries.some(e => e.target === '.agents/skills/site-copy/SKILL.md' && e.added === true));
   assert.ok(adoptStage.entries.some(e => e.target === '.agents/skills/site-copy/references/copy-voice.md' && e.added === true));
+  assert.ok(adoptStage.entries.some(e => e.target === '.agents/skills/site-copy/agents/openai.yaml' && e.added === true && e.conflict === false));
   const adoptApply = await applyBaseline({ root, commit: adoptCommit });
   assert.ok(adoptApply.applied.includes('.agents/skills/site-copy/SKILL.md'));
   assert.ok(adoptApply.applied.includes('.agents/skills/site-copy/references/copy-voice.md'));
+  assert.ok(adoptApply.applied.includes('.agents/skills/site-copy/agents/openai.yaml'));
+  assert.deepEqual(
+    await fs.readFile(path.join(root, '.agents/skills/site-copy/agents/openai.yaml')),
+    await fs.readFile(new URL('.agents/skills/site-copy/agents/openai.yaml', source)),
+  );
   assert.deepEqual(adoptApply.retired.map(item => [item.target, item.present, item.record]).sort(), [
     ['.agents/skills/new-site-workflow/references/copy-voice.md', false, 'removed'],
     ['.agents/skills/new-site-workflow/references/copywriting.md', false, 'removed'],
@@ -437,6 +443,43 @@ test('existing static site reports moved workflow copy files as retired until si
   const finalManaged = JSON.parse(await fs.readFile(managedPath, 'utf8')).files;
   assert.equal(finalManaged['.agents/skills/site-copy/SKILL.md']?.ownership, 'shared');
   assert.equal(finalManaged['.agents/skills/site-copy/references/copy-voice.md']?.ownership, 'shared');
+  assert.equal(finalManaged['.agents/skills/site-copy/agents/openai.yaml']?.ownership, 'shared');
   assert.equal(finalManaged['.agents/skills/new-site-workflow/references/copywriting.md'], undefined);
   assert.equal(finalManaged['.agents/skills/new-site-workflow/references/copy-voice.md'], undefined);
+}));
+
+test('sibling agents/openai.yaml discovery skips missing upstream metadata and preserves local conflicts', () => fixture(async root => {
+  const managedPath = path.join(root, '.baseline/managed-files.json');
+  const managed = JSON.parse(await fs.readFile(managedPath, 'utf8'));
+  const yamlTarget = '.agents/skills/site-copy/agents/openai.yaml';
+  delete managed.files[yamlTarget];
+  await fs.rm(path.join(root, yamlTarget), { force: true });
+  await fs.writeFile(managedPath, JSON.stringify(managed, null, 2) + '\n');
+
+  // Case 1: Upstream has no agents/openai.yaml (returns null / 404); staging succeeds cleanly without adding it.
+  const absentCommit = '9c'.repeat(20);
+  const absentStage = await stageBaseline({
+    root,
+    commit: absentCommit,
+    readSource: async relative => (relative === yamlTarget ? null : fs.readFile(new URL(relative, source))),
+  });
+  assert.equal(absentStage.entries.find(e => e.target === yamlTarget), undefined);
+
+  // Case 2: Local unmanaged agents/openai.yaml differs from upstream; staging flags conflict and apply preserves local file.
+  const localYaml = 'interface:\n  display_name: Custom Local Copy Skill\n';
+  await fs.mkdir(path.dirname(path.join(root, yamlTarget)), { recursive: true });
+  await fs.writeFile(path.join(root, yamlTarget), localYaml);
+  const conflictCommit = '9d'.repeat(20);
+  const conflictStage = await stageBaseline({
+    root,
+    commit: conflictCommit,
+    readSource: async relative => fs.readFile(new URL(relative, source)),
+  });
+  const conflictEntry = conflictStage.entries.find(e => e.target === yamlTarget);
+  assert.equal(conflictEntry?.added, true);
+  assert.equal(conflictEntry?.conflict, true);
+  const conflictApply = await applyBaseline({ root, commit: conflictCommit });
+  assert.deepEqual(conflictApply.conflicts, [yamlTarget]);
+  assert.equal(await fs.readFile(path.join(root, yamlTarget), 'utf8'), localYaml);
+  assert.equal(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[yamlTarget], undefined);
 }));
