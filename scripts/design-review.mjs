@@ -32,11 +32,35 @@ import {
 } from './lib/review-variants.mjs';
 import { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 import { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
+import {
+  LEARNING_DECISIONS,
+  LEARNING_SCOPES,
+  LEARNING_STATUSES,
+  RETIREMENT_TARGETS,
+  applyApprovedLearning,
+  applyRuleRetirement,
+  sanitizeLearningInput,
+  sanitizeRetirementInput,
+  suggestLearnings,
+  validateNonMotifCraftInstinct,
+} from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
 import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
+export {
+  LEARNING_DECISIONS,
+  LEARNING_SCOPES,
+  LEARNING_STATUSES,
+  RETIREMENT_TARGETS,
+  applyApprovedLearning,
+  applyRuleRetirement,
+  sanitizeLearningInput,
+  sanitizeRetirementInput,
+  suggestLearnings,
+  validateNonMotifCraftInstinct,
+} from './lib/review-learnings.mjs';
 export { STRESS_PRESETS } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
 export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, applyTokenToCssFile } from './lib/review-store.mjs';
@@ -104,8 +128,8 @@ function safeDecodeURIComponent(value) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'retire-rule', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, retire-rule or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -138,6 +162,16 @@ export function parseArgs(argv) {
     else if (flag === '--var') out.varName = value();
     else if (flag === '--value') out.value = value();
     else if (flag === '--file') out.file = value();
+    else if (flag === '--rule') out.rule = value();
+    else if (flag === '--why') out.why = value();
+    else if (flag === '--scope') out.scope = value();
+    else if (flag === '--slug') out.slug = value();
+    else if (flag === '--source') out.source = value();
+    else if (flag === '--evidence') out.evidence = value().split(',').map((s) => s.trim()).filter(Boolean);
+    else if (flag === '--target') out.target = value();
+    else if (flag === '--match') out.match = value();
+    else if (flag === '--reason') out.reason = value();
+    else if (flag === '--craft-instincts') out.craftInstincts = value();
     else if (flag === '--write') out.write = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
@@ -196,6 +230,21 @@ export function parseArgs(argv) {
     if (!out.varName || !/^--[a-z0-9-]+$/i.test(out.varName)) throw Error('apply-token requires --var <--token-name>.');
     if (out.value === undefined || !String(out.value).trim()) throw Error('apply-token requires --value "<css-value>".');
     if (!out.file) throw Error('apply-token requires --file <path-to-css>.');
+  }
+  if (command === 'propose-learning') {
+    if (!out.rule || !out.rule.trim()) throw Error('propose-learning requires --rule "<text>".');
+    if (!out.why || !out.why.trim()) throw Error('propose-learning requires --why "<reason>".');
+    if (!out.scope || !LEARNING_SCOPES.includes(out.scope)) throw Error(`propose-learning requires --scope <${LEARNING_SCOPES.join('|')}>.`);
+  }
+  if (command === 'apply-learning') {
+    if (!out.id && out.positional.length > 0) out.id = out.positional[0];
+    if (!out.id) throw Error('apply-learning requires <learning-id> (or --id <learning-id>).');
+  }
+  if (command === 'retire-rule') {
+    if (!out.id && out.positional.length > 0 && /^ret-\d+$/.test(out.positional[0])) out.id = out.positional[0];
+    if (!out.id && (!out.target || !out.match)) {
+      throw Error('retire-rule requires --id <ret-id> or both --target <settled|antipattern> and --match "<text>".');
+    }
   }
   if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
     throw Error('--timeout must be a positive number of seconds.');
@@ -597,6 +646,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'GET' && pathname === '/__review/comments') {
       return sendJson(res, 200, readStore(resolvedStore));
     }
+    if (req.method === 'GET' && pathname === '/__review/learnings') {
+      const s = readStore(resolvedStore);
+      return sendJson(res, 200, { learnings: s.learnings, retirements: s.retirements });
+    }
 
     if (!['POST', 'PATCH', 'DELETE'].includes(req.method ?? '')) return sendJson(res, 405, { error: 'Method not allowed' });
     if (!isLoopbackOrigin(req.headers.origin, boundPort)) return sendJson(res, 403, { error: 'Forbidden origin' });
@@ -681,6 +734,83 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       broadcastStore(store);
       broadcastVariants();
       return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), store });
+    }
+
+    if (req.method === 'POST' && pathname === '/__review/learnings') {
+      const clean = sanitizeLearningInput(body);
+      if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const now = new Date().toISOString();
+      const learning = {
+        id: `l-${store.nextLearningId}`,
+        status: 'proposed',
+        createdAt: now,
+        updatedAt: now,
+        ...clean,
+      };
+      store.nextLearningId += 1;
+      store.revision += 1;
+      store.learnings.push(learning);
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 201, { learning, store });
+    }
+
+    const learnDecMatch = /^\/__review\/learnings\/([^/]+)\/decision$/.exec(pathname);
+    if (req.method === 'POST' && learnDecMatch) {
+      const id = safeDecodeURIComponent(learnDecMatch[1]);
+      if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const action = String(body.action ?? '').trim();
+      if (!LEARNING_DECISIONS.includes(action)) {
+        return sendJson(res, 400, { error: `action must be one of: ${LEARNING_DECISIONS.join(', ')}` });
+      }
+      const target = store.learnings.find((item) => item.id === id);
+      if (!target) return sendJson(res, 404, { error: `Unknown learning ${id}` });
+      if (target.status === 'applied') return sendJson(res, 409, { error: `Learning ${id} has already been applied.` });
+      const statusMap = { approve: 'approved', one_off: 'one_off', reject: 'rejected', reopen: 'proposed' };
+      const now = new Date().toISOString();
+      target.status = statusMap[action];
+      target.updatedAt = now;
+      target.decidedAt = action === 'reopen' ? null : now;
+      if (body.note !== undefined) target.decisionNote = String(body.note ?? '').trim().slice(0, 240);
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 200, { ok: true, learning: target, store });
+    }
+
+    if (req.method === 'POST' && pathname === '/__review/retirements') {
+      const clean = sanitizeRetirementInput(body);
+      if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const existingOpen = store.retirements.find(
+        (r) => r.status === 'open' && r.target === clean.target && r.match.toLowerCase() === clean.match.toLowerCase(),
+      );
+      if (existingOpen) return sendJson(res, 200, { retirement: existingOpen, store });
+      const now = new Date().toISOString();
+      const retirement = {
+        id: `ret-${store.nextRetirementId}`,
+        status: 'open',
+        createdAt: now,
+        ...clean,
+      };
+      store.nextRetirementId += 1;
+      store.revision += 1;
+      store.retirements.push(retirement);
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 201, { retirement, store });
+    }
+
+    const retDelMatch = /^\/__review\/retirements\/([^/]+)$/.exec(pathname);
+    if (req.method === 'DELETE' && retDelMatch) {
+      const id = safeDecodeURIComponent(retDelMatch[1]);
+      if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const idx = store.retirements.findIndex((item) => item.id === id);
+      if (idx === -1) return sendJson(res, 404, { error: `Unknown retirement ${id}` });
+      store.retirements.splice(idx, 1);
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 200, { deleted: id, store });
     }
 
     const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
@@ -1071,6 +1201,141 @@ async function main() {
     });
     const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
     console.log(`[${mode}] ${res.file}: ${res.varName}: ${res.before} -> ${res.after}`);
+    return;
+  }
+
+  if (options.command === 'learnings') {
+    const store = readStore(options.store);
+    const items = store.learnings.filter((l) => options.all || (l.status !== 'rejected' && l.status !== 'one_off' && l.status !== 'applied'));
+    const retirements = store.retirements.filter((r) => options.all || r.status === 'open');
+    if (options.json) {
+      console.log(JSON.stringify({ learnings: items, retirements }, null, 2));
+    } else if (!items.length && !retirements.length) {
+      console.log('No active learnings or rule retirements.');
+    } else {
+      for (const l of items) {
+        console.log(`${l.id} [${l.status}] (${l.scope}) ${l.rule}`);
+        console.log(`  why: ${l.why}`);
+        if (l.evidence?.length) console.log(`  evidence: ${l.evidence.join(', ')}`);
+      }
+      for (const r of retirements) {
+        console.log(`${r.id} [${r.status}] retire ${r.target}: ${r.match}`);
+      }
+    }
+    return;
+  }
+
+  if (options.command === 'propose-learning') {
+    const clean = sanitizeLearningInput({
+      rule: options.rule,
+      why: options.why,
+      scope: options.scope,
+      slug: options.slug,
+      source: options.source,
+      evidence: options.evidence || [],
+    });
+    if (clean.error) throw Error(clean.error);
+    const created = updateComments(options.store, (store) => {
+      const now = new Date().toISOString();
+      const learning = {
+        id: `l-${store.nextLearningId}`,
+        status: 'proposed',
+        createdAt: now,
+        updatedAt: now,
+        ...clean,
+      };
+      store.nextLearningId += 1;
+      store.learnings.push(learning);
+      return learning;
+    });
+    console.log(`${created.id}: proposed [${created.scope}] ${created.rule} (awaiting human decision in Studio Shell)`);
+    return;
+  }
+
+  if (options.command === 'suggest-learnings') {
+    const store = readStore(options.store);
+    const candidates = suggestLearnings({ store, projectRoot: process.cwd() });
+    if (options.write && candidates.length) {
+      const staged = updateComments(options.store, (latest) => {
+        const fresh = suggestLearnings({ store: latest, projectRoot: process.cwd() });
+        const now = new Date().toISOString();
+        const added = [];
+        for (const cand of fresh) {
+          const item = {
+            id: `l-${latest.nextLearningId}`,
+            status: 'proposed',
+            createdAt: now,
+            updatedAt: now,
+            ...cand,
+          };
+          latest.nextLearningId += 1;
+          latest.learnings.push(item);
+          added.push(item);
+        }
+        return added;
+      });
+      if (options.json) console.log(JSON.stringify({ staged }, null, 2));
+      else console.log(`Staged ${staged.length} learning proposal(s) for owner review in Studio Shell.`);
+      return;
+    }
+    if (options.json) {
+      console.log(JSON.stringify({ candidates }, null, 2));
+    } else if (!candidates.length) {
+      console.log('No recurring review patterns or unconfirmed guesses to propose.');
+    } else {
+      for (const c of candidates) {
+        console.log(`[${c.scope}] ${c.rule}`);
+        console.log(`  why: ${c.why}`);
+      }
+      console.log(`Run with --write to stage ${candidates.length} proposal(s) for owner review.`);
+    }
+    return;
+  }
+
+  if (options.command === 'apply-learning') {
+    const store = readStore(options.store);
+    const learning = store.learnings.find((item) => item.id === options.id);
+    if (!learning) throw Error(`No learning ${options.id} in ${options.store}`);
+    const result = applyApprovedLearning({
+      learning,
+      projectRoot: process.cwd(),
+      craftInstinctsPath: options.craftInstincts || null,
+    });
+    updateComments(options.store, (latest) => {
+      const target = latest.learnings.find((item) => item.id === options.id);
+      if (target) {
+        const now = new Date().toISOString();
+        target.status = 'applied';
+        target.appliedAt = now;
+        target.updatedAt = now;
+      }
+    });
+    console.log(`${options.id}: applied [${result.scope}] -> ${result.touched.join(', ') || 'no changes needed'}`);
+    return;
+  }
+
+  if (options.command === 'retire-rule') {
+    let retirement;
+    if (options.id) {
+      const store = readStore(options.store);
+      retirement = store.retirements.find((r) => r.id === options.id);
+      if (!retirement) throw Error(`No retirement ${options.id} in ${options.store}`);
+    } else {
+      const clean = sanitizeRetirementInput({ target: options.target, match: options.match, reason: options.reason });
+      if (clean.error) throw Error(clean.error);
+      retirement = clean;
+    }
+    const result = applyRuleRetirement({ retirement, projectRoot: process.cwd() });
+    if (options.id) {
+      updateComments(options.store, (latest) => {
+        const target = latest.retirements.find((r) => r.id === options.id);
+        if (target) {
+          target.status = 'applied';
+          target.appliedAt = new Date().toISOString();
+        }
+      });
+    }
+    console.log(`Retired ${result.target} rule (${result.remainingCount} remaining).`);
     return;
   }
 

@@ -23,7 +23,20 @@ export function isActiveStatus(status) {
 }
 
 export function emptyStore() {
-  return { version: 1, nextId: 1, revision: 0, lastSentAt: null, direction: null, mark: null, sendNote: '', comments: [] };
+  return {
+    version: 1,
+    nextId: 1,
+    nextLearningId: 1,
+    nextRetirementId: 1,
+    revision: 0,
+    lastSentAt: null,
+    direction: null,
+    mark: null,
+    sendNote: '',
+    comments: [],
+    learnings: [],
+    retirements: [],
+  };
 }
 
 function normalizeMarkValue(raw) {
@@ -51,12 +64,16 @@ export function readStore(storePath) {
       return {
         version: 1,
         nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+        nextLearningId: Number.isInteger(parsed.nextLearningId) && parsed.nextLearningId > 0 ? parsed.nextLearningId : 1,
+        nextRetirementId: Number.isInteger(parsed.nextRetirementId) && parsed.nextRetirementId > 0 ? parsed.nextRetirementId : 1,
         revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
         lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
         direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
         mark: normalizeMarkValue(parsed.mark),
         sendNote: typeof parsed.sendNote === 'string' ? parsed.sendNote : '',
         comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+        learnings: Array.isArray(parsed.learnings) ? parsed.learnings : [],
+        retirements: Array.isArray(parsed.retirements) ? parsed.retirements : [],
       };
     } catch (error) {
       if (error?.code === 'ENOENT') return emptyStore();
@@ -105,6 +122,24 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     }
     if (verdictParts.length) headerLines.push(`Verdict: ${verdictParts.join(' | ')}`);
     if (storeMeta.sendNote) headerLines.push(`Overall note: ${storeMeta.sendNote}`);
+    const approvedLearnings = Array.isArray(storeMeta.learnings)
+      ? storeMeta.learnings.filter((l) => l.status === 'approved')
+      : [];
+    if (approvedLearnings.length) {
+      headerLines.push('Approved learnings to apply (human-approved):');
+      for (const l of approvedLearnings) {
+        headerLines.push(`  - ${l.id} [${l.scope}] ${l.rule} (why: ${l.why}) -> run: npm run design:review -- apply-learning ${l.id}`);
+      }
+    }
+    const openRetirements = Array.isArray(storeMeta.retirements)
+      ? storeMeta.retirements.filter((r) => r.status === 'open')
+      : [];
+    if (openRetirements.length) {
+      headerLines.push('Queued rule retirements (human-requested):');
+      for (const r of openRetirements) {
+        headerLines.push(`  - ${r.id} [${r.target}] ${r.match}${r.reason ? ` (${r.reason})` : ''} -> run: npm run design:review -- retire-rule --id ${r.id}`);
+      }
+    }
   }
   const header = headerLines.join('\n');
 

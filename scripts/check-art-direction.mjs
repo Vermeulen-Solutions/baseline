@@ -104,7 +104,7 @@ export function validateRecord(markdown) {
     if (matches.length !== 1 || !value || (isGuess(value) ? isNonGuessUndecided(value) : isUndecided(value))) errors.push(`Token Physics needs a concrete ${name}.`);
   }
   const anti = field('Site Anti-Patterns').split(';').map(value => value.trim()).filter(Boolean);
-  if (anti.length < 2 || anti.length > 3) errors.push('Site Anti-Patterns needs two or three concrete items separated by semicolons.');
+  if (anti.length < 2 || anti.length > 6) errors.push('Site Anti-Patterns needs two to six concrete items separated by semicolons.');
   errors.push(...validateConfirmedPreferences(markdown));
   return errors;
 }

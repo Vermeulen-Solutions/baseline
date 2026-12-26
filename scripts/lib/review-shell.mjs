@@ -202,13 +202,14 @@ ${SHELL_CSS}
         <button type="button" class="tab" role="tab" id="tab-layers" data-tab="layers" aria-selected="false" aria-controls="pane-layers" title="Reorder sections and request new sections">Layers</button>
       </div>
 
-      <!-- HARNESS TAB: Site Context, Art Direction Record, Settled Treatments, References -->
+      <!-- HARNESS TAB: Site Context, Proposed Learnings, Settled Treatments, References -->
       <section class="rail-pane" id="pane-harness" role="tabpanel" aria-labelledby="tab-harness" hidden>
         <div class="rail-scroll" id="harness-body">
           <div class="sec-head">
-            <h3 class="sec-title">Design Harness Context</h3>
+            <h3 class="sec-title">Design Harness</h3>
             <button type="button" class="btn btn--sm btn--ghost" id="harness-refresh" title="Reload context from AGENTS.md and audit/">Refresh</button>
           </div>
+          <div id="harness-learnings" hidden></div>
           <div id="harness-content"><div class="empty-hint">Loading site context…</div></div>
         </div>
       </section>
