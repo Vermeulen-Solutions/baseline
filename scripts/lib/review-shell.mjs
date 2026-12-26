@@ -15,7 +15,7 @@ export function safeShellPath(value) {
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const VALID_STRESS = new Set(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
 
-export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, view = 'page', density = '1440', stress = 'real', compareUrl = '' } = {}) {
+export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, view = 'page', density = '1440', stress = 'real', reviewMode = 'harden', compareUrl = '' } = {}) {
   const targetPath = safeShellPath(rawPath);
   const hasWidth = width !== undefined && width !== null && String(width).trim() !== '';
   const parsedWidth = hasWidth ? Number(width) : NaN;
@@ -25,7 +25,8 @@ export function renderReviewShell({ path: rawPath = '/', width = 390, dual = fal
   const initView = view === 'site' ? 'site' : 'page';
   const initDensity = ['1440', '390', 'both'].includes(String(density)) ? String(density) : '1440';
   const initStress = VALID_STRESS.has(String(stress || '').toLowerCase()) ? String(stress).toLowerCase() : 'real';
-  const config = { path: targetPath, width: w, dual: isDual, view: initView, density: initDensity, stress: initStress, compareUrl: safeCompare };
+  const initMode = reviewMode === 'explore' ? 'explore' : 'harden';
+  const config = { path: targetPath, width: w, dual: isDual, view: initView, density: initDensity, stress: initStress, reviewMode: initMode, compareUrl: safeCompare };
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -37,11 +38,12 @@ ${SHELL_CSS}
     :root { --br-frame-width: ${w}px; }
   </style>
 </head>
-<body data-rail="open" data-view="${initView}">
+<body data-rail="open" data-view="${initView}" data-review-mode="${initMode}">
   <header class="bar" role="banner">
     <div class="bar-left">
       <span class="sse-dot" id="sse-dot" data-sse="live" title="Live sync"></span>
       <span class="brand-title">Baseline</span>
+      <button type="button" class="mode-badge" id="mode-badge" data-mode="${initMode}" title="Toggle Explore (loose exploration) vs Harden (full floor checks)">${initMode === 'explore' ? 'Explore' : 'Harden'}</button>
       <div class="seg" role="group" aria-label="Canvas view">
         <button type="button" class="wbtn" id="view-page-btn" aria-pressed="${initView === 'page'}" title="Inspect one route">Page</button>
         <button type="button" class="wbtn" id="view-site-btn" aria-pressed="${initView === 'site'}" title="Whole-site bird's-eye overview">Site</button>
@@ -369,6 +371,13 @@ ${SHELL_CSS}
               <button type="button" class="btn btn--sm btn--keep" id="comment-keep">Mark Keep</button>
               <button type="button" class="btn btn--sm btn--primary" id="comment-save">Save note</button>
             </div>
+          </div>
+
+          <div class="sec" id="doubts-section" hidden>
+            <div class="sec-head">
+              <h3 class="sec-title" id="doubts-title" style="color:#67e8f9;">Needs your call</h3>
+            </div>
+            <div class="doubt-list" id="doubts-list"></div>
           </div>
 
           <div class="sec">

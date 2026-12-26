@@ -3602,8 +3602,16 @@
         btn.className = 'pin';
         btn.dataset.id = comment.id;
         btn.dataset.status = comment.status || 'open';
-        btn.textContent = String(idx + 1);
-        btn.setAttribute('aria-label', `Pin ${idx + 1}: ${comment.text || comment.selector}`);
+        if (comment.kind === 'doubt') {
+          const answered = Boolean(comment.resolution && comment.resolution.choice);
+          btn.dataset.kind = 'doubt';
+          btn.dataset.answered = String(answered);
+          btn.textContent = answered ? '✓' : '?';
+          btn.setAttribute('aria-label', `Reviewer doubt: ${comment.question || comment.text || comment.selector}`);
+        } else {
+          btn.textContent = String(idx + 1);
+          btn.setAttribute('aria-label', `Pin ${idx + 1}: ${comment.text || comment.selector}`);
+        }
         btn.dataset.active = String(this.state.activeId === comment.id);
         this.els.pins.appendChild(btn);
       });

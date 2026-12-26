@@ -114,7 +114,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     if (storeMeta.mark !== null && storeMeta.mark !== undefined) verdictParts.push(`mark ${storeMeta.mark}/10`);
     if (storeMeta.direction) {
       const hint = storeMeta.direction === 'rethink'
-        ? ' (rethink from scratch: do not polish current layout)'
+        ? ' (rethink from scratch: do not polish current layout; explicitly list which active Settled Treatments or soft rules are temporarily loosened for the fresh round)'
         : storeMeta.direction === 'approve'
           ? ' (approved / settled: lock this direction and carry it forward)'
           : '';
@@ -220,6 +220,14 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const copyLines = Array.isArray(comment.copyChanges) && comment.copyChanges.length
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
       : [];
+    const doubtLines = comment.kind === 'doubt'
+      ? [
+        comment.question ? `  doubt:   ${comment.question}` : null,
+        Array.isArray(comment.options) && comment.options.length ? `  options: ${comment.options.join(' | ')}` : null,
+        comment.ruleRef ? `  rule:    ${comment.ruleRef}` : null,
+        comment.resolution?.choice ? `  call:    ${comment.resolution.choice}${comment.resolution.note ? ` (${comment.resolution.note})` : ''}` : '  call:    (awaiting owner decision)',
+      ].filter(Boolean)
+      : [];
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scopeTag}${scrollTag}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
@@ -242,6 +250,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       mediaLine,
       orderLine,
       insertLine,
+      ...doubtLines,
       ...tunerLines,
       ...copyLines,
       comment.text ? `  note:    ${comment.text}` : null,
@@ -260,7 +269,7 @@ export function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
   'Editorial band', 'Feature split', 'Index / List', 'Gallery', 'Proof',
@@ -473,14 +482,27 @@ export function sanitizeCommentInput(body) {
       after: String(item?.after ?? '').trim().slice(0, 120),
     })).filter((item) => item.target && item.property)
     : undefined;
-  if (!text && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec) {
+  const question = body.question !== undefined ? String(body.question ?? '').trim().slice(0, 320) : '';
+  const options = Array.isArray(body.options)
+    ? Array.from(new Set(body.options.map((o) => String(o ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80)).filter(Boolean))).slice(0, 4)
+    : undefined;
+  const ruleRef = body.ruleRef !== undefined ? String(body.ruleRef ?? '').trim().slice(0, 140) : '';
+  const author = body.author === 'reviewer' ? 'reviewer' : undefined;
+  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
     ? body.kind
-    : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))));
+    : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')))));
+  if (kind === 'doubt' && !question && !text) {
+    return { error: 'Doubt question is required.' };
+  }
   return {
     kind,
+    ...(author ? { author } : {}),
+    ...(kind === 'doubt' ? { question: question || text } : {}),
+    ...(options?.length ? { options } : {}),
+    ...(ruleRef ? { ruleRef } : {}),
     ...(scope ? { scope } : {}),
     ...(stressPreset ? { stressPreset } : {}),
     page,
@@ -518,6 +540,78 @@ export function updateComments(storePath, updater) {
   store.revision += 1;
   writeStore(storePath, store);
   return result;
+}
+
+export const DIAGNOSTICS_FILE_NAME = 'review-diagnostics.json';
+
+export function normalizeImportedFindings(raw, source = 'audit') {
+  const src = String(source ?? 'audit').trim().slice(0, 60) || 'audit';
+  const rows = [];
+  const push = (item, fallbackRoute = '/') => {
+    if (!item || typeof item !== 'object') return;
+    const msg = String(item.message ?? item.detail ?? item.summary ?? item.issue ?? item.description ?? '').trim().slice(0, 260);
+    const rule = String(item.rule ?? item.code ?? item.check ?? item.id ?? 'finding').trim().slice(0, 80);
+    if (!msg && !rule) return;
+    const rawSev = String(item.severity ?? item.level ?? 'warn').toLowerCase();
+    const severity = /^(?:error|fail|p0|p1|high|critical)$/.test(rawSev) ? 'error' : 'warn';
+    const route = normalizeRoute(item.route ?? item.path ?? item.page ?? fallbackRoute);
+    const selector = String(item.selector ?? item.element ?? '').trim().slice(0, 200);
+    rows.push({
+      id: `f-${rows.length + 1}`,
+      source: String(item.source ?? src).trim().slice(0, 60),
+      severity,
+      rule,
+      route,
+      ...(selector ? { selector } : {}),
+      message: msg || rule,
+    });
+  };
+  if (Array.isArray(raw)) {
+    for (const item of raw) push(item);
+  } else if (raw && typeof raw === 'object') {
+    if (Array.isArray(raw.findings)) {
+      for (const item of raw.findings) push(item, raw.route || '/');
+    }
+    if (Array.isArray(raw.issues)) {
+      for (const item of raw.issues) push(item, raw.route || '/');
+    }
+    if (Array.isArray(raw.routes)) {
+      for (const r of raw.routes) {
+        const rPath = r?.route || r?.path || '/';
+        for (const item of r?.findings || r?.issues || r?.failures || []) push(item, rPath);
+      }
+    }
+  }
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    source: src,
+    findings: rows.slice(0, 200),
+  };
+}
+
+export function readDiagnostics(storeDir) {
+  const filePath = path.join(path.resolve(storeDir), DIAGNOSTICS_FILE_NAME);
+  if (!existsSync(filePath)) return { version: 1, updatedAt: null, source: null, findings: [] };
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    return {
+      version: 1,
+      updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : null,
+      source: typeof parsed?.source === 'string' ? parsed.source : null,
+      findings: Array.isArray(parsed?.findings) ? parsed.findings : [],
+    };
+  } catch {
+    return { version: 1, updatedAt: null, source: null, findings: [] };
+  }
+}
+
+export function writeDiagnostics(storeDir, payload) {
+  const dir = path.resolve(storeDir);
+  mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, DIAGNOSTICS_FILE_NAME);
+  writeFileSync(filePath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  return filePath;
 }
 
 export function applyTokenToCssFile({ filePath, varName, value, write = false }) {

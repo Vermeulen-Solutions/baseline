@@ -42,6 +42,9 @@ import {
   sanitizeLearningInput,
   suggestLearnings,
   validateNonMotifCraftInstinct,
+  normalizeImportedFindings,
+  readDiagnostics,
+  writeDiagnostics,
 } from '../scripts/design-review.mjs';
 import { validateRecord } from '../scripts/check-art-direction.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
@@ -2258,6 +2261,102 @@ test('human-gated learnings loop enforces rationale, non-motif guardrails, appro
   }
 });
 
+test('reviewer DOUBT pins, imported floor findings, explore/harden modes, and rethink rule-loosening work end to end', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-doubt-'));
+  const conceptsDir = path.join(dir, 'audit', 'visual-concepts', 'r1');
+  const storePath = path.join(conceptsDir, 'review-comments.json');
+  mkdirSync(conceptsDir, { recursive: true });
+  writeFileSync(path.join(conceptsDir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Opening</h1></section></main></body></html>');
+
+  // parseArgs auto-defaults to explore for visual-concepts dirs and harden for proxy
+  assert.equal(parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']).reviewMode, 'explore');
+  assert.equal(parseArgs(['serve', '--dir', 'audit/visual-concepts/r1', '--mode', 'harden']).reviewMode, 'harden');
+  assert.equal(parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321']).reviewMode, 'harden');
+  assert.equal(parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--mode', 'explore']).reviewMode, 'explore');
+  assert.throws(() => parseArgs(['serve', '--dir', 'audit/visual-concepts/r1', '--mode', 'bogus']), /explore or harden/);
+
+  // Rethink verdict prompts explicit temporary rule loosening
+  const rethinkTxt = formatText([], storePath, { direction: 'rethink', comments: [] });
+  assert.match(rethinkTxt, /temporarily loosened/i);
+
+  // CLI raise-doubt + import-findings
+  const findingsFile = path.join(dir, 'audit-ui.json');
+  writeFileSync(findingsFile, JSON.stringify({
+    findings: [
+      { severity: 'error', rule: 'covered-action', route: '/', selector: '#hero a', message: 'Sticky header overlaps CTA at 390px' },
+      { severity: 'warn', rule: 'even-rhythm', route: '/about', message: 'Repeated section gap' },
+    ],
+  }));
+
+  execFileSync(process.execPath, [
+    SCRIPT, 'raise-doubt',
+    '--route', '/',
+    '--selector', '#hero',
+    '--question', 'Keep full-bleed photo or switch to typographic opening?',
+    '--options', 'Full-bleed photo|Typographic opening',
+    '--rule-ref', 'Governing Idea vs. Opening format',
+    '--store', storePath,
+  ], { encoding: 'utf8' });
+
+  execFileSync(process.execPath, [
+    SCRIPT, 'import-findings',
+    '--file', findingsFile,
+    '--source', 'audit:ui',
+    '--store', storePath,
+  ], { encoding: 'utf8' });
+
+  const afterRaise = readStore(storePath);
+  assert.equal(afterRaise.comments.length, 1);
+  assert.equal(afterRaise.comments[0].kind, 'doubt');
+  assert.equal(afterRaise.comments[0].author, 'reviewer');
+  assert.deepEqual(afterRaise.comments[0].options, ['Full-bleed photo', 'Typographic opening']);
+  assert.equal(afterRaise.lastSentAt, null);
+
+  const diags = readDiagnostics(conceptsDir);
+  assert.equal(diags.findings.length, 2);
+  assert.equal(diags.findings[0].severity, 'error');
+  assert.equal(diags.findings[0].source, 'audit:ui');
+
+  const server = createReviewServer({ dir: conceptsDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // Shell defaults to explore mode for visual-concepts dir
+    const shellRes = await fetch(`${base}/__review/shell?path=%2F`);
+    const shellHtml = await shellRes.text();
+    assert.match(shellHtml, /data-review-mode="explore"/);
+
+    // Imported diagnostics served cleanly
+    const diagRes = await fetch(`${base}/__review/diagnostics`);
+    assert.equal(diagRes.status, 200);
+    assert.equal((await diagRes.json()).findings.length, 2);
+
+    // Owner answers doubt via HTTP; lastSentAt remains null until explicit Send
+    const ansRes = await fetch(`${base}/__review/comments/c-1/answer`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ choice: 'Typographic opening', note: 'Matches print metaphor better' }),
+    });
+    assert.equal(ansRes.status, 200);
+    const ansData = await ansRes.json();
+    assert.equal(ansData.comment.resolution.choice, 'Typographic opening');
+    assert.equal(ansData.store.lastSentAt, null);
+
+    // formatText renders doubt question, options, rule, and owner call
+    const txt = formatText(ansData.store.comments, storePath, ansData.store);
+    assert.match(txt, /doubt:\s+Keep full-bleed photo/);
+    assert.match(txt, /options:\s+Full-bleed photo \| Typographic opening/);
+    assert.match(txt, /rule:\s+Governing Idea vs\. Opening format/);
+    assert.match(txt, /call:\s+Typographic opening \(Matches print metaphor better\)/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -2572,6 +2671,36 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.setViewportSize({ width: 1024, height: 800 });
       const narrowBarH = await page.locator('header.bar').evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(narrowBarH <= 48, `Expected narrow header.bar <= 48px, got ${narrowBarH}`);
+
+      // Reviewer doubt card + mode toggle + imported diagnostics in live Chromium
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.click('#tab-notes');
+      writeDiagnostics(path.dirname(storePath), normalizeImportedFindings([
+        { severity: 'error', rule: 'covered-action', route: '/', message: 'Sticky header covers primary action' },
+      ], 'audit:ui'));
+      const doubtRes = await page.evaluate(async () => {
+        const res = await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'doubt',
+            author: 'reviewer',
+            page: '/',
+            selector: '#hero',
+            label: 'Hero',
+            question: 'Keep headline centered or flush-left?',
+            options: ['Centered', 'Flush-left'],
+            ruleRef: 'Opening format',
+          }),
+        });
+        return res.status;
+      });
+      assert.equal(doubtRes, 201);
+      await page.waitForSelector('.doubt-card button.doubt-opt');
+      await page.click('.doubt-card button.doubt-opt:has-text("Flush-left")');
+      await page.waitForSelector('.doubt-card[data-answered="true"]');
+      await page.click('#mode-badge');
+      assert.equal(await page.locator('#mode-badge').getAttribute('data-mode'), 'explore');
 
       assert.deepEqual(errors, []);
     } finally {

@@ -45,7 +45,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
@@ -63,7 +63,7 @@ export {
 } from './lib/review-learnings.mjs';
 export { STRESS_PRESETS } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, applyTokenToCssFile } from './lib/review-store.mjs';
+export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -128,8 +128,8 @@ function safeDecodeURIComponent(value) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'retire-rule', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, retire-rule or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, retire-rule, raise-doubt, import-findings or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -172,6 +172,10 @@ export function parseArgs(argv) {
     else if (flag === '--match') out.match = value();
     else if (flag === '--reason') out.reason = value();
     else if (flag === '--craft-instincts') out.craftInstincts = value();
+    else if (flag === '--selector') out.selector = value();
+    else if (flag === '--question') out.question = value();
+    else if (flag === '--options') out.options = value().split('|').map((s) => s.trim()).filter(Boolean);
+    else if (flag === '--rule-ref') out.ruleRef = value();
     else if (flag === '--write') out.write = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
@@ -191,6 +195,8 @@ export function parseArgs(argv) {
     if (out.proxy && !isLoopbackProxyUrl(out.proxy)) throw Error('--proxy must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
     if (out.compareUrl && !/^https?:\/\//i.test(out.compareUrl)) throw Error('--compare-url must be an http:// or https:// URL.');
     if (!Number.isInteger(out.port) || out.port < 1024 || out.port > 65535) throw Error('--port must be an integer between 1024 and 65535.');
+    if (out.mode && out.mode !== 'explore' && out.mode !== 'harden') throw Error('serve --mode must be explore or harden.');
+    out.reviewMode = out.mode || (out.dir && /visual-concepts/i.test(String(out.dir)) ? 'explore' : 'harden');
     out.store = out.store ?? (out.dir ? path.join(out.dir, 'review-comments.json') : path.join('audit', 'review-comments.json'));
   } else {
     out.store = out.store ?? path.join('audit', 'review-comments.json');
@@ -245,6 +251,12 @@ export function parseArgs(argv) {
     if (!out.id && (!out.target || !out.match)) {
       throw Error('retire-rule requires --id <ret-id> or both --target <settled|antipattern> and --match "<text>".');
     }
+  }
+  if (command === 'raise-doubt') {
+    if (!out.question || !out.question.trim()) throw Error('raise-doubt requires --question "<text>".');
+  }
+  if (command === 'import-findings') {
+    if (!out.file) throw Error('import-findings requires --file <path-to-json>.');
   }
   if (command === 'wait' && out.timeout !== undefined && (!Number.isFinite(out.timeout) || out.timeout <= 0)) {
     throw Error('--timeout must be a positive number of seconds.');
@@ -391,9 +403,12 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd() }) {
+export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
+  const defaultReviewMode = reviewMode === 'explore' || reviewMode === 'harden'
+    ? reviewMode
+    : (dir && /visual-concepts/i.test(String(dir)) ? 'explore' : 'harden');
   const root = dir ? path.resolve(dir) : null;
   const explicitRoutes = Array.isArray(routes) && routes.length ? normalizeRoutesList(routes) : null;
   const resolvedStore = path.resolve(storePath);
@@ -505,6 +520,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/shell') {
+      const qMode = url.searchParams.get('mode');
+      const shellMode = qMode === 'explore' || qMode === 'harden' ? qMode : defaultReviewMode;
       const html = renderReviewShell({
         path: url.searchParams.get('path') ?? '/',
         width: url.searchParams.get('w') ?? 390,
@@ -512,6 +529,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         view: url.searchParams.get('view') === 'site' ? 'site' : 'page',
         density: ['1440', '390', 'both'].includes(url.searchParams.get('density')) ? url.searchParams.get('density') : '1440',
         stress: normalizeStressPreset(url.searchParams.get('stress') ?? 'real'),
+        reviewMode: shellMode,
         compareUrl,
       });
       res.writeHead(200, {
@@ -649,6 +667,9 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'GET' && pathname === '/__review/learnings') {
       const s = readStore(resolvedStore);
       return sendJson(res, 200, { learnings: s.learnings, retirements: s.retirements });
+    }
+    if (req.method === 'GET' && pathname === '/__review/diagnostics') {
+      return sendJson(res, 200, readDiagnostics(storeDir));
     }
 
     if (!['POST', 'PATCH', 'DELETE'].includes(req.method ?? '')) return sendJson(res, 405, { error: 'Method not allowed' });
@@ -811,6 +832,30 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, store);
       broadcastStore(store);
       return sendJson(res, 200, { deleted: id, store });
+    }
+
+    const answerMatch = /^\/__review\/comments\/([^/]+)\/answer$/.exec(pathname);
+    if (req.method === 'POST' && answerMatch) {
+      const id = safeDecodeURIComponent(answerMatch[1]);
+      if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const target = store.comments.find((item) => item.id === id);
+      if (!target) return sendJson(res, 404, { error: `Unknown comment ${id}` });
+      if (target.kind !== 'doubt') return sendJson(res, 400, { error: `Comment ${id} is not a doubt item.` });
+      const clear = body.clear === true;
+      const now = new Date().toISOString();
+      if (clear) {
+        delete target.resolution;
+      } else {
+        const choice = String(body.choice ?? '').trim().slice(0, 140);
+        const note = String(body.note ?? '').trim().slice(0, 280);
+        if (!choice && !note) return sendJson(res, 400, { error: 'Provide a choice or note to answer a doubt.' });
+        target.resolution = { choice: choice || note, ...(note && choice ? { note } : {}), resolvedAt: now };
+      }
+      target.updatedAt = now;
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 200, { ok: true, comment: target, store });
     }
 
     const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
@@ -1336,6 +1381,45 @@ async function main() {
       });
     }
     console.log(`Retired ${result.target} rule (${result.remainingCount} remaining).`);
+    return;
+  }
+
+  if (options.command === 'raise-doubt') {
+    const clean = sanitizeCommentInput({
+      kind: 'doubt',
+      author: 'reviewer',
+      page: options.route || '/',
+      selector: options.selector || 'main',
+      label: options.label || options.selector || 'Reviewer doubt',
+      question: options.question,
+      options: options.options || [],
+      ruleRef: options.ruleRef || options.rule || '',
+      text: options.note || '',
+    });
+    if (clean.error) throw Error(clean.error);
+    const created = updateComments(options.store, (store) => {
+      const now = new Date().toISOString();
+      const comment = {
+        id: `c-${store.nextId}`,
+        status: 'open',
+        createdAt: now,
+        updatedAt: now,
+        replies: [],
+        ...clean,
+      };
+      store.nextId += 1;
+      store.comments.push(comment);
+      return comment;
+    });
+    console.log(`${created.id}: raised doubt on ${created.page} (${created.selector}) — awaiting owner call in Studio Shell`);
+    return;
+  }
+
+  if (options.command === 'import-findings') {
+    const raw = JSON.parse(readFileSync(path.resolve(options.file), 'utf8'));
+    const normalized = normalizeImportedFindings(raw, options.source || path.basename(options.file, path.extname(options.file)));
+    const written = writeDiagnostics(path.dirname(path.resolve(options.store)), normalized);
+    console.log(`Imported ${normalized.findings.length} finding(s) from ${normalized.source} -> ${written}`);
     return;
   }
 

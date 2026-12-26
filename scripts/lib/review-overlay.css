@@ -339,6 +339,16 @@ svg { width: 14px; height: 14px; flex: 0 0 auto; pointer-events: none; }
   color: #ffffff;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.38), 0 3px 10px rgba(0, 0, 0, 0.35);
 }
+.pin[data-kind="doubt"] {
+  background: #06b6d4;
+  color: #082f49;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.35), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.pin[data-kind="doubt"][data-answered="true"] {
+  background: #22c55e;
+  color: #052e16;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.35), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
 .pin:hover { transform: scale(1.08); }
 .pin[data-active="true"] {
   transform: scale(1.14);

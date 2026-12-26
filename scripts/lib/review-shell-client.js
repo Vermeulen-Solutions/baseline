@@ -31,6 +31,10 @@
   const diagPop = document.getElementById('diag-pop');
   const diagList = document.getElementById('diag-list');
   const diagMeta = document.getElementById('diag-meta');
+  const modeBadge = document.getElementById('mode-badge');
+  const doubtsSection = document.getElementById('doubts-section');
+  const doubtsTitle = document.getElementById('doubts-title');
+  const doubtsList = document.getElementById('doubts-list');
   const compareStage = document.getElementById('compare-stage');
   const compareBtn = document.getElementById('compare-btn');
   const compareLeft = document.getElementById('compare-frame-left');
@@ -98,6 +102,8 @@
   let dualMode = __BR_CFG__.dual;
   let compareMode = false;
   let viewMode = __BR_CFG__.view;
+  let reviewMode = __BR_CFG__.reviewMode === 'explore' ? 'explore' : 'harden';
+  let importedDiagnostics = { updatedAt: null, source: null, findings: [] };
   let siteDensity = __BR_CFG__.density;
   let stressPreset = __BR_CFG__.stress;
   let siteFilter = 'all';
@@ -256,6 +262,7 @@
     if (viewMode === 'site') next.searchParams.set('view', 'site'); else next.searchParams.delete('view');
     if (viewMode === 'site' && siteDensity !== '1440') next.searchParams.set('density', siteDensity); else next.searchParams.delete('density');
     if (stressPreset !== 'real') next.searchParams.set('stress', stressPreset); else next.searchParams.delete('stress');
+    if (reviewMode === 'explore') next.searchParams.set('mode', 'explore'); else next.searchParams.delete('mode');
     history.replaceState(null, '', next.toString());
   };
 
@@ -781,6 +788,27 @@
     renderVariantBar();
   };
 
+  const setReviewMode = (nextMode, { syncUrlNow = true } = {}) => {
+    reviewMode = nextMode === 'explore' ? 'explore' : 'harden';
+    document.body.dataset.reviewMode = reviewMode;
+    if (modeBadge) {
+      modeBadge.dataset.mode = reviewMode;
+      modeBadge.textContent = reviewMode === 'explore' ? 'Explore' : 'Harden';
+    }
+    renderDiagnostics();
+    if (syncUrlNow) syncUrl();
+  };
+  if (modeBadge) modeBadge.addEventListener('click', () => setReviewMode(reviewMode === 'explore' ? 'harden' : 'explore'));
+
+  const loadImportedDiagnostics = async () => {
+    try {
+      const res = await fetch('/__review/diagnostics');
+      if (!res.ok) return;
+      importedDiagnostics = await res.json();
+      renderDiagnostics();
+    } catch {}
+  };
+
   // Diagnostics
   const renderDiagnostics = () => {
     const rows = [];
@@ -810,8 +838,16 @@
         }
       }
     }
+    const routeFindings = (importedDiagnostics?.findings || []).filter((f) => !f.route || f.route === '*' || f.route === lastPath);
+    for (const f of routeFindings.slice(0, 12)) {
+      const lvl = f.severity === 'error' ? 'error' : 'warn';
+      if (reviewMode === 'harden' || lvl === 'error') bump(lvl);
+      rows.push({ label: '[' + (f.source || 'audit') + '] ' + (f.message || f.rule), val: f.rule || lvl, lvl });
+    }
     diagBtn.dataset.level = worst;
-    diagBtn.textContent = worst === 'ok' ? 'Checks OK' : (worst === 'error' ? rows.length + ' issue' + (rows.length === 1 ? '' : 's') : rows.length + ' warning' + (rows.length === 1 ? '' : 's'));
+    diagBtn.textContent = worst === 'ok'
+      ? (reviewMode === 'explore' ? 'Explore' : 'Checks OK')
+      : (worst === 'error' ? rows.length + ' issue' + (rows.length === 1 ? '' : 's') : rows.length + ' warning' + (rows.length === 1 ? '' : 's'));
     diagList.innerHTML = '';
     if (!rows.length) {
       diagList.innerHTML = '<li><span class="ok">No overflow, broken images, or console errors.</span></li>';
@@ -829,8 +865,10 @@
       }
     }
     const stressTag = stressPreset !== 'real' ? ' · Stress: ' + (STRESS_LABELS[stressPreset] || stressPreset) : '';
-    diagMeta.textContent = 'Checked ' + diagByFrame.size + ' pane(s) at ' + lastPath + stressTag;
+    const auditTag = routeFindings.length ? ' · ' + routeFindings.length + ' imported' : '';
+    diagMeta.textContent = 'Checked ' + diagByFrame.size + ' pane(s) at ' + lastPath + stressTag + auditTag;
   };
+  loadImportedDiagnostics();
 
   // Design tab: Mood + Element Tune
   const moodDisplay = document.getElementById('mood-display');
@@ -2241,7 +2279,8 @@
     const all = cachedComments || [];
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
     const lastSentMs = lastStore?.lastSentAt ? Date.parse(lastStore.lastSentAt) : 0;
-    const unsent = open.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = open.filter((c) => c.kind !== 'doubt' && c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsentDoubts = open.filter((c) => c.kind === 'doubt' && c.resolution?.choice && (!lastSentMs || (Date.parse(c.resolution.resolvedAt || c.updatedAt || '') || 0) > lastSentMs)).length;
     const unsentLearnings = (lastStore?.learnings || []).filter(
       (l) => l.status !== 'proposed' && l.status !== 'applied' && (!lastSentMs || (Date.parse(l.decidedAt || l.updatedAt || '') || 0) > lastSentMs),
     ).length;
@@ -2250,11 +2289,12 @@
     ).length;
     const lines = [];
     if (unsent > 0) lines.push(['Notes & pins', unsent + ' unsent']);
+    if (unsentDoubts > 0) lines.push(['Doubt calls', unsentDoubts + ' answered']);
     if (designPending.length) lines.push(['Design overrides', designPending.length + ' unsent']);
     if (orderDirty) lines.push(['Section order', 'modified']);
     if (unsentLearnings > 0) lines.push(['Learning decisions', unsentLearnings + ' unsent']);
     if (unsentRetirements > 0) lines.push(['Rule retirements', unsentRetirements + ' queued']);
-    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0) + unsentLearnings + unsentRetirements;
+    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0) + unsentDoubts + unsentLearnings + unsentRetirements;
     if (dockUnsent) {
       dockUnsent.textContent = String(totalUnsent);
       dockUnsent.hidden = totalUnsent === 0;
@@ -2350,27 +2390,138 @@
     try { await navigator.clipboard.writeText(lines.join('\n') || 'No open notes.'); notesCopy.textContent = 'Copied'; setTimeout(() => { notesCopy.textContent = 'Copy'; }, 1200); } catch {}
   });
 
+  const answerDoubt = async (id, payload) => {
+    try {
+      const res = await fetch('/__review/comments/' + encodeURIComponent(id) + '/answer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.store) renderNotes(data.store);
+      }
+    } catch {}
+  };
+
+  const renderDoubts = (openDoubts) => {
+    if (!doubtsSection || !doubtsList) return;
+    if (!openDoubts.length) {
+      doubtsSection.hidden = true;
+      doubtsList.innerHTML = '';
+      return;
+    }
+    doubtsSection.hidden = false;
+    const unanswered = openDoubts.filter((d) => !d.resolution?.choice).length;
+    if (doubtsTitle) doubtsTitle.textContent = unanswered ? ('Needs your call (' + unanswered + ')') : ('Doubts answered (' + openDoubts.length + ')');
+    doubtsList.innerHTML = '';
+    for (const d of openDoubts) {
+      const card = document.createElement('div');
+      card.className = 'doubt-card';
+      card.dataset.doubtId = d.id;
+      const answered = Boolean(d.resolution?.choice);
+      card.dataset.answered = String(answered);
+
+      const meta = document.createElement('div');
+      meta.className = 'note-meta';
+      const sel = document.createElement('span');
+      sel.className = 'note-sel';
+      sel.style.color = '#67e8f9';
+      sel.textContent = d.sectionLabel || d.label || d.selector || 'element';
+      const st = document.createElement('span');
+      st.className = 'note-status';
+      st.textContent = answered ? 'answered' : 'doubt';
+      meta.append(sel, st);
+
+      const q = document.createElement('div');
+      q.className = 'doubt-question';
+      q.textContent = d.question || d.text || '';
+      card.append(meta, q);
+
+      if (d.ruleRef) {
+        const rf = document.createElement('div');
+        rf.className = 'doubt-rule';
+        rf.textContent = 'Rule: ' + d.ruleRef;
+        card.appendChild(rf);
+      }
+
+      if (Array.isArray(d.options) && d.options.length) {
+        const optsWrap = document.createElement('div');
+        optsWrap.className = 'doubt-opts';
+        for (const opt of d.options) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'doubt-opt';
+          btn.textContent = opt;
+          btn.setAttribute('aria-pressed', String(d.resolution?.choice === opt));
+          btn.addEventListener('click', () => answerDoubt(d.id, { choice: opt }));
+          optsWrap.appendChild(btn);
+        }
+        card.appendChild(optsWrap);
+      }
+
+      if (answered) {
+        const call = document.createElement('div');
+        call.className = 'size';
+        call.style.color = '#86efac';
+        call.textContent = 'Your call: ' + d.resolution.choice + (d.resolution.note ? ' (' + d.resolution.note + ')' : '');
+        const undoRow = document.createElement('div');
+        undoRow.className = 'note-actions';
+        const bUndo = document.createElement('button');
+        bUndo.type = 'button'; bUndo.className = 'btn btn--sm btn--ghost'; bUndo.textContent = 'Change';
+        bUndo.addEventListener('click', () => answerDoubt(d.id, { clear: true }));
+        undoRow.appendChild(bUndo);
+        card.append(call, undoRow);
+      } else {
+        const row = document.createElement('div');
+        row.className = 'doubt-answer-row';
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.className = 'input'; inp.placeholder = 'Or write your call…';
+        const bGo = document.createElement('button');
+        bGo.type = 'button'; bGo.className = 'btn btn--sm btn--primary'; bGo.textContent = 'Save';
+        bGo.addEventListener('click', () => {
+          const v = inp.value.trim();
+          if (v) answerDoubt(d.id, { choice: v });
+        });
+        row.append(inp, bGo);
+        card.appendChild(row);
+      }
+
+      doubtsList.appendChild(card);
+    }
+  };
+
   const renderNotes = (store) => {
-    if (store && typeof store === 'object') lastStore = store;
+    if (store && typeof store === 'object') {
+      if (lastStore && Number.isInteger(store.revision) && Number.isInteger(lastStore.revision) && store.revision < lastStore.revision) {
+        return;
+      }
+      lastStore = store;
+    }
     renderLearningsPanel(lastStore);
     if (reviewContext) renderHarnessContext(reviewContext);
     const all = Array.isArray(store?.comments) ? store.comments : [];
     cachedComments = all;
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
+    const openDoubts = open.filter((c) => c.kind === 'doubt');
+    const regularOpen = open.filter((c) => c.kind !== 'doubt');
+    renderDoubts(openDoubts);
     const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
-    const unsent = open.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = regularOpen.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
     dockCount.textContent = String(open.length);
     dockUnsent.textContent = String(unsent);
     dockUnsent.hidden = unsent === 0;
     dockSend.dataset.hasUnsent = String(unsent > 0);
     sendMeta.textContent = unsent > 0 ? unsent + ' unsent' : (open.length + ' sent');
     notesList.innerHTML = '';
-    if (!open.length) {
-      notesList.innerHTML = '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>';
+    if (!regularOpen.length) {
+      notesList.innerHTML = openDoubts.length
+        ? '<div class="empty-hint">No open owner notes. Answer the reviewer doubts above, then click Send review.</div>'
+        : '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>';
       renderSendManifest();
       return;
     }
-    for (const c of open.slice().reverse()) {
+    for (const c of regularOpen.slice().reverse()) {
       const card = document.createElement('div');
       card.className = 'note-card';
       const meta = document.createElement('div');
@@ -2806,6 +2957,8 @@
       { label: 'Viewport: 390px', kbd: '5', run: () => applyWidth(390) },
       { label: 'View: Page', kbd: '', run: () => setViewMode('page') },
       { label: 'View: Site overview', kbd: '', run: () => setViewMode('site') },
+      { label: 'Mode: Explore (loose concepts)', kbd: '', run: () => setReviewMode('explore') },
+      { label: 'Mode: Harden (full floor checks)', kbd: '', run: () => setReviewMode('harden') },
       { label: 'Tab: Notes & Send', kbd: '', run: () => selectTab('notes') },
       { label: 'Tab: Harness (Brief & Rules)', kbd: '', run: () => selectTab('harness') },
       { label: 'Tab: Remix', kbd: '', run: () => selectTab('remix') },
