@@ -5,7 +5,7 @@ This folder holds lightweight trigger and turn-1 boundary evaluations for every 
 1. Does the right skill load (`graders/skill-fired.md`) instead of a confusable sibling?
 2. Does the first turn obey the skill's Baseline-specific rules and stop gates (`graders/criteria.md`) so a bare run without the skill would fail?
 
-This suite complements `npm run workflow:replay` ([workflow replay guide](../../docs/workflow-replay.md)): `evals/skills/` checks routing and turn-1 compliance without provisioning fixture repos, while `workflow:replay` grades full multi-step site builds with `--without-skills` control arms.
+This suite complements [composed, handoff, and minimal-load evals](../composed/README.md) (`evals/composed/`, which tests multi-skill handoffs, non-linear backtracks, scope pushback, profile boundaries, and minimal-load restraint) and `npm run workflow:replay` ([workflow replay guide](../../docs/workflow-replay.md)): `evals/skills/` checks single-skill routing and turn-1 compliance without provisioning fixture repos, while `workflow:replay` grades full multi-step site builds with `--without-skills` control arms.
 
 ## Structure
 
