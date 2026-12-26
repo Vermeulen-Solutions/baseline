@@ -1548,6 +1548,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-context.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-overview.mjs": {
       "disposition": "shared",
       "static": "copy"

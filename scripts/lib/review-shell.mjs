@@ -68,6 +68,7 @@ ${SHELL_CSS}
     <div class="bar-right">
       <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Working…</span></span>
       <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
+      <button type="button" class="tbtn" id="tune-toggle" aria-pressed="false" aria-controls="pane-design" title="Live token, motion, and element tune sliders (t)">Tune</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
       <button type="button" class="tbtn" id="rail-toggle" aria-expanded="true" aria-controls="inspector-rail" title="Toggle inspector panel">Inspector</button>
       <button type="button" class="btn btn--send" id="dock-send" data-has-unsent="false" title="Review queued changes and send to agent">Send <span class="badge" id="dock-unsent" hidden>0</span></button>
@@ -195,16 +196,27 @@ ${SHELL_CSS}
 
     <aside class="inspector-rail" id="inspector-rail" aria-label="Studio inspector">
       <div class="rail-tabs" role="tablist" aria-label="Inspector tabs">
-        <button type="button" class="tab" role="tab" id="tab-design" data-tab="design" aria-selected="true" aria-controls="pane-design" title="Site-wide palette, type, macro dials, and element tune">Design</button>
-        <button type="button" class="tab" role="tab" id="tab-layers" data-tab="layers" aria-selected="false" aria-controls="pane-layers" title="Reorder sections and request new sections">Layers</button>
+        <button type="button" class="tab" role="tab" id="tab-notes" data-tab="notes" aria-selected="true" aria-controls="pane-notes" title="Open notes, change manifest, and Send to agent">Notes <span class="badge" id="dock-count">0</span></button>
+        <button type="button" class="tab" role="tab" id="tab-harness" data-tab="harness" aria-selected="false" aria-controls="pane-harness" title="Art Direction Record, decisions, settled treatments, anti-patterns, and references">Harness <span class="tab-dot tab-dot--amber" id="harness-tab-dot" hidden></span></button>
         <button type="button" class="tab" role="tab" id="tab-remix" data-tab="remix" aria-selected="false" aria-controls="pane-remix" title="Request and preview section or block variants">Remix <span class="tab-dot" id="remix-tab-dot" hidden></span></button>
-        <button type="button" class="tab" role="tab" id="tab-notes" data-tab="notes" aria-selected="false" aria-controls="pane-notes" title="Open notes, change manifest, and Send to agent">Notes <span class="badge" id="dock-count">0</span></button>
+        <button type="button" class="tab" role="tab" id="tab-layers" data-tab="layers" aria-selected="false" aria-controls="pane-layers" title="Reorder sections and request new sections">Layers</button>
       </div>
 
-      <!-- DESIGN TAB: Unified Mood + Element Tune -->
-      <section class="rail-pane" id="pane-design" role="tabpanel" aria-labelledby="tab-design">
+      <!-- HARNESS TAB: Site Context, Art Direction Record, Settled Treatments, References -->
+      <section class="rail-pane" id="pane-harness" role="tabpanel" aria-labelledby="tab-harness" hidden>
+        <div class="rail-scroll" id="harness-body">
+          <div class="sec-head">
+            <h3 class="sec-title">Design Harness Context</h3>
+            <button type="button" class="btn btn--sm btn--ghost" id="harness-refresh" title="Reload context from AGENTS.md and audit/">Refresh</button>
+          </div>
+          <div id="harness-content"><div class="empty-hint">Loading site context…</div></div>
+        </div>
+      </section>
+
+      <!-- TUNE DRAWER (toggled from top bar Tune button): Mood + Element Tune -->
+      <section class="rail-pane" id="pane-design" role="region" aria-label="Token and element tune sliders" hidden>
         <div class="rail-scroll">
-          <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><span class="kbd">Global</span></div>
+          <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><button type="button" class="btn btn--sm btn--ghost" id="tune-close" title="Return to inspector tabs">Done</button></div>
           <div class="sec">
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
             <label class="dial">
@@ -221,15 +233,11 @@ ${SHELL_CSS}
             </label>
           </div>
           <div class="sec">
-            <h3 class="sec-title">Type pairing preview</h3>
-            <select class="select" id="mood-font" aria-label="Preview font pairing">
+            <h3 class="sec-title">Type candidates</h3>
+            <select class="select" id="mood-font" aria-label="Preview site font candidate">
               <option value="">Keep site fonts</option>
-              <option value="space-inter">Space Grotesk + Inter</option>
-              <option value="instrument-inter">Instrument Serif + Inter</option>
-              <option value="syne-dm">Syne + DM Sans</option>
-              <option value="fraunces-jakarta">Fraunces + Plus Jakarta Sans</option>
-              <option value="jakarta-inter">Plus Jakarta Sans + Inter</option>
             </select>
+            <div class="size" id="mood-font-hint" hidden></div>
           </div>
           <div class="sec">
             <h3 class="sec-title">Palette tokens</h3>
@@ -346,7 +354,7 @@ ${SHELL_CSS}
       </section>
 
       <!-- NOTES TAB: Comment composer + list + Send verdict -->
-      <section class="rail-pane" id="pane-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <section class="rail-pane" id="pane-notes" role="tabpanel" aria-labelledby="tab-notes">
         <div class="rail-scroll">
           <div class="card" id="comment-composer" hidden>
             <div class="row-between">
