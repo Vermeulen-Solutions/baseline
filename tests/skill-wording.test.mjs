@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyzeSkillBudget, checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
@@ -290,7 +290,7 @@ test('emdash-content-modeling prescribes only valid EmDash field types and curre
   assert.ok(validFieldTypes.has('portableText'), 'installed emdash must expose portableText');
   assert.equal(validFieldTypes.has('rich_text'), false, 'installed emdash must not accept rich_text');
 
-  // Confirm the emdash/seed oracle rejects rich_text and accepts portableText.
+  // Confirm the emdash/seed oracle rejects rich_text and accepts every pattern documented in SKILL.md.
   const badSeed = validateSeed({
     version: '1',
     collections: [{ slug: 'articles', label: 'Articles', fields: [{ slug: 'body', label: 'Body', type: 'rich_text' }] }],
@@ -298,21 +298,75 @@ test('emdash-content-modeling prescribes only valid EmDash field types and curre
   assert.equal(badSeed.valid, false, 'validateSeed must reject rich_text');
   const goodSeed = validateSeed({
     version: '1',
-    collections: [{ slug: 'articles', label: 'Articles', fields: [{ slug: 'body', label: 'Body', type: 'portableText' }] }],
+    blockTypes: [
+      {
+        slug: 'hero',
+        label: 'Hero',
+        currentVersion: 1,
+        versions: [{ version: 1, fields: [{ slug: 'heading', label: 'Heading', type: 'string' }] }],
+      },
+    ],
+    relations: [
+      {
+        slug: 'events_sessions',
+        parentCollection: 'events',
+        childCollection: 'sessions',
+        parentLabel: 'Events',
+        childLabel: 'Sessions',
+      },
+    ],
+    collections: [
+      {
+        slug: 'events',
+        label: 'Events',
+        fields: [
+          { slug: 'body', label: 'Body', type: 'portableText' },
+          { slug: 'status_tier', label: 'Tier', type: 'select', validation: { options: ['gold', 'community'] } },
+          {
+            slug: 'highlights',
+            label: 'Highlights',
+            type: 'repeater',
+            validation: { subFields: [{ slug: 'label', label: 'Label', type: 'string' }] },
+          },
+          { slug: 'layout', label: 'Layout', type: 'blocks', validation: { allowedTypes: ['hero'] } },
+          {
+            slug: 'sessions',
+            label: 'Sessions',
+            type: 'reference',
+            validation: { relation: 'events_sessions', relationSide: 'parent', targetCollection: 'sessions', multiple: true },
+          },
+        ],
+      },
+      {
+        slug: 'sessions',
+        label: 'Sessions',
+        fields: [
+          { slug: 'title', label: 'Title', type: 'string' },
+          {
+            slug: 'event',
+            label: 'Event',
+            type: 'reference',
+            validation: { relation: 'events_sessions', relationSide: 'child', targetCollection: 'events', multiple: false },
+          },
+        ],
+      },
+    ],
   });
-  assert.equal(goodSeed.valid, true, `validateSeed must accept portableText: ${goodSeed.errors.join('; ')}`);
+  assert.equal(goodSeed.valid, true, `validateSeed must accept SKILL.md patterns: ${goodSeed.errors.join('; ')}`);
 
-  const skillFiles = [
-    '.agents/skills/emdash-content-modeling/SKILL.md',
-    '.agents/skills/emdash-content-modeling/references/schema-evolution-checklist.md',
-    '.agents/skills/emdash-content-modeling/references/versioned-blocks.md',
-    '.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md',
-  ];
+  const collectMarkdown = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) return collectMarkdown(full);
+      return entry.name.endsWith('.md') ? [full] : [];
+    });
+  const skillFiles = collectMarkdown('.agents/skills/emdash-content-modeling');
+  assert.ok(skillFiles.length >= 4, 'expected all emdash-content-modeling markdown files');
 
   for (const file of skillFiles) {
     const text = readFileSync(file, 'utf8');
     assert.equal(/\brich_text\b/u.test(text), false, `${file} must not reference invalid EmDash field type "rich_text"`);
-    for (const match of text.matchAll(/\btype:\s*"([a-zA-Z0-9_]+)"/gu)) {
+    for (const match of text.matchAll(/\btype:\s*["']([a-zA-Z0-9_]+)["']/gu)) {
       const fieldType = match[1];
       assert.ok(
         validFieldTypes.has(fieldType),
@@ -329,6 +383,8 @@ test('emdash-content-modeling prescribes only valid EmDash field types and curre
   }
 
   const skillMd = readFileSync('.agents/skills/emdash-content-modeling/SKILL.md', 'utf8');
+  const checklistMd = readFileSync('.agents/skills/emdash-content-modeling/references/schema-evolution-checklist.md', 'utf8');
+  const blocksMd = readFileSync('.agents/skills/emdash-content-modeling/references/versioned-blocks.md', 'utf8');
   assert.equal(
     /hydrates\s+\*\*all\*\*\s+registered relational fields by default/iu.test(skillMd),
     false,
@@ -343,5 +399,15 @@ test('emdash-content-modeling prescribes only valid EmDash field types and curre
     /entry\.data\.(?:coaches|managers|documents)\b/u.test(skillMd),
     false,
     'SKILL.md must read hydrated bound relations from entry.references.<field>.entries, not entry.data.<field>',
+  );
+  assert.equal(
+    /\bitem\.sessions\b/u.test(checklistMd),
+    false,
+    'schema-evolution-checklist.md must read hydrated sessions from item.references?.sessions?.entries, not item.sessions',
+  );
+  assert.equal(
+    /schema_create_field`[^.\n]*as well as block-level repeaters/u.test(blocksMd),
+    false,
+    'versioned-blocks.md must not attribute block-level repeaters to schema_create_field (use schema_create_block_type / schema_update_block_type)',
   );
 });

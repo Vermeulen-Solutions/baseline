@@ -27,9 +27,9 @@ When modifying content models on an active site with existing content in SQLite 
    > 2. **Adjust schema proposals:** Modify proposed collection names or fields before migrating.
 
 ### Step 2: Schema Registration
-1. Register new collections in `_emdash_collections`.
+1. Register new collections in `_emdash_collections` and create their `ec_<slug>` content tables (using EmDash's schema API/MCP or seed handles table creation, indexes, and relation binding automatically).
 2. Register new or modified fields in `_emdash_fields` (putting select choices in `validation.options` and widget settings like `rows` in `options`).
-3. Register new relations in `_emdash_relations` (e.g. `events_sessions`, `sessions_locations`).
+3. Register new relations in `_emdash_relations` (e.g. `events_sessions`, `sessions_locations`) and bind a storage-less `type: "reference"` field in `_emdash_fields` (`validation: { relation, relationSide, targetCollection }`) on each collection that picks or queries it (`getEmDashEntry({ references: { <fieldSlug>: ... } })` keys on bound reference field slugs, not raw `_emdash_relations.slug`).
 4. Regenerate `emdash-env.d.ts` (start/restart `astro dev`) or CLI types (`.emdash/schema.json` and `.emdash/types.ts` via `emdash types`), then run `npm run typecheck`.
 
 ### Step 3: Data Migration Scripting
@@ -45,7 +45,7 @@ Never break existing page rendering while migrating. Components accept both rela
 ```astro
 ---
 // Dual-read fallback pattern
-const rawRelational = Astro.props.sessions || item.sessions;
+const rawRelational = Astro.props.sessions ?? item.references?.sessions?.entries;
 const relationalRows = Array.isArray(rawRelational) && rawRelational.length
   ? rawRelational.map((s: any) => ({
       ...(s.data || s),
@@ -137,9 +137,9 @@ for (const parent of parents) {
 
     // 2. Insert normalized child entry using ISO 8601 UTC timestamps (include slug when routable)
     db.prepare(`
-      INSERT INTO ec_sessions (id, translation_group, locale, status, title, format, day, start_time, location_text, created_at, updated_at)
-      VALUES (?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?)
-    `).run(childId, childGroup, parent.locale, `${parent.slug} - ${session.title}`, session.format, session.day, session.start_time, session.location, now, now);
+      INSERT INTO ec_sessions (id, translation_group, locale, status, title, format, day, start_time, location_text, created_at, updated_at, published_at)
+      VALUES (?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(childId, childGroup, parent.locale, `${parent.slug} - ${session.title}`, session.format, session.day, session.start_time, session.location, now, now, now);
 
     // 3. Link via _emdash_content_references (relation_id is _emdash_relations.id, not its slug)
     db.prepare(`
