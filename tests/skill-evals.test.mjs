@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import YAML from 'yaml';
+import { profileManifest } from '../profiles/contract.mjs';
 import { checkDocsFormatting, findBrokenLinks } from '../scripts/check-docs-format.mjs';
 
 const ROOT = process.cwd();
 const EVALS_DIR = join(ROOT, 'evals/skills');
 const COMPOSED_EVALS_DIR = join(ROOT, 'evals/composed');
 const SKILLS_DIR = join(ROOT, '.agents/skills');
+const ROOT_SCRIPTS = new Set(Object.keys(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts ?? {}));
 const VENDORED = new Set(['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash']);
 const COMPOSED_CATEGORIES = new Set([
   'minimal-load',
@@ -22,7 +24,10 @@ const COMPOSED_PROFILES = new Set(['emdash', 'static', 'static-sveltia', 'any'])
 const ALLOWED_COMPOSED_KEYS = new Set(['id', 'category', 'profile', 'load', 'do_not_load', 'examples']);
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const EXAMPLE_PATH_PATTERN = /^\.agents\/skills\/[^/]+\/examples\/[^/]+\.md$/u;
+const SKILL_PATH_RE = /^\.agents\/skills\/([^/]+)\//u;
 const SOURCE_CITATION_RE = /Source:\s*`([^`]+)`\s*›\s*"(.+?)"(?=\s+and\s+Source:|\.\s+Bare run:|\s+Bare run:)/gu;
+const NPM_RUN_RE = /\bnpm run ([a-z0-9:_-]+)/gu;
+const MARKDOWN_LINK_RE = /\[[^\]]+\]\(([^)]+)\)/gu;
 
 function allSkills() {
   return readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -62,6 +67,71 @@ function verifySourceCitations(label, item) {
     citedPaths.push(sourcePath);
   }
   return citedPaths;
+}
+
+function isLinkedFromLoadedSkills(targetPath, loadSkills) {
+  for (const skill of loadSkills) {
+    const skillDocRel = `.agents/skills/${skill}/SKILL.md`;
+    const skillText = readFileSync(join(ROOT, skillDocRel), 'utf8');
+    const baseDir = dirname(skillDocRel).replaceAll('\\', '/');
+    for (const [, rawTarget] of skillText.matchAll(MARKDOWN_LINK_RE)) {
+      const cleanTarget = rawTarget.split('#')[0].trim();
+      if (!cleanTarget || /^[a-z]+:/iu.test(cleanTarget)) continue;
+      const resolved = posix.normalize(posix.join(baseDir, cleanTarget));
+      if (resolved === targetPath) return true;
+    }
+  }
+  return false;
+}
+
+function validateComposedSourceOwnership(caseId, citedPaths, loadSkills, doNotLoadSet, exampleSet) {
+  const loadSet = new Set(loadSkills);
+  const citedLoadSkills = new Set();
+
+  for (const sourcePath of citedPaths) {
+    const skillMatch = sourcePath.match(SKILL_PATH_RE);
+    if (!skillMatch) continue;
+    const citedSkill = skillMatch[1];
+    if (loadSet.has(citedSkill)) {
+      citedLoadSkills.add(citedSkill);
+      continue;
+    }
+    if (exampleSet.has(sourcePath) && isLinkedFromLoadedSkills(sourcePath, loadSkills)) {
+      continue;
+    }
+    if (doNotLoadSet.has(citedSkill)) {
+      assert.fail(`${caseId}: criterion cites do_not_load skill "${citedSkill}" (${sourcePath})`);
+    }
+    assert.fail(`${caseId}: criterion cites unloaded skill "${citedSkill}" not in load (${sourcePath})`);
+  }
+
+  for (const skill of loadSkills) {
+    assert.ok(citedLoadSkills.has(skill), `${caseId}: load skill "${skill}" must be exercised by at least one Source: citation in graders/criteria.md`);
+  }
+}
+
+function validateRoutingSections(caseId, routingText, loadSkills, doNotLoadSkills) {
+  const normalized = routingText.replaceAll('\r\n', '\n');
+  const expectedLineMatch = normalized.match(/^-\s*Expected load[^:]*:\s*(.+)$/mu);
+  assert.ok(expectedLineMatch, `${caseId}: routing-and-restraint.md must declare a "- Expected load:" line`);
+  const expectedLine = expectedLineMatch[1];
+  for (const skill of loadSkills) {
+    assert.ok(expectedLine.includes(`\`${skill}\``), `${caseId}: Expected load line must list load skill \`${skill}\``);
+  }
+  for (const skill of doNotLoadSkills) {
+    assert.ok(!expectedLine.includes(`\`${skill}\``), `${caseId}: Expected load line must not list do_not_load skill \`${skill}\``);
+  }
+
+  const mustNotMatch = normalized.match(/^-\s*Must not load:\s*\n((?:[ \t]+-[^\n]+\n?)+)/mu);
+  assert.ok(mustNotMatch, `${caseId}: routing-and-restraint.md must declare a "- Must not load:" bullet list`);
+  const mustNotBullets = [...mustNotMatch[1].matchAll(/^[ \t]+-\s*`([^`]+)`/gmu)].map((m) => m[1]);
+  const mustNotSet = new Set(mustNotBullets);
+  for (const skill of doNotLoadSkills) {
+    assert.ok(mustNotSet.has(skill), `${caseId}: Must not load list must include do_not_load skill \`${skill}\``);
+  }
+  for (const skill of loadSkills) {
+    assert.ok(!mustNotSet.has(skill), `${caseId}: Must not load list must not include load skill \`${skill}\``);
+  }
 }
 
 test('evals/skills/README.md exists and documents the fast eval suite', () => {
@@ -167,6 +237,7 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
 
     const loadSet = new Set();
     for (const skill of meta.load) {
+      assert.equal(typeof skill, 'string', `${caseId}: load entries must be strings`);
       assert.ok(!loadSet.has(skill), `${caseId}: duplicate skill in load: ${skill}`);
       loadSet.add(skill);
       assert.ok(existsSync(join(SKILLS_DIR, skill, 'SKILL.md')), `${caseId}: load skill does not exist under .agents/skills/: ${skill}`);
@@ -174,6 +245,7 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
 
     const doNotLoadSet = new Set();
     for (const skill of meta.do_not_load) {
+      assert.equal(typeof skill, 'string', `${caseId}: do_not_load entries must be strings`);
       assert.ok(!doNotLoadSet.has(skill), `${caseId}: duplicate skill in do_not_load: ${skill}`);
       assert.ok(!loadSet.has(skill), `${caseId}: skill ${skill} cannot appear in both load and do_not_load`);
       doNotLoadSet.add(skill);
@@ -187,10 +259,18 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
     assert.ok(Array.isArray(declaredExamples), `${caseId}: examples must be an array when provided`);
     const exampleSet = new Set();
     for (const examplePath of declaredExamples) {
+      assert.equal(typeof examplePath, 'string', `${caseId}: examples entries must be strings`);
       assert.match(examplePath, EXAMPLE_PATH_PATTERN, `${caseId}: example path must point under .agents/skills/<skill>/examples/*.md: ${examplePath}`);
       assert.ok(!exampleSet.has(examplePath), `${caseId}: duplicate example path: ${examplePath}`);
       exampleSet.add(examplePath);
       assert.ok(existsSync(join(ROOT, examplePath)), `${caseId}: declared example file does not exist: ${examplePath}`);
+      const exampleSkill = examplePath.match(SKILL_PATH_RE)?.[1];
+      if (exampleSkill && !loadSet.has(exampleSkill)) {
+        assert.ok(
+          isLinkedFromLoadedSkills(examplePath, meta.load),
+          `${caseId}: cross-skill example ${examplePath} must be linked from a load skill's SKILL.md`,
+        );
+      }
     }
 
     assert.ok(body.length >= 60, `${caseId}: prompt body is unexpectedly short`);
@@ -200,14 +280,7 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
     }
 
     const routing = readFileSync(routingPath, 'utf8');
-    assert.match(routing, /Expected load/u, `${caseId}: routing-and-restraint.md must declare Expected load`);
-    assert.match(routing, /Must not load/u, `${caseId}: routing-and-restraint.md must declare Must not load`);
-    for (const skill of meta.load) {
-      assert.ok(routing.includes(`\`${skill}\``), `${caseId}: routing-and-restraint.md must reference load skill \`${skill}\``);
-    }
-    for (const skill of meta.do_not_load) {
-      assert.ok(routing.includes(`\`${skill}\``), `${caseId}: routing-and-restraint.md must reference do_not_load skill \`${skill}\``);
-    }
+    validateRoutingSections(caseId, routing, meta.load, meta.do_not_load);
 
     const criteria = readFileSync(criteriaPath, 'utf8');
     const items = extractCriteriaItems(criteria);
@@ -219,8 +292,25 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
         citedPaths.add(citedPath);
       }
     }
+    validateComposedSourceOwnership(caseId, citedPaths, meta.load, doNotLoadSet, exampleSet);
     for (const examplePath of declaredExamples) {
       assert.ok(citedPaths.has(examplePath), `${caseId}: declared example ${examplePath} must be cited in graders/criteria.md`);
+    }
+
+    for (const [label, text] of [['prompt.md', body], ['routing-and-restraint.md', routing], ['criteria.md', criteria]]) {
+      for (const [, scriptName] of text.matchAll(NPM_RUN_RE)) {
+        assert.ok(ROOT_SCRIPTS.has(scriptName), `${caseId} (${label}): unknown npm script "npm run ${scriptName}"`);
+      }
+    }
+    if (meta.profile === 'static' || meta.profile === 'static-sveltia') {
+      const manifest = profileManifest(meta.profile);
+      const profileScripts = new Set([...(manifest.scripts ?? []), ...Object.keys(manifest.scriptOverrides ?? {})]);
+      for (const [, scriptName] of criteria.matchAll(NPM_RUN_RE)) {
+        assert.ok(
+          profileScripts.has(scriptName),
+          `${caseId} (criteria.md): script "npm run ${scriptName}" is not available in the ${meta.profile} profile manifest`,
+        );
+      }
     }
   }
 
@@ -230,6 +320,83 @@ test('evals/composed/ covers handoffs, backtracks, scope pushback, profile bound
   for (const profile of ['emdash', 'static', 'static-sveltia']) {
     assert.ok(seenProfiles.has(profile), `evals/composed/ is missing coverage for profile "${profile}"`);
   }
+});
+
+test('skill eval citation and ownership validators reject malformed or contradictory inputs', () => {
+  assert.throws(
+    () => verifySourceCitations('neg-missing', '1. **Check.** No citation here. Bare run: fails.'),
+    /missing verbatim Source:/u,
+  );
+  assert.throws(
+    () => verifySourceCitations(
+      'neg-malformed',
+      '1. **Check.** Source: `AGENTS.md` › "Save one complete Art Direction Record" and Source: `AGENTS.md` broken. Bare run: fails.',
+    ),
+    /malformed Source: citation/u,
+  );
+  assert.throws(
+    () => verifySourceCitations(
+      'neg-nonverbatim',
+      '1. **Check.** Source: `AGENTS.md` › "this exact sentence does not exist anywhere in AGENTS". Bare run: fails.',
+    ),
+    /not found verbatim/u,
+  );
+  assert.throws(
+    () => validateComposedSourceOwnership(
+      'neg-dnl',
+      new Set(['.agents/skills/astro-site-design/SKILL.md', '.agents/skills/new-site-workflow/references/site-maintenance.md']),
+      ['astro-site-design'],
+      new Set(['new-site-workflow']),
+      new Set(),
+    ),
+    /cites do_not_load skill "new-site-workflow"/u,
+  );
+  assert.throws(
+    () => validateComposedSourceOwnership(
+      'neg-unloaded',
+      new Set(['.agents/skills/site-art-direction/SKILL.md', '.agents/skills/new-site-workflow/references/build-verify-launch.md']),
+      ['site-art-direction'],
+      new Set(['emdash-site-setup']),
+      new Set(),
+    ),
+    /cites unloaded skill "new-site-workflow"/u,
+  );
+  assert.throws(
+    () => validateComposedSourceOwnership(
+      'neg-uncited-load',
+      new Set(['.agents/skills/new-site-workflow/SKILL.md']),
+      ['new-site-workflow', 'astro-site-design'],
+      new Set(['emdash-content-modeling']),
+      new Set(),
+    ),
+    /load skill "astro-site-design" must be exercised/u,
+  );
+  assert.throws(
+    () => validateComposedSourceOwnership(
+      'neg-unlinked-example',
+      new Set(['.agents/skills/site-copy/SKILL.md', '.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md']),
+      ['site-copy'],
+      new Set(['emdash-content-modeling']),
+      new Set(['.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md']),
+    ),
+    /cites do_not_load skill "emdash-content-modeling"/u,
+  );
+  assert.throws(
+    () => validateRoutingSections(
+      'neg-routing-leak',
+      '- Expected load: `site-copy`, `astro-site-design`\n- Must not load:\n  - `astro-site-design` (wrong)\n',
+      ['site-copy'],
+      ['astro-site-design'],
+    ),
+    /Expected load line must not list do_not_load skill/u,
+  );
+  assert.doesNotThrow(() => validateComposedSourceOwnership(
+    'pos-linked-example',
+    new Set(['.agents/skills/site-copy/SKILL.md', '.agents/skills/astro-site-design/examples/composition-and-copy-contrast.md']),
+    ['site-copy'],
+    new Set(['astro-site-design']),
+    new Set(['.agents/skills/astro-site-design/examples/composition-and-copy-contrast.md']),
+  ));
 });
 
 test('evals/ READMEs and docs cross-link cleanly with valid relative links and unwrapped Markdown', () => {
