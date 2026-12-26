@@ -294,10 +294,12 @@ test('sync discovers newly linked reference files inside installed skills, ignor
   const commit = '7'.repeat(40);
   const skillFile = '.agents/skills/new-site-workflow/SKILL.md';
   const addedRef = '.agents/skills/new-site-workflow/references/added-guide.md';
+  const addedExample = '.agents/skills/new-site-workflow/examples/added-contrast.md';
   const chainedRef = '.agents/skills/new-site-workflow/references/chained-template.md';
   const conflictRef = '.agents/skills/new-site-workflow/references/existing-local.md';
   const uninstalledRef = '.agents/skills/building-emdash-site/references/should-skip.md';
   const addedBytes = Buffer.from('# Added guide\nSee [template](chained-template.md) and [conflict](existing-local.md).\n');
+  const addedExampleBytes = Buffer.from('# Added contrast\nGood vs Bad pair.\n');
   const chainedBytes = Buffer.from('# Chained template\n');
   const upstreamConflict = Buffer.from('# Upstream version\n');
   const localConflict = Buffer.from('# Local site note\n');
@@ -309,11 +311,12 @@ test('sync discovers newly linked reference files inside installed skills, ignor
     readSource: async relative => {
       if (relative === uninstalledRef) throw new Error('uninstalled skill must never be fetched');
       if (relative === addedRef) return addedBytes;
+      if (relative === addedExample) return addedExampleBytes;
       if (relative === chainedRef) return chainedBytes;
       if (relative === conflictRef) return upstreamConflict;
       const bytes = await fs.readFile(new URL(relative, source));
       if (relative === skillFile) {
-        return Buffer.concat([bytes, Buffer.from('\nSee [added](references/added-guide.md) and [skip](../building-emdash-site/references/should-skip.md).\n')]);
+        return Buffer.concat([bytes, Buffer.from('\nSee [added](references/added-guide.md), `examples/added-contrast.md`, and [skip](../building-emdash-site/references/should-skip.md).\n')]);
       }
       return bytes;
     },
@@ -322,6 +325,8 @@ test('sync discovers newly linked reference files inside installed skills, ignor
   const byTarget = Object.fromEntries(stage.entries.map(e => [e.target, e]));
   assert.equal(byTarget[addedRef]?.added, true);
   assert.equal(byTarget[addedRef]?.conflict, false);
+  assert.equal(byTarget[addedExample]?.added, true);
+  assert.equal(byTarget[addedExample]?.conflict, false);
   assert.equal(byTarget[chainedRef]?.added, true);
   assert.equal(byTarget[chainedRef]?.conflict, false);
   assert.equal(byTarget[conflictRef]?.added, true);
@@ -331,14 +336,17 @@ test('sync discovers newly linked reference files inside installed skills, ignor
   const result = await applyBaseline({ root, commit });
   assert.ok(result.applied.includes(skillFile));
   assert.ok(result.applied.includes(addedRef));
+  assert.ok(result.applied.includes(addedExample));
   assert.ok(result.applied.includes(chainedRef));
   assert.deepEqual(result.conflicts, [conflictRef]);
   assert.deepEqual(await fs.readFile(path.join(root, addedRef)), addedBytes);
+  assert.deepEqual(await fs.readFile(path.join(root, addedExample)), addedExampleBytes);
   assert.deepEqual(await fs.readFile(path.join(root, chainedRef)), chainedBytes);
   assert.deepEqual(await fs.readFile(path.join(root, conflictRef)), localConflict);
   const managed = JSON.parse(await fs.readFile(path.join(root, '.baseline/managed-files.json'), 'utf8')).files;
   assert.equal(managed[addedRef]?.ownership, 'shared');
   assert.equal(managed[addedRef]?.lastUpdateCommit, commit);
+  assert.equal(managed[addedExample]?.ownership, 'shared');
   assert.equal(managed[chainedRef]?.ownership, 'shared');
   assert.equal(managed[conflictRef], undefined);
 
