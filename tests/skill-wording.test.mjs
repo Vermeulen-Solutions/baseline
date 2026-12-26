@@ -4,7 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyzeSkillBudget, checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
-import { validateHeader, validateLayoutGrid, validateMotionTier, validateRecord } from '../scripts/check-art-direction.mjs';
+import { validateFaces, validateHeader, validateLayoutGrid, validateMotionTier, validateRecord, validateSources, validateWorld, worldMotionNames } from '../scripts/check-art-direction.mjs';
+import { factFindings } from '../scripts/check-i18n-facts.mjs';
+import { validateSeed } from 'emdash/seed';
 
 const rules = (findings) => findings.map((f) => `${f.rule}:${f.match.toLowerCase()}`);
 
@@ -223,13 +225,61 @@ test('analyzeSkillBudget measures maintained skill sizes, oversized references, 
   }
 });
 
-test('the Good Art Direction Record contrast example passes check:art-direction validators', () => {
+test('the Art Direction Record contrast examples match check:art-direction validators', () => {
   const md = readFileSync('.agents/skills/site-art-direction/examples/art-direction-contrast.md', 'utf8');
   const blocks = [...md.matchAll(/```markdown\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
   assert.ok(blocks.length >= 2, 'expected Bad and Good markdown record blocks');
-  const good = blocks[1];
+  const [bad, good] = blocks;
+  assert.ok(validateWorld(bad).length > 0, 'Bad record must fail Decisions validation');
   assert.deepEqual(validateRecord(good), []);
   assert.deepEqual(validateMotionTier(good, { required: true }), []);
   assert.deepEqual(validateLayoutGrid(good, { required: true }), []);
   assert.deepEqual(validateHeader(good, { required: true }), []);
+  assert.deepEqual(validateWorld(good, { requireWorld: true }), []);
+  const fixtureSources = new Set([
+    'src/assets/workshop-bench.jpg',
+    'src/assets/ash-table-wide.jpg',
+    'audit/world/lumber-stamp.jpg',
+    'audit/world/hand-plane.jpg',
+  ]);
+  assert.deepEqual(validateSources(good, { required: true, exists: (file) => fixtureSources.has(file) }), []);
+  assert.deepEqual(validateFaces(good, { required: true, facesText: '- Oswald (`oswald`): condensed stamp face\n' }), []);
+  assert.deepEqual(worldMotionNames(good), ['board-slide', 'kerf-rule', 'stamp-settle']);
+});
+
+test('the EmDash schema contrast examples validate against emdash/seed and check:i18n-facts', () => {
+  const md = readFileSync('.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md', 'utf8');
+  const jsonBlocks = [...md.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(jsonBlocks.length, 6, 'expected 6 JSON blocks (bad/good schemas, i18n facts, and blockTypes)');
+  const [, , goodLocaleFields, badFactFields, goodFactFields, goodBlockTypesDoc] = jsonBlocks;
+
+  const toFactRows = (fields) => fields.map((f) => ({ collection: 'workshops', field: f.slug, type: f.type, translatable: f.translatable ?? true }));
+  const badFacts = factFindings(toFactRows(badFactFields));
+  assert.ok(badFacts.failures.length >= 4, 'Bad fact fields must trigger check:i18n-facts failures');
+  assert.deepEqual(factFindings(toFactRows(goodFactFields)).failures, [], 'Good fact fields must pass check:i18n-facts');
+
+  const seed = {
+    version: '1',
+    blockTypes: goodBlockTypesDoc.blockTypes,
+    collections: [
+      {
+        slug: 'venues',
+        label: 'Venues',
+        fields: [{ slug: 'name', label: 'Name', type: 'string', required: true }],
+      },
+      {
+        slug: 'locale_demo',
+        label: 'Locale Demo',
+        fields: goodLocaleFields.fields,
+      },
+      {
+        slug: 'workshops',
+        label: 'Workshops',
+        fields: goodFactFields,
+      },
+    ],
+  };
+  const result = validateSeed(seed);
+  assert.equal(result.valid, true, `Good EmDash contrast schema must pass validateSeed: ${result.errors.join('; ')}`);
+  assert.deepEqual(result.errors, []);
 });

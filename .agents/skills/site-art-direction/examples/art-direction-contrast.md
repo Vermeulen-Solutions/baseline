@@ -49,11 +49,11 @@ Fictional fixture: **Kestrel Joinery**, a five-person oak-and-ash furniture work
   - Borders: 2px saw-kerf rules (`--border-strong`) with 0px sharp timber corners; no drop shadows on flat cards
   - Spatial Density: Standard on reading sections, Compact on the stock-board index
 - **Site Anti-Patterns:** No 50/50 split hero with bottom metric strips; no warm-cream terracotta broadsheet hairlines; no uniform 3-column thumbnail card grids for commission pieces
-- **Motion Tier:** editorial — "quiet bench precision; boards slide into view cleanly without bounce or theatrical scroll-jacking"
+- **Motion Tier:** editorial — "crisp bench precision; boards slide into view cleanly without bounce or scroll-jacking"
 - **Layout Grid:** columns — 12-column `.column-grid`: stock code cols 1–2, primary piece or heading cols 3–10, dimension notes cols 11–12
 - **Header:** world — built as the workshop's horizontal timber ruler with brand mark left, four single-line links center, and commission link right
 - **Governing Idea:** The bench cutting sheet and numbered timber rack (discarded: "woodworking portfolio", "warm craft journal"); page grammar is Catalogue and index (forbids repeated equal thumbnail grids and multi-paragraph intros above the work); decides the opening piece stage, the ruled stock-number commission index, and the full-width timber-grade detail header.
-- **Signature Moments:** Home opens on one full-width photographed ash dining table (`MediaStage`, 100vw) with its bench stamp and woodlot code (`#042`) set in `.display-fit` (passes all 4 tests: only Kestrel's timber stamp, 3x scale jump over body sections, unmistakable at 25% width, answers a newcomer's "what do they actually build?" first); Commissions route opens on a previewing `IndexList preview previewMode="floating" vtTitle` stock register; Piece detail opens via `SiteShell transitionStyle="lift"` morphing the picked table into its timber-grade sheet.
+- **Signature Moments:** Home opens on one full-width photographed ash dining table (`MediaStage`, 100vw) with its bench stamp and woodlot code (`#042`) set in `.display-fit` (passes all 4 tests: only Kestrel's timber stamp, 3x scale jump over body sections, unmistakable at 25% width, answers a newcomer's "what do they actually build?" first); Commissions route opens on a previewing `IndexList preview previewMode="floating" vtTitle` stock register; Piece detail opens via `SiteShell pageTransitions="cross-document" transitionStyle="lift"` morphing the picked table into its timber-grade sheet.
 - **References:** audit/references/references.md
 - **Decisions:**
   - Look. Easy: warm cream paper ground, italic serif headings, terracotta rules, and three equal boxed furniture cards. Ours: cool planed-ash and dark oiled-oak grounds (`[data-ground="ash"]`, `[data-ground="oak"]`), sharp 0px corners, 2px saw-kerf rules, and condensed stamped headings taken from end-grain lumber marks.
@@ -65,7 +65,7 @@ Fictional fixture: **Kestrel Joinery**, a five-person oak-and-ash furniture work
   - Inventory: Stamped timber end-grain codes; chalked cutting-list board; oiled-oak bench top; brass folding rule; kiln batch tags.
   - Objects: Home hero as finished piece on bench floor, commissions as ruled cutting sheet, workshop story as bare prose section (1 max), timber stock as kiln-batch register.
   - Surfaces: Planed ash (`[data-ground="ash"]`), oiled oak (`[data-ground="oak"]`), raw linen (`[data-ground="linen"]`) with 2px kerf joins.
-  - Type: Display `Oswald` chosen from `audit/world/faces.md` (condensed stamp lettering), body `Source Sans 3`, no third voice; largest display line `clamp(3.25rem, 9vw, 7.5rem)`.
+  - Type: Display `Oswald` chosen from `audit/world/faces.md` (condensed stamp lettering), body `Source Sans 3`, no third voice; largest display line `clamp(3.25rem, 9vi, 7.5rem)`.
   - Motion: `board-slide` (cut-list rows sliding along horizontal grain on scroll), `kerf-rule` (2px divider drawing across width), `stamp-settle` (piece batch tag settling in place); `SiteShell transitionStyle="lift"`.
   - Photographs: Uncropped natural ratios in `.photo-frame` with subtle `data-tone="warm"` unification, never upscaled beyond source pixels.
   - Feature: Kiln-batch and lead-time table letting visitors check current timber species and next available commission slot before enquiring.

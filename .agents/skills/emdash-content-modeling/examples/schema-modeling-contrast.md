@@ -30,18 +30,19 @@ Every EmDash collection table must stay inside Cloudflare D1's 50-physical-colum
 }
 ```
 
-### Good: compact first-class collections linked by native relations
+### Good: compact first-class collections linked by native references
 
-- **`workshops`** (8 fields): `title`, `summary`, `body`, `category` (`select`), `fee` (`number`, `translatable: false`), `photo` (`image`, `translatable: false`), `instructors` (`relation` -> `people`, `translatable: false`), `venue` (`relation` -> `venues`, `translatable: false`).
-- **`people`** (5 fields): `name`, `role`, `bio`, `photo`, `email` (`translatable: false`).
-- **`venues`** (5 fields): `name`, `address` (`translatable: false`), `mapUrl` (`translatable: false`), `accessNotes`, `photo`.
-- **`sessions`** (6 fields): `workshop` (`relation` -> `workshops`), `weekday` (`select`), `startTime` (`text`), `endTime` (`text`), `capacity` (`number`), `startsOn` (`datetime`) — all fact fields `translatable: false`.
+- **`workshops`** (8 fields): `title` (`string`), `summary` (`text`), `body` (`portableText`), `category` (`select`), `fee_chf` (`number`, `translatable: false`), `photo` (`image`, `translatable: false`), `instructors` (`reference` -> `people`, `translatable: false`), `venue` (`reference` -> `venues`, `translatable: false`).
+- **`people`** (5 fields): `name` (`string`), `role` (`string`), `bio` (`text`), `photo` (`image`, `translatable: false`), `email` (`string`, `translatable: false`).
+- **`venues`** (5 fields): `name` (`string`), `address` (`text`, `translatable: false`), `map_url` (`url`, `translatable: false`), `access_notes` (`text`), `photo` (`image`, `translatable: false`).
+- **`sessions`** (6 fields): `workshop` (`reference` -> `workshops`), `weekday` (`select`), `start_time` (`string`), `end_time` (`string`), `capacity` (`integer`), `starts_on` (`datetime`) — all fact fields `translatable: false`.
 
-When querying `workshops` on a listing route, scope relational hydration so D1 does not load unused relations:
+All field slugs use snake_case (`/^[a-z][a-z0-9_]*$/`). When loading a detail entry, scope `references` to the relations that template renders, and destructure `{ entry }` / `{ entries }` from EmDash's query result:
 
 ```ts
-// Good: hydrate only what the listing template renders
-const workshops = await getEmDashCollection('workshops', {
+// Good: listing query destructures { entries }; detail query scopes references
+const { entries: workshops } = await getEmDashCollection('workshops', { locale });
+const { entry: workshop } = await getEmDashEntry('workshops', slug, {
   locale,
   references: { instructors: { limit: 10 }, venue: { limit: 1 } },
 });
@@ -74,8 +75,8 @@ const groupKey = entry.data.translation_group ?? entry.id;
 ```json
 {
   "fields": [
-    { "slug": "title", "type": "text", "required": true, "translatable": true },
-    { "slug": "summary", "type": "text", "translatable": true, "options": { "rows": 3 } }
+    { "slug": "title", "label": "Title", "type": "string", "required": true, "translatable": true },
+    { "slug": "summary", "label": "Summary", "type": "text", "translatable": true, "options": { "rows": 3 } }
   ]
 }
 ```
@@ -95,11 +96,11 @@ Only human prose is translated. Every fact field is created with `translatable: 
 
 ```json
 [
-  { "slug": "title", "type": "text", "translatable": true },
-  { "slug": "fee_chf", "type": "number", "translatable": true },
-  { "slug": "weekday", "type": "select", "options": ["tuesday", "thursday"], "translatable": true },
-  { "slug": "phone", "type": "text", "translatable": true },
-  { "slug": "photo", "type": "image", "translatable": true }
+  { "slug": "title", "label": "Title", "type": "string", "translatable": true },
+  { "slug": "fee_chf", "label": "Fee (CHF)", "type": "number", "translatable": true },
+  { "slug": "weekday", "label": "Weekday", "type": "select", "validation": { "options": ["tuesday", "thursday"] }, "translatable": true },
+  { "slug": "phone", "label": "Phone", "type": "string", "translatable": true },
+  { "slug": "photo", "label": "Photo", "type": "image", "translatable": true }
 ]
 ```
 
@@ -107,17 +108,17 @@ Only human prose is translated. Every fact field is created with `translatable: 
 
 ```json
 [
-  { "slug": "title", "type": "text", "translatable": true },
-  { "slug": "summary", "type": "text", "translatable": true },
-  { "slug": "feeChf", "type": "number", "translatable": false },
-  { "slug": "weekday", "type": "select", "options": ["tuesday", "thursday"], "translatable": false },
-  { "slug": "phone", "type": "text", "translatable": false },
-  { "slug": "photo", "type": "image", "translatable": false },
-  { "slug": "venue", "type": "relation", "target": "venues", "translatable": false }
+  { "slug": "title", "label": "Title", "type": "string", "required": true, "translatable": true },
+  { "slug": "summary", "label": "Summary", "type": "text", "translatable": true, "options": { "rows": 3 } },
+  { "slug": "fee_chf", "label": "Fee (CHF)", "type": "number", "translatable": false },
+  { "slug": "weekday", "label": "Weekday", "type": "select", "validation": { "options": ["tuesday", "thursday"] }, "translatable": false },
+  { "slug": "phone", "label": "Phone", "type": "string", "translatable": false },
+  { "slug": "photo", "label": "Photo", "type": "image", "translatable": false },
+  { "slug": "venue", "label": "Venue", "type": "reference", "validation": { "targetCollection": "venues", "multiple": false }, "translatable": false }
 ]
 ```
 
-Render neutral stored values (`"tuesday"`, `feeChf: 45`) per locale in Astro using `Intl` helpers rather than storing localized strings in the database.
+Render neutral stored values (`"tuesday"`, `fee_chf: 45`) per locale in Astro using `Intl` helpers rather than storing localized strings in the database.
 
 ---
 
@@ -136,32 +137,48 @@ allowedTypes: [
 
 **Why this fails:** Editors face a wall of nearly identical block names, and every design adjustment forces edits across a dozen renderers.
 
-### Good: two composable blocks with bounded variants
+### Good: two composable block types with bounded variants
 
 ```json
 {
-  "collection_list": {
-    "version": 1,
-    "fields": [
-      { "slug": "heading", "type": "text", "translatable": true },
-      { "slug": "source", "type": "select", "options": ["workshops", "people", "venues"], "translatable": false },
-      { "slug": "layout", "type": "select", "options": ["index", "grid", "table"], "translatable": false },
-      { "slug": "note", "type": "text", "translatable": true, "options": { "rows": 2 } }
-    ]
-  },
-  "content_band": {
-    "version": 1,
-    "fields": [
-      { "slug": "variant", "type": "select", "options": ["statement", "media_stage", "prose"], "translatable": false },
-      { "slug": "heading", "type": "text", "translatable": true },
-      { "slug": "body", "type": "rich_text", "translatable": true },
-      { "slug": "media", "type": "image", "translatable": false }
-    ]
-  }
+  "blockTypes": [
+    {
+      "slug": "collection_list",
+      "label": "Collection List",
+      "currentVersion": 1,
+      "versions": [
+        {
+          "version": 1,
+          "fields": [
+            { "slug": "heading", "label": "Heading", "type": "string" },
+            { "slug": "source", "label": "Source", "type": "select", "validation": { "options": ["workshops", "people", "venues"] } },
+            { "slug": "layout", "label": "Layout", "type": "select", "validation": { "options": ["index", "grid", "table"] } },
+            { "slug": "note", "label": "Note", "type": "text" }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "content_band",
+      "label": "Content Band",
+      "currentVersion": 1,
+      "versions": [
+        {
+          "version": 1,
+          "fields": [
+            { "slug": "variant", "label": "Variant", "type": "select", "validation": { "options": ["statement", "media_stage", "prose"] } },
+            { "slug": "heading", "label": "Heading", "type": "string" },
+            { "slug": "body", "label": "Body", "type": "portableText" },
+            { "slug": "media", "label": "Media", "type": "image" }
+          ]
+        }
+      ]
+    }
+  ]
 }
 ```
 
-Adding another `layout` or `variant` option later is a compatible update; changing or removing an existing field follows [references/versioned-blocks.md](../references/versioned-blocks.md).
+Per-subfield `translatable` flags are omitted because EmDash localizes blocks at the entry/blocks-field level, not per block sub-field. Adding another `layout` or `variant` option later is a compatible update; changing or removing an existing field follows [references/versioned-blocks.md](../references/versioned-blocks.md).
 
 ---
 

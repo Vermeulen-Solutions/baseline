@@ -32,18 +32,18 @@ Plain marketing sections start directly with `<h1>` or `<h2>`. A small label abo
 
 ```astro
 <!-- Plain marketing/editorial section: heading stands alone -->
-<Section>
+<Section labelledBy="joinery-heading">
   <Container width="wide">
-    <h2>Tables, benches, and fitted shelving</h2>
+    <h2 id="joinery-heading">Tables, benches, and fitted shelving</h2>
     <p>Built from kiln-dried local oak and ash to the room's measurements.</p>
   </Container>
 </Section>
 
 <!-- Schedule object: small label carries a real operational code and date -->
-<Section>
+<Section labelledBy="timetable-heading">
   <Container width="wide">
     <p class="meta-code">LINE 4B · SUMMER TIMETABLE (1 MAY – 30 SEP)</p>
-    <h2>North Pier to Island Slip</h2>
+    <h2 id="timetable-heading">North Pier to Island Slip</h2>
   </Container>
 </Section>
 ```
@@ -61,25 +61,31 @@ Stop wrapping every content type in a 3-column bordered card grid. Use `<Card>` 
 ### Bad: every content type forced into identical bordered cards
 
 ```astro
-<!-- Bad: pricing, opening hours, and documents all stuffed into the same 3-column card grid -->
-<Grid cols={3}>
-  <Card>
-    <h3>Foot passenger</h3>
-    <p>Travel easily across the bay with our seamless single crossing.</p>
+<!-- Bad: pricing, opening hours, and documents all stuffed into the same equal card grid -->
+<Grid minimum="standard">
+  <Card
+    title="Foot passenger"
+    href="/fares/"
+    description="Travel easily across the bay with our seamless single crossing."
+    action="Learn more →"
+  >
     <p class="price">£6.50</p>
-    <a href="/fares/">Learn more →</a>
   </Card>
-  <Card>
-    <h3>Bicycle</h3>
-    <p>Bring your bike along for an effortless coastal ride.</p>
+  <Card
+    title="Bicycle"
+    href="/fares/"
+    description="Bring your bike along for an effortless coastal ride."
+    action="Learn more →"
+  >
     <p class="price">£3.00</p>
-    <a href="/fares/">Learn more →</a>
   </Card>
-  <Card>
-    <h3>Standard car</h3>
-    <p>Comfortable drive-on crossing for vehicles up to 2.4 m.</p>
+  <Card
+    title="Standard car"
+    href="/fares/"
+    description="Comfortable drive-on crossing for vehicles up to 2.4 m."
+    action="Learn more →"
+  >
     <p class="price">£24.00</p>
-    <a href="/fares/">Learn more →</a>
   </Card>
 </Grid>
 ```
@@ -91,34 +97,36 @@ Stop wrapping every content type in a 3-column bordered card grid. Use `<Card>` 
 ### Good: content staged as its real-world object using Baseline primitives
 
 ```astro
-<!-- Good: fares as a ruled rate sheet with tabular figures -->
-<table class="rate-sheet">
-  <caption>Single crossing fares (return is twice the single fare)</caption>
-  <thead>
-    <tr>
-      <th scope="col">Ticket</th>
-      <th scope="col">Conditions</th>
-      <th scope="col" class="num">Single</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <th scope="row">Foot passenger</th>
-      <td>Walk-on up to 5 min before sailing</td>
-      <td class="num tabular-nums">£6.50</td>
-    </tr>
-    <tr>
-      <th scope="row">Bicycle</th>
-      <td>Deck rack, max 12 bikes per crossing</td>
-      <td class="num tabular-nums">£3.00</td>
-    </tr>
-    <tr>
-      <th scope="row">Standard car</th>
-      <td>Under 2.4 m high; check in 15 min early</td>
-      <td class="num tabular-nums">£24.00</td>
-    </tr>
-  </tbody>
-</table>
+<!-- Good: fares as a ruled rate sheet following references/data-tables.md -->
+<div class="data-table-wrap">
+  <table class="data-table">
+    <caption>Single crossing fares (return is twice the single fare)</caption>
+    <thead>
+      <tr>
+        <th scope="col">Ticket</th>
+        <th scope="col">Conditions</th>
+        <th scope="col" class="cell-num">Single</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Foot passenger</th>
+        <td>Walk-on up to 5 min before sailing</td>
+        <td class="cell-num tabular-nums">£6.50</td>
+      </tr>
+      <tr>
+        <th scope="row">Bicycle</th>
+        <td>Deck rack, max 12 bikes per crossing</td>
+        <td class="cell-num tabular-nums">£3.00</td>
+      </tr>
+      <tr>
+        <th scope="row">Standard car</th>
+        <td>Under 2.4 m high; check in 15 min early</td>
+        <td class="cell-num tabular-nums">£24.00</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 ```
 
 Quick mapping for other common sections (full table in [distinctive-direction.md](../../site-art-direction/references/distinctive-direction.md#2-set-content-as-the-real-object-it-is)):
