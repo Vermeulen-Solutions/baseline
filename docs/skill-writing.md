@@ -150,7 +150,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 | Showcase specification-ledger restraint, Act V closing curtain, and live Stage 4.5 sandbox variants | `.agents/skills/site-art-direction/references/distinctive-direction.md` › "Narrative showcase" | `audit:composition` `spec-ledger-overload`; `check:art-direction` |
 | Impression Stage 5 comparison bar (1 to 3 structural, scale, or medium moves) and 5-axis Studio Spatial & Kinetic Feel Check | `.agents/skills/new-site-workflow/references/design-critique.md` › "Studio Spatial & Kinetic Feel Check" | `check:art-direction` |
 | Reuse or cut before adding a page archetype, collection, or custom interactive widget | `.agents/skills/new-site-workflow/references/discovery-and-content.md` › "Reuse or cut first" | review only |
-| Standalone copy edits stay scoped to voice, facts, and copy budget | `.agents/skills/site-copy/SKILL.md` › "Context boundary" | `check:quality` `copy-tell` `copy-glossary` |
+| Standalone copy edits stay scoped to voice, facts, and copy budget | `.agents/skills/site-copy/SKILL.md` › "Context boundary" | `check:quality` `copy-rule` `copy-tell` `copy-glossary` |
 
 `check:skills` reads this table as rule `rule-home`: the home file must exist and contain the quoted words, each name with a colon must be a script in `package.json`, and each finding name must appear in a script under `scripts/`. A heading that is reworded or a finding that is renamed fails until the row follows it. The check does not find restatements in the skills; that stays with review. Between the instruction files it does: rule `copy-drift` below.
 

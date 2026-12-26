@@ -23,6 +23,8 @@ test('baseline separates declared/locked/installed versions without writing or c
     assert.equal(report.verification.databaseParity, 'unverified');
     assert.equal(report.verification.upstreamCurrency, 'unverified');
     assert.ok(report.skills.every(s => s.status === 'unverified'));
+    assert.ok(report.skills.some(s => s.name === 'site-copy'));
+    assert.ok(report.skills.some(s => s.name === 'site-migration'));
     assert.deepEqual(readdirSync(root, { recursive: true }), before);
   } finally {
     assert.equal(dirname(resolve(root)), resolve(tmpdir()));

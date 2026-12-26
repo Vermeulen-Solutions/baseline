@@ -363,3 +363,80 @@ test('sync discovers newly linked reference files inside installed skills, ignor
   await fs.writeFile(stagePath, JSON.stringify(forged));
   await assert.rejects(applyBaseline({ root, commit: badCommit }), /membership/);
 }));
+
+test('existing static site reports moved workflow copy files as retired until site-copy is adopted in baseline.config.json', () => fixture(async root => {
+  const configPath = path.join(root, 'baseline.config.json');
+  const managedPath = path.join(root, '.baseline/managed-files.json');
+  const hash = value => createHash('sha256').update(value).digest('hex');
+
+  // Simulate a pre-site-copy generated site: no site-copy installed, legacy workflow copy refs present.
+  const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+  config.skills = config.skills.filter(skill => skill !== 'site-copy');
+  await fs.writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
+  await fs.rm(path.join(root, '.agents/skills/site-copy'), { recursive: true, force: true });
+
+  const managed = JSON.parse(await fs.readFile(managedPath, 'utf8'));
+  for (const key of Object.keys(managed.files)) {
+    if (key.startsWith('.agents/skills/site-copy/')) delete managed.files[key];
+  }
+  const legacyFiles = {
+    '.agents/skills/new-site-workflow/references/copywriting.md': '# Legacy copywriting\n',
+    '.agents/skills/new-site-workflow/references/copy-voice.md': '# Legacy copy voice\n',
+  };
+  for (const [rel, text] of Object.entries(legacyFiles)) {
+    await fs.writeFile(path.join(root, rel), text);
+    managed.files[rel] = { source: rel, ownership: 'shared', sha256: hash(text) };
+  }
+  const workflowSkill = '.agents/skills/new-site-workflow/SKILL.md';
+  const oldWorkflow = '# Old workflow\nSee [copywriting](references/copywriting.md).\n';
+  await fs.writeFile(path.join(root, workflowSkill), oldWorkflow);
+  managed.files[workflowSkill].sha256 = hash(oldWorkflow);
+  await fs.writeFile(managedPath, JSON.stringify(managed, null, 2) + '\n');
+
+  // Step 1: Before adopting site-copy, moved files are reported retired (kept on disk) and site-copy is never fetched.
+  const beforeCommit = '9a'.repeat(20);
+  const beforeStage = await stageBaseline({
+    root,
+    commit: beforeCommit,
+    readSource: async relative => {
+      assert.ok(!relative.startsWith('.agents/skills/site-copy/'), 'unadopted site-copy must not be fetched');
+      return fs.readFile(new URL(relative, source));
+    },
+  });
+  assert.deepEqual(beforeStage.retired.map(item => item.target).sort(), Object.keys(legacyFiles).sort());
+  const beforeApply = await applyBaseline({ root, commit: beforeCommit });
+  assert.deepEqual(beforeApply.retired.map(item => [item.target, item.present, item.record]).sort(), [
+    ['.agents/skills/new-site-workflow/references/copy-voice.md', true, 'kept'],
+    ['.agents/skills/new-site-workflow/references/copywriting.md', true, 'kept'],
+  ]);
+  for (const [rel, text] of Object.entries(legacyFiles)) {
+    assert.equal(await fs.readFile(path.join(root, rel), 'utf8'), text);
+  }
+  await assert.rejects(fs.stat(path.join(root, '.agents/skills/site-copy/SKILL.md')), { code: 'ENOENT' });
+
+  // Step 2: Owner opts into site-copy in baseline.config.json and removes retired legacy files.
+  config.skills.push('site-copy');
+  await fs.writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
+  for (const rel of Object.keys(legacyFiles)) await fs.rm(path.join(root, rel));
+
+  const adoptCommit = '9b'.repeat(20);
+  const adoptStage = await stageBaseline({
+    root,
+    commit: adoptCommit,
+    readSource: async relative => fs.readFile(new URL(relative, source)),
+  });
+  assert.ok(adoptStage.entries.some(e => e.target === '.agents/skills/site-copy/SKILL.md' && e.added === true));
+  assert.ok(adoptStage.entries.some(e => e.target === '.agents/skills/site-copy/references/copy-voice.md' && e.added === true));
+  const adoptApply = await applyBaseline({ root, commit: adoptCommit });
+  assert.ok(adoptApply.applied.includes('.agents/skills/site-copy/SKILL.md'));
+  assert.ok(adoptApply.applied.includes('.agents/skills/site-copy/references/copy-voice.md'));
+  assert.deepEqual(adoptApply.retired.map(item => [item.target, item.present, item.record]).sort(), [
+    ['.agents/skills/new-site-workflow/references/copy-voice.md', false, 'removed'],
+    ['.agents/skills/new-site-workflow/references/copywriting.md', false, 'removed'],
+  ]);
+  const finalManaged = JSON.parse(await fs.readFile(managedPath, 'utf8')).files;
+  assert.equal(finalManaged['.agents/skills/site-copy/SKILL.md']?.ownership, 'shared');
+  assert.equal(finalManaged['.agents/skills/site-copy/references/copy-voice.md']?.ownership, 'shared');
+  assert.equal(finalManaged['.agents/skills/new-site-workflow/references/copywriting.md'], undefined);
+  assert.equal(finalManaged['.agents/skills/new-site-workflow/references/copy-voice.md'], undefined);
+}));

@@ -15,7 +15,7 @@ Read only the inputs a copy task depends on:
 2. **Copy rules and checks:** `page-budget.json` when present (inspect only `copy`, `copyAllow`, `copyTerms` or `glossary`, and `copyTells`), plus [references/copy-voice.md](references/copy-voice.md).
 3. **Target text:** only the content file, locale dictionary, or template that owns the words being changed.
 
-Leave `new-site-workflow`, `site-art-direction`, `astro-site-design`, `src/styles/global.css`, `DESIGN.md`, and CMS schema/setup skills unread for a pure copy edit. Unrelated layout and infrastructure context crowds out the client's voice and tempts unrequested markup changes. For concrete before-and-after microcopy and voice pairs on demand, open [composition-and-copy-contrast.md](../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
+Leave `new-site-workflow`, `site-art-direction`, `astro-site-design`, `src/styles/global.css`, `DESIGN.md`, and CMS schema/setup skills unread for a pure copy edit. Unrelated layout and infrastructure context crowds out the client's voice and tempts unrequested markup changes.
 
 ## Step-by-step copy loop
 
@@ -44,15 +44,15 @@ Keep editable prose in its content home instead of hard-coding it into component
 - Use only facts confirmed in `PRODUCT.md`, existing site content, or the owner's request. Mark any missing fact (turnaround time, price, address, count, quote) with `[[placeholder: …]]` instead of fabricating specifics, testimonials, or filler bullets.
 - Hold voice steady across pages and languages: a solo practitioner never implies a team, and first-person pronouns and visitor address stay consistent everywhere.
 - Draft at real length so copy fits the existing container without truncation or awkward wrapping.
-- For buttons, form labels, placeholders, validation errors, toasts, destructive confirmations, empty states, and casing, follow [copy-voice.md](references/copy-voice.md#4b-interface-microcopy-and-casing).
+- For buttons, form labels, placeholders, validation errors, toasts, destructive confirmations, empty states, and casing, follow [copy-voice.md](references/copy-voice.md#4b-interface-microcopy-and-casing), and keep em dashes out of external user-facing copy. For concrete before-and-after microcopy and voice pairs on demand, read only section 3 of [composition-and-copy-contrast.md](../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after) (leave sections 1–2 unread).
 
 ### 4. Handle translations and multilingual edits
 
 When editing a non-default locale or more than one language:
 
 - Write in each site locale by translating meaning and register rather than words literally. Show the owner's working-language gloss beside the translated copy when the owner reviews it.
-- Keep one record per locale and preserve invariant facts (prices, dates, phone numbers, codes) without altering or contradicting them across languages. Read `docs/internationalization.md` ([docs/internationalization.md](https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/internationalization.md)) only when locale routing, `hreflang`, or `Intl` formatting questions arise.
-- In French copy, use non-breaking spaces (narrow `\u202f` or `\u00a0`) before `?`, `!`, `:`, `;`, `%`, and inside `« »` ([copy-voice.md](references/copy-voice.md#8-check-before-handoff)), and keep em dashes out of external user-facing copy.
+- Keep one record per locale and preserve invariant facts (prices, dates, phone numbers, codes) without altering or contradicting them across languages. Read `docs/internationalization.md` only when locale routing, `hreflang`, or `Intl` formatting questions arise.
+- In French copy, use non-breaking spaces (narrow `\u202f` or `\u00a0`) before `?`, `!`, `:`, `;`, `%`, and inside `« »` ([copy-voice.md](references/copy-voice.md#8-check-before-handoff)).
 
 ### 5. Encode durable voice and glossary rules in `page-budget.json`
 
@@ -67,7 +67,7 @@ Turn every mechanically checkable voice or terminology rule into `page-budget.js
 ### 6. Verify and hand off
 
 1. Run the human editing tests in [copy-voice.md](references/copy-voice.md#8-check-before-handoff): the rival's-name swap on headings, cross-page heading scan, the hide-the-paragraph test, and reading aloud as the owner.
-2. Check `package.json` `scripts`. When `check:quality` is installed, run `npm run check:quality -- --base <preview origin> --routes <changed routes>` against a built preview and fix every `copy-tell`, `copy-glossary`, `copy` rule, `title`/`description`, and `placeholder` finding (or add an explained `copyAllow` entry). When editing French rendered routes and `audit:composition` is installed, run it to confirm zero `text-stranded` findings. On older sites without those scripts, check tells, glossary terms, and French non-breaking spaces manually and report the check as manual.
+2. Check `package.json` `scripts`. When `check:quality` is installed, run `npm run check:quality -- --base <preview origin> --routes <changed routes>` against a built preview and fix every `copy-tell`, `copy-glossary`, `copy-rule`, `title`/`description`, and `placeholder` finding (or add an explained `copyAllow` entry). When editing French rendered routes and `audit:composition` is installed, run it to confirm zero `text-stranded` findings. On older sites without those scripts, check tells, glossary terms, and French non-breaking spaces manually and report the check as manual.
 3. Present the revised copy (with the owner's working-language gloss when locales differ) and the exact checks run. A saved draft is not owner approval; record approved wording and its source in `PRODUCT.md` or page notes once the owner confirms it.
 
 ## When to hand off to another skill
