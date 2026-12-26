@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { analyzeSkillBudget, checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
 import { validateFaces, validateHeader, validateLayoutGrid, validateMotionTier, validateRecord, validateSources, validateWorld, worldMotionNames } from '../scripts/check-art-direction.mjs';
 import { factFindings } from '../scripts/check-i18n-facts.mjs';
+import { FIELD_TYPE_TO_COLUMN } from 'emdash';
 import { validateSeed } from 'emdash/seed';
 
 const rules = (findings) => findings.map((f) => `${f.rule}:${f.match.toLowerCase()}`);
@@ -282,4 +283,65 @@ test('the EmDash schema contrast examples validate against emdash/seed and check
   const result = validateSeed(seed);
   assert.equal(result.valid, true, `Good EmDash contrast schema must pass validateSeed: ${result.errors.join('; ')}`);
   assert.deepEqual(result.errors, []);
+});
+
+test('emdash-content-modeling prescribes only valid EmDash field types and current query APIs', () => {
+  const validFieldTypes = new Set(Object.keys(FIELD_TYPE_TO_COLUMN));
+  assert.ok(validFieldTypes.has('portableText'), 'installed emdash must expose portableText');
+  assert.equal(validFieldTypes.has('rich_text'), false, 'installed emdash must not accept rich_text');
+
+  // Confirm the emdash/seed oracle rejects rich_text and accepts portableText.
+  const badSeed = validateSeed({
+    version: '1',
+    collections: [{ slug: 'articles', label: 'Articles', fields: [{ slug: 'body', label: 'Body', type: 'rich_text' }] }],
+  });
+  assert.equal(badSeed.valid, false, 'validateSeed must reject rich_text');
+  const goodSeed = validateSeed({
+    version: '1',
+    collections: [{ slug: 'articles', label: 'Articles', fields: [{ slug: 'body', label: 'Body', type: 'portableText' }] }],
+  });
+  assert.equal(goodSeed.valid, true, `validateSeed must accept portableText: ${goodSeed.errors.join('; ')}`);
+
+  const skillFiles = [
+    '.agents/skills/emdash-content-modeling/SKILL.md',
+    '.agents/skills/emdash-content-modeling/references/schema-evolution-checklist.md',
+    '.agents/skills/emdash-content-modeling/references/versioned-blocks.md',
+    '.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md',
+  ];
+
+  for (const file of skillFiles) {
+    const text = readFileSync(file, 'utf8');
+    assert.equal(/\brich_text\b/u.test(text), false, `${file} must not reference invalid EmDash field type "rich_text"`);
+    for (const match of text.matchAll(/\btype:\s*"([a-zA-Z0-9_]+)"/gu)) {
+      const fieldType = match[1];
+      assert.ok(
+        validFieldTypes.has(fieldType),
+        `${file} prescribes unsupported EmDash field type "${fieldType}" (valid: ${[...validFieldTypes].join(', ')})`,
+      );
+    }
+    for (const match of text.matchAll(/"type"\s*:\s*"([a-zA-Z0-9_]+)"/gu)) {
+      const fieldType = match[1];
+      assert.ok(
+        validFieldTypes.has(fieldType),
+        `${file} JSON snippet uses unsupported EmDash field type "${fieldType}"`,
+      );
+    }
+  }
+
+  const skillMd = readFileSync('.agents/skills/emdash-content-modeling/SKILL.md', 'utf8');
+  assert.equal(
+    /hydrates\s+\*\*all\*\*\s+registered relational fields by default/iu.test(skillMd),
+    false,
+    'SKILL.md must not claim getEmDashEntry hydrates all relations by default (references are opt-in)',
+  );
+  assert.equal(
+    /Field\s+`type:\s*"select"`\s+with\s+explicit\s+`options:/u.test(skillMd),
+    false,
+    'SKILL.md must document select choices under validation.options, not top-level options',
+  );
+  assert.equal(
+    /entry\.data\.(?:coaches|managers|documents)\b/u.test(skillMd),
+    false,
+    'SKILL.md must read hydrated bound relations from entry.references.<field>.entries, not entry.data.<field>',
+  );
 });

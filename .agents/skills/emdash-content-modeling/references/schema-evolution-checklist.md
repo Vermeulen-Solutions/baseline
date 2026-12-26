@@ -28,9 +28,9 @@ When modifying content models on an active site with existing content in SQLite 
 
 ### Step 2: Schema Registration
 1. Register new collections in `_emdash_collections`.
-2. Register new or modified fields in `_emdash_fields` (including `options` for select enums).
+2. Register new or modified fields in `_emdash_fields` (putting select choices in `validation.options` and widget settings like `rows` in `options`).
 3. Register new relations in `_emdash_relations` (e.g. `events_sessions`, `sessions_locations`).
-4. Update `.emdash/schema.json` and project types (`npm run build` or `npm run typecheck`).
+4. Regenerate `emdash-env.d.ts` (start/restart `astro dev`) or CLI types (`.emdash/schema.json` and `.emdash/types.ts` via `emdash types`), then run `npm run typecheck`.
 
 ### Step 3: Data Migration Scripting
 Write an idempotent Node.js migration script using `node:sqlite` (or `better-sqlite3` depending on environment):
@@ -94,8 +94,8 @@ Once new structures are verified live:
 When querying parent entries with child references (e.g. `events` with child `sessions`, `speakers`, `documents`):
 
 ```typescript
-// Querying an entry with expanded relational references
-const result = await getEmDashEntry("events", slugOrId, {
+// Querying an entry with opted-in relational references (page limit caps at 100; use getEmDashReferences for nextCursor)
+const { entry } = await getEmDashEntry("events", slugOrId, {
   references: {
     speakers: { limit: 100 },
     sessions: { limit: 100 },
@@ -104,9 +104,9 @@ const result = await getEmDashEntry("events", slugOrId, {
   locale
 });
 
-const speakers = (result.entry?.references?.speakers?.entries || []) as Entry[];
-const sessions = (result.entry?.references?.sessions?.entries || []) as Entry[];
-const documents = (result.entry?.references?.documents?.entries || []) as Entry[];
+const speakers = entry?.references?.speakers?.entries ?? [];
+const sessions = entry?.references?.sessions?.entries ?? [];
+const documents = entry?.references?.documents?.entries ?? [];
 ```
 
 ## 2. Safe SQLite & D1 Data Migration Template
@@ -127,23 +127,25 @@ function generateId() {
 // 1. Fetch parent rows containing legacy embedded data
 const parents = db.prepare("SELECT id, slug, translation_group, locale, legacy_sessions FROM ec_events WHERE legacy_sessions IS NOT NULL").all();
 
+const now = new Date().toISOString();
+
 for (const parent of parents) {
   const sessions = JSON.parse(parent.legacy_sessions || "[]");
   for (const session of sessions) {
     const childId = generateId();
     const childGroup = generateId();
 
-    // 2. Insert normalized child entry
+    // 2. Insert normalized child entry using ISO 8601 UTC timestamps (include slug when routable)
     db.prepare(`
       INSERT INTO ec_sessions (id, translation_group, locale, status, title, format, day, start_time, location_text, created_at, updated_at)
-      VALUES (?, ?, ?, 'published', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-    `).run(childId, childGroup, parent.locale, `${parent.slug} - ${session.title}`, session.format, session.day, session.start_time, session.location);
+      VALUES (?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?)
+    `).run(childId, childGroup, parent.locale, `${parent.slug} - ${session.title}`, session.format, session.day, session.start_time, session.location, now, now);
 
-    // 3. Link via _emdash_content_references
+    // 3. Link via _emdash_content_references (relation_id is _emdash_relations.id, not its slug)
     db.prepare(`
       INSERT INTO _emdash_content_references (id, relation_id, parent_group, child_group, sort_order, created_at)
-      VALUES (?, ?, ?, ?, 0, datetime('now'))
-    `).run(generateId(), "events_sessions_relation_id", parent.translation_group, childGroup);
+      VALUES (?, ?, ?, ?, 0, ?)
+    `).run(generateId(), "events_sessions_relation_id", parent.translation_group, childGroup, now);
   }
 }
 ```
