@@ -162,6 +162,10 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
     entries.push({ target, source: record.source, baseHash: record.sha256, currentHash, incomingHash, migrationReasons: migration, conflict: migration.length > 0 || currentHash !== record.sha256 && currentHash !== incomingHash });
     payloads.set(`.baseline/updates/${commit}/files/${target}`, incoming);
   }
+  // Seed every skill explicitly opted into in baseline.config.json so newly adopted
+  // skills (even those not linked via Markdown from another installed skill) discover
+  // their SKILL.md, sibling agents/openai.yaml, and linked references/examples.
+  for (const skill of config.skills) enqueueSkillCandidate(`.agents/skills/${skill}/SKILL.md`);
   // Discover newly added/split reference files linked from already-installed skills without
   // widening membership to uninstalled skills or non-skill paths.
   while (skillQueue.length) {

@@ -659,6 +659,52 @@ test('parseArgs supports --strict-port only on serve and auto-port fallback bind
       strict.once('listening', () => resolve(null));
     });
     assert.equal(err?.code, 'EADDRINUSE');
+
+    // Ephemeral port: 0 retries past EADDRINUSE collisions and forwards errors after listening.
+    const freePort = await availableLoopbackPort();
+    const candidates = [busyPort, freePort];
+    let pickIndex = 0;
+    const retried = createReviewServer({
+      dir,
+      port: 0,
+      store: storePath,
+      nextPort: () => candidates[pickIndex++] ?? freePort,
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        retried.once('listening', resolve);
+        retried.once('error', reject);
+      });
+      assert.equal(retried.address().port, freePort);
+      let forwarded = null;
+      retried.once('error', (eventErr) => { forwarded = eventErr; });
+      retried.emit('error', Object.assign(new Error('late error'), { code: 'EACCES' }));
+      assert.equal(forwarded?.code, 'EACCES');
+    } finally {
+      retried.closeAllConnections?.();
+      retried.close();
+    }
+
+    // Ephemeral port: 0 emits EADDRINUSE once all retry attempts collide, and rejects out-of-range ports.
+    let exhaustedCalls = 0;
+    const exhausted = createReviewServer({
+      dir,
+      port: 0,
+      store: storePath,
+      nextPort: () => { exhaustedCalls += 1; return busyPort; },
+    });
+    try {
+      const exhaustedErr = await new Promise((resolve) => {
+        exhausted.once('error', resolve);
+        exhausted.once('listening', () => resolve(null));
+      });
+      assert.equal(exhaustedErr?.code, 'EADDRINUSE');
+      assert.equal(exhaustedCalls, 32);
+    } finally {
+      exhausted.closeAllConnections?.();
+      exhausted.close();
+    }
+    assert.throws(() => createReviewServer({ dir, port: 0, store: storePath, nextPort: () => 80 }), /49152/);
   } finally {
     ephemeralProbe.closeAllConnections?.();
     first.closeAllConnections?.();

@@ -8,7 +8,9 @@ const DYNAMIC_PORT_SPAN = DYNAMIC_PORT_MAX - DYNAMIC_PORT_MIN + 1;
 // Avoid handing out a recently closed port in the same process: Node's global
 // undici fetch pool caches keep-alive sockets per origin (127.0.0.1:<port>),
 // so immediate port reuse after server.closeAllConnections() triggers ECONNRESET.
-const usedLoopbackPorts = new Set();
+// Shared via a global symbol so self-contained scripts (such as design-review.mjs)
+// participate without introducing a cross-file import.
+const usedLoopbackPorts = (globalThis[Symbol.for('baseline.usedLoopbackPorts')] ??= new Set());
 
 function nextFreshLoopbackPort() {
   if (usedLoopbackPorts.size >= DYNAMIC_PORT_SPAN) usedLoopbackPorts.clear();

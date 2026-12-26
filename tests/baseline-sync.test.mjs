@@ -482,4 +482,72 @@ test('sibling agents/openai.yaml discovery skips missing upstream metadata and p
   assert.deepEqual(conflictApply.conflicts, [yamlTarget]);
   assert.equal(await fs.readFile(path.join(root, yamlTarget), 'utf8'), localYaml);
   assert.equal(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[yamlTarget], undefined);
+
+  // Case 3: Local unmanaged agents/openai.yaml already matches upstream (even with CRLF); adopted cleanly.
+  const upstreamYaml = await fs.readFile(new URL(yamlTarget, source), 'utf8');
+  await fs.writeFile(path.join(root, yamlTarget), upstreamYaml.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
+  const matchingCommit = '9e'.repeat(20);
+  const matchingStage = await stageBaseline({
+    root,
+    commit: matchingCommit,
+    readSource: async relative => fs.readFile(new URL(relative, source)),
+  });
+  const matchingEntry = matchingStage.entries.find(e => e.target === yamlTarget);
+  assert.equal(matchingEntry?.added, true);
+  assert.equal(matchingEntry?.conflict, false);
+  const matchingApply = await applyBaseline({ root, commit: matchingCommit });
+  assert.ok(matchingApply.applied.includes(yamlTarget));
+  assert.equal(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[yamlTarget]?.ownership, 'shared');
+}));
+
+test('opting into an unlinked skill in baseline.config.json discovers SKILL.md, agents/openai.yaml and linked references', () => fixture(async root => {
+  const configPath = path.join(root, 'baseline.config.json');
+  const managedPath = path.join(root, '.baseline/managed-files.json');
+
+  // Simulate an older static site generated before site-migration existed.
+  const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+  config.skills = config.skills.filter(skill => skill !== 'site-migration');
+  await fs.writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
+  await fs.rm(path.join(root, '.agents/skills/site-migration'), { recursive: true, force: true });
+  const managed = JSON.parse(await fs.readFile(managedPath, 'utf8'));
+  for (const key of Object.keys(managed.files)) {
+    if (key.startsWith('.agents/skills/site-migration/')) delete managed.files[key];
+  }
+  await fs.writeFile(managedPath, JSON.stringify(managed, null, 2) + '\n');
+
+  // Before opt-in: site-migration is never fetched.
+  const beforeCommit = '9f'.repeat(20);
+  const beforeStage = await stageBaseline({
+    root,
+    commit: beforeCommit,
+    readSource: async relative => {
+      assert.ok(!relative.startsWith('.agents/skills/site-migration/'), 'unopted skill must not be fetched');
+      return fs.readFile(new URL(relative, source));
+    },
+  });
+  assert.equal(beforeStage.entries.filter(e => e.target.startsWith('.agents/skills/site-migration/')).length, 0);
+
+  // After opt-in: SKILL.md, sibling agents/openai.yaml, and linked references are discovered even without inbound Markdown links.
+  config.skills.push('site-migration');
+  await fs.writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
+  const afterCommit = 'a0'.repeat(20);
+  const afterStage = await stageBaseline({
+    root,
+    commit: afterCommit,
+    readSource: async relative => fs.readFile(new URL(relative, source)),
+  });
+  const stagedMigration = afterStage.entries.filter(e => e.target.startsWith('.agents/skills/site-migration/')).map(e => e.target).sort();
+  assert.ok(stagedMigration.includes('.agents/skills/site-migration/SKILL.md'));
+  assert.ok(stagedMigration.includes('.agents/skills/site-migration/agents/openai.yaml'));
+  assert.ok(stagedMigration.includes('.agents/skills/site-migration/references/platforms.md'));
+  assert.ok(stagedMigration.includes('.agents/skills/site-migration/references/rendered-guardrails.md'));
+  const afterApply = await applyBaseline({ root, commit: afterCommit });
+  for (const expectedTarget of [
+    '.agents/skills/site-migration/SKILL.md',
+    '.agents/skills/site-migration/agents/openai.yaml',
+    '.agents/skills/site-migration/references/platforms.md',
+  ]) {
+    assert.ok(afterApply.applied.includes(expectedTarget), expectedTarget);
+    assert.equal(JSON.parse(await fs.readFile(managedPath, 'utf8')).files[expectedTarget]?.ownership, 'shared');
+  }
 }));

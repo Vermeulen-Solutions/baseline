@@ -419,7 +419,7 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
 const DYNAMIC_PORT_MIN = 49152;
 const DYNAMIC_PORT_MAX = 65535;
 const DYNAMIC_PORT_SPAN = DYNAMIC_PORT_MAX - DYNAMIC_PORT_MIN + 1;
-const usedEphemeralPorts = new Set();
+const usedEphemeralPorts = (globalThis[Symbol.for('baseline.usedLoopbackPorts')] ??= new Set());
 
 function nextEphemeralLoopbackPort() {
   if (usedEphemeralPorts.size >= DYNAMIC_PORT_SPAN) usedEphemeralPorts.clear();
@@ -441,9 +441,22 @@ function nextEphemeralLoopbackPort() {
   return randomInt(DYNAMIC_PORT_MIN, DYNAMIC_PORT_MAX + 1);
 }
 
-export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null }) {
+function resolveEphemeralPort(nextPort) {
+  const candidate = nextPort();
+  if (!Number.isInteger(candidate) || candidate < DYNAMIC_PORT_MIN || candidate > DYNAMIC_PORT_MAX) {
+    throw Error('Ephemeral loopback port must be in 49152–65535');
+  }
+  return candidate;
+}
+
+export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null, nextPort = nextEphemeralLoopbackPort }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
+  const ephemeral = port === 0;
+  // Fetch/browser blocked ports are below the 49152–65535 dynamic/private range
+  // (https://fetch.spec.whatwg.org/#port-blocking). On Windows, port 0 can be
+  // assigned from lower blocked ports, causing fetch() to reject with "bad port".
+  let attemptPort = ephemeral ? resolveEphemeralPort(nextPort) : port;
   const defaultReviewMode = reviewMode === 'explore' || reviewMode === 'harden'
     ? reviewMode
     : (dir && /visual-concepts/i.test(String(dir)) ? 'explore' : 'harden');
@@ -1114,21 +1127,25 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
   server.getSseClientCount = () => sseClients.size;
 
-  const ephemeral = port === 0;
   const maxEphemeralAttempts = 32;
   let ephemeralAttempts = 0;
-  // Fetch/browser blocked ports are below the 49152–65535 dynamic/private range
-  // (https://fetch.spec.whatwg.org/#port-blocking). On Windows, port 0 can be
-  // assigned from lower blocked ports, causing fetch() to reject with "bad port".
-  let attemptPort = ephemeral ? nextEphemeralLoopbackPort() : port;
   const maxPort = Math.min(65535, port + Math.max(0, maxPortOffset));
   const rawEmit = server.emit.bind(server);
   server.emit = function emitWithPortFallback(event, ...args) {
+    if (event === 'listening') {
+      server.emit = rawEmit;
+      const boundPort = server.address()?.port;
+      if (Number.isInteger(boundPort) && boundPort >= DYNAMIC_PORT_MIN && boundPort <= DYNAMIC_PORT_MAX) {
+        usedEphemeralPorts.add(boundPort);
+      }
+      return rawEmit(event, ...args);
+    }
     const code = args[0]?.code;
-    const retryable = code === 'EADDRINUSE' || code === 'EACCES';
+    const retryable = !server.listening && (code === 'EADDRINUSE' || code === 'EACCES');
     if (event === 'error' && ephemeral && retryable && ephemeralAttempts < maxEphemeralAttempts - 1) {
       ephemeralAttempts += 1;
-      attemptPort = nextEphemeralLoopbackPort();
+      try { attemptPort = resolveEphemeralPort(nextPort); }
+      catch (err) { return rawEmit('error', err); }
       server.listen(attemptPort, '127.0.0.1');
       return true;
     }
