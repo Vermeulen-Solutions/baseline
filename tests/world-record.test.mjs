@@ -448,6 +448,30 @@ test('tactile lanes require World, Sources, and faces.md at Stage 4 (--require-r
     );
     const kineticPass = run();
     assert.equal(kineticPass.status, 0, kineticPass.stderr);
+
+    // Even WITHOUT --require-references, --require-record must still enforce Sources when a World block is declared
+    // and must enforce audit/references/references.md when Motion Tier is impression.
+    const runRecordOnly = () =>
+      spawnSync(process.execPath, [script, '--require-record'], { cwd: dir, encoding: 'utf8' });
+
+    assert.equal(runRecordOnly().status, 0, 'valid impression record passes --require-record');
+
+    // Removing audit/references/references.md must fail --require-record when Motion Tier is impression.
+    rmSync(join(dir, 'audit', 'references', 'references.md'));
+    const impressionMissingRefs = runRecordOnly();
+    assert.equal(impressionMissingRefs.status, 1);
+    assert.match(impressionMissingRefs.stderr, /references\.md/);
+    writeFileSync(join(dir, 'audit', 'references', 'references.md'), refsMd);
+
+    // Declaring a World block without a Sources list must fail --require-record (even without --require-references).
+    const worldNoSources = record({ world: true }).replace(
+      '- **Decisions:**',
+      '- **Narrative Metaphor:** Beekeepers wooden stamp bench\n- **Typography Pairing:** Display: Tektur, Body: Work Sans\n- **Token Physics:**\n  - Canvas: warm kraft paper\n  - Action/Accent: raw honey amber\n  - Borders: 1px hairline\n  - Spatial Density: balanced\n- **Site Anti-Patterns:** dark purple glass cards; generic stock hero\n- **Decisions:**',
+    );
+    writeFileSync(join(dir, 'AGENTS.md'), worldNoSources);
+    const worldMissingSources = runRecordOnly();
+    assert.equal(worldMissingSources.status, 1);
+    assert.match(worldMissingSources.stderr, /Sources/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1474,7 +1474,7 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
           direct.querySelector('[data-vt-media], .card-media, .index-list__preview, [data-vt-title], [data-vt-part]'),
         );
       }
-      const anchor = source instanceof HTMLAnchorElement ? source : source.closest('a[href]');
+      const anchor = source instanceof HTMLAnchorElement ? source : source.closest<HTMLAnchorElement>('a[href]');
       if (!anchor) return false;
       let cur = anchor.parentElement;
       for (let step = 0; cur && step < 3; step += 1, cur = cur.parentElement) {
