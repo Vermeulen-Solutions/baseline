@@ -1343,6 +1343,10 @@
         if (data.store) renderNotes(data.store);
         return;
       }
+      if (res.status === 409) {
+        await Promise.all([loadNotes(), loadReviewContext()]);
+        return;
+      }
     } catch {}
     for (const b of buttons) b.disabled = false;
   };
@@ -1468,13 +1472,13 @@
     updateHarnessBadge();
   };
 
-  const buildBriefSection = (ctx) => {
+  const buildBriefSection = (ctx, openDetails = new Set()) => {
     const brief = ctx?.brief || null;
     const sec = document.createElement('div');
     sec.className = 'sec';
     sec.id = 'harness-brief-section';
     const head = document.createElement('div');
-    head.className = 'sec-head';
+    head.className = 'sec-head brief-sec-head';
     const h = document.createElement('h3');
     h.className = 'sec-title';
     h.textContent = 'Brief & Assumptions';
@@ -1488,7 +1492,9 @@
     }
     const evSum = brief?.evidenceSummary;
     if (evSum && evSum.total > 0) {
-      if (evSum.unverified > 0) summaryParts.push(evSum.unverified + ' unverified');
+      if (evSum.restricted > 0 && evSum.unverified > 0) summaryParts.push((evSum.unverified + evSum.restricted) + ' flagged');
+      else if (evSum.restricted > 0) summaryParts.push(evSum.restricted + ' restricted');
+      else if (evSum.unverified > 0) summaryParts.push(evSum.unverified + ' unverified');
       else if (evSum.backed > 0) summaryParts.push(evSum.backed + ' backed');
     }
     if (summaryParts.length) {
@@ -1629,6 +1635,8 @@
       sub.className = 'brief-sub';
       const det = document.createElement('details');
       det.className = 'brief-details';
+      det.dataset.briefDetails = 'confirmed-assumptions';
+      if (openDetails.has('confirmed-assumptions')) det.open = true;
       const sum = document.createElement('summary');
       sum.textContent = 'Confirmed assumptions (' + confirmedAssumptions.length + ')';
       const ul = document.createElement('ul');
@@ -1671,6 +1679,8 @@
       if (brief.deferred.length > 4) {
         const det = document.createElement('details');
         det.className = 'brief-details';
+        det.dataset.briefDetails = 'deferred-more';
+        if (openDetails.has('deferred-more')) det.open = true;
         const sum = document.createElement('summary');
         sum.textContent = 'Show ' + (brief.deferred.length - 3) + ' more excluded';
         const moreUl = document.createElement('ul');
@@ -1754,6 +1764,8 @@
         if (sorted.length > 3) {
           const det = document.createElement('details');
           det.className = 'brief-details';
+          det.dataset.briefDetails = 'evidence-more';
+          if (openDetails.has('evidence-more')) det.open = true;
           const sum = document.createElement('summary');
           sum.textContent = 'Show ' + (sorted.length - 3) + ' more evidence item' + (sorted.length - 3 === 1 ? '' : 's');
           const more = document.createElement('div');
@@ -1767,6 +1779,8 @@
       if (openQuestions.length || placeholders.length) {
         const det = document.createElement('details');
         det.className = 'brief-details';
+        det.dataset.briefDetails = 'open-questions';
+        if (openDetails.has('open-questions')) det.open = true;
         const total = openQuestions.length + placeholders.length;
         const sum = document.createElement('summary');
         sum.textContent = 'Open questions & placeholders (' + total + ')';
@@ -1797,6 +1811,9 @@
 
   const renderHarnessContext = (ctx) => {
     if (!harnessContent) return;
+    const openDetails = new Set(
+      Array.from(harnessContent.querySelectorAll('details[data-brief-details][open]')).map((d) => d.dataset.briefDetails),
+    );
     harnessContent.innerHTML = '';
     const stack = document.createElement('div');
     stack.className = 'harness-stack';
@@ -1807,7 +1824,7 @@
       empty.className = 'empty-hint';
       empty.textContent = 'No ## Art Direction Record found in AGENTS.md yet. Save one before visual rollout so intent, decisions, and settled rules appear here.';
       stack.appendChild(empty);
-      stack.appendChild(buildBriefSection(ctx));
+      stack.appendChild(buildBriefSection(ctx, openDetails));
       harnessContent.appendChild(stack);
       return;
     }
@@ -1846,7 +1863,7 @@
       stack.appendChild(card);
     }
 
-    stack.appendChild(buildBriefSection(ctx));
+    stack.appendChild(buildBriefSection(ctx, openDetails));
 
     if (Array.isArray(rec.decisions) && rec.decisions.length) {
       const sec = document.createElement('div');
@@ -2011,7 +2028,7 @@
 
   const loadReviewContext = async () => {
     try {
-      const res = await fetch('/__review/context');
+      const res = await fetch('/__review/context', { cache: 'no-store' });
       if (!res.ok) return;
       reviewContext = await res.json();
       renderHarnessContext(reviewContext);

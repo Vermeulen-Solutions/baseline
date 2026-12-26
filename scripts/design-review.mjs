@@ -1438,24 +1438,33 @@ async function main() {
       throw Error(`No assumption decision ${options.id} in ${options.store}`);
     }
     const appliedIds = [];
-    for (const decision of targets) {
-      const result = applyAssumptionDecision({ decision, projectRoot: process.cwd() });
-      appliedIds.push({ id: decision.id, action: result.action, touched: result.touched });
-    }
-    updateComments(options.store, (latest) => {
-      const now = new Date().toISOString();
-      for (const entry of appliedIds) {
-        const target = latest.assumptionDecisions.find((item) => item.id === entry.id);
-        if (target) {
-          target.status = 'applied';
-          target.appliedAt = now;
-          target.updatedAt = now;
-        }
+    let firstError = null;
+    try {
+      for (const decision of targets) {
+        const result = applyAssumptionDecision({ decision, projectRoot: process.cwd() });
+        appliedIds.push({ id: decision.id, action: result.action, touched: result.touched });
       }
-    });
+    } catch (error) {
+      firstError = error;
+    } finally {
+      if (appliedIds.length) {
+        updateComments(options.store, (latest) => {
+          const now = new Date().toISOString();
+          for (const entry of appliedIds) {
+            const target = latest.assumptionDecisions.find((item) => item.id === entry.id);
+            if (target) {
+              target.status = 'applied';
+              target.appliedAt = now;
+              target.updatedAt = now;
+            }
+          }
+        });
+      }
+    }
     for (const entry of appliedIds) {
       console.log(`${entry.id}: applied [${entry.action}] -> ${entry.touched.join(', ')}`);
     }
+    if (firstError) throw firstError;
     return;
   }
 

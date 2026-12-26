@@ -1,6 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { readReviewContext } from './review-context.mjs';
+import {
+  ASSUMPTION_TEXT_MAX,
+  hasGuessOutsideCode,
+  normalizeAssumptionText,
+  readReviewContext,
+  stripGuessOutsideCode,
+} from './review-context.mjs';
 
 export const LEARNING_SCOPES = Object.freeze(['section', 'site-settled', 'site-antipattern', 'craft-instinct']);
 export const LEARNING_STATUSES = Object.freeze(['proposed', 'approved', 'one_off', 'rejected', 'applied']);
@@ -101,7 +107,7 @@ export function sanitizeLearningInput(body = {}) {
   }
   const slug = cleanSlug(body.slug);
   const source = cleanText(body.source, 200);
-  const sourceGuess = cleanText(body.sourceGuess, 240);
+  const sourceGuess = cleanText(body.sourceGuess, ASSUMPTION_TEXT_MAX);
   const avoidNote = cleanText(body.avoidNote, 240);
   const doImages = normalizePathList(body.doImages, 'audit/settled/');
   const avoidImages = normalizePathList(body.avoidImages, 'audit/settled/');
@@ -136,7 +142,7 @@ export function sanitizeAssumptionDecisionInput(body = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Assumption decision payload must be a JSON object.' };
   const action = ALLOWED_ASSUMPTION_ACTIONS.has(body.action) ? body.action : '';
   if (!action) return { error: `Assumption action must be one of: ${ASSUMPTION_ACTIONS.join(', ')}.` };
-  const text = cleanText(String(body.text ?? '').replace(/\s*\[guess\]\s*:?\s*/gi, ' '), 280);
+  const text = normalizeAssumptionText(body.text);
   if (!text) return { error: 'Assumption text is required.' };
   const note = cleanText(body.note, 240);
   return { text, action, ...(note ? { note } : {}) };
@@ -277,6 +283,33 @@ function detectEol(text) {
   return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
+function advanceHtmlCommentState(line, wasInComment) {
+  let inComment = wasInComment;
+  let cursor = 0;
+  while (cursor < line.length) {
+    if (!inComment) {
+      const openIdx = line.indexOf('<!--', cursor);
+      if (openIdx < 0) break;
+      inComment = true;
+      cursor = openIdx + 4;
+    } else {
+      const closeIdx = line.indexOf('-->', cursor);
+      if (closeIdx < 0) break;
+      inComment = false;
+      cursor = closeIdx + 3;
+    }
+  }
+  return inComment;
+}
+
+function stripGuessPreservingPrefix(line) {
+  const m = line.match(/^(\s*(?:[-*]\s+)?)(.*)$/);
+  const prefix = m ? m[1] : '';
+  const body = m ? m[2] : line;
+  const cleaned = stripGuessOutsideCode(body).replace(/ {2,}/g, ' ').trim();
+  return cleaned ? `${prefix}${cleaned}` : '';
+}
+
 function updateProductGuess(projectRoot, sourceGuess, action) {
   if (!sourceGuess) return false;
   const productPath = path.join(projectRoot, 'PRODUCT.md');
@@ -284,38 +317,66 @@ function updateProductGuess(projectRoot, sourceGuess, action) {
   const raw = readFileSync(productPath, 'utf8');
   const eol = detectEol(raw);
   const lines = raw.split(/\r?\n/);
-  const needle = sourceGuess.toLowerCase().replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+  const needle = normalizeAssumptionText(sourceGuess).toLowerCase();
+  if (!needle) return false;
   let changed = false;
   let fence = null;
+  let inComment = false;
   let inAssumptions = false;
   const next = [];
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const marker = line.match(/^\s*(`{3,}|~{3,})/);
-    if (marker) {
+    if (marker && !inComment) {
       if (!fence) fence = marker[1];
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
       next.push(line);
       continue;
     }
-    if (!fence) {
-      if (/^##\s+Assumptions\s*$/i.test(line)) {
-        inAssumptions = true;
-        next.push(line);
-        continue;
-      }
-      if (/^##\s+/.test(line)) {
-        inAssumptions = false;
-      }
+    if (fence) {
+      next.push(line);
+      continue;
     }
-    if (!fence && inAssumptions && /^\s*[-*]\s+/.test(line) && /\[guess\]/i.test(line)) {
-      const stripped = line.replace(/^\s*[-*]\s+/, '').replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-      if (stripped === needle) {
+    const startsInComment = inComment;
+    inComment = advanceHtmlCommentState(line, inComment);
+    if (startsInComment || /^\s*<!--/.test(line)) {
+      next.push(line);
+      continue;
+    }
+    if (/^##\s+Assumptions\s*$/i.test(line)) {
+      inAssumptions = true;
+      next.push(line);
+      continue;
+    }
+    if (/^##\s+/.test(line)) {
+      inAssumptions = false;
+    }
+    if (inAssumptions && /^\s*[-*]\s+/.test(line)) {
+      const block = [line];
+      while (
+        i + 1 < lines.length
+        && !/^\s*(`{3,}|~{3,})/.test(lines[i + 1])
+        && !/^\s*<!--/.test(lines[i + 1])
+        && /^\s{2,}(?![-*+]\s|\d+\.\s|#)\S/.test(lines[i + 1])
+      ) {
+        i += 1;
+        block.push(lines[i]);
+      }
+      const combined = [block[0].replace(/^\s*[-*]\s+/, '').trim(), ...block.slice(1).map((l) => l.trim())].join(' ');
+      if (hasGuessOutsideCode(combined) && normalizeAssumptionText(combined).toLowerCase() === needle) {
         changed = true;
         if (action === 'confirm') {
-          next.push(line.replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s{2,}/g, ' ').trimEnd());
+          const updatedFirst = stripGuessPreservingPrefix(block[0]);
+          if (updatedFirst) next.push(updatedFirst);
+          for (const cont of block.slice(1)) {
+            const updatedCont = hasGuessOutsideCode(cont) ? stripGuessPreservingPrefix(cont) : cont;
+            if (updatedCont) next.push(updatedCont);
+          }
         }
         continue;
       }
+      for (const bLine of block) next.push(bLine);
+      continue;
     }
     next.push(line);
   }

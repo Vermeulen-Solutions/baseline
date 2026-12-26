@@ -191,6 +191,24 @@ function parseWorld(items) {
   };
 }
 
+export const ASSUMPTION_TEXT_MAX = 500;
+
+export function hasGuessOutsideCode(raw) {
+  return /\[guess\]/i.test(String(raw ?? '').replace(/`[^`]*`/g, ' '));
+}
+
+export function stripGuessOutsideCode(raw) {
+  return String(raw ?? '').replace(/`[^`]*`|\s*\[guess\]\s*:?\s*/gi, (m) => (m.startsWith('`') ? m : ' '));
+}
+
+export function normalizeAssumptionText(raw) {
+  const cleaned = stripGuessOutsideCode(raw)
+    .replace(/[\r\n\t\x00-\x1f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, ASSUMPTION_TEXT_MAX);
+}
+
 function stripCommentsAndFences(markdown) {
   return stripFences(markdown).replace(/<!--[\s\S]*?-->/g, '');
 }
@@ -206,18 +224,75 @@ function isTemplatePlaceholder(raw) {
   return !s || /^\[[^\]\n]+\]$/.test(s);
 }
 
+function splitMarkdownTableRow(line) {
+  const trimmed = String(line ?? '').trim();
+  if (!trimmed.startsWith('|')) return null;
+  let inner = trimmed.slice(1);
+  if (inner.endsWith('|') && !inner.endsWith('\\|')) inner = inner.slice(0, -1);
+  const cells = [];
+  let cur = '';
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === '\\' && inner[i + 1] === '|') {
+      cur += '|';
+      i += 1;
+    } else if (inner[i] === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += inner[i];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isSeparatorRow(cells) {
+  return Array.isArray(cells)
+    && cells.length >= 2
+    && cells.every((c) => /^:?-{2,}:?$/.test(c) || c === '')
+    && cells.some((c) => /-{2,}/.test(c));
+}
+
+function extractTableDataRows(body, minCols) {
+  const lines = body.split(/\r?\n/);
+  const parsed = lines.map((line) => splitMarkdownTableRow(line));
+  const out = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const cells = parsed[i];
+    if (!cells || cells.length < minCols) continue;
+    if (isSeparatorRow(cells)) continue;
+    // Skip the header row immediately above a Markdown table separator line
+    if (parsed[i + 1] && isSeparatorRow(parsed[i + 1])) continue;
+    out.push(cells);
+  }
+  return out;
+}
+
 function parseAssumptions(productMd) {
   if (!productMd) return [];
   const prose = stripCommentsAndFences(productMd);
   const body = extractH2Body(prose, 'Assumptions');
   if (!body) return [];
+  const lines = body.split(/\r?\n/);
   const out = [];
-  for (const line of body.split(/\r?\n/)) {
-    const item = line.match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim();
-    if (!item) continue;
-    const isGuess = /\[guess\]/i.test(item.replace(/`[^`]*`/g, ' '));
-    const text = item.replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+  const seen = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const first = lines[i].match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim();
+    if (!first) continue;
+    const parts = [first];
+    while (i + 1 < lines.length && /^\s{2,}(?![-*+]\s|\d+\.\s|#)\S/.test(lines[i + 1])) {
+      i += 1;
+      parts.push(lines[i].trim());
+    }
+    const item = parts.join(' ');
+    const isGuess = hasGuessOutsideCode(item);
+    const text = isGuess
+      ? normalizeAssumptionText(item)
+      : item.replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, ASSUMPTION_TEXT_MAX);
     if (isTemplatePlaceholder(text)) continue;
+    const dedupeKey = `${isGuess ? 'g' : 'c'}|${text.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     out.push({ text, isGuess });
   }
   return out;
@@ -226,7 +301,7 @@ function parseAssumptions(productMd) {
 function parseDeferredScope(productMd) {
   if (!productMd) return [];
   const prose = stripCommentsAndFences(productMd);
-  const body = extractH2Body(prose, 'Capabilities\\s+and\\s+Constraints');
+  const body = extractH2Body(prose, 'Capabilities\\s+(?:and|&)\\s+Constraints');
   if (!body) return [];
   const out = [];
   const seen = new Set();
@@ -247,7 +322,7 @@ function parseDeferredScope(productMd) {
       inSubheading = /^###\s+(?:Deferred\s+or\s+excluded|Deferred|Excluded|Out\s+of\s+scope)\s*$/i.test(line);
       continue;
     }
-    const labelMatch = line.match(/^\s*[-*]\s+(?:\*\*)?(?:Deferred\s+or\s+excluded|Deferred|Excluded|Out\s+of\s+scope)(?:\*\*)?:\s*(.*)$/i);
+    const labelMatch = line.match(/^\s*[-*]\s+(?:\*\*)?(?:Deferred\s+or\s+excluded|Deferred|Excluded|Out\s+of\s+scope)\s*(?::\*\*|\*\*:|:)\s*(.*)$/i);
     if (labelMatch) {
       inNestedBullet = true;
       inSubheading = false;
@@ -275,12 +350,19 @@ function parseDeferredScope(productMd) {
 
 function classifyEvidenceConfidence(status, source, claim) {
   const st = String(status ?? '');
-  if (/\b(?:restricted|private[- ]only|expired|do not publish|prohibited|anonymous)\b/i.test(st)) return 'restricted';
-  if (/\b(?:draft|unknown|missing|unverified|pending|assumed|guess|tbd|gap|unconfirmed|not verified|not approved)\b/i.test(st) || /\[guess\]/i.test(String(claim ?? ''))) {
+  const src = String(source ?? '');
+  if (/\b(?:restricted|private[- ]only|internal[- ]only|internal only|confidential|nda|expired|do not publish|do not quote|prohibited|anonymous)\b/i.test(st)) {
+    return 'restricted';
+  }
+  if (
+    /\b(?:draft|unknown|missing|unverified|unapproved|unconfirmed|pending|assumed|guess|tbd|gap|not\s+(?:verified|approved|confirmed|permitted|supplied|published|sourced)|no\s+(?:evidence|source|proof|testimonials?|quotes?|consent|permission))\b/i.test(st)
+    || /\bdo not fabricate\b/i.test(st)
+    || hasGuessOutsideCode(claim)
+  ) {
     return 'unverified';
   }
   if (/\b(?:approved|verified|confirmed|supplied|permitted|published|factual|sourced)\b/i.test(st)) return 'backed';
-  if (!st && source && !/\b(?:unknown|missing|none|tbd|n\/a)\b/i.test(String(source))) return 'backed';
+  if (!st && src && !/\b(?:unknown|missing|none|tbd|n\/a|no\s+source|unsourced|unverified)\b/i.test(src)) return 'backed';
   return 'unverified';
 }
 
@@ -291,20 +373,16 @@ function parseEvidence(productMd) {
   const body = extractH2Body(prose, 'Evidence\\s+on\\s+Hand');
   if (!body) return empty;
   const items = [];
-  for (const line of body.split(/\r?\n/)) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
-    if (cells.length < 2) continue;
-    if (cells.every((c) => /^[-: ]+$/.test(c))) continue;
-    if (/^(?:claim(?:\s+or\s+material)?|material|evidence)$/i.test(cells[0])) continue;
+  for (const cells of extractTableDataRows(body, 2)) {
     const rawClaim = cells[0].replace(/[*`]/g, '').trim();
+    if (/^(?:claim(?:\s+or\s+material)?|material|evidence)$/i.test(rawClaim)) continue;
     if (isTemplatePlaceholder(rawClaim)) continue;
     const source = isTemplatePlaceholder(cells[1]) ? '' : cells[1].replace(/[*`]/g, '').trim();
     const status = isTemplatePlaceholder(cells[2]) ? '' : (cells[2] ?? '').replace(/[*`]/g, '').trim();
     const placement = isTemplatePlaceholder(cells[4]) ? '' : (cells[4] ?? '').replace(/[*`]/g, '').trim();
     const confidence = classifyEvidenceConfidence(status, source, rawClaim);
     items.push({
-      claim: rawClaim.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 180),
+      claim: stripGuessOutsideCode(rawClaim).replace(/\s+/g, ' ').trim().slice(0, 180),
       source: source.slice(0, 120),
       status: status.slice(0, 80),
       ...(placement ? { placement: placement.slice(0, 100) } : {}),
@@ -317,20 +395,31 @@ function parseEvidence(productMd) {
       if (!bullet || isTemplatePlaceholder(bullet)) continue;
       const confidence = classifyEvidenceConfidence(bullet, bullet, bullet);
       items.push({
-        claim: bullet.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 180),
+        claim: stripGuessOutsideCode(bullet).replace(/\s+/g, ' ').trim().slice(0, 180),
         source: '',
         status: '',
         confidence,
       });
     }
   }
-  const capped = items.slice(0, 12);
   const summary = {
-    total: capped.length,
-    backed: capped.filter((i) => i.confidence === 'backed').length,
-    unverified: capped.filter((i) => i.confidence === 'unverified').length,
-    restricted: capped.filter((i) => i.confidence === 'restricted').length,
+    total: items.length,
+    backed: items.filter((i) => i.confidence === 'backed').length,
+    unverified: items.filter((i) => i.confidence === 'unverified').length,
+    restricted: items.filter((i) => i.confidence === 'restricted').length,
   };
+  let capped;
+  if (items.length <= 12) {
+    capped = items;
+  } else {
+    const priority = { restricted: 0, unverified: 1, backed: 2 };
+    capped = items
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => (priority[a.item.confidence] ?? 3) - (priority[b.item.confidence] ?? 3) || a.idx - b.idx)
+      .slice(0, 12)
+      .sort((a, b) => a.idx - b.idx)
+      .map((entry) => entry.item);
+  }
   return { items: capped, summary };
 }
 
@@ -339,12 +428,12 @@ function parseLeadMessage(productMd) {
   const prose = stripCommentsAndFences(productMd);
   const body = extractH2Body(prose, 'Positioning');
   if (!body) return null;
-  const match = body.match(/^\s*[-*]\s+(?:\*\*)?(?:Recommended\s+)?Lead\s+message(?:\*\*)?:\s*(.+)$/mi);
+  const match = body.match(/^\s*[-*]\s+(?:\*\*)?(?:Recommended\s+)?Lead\s+message\s*(?::\*\*|\*\*:|:)\s*(.+)$/mi);
   if (!match) return null;
   const raw = match[1].trim();
   if (isTemplatePlaceholder(raw)) return null;
   let confidence = '';
-  if (/\[guess\]|\b(?:assumed|unconfirmed|tentative)\b/i.test(raw)) confidence = 'assumed';
+  if (hasGuessOutsideCode(raw) || /\b(?:assumed|unconfirmed|tentative)\b/i.test(raw)) confidence = 'assumed';
   else if (/\b(?:approved|confirmed)\b/i.test(raw)) confidence = 'approved';
   else if (/\b(?:recommended|draft)\b/i.test(raw)) confidence = 'recommended';
   return {
@@ -356,16 +445,12 @@ function parseLeadMessage(productMd) {
 function parseOpenQuestions(productMd) {
   if (!productMd) return [];
   const prose = stripCommentsAndFences(productMd);
-  const body = extractH2Body(prose, 'Decisions\\s+and\\s+open\\s+questions');
+  const body = extractH2Body(prose, 'Decisions\\s+(?:and|&)\\s+open\\s+questions');
   if (!body) return [];
   const out = [];
-  for (const line of body.split(/\r?\n/)) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
-    if (cells.length < 3) continue;
-    if (cells.every((c) => /^[-: ]+$/.test(c))) continue;
-    if (/^topic$/i.test(cells[0])) continue;
+  for (const cells of extractTableDataRows(body, 3)) {
     const topic = cells[0].replace(/[*`]/g, '').trim();
+    if (/^topic$/i.test(topic)) continue;
     const detail = cells[1].replace(/[*`]/g, '').trim();
     const status = cells[2].replace(/[*`]/g, '').trim();
     if (isTemplatePlaceholder(topic) || isTemplatePlaceholder(detail) || isTemplatePlaceholder(status)) continue;

@@ -43,7 +43,6 @@ body { display: flex; flex-direction: column; }
 .harness-decision,
 .harness-ban,
 .harness-settled,
-.harness-guess,
 .brief-guess-text,
 .brief-excluded-item,
 .brief-evidence-claim,
@@ -934,15 +933,7 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
   background: #0d0d10;
 }
 .harness-thumb--avoid img { border-color: rgba(248, 113, 113, 0.45); }
-.harness-guess {
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.32);
-  color: #fde68a;
-  font-size: 11px;
-  line-height: 1.35;
-}
+.brief-sec-head { flex-wrap: wrap; gap: 4px 8px; }
 .brief-card { gap: 9px; }
 .brief-summary {
   font: 600 10px/1.2 ui-monospace, monospace;
@@ -961,6 +952,7 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
 .brief-pill {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 4px;
   font: 600 9.5px/1.4 ui-monospace, monospace;
@@ -1023,7 +1015,7 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
   min-width: 0;
 }
 .brief-evidence-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; }
-.brief-evidence-claim { font-size: 11px; color: #e4e4e7; line-height: 1.32; overflow-wrap: anywhere; }
+.brief-evidence-claim { flex: 1 1 auto; min-width: 0; font-size: 11px; color: #e4e4e7; line-height: 1.32; overflow-wrap: anywhere; }
 .brief-evidence-meta { font: 500 10px/1.3 ui-monospace, monospace; color: var(--text-faint); overflow-wrap: anywhere; }
 .brief-details summary {
   cursor: pointer;
@@ -1033,6 +1025,7 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
   user-select: none;
 }
 .brief-details summary:hover { color: var(--text); }
+.brief-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .brief-details__body { display: grid; gap: 5px; padding-top: 5px; }
 .chip--world { border-color: rgba(74, 222, 128, 0.35); color: #bbf7d0; }
 .chip--world[aria-pressed="true"] { background: var(--remix); border-color: var(--remix); color: var(--accent-ink); }

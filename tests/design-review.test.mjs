@@ -17,6 +17,7 @@ import {
   stripAstroDevToolbar,
   normalizeSourcePath,
   relaxLoopbackCsp,
+  emptyStore,
   readStore,
   writeStore,
   formatText,
@@ -2637,6 +2638,118 @@ test('brief & assumptions: parses PRODUCT.md confidence, deferred scope, and [gu
   }
 });
 
+test('brief & assumptions edge cases: bold labels, negated evidence, >12 priority, >280-char/multi-line guesses, HTML comments, and partial apply-assumption', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-brief-edge-'));
+  const storePath = path.join(dir, 'audit', 'review-comments.json');
+  mkdirSync(path.dirname(storePath), { recursive: true });
+  try {
+    const longGuess = 'Assume every service landing page leads with a workshop bench photograph, two-line plain statement of lead time, transparent pricing band, and direct enquiry link instead of a multi-step wizard or quote request modal so small-batch buyers know immediately whether the workshop fits their timeline and budget';
+    assert.ok(longGuess.length > 280);
+
+    writeFileSync(path.join(dir, 'PRODUCT.md'), [
+      '# Product',
+      '',
+      '## Positioning',
+      '- **Recommended lead message:** Hand-built timber joinery in three weeks (assumed)',
+      '',
+      '## Capabilities & Constraints',
+      '- **Deferred or excluded:** Online checkout; Client portal',
+      '',
+      '## Evidence on Hand',
+      '| **Claim or material** | **Source** | **Permitted use / verification status** | **Owner** | **Placement** |',
+      '| --- | --- | --- | --- | --- |',
+      '| 24 commissions | Workshop ledger | not confirmed | Owner | Home |',
+      '| Local delivery | no source | | Owner | Services |',
+      '| Private case study | Client email | internal only (NDA) | Owner | Hold |',
+      ...Array.from({ length: 12 }, (_, i) => `| Backed claim ${i + 1} | Ledger ${i + 1} | approved use | Owner | Page ${i + 1} |`),
+      '| Late restricted photo | Private folder | restricted | Owner | Hold |',
+      '',
+      '## Assumptions',
+      '<!--',
+      '- [guess] Keep footer compact',
+      '-->',
+      '- [guess] Keep footer compact',
+      '  - [guess] Indented sub-assumption',
+      '- [guess] Wrapped assumption spanning',
+      '  two lines in markdown',
+      '- Keep `[guess]` labels out of public copy',
+      `- [guess] ${longGuess}`,
+      '',
+      '## Decisions & open questions',
+      '| **Topic** | **Decision or question** | **Status** |',
+      '| --- | --- | --- |',
+      '| Pricing | Quote-only or ranges? | unresolved |',
+      '',
+    ].join('\n'));
+
+    const ctx = readReviewContext(dir);
+    assert.equal(ctx.brief.leadMessage?.text, 'Hand-built timber joinery in three weeks (assumed)');
+    assert.equal(ctx.brief.leadMessage?.confidence, 'assumed');
+    assert.deepEqual(ctx.brief.deferred, ['Online checkout', 'Client portal']);
+    assert.equal(ctx.brief.evidence.length, 12);
+    assert.deepEqual(ctx.brief.evidenceSummary, { total: 16, backed: 12, unverified: 2, restricted: 2 });
+    assert.equal(ctx.brief.evidence[0].claim, '24 commissions');
+    assert.equal(ctx.brief.evidence[0].confidence, 'unverified');
+    assert.equal(ctx.brief.evidence[1].claim, 'Local delivery');
+    assert.equal(ctx.brief.evidence[1].confidence, 'unverified');
+    assert.equal(ctx.brief.evidence[2].claim, 'Private case study');
+    assert.equal(ctx.brief.evidence[2].confidence, 'restricted');
+    assert.equal(ctx.brief.evidence.some((e) => e.claim === 'Late restricted photo' && e.confidence === 'restricted'), true);
+    assert.equal(ctx.brief.assumptions.some((a) => !a.isGuess && a.text === 'Keep `[guess]` labels out of public copy'), true);
+    assert.equal(ctx.brief.assumptions.some((a) => a.isGuess && a.text === 'Wrapped assumption spanning two lines in markdown'), true);
+    assert.equal(ctx.brief.openQuestions.length, 1);
+    assert.equal(ctx.brief.openQuestions[0].topic, 'Pricing');
+
+    // >280-char assumption round-trips through sanitizer and applyAssumptionDecision
+    const san = sanitizeAssumptionDecisionInput({ text: longGuess, action: 'confirm' });
+    assert.equal(san.text, longGuess);
+    applyAssumptionDecision({ decision: { id: 'a-long', text: san.text, status: 'confirmed' }, projectRoot: dir });
+
+    // HTML comments, leading indentation, and multi-line wrapped bullets update cleanly
+    applyAssumptionDecision({ decision: { id: 'a-1', text: 'Keep footer compact', status: 'rejected' }, projectRoot: dir });
+    applyAssumptionDecision({ decision: { id: 'a-2', text: 'Indented sub-assumption', status: 'confirmed' }, projectRoot: dir });
+    applyAssumptionDecision({ decision: { id: 'a-3', text: 'Wrapped assumption spanning two lines in markdown', status: 'rejected' }, projectRoot: dir });
+    const afterMd = readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8');
+    assert.ok(afterMd.includes('<!--\n- [guess] Keep footer compact\n-->'));
+    assert.ok(afterMd.includes('  - Indented sub-assumption'));
+    assert.ok(!afterMd.includes('two lines in markdown'));
+    assert.ok(afterMd.includes(`- ${longGuess}`));
+    assert.ok(afterMd.includes('- Keep `[guess]` labels out of public copy'));
+
+    // Negated bullet evidence does not falsely classify as backed
+    const bulletDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-brief-bullet-'));
+    try {
+      writeFileSync(path.join(bulletDir, 'PRODUCT.md'), '## Evidence on Hand\n- No testimonials supplied yet — do not fabricate\n');
+      assert.equal(readReviewContext(bulletDir).brief.evidence[0]?.confidence, 'unverified');
+    } finally {
+      rmSync(bulletDir, { recursive: true, force: true });
+    }
+
+    // Partial failure in CLI apply-assumption --all persists already-applied decisions before throwing
+    writeFileSync(path.join(dir, 'PRODUCT.md'), '## Assumptions\n- [guess] First assumption\n');
+    const st = emptyStore();
+    st.nextAssumptionId = 3;
+    st.assumptionDecisions = [
+      { id: 'a-1', text: 'First assumption', status: 'confirmed' },
+      { id: 'a-2', text: 'Edited assumption no longer in file', status: 'confirmed' },
+    ];
+    writeStore(storePath, st);
+    assert.throws(() => {
+      execFileSync(process.execPath, [SCRIPT, 'apply-assumption', '--all', '--store', storePath], {
+        cwd: dir,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+    });
+    const afterStore = readStore(storePath);
+    assert.equal(afterStore.assumptionDecisions[0].status, 'applied');
+    assert.equal(afterStore.assumptionDecisions[1].status, 'confirmed');
+    assert.match(readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8'), /^- First assumption$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -3491,9 +3604,23 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(await page.locator('#harness-tab-dot').isHidden(), false);
       assert.equal(await page.locator('#dock-unsent').innerText(), '1');
 
-      // Zero horizontal overflow inside inspector rail
+      // Zero horizontal overflow inside inspector rail at both 1440px and narrow 900px (--rail-w: 280px)
       const railOverflow = await page.locator('#harness-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
       assert.equal(railOverflow, 0, `Expected 0px horizontal overflow in #harness-body, got ${railOverflow}px`);
+      await page.setViewportSize({ width: 900, height: 800 });
+      const narrowOverflow = await page.locator('#harness-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(narrowOverflow, 0, `Expected 0px horizontal overflow at 900px viewport, got ${narrowOverflow}px`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // Live SSE transition: running apply-assumption while Studio Shell is open marks the card applied,
+      // and clicking Refresh moves the confirmed item into Confirmed assumptions
+      execFileSync(process.execPath, [SCRIPT, 'apply-assumption', '--all', '--store', storePath], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Keep header navigation to four links"][data-status="applied"]');
+      await page.click('#harness-refresh');
+      await page.waitForFunction(() => /Confirmed assumptions \(1\)/.test(document.getElementById('harness-brief-card')?.textContent || ''));
 
       // 2. Missing PRODUCT.md graceful fallback
       await page.goto(`${emptyBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
