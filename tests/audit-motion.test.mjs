@@ -131,6 +131,37 @@ test('2. tween-conflict-snap catches concurrent GSAP transform tweens and single
     }],
   });
   assert.deepEqual(smooth, []);
+
+  // GSAP ScrollTrigger pin: true engages (relative -> fixed) and releases (fixed -> relative)
+  // smoothly at scrollY = 3737 without mixing viewport and document coordinates.
+  const gsapPinSmooth = detectTweenConflictSnap({
+    frameSamples: [{
+      id: 'pinned',
+      sig: 'h2#atlas-title',
+      frames: [
+        { t: 0, scrollY: 3725, top: 12, scale: 1, fixedOrSticky: false, sticky: false, steady: true },
+        { t: 16, scrollY: 3745, top: 0, scale: 1, fixedOrSticky: true, sticky: false, steady: true },
+        { t: 32, scrollY: 4630, top: 0, scale: 1, fixedOrSticky: true, sticky: false, steady: true },
+        { t: 48, scrollY: 4650, top: -13, scale: 1, fixedOrSticky: false, sticky: false, steady: true },
+      ],
+    }],
+  });
+  assert.deepEqual(gsapPinSmooth, []);
+
+  // A genuine visual snap during pin engage (viewport top jumps outside [min(0, -dScroll), max(0, -dScroll)]) still flags.
+  const gsapPinSnap = detectTweenConflictSnap({
+    frameSamples: [{
+      id: 'pinned-jump',
+      sig: 'h2#atlas-jump',
+      frames: [
+        { t: 0, scrollY: 3725, top: 12, scale: 1, fixedOrSticky: false, sticky: false, steady: true },
+        { t: 16, scrollY: 3745, top: 68, scale: 1, fixedOrSticky: true, sticky: false, steady: true },
+      ],
+    }],
+  });
+  assert.equal(gsapPinSnap.length, 1);
+  assert.equal(gsapPinSnap[0].cause, 'single-frame-snap');
+  assert.match(gsapPinSnap[0].detail, /\|Δy\|=56px/);
 });
 
 test('3. sticky-dead-zone flags > 0.8 * innerHeight of frozen wheel travel and passes active stages', () => {

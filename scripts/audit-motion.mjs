@@ -202,7 +202,7 @@ export function detectTweenConflictSnap({ activeTweens = [], frameSamples = [] }
         if (dt <= 0 || dt > maxFrameDtMs) continue;
       }
       let dy = 0;
-      if (prev.sticky || curr.sticky) {
+      if (prev.sticky || curr.sticky || Boolean(prev.fixedOrSticky) !== Boolean(curr.fixedOrSticky)) {
         const dScroll = (curr.scrollY ?? 0) - (prev.scrollY ?? 0);
         const minExpected = Math.min(0, -dScroll);
         const maxExpected = Math.max(0, -dScroll);
