@@ -913,13 +913,13 @@
   },
   {
     "path": "src/lib/behaviours.ts",
-    "reason": "Non-visual progressive-enhancement behaviour registry (mountBehaviours, registerBehaviours) with WeakSet deduplication, AbortSignal, View Transition swap and BFCache cleanup. Exact LF-normalized source hash.",
-    "sha256": "2e80f16c5a283fdea775a200d803cc3f37039476a6958597dbdc651f0aef194c"
+    "reason": "Non-visual progressive-enhancement behaviour registry (mountBehaviours, registerBehaviours) with WeakSet deduplication, AbortSignal, View Transition swap, BFCache, and baseline:behaviours-refresh cleanup/remount lifecycle for in-place review variant swaps. Exact LF-normalized source hash.",
+    "sha256": "992b82e2a8056e7b8dcdb0c6f62a7ed587569bcce7b5ee574c429dd6911c171d"
   },
   {
     "path": "src/components/AmbientVideo.astro",
-    "reason": "Opt-in showcase primitive: muted atmospheric video plate with immediate ResponsiveImage poster LCP fallback, IntersectionObserver lazy source hydration (synchronizing muted/defaultMuted/playsInline IDL properties for WebKit autoplay) and offscreen pause, prefers-reduced-motion / Save-Data / EmDash _edit bypass, and optional WCAG 2.2.2 pause toggle in @layer components :where(). Exact LF-normalized source hash.",
-    "sha256": "e13980bdd4f8ce292c04ebfdbb082f4cd625f178e038e92efd6081e33d00b893"
+    "reason": "Opt-in showcase primitive: muted atmospheric video plate with immediate ResponsiveImage poster LCP fallback, IntersectionObserver lazy source hydration (synchronizing muted/defaultMuted/playsInline IDL properties for WebKit autoplay) and offscreen pause, prefers-reduced-motion / Save-Data / EmDash _edit / baseline:motion-pause bypass, and optional WCAG 2.2.2 pause toggle in @layer components :where(). Exact LF-normalized source hash.",
+    "sha256": "0de24a1d9c2d1a29597910938627790bb61bb54a9382c0f6b348fbdc6e42f7e4"
   },
   {
     "path": "src/components/ShaderSurface.astro",
@@ -928,7 +928,7 @@
   },
   {
     "path": "src/lib/shader-surface.ts",
-    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 7 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple), ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes, CSS/OKLCH token RGB resolver, DPR cap, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
-    "sha256": "3eeffd6d333931c74605dec4619eab4217444e1c07acdceac4dddfd12263be0d"
+    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 7 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple), ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes and baseline:behaviours-refresh, CSS/OKLCH token RGB resolver, DPR cap, preserveDrawingBuffer screenshot readiness, baseline:motion-pause / baseline:shader-redraw review hooks, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
+    "sha256": "a0ccad6745530ec1a1300b80df3cb61a83f96f1409bd6d28291b6e2a65f56f26"
   }
 ]

@@ -316,8 +316,10 @@ const hasOverlay = Astro.slots.has('default');
           video.load();
         };
 
+        const isExternallyPaused = () => document.documentElement?.dataset?.baselineMotionPaused === 'true';
+
         const syncPlayback = () => {
-          if (userPaused || !inView || document.visibilityState === 'hidden') {
+          if (userPaused || isExternallyPaused() || !inView || document.visibilityState === 'hidden') {
             video.pause();
             if (userPaused) delete root.dataset.playing;
             return;
@@ -327,7 +329,7 @@ const hasOverlay = Astro.slots.has('default');
           if (playPromise && typeof playPromise.then === 'function') {
             playPromise
               .then(() => {
-                if (!signal.aborted && !userPaused) root.dataset.playing = 'true';
+                if (!signal.aborted && !userPaused && !isExternallyPaused()) root.dataset.playing = 'true';
               })
               .catch(() => {});
           } else {
@@ -362,6 +364,7 @@ const hasOverlay = Astro.slots.has('default');
         }
 
         document.addEventListener('visibilitychange', syncPlayback, { signal });
+        window.addEventListener('baseline:motion-pause', syncPlayback, { signal });
 
         const observer = new IntersectionObserver(
           (entries) => {

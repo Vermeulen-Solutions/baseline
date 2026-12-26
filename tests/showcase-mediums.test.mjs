@@ -29,6 +29,8 @@ test('AmbientVideo ships ResponsiveImage poster, muted lazy-hydrated loop, reduc
   assert.match(src, /video\.muted\s*=\s*true;/);
   assert.match(src, /video\.defaultMuted\s*=\s*true;/);
   assert.match(src, /video\.playsInline\s*=\s*true;/);
+  assert.match(src, /baseline:motion-pause/);
+  assert.match(src, /baselineMotionPaused/);
   assert.doesNotMatch(src, /#[0-9a-f]{3,8}\b/i, 'AmbientVideo CSS uses design tokens only');
 });
 
@@ -222,6 +224,51 @@ test('mountShaderSurface renders initial static frame under reducedMotion, hot-s
     docListeners.get('astro:after-swap')?.();
     assert.equal(deletedPrograms, 3, 'disconnected persisted canvas disposes GPU resources after swap');
     assert.equal(deletedBuffers, 2);
+
+    // 3. Pause Motion (baseline:motion-pause) freezes rAF cleanly without advancing u_time,
+    // preserves drawing buffer for screenshots, and resumes cleanly; baseline:shader-redraw forces a draw.
+    let capturedAttrs = null;
+    let rafQueue = [];
+    let cancelledRafs = [];
+    let nextRafId = 10;
+    globalThis.window.requestAnimationFrame = (fn) => {
+      const id = ++nextRafId;
+      rafQueue.push({ id, fn });
+      return id;
+    };
+    globalThis.window.cancelAnimationFrame = (id) => {
+      cancelledRafs.push(id);
+      rafQueue = rafQueue.filter((item) => item.id !== id);
+    };
+    const pauseCanvas = {
+      width: 0,
+      height: 0,
+      isConnected: true,
+      getContext: (kind, attrs) => {
+        if (kind === 'webgl2') {
+          capturedAttrs = attrs;
+          return mockGl;
+        }
+        return null;
+      },
+      addEventListener: () => {},
+    };
+    const pauseHost = makeHost(pauseCanvas);
+    const disposePause = mountShaderSurface(pauseHost, { preset: 'caustics' });
+    assert.equal(capturedAttrs?.preserveDrawingBuffer, true, 'WebGL context preserves drawing buffer for paused/cropped screenshots');
+    assert.equal(rafQueue.length, 1, 'active shader schedules rAF loop');
+    const drawsBeforePause = draws;
+    globalThis.document.documentElement.dataset.baselineMotionPaused = 'true';
+    winListeners.get('baseline:motion-pause')?.({ detail: { paused: true } });
+    assert.equal(rafQueue.length, 0, 'baseline:motion-pause cancels active shader rAF loop');
+    assert.ok(cancelledRafs.length >= 1, 'cancelAnimationFrame invoked when paused');
+    assert.equal(draws, drawsBeforePause + 1, 'pausing paints one crisp final frame before freezing');
+    winListeners.get('baseline:shader-redraw')?.();
+    assert.equal(draws, drawsBeforePause + 2, 'baseline:shader-redraw paints on demand while paused');
+    delete globalThis.document.documentElement.dataset.baselineMotionPaused;
+    winListeners.get('baseline:motion-pause')?.({ detail: { paused: false } });
+    assert.equal(rafQueue.length, 1, 'resuming baseline:motion-pause restarts rAF loop');
+    disposePause();
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;

@@ -146,24 +146,31 @@ test('registerBehaviours handles DOMContentLoaded, astro:before-swap, astro:page
     assert.equal(mounts, 2);
     assert.equal(env.documentMock.documentElement.dataset.behavioursReady, 'true');
 
+    // In-place Remix / DOM refresh cycle tears down detached mounts and remounts cleanly
+    env.documentMock.dispatchEvent(new Event('baseline:behaviours-refresh'));
+    assert.equal(cleanups, 2);
+    assert.equal(mounts, 3);
+    assert.equal(env.documentMock.documentElement.dataset.behavioursReady, 'true');
+
     // BFCache hide / non-persisted show / persisted show
     env.windowMock.dispatchEvent(new Event('pagehide'));
-    assert.equal(cleanups, 2);
+    assert.equal(cleanups, 3);
 
     const nonPersisted = new Event('pageshow');
     nonPersisted.persisted = false;
     env.windowMock.dispatchEvent(nonPersisted);
-    assert.equal(mounts, 2, 'non-persisted pageshow must not remount');
+    assert.equal(mounts, 3, 'non-persisted pageshow must not remount');
 
     const persisted = new Event('pageshow');
     persisted.persisted = true;
     env.windowMock.dispatchEvent(persisted);
-    assert.equal(mounts, 3);
+    assert.equal(mounts, 4);
 
     // Dispose tears down and stops listening
     dispose();
-    assert.equal(cleanups, 3);
+    assert.equal(cleanups, 4);
     env.documentMock.dispatchEvent(new Event('astro:page-load'));
-    assert.equal(mounts, 3);
+    env.documentMock.dispatchEvent(new Event('baseline:behaviours-refresh'));
+    assert.equal(mounts, 4);
   });
 });

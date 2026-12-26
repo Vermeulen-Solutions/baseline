@@ -769,6 +769,8 @@ test('review-overlay Pause/Resume, speed hooks, and live --motion-* Tuner contro
   assert.match(overlaySrc, /window\.smoothScroll/);
   assert.match(overlaySrc, /lenis\.stop\(\)/);
   assert.match(overlaySrc, /window\.smoothScroll\?\.start\?\.\(\)/);
+  assert.match(overlaySrc, /baseline:motion-pause/);
+  assert.match(overlaySrc, /baseline:behaviours-refresh/);
   assert.match(overlaySrc, /act === 'motion-speed'/);
   assert.match(overlaySrc, /tl\.timeScale\(next\)/);
   assert.match(overlaySrc, /new CustomEvent\('baseline:tune'/);

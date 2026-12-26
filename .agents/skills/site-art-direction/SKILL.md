@@ -112,7 +112,7 @@ Read [references/redesign-and-overhaul.md](references/redesign-and-overhaul.md):
   - Borders: [Hairline 1px / 8px radius / pill / sharp]
   - Spatial Density: [Compact / Standard / Spacious]
 - **Site Anti-Patterns:** [First concrete ban; second concrete ban; optional third ban]
-- **Motion Tier:** [required at Stage 4: impression | editorial | task | custom — "<4-act Motion Thesis & signature CustomEase on impression, or tier rationale>"]
+- **Motion Tier:** [required at Stage 4: impression | editorial | task | custom — "<5-act Motion Thesis & signature CustomEase on impression, or tier rationale>"]
 - **Layout Grid:** [optional: columns — track ranges | intrinsic — reason | freeform — structure]
 - **Header:** [optional: capsule | hairline | bar | world | minimal | overlay | none — rationale]
 - **Governing Idea:** [for a new direction: what makes the site unmistakable]

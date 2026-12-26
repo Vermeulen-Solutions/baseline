@@ -9,6 +9,8 @@ import {
   DEFAULT_SELECTORS,
   DEFAULT_WIDTHS,
   buildComparisonReport,
+  captureSections,
+  computeSectionClip,
   createComparisonServer,
   describePairChanges,
   evaluateSectionMetrics,
@@ -42,7 +44,30 @@ test('parseArgs validates required options, defaults and bounds', () => {
   assert.match(scriptSource, /if \(item\.tag !== 'header'\)/);
   assert.match(scriptSource, /removeAttribute\('data-baseline-crop-hidden'\)/);
   assert.match(scriptSource, /hasBleedDescendant/);
-  assert.match(scriptSource, /fullPage: true,\s*clip: \{ x: 0,/);
+  assert.match(scriptSource, /computeSectionClip/);
+  assert.match(scriptSource, /fullPage: true,\s*clip,/);
+
+  // computeSectionClip preserves rounded curtain headroom without clipping negative-margin .curtain-stack headers
+  const curtainClip = computeSectionClip({
+    box: { x: 0, y: 640, width: 1440, height: 500 },
+    viewportWidth: 1440,
+    docHeight: 2000,
+    isCurtainStack: true,
+    curtainOverlapPx: 64,
+  });
+  assert.equal(curtainClip.x, 0);
+  assert.equal(curtainClip.y, 618);
+  assert.equal(curtainClip.width, 1440);
+  assert.equal(curtainClip.height, 522);
+
+  const plainClip = computeSectionClip({
+    box: { x: 0, y: 640, width: 1440, height: 500 },
+    viewportWidth: 1440,
+    docHeight: 2000,
+    isCurtainStack: false,
+    curtainOverlapPx: 0,
+  });
+  assert.deepEqual(plainClip, { x: 0, y: 640, width: 1440, height: 500 });
 });
 
 test('slugForRoute and slugForElement emit deterministic filesystem-safe names', () => {
@@ -148,6 +173,15 @@ test('evaluateSectionMetrics flags layout, header wrapping, tall headings, gaps,
     anchorClippedCount: 1,
   });
   assert.deepEqual(clippedAnchorHeader.flags, []);
+
+  const unreadyShaderSection = evaluateSectionMetrics({
+    tag: 'section',
+    box: { x: 0, y: 120, width: 1440, height: 640 },
+    shaderPendingCount: 1,
+    textChars: 60,
+    mediaCount: 1,
+  });
+  assert.deepEqual(unreadyShaderSection.flags, ['shader-not-ready']);
 });
 
 test('formatSummaryMarkdown lists every crop and its flags clearly', () => {
@@ -252,12 +286,27 @@ test('parseArgs and buildComparisonReport generate self-contained Before/After H
       comments: [
         { id: 'c-1', page: '/', kind: 'copy', box: { x: 10, y: 120, width: 200, height: 40 }, copyChanges: [{ before: 'Old', after: 'New' }], replies: [{ author: 'agent', text: 'Updated copy' }] },
         { id: 'c-2', page: '/other/', kind: 'element', box: { x: 10, y: 120, width: 200, height: 40 }, text: 'Wrong page' },
+        { id: 'c-3', page: '/', kind: 'element', scrollY: 1400, box: { x: 10, y: 120, width: 200, height: 40 }, sectionSelector: '#curtain-band', text: 'Lower band comment should not match hero' },
       ],
     });
     assert.deepEqual(described.matchedComments.map((c) => c.id), ['c-1']);
     assert.ok(described.metricDeltas.includes('Height -160px'));
     assert.ok(described.metricDeltas.includes('Text -24 chars'));
     assert.ok(described.metricDeltas.includes('Fixed flags: broken-image'));
+
+    const lowerDescribed = describePairChanges({
+      route: '/',
+      width: 1440,
+      label: '03-section-curtain-band',
+      changed: true,
+      before: { tag: 'section', box: { x: 0, y: 1440, width: 1440, height: 520 }, textChars: 80, mediaCount: 1, flags: [] },
+      after: { tag: 'section', box: { x: 0, y: 1440, width: 1440, height: 520 }, textChars: 80, mediaCount: 1, flags: [] },
+    }, {
+      comments: [
+        { id: 'c-3', page: '/', kind: 'element', scrollY: 1400, box: { x: 10, y: 120, width: 200, height: 40 }, sectionSelector: '#curtain-band', text: 'Lower band comment matches via scrollY' },
+      ],
+    });
+    assert.deepEqual(lowerDescribed.matchedComments.map((c) => c.id), ['c-3']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -354,3 +403,167 @@ test('parseArgs and createComparisonServer serve comparison HTML and assets over
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('browser: captureSections preserves .curtain-stack headroom, captures pinned sections and non-blank WebGL ShaderSurface frames, and pairs --compare accurately', { timeout: 60000 }, async () => {
+    const { createServer } = await import('node:http');
+    const sharp = (await import('sharp')).default;
+    const ts = (await import('typescript')).default;
+
+    const shaderRuntimeJs = ts
+      .transpileModule(readFileSync(new URL('../src/lib/shader-surface.ts', import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText
+      .replace(/export\s*\{[^}]*\};?/g, '')
+      .replace(/export\s+/g, '');
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --color-page: #d95d2b; --color-surface: #2563eb; --color-action: #facc15; --curtain-radius: 48px; --curtain-overlap: 56px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #111114; color: #f4f4f5; font-family: system-ui, sans-serif; }
+    header { height: 64px; padding: 0 24px; display: flex; align-items: center; background: #18181c; }
+    #hero { position: relative; min-height: 520px; padding-bottom: 56px; background: #18181c; }
+    .shader-surface { position: relative; width: 100%; height: 460px; overflow: clip; }
+    .shader-surface canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .shader-surface__content { position: relative; z-index: 2; padding: 32px; }
+    .curtain-stack { position: relative; z-index: 2; margin-top: -56px; border-radius: 48px 48px 0 0; min-height: 420px; padding: 64px 32px; background: #f5f2eb; color: #18181b; box-shadow: 0 -12px 32px rgba(0,0,0,0.35); overflow: clip; }
+    .ground-shift { position: relative; min-height: 400px; padding: 48px 32px; background: #1e293b; color: #f8fafc; }
+    .pin-spacer { position: relative; }
+    #pinned-stage { min-height: 440px; padding: 48px 32px; background: #27272a; }
+    footer { min-height: 160px; padding: 32px; background: #09090b; }
+  </style>
+</head>
+<body>
+  <header><a href="/">Studio</a></header>
+  <main>
+    <section id="hero" class="bleed">
+      <div id="hero-shader" class="shader-surface" data-shader-surface data-shader-preset="caustics">
+        <canvas class="shader-surface__canvas"></canvas>
+        <div class="shader-surface__content"><h1>Optical Ground</h1></div>
+      </div>
+    </section>
+    <section id="curtain-band" class="curtain-stack" data-curtain-stack>
+      <h2>Rising Curtain Join</h2>
+      <p>Rounded top corners overlap the hero stage cleanly.</p>
+    </section>
+    <section id="ground-band" class="ground-shift" data-ground-shift>
+      <h2>Ground Shift Band</h2>
+      <p>Full-width tonal ground section.</p>
+    </section>
+    <div class="pin-spacer">
+      <section id="pinned-stage">
+        <h2>Pinned Stage Inside Spacer</h2>
+        <p>ScrollTrigger pin-spacer wrapped section remains captured.</p>
+      </section>
+    </div>
+  </main>
+  <footer><p>Closing curtain</p></footer>
+  <script>
+    ${shaderRuntimeJs}
+    const host = document.getElementById('hero-shader');
+    if (host) {
+      mountShaderSurface(host, {
+        preset: 'caustics',
+        colorA: '#d95d2b',
+        colorB: '#2563eb',
+        colorAccent: '#facc15',
+        reducedMotion: false,
+      });
+    }
+  </script>
+</body>
+</html>`;
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'capture-impression-browser-'));
+    try {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      const beforeOut = path.join(dir, 'before');
+      const afterOut = path.join(dir, 'after');
+
+      const manifest = await captureSections({
+        base,
+        routes: ['/'],
+        widths: [1280],
+        selectors: [...DEFAULT_SELECTORS],
+        maxCrops: 24,
+        out: beforeOut,
+        motion: true,
+      });
+      await captureSections({
+        base,
+        routes: ['/'],
+        widths: [1280],
+        selectors: [...DEFAULT_SELECTORS],
+        maxCrops: 24,
+        out: afterOut,
+        motion: true,
+      });
+
+      const heroCrop = manifest.crops.find((c) => c.label.includes('hero'));
+      const curtainCrop = manifest.crops.find((c) => c.label.includes('curtain-band'));
+      const groundCrop = manifest.crops.find((c) => c.label.includes('ground-band'));
+      const pinnedCrop = manifest.crops.find((c) => c.label.includes('pinned-stage'));
+
+      assert.ok(heroCrop && heroCrop.file, 'hero shader section captured');
+      assert.ok(curtainCrop && curtainCrop.file, 'curtain-stack section captured');
+      assert.ok(groundCrop && groundCrop.file, 'ground-shift section captured');
+      assert.ok(pinnedCrop && pinnedCrop.file, 'section inside GSAP .pin-spacer captured');
+      assert.equal(heroCrop.shaderPendingCount, 0);
+      assert.ok(!heroCrop.flags.includes('shader-not-ready'));
+      assert.equal(curtainCrop.isCurtainStack, true);
+      assert.equal(curtainCrop.curtainOverlapPx, 56);
+
+      // Verify curtain-stack PNG includes top headroom so rounded top corners/shadow are not clipped
+      const curtainMeta = await sharp(path.join(beforeOut, curtainCrop.file)).metadata();
+      assert.ok(curtainMeta.height > curtainCrop.box.height, `Expected curtain PNG height (${curtainMeta.height}) > box height (${curtainCrop.box.height})`);
+
+      // Verify WebGL ShaderSurface hero PNG painted vivid non-blank pixels (not all black/uniform)
+      const heroRaw = await sharp(path.join(beforeOut, heroCrop.file)).raw().toBuffer({ resolveWithObject: true });
+      const { data, info } = heroRaw;
+      let vividPixels = 0;
+      for (let i = 0; i < data.length; i += info.channels) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 40) vividPixels += 1;
+      }
+      assert.ok(vividPixels > 5000, `Expected vivid painted WebGL pixels in hero crop, got ${vividPixels}`);
+
+      // Verify --compare matches scrollY-pinned comment on .curtain-stack accurately
+      const commentsFile = path.join(dir, 'comments.json');
+      writeFileSync(commentsFile, JSON.stringify({
+        comments: [{
+          id: 'c-curtain',
+          page: '/',
+          kind: 'element',
+          selector: '#curtain-band > h2',
+          sectionSelector: '#curtain-band',
+          scrollY: Math.max(0, curtainCrop.box.y - 40),
+          box: { x: 32, y: 100, width: 320, height: 48 },
+          text: 'Check rounded curtain top edge',
+        }],
+      }));
+      const compareOut = path.join(dir, 'compare.html');
+      const report = buildComparisonReport({ beforeDir: beforeOut, afterDir: afterOut, outFile: compareOut, commentsPath: commentsFile });
+      assert.equal(report.totalPairs, manifest.crops.length);
+      const compareHtml = readFileSync(compareOut, 'utf8');
+      assert.match(compareHtml, /c-curtain/);
+      assert.match(compareHtml, /Check rounded curtain top edge/);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

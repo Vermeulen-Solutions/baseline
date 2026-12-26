@@ -655,7 +655,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       depth: false,
       stencil: false,
       powerPreference: 'low-power',
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: true,
     };
     const gl =
       (canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
@@ -955,8 +955,10 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     };
     activeGpu.removeSwapListener = () => {
       document.removeEventListener?.('astro:after-swap', onAfterSwap);
+      document.removeEventListener?.('baseline:behaviours-refresh', onAfterSwap);
     };
     document.addEventListener('astro:after-swap', onAfterSwap);
+    document.addEventListener('baseline:behaviours-refresh', onAfterSwap);
   };
 
   // Paint a crisp frame immediately with dt=0 (keeping gpu.elapsed continuous across swaps while
@@ -966,7 +968,14 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   bindPersistedSwapGuard();
 
   if (reducedMotion) {
+    const onReducedRedraw = () => {
+      syncSize();
+      syncPosterTexture();
+      drawFrame(0);
+    };
+    window.addEventListener('baseline:shader-redraw', onReducedRedraw);
     return () => {
+      window.removeEventListener?.('baseline:shader-redraw', onReducedRedraw);
       if (!options.persist) {
         gpu?.disposeGpu();
       }
@@ -974,8 +983,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   }
 
   let liveReduced = Boolean(reducedMotion);
+  let externallyPaused = Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
   const shouldAnimate = () =>
-    !liveReduced && !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
+    !liveReduced && !externallyPaused && !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
@@ -1064,6 +1074,33 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     'baseline:tune',
     () => {
       refreshTokens();
+      drawFrame(0);
+    },
+    { signal: activeSignal },
+  );
+
+  window.addEventListener(
+    'baseline:motion-pause',
+    (event: Event) => {
+      const detail = (event as CustomEvent<{ paused?: boolean }>).detail;
+      const nextPaused =
+        detail && typeof detail.paused === 'boolean'
+          ? detail.paused
+          : Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
+      externallyPaused = nextPaused;
+      if (externallyPaused) {
+        drawFrame(0);
+      }
+      updateLoop();
+    },
+    { signal: activeSignal },
+  );
+
+  window.addEventListener(
+    'baseline:shader-redraw',
+    () => {
+      syncSize();
+      syncPosterTexture();
       drawFrame(0);
     },
     { signal: activeSignal },

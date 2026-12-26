@@ -215,6 +215,9 @@ export interface BaselineMotionHandle {
   Flip: typeof Flip;
   scrollState: ScrollVelocityState;
   tuning: MotionTuningState;
+  reinit: () => void;
+  teardown: () => void;
+  refresh: () => void;
 }
 
 declare global {
@@ -223,6 +226,10 @@ declare global {
     smoothScroll?: {
       options?: { lerp?: number };
       raf?: (time: number) => void;
+      scrollTo?: (target: number | string | HTMLElement, options?: { immediate?: boolean; force?: boolean }) => void;
+      stop?: () => void;
+      start?: () => void;
+      isStopped?: boolean;
     };
   }
 }
@@ -974,8 +981,9 @@ export function initMotion(options: { retune?: boolean } = {}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const isRetune = Boolean(options.retune);
   const savedScrollY = isRetune ? window.scrollY : 0;
+  const wasPaused = isRetune && gsap.globalTimeline.paused();
   syncMotionTuning();
-  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip, scrollState, tuning };
+  window.__baselineMotion = { gsap, ScrollTrigger, SplitText, CustomEase, Flip, scrollState, tuning, reinit: () => initMotion({ retune: true }), teardown: () => teardownMotion(), refresh: () => { ScrollTrigger.refresh(); ScrollTrigger.update(); } };
 
   teardownMotion();
 
@@ -1124,14 +1132,28 @@ export function initMotion(options: { retune?: boolean } = {}): void {
 
   currentDocumentMounted = true;
   if (isRetune && priorTimelineChildren) {
+    if (wasPaused) gsap.globalTimeline.paused(false);
     for (const child of gsap.globalTimeline.getChildren(false, true, true)) {
       if (!priorTimelineChildren.has(child) && !(child as gsap.core.Animation & { scrollTrigger?: unknown }).scrollTrigger) {
         child.progress(1);
       }
     }
+    window.smoothScroll?.scrollTo?.(savedScrollY, { immediate: true, force: true });
     window.scrollTo({ top: savedScrollY, behavior: 'instant' });
     ScrollTrigger.refresh();
     ScrollTrigger.update();
+    for (const opening of document.querySelectorAll<HTMLElement>('[data-motion-opening]')) {
+      if (window.getComputedStyle(opening).opacity === '0') {
+        gsap.set(opening, { opacity: 1, clearProps: 'visibility' });
+      }
+    }
+    if (wasPaused) {
+      for (const st of ScrollTrigger.getAll()) {
+        const scrubTween = (st as unknown as { getTween?: () => gsap.core.Tween | undefined }).getTween?.();
+        if (scrubTween) scrubTween.progress(1);
+      }
+      gsap.globalTimeline.paused(true);
+    }
   }
   markMotionReady();
   if (!isRetune) {
@@ -1303,10 +1325,15 @@ export const SMOOTH_SCROLL_ASTRO = `---
     if (covered()) w.smoothScroll.stop();
   }
 
+  const isExternallyPaused = () => document.documentElement.dataset.baselineMotionPaused === 'true';
+
   start();
   reducedMotion.addEventListener?.('change', () => {
     stopInstance();
-    if (!reducedMotion.matches) start();
+    if (!reducedMotion.matches) {
+      start();
+      if (isExternallyPaused()) w.smoothScroll?.stop();
+    }
   });
   window.addEventListener('baseline:tune', () => {
     if (w.smoothScroll?.options) {
@@ -1320,7 +1347,7 @@ export const SMOOTH_SCROLL_ASTRO = `---
       'abort',
       () => {
         queueMicrotask(() => {
-          if (!covered()) w.smoothScroll?.start();
+          if (!covered() && !isExternallyPaused()) w.smoothScroll?.start();
         });
       },
       { once: true },
@@ -1329,15 +1356,21 @@ export const SMOOTH_SCROLL_ASTRO = `---
   document.addEventListener('astro:after-swap', () => {
     stopInstance();
     start();
+    if (isExternallyPaused()) w.smoothScroll?.stop();
   });
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && !reducedMotion.matches) {
       if (!w.smoothScroll) start();
-      else if (!covered()) w.smoothScroll.start();
+      if (!covered() && !isExternallyPaused()) w.smoothScroll?.start();
+      else if (isExternallyPaused()) w.smoothScroll?.stop();
     }
   });
-  document.addEventListener('interlude:idle', () => w.smoothScroll?.start());
-  document.addEventListener('page-curtain:idle', () => w.smoothScroll?.start());
+  document.addEventListener('interlude:idle', () => {
+    if (!isExternallyPaused()) w.smoothScroll?.start();
+  });
+  document.addEventListener('page-curtain:idle', () => {
+    if (!isExternallyPaused()) w.smoothScroll?.start();
+  });
 </script>
 `;
 

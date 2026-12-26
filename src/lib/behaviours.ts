@@ -139,6 +139,10 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 	const onDomReady = () => mount();
 	const onBeforeSwap = () => unmount();
 	const onPageLoad = () => mount();
+	const onBehavioursRefresh = () => {
+		unmount();
+		mount();
+	};
 	const onPageHide = () => unmount();
 	const onPageShow = (event: Event) => {
 		if ((event as PageTransitionEvent).persisted) {
@@ -154,6 +158,7 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 
 	document.addEventListener('astro:before-swap', onBeforeSwap);
 	document.addEventListener('astro:page-load', onPageLoad);
+	document.addEventListener('baseline:behaviours-refresh', onBehavioursRefresh);
 	if (typeof window !== 'undefined') {
 		window.addEventListener('pagehide', onPageHide);
 		window.addEventListener('pageshow', onPageShow);
@@ -167,6 +172,7 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 		document.removeEventListener('DOMContentLoaded', onDomReady);
 		document.removeEventListener('astro:before-swap', onBeforeSwap);
 		document.removeEventListener('astro:page-load', onPageLoad);
+		document.removeEventListener('baseline:behaviours-refresh', onBehavioursRefresh);
 		if (typeof window !== 'undefined') {
 			window.removeEventListener('pagehide', onPageHide);
 			window.removeEventListener('pageshow', onPageShow);

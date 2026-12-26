@@ -2614,7 +2614,13 @@
       if (!isSharedNote && c.selector && c.selector !== ':root' && c.selector !== 'region' && c.selector !== 'main' && c.selector !== 'site') {
         const jumpBtn = document.createElement('button');
         jumpBtn.type = 'button'; jumpBtn.className = 'btn btn--sm btn--ghost'; jumpBtn.textContent = 'Jump';
-        jumpBtn.addEventListener('click', () => postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'jump-section', selector: c.selector }));
+        jumpBtn.addEventListener('click', () => postToFrame(activeFrame(), {
+          type: 'baseline-review:cmd',
+          action: 'jump-section',
+          selector: c.selector,
+          commentId: c.id,
+          ...(Number.isFinite(c.scrollY) ? { scrollY: c.scrollY } : {}),
+        }));
         acts.appendChild(jumpBtn);
       }
       const disBtn = document.createElement('button');
@@ -2794,6 +2800,9 @@
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
       if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (document.querySelector('[data-cmd="pause-motion"]')?.getAttribute('aria-pressed') === 'true') {
+        postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'pause-motion', enabled: true });
+      }
       syncVariantSelectionToFrames(srcFrame);
       if (srcFrame === primaryStripFrame()) pushVariantTargets();
       if (data.route && data.route.startsWith('/')) {
