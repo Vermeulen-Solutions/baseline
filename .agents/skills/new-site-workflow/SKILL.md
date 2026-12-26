@@ -93,6 +93,7 @@ Read a conditional reference only when its stated trigger holds; do not preload 
 | Spacing, fields, shared components or routes on an existing site; completion register before handoff | [references/site-maintenance.md](references/site-maintenance.md) |
 | A failing runtime behavior, regression or flaky check without a single obvious cause | [references/diagnose-bug.md](references/diagnose-bug.md) |
 | Reviewing a diff or pull request, or auditing merge readiness at a commit SHA | [references/pr-review-gate.md](references/pr-review-gate.md) |
+| Checking Good-vs-Bad contrast pairs for page briefs, section arguments, or `Reuse or cut first` scope pushback | [examples/planning-and-scope-contrast.md](examples/planning-and-scope-contrast.md) |
 | Evaluating an unfamiliar library, API, integration or hosting limit before committing to code | [references/technical-spike.md](references/technical-spike.md) |
 | Any new image, greenfield or day-2, with or without a WordPress migration | `docs/media-preparation.md`: prepare stored copies with `media:prepare`, inspect results, then add them to static `src/assets/` or upload eligible copies to the selected EmDash Media Library with verified readback. Keep source archives outside the library and Git. Older sites need explicit tooling adoption before these commands exist |
 

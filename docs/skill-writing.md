@@ -38,7 +38,7 @@ Write the rule in ordinary case with the reason in a clause: "Keep slugs ASCII: 
 - No light and full modes. When a step is expensive, make it smaller for everyone: a fixed number of candidates, pages or rounds, each with its reason written next to it.
 - Mechanical work goes in a script. Only the script's output enters the conversation, and the script gives the same result every time.
 - Bulky work (captures, scoring, critique, research) runs in a sub-agent that returns a short result (scores, findings, file paths), never the screenshots or pages it looked at. The main conversation is re-read on every model call, so whatever stays in it is paid for again and again.
-- A `SKILL.md` stays under 500 lines and routes to references. A reference that sends the agent on to another file names the section to read; deep chains get read partly or not at all.
+- A `SKILL.md` stays under 500 lines and routes to `references/` and on-demand `examples/` (concrete Good-vs-Bad contrast pairs for high-judgment calls, kept under 250 lines without restating rule prose). A reference that sends the agent on to another file names the section to read; deep chains get read partly or not at all.
 - The instructions that matter most come first in a skill: long sessions are compacted, and the start of a skill is what survives.
 
 ## 5. Test the wording on a run
@@ -155,7 +155,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 
 ## The check
 
-`npm run check:skills` runs in `npm run lint`, `npm run verify` and CI. It reads every `SKILL.md` and `references/` file of the skills Baseline maintains, and the instruction files above. Code spans and fenced blocks are not read, so a phrase quoted as an example goes in backticks. Run `npm run check:skills -- --budget` (or `--budget --json`) to inspect maintained skill line/word totals, reference files over 250 lines, and long sentences restated across different reference files so pruning passes trim duplicated checklists while keeping every rule's reason intact.
+`npm run check:skills` runs in `npm run lint`, `npm run verify` and CI. It reads every `SKILL.md`, `references/` and `examples/` file of the skills Baseline maintains, and the instruction files above. Code spans and fenced blocks are not read, so a phrase quoted as an example goes in backticks. Run `npm run check:skills -- --budget` (or `--budget --json`) to inspect maintained skill line/word totals, reference and example files over 250 lines, and long sentences restated across different skill files so pruning passes trim duplicated checklists while keeping every rule's reason intact.
 
 | Rule | Reports | Fix |
 | --- | --- | --- |

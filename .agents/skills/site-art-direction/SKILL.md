@@ -26,6 +26,7 @@ Open only the references matching the current step (typically 1 workflow, 1 spec
 | Building or replacing a non-trivial interactive widget or flow (search, filter, booking, inline edit, lightbox, undo) | [references/interaction-research.md](references/interaction-research.md) |
 | Bespoke motion, illustration, charts, editable vectors, 3D, or video | [references/capability-routing.md](references/capability-routing.md) |
 | Logos, marks, favicons, brand assets, or original editorial illustrations | [references/brand-assets.md](references/brand-assets.md), [references/editorial-illustration.md](references/editorial-illustration.md) |
+| Checking Good-vs-Bad contrast pairs for the Art Direction Record, `Decisions` (`Easy` -> `Ours`), or `Signature Moments` | [examples/art-direction-contrast.md](examples/art-direction-contrast.md) |
 
 `DESIGN.md` is auxiliary reference material (`AGENTS.md` owns the Art Direction Record, `src/styles/global.css` owns CSS tokens). External MCP catalogs (`designmd-mcp`, `Inspicado`, `Nicelydone`) and component registries enter only when connected and never block work when absent.
 

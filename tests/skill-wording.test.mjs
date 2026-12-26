@@ -4,6 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyzeSkillBudget, checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
+import { validateFaces, validateHeader, validateLayoutGrid, validateMotionTier, validateRecord, validateSources, validateWorld, worldMotionNames } from '../scripts/check-art-direction.mjs';
+import { factFindings } from '../scripts/check-i18n-facts.mjs';
+import { validateSeed } from 'emdash/seed';
 
 const rules = (findings) => findings.map((f) => `${f.rule}:${f.match.toLowerCase()}`);
 
@@ -49,6 +52,7 @@ test('a SKILL.md is held to its length and a third-person description', () => {
   assert.deepEqual(rules(checkMarkdown('a/SKILL.md', body('Builds things.', 520))), ['skill-length:524 lines']);
   assert.deepEqual(rules(checkMarkdown('a/SKILL.md', body('Builds things.', 10) + 'word '.repeat(5610))), ['skill-words:5627 words']);
   assert.deepEqual(checkMarkdown('a/references/long.md', body('Builds things.', 520)), [], 'the length rule is for SKILL.md');
+  assert.deepEqual(checkMarkdown('a/examples/long.md', body('Builds things.', 520)), [], 'the length rule is for SKILL.md');
 });
 
 test('the tree check reads owned skills and instructions, skips vendored and upstream files, and holds debt to the line', () => {
@@ -58,6 +62,7 @@ test('the tree check reads owned skills and instructions, skips vendored and ups
     const skill = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n`;
     write('.agents/skills/own/SKILL.md', skill('own', 'Does a thing.') + 'Run it when useful.\n');
     write('.agents/skills/own/references/step.md', 'Capture the page if needed.\n');
+    write('.agents/skills/own/examples/pair.md', 'Skip this at your discretion.\n');
     write('.agents/skills/own/references/upstream/vendor.md', 'Feel free to skip this.\n');
     write('.agents/skills/own/assets/template.md', 'Fill in as appropriate.\n');
     write('.agents/skills/building-emdash-site/SKILL.md', skill('building-emdash-site', 'I am vendored.') + 'ALWAYS do this when possible.\n');
@@ -66,6 +71,7 @@ test('the tree check reads owned skills and instructions, skips vendored and ups
     const all = checkTree(root);
     assert.deepEqual(all.findings.map((f) => `${f.file}:${f.match}`).sort(), [
       '.agents/skills/own/SKILL.md:when useful',
+      '.agents/skills/own/examples/pair.md:at your discretion',
       '.agents/skills/own/references/step.md:if needed',
       'AGENTS.md:where relevant',
     ]);
@@ -73,7 +79,7 @@ test('the tree check reads owned skills and instructions, skips vendored and ups
     // Recorded debt passes; a new finding does not; an entry that no longer matches is stale.
     const debt = all.findings.filter((f) => f.file !== 'AGENTS.md');
     const withDebt = checkTree(root, debt);
-    assert.equal(withDebt.known.length, 2);
+    assert.equal(withDebt.known.length, 3);
     assert.deepEqual(withDebt.fresh.map((f) => f.file), ['AGENTS.md']);
     assert.deepEqual(withDebt.stale, []);
 
@@ -199,19 +205,81 @@ test('analyzeSkillBudget measures maintained skill sizes, oversized references, 
     const sharedSentence = 'Compare two or three structurally distinct directions side by side before writing production templates across routes.';
     write('.agents/skills/alpha/SKILL.md', `---\nname: alpha\ndescription: Alpha skill.\n---\n\n${sharedSentence}\n`);
     write('.agents/skills/alpha/references/long-ref.md', `${sharedSentence}\n` + 'Line of guidance.\n'.repeat(260));
+    write('.agents/skills/alpha/examples/long-example.md', `${sharedSentence}\n` + 'Contrast row.\n'.repeat(255));
     write('.agents/skills/beta/SKILL.md', '---\nname: beta\ndescription: Beta skill.\n---\n\nShort body.\n');
     write('.agents/skills/beta/references/dup.md', `${sharedSentence}\n`);
     // Vendored mirror is ignored
     write('.agents/skills/emdash-cli/SKILL.md', '---\nname: emdash-cli\ndescription: Mirror.\n---\n' + 'Ignored.\n'.repeat(400));
 
     const report = analyzeSkillBudget(root, { refLineLimit: 250 });
-    assert.equal(report.totalFiles, 4);
+    assert.equal(report.totalFiles, 5);
     assert.equal(report.skills.length, 2);
     assert.equal(report.skills[0].skill, 'alpha');
-    assert.equal(report.oversizedReferences.length, 1);
-    assert.equal(report.oversizedReferences[0].file, '.agents/skills/alpha/references/long-ref.md');
-    assert.ok(report.duplicates.some((d) => d.fileA.includes('alpha') && d.fileB.includes('beta') && d.sharedSentences >= 1));
+    assert.deepEqual(report.oversizedReferences.map((r) => r.file), [
+      '.agents/skills/alpha/references/long-ref.md',
+      '.agents/skills/alpha/examples/long-example.md',
+    ]);
+    assert.ok(report.duplicates.some((d) => d.fileA.includes('alpha/examples/') && d.fileB.includes('beta') && d.sharedSentences >= 1));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the Art Direction Record contrast examples match check:art-direction validators', () => {
+  const md = readFileSync('.agents/skills/site-art-direction/examples/art-direction-contrast.md', 'utf8');
+  const blocks = [...md.matchAll(/```markdown\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+  assert.ok(blocks.length >= 2, 'expected Bad and Good markdown record blocks');
+  const [bad, good] = blocks;
+  assert.ok(validateWorld(bad).length > 0, 'Bad record must fail Decisions validation');
+  assert.deepEqual(validateRecord(good), []);
+  assert.deepEqual(validateMotionTier(good, { required: true }), []);
+  assert.deepEqual(validateLayoutGrid(good, { required: true }), []);
+  assert.deepEqual(validateHeader(good, { required: true }), []);
+  assert.deepEqual(validateWorld(good, { requireWorld: true }), []);
+  const fixtureSources = new Set([
+    'src/assets/workshop-bench.jpg',
+    'src/assets/ash-table-wide.jpg',
+    'audit/world/lumber-stamp.jpg',
+    'audit/world/hand-plane.jpg',
+  ]);
+  assert.deepEqual(validateSources(good, { required: true, exists: (file) => fixtureSources.has(file) }), []);
+  assert.deepEqual(validateFaces(good, { required: true, facesText: '- Oswald (`oswald`): condensed stamp face\n' }), []);
+  assert.deepEqual(worldMotionNames(good), ['board-slide', 'kerf-rule', 'stamp-settle']);
+});
+
+test('the EmDash schema contrast examples validate against emdash/seed and check:i18n-facts', () => {
+  const md = readFileSync('.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md', 'utf8');
+  const jsonBlocks = [...md.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(jsonBlocks.length, 6, 'expected 6 JSON blocks (bad/good schemas, i18n facts, and blockTypes)');
+  const [, , goodLocaleFields, badFactFields, goodFactFields, goodBlockTypesDoc] = jsonBlocks;
+
+  const toFactRows = (fields) => fields.map((f) => ({ collection: 'workshops', field: f.slug, type: f.type, translatable: f.translatable ?? true }));
+  const badFacts = factFindings(toFactRows(badFactFields));
+  assert.ok(badFacts.failures.length >= 4, 'Bad fact fields must trigger check:i18n-facts failures');
+  assert.deepEqual(factFindings(toFactRows(goodFactFields)).failures, [], 'Good fact fields must pass check:i18n-facts');
+
+  const seed = {
+    version: '1',
+    blockTypes: goodBlockTypesDoc.blockTypes,
+    collections: [
+      {
+        slug: 'venues',
+        label: 'Venues',
+        fields: [{ slug: 'name', label: 'Name', type: 'string', required: true }],
+      },
+      {
+        slug: 'locale_demo',
+        label: 'Locale Demo',
+        fields: goodLocaleFields.fields,
+      },
+      {
+        slug: 'workshops',
+        label: 'Workshops',
+        fields: goodFactFields,
+      },
+    ],
+  };
+  const result = validateSeed(seed);
+  assert.equal(result.valid, true, `Good EmDash contrast schema must pass validateSeed: ${result.errors.join('; ')}`);
+  assert.deepEqual(result.errors, []);
 });

@@ -150,4 +150,4 @@ Add two lines to the Art Direction Record, after the required fields:
 - **Signature Moments:** [Per page archetype: the one moment, the capability that delivers it, and how it passes the four tests]
 ```
 
-`check:art-direction` accepts the record without them, but the site's direction is not complete until they are written. The `World` and `Decisions` blocks from [world building](world-building.md#record-it) follow them; those two are checked with the reference research.
+`check:art-direction` accepts the record without them, but the site's direction is not complete until they are written. The `World` and `Decisions` blocks from [world building](world-building.md#record-it) follow them; those two are checked with the reference research. For concrete side-by-side Good-vs-Bad examples of the Art Direction Record, `Decisions` (`Easy` -> `Ours`), and `Signature Moments`, see [examples/art-direction-contrast.md](../examples/art-direction-contrast.md).

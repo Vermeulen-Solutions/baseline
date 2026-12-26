@@ -1,6 +1,6 @@
 # Copy voice and the tells of model copy
 
-Read before drafting a page's copy (Stage 3, or any rewrite), and again before handing copy to the owner. [copywriting.md](copywriting.md) routes the rest: the brief, claims and proof, microcopy, languages. This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell`.
+Read before drafting a page's copy (Stage 3, or any rewrite), and again before handing copy to the owner. [copywriting.md](copywriting.md) routes the rest: the brief, claims and proof, microcopy, languages. This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell`. For concrete before-and-after interface microcopy and voice pairs, see [composition-and-copy-contrast.md](../../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
 
 ## Why model copy reads as model copy
 

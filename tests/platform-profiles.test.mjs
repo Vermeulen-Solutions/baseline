@@ -152,6 +152,34 @@ test('every consolidated design-critique and refinement reference ships on all p
   assert.ok(!fs.existsSync(path.join(root, '.agents/skills/impeccable')), 'vendored impeccable folder should be removed');
 });
 
+test('on-demand skill contrast examples ship to applicable profiles with valid links', () => {
+  const sharedExamples = [
+    '.agents/skills/site-art-direction/examples/art-direction-contrast.md',
+    '.agents/skills/new-site-workflow/examples/planning-and-scope-contrast.md',
+    '.agents/skills/astro-site-design/examples/composition-and-copy-contrast.md',
+  ];
+  const emdashOnlyExample = '.agents/skills/emdash-content-modeling/examples/schema-modeling-contrast.md';
+  assert.ok(fs.existsSync(path.join(root, emdashOnlyExample)), `missing ${emdashOnlyExample}`);
+
+  for (const file of sharedExamples) {
+    assert.ok(fs.existsSync(path.join(root, file)), `missing ${file}`);
+  }
+  for (const profile of PROFILE_IDS) {
+    const manifest = profileManifest(profile);
+    for (const file of sharedExamples) {
+      assert.ok(manifest.skillFiles.includes(file), `${profile}: unshipped ${file}`);
+      for (const [, href] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^https?:/.test(href) || href.startsWith('#')) continue;
+        const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), href.split('#')[0]));
+        assert.ok(manifest.files.includes(target) || manifest.skillFiles.includes(target), `${profile}: unshipped link ${target} in ${file}`);
+      }
+    }
+    if (profile !== 'emdash') {
+      assert.ok(!manifest.skillFiles.includes(emdashOnlyExample), `${profile}: EmDash-only example must not ship`);
+    }
+  }
+});
+
 test('browser design review helper ships across profiles outside verification/build', () => {
   for (const profile of PROFILE_IDS) {
     const manifest = profileManifest(profile);

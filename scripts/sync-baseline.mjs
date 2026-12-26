@@ -126,7 +126,7 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
   };
   const entries = [], retired = [], payloads = new Map();
   const skillQueue = [], skillSeen = new Set();
-  const skillLinkPattern = /(?:\[[^\]]*\]\(([^)#?\s]+)(?:[#?][^)]*)?\)|`((?:\.\.?\/|references\/|agents\/)[^`\s*<>]+)`)/g;
+  const skillLinkPattern = /(?:\[[^\]]*\]\(([^)#?\s]+)(?:[#?][^)]*)?\)|`((?:\.\.?\/|references\/|examples\/|agents\/)[^`\s*<>]+)`)/g;
   const enqueueSkillLinks = (fromTarget, contentBytes) => {
     if (!fromTarget.startsWith('.agents/skills/') || !/\.(?:md|html)$/.test(fromTarget)) return;
     const text = String(contentBytes);

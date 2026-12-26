@@ -7,7 +7,7 @@ description: Architect, normalize, refine, and migrate EmDash content models for
 
 Design and evolve content schemas, relationships, and data pipelines for Astro + EmDash sites.
 
-For a versioned `blocks` field, read [references/versioned-blocks.md](references/versioned-blocks.md) before designing renderers or changing its block types/content. It covers exhaustive retained-version dispatch, fingerprint-bound schema updates, activation, and identity-preserving content migration. Use the native block schema/content APIs for this path; the relational SQL protocol below does not apply to block-type registry records. Keep the existing seed/CLI workflow for site setup and reproducibility; a changed seed is not a live migration.
+For a versioned `blocks` field, read [references/versioned-blocks.md](references/versioned-blocks.md) before designing renderers or changing its block types/content. It covers exhaustive retained-version dispatch, fingerprint-bound schema updates, activation, and identity-preserving content migration. Use the native block schema/content APIs for this path; the relational SQL protocol below does not apply to block-type registry records. Keep the existing seed/CLI workflow for site setup and reproducibility; a changed seed is not a live migration. For side-by-side Good-vs-Bad schema pairs (D1 50-column budget, row-per-locale, non-translatable facts, composable blocks, and live-field safety), see [examples/schema-modeling-contrast.md](examples/schema-modeling-contrast.md).
 
 This skill operates in two distinct situations:
 1. **Greenfield Architecture:** Designing clean, normalized collections, fields, and relations during initial site setup (Stage 3 of `new-site-workflow`).

@@ -2,7 +2,7 @@
 //
 //   npm run check:skills             fail on a finding that is not recorded as known debt
 //   npm run check:skills -- --list   also list the known debt
-//   npm run check:skills -- --budget per-skill line/word budget, oversized references, and cross-file restatements
+//   npm run check:skills -- --budget per-skill line/word budget, oversized references/examples, and cross-file restatements
 //   npm run check:skills -- --json   machine-readable report
 //
 // Rules:
@@ -109,7 +109,7 @@ function skillFolderOf(file) {
   return match ? match[1] : null;
 }
 
-const isTopLevelSkill = (file) => !file.includes('/references/') && !file.includes('/assets/');
+const isTopLevelSkill = (file) => !file.includes('/references/') && !file.includes('/examples/') && !file.includes('/assets/');
 
 export const SKILL_WORD_ADVISORY = 3500;
 export const SKILL_WORD_MAX = 5600;
@@ -226,6 +226,7 @@ export function skillFiles(root) {
       const directory = join(base, skill.name);
       if (existsSync(join(directory, 'SKILL.md'))) files.push(relative(root, join(directory, 'SKILL.md')).replaceAll('\\', '/'));
       if (existsSync(join(directory, 'references')) && lstatSync(join(directory, 'references')).isDirectory()) walk(join(directory, 'references'));
+      if (existsSync(join(directory, 'examples')) && lstatSync(join(directory, 'examples')).isDirectory()) walk(join(directory, 'examples'));
     }
   }
   for (const file of INSTRUCTION_FILES) if (existsSync(join(root, file))) files.push(file);
@@ -413,7 +414,7 @@ export function analyzeSkillBudget(root, { refLineLimit = REF_LINE_ADVISORY } = 
     bucket.files += 1;
     bucket.lines += lines;
     bucket.words += words;
-    if (file.includes('/references/') && lines > refLineLimit) {
+    if ((file.includes('/references/') || file.includes('/examples/')) && lines > refLineLimit) {
       oversizedReferences.push({ file, skill: skillName, lines, words });
     }
     for (const block of proseBlocks(raw)) {
@@ -490,7 +491,7 @@ function main() {
       console.log(`  ${s.skill.padEnd(28)} ${String(s.files).padStart(2)} files  ${String(s.lines).padStart(4)} lines  ${String(s.words).padStart(5)} words`);
     }
     if (budget.oversizedReferences.length) {
-      console.log(`\nOversized references (> ${budget.refLineLimit} lines):`);
+      console.log(`\nOversized references/examples (> ${budget.refLineLimit} lines):`);
       for (const r of budget.oversizedReferences) {
         console.log(`  ${r.file} (${r.lines} lines, ${r.words} words)`);
       }

@@ -31,6 +31,7 @@ Read the reference that matches the current task instead of loading all referenc
 | Structured data tables, sticky headers, sorting, row actions, or `role="grid"` widgets | [references/data-tables.md](references/data-tables.md) |
 | WCAG landmarks, keyboard operation, focus states, forms, or screen-reader acceptance | [references/accessibility.md](references/accessibility.md), [references/screen-reader-checks.md](references/screen-reader-checks.md) |
 | Multi-route verification, enlarged-phone-text checks, Playwright captures, or redesign rollouts | [references/rollout-verification.md](references/rollout-verification.md) |
+| Checking Good-vs-Bad contrast pairs for earned vs. unearned kickers, content-as-object vs. card grids, and interface microcopy | [examples/composition-and-copy-contrast.md](examples/composition-and-copy-contrast.md) |
 
 ## Platform and media boundary
 
