@@ -61,9 +61,11 @@ When the agent hits an ambiguous layout or brand trade-off, it raises an explici
 
 ![Notes tab showing Needs your call doubt pin, copy diff, element note, and pre-Send manifest](images/review-canvas-notes-v3.png)
 
-### 2. Harness (Context, Decisions, and Human-Gated Learnings)
+### 2. Harness (Context, Brief Confidence, and Human-Gated Learnings)
 
 Keeps the site's active design constraints visible right beside the live preview: Aesthetic Lane, Narrative Metaphor, Typography Pairing, Motion Tier, `Easy -> Ours` anti-template `Decisions`, `Site Anti-Patterns`, `Settled Treatments` (with their `- **Why:**` rationale), and visual reference cards loaded from `AGENTS.md`, `PRODUCT.md`, and `audit/references/`.
+
+The **`Brief & Assumptions`** card reads `PRODUCT.md` directly to surface unconfirmed `[guess]` items from `## Assumptions`, out-of-scope boundaries from `Capabilities and Constraints -> Deferred or excluded`, and claim confidence context from `## Evidence on Hand`, `## Positioning`, `## Decisions and open questions`, and `## Placeholders`. Each `[guess]` item uses the same one-click **`Confirm`** / **`Reject`** (plus **`Undo`**) flow as **`Proposed Learnings`**: decisions queue into the pre-`Send` manifest without editing `PRODUCT.md` until the agent applies them with `apply-assumption`.
 
 Under **`Proposed Learnings`**, recurring review corrections appear as candidate rules with evidence and rationale. No rule promotes itself silently: you explicitly click **`Promote`** (to `Site` or `Global` craft instincts), **`One-off`**, or **`Reject`**, and you can **`Loosen`** or **`Retire`** an active rule when a constraint turns stale.
 
@@ -116,6 +118,7 @@ npm run design:review -- propose-learning --rule "Keep darkroom hero scrim above
 npm run design:review -- suggest-learnings
 npm run design:review -- learnings
 npm run design:review -- apply-learning <id> [--write]
+npm run design:review -- apply-assumption <id|--all>
 npm run design:review -- retire-rule --target site --match "Keep darkroom hero scrim" --reason "Superseded by calibrated plate brightness" [--write]
 
 # Capture a clean ?__br_nocap=1 crop manually

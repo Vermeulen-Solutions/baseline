@@ -33,12 +33,16 @@ import {
 import { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 import { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
 import {
+  ASSUMPTION_ACTIONS,
+  ASSUMPTION_STATUSES,
   LEARNING_DECISIONS,
   LEARNING_SCOPES,
   LEARNING_STATUSES,
   RETIREMENT_TARGETS,
   applyApprovedLearning,
+  applyAssumptionDecision,
   applyRuleRetirement,
+  sanitizeAssumptionDecisionInput,
   sanitizeLearningInput,
   sanitizeRetirementInput,
   suggestLearnings,
@@ -50,12 +54,16 @@ import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, empty
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
 export {
+  ASSUMPTION_ACTIONS,
+  ASSUMPTION_STATUSES,
   LEARNING_DECISIONS,
   LEARNING_SCOPES,
   LEARNING_STATUSES,
   RETIREMENT_TARGETS,
   applyApprovedLearning,
+  applyAssumptionDecision,
   applyRuleRetirement,
+  sanitizeAssumptionDecisionInput,
   sanitizeLearningInput,
   sanitizeRetirementInput,
   suggestLearnings,
@@ -128,8 +136,8 @@ function safeDecodeURIComponent(value) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, retire-rule, raise-doubt, import-findings or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
   }
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -245,6 +253,10 @@ export function parseArgs(argv) {
   if (command === 'apply-learning') {
     if (!out.id && out.positional.length > 0) out.id = out.positional[0];
     if (!out.id) throw Error('apply-learning requires <learning-id> (or --id <learning-id>).');
+  }
+  if (command === 'apply-assumption') {
+    if (!out.id && out.positional.length > 0) out.id = out.positional[0];
+    if (!out.all && !out.id) throw Error('apply-assumption requires <assumption-id>, --id <assumption-id>, or --all.');
   }
   if (command === 'retire-rule') {
     if (!out.id && out.positional.length > 0 && /^ret-\d+$/.test(out.positional[0])) out.id = out.positional[0];
@@ -668,6 +680,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       const s = readStore(resolvedStore);
       return sendJson(res, 200, { learnings: s.learnings, retirements: s.retirements });
     }
+    if (req.method === 'GET' && pathname === '/__review/assumptions') {
+      const s = readStore(resolvedStore);
+      return sendJson(res, 200, { assumptionDecisions: s.assumptionDecisions });
+    }
     if (req.method === 'GET' && pathname === '/__review/diagnostics') {
       return sendJson(res, 200, readDiagnostics(storeDir));
     }
@@ -797,6 +813,56 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, store);
       broadcastStore(store);
       return sendJson(res, 200, { ok: true, learning: target, store });
+    }
+
+    if (req.method === 'POST' && pathname === '/__review/assumptions/decision') {
+      const clean = sanitizeAssumptionDecisionInput(body);
+      if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const needle = clean.text.toLowerCase();
+      const idx = store.assumptionDecisions.findIndex(
+        (item) => String(item.text ?? '').toLowerCase().replace(/\s+/g, ' ').trim() === needle,
+      );
+      const existing = idx >= 0 ? store.assumptionDecisions[idx] : null;
+      if (existing && existing.status === 'applied') {
+        return sendJson(res, 409, { error: `Assumption decision ${existing.id} has already been applied.` });
+      }
+      const now = new Date().toISOString();
+      if (clean.action === 'reopen') {
+        const cleared = existing ? existing.id : null;
+        if (idx >= 0) {
+          store.assumptionDecisions.splice(idx, 1);
+          store.revision += 1;
+          writeStore(resolvedStore, store);
+          broadcastStore(store);
+        }
+        return sendJson(res, 200, { ok: true, cleared, store });
+      }
+      const nextStatus = clean.action === 'confirm' ? 'confirmed' : 'rejected';
+      let decision;
+      if (existing) {
+        existing.status = nextStatus;
+        existing.updatedAt = now;
+        existing.decidedAt = now;
+        if (clean.note) existing.note = clean.note;
+        else if (body.note !== undefined) delete existing.note;
+        decision = existing;
+      } else {
+        decision = {
+          id: `a-${store.nextAssumptionId}`,
+          text: clean.text,
+          status: nextStatus,
+          createdAt: now,
+          updatedAt: now,
+          decidedAt: now,
+          ...(clean.note ? { note: clean.note } : {}),
+        };
+        store.nextAssumptionId += 1;
+        store.assumptionDecisions.push(decision);
+      }
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 200, { ok: true, decision, store });
     }
 
     if (req.method === 'POST' && pathname === '/__review/retirements') {
@@ -1356,6 +1422,49 @@ async function main() {
       }
     });
     console.log(`${options.id}: applied [${result.scope}] -> ${result.touched.join(', ') || 'no changes needed'}`);
+    return;
+  }
+
+  if (options.command === 'apply-assumption') {
+    const store = readStore(options.store);
+    const targets = options.all
+      ? store.assumptionDecisions.filter((item) => item.status === 'confirmed' || item.status === 'rejected')
+      : store.assumptionDecisions.filter((item) => item.id === options.id);
+    if (!targets.length) {
+      if (options.all) {
+        console.log('No pending confirmed or rejected brief assumptions to apply.');
+        return;
+      }
+      throw Error(`No assumption decision ${options.id} in ${options.store}`);
+    }
+    const appliedIds = [];
+    let firstError = null;
+    try {
+      for (const decision of targets) {
+        const result = applyAssumptionDecision({ decision, projectRoot: process.cwd() });
+        appliedIds.push({ id: decision.id, action: result.action, touched: result.touched });
+      }
+    } catch (error) {
+      firstError = error;
+    } finally {
+      if (appliedIds.length) {
+        updateComments(options.store, (latest) => {
+          const now = new Date().toISOString();
+          for (const entry of appliedIds) {
+            const target = latest.assumptionDecisions.find((item) => item.id === entry.id);
+            if (target) {
+              target.status = 'applied';
+              target.appliedAt = now;
+              target.updatedAt = now;
+            }
+          }
+        });
+      }
+    }
+    for (const entry of appliedIds) {
+      console.log(`${entry.id}: applied [${entry.action}] -> ${entry.touched.join(', ')}`);
+    }
+    if (firstError) throw firstError;
     return;
   }
 
