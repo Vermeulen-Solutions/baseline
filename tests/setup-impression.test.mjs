@@ -225,6 +225,7 @@ test('--no-lenis opts out of SmoothScroll, while --transitions scaffolds zero-cl
     assert.match(curtain, /activeTweenController/);
     assert.match(curtain, /event\.defaultPrevented/);
     assert.match(curtain, /isReverseMorphNavigation/);
+    assert.match(curtain, /closest<HTMLAnchorElement>\('a\[href\]'\)/);
     assert.match(curtain, /::view-transition-old\(root\)/);
     assert.doesNotMatch(curtain, /pointer-events:\s*auto/);
 

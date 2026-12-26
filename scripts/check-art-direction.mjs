@@ -1172,7 +1172,9 @@ function main() {
   const requireRefs = args.includes('--require-references');
   const namesReferences = /^\s*- \*\*References:\*\*[ \t]*\S/m.test(agentsMd);
   const tactile = Boolean(tactileLane(agentsMd));
-  const worldExpected = hasWorldBlock(agentsMd) || tactile;
+  const declaredWorld = hasWorldBlock(agentsMd);
+  const worldExpected = declaredWorld || tactile;
+  const recordedTierEarly = motionTier(agentsMd);
   if (requireRefs || namesReferences) {
     if (!existsSync(REFERENCES_FILE)) errors.push(`Reference research is missing: write ${REFERENCES_FILE} (site-art-direction/references/reference-research.md).`);
     else {
@@ -1193,21 +1195,23 @@ function main() {
         readFile: (file) => readFileSync(file, 'utf8'),
         deferBar,
         notes,
-        tier: motionTier(agentsMd),
+        tier: recordedTierEarly,
         requireMeasured: requireRefs,
-        requireKineticBenchmark: requireRefs && motionTier(agentsMd) === 'impression',
+        requireKineticBenchmark: requireRefs && recordedTierEarly === 'impression',
       }).map(error => `${REFERENCES_FILE}: ${error}`));
       for (const note of notes) console.log(note.startsWith('Advisory:') ? note : `Concept bar, enforced at Stage 5 (--require-comparison): ${note}`);
     }
     // The same new direction writes its anti-template decisions and, for tactile lanes, builds its World.
     errors.push(...validateWorld(agentsMd, { requireWorld: requireRefs && tactile }).map(error => `AGENTS.md: ${error}`));
+  } else if (recordedTierEarly === 'impression' && !existsSync(REFERENCES_FILE)) {
+    errors.push(`AGENTS.md: Motion Tier: impression requires judged reference benchmarks in ${REFERENCES_FILE} (including at least one live kinetic showcase benchmark); add "- **References:** ${REFERENCES_FILE}" and verify with --require-references.`);
   }
   // Motion Tier is required at Stage 4 (--require-references) and validated whenever present; Layout Grid and Header are validated whenever present.
-  // On Stage 4 (--require-references), tactile lanes and records with a World block must also name verified Sources and choose faces from audit/world/faces.md.
+  // Any record declaring a World block (and tactile lanes at Stage 4) must back it with verified Sources and faces.md.
   errors.push(...validateMotionTier(agentsMd, { required: requireRefs }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateLayoutGrid(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
-  errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
+  errors.push(...validateSources(agentsMd, { required: declaredWorld || (requireRefs && worldExpected), exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateFaces(agentsMd, { required: requireRefs && worldExpected, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
   const requireWhy = args.includes('--strict-rationale');
   errors.push(...validateSettledTreatments(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8'), requireWhy }).map(error => (error.startsWith(SETTLED_DIR) ? error : `AGENTS.md: ${error}`)));
