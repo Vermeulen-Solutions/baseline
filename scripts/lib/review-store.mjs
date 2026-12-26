@@ -28,6 +28,7 @@ export function emptyStore() {
     nextId: 1,
     nextLearningId: 1,
     nextRetirementId: 1,
+    nextAssumptionId: 1,
     revision: 0,
     lastSentAt: null,
     direction: null,
@@ -36,6 +37,7 @@ export function emptyStore() {
     comments: [],
     learnings: [],
     retirements: [],
+    assumptionDecisions: [],
   };
 }
 
@@ -66,6 +68,7 @@ export function readStore(storePath) {
         nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
         nextLearningId: Number.isInteger(parsed.nextLearningId) && parsed.nextLearningId > 0 ? parsed.nextLearningId : 1,
         nextRetirementId: Number.isInteger(parsed.nextRetirementId) && parsed.nextRetirementId > 0 ? parsed.nextRetirementId : 1,
+        nextAssumptionId: Number.isInteger(parsed.nextAssumptionId) && parsed.nextAssumptionId > 0 ? parsed.nextAssumptionId : 1,
         revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
         lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
         direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
@@ -74,6 +77,7 @@ export function readStore(storePath) {
         comments: Array.isArray(parsed.comments) ? parsed.comments : [],
         learnings: Array.isArray(parsed.learnings) ? parsed.learnings : [],
         retirements: Array.isArray(parsed.retirements) ? parsed.retirements : [],
+        assumptionDecisions: Array.isArray(parsed.assumptionDecisions) ? parsed.assumptionDecisions : [],
       };
     } catch (error) {
       if (error?.code === 'ENOENT') return emptyStore();
@@ -138,6 +142,15 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       headerLines.push('Queued rule retirements (human-requested):');
       for (const r of openRetirements) {
         headerLines.push(`  - ${r.id} [${r.target}] ${r.match}${r.reason ? ` (${r.reason})` : ''} -> run: npm run design:review -- retire-rule --id ${r.id}`);
+      }
+    }
+    const pendingAssumptions = Array.isArray(storeMeta.assumptionDecisions)
+      ? storeMeta.assumptionDecisions.filter((a) => a.status === 'confirmed' || a.status === 'rejected')
+      : [];
+    if (pendingAssumptions.length) {
+      headerLines.push('Brief assumption decisions (human-decided):');
+      for (const a of pendingAssumptions) {
+        headerLines.push(`  - ${a.id} [${a.status}] ${a.text}${a.note ? ` (${a.note})` : ''} -> run: npm run design:review -- apply-assumption ${a.id}`);
       }
     }
   }

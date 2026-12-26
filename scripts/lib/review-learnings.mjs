@@ -6,9 +6,12 @@ export const LEARNING_SCOPES = Object.freeze(['section', 'site-settled', 'site-a
 export const LEARNING_STATUSES = Object.freeze(['proposed', 'approved', 'one_off', 'rejected', 'applied']);
 export const LEARNING_DECISIONS = Object.freeze(['approve', 'one_off', 'reject', 'reopen']);
 export const RETIREMENT_TARGETS = Object.freeze(['settled', 'antipattern']);
+export const ASSUMPTION_ACTIONS = Object.freeze(['confirm', 'reject', 'reopen']);
+export const ASSUMPTION_STATUSES = Object.freeze(['confirmed', 'rejected', 'applied']);
 
 const ALLOWED_SCOPES = new Set(LEARNING_SCOPES);
 const ALLOWED_RETIREMENT_TARGETS = new Set(RETIREMENT_TARGETS);
+const ALLOWED_ASSUMPTION_ACTIONS = new Set(ASSUMPTION_ACTIONS);
 
 const MOTIF_PATTERNS = Object.freeze([
   { label: 'hex color', re: /#[0-9a-f]{3,8}\b/i },
@@ -129,6 +132,16 @@ export function sanitizeRetirementInput(body = {}) {
   return { target, match, ...(reason ? { reason } : {}) };
 }
 
+export function sanitizeAssumptionDecisionInput(body = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Assumption decision payload must be a JSON object.' };
+  const action = ALLOWED_ASSUMPTION_ACTIONS.has(body.action) ? body.action : '';
+  if (!action) return { error: `Assumption action must be one of: ${ASSUMPTION_ACTIONS.join(', ')}.` };
+  const text = cleanText(String(body.text ?? '').replace(/\s*\[guess\]\s*:?\s*/gi, ' '), 280);
+  if (!text) return { error: 'Assumption text is required.' };
+  const note = cleanText(body.note, 240);
+  return { text, action, ...(note ? { note } : {}) };
+}
+
 function learningFingerprint(item) {
   return `${item.scope}|${String(item.rule ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
 }
@@ -219,8 +232,12 @@ export function suggestLearnings({ store, projectRoot = process.cwd() } = {}) {
   }
 
   // 4. Unconfirmed [guess] assumptions from PRODUCT.md
+  const decidedAssumptions = new Set(
+    (store?.assumptionDecisions || []).map((a) => String(a.text ?? '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean),
+  );
   for (const assumption of ctx.assumptions || []) {
     if (!assumption.isGuess) continue;
+    if (decidedAssumptions.has(assumption.text.toLowerCase().replace(/\s+/g, ' ').trim())) continue;
     pushCandidate({
       rule: assumption.text,
       why: 'Inferred [guess] recorded in PRODUCT.md; needs owner confirmation to become an active rule or be deleted.',
@@ -267,16 +284,35 @@ function updateProductGuess(projectRoot, sourceGuess, action) {
   const raw = readFileSync(productPath, 'utf8');
   const eol = detectEol(raw);
   const lines = raw.split(/\r?\n/);
-  const needle = sourceGuess.toLowerCase().replace(/\s+/g, ' ').trim();
+  const needle = sourceGuess.toLowerCase().replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
   let changed = false;
+  let fence = null;
+  let inAssumptions = false;
   const next = [];
   for (const line of lines) {
-    if (/^\s*[-*]\s+/.test(line) && /\[guess\]/i.test(line)) {
-      const stripped = line.replace(/^\s*[-*]\s+/, '').replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      next.push(line);
+      continue;
+    }
+    if (!fence) {
+      if (/^##\s+Assumptions\s*$/i.test(line)) {
+        inAssumptions = true;
+        next.push(line);
+        continue;
+      }
+      if (/^##\s+/.test(line)) {
+        inAssumptions = false;
+      }
+    }
+    if (!fence && inAssumptions && /^\s*[-*]\s+/.test(line) && /\[guess\]/i.test(line)) {
+      const stripped = line.replace(/^\s*[-*]\s+/, '').replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
       if (stripped === needle) {
         changed = true;
         if (action === 'confirm') {
-          next.push(line.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s{2,}/g, ' ').trimEnd());
+          next.push(line.replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s{2,}/g, ' ').trimEnd());
         }
         continue;
       }
@@ -285,6 +321,28 @@ function updateProductGuess(projectRoot, sourceGuess, action) {
   }
   if (changed) writeFileSync(productPath, next.join(eol), 'utf8');
   return changed;
+}
+
+/**
+ * Deterministically applies a human-confirmed or human-rejected [guess] decision to PRODUCT.md.
+ * Confirmed items strip [guess]; rejected items are deleted from ## Assumptions.
+ */
+export function applyAssumptionDecision({ decision, projectRoot = process.cwd() } = {}) {
+  if (!decision || typeof decision !== 'object') throw Error('Assumption decision entry is required.');
+  if (decision.status !== 'confirmed' && decision.status !== 'rejected') {
+    throw Error(`Refusing to apply assumption decision ${decision.id || '(unknown)'} with status "${decision.status}": only human-confirmed or human-rejected decisions can be applied.`);
+  }
+  const root = path.resolve(projectRoot);
+  const productPath = path.join(root, 'PRODUCT.md');
+  if (!existsSync(productPath)) {
+    throw Error(`Cannot apply assumption decision: PRODUCT.md not found at ${productPath}.`);
+  }
+  const action = decision.status === 'confirmed' ? 'confirm' : 'reject';
+  const updated = updateProductGuess(root, decision.text, action);
+  if (!updated) {
+    throw Error(`No matching [guess] assumption found in PRODUCT.md for "${decision.text}".`);
+  }
+  return { applied: true, action: decision.status, touched: ['PRODUCT.md'] };
 }
 
 /**

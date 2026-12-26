@@ -1310,12 +1310,41 @@
     }
   };
 
+  const normalizeAssumptionKey = (text) => String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const findAssumptionDecision = (text) => {
+    const key = normalizeAssumptionKey(text);
+    return (lastStore?.assumptionDecisions || []).find((a) => normalizeAssumptionKey(a.text) === key) || null;
+  };
+
   const updateHarnessBadge = () => {
     if (!harnessTabDot) return;
-    const guesses = (reviewContext?.assumptions || []).filter((a) => a.isGuess).length;
+    const decidedSet = new Set(
+      (lastStore?.assumptionDecisions || []).map((a) => normalizeAssumptionKey(a.text)).filter(Boolean),
+    );
+    const pendingGuesses = (reviewContext?.assumptions || []).filter(
+      (a) => a.isGuess && !decidedSet.has(normalizeAssumptionKey(a.text)),
+    ).length;
     const proposed = (lastStore?.learnings || []).filter((l) => l.status === 'proposed').length;
     const openRet = (lastStore?.retirements || []).filter((r) => r.status === 'open').length;
-    harnessTabDot.hidden = guesses + proposed + openRet === 0;
+    harnessTabDot.hidden = pendingGuesses + proposed + openRet === 0;
+  };
+
+  const decideAssumption = async (text, action, cardEl) => {
+    const buttons = cardEl ? Array.from(cardEl.querySelectorAll('button')) : [];
+    for (const b of buttons) b.disabled = true;
+    try {
+      const res = await fetch('/__review/assumptions/decision', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, action }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.store) renderNotes(data.store);
+        return;
+      }
+    } catch {}
+    for (const b of buttons) b.disabled = false;
   };
 
   const decideLearning = async (id, action) => {
@@ -1439,12 +1468,338 @@
     updateHarnessBadge();
   };
 
+  const buildBriefSection = (ctx) => {
+    const brief = ctx?.brief || null;
+    const sec = document.createElement('div');
+    sec.className = 'sec';
+    sec.id = 'harness-brief-section';
+    const head = document.createElement('div');
+    head.className = 'sec-head';
+    const h = document.createElement('h3');
+    h.className = 'sec-title';
+    h.textContent = 'Brief & Assumptions';
+    head.appendChild(h);
+
+    const guesses = (brief?.assumptions || []).filter((a) => a.isGuess);
+    const pendingGuesses = guesses.filter((g) => !findAssumptionDecision(g.text)).length;
+    const summaryParts = [];
+    if (guesses.length) {
+      summaryParts.push(pendingGuesses ? (pendingGuesses + ' [guess]') : (guesses.length + ' resolved'));
+    }
+    const evSum = brief?.evidenceSummary;
+    if (evSum && evSum.total > 0) {
+      if (evSum.unverified > 0) summaryParts.push(evSum.unverified + ' unverified');
+      else if (evSum.backed > 0) summaryParts.push(evSum.backed + ' backed');
+    }
+    if (summaryParts.length) {
+      const sum = document.createElement('span');
+      sum.className = 'brief-summary';
+      sum.id = 'harness-brief-summary';
+      sum.textContent = summaryParts.join(' · ');
+      head.appendChild(sum);
+    }
+    sec.appendChild(head);
+
+    if (!brief || !brief.present) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-hint';
+      empty.id = 'harness-brief-empty';
+      empty.textContent = 'No PRODUCT.md found. Copy PRODUCT.example.md to surface [guess] assumptions, claim evidence, and excluded scope here.';
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    if (!brief.hasContent) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-hint';
+      empty.id = 'harness-brief-empty';
+      empty.textContent = 'PRODUCT.md has no [guess] assumptions, claim evidence, or excluded scope recorded yet.';
+      sec.appendChild(empty);
+      return sec;
+    }
+
+    const card = document.createElement('div');
+    card.className = 'harness-card brief-card';
+    card.id = 'harness-brief-card';
+
+    if (brief.leadMessage && brief.leadMessage.text) {
+      const sub = document.createElement('div');
+      sub.className = 'brief-sub';
+      const sh = document.createElement('div');
+      sh.className = 'brief-sub-head';
+      const sl = document.createElement('span');
+      sl.className = 'brief-sub-label';
+      sl.textContent = 'Lead message';
+      sh.appendChild(sl);
+      if (brief.leadMessage.confidence) {
+        const pill = document.createElement('span');
+        const cls = brief.leadMessage.confidence === 'approved'
+          ? 'brief-pill--confirmed'
+          : (brief.leadMessage.confidence === 'assumed' ? 'brief-pill--guess' : '');
+        pill.className = 'brief-pill' + (cls ? ' ' + cls : '');
+        pill.textContent = brief.leadMessage.confidence;
+        sh.appendChild(pill);
+      }
+      const txt = document.createElement('div');
+      txt.className = 'brief-lead-text';
+      txt.textContent = brief.leadMessage.text;
+      sub.append(sh, txt);
+      card.appendChild(sub);
+    }
+
+    if (guesses.length) {
+      const sub = document.createElement('div');
+      sub.className = 'brief-sub';
+      const sh = document.createElement('div');
+      sh.className = 'brief-sub-head';
+      const sl = document.createElement('span');
+      sl.className = 'brief-sub-label';
+      sl.textContent = '[guess] assumptions';
+      const sp = document.createElement('span');
+      sp.className = 'brief-pill ' + (pendingGuesses ? 'brief-pill--guess' : 'brief-pill--confirmed');
+      sp.textContent = pendingGuesses ? (pendingGuesses + ' pending') : 'all decided';
+      sh.append(sl, sp);
+      sub.appendChild(sh);
+
+      const list = document.createElement('div');
+      list.className = 'brief-guess-list';
+      for (const g of guesses) {
+        const dec = findAssumptionDecision(g.text);
+        const st = dec?.status || 'pending';
+        const gCard = document.createElement('div');
+        gCard.className = 'brief-guess-card';
+        gCard.dataset.assumptionText = g.text;
+        gCard.dataset.status = st;
+        if (dec?.id) gCard.dataset.assumptionId = dec.id;
+
+        const meta = document.createElement('div');
+        meta.className = 'learning-meta';
+        const tag = document.createElement('span');
+        const tagCls = st === 'confirmed'
+          ? 'brief-pill--confirmed'
+          : (st === 'rejected' ? 'brief-pill--rejected' : (st === 'applied' ? '' : 'brief-pill--guess'));
+        tag.className = 'brief-pill' + (tagCls ? ' ' + tagCls : '');
+        tag.textContent = st === 'pending' ? 'guess' : st;
+        const src = document.createElement('span');
+        src.className = 'size';
+        src.textContent = 'PRODUCT.md';
+        meta.append(tag, src);
+
+        const body = document.createElement('div');
+        body.className = 'brief-guess-text';
+        body.textContent = g.text;
+
+        gCard.append(meta, body);
+
+        if (st === 'pending') {
+          const actions = document.createElement('div');
+          actions.className = 'learning-actions';
+          const bConfirm = document.createElement('button');
+          bConfirm.type = 'button';
+          bConfirm.className = 'btn btn--sm btn--keep';
+          bConfirm.textContent = 'Confirm';
+          bConfirm.addEventListener('click', () => decideAssumption(g.text, 'confirm', gCard));
+          const bReject = document.createElement('button');
+          bReject.type = 'button';
+          bReject.className = 'btn btn--sm btn--danger';
+          bReject.textContent = 'Reject';
+          bReject.addEventListener('click', () => decideAssumption(g.text, 'reject', gCard));
+          actions.append(bConfirm, bReject);
+          gCard.appendChild(actions);
+        } else if (st === 'confirmed' || st === 'rejected') {
+          const actions = document.createElement('div');
+          actions.className = 'learning-actions';
+          const bUndo = document.createElement('button');
+          bUndo.type = 'button';
+          bUndo.className = 'btn btn--sm btn--ghost';
+          bUndo.textContent = 'Undo';
+          bUndo.addEventListener('click', () => decideAssumption(g.text, 'reopen', gCard));
+          actions.appendChild(bUndo);
+          gCard.appendChild(actions);
+        }
+        list.appendChild(gCard);
+      }
+      sub.appendChild(list);
+      card.appendChild(sub);
+    }
+
+    const confirmedAssumptions = (brief.assumptions || []).filter((a) => !a.isGuess);
+    if (confirmedAssumptions.length) {
+      const sub = document.createElement('div');
+      sub.className = 'brief-sub';
+      const det = document.createElement('details');
+      det.className = 'brief-details';
+      const sum = document.createElement('summary');
+      sum.textContent = 'Confirmed assumptions (' + confirmedAssumptions.length + ')';
+      const ul = document.createElement('ul');
+      ul.className = 'brief-excluded-list brief-details__body';
+      for (const item of confirmedAssumptions) {
+        const li = document.createElement('li');
+        li.className = 'brief-excluded-item';
+        li.textContent = item.text;
+        ul.appendChild(li);
+      }
+      det.append(sum, ul);
+      sub.appendChild(det);
+      card.appendChild(sub);
+    }
+
+    if (Array.isArray(brief.deferred) && brief.deferred.length) {
+      const sub = document.createElement('div');
+      sub.className = 'brief-sub';
+      const sh = document.createElement('div');
+      sh.className = 'brief-sub-head';
+      const sl = document.createElement('span');
+      sl.className = 'brief-sub-label';
+      sl.textContent = 'Deferred or excluded';
+      const sp = document.createElement('span');
+      sp.className = 'brief-pill brief-pill--excluded';
+      sp.textContent = brief.deferred.length + ' out of scope';
+      sh.append(sl, sp);
+      sub.appendChild(sh);
+
+      const ul = document.createElement('ul');
+      ul.className = 'brief-excluded-list';
+      const inlineDeferred = brief.deferred.length > 4 ? brief.deferred.slice(0, 3) : brief.deferred;
+      for (const item of inlineDeferred) {
+        const li = document.createElement('li');
+        li.className = 'brief-excluded-item';
+        li.textContent = item;
+        ul.appendChild(li);
+      }
+      sub.appendChild(ul);
+      if (brief.deferred.length > 4) {
+        const det = document.createElement('details');
+        det.className = 'brief-details';
+        const sum = document.createElement('summary');
+        sum.textContent = 'Show ' + (brief.deferred.length - 3) + ' more excluded';
+        const moreUl = document.createElement('ul');
+        moreUl.className = 'brief-excluded-list brief-details__body';
+        for (const item of brief.deferred.slice(3)) {
+          const li = document.createElement('li');
+          li.className = 'brief-excluded-item';
+          li.textContent = item;
+          moreUl.appendChild(li);
+        }
+        det.append(sum, moreUl);
+        sub.appendChild(det);
+      }
+      card.appendChild(sub);
+    }
+
+    const evidenceItems = Array.isArray(brief.evidence) ? brief.evidence : [];
+    const openQuestions = Array.isArray(brief.openQuestions) ? brief.openQuestions : [];
+    const placeholders = Array.isArray(brief.placeholders) ? brief.placeholders : [];
+    if (evidenceItems.length || openQuestions.length || placeholders.length) {
+      const sub = document.createElement('div');
+      sub.className = 'brief-sub';
+      const sh = document.createElement('div');
+      sh.className = 'brief-sub-head';
+      const sl = document.createElement('span');
+      sl.className = 'brief-sub-label';
+      sl.textContent = 'Evidence & confidence';
+      sh.appendChild(sl);
+      sub.appendChild(sh);
+
+      const pills = document.createElement('div');
+      pills.className = 'brief-confidence-counts';
+      const addPill = (txt, cls) => {
+        const p = document.createElement('span');
+        p.className = 'brief-pill ' + cls;
+        p.textContent = txt;
+        pills.appendChild(p);
+      };
+      if (evSum?.backed) addPill(evSum.backed + ' backed', 'brief-pill--backed');
+      if (evSum?.unverified) addPill(evSum.unverified + ' unverified', 'brief-pill--unverified');
+      if (evSum?.restricted) addPill(evSum.restricted + ' restricted', 'brief-pill--restricted');
+      if (openQuestions.length) addPill(openQuestions.length + ' open', 'brief-pill--guess');
+      if (placeholders.length) addPill(placeholders.length + ' placeholder' + (placeholders.length === 1 ? '' : 's'), 'brief-pill--unverified');
+      sub.appendChild(pills);
+
+      if (evidenceItems.length) {
+        const order = { restricted: 0, unverified: 1, backed: 2 };
+        const sorted = evidenceItems.slice().sort((a, b) => (order[a.confidence] ?? 3) - (order[b.confidence] ?? 3));
+        const makeEvidenceRow = (ev) => {
+          const row = document.createElement('div');
+          row.className = 'brief-evidence-row';
+          row.dataset.confidence = ev.confidence || 'unverified';
+          const rh = document.createElement('div');
+          rh.className = 'brief-evidence-head';
+          const claim = document.createElement('span');
+          claim.className = 'brief-evidence-claim';
+          claim.textContent = ev.claim;
+          const badge = document.createElement('span');
+          const bCls = ev.confidence === 'backed'
+            ? 'brief-pill--backed'
+            : (ev.confidence === 'restricted' ? 'brief-pill--restricted' : 'brief-pill--unverified');
+          badge.className = 'brief-pill ' + bCls;
+          badge.textContent = ev.confidence || 'unverified';
+          rh.append(claim, badge);
+          row.appendChild(rh);
+          const metaParts = [ev.source, ev.status].filter(Boolean);
+          if (metaParts.length) {
+            const meta = document.createElement('div');
+            meta.className = 'brief-evidence-meta';
+            meta.textContent = metaParts.join(' · ');
+            row.appendChild(meta);
+          }
+          return row;
+        };
+
+        const inlineEv = sorted.length > 3 ? sorted.slice(0, 3) : sorted;
+        const evList = document.createElement('div');
+        evList.className = 'brief-evidence-list';
+        for (const ev of inlineEv) evList.appendChild(makeEvidenceRow(ev));
+        sub.appendChild(evList);
+        if (sorted.length > 3) {
+          const det = document.createElement('details');
+          det.className = 'brief-details';
+          const sum = document.createElement('summary');
+          sum.textContent = 'Show ' + (sorted.length - 3) + ' more evidence item' + (sorted.length - 3 === 1 ? '' : 's');
+          const more = document.createElement('div');
+          more.className = 'brief-evidence-list brief-details__body';
+          for (const ev of sorted.slice(3)) more.appendChild(makeEvidenceRow(ev));
+          det.append(sum, more);
+          sub.appendChild(det);
+        }
+      }
+
+      if (openQuestions.length || placeholders.length) {
+        const det = document.createElement('details');
+        det.className = 'brief-details';
+        const total = openQuestions.length + placeholders.length;
+        const sum = document.createElement('summary');
+        sum.textContent = 'Open questions & placeholders (' + total + ')';
+        const ul = document.createElement('ul');
+        ul.className = 'brief-excluded-list brief-details__body';
+        for (const q of openQuestions) {
+          const li = document.createElement('li');
+          li.className = 'brief-excluded-item';
+          li.textContent = q.topic + ': ' + q.detail + ' [' + q.status + ']';
+          ul.appendChild(li);
+        }
+        for (const ph of placeholders) {
+          const li = document.createElement('li');
+          li.className = 'brief-excluded-item';
+          li.textContent = ph;
+          ul.appendChild(li);
+        }
+        det.append(sum, ul);
+        sub.appendChild(det);
+      }
+
+      card.appendChild(sub);
+    }
+
+    sec.appendChild(card);
+    return sec;
+  };
+
   const renderHarnessContext = (ctx) => {
     if (!harnessContent) return;
     harnessContent.innerHTML = '';
     const stack = document.createElement('div');
     stack.className = 'harness-stack';
-    const guesses = (ctx?.assumptions || []).filter((a) => a.isGuess);
     updateHarnessBadge();
 
     if (!ctx || !ctx.present) {
@@ -1452,6 +1807,7 @@
       empty.className = 'empty-hint';
       empty.textContent = 'No ## Art Direction Record found in AGENTS.md yet. Save one before visual rollout so intent, decisions, and settled rules appear here.';
       stack.appendChild(empty);
+      stack.appendChild(buildBriefSection(ctx));
       harnessContent.appendChild(stack);
       return;
     }
@@ -1490,19 +1846,7 @@
       stack.appendChild(card);
     }
 
-    if (guesses.length) {
-      const sec = document.createElement('div');
-      sec.className = 'sec';
-      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Unconfirmed [guess] (' + guesses.length + ')';
-      sec.appendChild(h);
-      for (const g of guesses) {
-        const box = document.createElement('div');
-        box.className = 'harness-guess';
-        box.textContent = g.text;
-        sec.appendChild(box);
-      }
-      stack.appendChild(sec);
-    }
+    stack.appendChild(buildBriefSection(ctx));
 
     if (Array.isArray(rec.decisions) && rec.decisions.length) {
       const sec = document.createElement('div');
@@ -2328,6 +2672,9 @@
     const unsentRetirements = (lastStore?.retirements || []).filter(
       (r) => r.status === 'open' && (!lastSentMs || (Date.parse(r.createdAt || '') || 0) > lastSentMs),
     ).length;
+    const unsentAssumptions = (lastStore?.assumptionDecisions || []).filter(
+      (a) => (a.status === 'confirmed' || a.status === 'rejected') && (!lastSentMs || (Date.parse(a.decidedAt || a.updatedAt || '') || 0) > lastSentMs),
+    ).length;
     const lines = [];
     if (unsent > 0) lines.push(['Notes & pins', unsent + ' unsent']);
     if (unsentDoubts > 0) lines.push(['Doubt calls', unsentDoubts + ' answered']);
@@ -2335,7 +2682,8 @@
     if (orderDirty) lines.push(['Section order', 'modified']);
     if (unsentLearnings > 0) lines.push(['Learning decisions', unsentLearnings + ' unsent']);
     if (unsentRetirements > 0) lines.push(['Rule retirements', unsentRetirements + ' queued']);
-    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0) + unsentDoubts + unsentLearnings + unsentRetirements;
+    if (unsentAssumptions > 0) lines.push(['Brief assumptions', unsentAssumptions + ' decided']);
+    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0) + unsentDoubts + unsentLearnings + unsentRetirements + unsentAssumptions;
     if (dockUnsent) {
       dockUnsent.textContent = String(totalUnsent);
       dockUnsent.hidden = totalUnsent === 0;

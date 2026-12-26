@@ -38,7 +38,9 @@ import {
   readReviewContext,
   resolveContextAsset,
   applyApprovedLearning,
+  applyAssumptionDecision,
   applyRuleRetirement,
+  sanitizeAssumptionDecisionInput,
   sanitizeLearningInput,
   suggestLearnings,
   validateNonMotifCraftInstinct,
@@ -2434,6 +2436,207 @@ test('reviewer DOUBT pins, imported floor findings, explore/harden modes, and re
   }
 });
 
+test('brief & assumptions: parses PRODUCT.md confidence, deferred scope, and [guess] Confirm/Reject/Undo + apply-assumption', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-brief-'));
+  const siteDir = path.join(dir, 'concepts');
+  const storePath = path.join(dir, 'audit', 'review-comments.json');
+  mkdirSync(siteDir, { recursive: true });
+  mkdirSync(path.dirname(storePath), { recursive: true });
+  writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Workshop</h1></section></main></body></html>');
+
+  // 1. Missing PRODUCT.md returns clean empty brief structure
+  const missingCtx = readReviewContext(dir);
+  assert.equal(missingCtx.brief.present, false);
+  assert.equal(missingCtx.brief.hasContent, false);
+  assert.deepEqual(missingCtx.brief.assumptions, []);
+  assert.deepEqual(missingCtx.brief.deferred, []);
+  assert.deepEqual(missingCtx.brief.evidence, []);
+
+  // 2. Unmodified PRODUCT.example.md template produces present=true, hasContent=false (no template bracket leaks)
+  const exampleMd = readFileSync(new URL('../PRODUCT.example.md', import.meta.url), 'utf8');
+  writeFileSync(path.join(dir, 'PRODUCT.md'), exampleMd);
+  const templateCtx = readReviewContext(dir);
+  assert.equal(templateCtx.brief.present, true);
+  assert.equal(templateCtx.brief.hasContent, false);
+  assert.deepEqual(templateCtx.brief.deferred, []);
+  assert.deepEqual(templateCtx.brief.evidence, []);
+  assert.equal(templateCtx.brief.leadMessage, null);
+
+  // 3. Populated PRODUCT.md parses lead message, [guess] assumptions, deferred scope, evidence confidence, open questions, and placeholders
+  const productContent = [
+    '# Product',
+    '',
+    '<!-- internal comment with - [guess] ignored -->',
+    '',
+    '## Positioning',
+    '- Recommended lead message: Hand-built timber joinery in three weeks (assumed)',
+    '',
+    '## Capabilities and Constraints',
+    '- Included: Service overview and workshop enquiry form',
+    '- Deferred or excluded: Online payment portal; Client login area',
+    '  - Automated quote calculator (deferred to phase 2)',
+    '',
+    '## Evidence on Hand',
+    '| Claim or material | Source | Permitted use / verification status | Owner | Intended placement or gap action |',
+    '| --- | --- | --- | --- | --- |',
+    '| 24 completed kitchen commissions since 2021 | Workshop ledger 2026 | approved use | Owner | Home proof strip |',
+    '| Three-week lead time for standard benches | Draft note | draft | Agent | Services opening |',
+    '| Client residential interior photos | Private folder | restricted (private-only) | Owner | Hold for consent |',
+    '',
+    '## Placeholders',
+    '- Home: [[placeholder: workshop portrait]]',
+    '',
+    '## Assumptions',
+    '- [guess] Keep footer links to a single compact row',
+    '- [guess]: Use plain enquiry form without phone number',
+    '- Confirmed French-first copy with formal vous',
+    '```md',
+    '- [guess] Fenced example must never be parsed or mutated',
+    '```',
+    '',
+    '## Decisions and open questions',
+    '| Topic | Decision or question | Status | Alternatives rejected & revisit trigger | Evidence / owner |',
+    '| --- | --- | --- | --- | --- |',
+    '| Domain | Keep existing domain | approved | New domain | Owner |',
+    '| Pricing | Show starting ranges or quote-only? | unresolved | Full table | Pending call |',
+    '',
+  ].join('\n');
+  writeFileSync(path.join(dir, 'PRODUCT.md'), productContent);
+
+  const ctx = readReviewContext(dir);
+  assert.equal(ctx.brief.present, true);
+  assert.equal(ctx.brief.hasContent, true);
+  assert.equal(ctx.brief.leadMessage?.confidence, 'assumed');
+  assert.match(ctx.brief.leadMessage?.text ?? '', /Hand-built timber joinery/);
+  assert.deepEqual(ctx.brief.deferred, [
+    'Online payment portal',
+    'Client login area',
+    'Automated quote calculator (deferred to phase 2)',
+  ]);
+  assert.equal(ctx.brief.evidence.length, 3);
+  assert.deepEqual(ctx.brief.evidenceSummary, { total: 3, backed: 1, unverified: 1, restricted: 1 });
+  assert.equal(ctx.brief.evidence[0].confidence, 'backed');
+  assert.equal(ctx.brief.evidence[1].confidence, 'unverified');
+  assert.equal(ctx.brief.evidence[2].confidence, 'restricted');
+  assert.equal(ctx.brief.openQuestions.length, 1);
+  assert.equal(ctx.brief.openQuestions[0].topic, 'Pricing');
+  assert.equal(ctx.brief.placeholders.length, 1);
+  assert.equal(ctx.brief.assumptions.length, 3);
+  assert.equal(ctx.brief.assumptions.filter((a) => a.isGuess).length, 2);
+  assert.equal(ctx.brief.assumptions[0].text, 'Keep footer links to a single compact row');
+  assert.equal(ctx.brief.assumptions[1].text, 'Use plain enquiry form without phone number');
+
+  // Input validation & backward-compatible store loading
+  assert.match(sanitizeAssumptionDecisionInput({ action: 'bogus', text: 'x' }).error, /action must be/);
+  assert.match(sanitizeAssumptionDecisionInput({ action: 'confirm', text: '' }).error, /text is required/);
+  writeFileSync(storePath, JSON.stringify({ version: 1, nextId: 1, revision: 0, comments: [] }));
+  const legacyStore = readStore(storePath);
+  assert.deepEqual(legacyStore.assumptionDecisions, []);
+  assert.equal(legacyStore.nextAssumptionId, 1);
+
+  // parseArgs validation for apply-assumption
+  assert.throws(() => parseArgs(['apply-assumption']), /requires <assumption-id>/);
+  assert.equal(parseArgs(['apply-assumption', 'a-1']).id, 'a-1');
+  assert.equal(parseArgs(['apply-assumption', '--all']).all, true);
+
+  // HTTP server: Confirm / Reject / Reopen endpoints do not stamp lastSentAt before explicit Send
+  const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const badRes = await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Keep footer links to a single compact row', action: 'invalid' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    const confirmRes = await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Keep footer links to a single compact row', action: 'confirm' }),
+    });
+    assert.equal(confirmRes.status, 200);
+    const confirmData = await confirmRes.json();
+    assert.equal(confirmData.decision.id, 'a-1');
+    assert.equal(confirmData.decision.status, 'confirmed');
+    assert.equal(confirmData.store.lastSentAt, null);
+
+    const rejectRes = await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Use plain enquiry form without phone number', action: 'reject' }),
+    });
+    assert.equal(rejectRes.status, 200);
+    const rejectData = await rejectRes.json();
+    assert.equal(rejectData.decision.id, 'a-2');
+    assert.equal(rejectData.decision.status, 'rejected');
+
+    // GET /__review/assumptions returns both decisions
+    const listRes = await fetch(`${base}/__review/assumptions`);
+    assert.equal(listRes.status, 200);
+    assert.equal((await listRes.json()).assumptionDecisions.length, 2);
+
+    // suggestLearnings skips [guess] assumptions already decided via Brief & Assumptions
+    const suggested = suggestLearnings({ store: readStore(storePath), projectRoot: dir });
+    assert.equal(suggested.filter((c) => c.sourceGuess).length, 0);
+
+    // formatText renders Brief assumption decisions with apply-assumption CLI commands
+    const formatted = formatText([], storePath, readStore(storePath));
+    assert.match(formatted, /Brief assumption decisions \(human-decided\):/);
+    assert.match(formatted, /a-1 \[confirmed\] Keep footer links to a single compact row -> run: npm run design:review -- apply-assumption a-1/);
+    assert.match(formatted, /a-2 \[rejected\] Use plain enquiry form without phone number -> run: npm run design:review -- apply-assumption a-2/);
+
+    // Undo (reopen) removes decision cleanly, then re-reject to test CLI apply
+    const undoRes = await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Use plain enquiry form without phone number', action: 'reopen' }),
+    });
+    assert.equal(undoRes.status, 200);
+    assert.equal((await undoRes.json()).store.assumptionDecisions.length, 1);
+
+    await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Use plain enquiry form without phone number', action: 'reject' }),
+    });
+
+    // applyAssumptionDecision refuses non-decided status
+    assert.throws(
+      () => applyAssumptionDecision({ decision: { id: 'a-1', status: 'applied', text: 'x' }, projectRoot: dir }),
+      /only human-confirmed or human-rejected/,
+    );
+
+    // CLI apply-assumption --all applies both decisions to PRODUCT.md and preserves fenced block
+    const cliOut = execFileSync(process.execPath, [SCRIPT, 'apply-assumption', '--all', '--store', storePath], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.match(cliOut, /a-1: applied \[confirmed\] -> PRODUCT\.md/);
+    assert.match(cliOut, /a-3: applied \[rejected\] -> PRODUCT\.md/);
+
+    const productAfter = readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8');
+    assert.match(productAfter, /^- Keep footer links to a single compact row$/m);
+    assert.doesNotMatch(productAfter, /Use plain enquiry form without phone number/);
+    assert.match(productAfter, /Fenced example must never be parsed or mutated/);
+
+    // Applied decision returns 409 on further mutation attempts
+    const conflictRes = await fetch(`${base}/__review/assumptions/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Keep footer links to a single compact row', action: 'reject' }),
+    });
+    assert.equal(conflictRes.status, 409);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -3186,6 +3389,134 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       server.closeAllConnections?.();
       server.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Harness Brief & Assumptions card supports Confirm/Reject/Undo, persists across reloads, and falls back gracefully when PRODUCT.md is missing or template-only', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-brief-browser-'));
+    const siteDir = path.join(dir, 'concepts');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body><main><section id="hero"><h1>Timber Studio</h1></section></main></body></html>');
+    writeFileSync(path.join(dir, 'PRODUCT.md'), [
+      '# Product',
+      '## Positioning',
+      '- Recommended lead message: Hand-built studio benches in three weeks (assumed)',
+      '## Capabilities and Constraints',
+      '- Deferred or excluded: Online checkout; Account portal',
+      '## Evidence on Hand',
+      '| Claim or material | Source | Permitted use / verification status | Owner | Intended placement or gap action |',
+      '| --- | --- | --- | --- | --- |',
+      '| 18 studio benches delivered in 2025 | Workshop log | approved use | Owner | Proof band |',
+      '| Three-week turnaround | Draft estimate | draft | Agent | Services lead |',
+      '| Client house interior photo | Private archive | restricted | Owner | Pending consent |',
+      '## Placeholders',
+      '- Home: [[placeholder: bench detail photo]]',
+      '## Assumptions',
+      '- [guess] Keep header navigation to four links',
+      '- [guess] Lead with workshop photography before pricing',
+      '- Confirmed metric dimensions in millimetres',
+    ].join('\n'));
+
+    const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+    const emptyDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-brief-missing-'));
+    const emptySiteDir = path.join(emptyDir, 'concepts');
+    const emptyStorePath = path.join(emptyDir, 'audit', 'review-comments.json');
+    mkdirSync(emptySiteDir, { recursive: true });
+    writeFileSync(path.join(emptySiteDir, 'index.html'), '<!doctype html><html><body><main><h1>Empty Brief</h1></main></body></html>');
+    const emptyServer = createReviewServer({ dir: emptySiteDir, port: 0, store: emptyStorePath, noCapture: true, projectRoot: emptyDir });
+
+    let browser;
+    try {
+      await Promise.all([
+        new Promise((resolve) => server.on('listening', resolve)),
+        new Promise((resolve) => emptyServer.on('listening', resolve)),
+      ]);
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const emptyBase = `http://127.0.0.1:${emptyServer.address().port}`;
+
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      // 1. Populated PRODUCT.md without AGENTS.md Art Direction Record still renders Brief & Assumptions
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.click('#tab-harness');
+      await page.waitForSelector('#harness-brief-card');
+
+      const briefText = await page.locator('#harness-brief-section').innerText();
+      assert.match(briefText, /Brief & Assumptions/i);
+      assert.match(briefText, /Keep header navigation to four links/);
+      assert.match(briefText, /Lead with workshop photography before pricing/);
+      assert.match(briefText, /Online checkout/);
+      assert.match(briefText, /Account portal/);
+      assert.match(briefText, /1 backed/i);
+      assert.match(briefText, /1 unverified/i);
+      assert.match(briefText, /1 restricted/i);
+      assert.equal(await page.locator('#harness-tab-dot').isHidden(), false);
+
+      // Confirm first [guess] and Reject second [guess]
+      const guess1 = page.locator('.brief-guess-card[data-assumption-text="Keep header navigation to four links"]');
+      const guess2 = page.locator('.brief-guess-card[data-assumption-text="Lead with workshop photography before pricing"]');
+      await guess1.locator('button:has-text("Confirm")').click();
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Keep header navigation to four links"][data-status="confirmed"]');
+      await guess2.locator('button:has-text("Reject")').click();
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Lead with workshop photography before pricing"][data-status="rejected"]');
+
+      // Harness tab amber dot clears once all guesses are resolved; unsent badge reflects both decisions
+      assert.equal(await page.locator('#harness-tab-dot').isHidden(), true);
+      assert.equal(await page.locator('#dock-unsent').innerText(), '2');
+
+      // Notes tab Send manifest shows Brief assumptions count
+      await page.click('#tab-notes');
+      const manifestText = await page.locator('#send-manifest').innerText();
+      assert.match(manifestText, /Brief assumptions/);
+      assert.match(manifestText, /2 decided/);
+
+      // Reload persists Confirmed / Rejected state cleanly
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.click('#tab-harness');
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Keep header navigation to four links"][data-status="confirmed"]');
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Lead with workshop photography before pricing"][data-status="rejected"]');
+      assert.equal(await page.locator('#harness-tab-dot').isHidden(), true);
+
+      // Undo returns second guess to pending and restores Harness tab dot
+      await page.locator('.brief-guess-card[data-assumption-text="Lead with workshop photography before pricing"] button:has-text("Undo")').click();
+      await page.waitForSelector('.brief-guess-card[data-assumption-text="Lead with workshop photography before pricing"][data-status="pending"]');
+      assert.equal(await page.locator('#harness-tab-dot').isHidden(), false);
+      assert.equal(await page.locator('#dock-unsent').innerText(), '1');
+
+      // Zero horizontal overflow inside inspector rail
+      const railOverflow = await page.locator('#harness-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(railOverflow, 0, `Expected 0px horizontal overflow in #harness-body, got ${railOverflow}px`);
+
+      // 2. Missing PRODUCT.md graceful fallback
+      await page.goto(`${emptyBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.click('#tab-harness');
+      await page.waitForSelector('#harness-brief-empty');
+      assert.match(await page.locator('#harness-brief-empty').innerText(), /No PRODUCT\.md found/);
+
+      // 3. Unmodified template-only PRODUCT.md graceful fallback (Refresh reloads context cleanly)
+      const exampleMd = readFileSync(new URL('../PRODUCT.example.md', import.meta.url), 'utf8');
+      writeFileSync(path.join(emptyDir, 'PRODUCT.md'), exampleMd);
+      await page.click('#harness-refresh');
+      await page.waitForFunction(() => /PRODUCT\.md has no \[guess\]/.test(document.getElementById('harness-brief-empty')?.textContent || ''));
+      assert.doesNotMatch(await page.locator('#harness-brief-section').innerText(), /\[deliberate boundaries/);
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      emptyServer.closeAllConnections?.();
+      server.close();
+      emptyServer.close();
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(emptyDir, { recursive: true, force: true });
     }
   });
 }

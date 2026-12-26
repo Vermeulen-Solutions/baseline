@@ -191,23 +191,243 @@ function parseWorld(items) {
   };
 }
 
+function stripCommentsAndFences(markdown) {
+  return stripFences(markdown).replace(/<!--[\s\S]*?-->/g, '');
+}
+
+function extractH2Body(prose, headingPattern) {
+  const match = prose.match(new RegExp(`^##\\s+${headingPattern}\\s*\\r?$`, 'mi'));
+  if (!match) return '';
+  return prose.slice(match.index + match[0].length).split(/^## /m)[0];
+}
+
+function isTemplatePlaceholder(raw) {
+  const s = String(raw ?? '').trim();
+  return !s || /^\[[^\]\n]+\]$/.test(s);
+}
+
 function parseAssumptions(productMd) {
   if (!productMd) return [];
-  const prose = stripFences(productMd);
-  const match = prose.match(/^##\s+Assumptions\s*\r?$/mi);
-  if (!match) return [];
-  const body = prose.slice(match.index + match[0].length).split(/^## /m)[0];
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Assumptions');
+  if (!body) return [];
   const out = [];
   for (const line of body.split(/\r?\n/)) {
     const item = line.match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim();
     if (!item) continue;
     const isGuess = /\[guess\]/i.test(item.replace(/`[^`]*`/g, ' '));
-    out.push({
-      text: item.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim(),
-      isGuess,
-    });
+    const text = item.replace(/\s*\[guess\]\s*:?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (isTemplatePlaceholder(text)) continue;
+    out.push({ text, isGuess });
   }
   return out;
+}
+
+function parseDeferredScope(productMd) {
+  if (!productMd) return [];
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Capabilities\\s+and\\s+Constraints');
+  if (!body) return [];
+  const out = [];
+  const seen = new Set();
+  const pushItem = (raw) => {
+    const cleaned = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (isTemplatePlaceholder(cleaned) || /^(?:none|n\/a|—|-)$/i.test(cleaned)) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(cleaned);
+  };
+  const lines = body.split(/\r?\n/);
+  let inNestedBullet = false;
+  let inSubheading = false;
+  for (const line of lines) {
+    if (/^###\s+/.test(line)) {
+      inNestedBullet = false;
+      inSubheading = /^###\s+(?:Deferred\s+or\s+excluded|Deferred|Excluded|Out\s+of\s+scope)\s*$/i.test(line);
+      continue;
+    }
+    const labelMatch = line.match(/^\s*[-*]\s+(?:\*\*)?(?:Deferred\s+or\s+excluded|Deferred|Excluded|Out\s+of\s+scope)(?:\*\*)?:\s*(.*)$/i);
+    if (labelMatch) {
+      inNestedBullet = true;
+      inSubheading = false;
+      const inline = labelMatch[1].trim();
+      if (inline && !isTemplatePlaceholder(inline)) {
+        for (const part of inline.split(';')) pushItem(part);
+      }
+      continue;
+    }
+    if (inNestedBullet) {
+      const sub = line.match(/^\s{2,}[-*]\s+(.+)$/)?.[1];
+      if (sub) {
+        pushItem(sub);
+        continue;
+      }
+      if (line.trim() !== '') inNestedBullet = false;
+    }
+    if (inSubheading) {
+      const item = line.match(/^\s*[-*]\s+(.+)$/)?.[1];
+      if (item) pushItem(item);
+    }
+  }
+  return out.slice(0, 12);
+}
+
+function classifyEvidenceConfidence(status, source, claim) {
+  const st = String(status ?? '');
+  if (/\b(?:restricted|private[- ]only|expired|do not publish|prohibited|anonymous)\b/i.test(st)) return 'restricted';
+  if (/\b(?:draft|unknown|missing|unverified|pending|assumed|guess|tbd|gap|unconfirmed|not verified|not approved)\b/i.test(st) || /\[guess\]/i.test(String(claim ?? ''))) {
+    return 'unverified';
+  }
+  if (/\b(?:approved|verified|confirmed|supplied|permitted|published|factual|sourced)\b/i.test(st)) return 'backed';
+  if (!st && source && !/\b(?:unknown|missing|none|tbd|n\/a)\b/i.test(String(source))) return 'backed';
+  return 'unverified';
+}
+
+function parseEvidence(productMd) {
+  const empty = { items: [], summary: { total: 0, backed: 0, unverified: 0, restricted: 0 } };
+  if (!productMd) return empty;
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Evidence\\s+on\\s+Hand');
+  if (!body) return empty;
+  const items = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+    if (cells.length < 2) continue;
+    if (cells.every((c) => /^[-: ]+$/.test(c))) continue;
+    if (/^(?:claim(?:\s+or\s+material)?|material|evidence)$/i.test(cells[0])) continue;
+    const rawClaim = cells[0].replace(/[*`]/g, '').trim();
+    if (isTemplatePlaceholder(rawClaim)) continue;
+    const source = isTemplatePlaceholder(cells[1]) ? '' : cells[1].replace(/[*`]/g, '').trim();
+    const status = isTemplatePlaceholder(cells[2]) ? '' : (cells[2] ?? '').replace(/[*`]/g, '').trim();
+    const placement = isTemplatePlaceholder(cells[4]) ? '' : (cells[4] ?? '').replace(/[*`]/g, '').trim();
+    const confidence = classifyEvidenceConfidence(status, source, rawClaim);
+    items.push({
+      claim: rawClaim.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 180),
+      source: source.slice(0, 120),
+      status: status.slice(0, 80),
+      ...(placement ? { placement: placement.slice(0, 100) } : {}),
+      confidence,
+    });
+  }
+  if (!items.length) {
+    for (const line of body.split(/\r?\n/)) {
+      const bullet = line.match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim();
+      if (!bullet || isTemplatePlaceholder(bullet)) continue;
+      const confidence = classifyEvidenceConfidence(bullet, bullet, bullet);
+      items.push({
+        claim: bullet.replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 180),
+        source: '',
+        status: '',
+        confidence,
+      });
+    }
+  }
+  const capped = items.slice(0, 12);
+  const summary = {
+    total: capped.length,
+    backed: capped.filter((i) => i.confidence === 'backed').length,
+    unverified: capped.filter((i) => i.confidence === 'unverified').length,
+    restricted: capped.filter((i) => i.confidence === 'restricted').length,
+  };
+  return { items: capped, summary };
+}
+
+function parseLeadMessage(productMd) {
+  if (!productMd) return null;
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Positioning');
+  if (!body) return null;
+  const match = body.match(/^\s*[-*]\s+(?:\*\*)?(?:Recommended\s+)?Lead\s+message(?:\*\*)?:\s*(.+)$/mi);
+  if (!match) return null;
+  const raw = match[1].trim();
+  if (isTemplatePlaceholder(raw)) return null;
+  let confidence = '';
+  if (/\[guess\]|\b(?:assumed|unconfirmed|tentative)\b/i.test(raw)) confidence = 'assumed';
+  else if (/\b(?:approved|confirmed)\b/i.test(raw)) confidence = 'approved';
+  else if (/\b(?:recommended|draft)\b/i.test(raw)) confidence = 'recommended';
+  return {
+    text: raw.replace(/\s+/g, ' ').trim().slice(0, 220),
+    confidence,
+  };
+}
+
+function parseOpenQuestions(productMd) {
+  if (!productMd) return [];
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Decisions\\s+and\\s+open\\s+questions');
+  if (!body) return [];
+  const out = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+    if (cells.length < 3) continue;
+    if (cells.every((c) => /^[-: ]+$/.test(c))) continue;
+    if (/^topic$/i.test(cells[0])) continue;
+    const topic = cells[0].replace(/[*`]/g, '').trim();
+    const detail = cells[1].replace(/[*`]/g, '').trim();
+    const status = cells[2].replace(/[*`]/g, '').trim();
+    if (isTemplatePlaceholder(topic) || isTemplatePlaceholder(detail) || isTemplatePlaceholder(status)) continue;
+    if (!/\b(?:assumed|unresolved|open|pending|guess|tbd)\b/i.test(status)) continue;
+    out.push({ topic: topic.slice(0, 80), detail: detail.slice(0, 180), status: status.slice(0, 40) });
+  }
+  return out.slice(0, 6);
+}
+
+function parsePlaceholders(productMd) {
+  if (!productMd) return [];
+  const prose = stripCommentsAndFences(productMd);
+  const body = extractH2Body(prose, 'Placeholders');
+  if (!body) return [];
+  const out = [];
+  for (const line of body.split(/\r?\n/)) {
+    const item = line.match(/^\s*[-*]\s+(.+)$/)?.[1]?.trim();
+    if (!item || isTemplatePlaceholder(item)) continue;
+    out.push(item.replace(/\s+/g, ' ').trim().slice(0, 160));
+  }
+  return out.slice(0, 8);
+}
+
+function parseBrief(productMd) {
+  if (productMd === null) {
+    return {
+      present: false,
+      hasContent: false,
+      leadMessage: null,
+      assumptions: [],
+      deferred: [],
+      evidence: [],
+      evidenceSummary: { total: 0, backed: 0, unverified: 0, restricted: 0 },
+      openQuestions: [],
+      placeholders: [],
+    };
+  }
+  const assumptions = parseAssumptions(productMd);
+  const deferred = parseDeferredScope(productMd);
+  const { items: evidence, summary: evidenceSummary } = parseEvidence(productMd);
+  const leadMessage = parseLeadMessage(productMd);
+  const openQuestions = parseOpenQuestions(productMd);
+  const placeholders = parsePlaceholders(productMd);
+  const hasContent = Boolean(
+    assumptions.length
+    || deferred.length
+    || evidence.length
+    || leadMessage
+    || openQuestions.length
+    || placeholders.length,
+  );
+  return {
+    present: true,
+    hasContent,
+    leadMessage,
+    assumptions,
+    deferred,
+    evidence,
+    evidenceSummary,
+    openQuestions,
+    placeholders,
+  };
 }
 
 function parseFaces(facesMd) {
@@ -389,7 +609,8 @@ export function readReviewContext(projectRoot = process.cwd()) {
 
   const governingIdea = scalarField(lines, 'Governing Idea');
   const faces = parseFaces(facesMd);
-  const assumptions = parseAssumptions(productMd);
+  const brief = parseBrief(productMd);
+  const assumptions = brief.assumptions;
   const references = parseReferences(referencesMd, root);
   const sectionSuggestions = buildSectionSuggestions(world, antiPatterns, governingIdea);
   const fontOptions = buildFontOptions(typography, faces);
@@ -417,6 +638,7 @@ export function readReviewContext(projectRoot = process.cwd()) {
       world,
       settled,
     },
+    brief,
     assumptions,
     faces,
     references,
