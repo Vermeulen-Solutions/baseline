@@ -24,7 +24,7 @@ The SSR audit's origin is temporary and its owned process is stopped before the 
 
 Local HTTP/browser harnesses share `scripts/loopback-port.mjs`. They bind only 127.0.0.1 and use the dynamic/private port range to avoid Fetch/browser-blocked ports, including on Windows machines where `PORT=0` can return a lower number. Occupied or excluded ports are retried a bounded number of times. A child process must bind after reservation release, so a cross-process race remains possible and must fail readiness clearly. Performance deadlines are unchanged.
 
-The root `npm test` runs the exhaustive tier inventory: unit files with concurrency 2, then rehearsal files with concurrency 1. `verify:fast` and fast CI use the same unit cap. This separates bounded HTML performance checks from framework builds, installs and heavy Git subprocesses rather than increasing their time budgets.
+The root `npm test` runs the core test tiers (`unit` then `rehearsal`, with `ops` available via `npm run test:ops` or `npm run test:all`). `verify:fast` and fast CI use the same unit tier and concurrency cap. This separates bounded HTML performance checks from framework builds, installs and heavy Git subprocesses rather than increasing their time budgets.
 
 Each run writes a unique ignored `.emdash/snapshots/capture-*` directory. HTML and `.ssr-snapshot.json` preserve original URL paths, queries, HTTP status and redirect mappings so missing pages cannot pass merely because their error HTML was saved. Same-page fragments on the 404 response still receive anchor checks.
 

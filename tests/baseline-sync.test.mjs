@@ -10,11 +10,27 @@ import { pathToFileURL } from 'node:url';
 import { profileSource } from './helpers/profile-source.mjs';
 
 const fixtureSource = await profileSource();
-after(fixtureSource.dispose);
+const templateCache = new Map();
+after(async () => {
+  for (const dir of templateCache.values()) await fs.rm(dir, { recursive: true, force: true });
+  await fixtureSource.dispose();
+});
 const source = pathToFileURL(fixtureSource.root + path.sep);
+async function templateFor(profile) {
+  if (!templateCache.has(profile)) {
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), `baseline-sync-tpl-${profile}-`));
+    await initProfile({ profile, out: path.join(temp, 'site'), sourceRoot: fixtureSource.root });
+    templateCache.set(profile, temp);
+  }
+  return path.join(templateCache.get(profile), 'site');
+}
 async function fixture(run, profile = 'static') {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'baseline-sync-test-'));
-  try { const root = path.join(temp, 'site'); await initProfile({ profile, out: root, sourceRoot: fixtureSource.root }); await run(root); }
+  try {
+    const root = path.join(temp, 'site');
+    await fs.cp(await templateFor(profile), root, { recursive: true });
+    await run(root);
+  }
   finally { assert.equal(path.dirname(temp), path.resolve(os.tmpdir())); assert.ok(path.basename(temp).startsWith('baseline-sync-test-')); await fs.rm(temp, { recursive: true, force: true }); }
 }
 const readSource = transform => async relative => transform(relative, await fs.readFile(new URL(relative, source)));

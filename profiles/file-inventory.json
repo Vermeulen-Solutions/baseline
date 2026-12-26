@@ -61,8 +61,9 @@
       "static": "copy"
     },
     "tests/design-layout.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/design-craft.mjs": {
       "disposition": "shared",
@@ -149,28 +150,33 @@
       "static": "copy"
     },
     "tests/design-craft.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/check-artifact.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/artifact-lint.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/check-merge-readiness.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/check-change-contract.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/check-branch-scope.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/rehearse-media-preparation.mjs": {
       "disposition": "maintainer-only",
@@ -185,8 +191,9 @@
       "static": "copy"
     },
     "tests/media-preparation.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "docs/media-preparation.md": {
       "disposition": "shared",
@@ -477,16 +484,18 @@
       "static": "copy"
     },
     "tests/check-migration-guardrails.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/extract-motion.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/extract-motion.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/migration-html.mjs": {
       "disposition": "shared",
@@ -1312,10 +1321,6 @@
       "disposition": "shared",
       "static": "copy"
     },
-    "tests/architecture-adoption.integration.mjs": {
-      "disposition": "maintainer-only",
-      "static": "omit-until-explicitly-allowlisted"
-    },
     "tests/metadata/Media.astro": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted"
@@ -1337,12 +1342,14 @@
       "static": "copy"
     },
     "tests/world-record.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/reference-research.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/styleguide-integration.mjs": {
       "disposition": "emdash-only",
@@ -1537,8 +1544,9 @@
       "static": "copy"
     },
     "tests/design-artifact-watch.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/design-review.mjs": {
       "disposition": "shared",
@@ -1597,16 +1605,18 @@
       "static": "copy"
     },
     "tests/design-review.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/check-design-prompt.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/design-prompt-check.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/wordpress-io.mjs": {
       "disposition": "shared",
@@ -1629,8 +1639,9 @@
       "static": "copy"
     },
     "tests/wordpress-migration.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "docs/wordpress-migration.md": {
       "disposition": "shared",
@@ -1752,16 +1763,18 @@
       "static": "copy"
     },
     "tests/project-structure.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/audit-page.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/page-audit.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "docs/page-performance.md": {
       "disposition": "shared",
@@ -1776,8 +1789,9 @@
       "static": "copy"
     },
     "tests/font-preflight.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "docs/font-preflight.md": {
       "disposition": "shared",
@@ -1808,8 +1822,9 @@
       "static": "copy"
     },
     "tests/generate-icons.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "src/lib/web-manifest.ts": {
       "disposition": "shared",
@@ -1820,32 +1835,36 @@
       "static": "copy"
     },
     "tests/capture-routes.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/annotate-shot.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/annotate-shot.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/check-live-graph.test.mjs": {
       "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
     },
     "tests/check-quality-consent.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/record-motion.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/record-motion.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/retired-paths.mjs": {
       "disposition": "emdash-only",
@@ -1948,28 +1967,32 @@
       "static": "copy"
     },
     "tests/check-quality.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/copy-tells.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/copy-tells.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/html-parity.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/html-parity.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/audit-ui.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/cms-roundtrip.mjs": {
       "disposition": "maintainer-only",
@@ -1992,8 +2015,9 @@
       "static": "copy"
     },
     "tests/search.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "docs/search.md": {
       "disposition": "shared",
@@ -2136,8 +2160,9 @@
       "static": "copy"
     },
     "tests/quotes.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "src/lib/opening-hours.ts": {
       "disposition": "shared",
@@ -2148,8 +2173,9 @@
       "static": "copy"
     },
     "tests/opening-hours.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "src/lib/consent.ts": {
       "disposition": "shared",
@@ -2264,8 +2290,9 @@
       "static": "copy"
     },
     "tests/audit-composition.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "src/components/dev/ExpressiveCompare.astro": {
       "disposition": "shared",
@@ -2284,52 +2311,59 @@
       "static": "copy"
     },
     "tests/design-sheet.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/serve-static.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/serve-static.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/design-icons.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/design-icons.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/design-world.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/design-world.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/design-look.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/design-look.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/setup-impression.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/setup-impression.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/showcase-mediums.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "src/lib/media-edge-cache.mjs": {
       "disposition": "emdash-only",
@@ -2378,16 +2412,23 @@
       "static": "copy"
     },
     "tests/check-i18n-format.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/audit-motion.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
     "tests/audit-motion.test.mjs": {
-      "disposition": "shared",
-      "static": "copy"
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
+    "scripts/verify-commit.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline pre-commit static gate script for root development."
     }
   }
 }

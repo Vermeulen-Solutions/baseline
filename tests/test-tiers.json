@@ -8,15 +8,15 @@
     "reason": "Progressive-enhancement behaviour mount, deduplication, View Transition swap/BFCache lifecycle and disposal"
   },
   "component-container.test.mjs": {
-    "tier": "unit",
-    "reason": "Container API semantic component rendering, heading structure, link ownership, and proxy assertions"
+    "tier": "rehearsal",
+    "reason": "Boots Vite and Astro Container to render semantic components, heading structure, link ownership, and proxy assertions"
   },
   "media-preparation.test.mjs": {
     "tier": "rehearsal",
     "reason": "Bounded Sharp subprocesses, real image encoding, original archives and resumable file preparation"
   },
   "prepared-media-upload.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Preparation and destination-bound upload receipts, byte/metadata readback and ambiguous POST recovery"
   },
   "reading-time.test.mjs": {
@@ -24,7 +24,7 @@
     "reason": "Locale-aware reading time and prose extraction contract"
   },
   "workflow-replay.test.mjs": {
-    "tier": "unit",
+    "tier": "ops",
     "reason": "Replay freeze, bounded worker operations, immutable telemetry, archive privacy, cleanup ownership and failure classification"
   },
   "audit-baseline.test.mjs": {
@@ -36,11 +36,11 @@
     "reason": "Offline AST, report and evidence contracts"
   },
   "audit-modernize.test.mjs": {
-    "tier": "rehearsal",
-    "reason": "Git histories and real npm build lifecycle"
+    "tier": "ops",
+    "reason": "Git histories and real npm build lifecycle for legacy modernization recipe"
   },
   "audit-runtime-evidence.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Repeated Git revision, capture bundles and evidence CLI lifecycle"
   },
   "baseline-sync.test.mjs": {
@@ -48,11 +48,11 @@
     "reason": "Generated projects and staged update lifecycle"
   },
   "database-tooling.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Installed EmDash CLI, schema and database export lifecycle"
   },
   "db-seed-safe.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Installed EmDash seed CLI and SQLite fill-only/reset rehearsal on disposable databases"
   },
   "design-workflow.test.mjs": {
@@ -96,11 +96,11 @@
     "reason": "Gallery layout mathematics"
   },
   "media-infrastructure.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Media pipeline, subprocess and storage fixtures"
   },
   "meta-review.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Git registry writes and upstream simulation"
   },
   "metadata.test.mjs": {
@@ -108,11 +108,11 @@
     "reason": "Metadata and structured data projection"
   },
   "migration-acceptance.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "CLI evidence replay and filesystem refusal lifecycle"
   },
   "migration-content.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "CLI inventory reconciliation and HTTP fixtures"
   },
   "migration-cutover.test.mjs": {
@@ -120,11 +120,11 @@
     "reason": "Delta reconciliation and small in-process SQLite backup contract"
   },
   "migration-http.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Loopback HTTP timeouts, cancellation and bounded crawling"
   },
   "migration-pilot.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Complete import, defect detection, cutover and recovery lifecycle"
   },
   "partners.test.mjs": {
@@ -164,7 +164,7 @@
     "reason": "In-memory physical SQLite column counting"
   },
   "site-standards-audit.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Downstream Git, SQLite, D1 and CLI diagnosis"
   },
   "skill-sync.test.mjs": {
@@ -252,7 +252,7 @@
     "reason": "Bounded read-only native locale metadata checks, private CLI readbacks and fail-closed diagnostics"
   },
   "backup-check.test.mjs": {
-    "tier": "rehearsal",
+    "tier": "ops",
     "reason": "Neutral SQLite backup/restore and the installed native EmDash CLI seed contract; rejects wrong/missing stores without creation"
   },
   "hosted-auth.test.mjs": {

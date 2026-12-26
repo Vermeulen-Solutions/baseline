@@ -19,12 +19,12 @@ async function fixture(run) {
 }
 
 test('large photographic PNG becomes a bounded WebP stored master while the original stays intact', () => fixture(async ({ source, projectRoot, out, put }) => {
-  const width = 3840, height = 2160, raw = Buffer.alloc(width * height * 3); let seed = 17;
+  const width = 2500, height = 800, raw = Buffer.alloc(width * height * 3); let seed = 17;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; const noise = seed >>> 27, offset = (y * width + x) * 3;
     raw[offset] = 30 + Math.floor(x / width * 140) + noise; raw[offset + 1] = 45 + Math.floor(y / height * 120) + noise; raw[offset + 2] = 90 + noise;
   }
-  const original = await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer();
+  const original = await sharp(raw, { raw: { width, height, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer();
   assert.ok(original.length > 5 * 1024 * 1024, 'Fixture represents a multi-megabyte client PNG'); put('client-photo.png', original);
   const stage = out(), result = prepareImages({ source, out: stage }, { projectRoot });
   assert.equal(result.status, 'ready');

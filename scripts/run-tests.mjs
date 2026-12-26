@@ -3,10 +3,11 @@ import { availableParallelism } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-export const TEST_TIERS = Object.freeze(['unit', 'rehearsal']);
+export const TEST_TIERS = Object.freeze(['unit', 'rehearsal', 'ops']);
+export const CORE_TIERS = Object.freeze(['unit', 'rehearsal']);
 export function tierConcurrency(tier) {
   const cores = availableParallelism();
-  return tier === 'unit' ? Math.min(4, Math.max(2, cores)) : Math.min(2, Math.max(1, Math.floor(cores / 2)));
+  return tier === 'unit' ? Math.min(4, Math.max(2, cores)) : Math.min(3, Math.max(1, Math.floor(cores / 2)));
 }
 
 // Hooks export repository/index locations. Git fixtures must discover their own
@@ -16,7 +17,7 @@ export function testEnvironment(environment = process.env) {
 }
 
 export function testFiles(tier, directory = 'tests') {
-  if (!TEST_TIERS.includes(tier)) throw new Error('Use --tier unit or --tier rehearsal.');
+  if (!TEST_TIERS.includes(tier)) throw new Error('Use --tier unit, rehearsal or ops.');
   const inventory = JSON.parse(readFileSync(`${directory}/test-tiers.json`, 'utf8'));
   const files = readdirSync(directory).filter(file => file.endsWith('.test.mjs')).sort();
   const unclassified = files.filter(file => !Object.hasOwn(inventory, file));
@@ -44,8 +45,8 @@ export function testInvocation(tier, directory = 'tests') {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    if (process.argv.length !== 4 || process.argv[2] !== '--tier' || !['all', ...TEST_TIERS].includes(process.argv[3])) throw new Error('Use --tier all, unit or rehearsal.');
-    const tiers = process.argv[3] === 'all' ? TEST_TIERS : [process.argv[3]];
+    if (process.argv.length !== 4 || process.argv[2] !== '--tier' || !['all', 'core', ...TEST_TIERS].includes(process.argv[3])) throw new Error('Use --tier core, all, unit, rehearsal or ops.');
+    const tiers = process.argv[3] === 'all' ? TEST_TIERS : process.argv[3] === 'core' ? CORE_TIERS : [process.argv[3]];
     // Preserve every test and its original performance budget.
     for (const tier of tiers) {
       const { files, concurrency, args } = testInvocation(tier);

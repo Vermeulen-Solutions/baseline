@@ -155,7 +155,7 @@ test('every consolidated design-critique and refinement reference ships on all p
 test('browser design review helper ships across profiles outside verification/build', () => {
   for (const profile of PROFILE_IDS) {
     const manifest = profileManifest(profile);
-    for (const file of ['scripts/design-review.mjs', 'scripts/lib/review-overlay.js', 'scripts/audit-actionability.mjs', 'scripts/inspect-project.mjs', 'tests/design-review.test.mjs']) {
+    for (const file of ['scripts/design-review.mjs', 'scripts/lib/review-overlay.js', 'scripts/audit-actionability.mjs', 'scripts/inspect-project.mjs']) {
       assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
     }
     assert.ok(manifest.scripts.includes('design:review'), profile);
@@ -167,7 +167,7 @@ test('browser design review helper ships across profiles outside verification/bu
 test('portable artifact lint ships without an OpenDesign runtime or automatic archive scanning', () => {
   for (const profile of PROFILE_IDS) {
     const manifest = profileManifest(profile);
-    for (const file of ['scripts/check-artifact.mjs', 'tests/artifact-lint.test.mjs', 'docs/artifact-lint.md']) assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
+    for (const file of ['scripts/check-artifact.mjs', 'docs/artifact-lint.md']) assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
     assert.ok(manifest.scripts.includes('design:artifact-check'), profile);
     assert.ok(!manifest.checks.includes('design:artifact-check'), profile);
   }

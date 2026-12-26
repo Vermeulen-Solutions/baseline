@@ -72,8 +72,8 @@ and npx.cmd. These launchers avoid execution-policy friction.
    warnings exit 0 and critical failures exit 1. Use
    `node scripts/doctor.mjs --json` if npm cannot start, or NO_COLOR for plain logs.
 2. Use `npm run verify:fast` during edits, and `node --test tests/<file>.test.mjs` for a fast single-file inner loop. Classify new top-level tests with a
-   reason in tests/test-tiers.json; unit and rehearsal tiers partition the full
-   suite. Add behavior-first regression coverage for meaningful changes (including
+   reason in tests/test-tiers.json; unit, rehearsal and ops tiers partition the full
+   suite (`npm test` runs unit and rehearsal; `npm run test:ops` and `npm run test:all` include heavy database, migration and downstream-audit harnesses). Add behavior-first regression coverage for meaningful changes (including
    preservation or refusal behavior): confirm a new failing test fails for the exact
    intended root cause before writing the fix, test public behavior against real local
    SQLite databases, filesystems or local servers, and restrict mocks or stubs
@@ -103,12 +103,13 @@ and npx.cmd. These launchers avoid execution-policy friction.
    80 columns. `npm run check:docs` verifies documentation formatting.
 
 Set up the supplemental local Git hook once with `npm run setup:hooks`; it runs
-doctor and verify:fast, preserves existing hook managers and does not replace the
-final checks. [HTML integrity](docs/html-integrity.md) documents SSR capture and
+doctor and verify:commit (staged syntax/template lint plus parallel static
+checks), preserves existing hook managers and does not replace the final
+checks. [HTML integrity](docs/html-integrity.md) documents SSR capture and
 content prerequisites. Do not install CMS tooling into generated static projects
 to satisfy checks that do not apply.
 
-CI uses Node 26.15.0 (the current LTS line) with separate fast/build, lifecycle rehearsal and generated-profile
+CI uses Node 26.15.0 (the current LTS line) with separate fast/build, core rehearsal, ops-tests and generated-profile
 jobs. Fast checks enforce a 60-second budget (checkout/setup/install excluded) and
 publish timing receipts; typecheck follows the measured segment. Browser tests
 stay local and independent of push/PR CI and production/deploy commands.

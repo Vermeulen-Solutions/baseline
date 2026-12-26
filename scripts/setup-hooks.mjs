@@ -8,6 +8,14 @@ export const preCommitHook = `#!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 npm run doctor
+npm run verify:commit
+`;
+
+const previousPreCommitHook = `#!/bin/sh
+# Baseline native pre-commit: installed by npm run setup:hooks
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+npm run doctor
 npm run verify:fast
 `;
 
@@ -18,13 +26,19 @@ export function setupHooks(cwd = process.cwd()) {
   let custom = false;
   try { git(['config', '--get', 'core.hooksPath']); custom = true; }
   catch (error) { if (error.status !== 1) throw error; }
-  if (custom) throw Error('core.hooksPath is configured; integrate doctor and verify:fast in that hook manager');
+  if (custom) throw Error('core.hooksPath is configured; integrate doctor and verify:commit in that hook manager');
   const directory = git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks']);
   const target = path.join(directory, 'pre-commit');
   fs.mkdirSync(directory, { recursive: true });
   try {
     const stat = fs.lstatSync(target);
-    if (!stat.isFile() || stat.isSymbolicLink() || fs.readFileSync(target, 'utf8') !== preCommitHook) throw Error('Existing pre-commit hook preserved; integrate doctor and verify:fast manually');
+    if (!stat.isFile() || stat.isSymbolicLink()) throw Error('Existing pre-commit hook preserved; integrate doctor and verify:commit manually');
+    const existing = fs.readFileSync(target, 'utf8');
+    if (existing === previousPreCommitHook) {
+      fs.writeFileSync(target, preCommitHook, { mode: 0o755 });
+    } else if (existing !== preCommitHook) {
+      throw Error('Existing pre-commit hook preserved; integrate doctor and verify:commit manually');
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     fs.writeFileSync(target, preCommitHook, { flag: 'wx', mode: 0o755 });

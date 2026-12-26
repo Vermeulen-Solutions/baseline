@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { apply, candidates, missingImports, plan } from '../scripts/site-files.mjs';
 
-const head = file => execFileSync('git', ['show', `HEAD:${file}`]);
+const headCache = new Map();
+const head = file => {
+  if (!headCache.has(file)) headCache.set(file, execFileSync('git', ['show', `HEAD:${file}`]));
+  return headCache.get(file);
+};
 const inventory = JSON.parse(head('profiles/file-inventory.json').toString('utf8'));
 
 test('candidates are the shipped code files the site does not own', () => {
@@ -66,7 +71,7 @@ test('a site file is current, behind, edited or missing, and only untouched file
     assert.equal(managed['src/components/Form.astro'].lastUpdateCommit, result.commit);
     assert.equal(managed['src/lib/consent.ts'].sha256, 'mine', 'a file site:files did not write keeps its record');
     // A recorded file the site never touched is behind even when Baseline never committed those bytes.
-    receipt.files['src/lib/consent.ts'] = { source: 'src/lib/consent.ts', sha256: execFileSync('node', ['-e', "process.stdout.write(require('crypto').createHash('sha256').update('// my own consent\\n').digest('hex'))"]).toString(), commit: result.commit };
+    receipt.files['src/lib/consent.ts'] = { source: 'src/lib/consent.ts', sha256: createHash('sha256').update('// my own consent\n').digest('hex'), commit: result.commit };
     fs.writeFileSync(path.join(site, '.baseline/owned-files.json'), JSON.stringify(receipt));
     assert.equal(plan(site).entries.find(entry => entry.target === 'src/lib/consent.ts').status, 'behind');
     assert.throws(() => plan(site, { files: ['src/pages/index.astro'] }), /Not a Baseline-owned code file/);

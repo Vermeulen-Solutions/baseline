@@ -15,9 +15,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { diagnose, shellCheck, supportsNode } from '../scripts/doctor.mjs';
 
 test('test tiers are a disjoint exhaustive partition and stale inventories fail closed', () => {
-  const unit = testFiles('unit'), rehearsal = testFiles('rehearsal');
-  assert.equal(unit.some(file => rehearsal.includes(file)), false);
-  assert.deepEqual([...unit, ...rehearsal].sort(), readdirSync('tests').filter(file => file.endsWith('.test.mjs')).map(file => `tests/${file}`).sort());
+  const unit = testFiles('unit'), rehearsal = testFiles('rehearsal'), ops = testFiles('ops');
+  const combined = [...unit, ...rehearsal, ...ops];
+  assert.equal(new Set(combined).size, combined.length, 'Tiers must be disjoint');
+  assert.deepEqual(combined.sort(), readdirSync('tests').filter(file => file.endsWith('.test.mjs')).map(file => `tests/${file}`).sort());
   assert.throws(() => testFiles('unknown'), /Use --tier/);
   const directory = mkdtempSync(path.join(os.tmpdir(), 'baseline-tier-'));
   try {
@@ -30,6 +31,7 @@ test('test tiers are a disjoint exhaustive partition and stale inventories fail 
     writeFileSync(path.join(directory, 'test-tiers.json'), JSON.stringify({ 'new.test.mjs': { tier: 'unit', reason: 'fixture' } }));
     assert.deepEqual(testInvocation('unit', directory), { files: [`${directory}/new.test.mjs`], concurrency: tierConcurrency('unit'), args: ['--test', `--test-concurrency=${tierConcurrency('unit')}`, `${directory}/new.test.mjs`] });
     assert.throws(() => testFiles('rehearsal', directory), /No tests in rehearsal tier/);
+    assert.throws(() => testFiles('ops', directory), /No tests in ops tier/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
