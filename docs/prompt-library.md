@@ -865,10 +865,12 @@ or explicitly local-only]
 
 Read AGENTS.md (and PRODUCT.md if the site has one), then the matching recipe
 in .agents/skills/new-site-workflow/references/day-2-recipes.md. The site's own
-conventions and Art Direction Record win over the recipe's examples. Reuse the
-shipped components (docs/reusable-public-patterns.md in Baseline) before
-writing new ones, give their labels the page's language, and do not edit a
-Baseline-owned file in place: change a site copy instead.
+conventions and Art Direction Record win over the recipe's examples. Check
+Reuse or cut first before adding a new page archetype, collection, or custom
+widget: reuse an existing route, collection, or shipped component
+(docs/reusable-public-patterns.md in Baseline) when it fits, give component
+labels the page's language, and do not edit a Baseline-owned file in place:
+change a site copy instead.
 
 Record decisions you made without asking under Assumptions in PRODUCT.md, and
 mark facts nobody supplied with [[placeholder: …]] instead of inventing them.

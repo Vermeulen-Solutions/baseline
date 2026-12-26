@@ -8,13 +8,7 @@ Every recipe also starts the same way: note the commit it starts from (`git rev-
 
 ## Reuse or cut first
 
-Before adding a new page archetype, a new collection, or a new custom interactive widget to a live site, run [Reuse or cut first](discovery-and-content.md#reuse-or-cut-first) against what is already shipped:
-
-- **Before adding a page archetype:** inspect existing routes and sections to see whether an existing page can absorb the content with a small edit.
-- **Before adding a collection:** inspect existing collections (and EmDash's 50-column physical budget per table) to see whether a `select` category, an optional field, or page content fits without adding another admin list and listing route.
-- **Before adding a custom interactive widget:** inspect native HTML controls (`<details>`, `<dialog>`, `popover`), [shipped primitives](../../astro-site-design/references/shipped-primitives.md), and `src/components/` for a reusable match.
-
-When a simpler reuse or cut covers the visitor task, present it alongside the requested addition with the tradeoff in maintenance and editor effort before creating the new files or schema.
+Before adding a new page archetype, collection, or custom interactive widget to a live site, run [Reuse or cut first](discovery-and-content.md#reuse-or-cut-first) against the already-shipped routes, collections, and components in `src/components/`. When a simpler merge, reuse, or scope cut covers the visitor task, present it alongside the requested addition before creating new files or schemas, and record the choice in the site's brief (`PRODUCT.md` when adopted, or `AGENTS.md` / the active maintenance plan).
 
 ## Refresh dated content
 

@@ -27,7 +27,7 @@ Execute the same specialist skills and CLI gates as Standard (`check:art-directi
    - **Checkpoint A Handoff Prompt:**
      > **Express Checkpoint A Complete: Brief, Platform & Content Schema Ready**
      > - **Platform Profile & Hosting:** [static / static-sveltia / emdash; chosen host]
-     > - **Collections & Routes:** [List collections and routes]
+     > - **Collections & Routes:** [List collections, routes, and any reuse or cut options proposed]
      >
      > Next is **Checkpoint B (Stages 4–4.5: Art Direction & Component Calibration)**.
      > **Visual direction:** [Recommend one direction from the brief in plain language, with its density and shared spacing defaults; judged references and the side-by-side comparison of two or three directions follow at Checkpoint B. References are found by the agent; ask only for identity information that changes the direction.]
