@@ -228,10 +228,9 @@ export function normalizeRoute(page) {
 const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
-  'Testimonials', 'Pricing', 'FAQ', 'Proof / Stats', 'Feature split', 'Process',
-  'Team', 'Gallery', 'CTA', 'Logo strip', 'Contact', 'Custom',
+  'Editorial band', 'Feature split', 'Index / List', 'Gallery', 'Proof',
+  'Schedule / Facts', 'Process', 'Team', 'Contact', 'Custom',
 ]);
-const ALLOWED_SECTION_TYPES = new Set(SECTION_TYPES);
 const ALLOWED_INTENT_TAGS = new Set(REMIX_INTENT_TAGS);
 const STYLE_ALLOWLIST = ['fontSize', 'lineHeight', 'fontWeight', 'color', 'backgroundColor', 'padding', 'gap', 'borderRadius'];
 
@@ -414,8 +413,8 @@ export function sanitizeCommentInput(body) {
       if (!anchorSelector) return undefined;
       const position = body.insertSpec.position === 'before' ? 'before' : 'after';
       const anchorLabel = String(body.insertSpec.anchorLabel ?? '').trim().slice(0, 80);
-      const rawType = String(body.insertSpec.sectionType ?? '').trim();
-      const sectionType = ALLOWED_SECTION_TYPES.has(rawType) ? rawType : 'Custom';
+      const rawType = String(body.insertSpec.sectionType ?? '').replace(/[\r\n\t\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const sectionType = rawType || 'Custom';
       return { position, anchorSelector, anchorLabel, sectionType };
     })()
     : undefined;

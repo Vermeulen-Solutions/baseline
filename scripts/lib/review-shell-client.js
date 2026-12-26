@@ -77,11 +77,18 @@
   const fullBtn = document.querySelector('[data-full]');
 
   const tabs = Array.from(document.querySelectorAll('[role="tab"][data-tab]'));
+  const tuneToggle = document.getElementById('tune-toggle');
+  const tuneClose = document.getElementById('tune-close');
+  const harnessContent = document.getElementById('harness-content');
+  const harnessRefresh = document.getElementById('harness-refresh');
+  const harnessTabDot = document.getElementById('harness-tab-dot');
+  const moodFontHint = document.getElementById('mood-font-hint');
   const railPanes = {
-    design: document.getElementById('pane-design'),
-    layers: document.getElementById('pane-layers'),
-    remix: document.getElementById('pane-remix'),
     notes: document.getElementById('pane-notes'),
+    harness: document.getElementById('pane-harness'),
+    remix: document.getElementById('pane-remix'),
+    layers: document.getElementById('pane-layers'),
+    design: document.getElementById('pane-design'),
   };
 
   let curWidth = __BR_CFG__.width;
@@ -106,7 +113,9 @@
   let activePane = 'desktop';
   let syncScroll = true;
   let lastPath = __BR_CFG__.path;
-  let activeTab = 'design';
+  let activeTab = 'notes';
+  let lastMainTab = 'notes';
+  let reviewContext = null;
   let railOpen = window.innerWidth >= 820;
   const diagByFrame = new Map();
 
@@ -193,12 +202,16 @@
   const selectTab = (tabName) => {
     if (!railPanes[tabName]) return;
     activeTab = tabName;
+    if (tabName !== 'design') lastMainTab = tabName;
     if (!railOpen) setRailOpen(true);
     for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === tabName));
+    if (tuneToggle) tuneToggle.setAttribute('aria-pressed', String(tabName === 'design'));
     for (const [k, el] of Object.entries(railPanes)) el.hidden = k !== tabName;
     if (tabName === 'design') {
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-mood' });
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-tuner' });
+    } else if (tabName === 'harness') {
+      loadReviewContext();
     } else if (tabName === 'layers') {
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-sections' });
     } else if (tabName === 'notes') {
@@ -206,6 +219,13 @@
     }
   };
   for (const t of tabs) t.addEventListener('click', () => selectTab(t.dataset.tab));
+  if (tuneToggle) {
+    tuneToggle.addEventListener('click', () => {
+      if (activeTab === 'design' && railOpen) selectTab(lastMainTab || 'notes');
+      else selectTab('design');
+    });
+  }
+  if (tuneClose) tuneClose.addEventListener('click', () => selectTab(lastMainTab || 'notes'));
 
   const clampWidth = (n) => Math.min(1600, Math.max(320, Math.round(Number(n) || 390)));
   const currentPath = () => {
@@ -829,7 +849,7 @@
 
   const moodInitialBaseline = { colors: {}, radiusPx: null };
   const moodBaseline = { colors: {}, radiusPx: null };
-  const moodState = { colors: {}, displayScale: 1, rhythmScale: 1, radiusPx: null, fontPair: '' };
+  const moodState = { colors: {}, displayScale: 1, rhythmScale: 1, radiusPx: null, fontPair: '', fontSpec: null };
   let moodBaselineFrozen = false;
   let tunerChanges = [];
 
@@ -1032,6 +1052,9 @@
   });
   moodFont.addEventListener('change', () => {
     moodState.fontPair = moodFont.value;
+    const opts = Array.isArray(reviewContext?.fontOptions) ? reviewContext.fontOptions : [];
+    const match = opts.find((o) => o.id === moodFont.value);
+    moodState.fontSpec = match && match.id ? { display: match.display, body: match.body } : null;
     broadcastMood();
   });
   moodReset.addEventListener('click', () => {
@@ -1045,6 +1068,7 @@
     moodState.rhythmScale = 1;
     moodState.radiusPx = null;
     moodState.fontPair = '';
+    moodState.fontSpec = null;
     moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
     moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
     moodRadius.value = String(moodBaseline.radiusPx ?? 16);
@@ -1111,7 +1135,7 @@
         moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
         moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
         if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
-        moodState.fontPair = ''; moodFont.value = '';
+        moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
         tunerChanges = [];
         for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
         moodSend.textContent = 'Sent!';
@@ -1142,12 +1166,13 @@
   const insertN2 = document.getElementById('insert-n2');
   const insertN3 = document.getElementById('insert-n3');
   const insertSubmit = document.getElementById('insert-submit');
-  const SECTION_TYPES = ['Testimonials', 'Pricing', 'FAQ', 'Proof / Stats', 'Feature split', 'Process', 'Team', 'Gallery', 'CTA', 'Logo strip', 'Contact', 'Custom'];
+  const DEFAULT_SECTION_TYPES = ['Editorial band', 'Feature split', 'Index / List', 'Gallery', 'Proof', 'Schedule / Facts', 'Process', 'Team', 'Contact', 'Custom'];
+  let sectionChipOptions = DEFAULT_SECTION_TYPES.map((label) => ({ label, source: 'default' }));
   let orderBaseline = [];
   let orderCurrent = [];
   let insertAnchor = null;
   let insertPosition = 'after';
-  let insertType = 'Testimonials';
+  let insertType = sectionChipOptions[0].label;
   let insertCount = 3;
 
   const syncInsertPos = () => {
@@ -1159,16 +1184,270 @@
     insertN2.setAttribute('aria-pressed', String(insertCount === 2));
     insertN3.setAttribute('aria-pressed', String(insertCount === 3));
   };
-  for (const name of SECTION_TYPES) {
-    const chip = document.createElement('button');
-    chip.type = 'button'; chip.className = 'chip'; chip.textContent = name;
-    chip.setAttribute('aria-pressed', String(name === insertType));
-    chip.addEventListener('click', () => {
-      insertType = name;
-      for (const c of insertTypesEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c.textContent === name));
-    });
-    insertTypesEl.appendChild(chip);
-  }
+  const renderInsertTypes = (suggestions) => {
+    const next = Array.isArray(suggestions) && suggestions.length
+      ? suggestions
+      : DEFAULT_SECTION_TYPES.map((label) => ({ label, source: 'default' }));
+    sectionChipOptions = next;
+    if (!next.some((item) => item.label === insertType)) insertType = next[0].label;
+    insertTypesEl.innerHTML = '';
+    for (const item of next) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = item.source === 'world' ? 'chip chip--world' : 'chip';
+      chip.textContent = item.label;
+      if (item.source === 'world') chip.title = 'From this site\'s World inventory';
+      chip.setAttribute('aria-pressed', String(item.label === insertType));
+      chip.addEventListener('click', () => {
+        insertType = item.label;
+        for (const c of insertTypesEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c.textContent === item.label));
+      });
+      insertTypesEl.appendChild(chip);
+    }
+  };
+  renderInsertTypes(sectionChipOptions);
+
+  const populateFontOptions = (fontOptions) => {
+    if (!moodFont) return;
+    const prev = moodFont.value;
+    const opts = Array.isArray(fontOptions) && fontOptions.length
+      ? fontOptions
+      : [{ id: '', label: 'Keep site fonts', display: '', body: '', source: 'site' }];
+    moodFont.innerHTML = '';
+    for (const item of opts) {
+      const opt = document.createElement('option');
+      opt.value = item.id || '';
+      opt.textContent = item.label || 'Keep site fonts';
+      moodFont.appendChild(opt);
+    }
+    moodFont.value = opts.some((o) => (o.id || '') === prev) ? prev : '';
+    if (moodFontHint) {
+      if (opts.length <= 1) {
+        moodFontHint.textContent = 'Add faces via design:world -- faces to preview candidates here.';
+        moodFontHint.hidden = false;
+      } else {
+        moodFontHint.textContent = (opts.length - 1) + ' site candidate(s) from AGENTS.md / faces.md';
+        moodFontHint.hidden = false;
+      }
+    }
+  };
+
+  const renderHarnessContext = (ctx) => {
+    if (!harnessContent) return;
+    harnessContent.innerHTML = '';
+    const stack = document.createElement('div');
+    stack.className = 'harness-stack';
+    const guesses = (ctx?.assumptions || []).filter((a) => a.isGuess);
+    if (harnessTabDot) harnessTabDot.hidden = guesses.length === 0;
+
+    if (!ctx || !ctx.present) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-hint';
+      empty.textContent = 'No ## Art Direction Record found in AGENTS.md yet. Save one before visual rollout so intent, decisions, and settled rules appear here.';
+      stack.appendChild(empty);
+      harnessContent.appendChild(stack);
+      return;
+    }
+
+    const rec = ctx.record || {};
+    if (ctx.isLaneStub) {
+      const stub = document.createElement('div');
+      stub.className = 'harness-card harness-card--warn';
+      const st = document.createElement('div');
+      st.className = 'harness-v';
+      st.textContent = 'Art Direction Record still holds lane defaults. Replace it with this site\'s own decisions.';
+      stub.appendChild(st);
+      stack.appendChild(stub);
+    }
+
+    const kvFields = [
+      ['Aesthetic Lane', rec.lane],
+      ['Governing Idea', rec.governingIdea],
+      ['Narrative Metaphor', rec.metaphor],
+      ['Motion Tier', rec.motionTier],
+      ['Typography', rec.typography?.raw],
+      ['Layout Grid', rec.layoutGrid],
+      ['Header', rec.header],
+    ].filter(([, v]) => Boolean(v));
+    if (kvFields.length) {
+      const card = document.createElement('div');
+      card.className = 'harness-card';
+      for (const [k, v] of kvFields) {
+        const row = document.createElement('div');
+        row.className = 'harness-kv';
+        const ke = document.createElement('span'); ke.className = 'harness-k'; ke.textContent = k;
+        const ve = document.createElement('span'); ve.className = 'harness-v'; ve.textContent = v;
+        row.append(ke, ve);
+        card.appendChild(row);
+      }
+      stack.appendChild(card);
+    }
+
+    if (guesses.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sec';
+      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Unconfirmed [guess] (' + guesses.length + ')';
+      sec.appendChild(h);
+      for (const g of guesses) {
+        const box = document.createElement('div');
+        box.className = 'harness-guess';
+        box.textContent = g.text;
+        sec.appendChild(box);
+      }
+      stack.appendChild(sec);
+    }
+
+    if (Array.isArray(rec.decisions) && rec.decisions.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sec';
+      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Decisions (Easy vs. Ours)';
+      sec.appendChild(h);
+      for (const d of rec.decisions) {
+        const box = document.createElement('div');
+        box.className = 'harness-decision';
+        if (d.easy && d.ours) {
+          if (d.category) {
+            const cat = document.createElement('span'); cat.className = 'harness-k'; cat.textContent = d.category;
+            box.appendChild(cat);
+          }
+          const eLine = document.createElement('div'); eLine.className = 'harness-decision__easy'; eLine.textContent = 'Easy: ' + d.easy;
+          const oLine = document.createElement('div'); oLine.className = 'harness-decision__ours'; oLine.textContent = 'Ours: ' + d.ours;
+          box.append(eLine, oLine);
+        } else {
+          box.textContent = d.raw;
+        }
+        sec.appendChild(box);
+      }
+      stack.appendChild(sec);
+    }
+
+    if (Array.isArray(rec.antiPatterns) && rec.antiPatterns.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sec';
+      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Site Anti-Patterns';
+      const ul = document.createElement('ul'); ul.className = 'harness-ban-list';
+      for (const ban of rec.antiPatterns) {
+        const li = document.createElement('li'); li.className = 'harness-ban'; li.textContent = ban;
+        ul.appendChild(li);
+      }
+      sec.append(h, ul);
+      stack.appendChild(sec);
+    }
+
+    if (Array.isArray(rec.settled) && rec.settled.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sec';
+      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Settled Treatments (' + rec.settled.length + ')';
+      sec.appendChild(h);
+      for (const s of rec.settled) {
+        const box = document.createElement('div');
+        box.className = 'harness-settled';
+        const title = document.createElement('strong');
+        title.textContent = s.title || s.text;
+        box.appendChild(title);
+        if (s.why) {
+          const why = document.createElement('div');
+          why.className = 'harness-settled__why';
+          why.textContent = 'Why: ' + s.why;
+          box.appendChild(why);
+        } else if (s.title && s.text) {
+          const note = document.createElement('div');
+          note.className = 'harness-settled__why';
+          note.textContent = s.text;
+          box.appendChild(note);
+        }
+        if (s.source) {
+          const src = document.createElement('div');
+          src.className = 'size';
+          src.textContent = s.source;
+          box.appendChild(src);
+        }
+        const imgs = [
+          ...(s.doImages || []).slice(0, 2).map((p) => ({ rel: p, kind: 'Do' })),
+          ...(s.avoidImages || []).slice(0, 1).map((p) => ({ rel: p, kind: 'Avoid' })),
+        ];
+        if (imgs.length) {
+          const grid = document.createElement('div');
+          grid.className = 'harness-thumbs';
+          for (const im of imgs) {
+            const url = '/__review/context-asset/' + im.rel.split('/').map(encodeURIComponent).join('/');
+            const a = document.createElement('a');
+            a.className = im.kind === 'Avoid' ? 'harness-thumb harness-thumb--avoid' : 'harness-thumb';
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = im.kind + ': ' + (s.title || im.rel);
+            img.loading = 'lazy';
+            const cap = document.createElement('span');
+            cap.textContent = im.kind;
+            a.append(img, cap);
+            grid.appendChild(a);
+          }
+          box.appendChild(grid);
+        }
+        if (s.avoidNote) {
+          const av = document.createElement('div');
+          av.className = 'size';
+          av.style.color = '#fca5a5';
+          av.textContent = 'Avoid: ' + s.avoidNote;
+          box.appendChild(av);
+        }
+        sec.appendChild(box);
+      }
+      stack.appendChild(sec);
+    }
+
+    if (Array.isArray(ctx.references) && ctx.references.length) {
+      const sec = document.createElement('div');
+      sec.className = 'sec';
+      const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Selected References (' + ctx.references.length + ')';
+      sec.appendChild(h);
+      for (const ref of ctx.references) {
+        const card = document.createElement('div');
+        card.className = 'harness-card';
+        const t = document.createElement('strong'); t.textContent = ref.label;
+        card.appendChild(t);
+        if (ref.note) {
+          const n = document.createElement('div'); n.className = 'harness-v'; n.textContent = ref.note;
+          card.appendChild(n);
+        }
+        if (ref.images?.length) {
+          const grid = document.createElement('div');
+          grid.className = 'harness-thumbs';
+          for (const rel of ref.images.slice(0, 2)) {
+            const url = '/__review/context-asset/' + rel.split('/').map(encodeURIComponent).join('/');
+            const a = document.createElement('a');
+            a.className = 'harness-thumb';
+            a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            const img = document.createElement('img');
+            img.src = url; img.alt = ref.label; img.loading = 'lazy';
+            a.appendChild(img);
+            grid.appendChild(a);
+          }
+          card.appendChild(grid);
+        }
+        sec.appendChild(card);
+      }
+      stack.appendChild(sec);
+    }
+
+    harnessContent.appendChild(stack);
+  };
+
+  const loadReviewContext = async () => {
+    try {
+      const res = await fetch('/__review/context');
+      if (!res.ok) return;
+      reviewContext = await res.json();
+      renderHarnessContext(reviewContext);
+      renderInsertTypes(reviewContext.sectionSuggestions);
+      populateFontOptions(reviewContext.fontOptions);
+    } catch {}
+  };
+  if (harnessRefresh) harnessRefresh.addEventListener('click', () => loadReviewContext());
+  loadReviewContext();
   const openInsertComposer = (anchor, position = 'after') => {
     if (!anchor) return;
     insertAnchor = anchor;
@@ -1865,7 +2144,7 @@
           moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
           moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
           if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
-          moodState.fontPair = ''; moodFont.value = '';
+          moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
           tunerChanges = [];
           for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
         }
@@ -2365,10 +2644,11 @@
       { label: 'Viewport: 390px', kbd: '5', run: () => applyWidth(390) },
       { label: 'View: Page', kbd: '', run: () => setViewMode('page') },
       { label: 'View: Site overview', kbd: '', run: () => setViewMode('site') },
-      { label: 'Tab: Design', kbd: '', run: () => selectTab('design') },
-      { label: 'Tab: Layers', kbd: '', run: () => selectTab('layers') },
-      { label: 'Tab: Remix', kbd: '', run: () => selectTab('remix') },
       { label: 'Tab: Notes & Send', kbd: '', run: () => selectTab('notes') },
+      { label: 'Tab: Harness (Brief & Rules)', kbd: '', run: () => selectTab('harness') },
+      { label: 'Tab: Remix', kbd: '', run: () => selectTab('remix') },
+      { label: 'Tab: Layers', kbd: '', run: () => selectTab('layers') },
+      { label: 'Toggle Tune sliders', kbd: 'T', run: () => (activeTab === 'design' && railOpen ? selectTab(lastMainTab || 'notes') : selectTab('design')) },
       { label: 'Exit active tool', kbd: 'Esc', run: () => clearAllCanvasTools() },
     ];
     for (const key of Object.keys(STRESS_LABELS)) {
@@ -2459,6 +2739,10 @@
     else if (lower === 'e') triggerCanvasCmd('copy-edit');
     else if (lower === 'g') triggerCanvasCmd('guides');
     else if (lower === 'p') triggerCanvasCmd('pause-motion');
+    else if (lower === 't') {
+      if (activeTab === 'design' && railOpen) selectTab(lastMainTab || 'notes');
+      else selectTab('design');
+    }
     else if (lower === '1') setMode({ dual: true, compare: false });
     else if (lower === '2') setMode({ dual: false, compare: false, full: true });
     else if (lower === '3') applyWidth(1440);
@@ -2487,7 +2771,7 @@
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const lower = e.key.toLowerCase();
-    if (['c', 'r', 'e', 'g', 'p', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || e.key === '?') {
+    if (['c', 'r', 'e', 'g', 'p', 't', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || e.key === '?') {
       e.preventDefault();
       runShellShortcut(e.key === '?' ? '?' : lower);
     }

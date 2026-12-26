@@ -11,7 +11,7 @@ Run autonomous, bounded evaluation iterations against `npm run design:review` an
 
 | Read when | Reference |
 | --- | --- |
-| Running Phase A: Studio Shell v3 controls, docked right inspector rail (`Design`, `Layers`, `Remix`, `Notes`), SSE `/__review/events` sync, `+ Add section`, and `wait` protocol verification | [references/phase-a-workflow-script.md](references/phase-a-workflow-script.md) |
+| Running Phase A: Studio Shell v3 controls, docked right inspector rail (`Notes`, `Harness`, `Remix`, `Layers` plus top-bar `Tune`), SSE `/__review/events` sync, `+ Add section`, and `wait` protocol verification | [references/phase-a-workflow-script.md](references/phase-a-workflow-script.md) |
 | Running Phase B: design quality, per-section screenshots, design critiques, and Owner feedback fidelity | [references/phase-b-design-evaluation.md](references/phase-b-design-evaluation.md) |
 | Compiling the end-of-iteration findings report before opening a fix pull request | [references/report-template.md](references/report-template.md) |
 
@@ -32,7 +32,7 @@ Keep the three roles strictly isolated across separate agent contexts so the Imp
 | --- | --- | --- | --- |
 | **Orchestrator** | Antigravity Orchestrator (**Gemini Neon 4 high**) | Baseline repo worktree, trial folder, metrics scripts, screenshots | Cloning frozen checkpoint fixtures, starting/stopping `BASELINE_SOURCE_LOC=1` Astro + `design:review` servers cleanly by PID, dispatching turns, capturing per-section screenshots and metrics, enforcing round caps, compiling the iteration report, and opening the fix PR in a worktree |
 | **Implementer** | Isolated subagent (**Gemini Hydrogen 4 high**) with shell and file tools | Only the active trial site folder and Baseline's checked-in `.agents/skills/` (never the Owner Persona card or rubric) | Writing or revising concepts/sections, waiting on `npm run design:review -- wait`, processing pinned comments (`list`, `ack`, code edits, `resolve`, `reply`), and logging skill or CLI friction |
-| **Owner Persona** | Built-in `browser` subagent | Only `http://127.0.0.1:<port>/__review/shell?path=/&dual=1` and the Phase A script or Phase B persona card | Operating the live Studio Shell v3 UI (`Dual | Full | 1440 | 768 | 390`, `Inspect` popover, floating mode pill `Comment | Remix | Edit text`, and docked right inspector tabs `Design`, `Layers`, `Remix`, `Notes`) |
+| **Owner Persona** | Built-in `browser` subagent | Only `http://127.0.0.1:<port>/__review/shell?path=/&dual=1` and the Phase A script or Phase B persona card | Operating the live Studio Shell v3 UI (`Dual | Full | 1440 | 768 | 390`, `Tune` toggle, `Inspect` popover, floating mode pill `Comment | Remix | Edit text`, and docked right inspector tabs `Notes`, `Harness`, `Remix`, `Layers`) |
 
 Owner Persona runs inside the built-in browser subagent with zero filesystem, terminal, or code access.
 

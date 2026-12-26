@@ -1201,14 +1201,6 @@
     }
 
     _applyMood(mood) {
-      const fontMap = {
-        'space-inter': { display: '"Space Grotesk", system-ui, sans-serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap' },
-        'instrument-inter': { display: '"Instrument Serif", Georgia, serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;700&display=swap' },
-        'syne-dm': { display: '"Syne", system-ui, sans-serif', body: '"DM Sans", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Syne:wght@600;700;800&display=swap' },
-        'fraunces-jakarta': { display: '"Fraunces", Georgia, serif', body: '"Plus Jakarta Sans", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;700&display=swap' },
-        'jakarta-inter': { display: '"Plus Jakarta Sans", system-ui, sans-serif', body: '"Inter", system-ui, sans-serif', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap' },
-      };
-
       const rootVars = [];
       if (mood.colors && typeof mood.colors === 'object') {
         for (const [k, v] of Object.entries(mood.colors)) {
@@ -1221,28 +1213,27 @@
         rootVars.push(`--radius-card: ${Math.max(0, Math.min(48, Math.round(mood.radiusPx)))}px !important;`);
       }
 
-      const fontSpec = mood.fontPair && fontMap[mood.fontPair] ? fontMap[mood.fontPair] : null;
+      const rawSpec = mood.fontSpec && typeof mood.fontSpec === 'object' ? mood.fontSpec : null;
+      const safeFontVal = (val) => {
+        const s = String(val ?? '').trim();
+        return s && !/[{};<>]/.test(s) && s.length <= 160 ? s : '';
+      };
+      const fontSpec = rawSpec && (safeFontVal(rawSpec.display) || safeFontVal(rawSpec.body))
+        ? { display: safeFontVal(rawSpec.display), body: safeFontVal(rawSpec.body) }
+        : null;
       const fontLinkId = '__br-mood-fonts';
-      let link = document.getElementById(fontLinkId);
+      const link = document.getElementById(fontLinkId);
+      if (link) link.remove();
       if (fontSpec) {
-        if (!link && document.head) {
-          link = document.createElement('link');
-          link.id = fontLinkId;
-          link.rel = 'stylesheet';
-          document.head.appendChild(link);
-        }
-        if (link && link.getAttribute('href') !== fontSpec.href) link.href = fontSpec.href;
-        rootVars.push(`--font-display: ${fontSpec.display} !important;`);
-        rootVars.push(`--font-body: ${fontSpec.body} !important;`);
-      } else if (link) {
-        link.remove();
+        if (fontSpec.display) rootVars.push(`--font-display: ${fontSpec.display} !important;`);
+        if (fontSpec.body) rootVars.push(`--font-body: ${fontSpec.body} !important;`);
       }
 
       const cssLines = [];
       if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
       if (fontSpec) {
-        cssLines.push(`body { font-family: ${fontSpec.body} !important; }`);
-        cssLines.push(`h1, h2, h3 { font-family: ${fontSpec.display} !important; }`);
+        if (fontSpec.body) cssLines.push(`body { font-family: ${fontSpec.body} !important; }`);
+        if (fontSpec.display) cssLines.push(`h1, h2, h3 { font-family: ${fontSpec.display} !important; }`);
       }
 
       // Display scale dial (safe on clamp() values by scaling captured baseline px)

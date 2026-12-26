@@ -35,6 +35,8 @@ import {
   applyTokenToCssFile,
   loadOverlayBundle,
   createReviewServer,
+  readReviewContext,
+  resolveContextAsset,
 } from '../scripts/design-review.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
 import {
@@ -1208,8 +1210,12 @@ test('phase 3 Mood and Token Studio renders outer drawer, live WCAG contrast, ma
   const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
   const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
-  assert.match(shellHtml, /id="tab-design"/);
+  assert.match(shellHtml, /id="tab-notes"[^>]*aria-selected="true"/);
+  assert.match(shellHtml, /id="tab-harness"/);
+  assert.match(shellHtml, /id="pane-harness"/);
+  assert.match(shellHtml, /id="tune-toggle"/);
   assert.match(shellHtml, /id="pane-design"/);
+  assert.doesNotMatch(shellHtml, /Space Grotesk \+ Inter|Instrument Serif \+ Inter|Syne \+ DM Sans|Fraunces \+ Plus Jakarta Sans/);
   assert.match(shellHtml, /id="mood-display"/);
   assert.match(shellHtml, /id="mood-rhythm"/);
   assert.match(shellHtml, /id="mood-radius"/);
@@ -1461,7 +1467,7 @@ test('insert section flow: kind:insert sanitization, formatText, CLI flags, and 
   const fallback = sanitizeCommentInput({
     kind: 'insert',
     page: '/',
-    insertSpec: { position: 'sideways', anchorSelector: '#work', sectionType: 'NotAType' },
+    insertSpec: { position: 'sideways', anchorSelector: '#work', sectionType: '   ' },
   });
   assert.equal(fallback.insertSpec.position, 'after');
   assert.equal(fallback.insertSpec.sectionType, 'Custom');
@@ -1913,6 +1919,170 @@ test('review shell splitters and overlay expose keyboard, IME, cancel and scroll
   assert.match(overlayJs, /startPageY:\s*event\.clientY \+ sy/);
 });
 
+test('review-context parses Art Direction Record, settled exemplars, guesses, faces, and de-templates canvas options', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-context-'));
+  const storePath = path.join(dir, 'audit', 'review-comments.json');
+  const siteDir = path.join(dir, 'concepts');
+  const settledDir = path.join(dir, 'audit', 'settled');
+  const refsDir = path.join(dir, 'audit', 'references');
+  const worldDir = path.join(dir, 'audit', 'world');
+  mkdirSync(siteDir, { recursive: true });
+  mkdirSync(settledDir, { recursive: true });
+  mkdirSync(refsDir, { recursive: true });
+  mkdirSync(worldDir, { recursive: true });
+
+  const TINY_PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+    'base64',
+  );
+  writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Workshop</h1></section></main></body></html>');
+  writeFileSync(path.join(settledDir, 'schedule-1440.png'), TINY_PNG);
+  writeFileSync(path.join(settledDir, 'schedule-avoid.png'), TINY_PNG);
+  writeFileSync(path.join(refsDir, 'ref-a-1440.png'), TINY_PNG);
+  writeFileSync(path.join(dir, 'secret.png'), TINY_PNG);
+  writeFileSync(
+    path.join(settledDir, 'schedule.md'),
+    [
+      '# Settled: Weekly Schedule',
+      '',
+      '- **Source:** `src/components/Schedule.astro` (`.schedule`)',
+      '- **Why:** Visitors scan sessions by day before comparing levels.',
+      '- **Tokens:** `--color-page`, `--spacing-content`',
+      '- **Do:** `audit/settled/schedule-1440.png`',
+      '- **Avoid:** `audit/settled/schedule-avoid.png` — stacked card boxes hid Tuesday slots',
+    ].join('\n'),
+  );
+  writeFileSync(
+    path.join(worldDir, 'faces.md'),
+    [
+      '# Faces',
+      '- Bricolage Grotesque (`bricolage-grotesque`): sturdy display lettering',
+      '- Newsreader (`newsreader`): crisp editorial serif',
+    ].join('\n'),
+  );
+  writeFileSync(
+    path.join(refsDir, 'references.md'),
+    [
+      '# References',
+      '### Selected',
+      '| id | note | capture |',
+      '| --- | --- | --- |',
+      '| Ref A | Wide ruled index with clear hierarchy | `audit/references/ref-a-1440.png` |',
+    ].join('\n'),
+  );
+  writeFileSync(
+    path.join(dir, 'PRODUCT.md'),
+    [
+      '# Brief',
+      '## Assumptions',
+      '- [guess] Keep footer to a single horizontal strip',
+      '- Confirmed multilingual layout',
+    ].join('\n'),
+  );
+  writeFileSync(
+    path.join(dir, 'AGENTS.md'),
+    [
+      '# Site rules',
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Atelier & Craft — tactile print register',
+      '- **Narrative Metaphor:** The kiln firing log pinned beside the workbench',
+      '- **Governing Idea:** Every glaze and firing recorded as a ledger entry',
+      '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+      '- **Token Physics:**',
+      '  - Canvas: Warm unbleached stock',
+      '  - Action/Accent: Kiln cobalt',
+      '  - Borders: 1px hairline rules',
+      '  - Spatial Density: Standard',
+      '- **Site Anti-Patterns:** No 50/50 split hero; No FAQ accordion blocks',
+      '- **Motion Tier:** editorial — calm scroll reveals',
+      '- **Decisions:**',
+      '  - Look. Easy: Generic card grid. Ours: Ruled firing ledger with specimen swatches.',
+      '  - Feature. Easy: Static gallery. Ours: Filterable glaze index.',
+      '  - Content. Easy: Marketing blurb. Ours: Real firing dates and clay bodies.',
+      '- **World:**',
+      '  - Source object: Ceramic test tile',
+      '  - Inventory: Firing log; Glaze test wall; Bench register',
+      '  - Objects: Opening ledger; Specimen strip',
+      '  - Surfaces: Warm paper',
+      '  - Motion: Gentle ink fade',
+      '- **Settled Treatments:**',
+      '  - Weekly schedule: ruled rows (owner, 2026-12-20) -> `audit/settled/schedule.md`',
+    ].join('\n'),
+  );
+
+  const ctx = readReviewContext(dir);
+  assert.equal(ctx.present, true);
+  assert.equal(ctx.isLaneStub, false);
+  assert.equal(ctx.record.governingIdea, 'Every glaze and firing recorded as a ledger entry');
+  assert.equal(ctx.record.decisions.length, 3);
+  assert.equal(ctx.record.decisions[0].category, 'Look');
+  assert.equal(ctx.record.decisions[0].easy, 'Generic card grid');
+  assert.equal(ctx.record.antiPatterns.length, 2);
+  assert.equal(ctx.record.settled.length, 1);
+  assert.equal(ctx.record.settled[0].why, 'Visitors scan sessions by day before comparing levels.');
+  assert.deepEqual(ctx.record.settled[0].doImages, ['audit/settled/schedule-1440.png']);
+  assert.deepEqual(ctx.record.settled[0].avoidImages, ['audit/settled/schedule-avoid.png']);
+  assert.equal(ctx.assumptions.filter((a) => a.isGuess).length, 1);
+  assert.equal(ctx.references.length, 1);
+  assert.deepEqual(ctx.references[0].images, ['audit/references/ref-a-1440.png']);
+
+  // Dynamic section suggestions put World inventory first and strip banned Feature split
+  const labels = ctx.sectionSuggestions.map((s) => s.label);
+  assert.equal(labels[0], 'Firing log');
+  assert.equal(ctx.sectionSuggestions[0].source, 'world');
+  assert.ok(!labels.includes('Feature split'));
+  assert.ok(!labels.includes('FAQ'));
+
+  // Dynamic font options come from record + faces.md with zero hardcoded startup pairings
+  assert.equal(ctx.fontOptions[0].label, 'Keep site fonts');
+  assert.ok(ctx.fontOptions.some((f) => /Newsreader/.test(f.label)));
+  assert.ok(ctx.fontOptions.some((f) => /Bricolage Grotesque/.test(f.label)));
+  assert.ok(!ctx.fontOptions.some((f) => /Space Grotesk|Syne|Fraunces|Instrument Serif/.test(f.label)));
+
+  // insertSpec keeps site-derived section types intact instead of coercing to Custom
+  const customInsert = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    selector: '#hero',
+    insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'Firing log' },
+    text: 'Add firing log section',
+  });
+  assert.equal(customInsert.insertSpec.sectionType, 'Firing log');
+
+  // Asset resolver allows settled/references images and blocks traversal or other roots
+  assert.ok(resolveContextAsset(dir, 'audit/settled/schedule-1440.png'));
+  assert.ok(resolveContextAsset(dir, 'audit/references/ref-a-1440.png'));
+  assert.equal(resolveContextAsset(dir, 'audit/settled/schedule.md'), null);
+  assert.equal(resolveContextAsset(dir, '../secret.png'), null);
+  assert.equal(resolveContextAsset(dir, 'secret.png'), null);
+
+  const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const ctxRes = await fetch(`${base}/__review/context`);
+    assert.equal(ctxRes.status, 200);
+    const body = await ctxRes.json();
+    assert.equal(body.record.governingIdea, 'Every glaze and firing recorded as a ledger entry');
+
+    const imgRes = await fetch(`${base}/__review/context-asset/audit/settled/schedule-1440.png`);
+    assert.equal(imgRes.status, 200);
+    assert.equal(imgRes.headers.get('content-type'), 'image/png');
+
+    const blockedMd = await fetch(`${base}/__review/context-asset/audit/settled/schedule.md`);
+    assert.equal(blockedMd.status, 404);
+
+    const blockedTrav = await fetch(`${base}/__review/context-asset/audit/settled/..%2F..%2Fsecret.png`);
+    assert.equal(blockedTrav.status, 404);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -2098,6 +2268,113 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(overlayResult.cancelledByLost, true);
       // Start: (50, 60 + 100 = 160), End: (150, 80 + 300 = 380) => box { x: 50, y: 160, width: 100, height: 220 }
       assert.deepEqual(overlayResult.draftBox, { x: 50, y: 160, width: 100, height: 220 });
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: context-first Studio Shell opens on Notes, renders Harness context, toggles Tune, and seeds World section chips', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-ctx-browser-'));
+    const siteDir = path.join(dir, 'concepts');
+    const settledDir = path.join(dir, 'audit', 'settled');
+    const worldDir = path.join(dir, 'audit', 'world');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    mkdirSync(settledDir, { recursive: true });
+    mkdirSync(worldDir, { recursive: true });
+    const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=', 'base64');
+    writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><style>:root{--color-page:#f7f5f0;--color-text:#111111;--color-action:#1d4ed8;--color-on-action:#ffffff;}body{margin:0;background:var(--color-page);color:var(--color-text);}</style></head><body><main><section id="hero"><h1>Kiln Ledger</h1></section><section id="work"><h2>Recent Firings</h2></section></main></body></html>');
+    writeFileSync(path.join(settledDir, 'hero-1440.png'), TINY_PNG);
+    writeFileSync(path.join(settledDir, 'hero.md'), '# Settled: Opening Ledger\n- **Source:** `src/components/Hero.astro`\n- **Why:** Shows firing numbers first.\n- **Do:** `audit/settled/hero-1440.png`\n');
+    writeFileSync(path.join(worldDir, 'faces.md'), '- Bricolage Grotesque (`bricolage-grotesque`): workshop display\n');
+    writeFileSync(path.join(dir, 'PRODUCT.md'), '# Brief\n## Assumptions\n- [guess] Compact header navigation\n');
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Atelier & Craft',
+      '- **Narrative Metaphor:** Kiln firing log',
+      '- **Governing Idea:** Every piece indexed by firing date',
+      '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+      '- **Token Physics:**',
+      '  - Canvas: Warm paper',
+      '  - Action/Accent: Cobalt',
+      '  - Borders: 1px hairline',
+      '  - Spatial Density: Standard',
+      '- **Site Anti-Patterns:** No 50/50 split hero; No FAQ accordion',
+      '- **Decisions:**',
+      '  - Look. Easy: Card grid. Ours: Ruled ledger.',
+      '- **World:**',
+      '  - Source object: Test tile',
+      '  - Inventory: Firing log; Glaze wall; Bench notes',
+      '  - Objects: Opening ledger',
+      '  - Surfaces: Warm paper',
+      '  - Motion: Ink settle',
+      '- **Settled Treatments:**',
+      '  - Hero: ruled ledger (owner, 2026-12-20) -> `audit/settled/hero.md`',
+    ].join('\n'));
+
+    const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+
+      // Default tab is Notes; top bar fits single row (<= 48px)
+      assert.equal(await page.locator('#tab-notes').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('#pane-notes').isVisible(), true);
+      assert.equal(await page.locator('#pane-design').isVisible(), false);
+      const barHeight = await page.locator('header.bar').evaluate((el) => el.getBoundingClientRect().height);
+      assert.ok(barHeight <= 48, `Expected header.bar <= 48px, got ${barHeight}`);
+
+      // Harness tab renders Art Direction Record, settled thumbnail, and [guess]
+      await page.click('#tab-harness');
+      await page.waitForSelector('.harness-card');
+      const harnessText = await page.locator('#harness-content').innerText();
+      assert.match(harnessText, /Every piece indexed by firing date/);
+      assert.match(harnessText, /Visitors|Kiln firing log/);
+      assert.match(harnessText, /Compact header navigation/);
+      assert.match(harnessText, /Shows firing numbers first/);
+      const imgOk = await page.locator('.harness-thumb img').first().evaluate((img) => img.complete && img.naturalWidth > 0);
+      assert.equal(imgOk, true);
+
+      // Top-bar Tune toggles #pane-design with site-derived font candidates (zero startup defaults)
+      await page.click('#tune-toggle');
+      assert.equal(await page.locator('#pane-design').isVisible(), true);
+      assert.equal(await page.locator('#tune-toggle').getAttribute('aria-pressed'), 'true');
+      const fontOpts = await page.locator('#mood-font option').allTextContents();
+      assert.equal(fontOpts[0], 'Keep site fonts');
+      assert.ok(fontOpts.some((o) => /Newsreader/.test(o)));
+      assert.ok(fontOpts.some((o) => /Bricolage Grotesque/.test(o)));
+      assert.ok(!fontOpts.some((o) => /Space Grotesk|Syne|Fraunces/.test(o)));
+      await page.click('#tune-close');
+      assert.equal(await page.locator('#pane-harness').isVisible(), true);
+
+      // Layers -> + Add section renders site World chips first and omits banned Feature split
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      const chipTexts = await page.locator('#insert-types .chip').allTextContents();
+      assert.equal(chipTexts[0], 'Firing log');
+      assert.ok(!chipTexts.includes('Feature split'));
+
+      // Narrow 1024px viewport keeps single-row header <= 48px
+      await page.setViewportSize({ width: 1024, height: 800 });
+      const narrowBarH = await page.locator('header.bar').evaluate((el) => el.getBoundingClientRect().height);
+      assert.ok(narrowBarH <= 48, `Expected narrow header.bar <= 48px, got ${narrowBarH}`);
+
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();

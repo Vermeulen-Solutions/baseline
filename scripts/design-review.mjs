@@ -31,10 +31,12 @@ import {
   verifyVariantRendered,
 } from './lib/review-variants.mjs';
 import { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
+import { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
 import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
+export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
 export { STRESS_PRESETS } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
 export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, applyTokenToCssFile } from './lib/review-store.mjs';
@@ -340,7 +342,7 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20 }) {
+export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd() }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const root = dir ? path.resolve(dir) : null;
@@ -476,6 +478,19 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       const script = loadOverlayBundle();
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', ...REVIEW_SECURITY_HEADERS });
       res.end(script);
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/__review/context') {
+      return sendJson(res, 200, readReviewContext(projectRoot));
+    }
+    if (req.method === 'GET' && pathname.startsWith('/__review/context-asset/')) {
+      const encodedRel = pathname.slice('/__review/context-asset/'.length);
+      const rel = safeDecodeURIComponent(encodedRel);
+      if (rel === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const resolved = resolveContextAsset(projectRoot, rel);
+      if (!resolved) return sendJson(res, 404, { error: 'Context asset not found' });
+      res.writeHead(200, { 'content-type': resolved.contentType, 'cache-control': 'no-store', ...REVIEW_SECURITY_HEADERS });
+      createReadStream(resolved.filePath).pipe(res);
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
