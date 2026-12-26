@@ -18,6 +18,9 @@ For example, “make Services 25% tighter” changes that region's gap while the
 reference grid, copy and navigation stay unchanged. “Add an optional field”
 keeps older entries valid and defines the public behavior when it is absent.
 Resolve only consequential missing choices; continue useful independent work.
+When a request implies a new page archetype, collection, or custom interactive
+widget, check [Reuse or cut first](discovery-and-content.md#reuse-or-cut-first)
+and present any simpler reuse or cut option alongside the requested build.
 
 ### Prove brownfield UI findings before proposing changes
 

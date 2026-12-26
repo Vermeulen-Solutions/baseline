@@ -6,6 +6,10 @@ Every recipe ends the same way: `npm run verify`, a build served locally, and `n
 
 Every recipe also starts the same way: note the commit it starts from (`git rev-parse HEAD`) and, before a production CMS write on D1, a Time Travel bookmark, so the change has a known rollback target ([site-maintenance.md](site-maintenance.md#record-a-rollback-anchor-before-the-first-edit)). A change of 4 or more files or a hard-to-reverse one leaves the recipes for the routes in that file's "Route the change by scope and reversibility".
 
+## Reuse or cut first
+
+Before adding a new page archetype, collection, or custom interactive widget to a live site, run [Reuse or cut first](discovery-and-content.md#reuse-or-cut-first) against the already-shipped routes, collections, and components in `src/components/`. When a simpler merge, reuse, or scope cut covers the visitor task, present it alongside the requested addition before creating new files or schemas, and record the choice in the site's brief (`PRODUCT.md` when adopted, or `AGENTS.md` / the active maintenance plan).
+
 ## Refresh dated content
 
 - Search the content and the source for what has gone stale: dates that have passed (events, offers, "until" a date, seasonal opening times), past years written as the present ("this year", a typed copyright year, "in 2023 we are"), launch residue ("new website", "coming soon", "opening soon", sample or placeholder copy) and retired names (an old product, team member, address, phone number or partner). On static sites search the Markdown and `src/` with `git grep -n`; on EmDash use the admin's search or the CLI's content listing (the `emdash-cli` skill), since the source holds only seed text.
@@ -16,6 +20,7 @@ Every recipe also starts the same way: note the commit it starts from (`git rev-
 
 ## Add a page
 
+- Confirm first that an existing route cannot absorb the content ([Reuse or cut first](#reuse-or-cut-first)).
 - **EmDash:** an editorial page is content. Create it in the admin (Pages), or seed it when it must exist on every install. Give it its own SEO title and description (60 and 70 to 160 characters) and add it to the menu in the admin. Only a page with behaviour code (a calculator, an integration) becomes a route in `src/pages/`, using `Base.astro`.
 - **Static:** add a route in `src/pages/` that renders `Base.astro` with `title` and `description`; add it to `site.navigation` in `src/config/site.ts` and to `sitemap.xml.ts` when it is not generated from a collection.
 - Compose from the shipped primitives (`Section`, `Container`, `Grid`, `Card`, `Heading`) before writing new markup; one `<h1>` per page.
@@ -51,13 +56,14 @@ Every recipe also starts the same way: note the commit it starts from (`git rev-
 
 ## Add a collection
 
+- Confirm first that an existing collection or page content cannot absorb the records ([Reuse or cut first](#reuse-or-cut-first)).
 - **EmDash:** use the emdash-content-modeling skill: decide `required` and `unique` at creation, give entries an SEO description, keep quotes and reviews honest, and add a listing route that passes `robots: 'noindex, follow'` while empty.
 - **Static:** add it to `src/content.config.ts` with field bounds in the schema, a listing and a detail route, and its sitemap entries; gate the section until its first entry (`gatedRoutes()`).
 - **Check:** `npm run typecheck`, the listing empty and with one entry, and `check:quality` on both routes.
 
 ## Add a component
 
-- Check the shipped primitives and the astro-site-design skill first; reuse beats a near-duplicate. Prefer the platform: `<details>`, `<dialog>`, `popover`, a range input.
+- Check the shipped primitives and the astro-site-design skill first ([Reuse or cut first](#reuse-or-cut-first)); reuse beats a near-duplicate. Prefer the platform: `<details>`, `<dialog>`, `popover`, a range input.
 - Put site components in `src/components/`, style them with tokens only, give every interactive part a visible focus state and a 24×24 px target, and answer reduced motion. A Baseline-owned file is replaced by the next update: change a site copy instead, and expect `fleet:drift` to list it.
 - **Check:** `check:css`, the art-direction gate, `audit:ui` at phone and desktop widths, and `check:quality` (axe, target size, hidden first screen).
 
