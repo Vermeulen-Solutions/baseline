@@ -1,32 +1,32 @@
 # Design Canvas (`npm run design:review`)
 
-Baseline ships an AI-first browser review surface (**Studio Shell v3**) for inspecting HTML concepts, static builds, and live local Astro/Worker sites side by side at desktop and phone width. Instead of dragging boxes in a traditional page builder or pasting screenshots into chat, you point directly at what should change, preview alternatives live, and send structured feedback back to your coding assistant.
+Baseline ships a context-first browser review studio (**Studio Shell v3**) for inspecting HTML concepts, static builds, and live local Astro/Worker sites side by side at desktop and phone width. Instead of dragging boxes in a page builder or pasting screenshots into chat, you inspect the rendered site beside its active design constraints, answer explicit doubts from your coding assistant, edit copy or dial tokens live, compare scoped variants in place, and approve or reject learned rules before sending structured feedback back.
 
-![Studio Shell v3 showing a fictional sample site side by side at 1440px and 390px next to the docked Design inspector](images/review-canvas-design.png)
+![Studio Shell v3 showing a Motion Tier impression Baseline showcase site side by side at 1440px and 390px next to the docked Harness inspector](images/review-canvas-harness.png)
 
 ## Quick start
 
-Serve a concept directory:
+Serve a concept directory (defaults to **`Explore`** mode for `audit/visual-concepts/`):
 
 ```sh
 npm run design:review -- serve --dir audit/visual-concepts/round-1 --open
 ```
 
-Or proxy a running local Astro or Worker preview (start Astro with `BASELINE_SOURCE_LOC=1` so pinned notes attach exact `.astro` file and line numbers):
+Or proxy a running local Astro or Worker preview (defaults to **`Harden`** mode; start Astro with `BASELINE_SOURCE_LOC=1` so pinned notes attach exact `.astro` file and line numbers):
 
 ```sh
 npm run design:review -- serve --proxy http://127.0.0.1:4321 --open
 ```
 
-Pass `--routes /,/about,/pricing` to specify an explicit route list for the switcher and bird's-eye **`Site`** view. Pass `--compare-url https://staging.example` to enable the split-curtain **Compare** mode against a reference deployment. Open the `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`, or open the bird's-eye overview at `http://127.0.0.1:4410/__review/shell?view=site`.
+Pass `--mode explore` or `--mode harden` to set the review posture explicitly, `--routes /,/about,/pricing` to specify an explicit route list for the switcher and bird's-eye **`Site`** view, and `--compare-url https://staging.example` to enable the split-curtain **Compare** mode against a reference deployment. Open the `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`, or open the bird's-eye overview at `http://127.0.0.1:4410/__review/shell?view=site`.
 
 ## Shell layout
 
-- **Single-row `44px` top bar:** SSE connection dot, **`Page | Site`** view toggle, route switcher (discovers same-origin sitemap, navigation links, or explicit `--routes`), **`Checks OK`** live diagnostics pill (overflow, broken images, console errors, `<h1>` wrapping, CLS, and active stress findings), segmented viewport switcher (**`Dual | Full | 1440 | 768 | 390`** plus optional **`Compare`** in `Page` view, swapping cleanly to **`1440 | 390 | Both`** density in `Site` view), **`⌘K`** command palette and shortcut cheat-sheet button, **`Inspect`** popover (with an amber indicator dot while a stress preset is active), **`Inspector`** rail toggle, pulsing live status indicator while the agent works on a remix or section insert, and **`Send`**.
+- **Single-row `44px` top bar:** SSE connection dot, **`Page | Site`** view toggle, route switcher (discovers same-origin sitemap, navigation links, or explicit `--routes`), **`Explore | Harden`** posture badge, **`Checks`** live diagnostics pill (combining live DOM checks with imported `audit:ui`, `audit:composition`, and `audit:motion` findings), segmented viewport switcher (**`Dual | Full | 1440 | 768 | 390`** plus optional **`Compare`** in `Page` view, swapping cleanly to **`1440 | 390 | Both`** density in `Site` view), **`Tune`** slide-over drawer button, **`⌘K`** command palette and shortcut cheat-sheet button, **`Inspect`** popover (with an amber indicator dot while a stress preset is active), **`Inspector`** rail toggle, pulsing live status indicator while the agent works, and **`Send`**.
 - **`Inspect` popover:** groups **`Sync scroll (Dual)`**, **`Layout guides`**, **`Focus rings`**, **`Pause motion`**, **`Reduced motion`**, **`Open details` / `Close details`**, **`Replay motion`**, **`Clear state overrides`**, and the **`CMS stress test`** selector.
-- **Keyboard shortcuts & Command Palette (`Cmd/Ctrl+K` or `?`):** reliable shortcuts work both from the outer shell and from inside focused preview iframes (`C` Comment, `R` Remix, `E` Edit text, `G` Guides, `P` Pause motion, `1`–`5` viewports, `[` / `]` routes, `Esc` exit active tool or close overlays).
+- **Keyboard shortcuts & Command Palette (`Cmd/Ctrl+K` or `?`):** shortcuts work both from the outer shell and from inside focused preview iframes (`C` Comment, `R` Remix, `E` Edit text, `G` Guides, `P` Pause motion, `1`–`5` viewports, `[` / `]` routes, `Esc` exit active tool or close overlays). While an inline `Edit text` field has focus, single-key shortcuts yield to normal typing.
 - **Centered floating mode pill:** only the three mutually exclusive canvas interaction modes: **`Comment`**, **`Remix`**, and **`Edit text`** (plus a one-click **`Exit stress`** chip while stressed). In `Dual` mode, modes arm both `1440px` and `390px` panes so clicks never pass through to the live site, and `Edit text` mirrors live edits across both panes. While a stress preset other than `Real` is active, **`Edit text`** is disabled so synthetic copy is never saved as a real copy diff.
-- **Docked `320px` right inspector rail:** pushes the preview stage cleanly with zero overlap and never scales down with wide viewports. Organized into four tabs below, with explicit scope indicators (`Site-wide tokens` on **`Design`**, `Route: /` on **`Layers`**) and a unified pre-`Send` change manifest inside **`Notes`** that packages pending notes, Design overrides, and section reorders together before waking the agent.
+- **Docked `320px` right inspector rail:** pushes the preview stage cleanly with zero overlap and never scales down with wide viewports. Organized around four workflow tabs (**`Notes | Harness | Remix | Layers`**), keeping token and motion sliders out of the daily review path inside the top-bar **`Tune`** drawer.
 
 ## Whole-site bird's-eye view (`Site`)
 
@@ -34,9 +34,9 @@ Switch the top bar to **`Site`** (or open `http://127.0.0.1:4410/__review/shell?
 
 - **Density & filters:** swap the center control between **`1440`**, **`390`**, and **`Both`**, and filter cards by **`All`**, **`With notes`**, or **`With issues`**.
 - **Card telemetry:** each card displays its route path, HTTP status badge (`200`, `404`, etc.), live check badge (overflow, broken images, console errors, `<h1>` wrapping, CLS, and active stress issues), and open review note count.
-- **Thumbnails & live upgrade:** switch the **`Live | Thumbnails`** toggle to **`Thumbnails`** to render cached Playwright PNG snapshots (`?__br_nocap=1`, honoring the active `stressPreset`) through `/__review/thumb` with a loading shimmer until each frame finishes rendering. Hovering or focusing a thumbnail card upgrades it to a live iframe, and active Mood or Remix previews automatically reflect across mounted cards.
+- **Thumbnails & live upgrade:** switch the **`Live | Thumbnails`** toggle to **`Thumbnails`** to render cached Playwright PNG snapshots (`?__br_nocap=1`, honoring the active `stressPreset`) through `/__review/thumb` with a loading shimmer until each frame finishes rendering. Hovering or focusing a thumbnail card upgrades it to a live iframe, and active Tune or Remix previews automatically reflect across mounted cards.
 - **Cross-site notes:** click **`+ Site note`** to pin a shared note (`kind: "site"`, `scope: "shared"`, `page: "*"`) for header, footer, button, or spacing drift that applies across routes.
-- **Jump straight in:** clicking any route card returns to **`Page`** view on that route while preserving your active viewport, **`Dual`**, **`Stress`**, Mood, and Remix state. Everything stays ephemeral and read-only inside the review session.
+- **Jump straight in:** clicking any route card returns to **`Page`** view on that route while preserving your active viewport, **`Dual`**, **`Stress`**, Tune, and Remix state. Everything stays ephemeral and read-only inside the review session.
 
 ## CMS stress-test toggle (`Inspect → CMS stress test`)
 
@@ -51,37 +51,45 @@ Stress-test layouts inside **`Page`**, **`Dual`**, **`Remix`**, and **`Site`** v
 
 Switching back to **`Real`** restores the original DOM byte-for-byte with zero reload. Any pin, tune, reorder, remix, or insert note saved while stressed automatically records `stressPreset` so your agent knows which condition exposed the defect. Playwright crop captures and site thumbnails also honor `?__br_nocap=1&__br_stress=<preset>` without rendering overlay chrome.
 
-## The four inspector tabs
+## The four inspector tabs and Tune drawer
 
-### 1. Design (Mood and Element Tune)
+### 1. Notes (Pins, doubts, copy diffs, and verdict)
 
-Auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** (`Pick element` plus spacing/radius/type sliders, numeric `:root` tokens, and automatic live **Motion scrub** `--motion-scrub`, **Motion parallax** `--motion-parallax`, and **Lenis lerp** `--lenis-lerp` sliders whenever `MotionHead` or motion tokens are present). **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
+Clicking an element, dragging across a region seam, or saving an inline copy edit (`Edit text`, locked strictly to leaf text elements so container sections cannot be wiped) adds a structured note card with exact `copy` before/after diffs, `design` token changes, `insert` placement, quick tag pills, **`Jump`**, **`Dismiss`**, and **`Resolve`**. Comments trigger non-blocking Playwright crop captures (`?__br_nocap=1` suppresses pin badges during capture) saved under `audit/review-captures/`.
 
-![Design tab showing Dual preview, macro dials, palette swatches, and live WCAG 2.1 badges](images/review-canvas-design.png)
+When the agent hits an ambiguous layout or brand trade-off, it raises an explicit **`DOUBT -> PERSON`** question (`raise-doubt`). Open doubts surface at the top of **`Notes`** inside the **`Needs your call`** banner so you can pick an option or reply directly in context instead of answering buried chat prompts. A unified pre-`Send` manifest summarizes pending notes, Tune overrides, and section reorders alongside the overall verdict (**`Approve`**, **`On track`**, **`Refine`**, or **`Rethink`**) before waking your assistant over `/__review/events` SSE.
 
-### 2. Layers (Reorder and Add section)
+![Notes tab showing Needs your call doubt pin, copy diff, element note, and pre-Send manifest](images/review-canvas-notes.png)
 
-Lists top-level page bands using human-readable titles (preferring `aria-label` or heading text over bare `#id`), highlights on hover, scrolls smoothly on click, and swaps sections live across both `Dual` panes with **`↑` / `↓`**. **`Send order`** saves a structured `kind: "reorder"` comment.
+### 2. Harness (Context, Decisions, and Human-Gated Learnings)
 
-Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`** to choose `Before` or `After`, pick one of 12 section types (`Testimonials`, `Pricing`, `FAQ`, `Proof / Stats`, `Feature split`, `Process`, `Team`, `Gallery`, `CTA`, `Logo strip`, `Contact`, `Custom`), add a short direction note, and request `2` or `3` variants (`kind: "insert"`).
+Keeps the site's active design constraints visible right beside the live preview: Aesthetic Lane, Narrative Metaphor, Typography Pairing, Motion Tier, `Easy -> Ours` anti-template `Decisions`, `Site Anti-Patterns`, `Settled Treatments` (with their `- **Why:**` rationale), and visual reference cards loaded from `AGENTS.md`, `PRODUCT.md`, and `audit/references/`.
 
-![Layers tab showing section order and the Add section composer](images/review-canvas-layers.png)
+Under **`Proposed Learnings`**, recurring review corrections appear as candidate rules with evidence and rationale. No rule promotes itself silently: you explicitly click **`Promote`** (to `Site` or `Global` craft instincts), **`One-off`**, or **`Reject`**, and you can **`Loosen`** or **`Retire`** an active rule when a constraint turns stale.
+
+![Harness tab showing the Art Direction Record, Decisions, and human-gated Proposed Learnings](images/review-canvas-harness.png)
 
 ### 3. Remix (In-place variants)
 
 Pick **`Remix`** in the bottom mode pill and click any section or block to open the hoisted composer with **`Section | Block`**, **`↑ Parent | ↓ Inner`**, 8 intent chips, optional direction notes, and `2` or `3` variants (`kind: "remix"`). Rendered `<img>` URLs (`mediaAssets`) are attached automatically so the agent can reuse real site photography.
 
-Published variants preview in place via native CSS `@scope` (with hoisted, prefixed `@keyframes` and rejected global selectors). Each ready remix also projects a crisp `100%`-scale floating **A/B/C staging strip** right above its target section (showing `Current | A | B | C`, or `None | A` for `mode: "insert"`, plus `Keep`) so you can compare and keep variants directly on the canvas across both `Dual` panes without zooming down inside the iframe. Use **`Keep`**, **`Iterate`**, or **`Discard`** to close the loop.
+Published variants preview in place via native CSS `@scope` (with hoisted, prefixed `@keyframes` and rejected global selectors). When the **`Remix`** tab or **`Remix`** mode is active, each ready remix projects a crisp `100%`-scale floating **A/B/C staging strip** right above its target section (showing `Current | A | B | C`, or `None | A` for `mode: "insert"`, plus `Keep`) so you can compare and keep variants directly on the canvas across both `Dual` panes. Switching back to **`Notes`** or **`Harness`** hides the staging strip so the page renders unobstructed.
 
-![Remix tab previewing an alternate dark editorial hero across Dual panes with the hoisted composer](images/review-canvas-remix.png)
+![Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip](images/review-canvas-remix.png)
 
-### 4. Notes (Pins, copy diffs, and verdict)
+### 4. Layers (Reorder and Add section)
 
-Clicking an element, dragging across a region seam, or saving an inline copy edit (`Edit text`, locked strictly to leaf text elements so container sections cannot be wiped) adds a rich note card showing exact `copy` before/after diffs, `design` token changes, `insert` placement, quick tag pills, **`Jump`**, **`Dismiss`**, and **`Resolve`**. Comments also trigger non-blocking Playwright crop captures (`?__br_nocap=1` suppresses pin badges during capture) saved under `audit/review-captures/`.
+Lists top-level page bands using human-readable titles (preferring `aria-label` or heading text over bare `#id`), highlights on hover, scrolls smoothly on click, and swaps sections live across both `Dual` panes with **`↑` / `↓`**. **`Send order`** saves a structured `kind: "reorder"` comment.
 
-Pick an overall verdict (**`Approve`**, **`On track`**, **`Refine`**, or **`Rethink`**), optional score `/10`, and note, then click **`Send review`** to wake your agent. Live updates stream over `/__review/events` (`store` and `variants` SSE events).
+Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`** to choose `Before` or `After`, describe the section purpose and direction (selecting a starting pattern or custom intent), and request `2` or `3` variants (`kind: "insert"`).
 
-![Notes tab showing copy diff, spacing tag, design token changes, and the Send to agent verdict card](images/review-canvas-notes.png)
+![Layers tab showing section order and the Add section composer](images/review-canvas-layers.png)
+
+### Tune drawer (Tokens, WCAG contrast, and motion sliders)
+
+Click **`Tune`** in the top bar whenever you want to adjust typography, palette, spacing, or motion live without cluttering the main review tabs. The slide-over drawer auto-discovers `:root` palette tokens (resolving `oklch()`, `color-mix()`, `hsl()`, `rgb()`, and `#hex` via canvas probe), calculates real-time **WCAG 2.1 contrast badges** (`AAA`, `AA`, `AA Lg`, `FAIL`), offers macro dials that work safely with `clamp()` (`Display scale`, `Vertical airiness`, `Card radius`), includes an on-demand Google Fonts pairing preview (`Keep site fonts` makes zero external requests), and hosts **Element Tune** plus automatic live **Motion scrub** (`--motion-scrub`), **Motion parallax** (`--motion-parallax`), and **Lenis lerp** (`--lenis-lerp`) sliders whenever `MotionHead` or motion tokens are present. **`Send changes`** saves a single structured `kind: "tune"` note and wakes `design:review -- wait`.
+
+![Top-bar Tune drawer showing macro dials, palette swatches, live WCAG 2.1 contrast badges, and motion scrub, parallax, and Lenis lerp sliders](images/review-canvas-design.png)
 
 ## Agent CLI commands
 
@@ -97,6 +105,19 @@ npm run design:review -- ack <id> --note "Working on it"
 npm run design:review -- resolve <id> --note "Fixed in Hero.astro"
 npm run design:review -- dismiss <id> --note "Duplicate"
 
+# Raise a DOUBT -> PERSON question pinned to a route/section instead of guessing silently
+npm run design:review -- raise-doubt --route "/" --selector "#hero" --question "Keep the full-bleed darkroom plate or shift to high-contrast stone?" --options "Keep darkroom|Shift to stone"
+
+# Import mechanical audit findings (audit:ui, audit:composition, audit:motion) into the Checks pill
+npm run design:review -- import-findings --source audit-ui --file audit/ui-findings.json
+
+# Propose, inspect, apply, or retire human-gated learnings
+npm run design:review -- propose-learning --rule "Keep darkroom hero scrim above 0.72 opacity" --why "Ensures legibility over bright mirror plates" --scope site --evidence c-12,c-19
+npm run design:review -- suggest-learnings
+npm run design:review -- learnings
+npm run design:review -- apply-learning <id> [--write]
+npm run design:review -- retire-rule --target site --match "Keep darkroom hero scrim" --reason "Superseded by calibrated plate brightness" [--write]
+
 # Capture a clean ?__br_nocap=1 crop manually
 npm run design:review -- snapshot --id <comment-id>
 
@@ -110,4 +131,4 @@ npm run design:review -- variant-clean --all
 npm run design:review -- apply-token --var --color-action --value "#0f766e" --file src/styles/global.css [--write]
 ```
 
-All screenshots on this page show a fictional sample site (*Kestrel Press*) served locally via `design:review --dir`. For the agent playbook on designing high-quality remixes, see [section-remix.md](../.agents/skills/site-art-direction/references/section-remix.md); for the full Stage 4 workflow, see [Art Direction Workflow](art-direction-workflow.md).
+All screenshots on this page show a `Motion Tier: impression` Baseline showcase site served live through `design:review --proxy`. For the agent playbook on designing high-quality remixes, see [section-remix.md](../.agents/skills/site-art-direction/references/section-remix.md); for the full Stage 4 workflow, see [Art Direction Workflow](art-direction-workflow.md).

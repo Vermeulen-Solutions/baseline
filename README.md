@@ -48,29 +48,35 @@ flowchart LR
 
 <p align="center">
   <a href="docs/design-canvas.md">
-    <img src="docs/images/review-canvas-design.png" alt="Baseline Studio Shell v3 showing a sample site side by side at 1440px and 390px next to the docked Design inspector with live WCAG contrast badges" width="900" />
+    <img src="docs/images/review-canvas-harness.png" alt="Baseline Studio Shell v3 showing a Motion Tier impression Baseline showcase site side by side at 1440px and 390px next to the Harness tab with Art Direction Record, Decisions, and human-gated Proposed Learnings" width="900" />
   </a>
 </p>
 
 <table>
   <tr>
-    <td align="center" width="33%">
-      <a href="docs/design-canvas.md#2-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with section reordering and Add section composer" width="290" /></a><br />
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#1-notes-pins-doubts-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes.png" alt="Notes tab with Needs your call doubt pin, copy diff, element note, and pre-Send manifest" width="430" /></a><br />
+      <sub><strong>Notes</strong> · Pins, <code>DOUBT -> PERSON</code> &amp; copy diffs</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#tune-drawer-tokens-wcag-contrast-and-motion-sliders"><img src="docs/images/review-canvas-design.png" alt="Top-bar Tune drawer with macro dials, OKLCH palette swatches, live WCAG 2.1 contrast badges, and motion scrub/parallax/lerp sliders" width="430" /></a><br />
+      <sub><strong>Tune</strong> · Live tokens, WCAG badges &amp; motion sliders</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip" width="430" /></a><br />
+      <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants on the canvas</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#4-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers.png" alt="Layers tab with live section reordering and Add section composer" width="430" /></a><br />
       <sub><strong>Layers</strong> · Reorder &amp; <code>+ Add section</code></sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix.png" alt="Remix tab previewing an alternate hero layout across Dual panes" width="290" /></a><br />
-      <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/design-canvas.md#4-notes-pins-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes.png" alt="Notes tab with copy diff, spacing tag, design changes, and verdict" width="290" /></a><br />
-      <sub><strong>Notes</strong> · Pins, diffs &amp; verdict</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a> (fictional sample site shown).</sub>
+  <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a> (built as a <code>Motion Tier: impression</code> Baseline showcase site).</sub>
 </p>
 
 ## Quickstart
