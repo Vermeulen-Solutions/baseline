@@ -43,9 +43,10 @@ Write the rule in ordinary case with the reason in a clause: "Keep slugs ASCII: 
 
 ## 5. Test the wording on a run
 
-A structural check does not show what an agent does with the words. Two tiers complement each other:
+A structural check does not show what an agent does with the words. Three tiers complement each other:
 
 - **Fast trigger and boundary evals (`evals/skills/`):** Before merging edits to a skill's description, routing, or stop gates, run the affected cases in `evals/skills/<skill-name>/` (`prompt.md`, `graders/skill-fired.md`, `graders/criteria.md`) on a fresh history-free session with only skill loading enabled. These grade turn-1 disambiguation against confusable siblings and Baseline-specific stop-gate compliance without provisioning fixture repositories; `tests/skill-evals.test.mjs` checks their structure in `npm run test:unit`.
+- **Composed, handoff, and minimal-load evals (`evals/composed/`):** When changing skill boundaries, handoffs, scope-pushback rules, profile separation, or on-demand `examples/`, run the affected cases in `evals/composed/<case-id>/` (`prompt.md`, `graders/routing-and-restraint.md`, `graders/criteria.md`) on a fresh session ([composed eval README](../evals/composed/README.md)). These grade multi-skill handoff order, non-linear backtracking, `Reuse or cut first` pushback, `static`/`static-sveltia` vs. `emdash` boundaries, and minimal-load restraint (keeping heavy workflow or design skills unread for narrow asks); `tests/skill-evals.test.mjs` validates their frontmatter, skill/example references, verbatim `Source:` citations, and links in `npm run test:unit`.
 - **Full artifact replays (`npm run workflow:replay`):** A release that changes the new-site workflow or design path is also tried in a full trial build from an average owner's brief before release ([workflow replay guide](workflow-replay.md)). Read the transcript as well as the site: which files the agent opened, which steps it skipped or shortened, and how many model calls it made. Try both the primary model and a smaller model than the one it was written with, since that is what many people run it on.
 
 ## 6. Each rule has one home
