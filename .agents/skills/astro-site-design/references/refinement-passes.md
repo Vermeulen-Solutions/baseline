@@ -54,7 +54,7 @@ Remove what does not help the visitor decide or act: duplicate headings or capti
 
 ### `typeset`
 
-Strengthen typographic hierarchy and readability: check display-to-body contrast (size, weight, or face), line-height, measure (`60ch–68ch`), heading rag/widows, `text-wrap: balance` on display lines, optical margin alignment, `.tabular-nums` on aligned numbers, and non-breaking spaces in French punctuation (`copy-voice.md`).
+Strengthen typographic hierarchy and readability: check display-to-body contrast (size, weight, or face), line-height, measure (`60ch–68ch`), heading rag/widows, `text-wrap: balance` on display lines, optical margin alignment, `.tabular-nums` on aligned numbers, and non-breaking spaces in French punctuation (`site-copy/references/copy-voice.md`).
 
 ### `layout`
 
@@ -66,7 +66,7 @@ Give color a clear job across the system: separate structural color from interac
 
 ### `clarify`
 
-Improve action labels, navigation, forms, errors, and state copy: label controls with the exact next step (verb + object), state who sends a `mailto:` draft, make empty states distinguish first-use from filtered-empty (with a reset action), keep errors inline near the field naming what happened and how to fix it without raw `error.message` text, blame words, or `!` (never wiping entered values), write destructive confirmations that repeat the verb instead of `"Are you sure?"` / `"Êtes-vous sûr ?"`, show examples rather than instructions in placeholders, write UI copy in source sentence case (CSS `uppercase` only for short metadata, never `capitalize`, locale-aware `toLocaleUpperCase(locale)`), and pair [copy-voice.md](../../new-site-workflow/references/copy-voice.md) editing tests ("hide the paragraph" and heading-plus-button scan) with factual microcopy.
+Improve action labels, navigation, forms, errors, and state copy: label controls with the exact next step (verb + object), state who sends a `mailto:` draft, make empty states distinguish first-use from filtered-empty (with a reset action), keep errors inline near the field naming what happened and how to fix it without raw `error.message` text, blame words, or `!` (never wiping entered values), write destructive confirmations that repeat the verb instead of `"Are you sure?"` / `"Êtes-vous sûr ?"`, show examples rather than instructions in placeholders, write UI copy in source sentence case (CSS `uppercase` only for short metadata, never `capitalize`, locale-aware `toLocaleUpperCase(locale)`), and pair [copy-voice.md](../../site-copy/references/copy-voice.md) editing tests ("hide the paragraph" and heading-plus-button scan) with factual microcopy.
 
 ### `adapt`
 

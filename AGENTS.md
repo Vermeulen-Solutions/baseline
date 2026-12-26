@@ -60,6 +60,7 @@ This starter has no invented client art direction. Initialize site tokens with `
 | Task | Read before editing |
 | --- | --- |
 | Tokens, layout, components, editorial, images | [Detailed site rules](docs/site-working-rules.md), [design framework](docs/design-framework.md), [native composition](docs/native-composition.md) |
+| Copy, microcopy, tone, translations | `site-copy` (`PRODUCT.md`, `copy-voice.md`, `page-budget.json` copy rules); `check:quality` (`copy-tell`, `copy-glossary`, `copy-rule`) |
 | CMS schema, queries, content, plugins | `building-emdash-site`, `emdash-content-modeling`, `emdash-cli` or `creating-plugins`; check EmDash docs MCP or official docs |
 | Admin editor UX | [Editor experience](docs/editor-experience.md) |
 | WordPress migration | [WordPress migration](docs/wordpress-migration.md), `wordpress-to-emdash-content`, `new-site-workflow`; link `audit/content-candidate-register.md` here |

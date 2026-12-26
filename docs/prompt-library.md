@@ -883,9 +883,10 @@ production origin after a deploy, and report what changed, the checks run and
 anything I still have to provide.
 ```
 
-### Focused Day-2 Shortcuts (Tokens, Layout Refactoring, New Page, Route Rename)
+### Focused Day-2 Shortcuts (Copy, Tokens, Layout Refactoring, New Page, Route Rename)
 
 When your change falls cleanly into one of these common patterns (outside the general `day-2-recipes.md` prompt above), specify it directly:
+- **Copy, microcopy, tone, or translations:** Use the standalone `site-copy` skill directly (loads only `PRODUCT.md` or `AGENTS.md` voice/audience facts, `.agents/skills/site-copy/references/copy-voice.md`, `page-budget.json` copy rules, and the target content file, leaving layout, tokens, and CMS skills unread), keep layout and CSS untouched, mark missing facts with `[[placeholder: …]]`, and verify with `npm run check:quality -- --base <origin> --routes <changed routes>` (`copy-tell`, `copy-glossary`, `copy-rule`, `placeholder`).
 - **Global or regional token update:** Align `AGENTS.md` `## Art Direction Record`, update the smallest scope in `src/styles/global.css` (`@theme` vs `:root --layout-*` alias vs regional rule), preview with `npm run design:tokens`, verify on `/_styleguide`, and run `npm run verify` + `npm run test:design`.
 - **Section layout refactor:** Compose with `<Section>`, `<Container>`, and `<Grid>` (or `.column-grid`) using layered CSS; compare the changed section against an unaffected reference across `390px`/`768px`/`1440px` and run `npm run verify`.
 - **New page or section:** Add CMS/Markdown content or wrap new `.astro` routes in `Base.astro`, keep images in `src/assets/` or Media Library, update navigation owners (`src/config/site.ts` or live EmDash menus), forward `{...entry.edit.*}`, and verify `npm run verify` + `npm run check:quality -- --base <origin> --routes <new route>`.

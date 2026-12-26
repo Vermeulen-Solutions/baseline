@@ -1,6 +1,6 @@
 # Composition and copy contrast examples
 
-Concrete Good-vs-Bad pairs for `astro-site-design` page assembly and interface copy. Canonical rules live in [astro-site-design/SKILL.md](../SKILL.md), [site-art-direction/references/distinctive-direction.md](../../site-art-direction/references/distinctive-direction.md), and [new-site-workflow/references/copy-voice.md](../../new-site-workflow/references/copy-voice.md).
+Concrete Good-vs-Bad pairs for `astro-site-design` page assembly and interface copy. Canonical rules live in [astro-site-design/SKILL.md](../SKILL.md), [site-art-direction/references/distinctive-direction.md](../../site-art-direction/references/distinctive-direction.md), and [site-copy/references/copy-voice.md](../../site-copy/references/copy-voice.md).
 
 ---
 
@@ -142,7 +142,7 @@ Quick mapping for other common sections (full table in [distinctive-direction.md
 
 ## 3. Interface microcopy and copy voice: before vs. after
 
-Full rules and device budgets live in [copy-voice.md](../../new-site-workflow/references/copy-voice.md). Match the site's voice card and keep French narrow non-breaking spaces (`\u202f`) before `?`, `!`, `:`, `;`, `%` and inside `« »`.
+Full rules and device budgets live in [copy-voice.md](../../site-copy/references/copy-voice.md). Match the site's voice card and keep French narrow non-breaking spaces (`\u202f`) before `?`, `!`, `:`, `;`, `%` and inside `« »`.
 
 | Surface | Bad (model tells / vague UI) | Good (factual, action-clear, calm) |
 | --- | --- | --- |

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageLockEvidence } from './package-lock-evidence.mjs';
+import { sources as skillSourcesConfig } from './skill-sync.mjs';
 
 function json(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); }
@@ -35,7 +36,7 @@ export function collectBaseline(root, now = new Date()) {
     const run = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     git = { revision: run('rev-parse', 'HEAD'), workingTree: run('status', '--short'), status: 'observed' };
   } catch { git = { status: 'unverified', reason: 'Git checkout unavailable.' }; }
-  const skills = ['building-emdash-site', 'creating-plugins', 'emdash-cli', 'upgrading-emdash', 'new-site-workflow', 'site-art-direction', 'astro-site-design', 'emdash-content-modeling', 'emdash-site-setup', 'wordpress-to-emdash-content', 'emdash-production-cutover'].map(name => {
+  const skills = [...skillSourcesConfig.emdash.skills, ...skillSourcesConfig.site.skills].map(name => {
     try {
       const source = readFileSync(path.join(root, '.agents', 'skills', name, 'SKILL.md'), 'utf8').replaceAll('\r\n', '\n');
       return { name, status: 'observed', sha256: createHash('sha256').update(source).digest('hex') };

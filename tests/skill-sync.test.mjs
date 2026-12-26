@@ -67,6 +67,7 @@ test('a killed skill apply leaves a recoverable journal and binary corruption is
 
 test('site skill inventory stages references without replacing existing local site guidance', async () => {
   assert.ok(sources.site.skills.includes('site-migration'));
+  assert.ok(sources.site.skills.includes('site-copy'));
   assert.ok(sources.site.skills.includes('astro-site-design'));
   assert.ok(sources.site.skills.includes('site-art-direction'));
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'emdash-sync-test-'));
