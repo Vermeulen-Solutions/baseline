@@ -37,7 +37,13 @@ import {
   createReviewServer,
   readReviewContext,
   resolveContextAsset,
+  applyApprovedLearning,
+  applyRuleRetirement,
+  sanitizeLearningInput,
+  suggestLearnings,
+  validateNonMotifCraftInstinct,
 } from '../scripts/design-review.mjs';
+import { validateRecord } from '../scripts/check-art-direction.mjs';
 import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
 import {
   checkVariantQuality,
@@ -2083,6 +2089,175 @@ test('review-context parses Art Direction Record, settled exemplars, guesses, fa
   }
 });
 
+test('human-gated learnings loop enforces rationale, non-motif guardrails, approval gate, 2-strike suggestions, and rule retirement', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-learnings-'));
+  const siteDir = path.join(dir, 'concepts');
+  const storePath = path.join(dir, 'audit', 'review-comments.json');
+  mkdirSync(siteDir, { recursive: true });
+  mkdirSync(path.dirname(storePath), { recursive: true });
+  writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Studio</h1></section></main></body></html>');
+  writeFileSync(
+    path.join(dir, 'PRODUCT.md'),
+    '# Brief\n## Assumptions\n- [guess] Keep primary navigation to 4 links\n',
+  );
+  writeFileSync(
+    path.join(dir, 'AGENTS.md'),
+    [
+      '# Site rules',
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial Paper',
+      '- **Narrative Metaphor:** Printed exhibition sheet',
+      '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+      '- **Token Physics:**',
+      '  - Canvas: Warm paper',
+      '  - Action/Accent: Deep ink',
+      '  - Borders: 1px hairline',
+      '  - Spatial Density: Standard',
+      '- **Site Anti-Patterns:** No 50/50 split hero; No card soup on lists',
+      '- **Motion Tier:** editorial — calm reveals',
+    ].join('\n'),
+  );
+
+  // Missing rationale (why) is rejected; motif terms are blocked from craft-instinct
+  assert.match(sanitizeLearningInput({ rule: 'Keep lines short', scope: 'site-antipattern' }).error, /why/i);
+  assert.ok(validateNonMotifCraftInstinct('Use #ff6600 terracotta accent everywhere', 'Looks warm'));
+  assert.ok(validateNonMotifCraftInstinct('Use Fraunces serif display headings', 'Editorial feel'));
+  assert.equal(validateNonMotifCraftInstinct('Keep body copy under 65ch for fast scanning', 'Long lines slow reading'), null);
+  assert.match(
+    sanitizeLearningInput({ rule: 'Always use pill header', why: 'Consistent look', scope: 'craft-instinct' }).error,
+    /non-motif/i,
+  );
+
+  // Unapproved learning MUST be refused by applyApprovedLearning
+  assert.throws(
+    () => applyApprovedLearning({ learning: { id: 'l-1', status: 'proposed', scope: 'site-antipattern', rule: 'No stat strips', why: 'Distracts from lead' }, projectRoot: dir }),
+    /only human-approved learnings/,
+  );
+
+  // 2-strike suggestions from review comments + [guess] from PRODUCT.md
+  const seedStore = readStore(storePath);
+  seedStore.comments = [
+    { id: 'c-1', status: 'resolved', kind: 'element', page: '/', selector: '#hero p', sectionSelector: '#hero', sectionLabel: 'Hero', tags: ['too-wordy'], text: 'Trim intro' },
+    { id: 'c-2', status: 'open', kind: 'element', page: '/', selector: '#hero h1', sectionSelector: '#hero', sectionLabel: 'Hero', tags: ['too-wordy'], text: 'Shorter lead' },
+    { id: 'c-3', status: 'open', kind: 'element', page: '/', selector: '#work', sectionSelector: '#work', sectionLabel: 'Work index', tags: ['keep'], text: 'Ruled rows look crisp' },
+  ];
+  writeStore(storePath, seedStore);
+
+  const suggested = suggestLearnings({ store: seedStore, projectRoot: dir });
+  assert.ok(suggested.some((c) => c.scope === 'site-antipattern' && /copy|word/i.test(c.rule) && c.evidence.length === 2));
+  assert.ok(suggested.some((c) => c.scope === 'site-settled' && /Work index/i.test(c.rule)));
+  assert.ok(suggested.some((c) => c.sourceGuess === 'Keep primary navigation to 4 links'));
+
+  // HTTP server: propose, human decision, and retirement queueing do NOT stamp lastSentAt before Send
+  const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const p1 = await fetch(`${base}/__review/learnings`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rule: 'No bottom hero stat strips',
+        why: 'Clutters the opening visual stage without real visitor proof',
+        scope: 'site-antipattern',
+        evidence: ['c-1', 'c-2'],
+      }),
+    });
+    assert.equal(p1.status, 201);
+    const l1 = (await p1.json()).learning;
+    assert.equal(l1.id, 'l-1');
+    assert.equal(l1.status, 'proposed');
+
+    const p2 = await fetch(`${base}/__review/learnings`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rule: 'Keep primary navigation to 4 links',
+        why: 'Owner confirmed concise header keeps single-row clarity on laptops',
+        scope: 'site-settled',
+        slug: 'header-nav',
+        source: 'src/components/Header.astro',
+        sourceGuess: 'Keep primary navigation to 4 links',
+        evidence: ['PRODUCT.md'],
+      }),
+    });
+    assert.equal(p2.status, 201);
+    const l2 = (await p2.json()).learning;
+
+    // Owner approves both via HTTP; lastSentAt stays null until explicit Send
+    const dec1 = await fetch(`${base}/__review/learnings/${l1.id}/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approve' }),
+    });
+    assert.equal(dec1.status, 200);
+    assert.equal((await dec1.json()).store.lastSentAt, null);
+
+    const dec2 = await fetch(`${base}/__review/learnings/${l2.id}/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approve' }),
+    });
+    assert.equal(dec2.status, 200);
+
+    // formatText surfaces human-approved learnings with exact apply-learning commands
+    const current = readStore(storePath);
+    const formatted = formatText([], storePath, current);
+    assert.match(formatted, /Approved learnings to apply \(human-approved\):/);
+    assert.match(formatted, /apply-learning l-1/);
+    assert.match(formatted, /apply-learning l-2/);
+
+    // Apply approved learnings deterministically and verify AGENTS.md remains valid
+    const res1 = applyApprovedLearning({ learning: current.learnings[0], projectRoot: dir });
+    assert.deepEqual(res1.touched, ['AGENTS.md']);
+    const res2 = applyApprovedLearning({ learning: current.learnings[1], projectRoot: dir, date: '2026-12-26' });
+    assert.ok(res2.touched.includes('audit/settled/header-nav.md'));
+    assert.ok(res2.touched.includes('AGENTS.md'));
+    assert.ok(res2.touched.includes('PRODUCT.md'));
+
+    const agentsAfter = readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    assert.deepEqual(validateRecord(agentsAfter), []);
+    assert.match(agentsAfter, /No bottom hero stat strips/);
+    assert.match(agentsAfter, /audit\/settled\/header-nav\.md/);
+    const exemplarAfter = readFileSync(path.join(dir, 'audit', 'settled', 'header-nav.md'), 'utf8');
+    assert.match(exemplarAfter, /- \*\*Why:\*\* Owner confirmed concise header/);
+    const productAfter = readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8');
+    assert.doesNotMatch(productAfter, /\[guess\]/);
+    assert.match(productAfter, /Keep primary navigation to 4 links/);
+
+    // Queue and apply rule retirement via HTTP + helper
+    const retRes = await fetch(`${base}/__review/retirements`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'antipattern', match: 'No bottom hero stat strips' }),
+    });
+    assert.equal(retRes.status, 201);
+    const ret = (await retRes.json()).retirement;
+    assert.match(formatText([], storePath, readStore(storePath)), /retire-rule --id ret-1/);
+
+    const retiredAnti = applyRuleRetirement({ retirement: ret, projectRoot: dir });
+    assert.equal(retiredAnti.remainingCount, 2);
+    assert.doesNotMatch(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), /No bottom hero stat strips/);
+
+    // Refuses to drop Site Anti-Patterns below 2 items
+    assert.throws(
+      () => applyRuleRetirement({ retirement: { target: 'antipattern', match: 'No card soup on lists' }, projectRoot: dir }),
+      /at least 2 concrete bans/,
+    );
+
+    // Retiring a Settled Treatment removes it cleanly
+    const retiredSettled = applyRuleRetirement({ retirement: { target: 'settled', match: 'audit/settled/header-nav.md' }, projectRoot: dir });
+    assert.equal(retiredSettled.remainingCount, 0);
+    assert.doesNotMatch(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), /header-nav\.md/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -2349,6 +2524,29 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.match(harnessText, /Shows firing numbers first/);
       const imgOk = await page.locator('.harness-thumb img').first().evaluate((img) => img.complete && img.naturalWidth > 0);
       assert.equal(imgOk, true);
+
+      // Proposed learning appears live in Harness tab; Promote + Retire update unsent manifest cleanly
+      const stageRes = await page.evaluate(async () => {
+        const res = await fetch('/__review/learnings', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            rule: 'Keep headlines under 8 words',
+            why: 'Long headlines stacked into 4 lines on 390px phone panes',
+            scope: 'site-antipattern',
+            evidence: ['c-1'],
+          }),
+        });
+        return res.status;
+      });
+      assert.equal(stageRes, 201);
+      await page.waitForSelector('.learning-card[data-learning-id="l-1"]');
+      await page.click('.learning-card[data-learning-id="l-1"] button:has-text("Promote")');
+      await page.waitForSelector('.learning-card[data-learning-id="l-1"][data-status="approved"]');
+      await page.click('.harness-settled .harness-retire-btn');
+      await page.waitForSelector('.harness-settled .harness-retire-btn[data-queued="true"]');
+      const unsentBadge = await page.locator('#dock-unsent').innerText();
+      assert.ok(Number(unsentBadge) >= 2, `Expected >=2 unsent harness changes, got ${unsentBadge}`);
 
       // Top-bar Tune toggles #pane-design with site-derived font candidates (zero startup defaults)
       await page.click('#tune-toggle');

@@ -220,6 +220,7 @@
     "scripts/design-review.mjs",
     "scripts/lib/review-capture.mjs",
     "scripts/lib/review-context.mjs",
+    "scripts/lib/review-learnings.mjs",
     "scripts/lib/review-overview.mjs",
     "scripts/lib/review-store.mjs",
     "scripts/lib/review-overlay.js",

@@ -80,6 +80,7 @@
   const tuneToggle = document.getElementById('tune-toggle');
   const tuneClose = document.getElementById('tune-close');
   const harnessContent = document.getElementById('harness-content');
+  const harnessLearnings = document.getElementById('harness-learnings');
   const harnessRefresh = document.getElementById('harness-refresh');
   const harnessTabDot = document.getElementById('harness-tab-dot');
   const moodFontHint = document.getElementById('mood-font-hint');
@@ -1232,13 +1233,142 @@
     }
   };
 
+  const updateHarnessBadge = () => {
+    if (!harnessTabDot) return;
+    const guesses = (reviewContext?.assumptions || []).filter((a) => a.isGuess).length;
+    const proposed = (lastStore?.learnings || []).filter((l) => l.status === 'proposed').length;
+    const openRet = (lastStore?.retirements || []).filter((r) => r.status === 'open').length;
+    harnessTabDot.hidden = guesses + proposed + openRet === 0;
+  };
+
+  const decideLearning = async (id, action) => {
+    try {
+      const res = await fetch('/__review/learnings/' + encodeURIComponent(id) + '/decision', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.store) renderNotes(data.store);
+      }
+    } catch {}
+  };
+
+  const toggleRuleRetirement = async (target, match) => {
+    const existing = (lastStore?.retirements || []).find(
+      (r) => r.status === 'open' && r.target === target && r.match.toLowerCase() === match.toLowerCase(),
+    );
+    try {
+      const res = existing
+        ? await fetch('/__review/retirements/' + encodeURIComponent(existing.id), {
+          method: 'DELETE',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        })
+        : await fetch('/__review/retirements', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ target, match }),
+        });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.store) renderNotes(data.store);
+      }
+    } catch {}
+  };
+
+  const renderLearningsPanel = (store) => {
+    if (!harnessLearnings) return;
+    const all = Array.isArray(store?.learnings) ? store.learnings : [];
+    const visible = all.filter((l) => l.status !== 'applied');
+    if (!visible.length) {
+      harnessLearnings.hidden = true;
+      harnessLearnings.innerHTML = '';
+      updateHarnessBadge();
+      return;
+    }
+    harnessLearnings.hidden = false;
+    harnessLearnings.innerHTML = '';
+    const sec = document.createElement('div');
+    sec.className = 'sec';
+    const pendingCount = visible.filter((l) => l.status === 'proposed').length;
+    const head = document.createElement('div');
+    head.className = 'sec-head';
+    const title = document.createElement('h3');
+    title.className = 'sec-title';
+    title.textContent = pendingCount ? ('Proposed Learnings (' + pendingCount + ' pending)') : ('Learnings Decisions (' + visible.length + ')');
+    head.appendChild(title);
+    sec.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'learning-list';
+    for (const l of visible) {
+      const card = document.createElement('div');
+      card.className = 'learning-card';
+      card.dataset.learningId = l.id;
+      card.dataset.status = l.status;
+
+      const meta = document.createElement('div');
+      meta.className = 'learning-meta';
+      const scope = document.createElement('span');
+      scope.className = 'learning-scope';
+      scope.textContent = l.scope;
+      const st = document.createElement('span');
+      st.className = 'learning-status';
+      st.textContent = l.status === 'one_off' ? 'one-off' : l.status;
+      meta.append(scope, st);
+
+      const rule = document.createElement('div');
+      rule.className = 'learning-rule';
+      rule.textContent = l.rule;
+
+      const why = document.createElement('div');
+      why.className = 'learning-why';
+      why.textContent = 'Why: ' + l.why;
+
+      const actions = document.createElement('div');
+      actions.className = 'learning-actions';
+      if (l.status === 'proposed') {
+        const bPromote = document.createElement('button');
+        bPromote.type = 'button'; bPromote.className = 'btn btn--sm btn--keep'; bPromote.textContent = 'Promote';
+        bPromote.addEventListener('click', () => decideLearning(l.id, 'approve'));
+        const bOneOff = document.createElement('button');
+        bOneOff.type = 'button'; bOneOff.className = 'btn btn--sm btn--ghost'; bOneOff.textContent = 'One-off';
+        bOneOff.addEventListener('click', () => decideLearning(l.id, 'one_off'));
+        const bReject = document.createElement('button');
+        bReject.type = 'button'; bReject.className = 'btn btn--sm btn--danger'; bReject.textContent = 'Reject';
+        bReject.addEventListener('click', () => decideLearning(l.id, 'reject'));
+        actions.append(bPromote, bOneOff, bReject);
+      } else {
+        const bUndo = document.createElement('button');
+        bUndo.type = 'button'; bUndo.className = 'btn btn--sm btn--ghost'; bUndo.textContent = 'Undo';
+        bUndo.addEventListener('click', () => decideLearning(l.id, 'reopen'));
+        actions.appendChild(bUndo);
+      }
+
+      card.append(meta, rule, why);
+      if (Array.isArray(l.evidence) && l.evidence.length) {
+        const ev = document.createElement('div');
+        ev.className = 'size';
+        ev.textContent = 'Evidence: ' + l.evidence.join(', ');
+        card.appendChild(ev);
+      }
+      card.appendChild(actions);
+      list.appendChild(card);
+    }
+    sec.appendChild(list);
+    harnessLearnings.appendChild(sec);
+    updateHarnessBadge();
+  };
+
   const renderHarnessContext = (ctx) => {
     if (!harnessContent) return;
     harnessContent.innerHTML = '';
     const stack = document.createElement('div');
     stack.className = 'harness-stack';
     const guesses = (ctx?.assumptions || []).filter((a) => a.isGuess);
-    if (harnessTabDot) harnessTabDot.hidden = guesses.length === 0;
+    updateHarnessBadge();
 
     if (!ctx || !ctx.present) {
       const empty = document.createElement('div');
@@ -1327,7 +1457,18 @@
       const h = document.createElement('h3'); h.className = 'sec-title'; h.textContent = 'Site Anti-Patterns';
       const ul = document.createElement('ul'); ul.className = 'harness-ban-list';
       for (const ban of rec.antiPatterns) {
-        const li = document.createElement('li'); li.className = 'harness-ban'; li.textContent = ban;
+        const li = document.createElement('li'); li.className = 'harness-ban';
+        const row = document.createElement('div'); row.className = 'harness-rule-head';
+        const txt = document.createElement('span'); txt.textContent = ban;
+        const queued = (lastStore?.retirements || []).some((r) => r.status === 'open' && r.target === 'antipattern' && r.match.toLowerCase() === ban.toLowerCase());
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button'; rBtn.className = 'harness-retire-btn';
+        rBtn.dataset.queued = String(queued);
+        rBtn.textContent = queued ? 'Undo retire' : 'Retire';
+        rBtn.title = queued ? 'Cancel queued retirement' : 'Queue loosening or retiring this anti-pattern on Send';
+        rBtn.addEventListener('click', () => toggleRuleRetirement('antipattern', ban));
+        row.append(txt, rBtn);
+        li.appendChild(row);
         ul.appendChild(li);
       }
       sec.append(h, ul);
@@ -1342,9 +1483,20 @@
       for (const s of rec.settled) {
         const box = document.createElement('div');
         box.className = 'harness-settled';
+        const headRow = document.createElement('div');
+        headRow.className = 'harness-rule-head';
         const title = document.createElement('strong');
         title.textContent = s.title || s.text;
-        box.appendChild(title);
+        const matchKey = s.exemplarPath || s.text;
+        const queued = (lastStore?.retirements || []).some((r) => r.status === 'open' && r.target === 'settled' && r.match.toLowerCase() === matchKey.toLowerCase());
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button'; rBtn.className = 'harness-retire-btn';
+        rBtn.dataset.queued = String(queued);
+        rBtn.textContent = queued ? 'Undo retire' : 'Loosen';
+        rBtn.title = queued ? 'Cancel queued loosening' : 'Queue loosening or retiring this settled treatment on Send';
+        rBtn.addEventListener('click', () => toggleRuleRetirement('settled', matchKey));
+        headRow.append(title, rBtn);
+        box.appendChild(headRow);
         if (s.why) {
           const why = document.createElement('div');
           why.className = 'harness-settled__why';
@@ -2090,11 +2242,19 @@
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
     const lastSentMs = lastStore?.lastSentAt ? Date.parse(lastStore.lastSentAt) : 0;
     const unsent = open.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsentLearnings = (lastStore?.learnings || []).filter(
+      (l) => l.status !== 'proposed' && l.status !== 'applied' && (!lastSentMs || (Date.parse(l.decidedAt || l.updatedAt || '') || 0) > lastSentMs),
+    ).length;
+    const unsentRetirements = (lastStore?.retirements || []).filter(
+      (r) => r.status === 'open' && (!lastSentMs || (Date.parse(r.createdAt || '') || 0) > lastSentMs),
+    ).length;
     const lines = [];
     if (unsent > 0) lines.push(['Notes & pins', unsent + ' unsent']);
     if (designPending.length) lines.push(['Design overrides', designPending.length + ' unsent']);
     if (orderDirty) lines.push(['Section order', 'modified']);
-    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0);
+    if (unsentLearnings > 0) lines.push(['Learning decisions', unsentLearnings + ' unsent']);
+    if (unsentRetirements > 0) lines.push(['Rule retirements', unsentRetirements + ' queued']);
+    const totalUnsent = unsent + designPending.length + (orderDirty ? 1 : 0) + unsentLearnings + unsentRetirements;
     if (dockUnsent) {
       dockUnsent.textContent = String(totalUnsent);
       dockUnsent.hidden = totalUnsent === 0;
@@ -2192,6 +2352,8 @@
 
   const renderNotes = (store) => {
     if (store && typeof store === 'object') lastStore = store;
+    renderLearningsPanel(lastStore);
+    if (reviewContext) renderHarnessContext(reviewContext);
     const all = Array.isArray(store?.comments) ? store.comments : [];
     cachedComments = all;
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');

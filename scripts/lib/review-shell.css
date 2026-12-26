@@ -893,6 +893,50 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
 .chip--world[aria-pressed="true"] { background: var(--remix); border-color: var(--remix); color: var(--accent-ink); }
 .insert-source-hint { font-size: 10.5px; color: var(--text-faint); }
 
+/* Proposed Learnings & Rule Pruning */
+.learning-list { display: grid; gap: 7px; }
+.learning-card {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.learning-card[data-status="approved"] { border-color: rgba(74, 222, 128, 0.45); background: rgba(74, 222, 128, 0.06); }
+.learning-card[data-status="one_off"] { border-color: var(--line-strong); opacity: 0.82; }
+.learning-card[data-status="rejected"] { border-color: rgba(248, 113, 113, 0.3); opacity: 0.72; }
+.learning-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; }
+.learning-scope {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4e4e7;
+  font: 600 10px/1.4 ui-monospace, monospace;
+}
+.learning-status { font: 600 10px/1.2 ui-monospace, monospace; color: #fcd34d; text-transform: uppercase; }
+.learning-card[data-status="approved"] .learning-status { color: #86efac; }
+.learning-card[data-status="rejected"] .learning-status { color: #fca5a5; }
+.learning-card[data-status="one_off"] .learning-status { color: var(--text-dim); }
+.learning-rule { font-size: 11.5px; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }
+.learning-why { font-size: 11px; color: var(--text-dim); line-height: 1.35; overflow-wrap: anywhere; }
+.learning-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.harness-rule-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; }
+.harness-retire-btn {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-dim);
+  font: 500 10px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.harness-retire-btn:hover { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.08); }
+.harness-retire-btn[data-queued="true"] { color: #fcd34d; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); }
+
 @media (max-width: 960px) {
   .bar { grid-template-columns: auto 1fr auto; }
   .brand-title { display: none; }
