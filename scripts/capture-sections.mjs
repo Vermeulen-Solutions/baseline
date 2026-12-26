@@ -105,6 +105,12 @@ export function parseArgs(argv) {
   return out;
 }
 
+export function computeSectionFlowBottom({ absBottom, pinSpacerBottom = null }) {
+  const base = Number.isFinite(Number(absBottom)) ? Number(absBottom) : 0;
+  const spacer = pinSpacerBottom === null || pinSpacerBottom === undefined ? NaN : Number(pinSpacerBottom);
+  return Number.isFinite(spacer) ? Math.max(base, spacer) : base;
+}
+
 export function computeSectionClip({ box, viewportWidth, docHeight, isCurtainStack = false, curtainOverlapPx = 0 }) {
   const rawY = Math.max(0, Math.round(Number(box?.y) || 0));
   const rawH = Math.max(1, Math.round(Number(box?.height) || 1));
@@ -324,7 +330,10 @@ export async function captureSections(options) {
               const gapAbovePx = isSectionFlow && prevSectionBottom !== null
                 ? Math.round(absTop - prevSectionBottom)
                 : null;
-              if (isSectionFlow) prevSectionBottom = Math.max(prevSectionBottom ?? 0, absBottom);
+              const pinSpacer = el.parentElement?.classList?.contains('pin-spacer') ? el.parentElement : null;
+              const pinSpacerBottom = pinSpacer ? (pinSpacer.getBoundingClientRect().bottom + window.scrollY) : null;
+              const flowBottom = Number.isFinite(pinSpacerBottom) ? Math.max(absBottom, pinSpacerBottom) : absBottom;
+              if (isSectionFlow) prevSectionBottom = Math.max(prevSectionBottom ?? 0, flowBottom);
 
               const headings = [...el.querySelectorAll('h1, h2')];
               const headingHeightPx = headings.reduce((max, h) => Math.max(max, Math.round(h.getBoundingClientRect().height)), 0);

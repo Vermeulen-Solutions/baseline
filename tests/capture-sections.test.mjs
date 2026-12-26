@@ -11,6 +11,7 @@ import {
   buildComparisonReport,
   captureSections,
   computeSectionClip,
+  computeSectionFlowBottom,
   createComparisonServer,
   describePairChanges,
   evaluateSectionMetrics,
@@ -68,6 +69,10 @@ test('parseArgs validates required options, defaults and bounds', () => {
     curtainOverlapPx: 0,
   });
   assert.deepEqual(plainClip, { x: 0, y: 640, width: 1440, height: 500 });
+
+  // Pinned sections wrapped in GSAP .pin-spacer contribute their spacer's outer bottom to flow gap math.
+  assert.equal(computeSectionFlowBottom({ absBottom: 4385, pinSpacerBottom: 5285 }), 5285);
+  assert.equal(computeSectionFlowBottom({ absBottom: 4385, pinSpacerBottom: null }), 4385);
 });
 
 test('slugForRoute and slugForElement emit deterministic filesystem-safe names', () => {
