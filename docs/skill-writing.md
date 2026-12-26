@@ -154,7 +154,7 @@ A change to what agents are told reaches them by more than one path, and a path 
 
 ## The check
 
-`npm run check:skills` runs in `npm run lint`, `npm run verify` and CI. It reads every `SKILL.md` and `references/` file of the skills Baseline maintains, and the instruction files above. Code spans and fenced blocks are not read, so a phrase quoted as an example goes in backticks.
+`npm run check:skills` runs in `npm run lint`, `npm run verify` and CI. It reads every `SKILL.md` and `references/` file of the skills Baseline maintains, and the instruction files above. Code spans and fenced blocks are not read, so a phrase quoted as an example goes in backticks. Run `npm run check:skills -- --budget` (or `--budget --json`) to inspect maintained skill line/word totals, reference files over 250 lines, and long sentences restated across different reference files so pruning passes trim duplicated checklists while keeping every rule's reason intact.
 
 | Rule | Reports | Fix |
 | --- | --- | --- |

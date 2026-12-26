@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
+import { analyzeSkillBudget, checkInstructionCopies, checkMarkdown, checkRuleHomes, checkSkillSecurity, checkTree, copyDriftFindings, DEBT_FILE, proseBlocks, ruleHomeFindings, ruleHomeRows, RULE_HOMES_FILE } from '../scripts/check-skill-wording.mjs';
 
 const rules = (findings) => findings.map((f) => `${f.rule}:${f.match.toLowerCase()}`);
 
@@ -190,4 +190,28 @@ test('static security checks catch YAML bugs, hidden unicode, and piped shell ex
     rmSync(root, { recursive: true, force: true });
   }
   assert.deepEqual(checkSkillSecurity(process.cwd()), []);
+});
+
+test('analyzeSkillBudget measures maintained skill sizes, oversized references, and cross-file restatements', () => {
+  const root = mkdtempSync(join(tmpdir(), 'skill-budget-'));
+  try {
+    const write = (file, text) => { mkdirSync(join(root, file, '..'), { recursive: true }); writeFileSync(join(root, file), text); };
+    const sharedSentence = 'Compare two or three structurally distinct directions side by side before writing production templates across routes.';
+    write('.agents/skills/alpha/SKILL.md', `---\nname: alpha\ndescription: Alpha skill.\n---\n\n${sharedSentence}\n`);
+    write('.agents/skills/alpha/references/long-ref.md', `${sharedSentence}\n` + 'Line of guidance.\n'.repeat(260));
+    write('.agents/skills/beta/SKILL.md', '---\nname: beta\ndescription: Beta skill.\n---\n\nShort body.\n');
+    write('.agents/skills/beta/references/dup.md', `${sharedSentence}\n`);
+    // Vendored mirror is ignored
+    write('.agents/skills/emdash-cli/SKILL.md', '---\nname: emdash-cli\ndescription: Mirror.\n---\n' + 'Ignored.\n'.repeat(400));
+
+    const report = analyzeSkillBudget(root, { refLineLimit: 250 });
+    assert.equal(report.totalFiles, 4);
+    assert.equal(report.skills.length, 2);
+    assert.equal(report.skills[0].skill, 'alpha');
+    assert.equal(report.oversizedReferences.length, 1);
+    assert.equal(report.oversizedReferences[0].file, '.agents/skills/alpha/references/long-ref.md');
+    assert.ok(report.duplicates.some((d) => d.fileA.includes('alpha') && d.fileB.includes('beta') && d.sharedSentences >= 1));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

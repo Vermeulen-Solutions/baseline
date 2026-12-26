@@ -2,6 +2,7 @@
 //
 //   npm run check:skills             fail on a finding that is not recorded as known debt
 //   npm run check:skills -- --list   also list the known debt
+//   npm run check:skills -- --budget per-skill line/word budget, oversized references, and cross-file restatements
 //   npm run check:skills -- --json   machine-readable report
 //
 // Rules:
@@ -386,6 +387,80 @@ export function checkInstructionCopies(root) {
   return copyDriftFindings(INSTRUCTION_FILES.filter((file) => existsSync(join(root, file))).map((file) => ({ file, markdown: readFileSync(join(root, file), 'utf8') })));
 }
 
+export const REF_LINE_ADVISORY = 250;
+
+/**
+ * Measures maintained skill size (lines and words per skill), flags oversized reference files,
+ * and surfaces restated long sentences across different maintained skill markdown files.
+ */
+export function analyzeSkillBudget(root, { refLineLimit = REF_LINE_ADVISORY } = {}) {
+  const maintainedFiles = skillFiles(root).filter((file) => file.startsWith('.agents/skills/'));
+  const bySkill = new Map();
+  const oversizedReferences = [];
+  const sentenceIndex = new Map();
+  let totalLines = 0;
+  let totalWords = 0;
+
+  for (const file of maintainedFiles) {
+    const skillName = file.split('/')[2] || 'unknown';
+    const raw = readFileSync(join(root, file), 'utf8');
+    const lines = raw.replaceAll('\r\n', '\n').replace(/\n$/u, '').split('\n').length;
+    const words = countWords(raw);
+    totalLines += lines;
+    totalWords += words;
+    if (!bySkill.has(skillName)) bySkill.set(skillName, { skill: skillName, files: 0, lines: 0, words: 0 });
+    const bucket = bySkill.get(skillName);
+    bucket.files += 1;
+    bucket.lines += lines;
+    bucket.words += words;
+    if (file.includes('/references/') && lines > refLineLimit) {
+      oversizedReferences.push({ file, skill: skillName, lines, words });
+    }
+    for (const block of proseBlocks(raw)) {
+      if (block.text.startsWith('#') || block.text.startsWith('|')) continue;
+      for (const sentence of sentencesOf(block.text)) {
+        const normalized = sentence.toLowerCase().replace(/\s+/gu, ' ').trim();
+        if (normalized.length < 80) continue;
+        if (!sentenceIndex.has(normalized)) sentenceIndex.set(normalized, []);
+        const hits = sentenceIndex.get(normalized);
+        if (!hits.some((h) => h.file === file)) hits.push({ file, line: block.line, sample: clip(sentence, 100) });
+      }
+    }
+  }
+
+  const pairMap = new Map();
+  for (const hits of sentenceIndex.values()) {
+    if (hits.length < 2 || hits.length > 6) continue;
+    for (let i = 0; i < hits.length; i++) {
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i];
+        const b = hits[j];
+        const key = `${a.file}|${b.file}`;
+        if (!pairMap.has(key)) {
+          pairMap.set(key, { fileA: a.file, lineA: a.line, fileB: b.file, lineB: b.line, sharedSentences: 0, samples: [] });
+        }
+        const pair = pairMap.get(key);
+        pair.sharedSentences += 1;
+        if (pair.samples.length < 2) pair.samples.push(a.sample);
+      }
+    }
+  }
+
+  const skills = [...bySkill.values()].sort((a, b) => b.lines - a.lines);
+  oversizedReferences.sort((a, b) => b.lines - a.lines);
+  const duplicates = [...pairMap.values()].sort((a, b) => b.sharedSentences - a.sharedSentences || a.fileA.localeCompare(b.fileA));
+
+  return {
+    totalFiles: maintainedFiles.length,
+    totalLines,
+    totalWords,
+    refLineLimit,
+    skills,
+    oversizedReferences,
+    duplicates,
+  };
+}
+
 const ADVICE = {
   'copy-drift': 'make the two paragraphs the same text, or end the one that is meant to differ with <!-- differs-by-profile: <reason> -->',
   'rule-home': 'point the row at where the rule now lives, or at the new name (docs/skill-writing.md, section 6)',
@@ -404,6 +479,33 @@ const NEVER_DEBT_RULES = new Set(['frontmatter-yaml', 'skill-security']);
 function main() {
   const args = process.argv.slice(2);
   const root = process.cwd();
+  if (args.includes('--budget')) {
+    const budget = analyzeSkillBudget(root);
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(budget, null, 2));
+      return;
+    }
+    console.log(`Maintained skills budget: ${budget.totalFiles} files, ${budget.totalLines} lines, ${budget.totalWords} words`);
+    for (const s of budget.skills) {
+      console.log(`  ${s.skill.padEnd(28)} ${String(s.files).padStart(2)} files  ${String(s.lines).padStart(4)} lines  ${String(s.words).padStart(5)} words`);
+    }
+    if (budget.oversizedReferences.length) {
+      console.log(`\nOversized references (> ${budget.refLineLimit} lines):`);
+      for (const r of budget.oversizedReferences) {
+        console.log(`  ${r.file} (${r.lines} lines, ${r.words} words)`);
+      }
+    }
+    if (budget.duplicates.length) {
+      console.log(`\nCross-file restatements (${budget.duplicates.length} pair(s) sharing >= 80-char sentences):`);
+      for (const d of budget.duplicates.slice(0, 20)) {
+        console.log(`  ${d.fileA}:${d.lineA} <-> ${d.fileB}:${d.lineB} (${d.sharedSentences} shared)`);
+        if (d.samples[0]) console.log(`    "${d.samples[0]}"`);
+      }
+    } else {
+      console.log('\nCross-file restatements: none found.');
+    }
+    return;
+  }
   const debtFile = join(root, DEBT_FILE);
   const debt = existsSync(debtFile) ? JSON.parse(readFileSync(debtFile, 'utf8')).entries ?? [] : [];
   const filteredDebt = debt.filter((entry) => !NEVER_DEBT_RULES.has(entry.rule));

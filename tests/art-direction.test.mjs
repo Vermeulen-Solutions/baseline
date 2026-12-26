@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRecord, validateRecordDecided, validateConfirmedPreferences, settledTreatments, validateSettledExemplar, validateSettledTreatments } from '../scripts/check-art-direction.mjs';
+import { validateRecord, validateRecordDecided, validateConfirmedPreferences, settledTreatments, validateSettledExemplar, validateSettledTreatments, settledExemplarWarnings } from '../scripts/check-art-direction.mjs';
 
 // Portable: depends only on scripts/check-art-direction.mjs and synthetic records, so
 // generated and older adopting sites can run it (the root design-workflow suite cannot).
@@ -228,4 +228,25 @@ test('unconfirmed [guess] markers inside Art Direction Record fail with actionab
   const withCodeSpan = `${record.trimEnd()}\n- **Governing Idea:** Confirm every \`[guess]\` note before adding it here\n\n## Notes\n- Draft preference [guess]\n`;
   assert.deepEqual(validateConfirmedPreferences(withCodeSpan), []);
   assert.deepEqual(validateRecord(withCodeSpan), []);
+});
+
+test('settled exemplars support optional Why rationale, warn when missing, and enforce it under requireWhy', () => {
+  const files = new Set(['audit/settled/hero.md', 'src/components/Hero.astro', 'audit/settled/hero-1440.png']);
+  const exists = (p) => files.has(p);
+  const withoutWhy = [
+    '# Settled: Hero',
+    '- **Source:** `src/components/Hero.astro`',
+    '- **Do:** `audit/settled/hero-1440.png`',
+  ].join('\n');
+  const withWhy = `${withoutWhy}\n- **Why:** Keeps opening headline legible above the fold at 390px and 1440px\n`;
+  const withPlaceholderWhy = `${withoutWhy}\n- **Why:** <one-line reason>\n`;
+
+  assert.deepEqual(validateSettledExemplar('audit/settled/hero.md', withWhy, { exists, requireWhy: true }), []);
+  assert.deepEqual(validateSettledExemplar('audit/settled/hero.md', withoutWhy, { exists, requireWhy: false }), []);
+  assert.match(validateSettledExemplar('audit/settled/hero.md', withoutWhy, { exists, requireWhy: true }).join('\n'), /Why is required/);
+  assert.match(validateSettledExemplar('audit/settled/hero.md', withPlaceholderWhy, { exists, requireWhy: false }).join('\n'), /Why needs a concrete/);
+
+  const linked = `${record.trimEnd()}\n- **Settled Treatments:**\n  - Hero lockup -> \`audit/settled/hero.md\`\n`;
+  assert.equal(settledExemplarWarnings(linked, { exists, readFile: () => withoutWhy }).length, 1);
+  assert.equal(settledExemplarWarnings(linked, { exists, readFile: () => withWhy }).length, 0);
 });
