@@ -73,6 +73,17 @@ test('loopback fixtures bind Fetch-safe ports, retry collisions and release rese
     first.closeAllConnections();
     for (const server of [first, second]) if (server.listening) await new Promise(resolve => server.close(resolve));
   }
+  const sequential = new Set();
+  for (let i = 0; i < 20; i++) {
+    const probe = createServer();
+    try {
+      const bound = await listenLoopback(probe);
+      assert.ok(!sequential.has(bound), `expected distinct loopback port in process, got duplicate ${bound}`);
+      sequential.add(bound);
+    } finally {
+      if (probe.listening) await new Promise(resolve => probe.close(resolve));
+    }
+  }
 });
 
 test('printedLoopbackOrigin tracks Astro fallback ports and strips ANSI codes', () => {

@@ -12,6 +12,7 @@
 //   npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]
 //   npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]
 import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
@@ -415,9 +416,47 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
   req.pipe(upstream);
 }
 
-export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null }) {
+const DYNAMIC_PORT_MIN = 49152;
+const DYNAMIC_PORT_MAX = 65535;
+const DYNAMIC_PORT_SPAN = DYNAMIC_PORT_MAX - DYNAMIC_PORT_MIN + 1;
+const usedEphemeralPorts = (globalThis[Symbol.for('baseline.usedLoopbackPorts')] ??= new Set());
+
+function nextEphemeralLoopbackPort() {
+  if (usedEphemeralPorts.size >= DYNAMIC_PORT_SPAN) usedEphemeralPorts.clear();
+  for (let tries = 0; tries < 64; tries++) {
+    const candidate = randomInt(DYNAMIC_PORT_MIN, DYNAMIC_PORT_MAX + 1);
+    if (!usedEphemeralPorts.has(candidate)) {
+      usedEphemeralPorts.add(candidate);
+      return candidate;
+    }
+  }
+  const start = randomInt(0, DYNAMIC_PORT_SPAN);
+  for (let offset = 0; offset < DYNAMIC_PORT_SPAN; offset++) {
+    const candidate = DYNAMIC_PORT_MIN + ((start + offset) % DYNAMIC_PORT_SPAN);
+    if (!usedEphemeralPorts.has(candidate)) {
+      usedEphemeralPorts.add(candidate);
+      return candidate;
+    }
+  }
+  return randomInt(DYNAMIC_PORT_MIN, DYNAMIC_PORT_MAX + 1);
+}
+
+function resolveEphemeralPort(nextPort) {
+  const candidate = nextPort();
+  if (!Number.isInteger(candidate) || candidate < DYNAMIC_PORT_MIN || candidate > DYNAMIC_PORT_MAX) {
+    throw Error('Ephemeral loopback port must be in 49152–65535');
+  }
+  return candidate;
+}
+
+export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null, nextPort = nextEphemeralLoopbackPort }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
+  const ephemeral = port === 0;
+  // Fetch/browser blocked ports are below the 49152–65535 dynamic/private range
+  // (https://fetch.spec.whatwg.org/#port-blocking). On Windows, port 0 can be
+  // assigned from lower blocked ports, causing fetch() to reject with "bad port".
+  let attemptPort = ephemeral ? resolveEphemeralPort(nextPort) : port;
   const defaultReviewMode = reviewMode === 'explore' || reviewMode === 'harden'
     ? reviewMode
     : (dir && /visual-concepts/i.test(String(dir)) ? 'explore' : 'harden');
@@ -1088,11 +1127,29 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
   server.getSseClientCount = () => sseClients.size;
 
-  let attemptPort = port;
+  const maxEphemeralAttempts = 32;
+  let ephemeralAttempts = 0;
   const maxPort = Math.min(65535, port + Math.max(0, maxPortOffset));
   const rawEmit = server.emit.bind(server);
   server.emit = function emitWithPortFallback(event, ...args) {
-    if (event === 'error' && fallbackPort && port > 0 && args[0]?.code === 'EADDRINUSE' && attemptPort < maxPort) {
+    if (event === 'listening') {
+      server.emit = rawEmit;
+      const boundPort = server.address()?.port;
+      if (Number.isInteger(boundPort) && boundPort >= DYNAMIC_PORT_MIN && boundPort <= DYNAMIC_PORT_MAX) {
+        usedEphemeralPorts.add(boundPort);
+      }
+      return rawEmit(event, ...args);
+    }
+    const code = args[0]?.code;
+    const retryable = !server.listening && (code === 'EADDRINUSE' || code === 'EACCES');
+    if (event === 'error' && ephemeral && retryable && ephemeralAttempts < maxEphemeralAttempts - 1) {
+      ephemeralAttempts += 1;
+      try { attemptPort = resolveEphemeralPort(nextPort); }
+      catch (err) { return rawEmit('error', err); }
+      server.listen(attemptPort, '127.0.0.1');
+      return true;
+    }
+    if (event === 'error' && fallbackPort && port > 0 && retryable && attemptPort < maxPort) {
       attemptPort += 1;
       server.listen(attemptPort, '127.0.0.1');
       return true;

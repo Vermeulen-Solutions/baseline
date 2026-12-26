@@ -127,8 +127,18 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
   const entries = [], retired = [], payloads = new Map();
   const skillQueue = [], skillSeen = new Set();
   const skillLinkPattern = /(?:\[[^\]]*\]\(([^)#?\s]+)(?:[#?][^)]*)?\)|`((?:\.\.?\/|references\/|examples\/|agents\/)[^`\s*<>]+)`)/g;
+  const enqueueSkillCandidate = candidate => {
+    if (Object.hasOwn(managed.files, candidate) || skillSeen.has(candidate)) return;
+    if (!selected(candidate, { ownership: 'shared', source: candidate }, config.skills)) return;
+    skillSeen.add(candidate);
+    skillQueue.push(candidate);
+  };
   const enqueueSkillLinks = (fromTarget, contentBytes) => {
     if (!fromTarget.startsWith('.agents/skills/') || !/\.(?:md|html)$/.test(fromTarget)) return;
+    // Skill manifests (agents/openai.yaml) are sibling metadata not linked from Markdown.
+    if (/^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(fromTarget)) {
+      enqueueSkillCandidate(path.posix.join(path.posix.dirname(fromTarget), 'agents/openai.yaml'));
+    }
     const text = String(contentBytes);
     for (const match of text.matchAll(skillLinkPattern)) {
       const raw = match[1] || match[2];
@@ -136,10 +146,7 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
       let candidate;
       try { candidate = safe(path.posix.normalize(path.posix.join(path.posix.dirname(fromTarget), raw))); } catch { continue; }
       if (!/\.(?:md|html|ya?ml)$/.test(candidate) || /(?:^|\/)(?:node_modules|\.DS_Store)(?:\/|$)/.test(candidate)) continue;
-      if (Object.hasOwn(managed.files, candidate) || skillSeen.has(candidate)) continue;
-      if (!selected(candidate, { ownership: 'shared', source: candidate }, config.skills)) continue;
-      skillSeen.add(candidate);
-      skillQueue.push(candidate);
+      enqueueSkillCandidate(candidate);
     }
   };
   for (const [target, record] of Object.entries(managed.files)) {
@@ -155,6 +162,10 @@ export async function stageBaseline({ root = process.cwd(), commit, readSource }
     entries.push({ target, source: record.source, baseHash: record.sha256, currentHash, incomingHash, migrationReasons: migration, conflict: migration.length > 0 || currentHash !== record.sha256 && currentHash !== incomingHash });
     payloads.set(`.baseline/updates/${commit}/files/${target}`, incoming);
   }
+  // Seed every skill explicitly opted into in baseline.config.json so newly adopted
+  // skills (even those not linked via Markdown from another installed skill) discover
+  // their SKILL.md, sibling agents/openai.yaml, and linked references/examples.
+  for (const skill of config.skills) enqueueSkillCandidate(`.agents/skills/${skill}/SKILL.md`);
   // Discover newly added/split reference files linked from already-installed skills without
   // widening membership to uninstalled skills or non-skill paths.
   while (skillQueue.length) {
