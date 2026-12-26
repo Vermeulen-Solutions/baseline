@@ -12,6 +12,7 @@ Run npm commands from the project that owns the work. This reference distinguish
 | `npm run verify` | All profiles | Run the installed profile's complete verification suite |
 | `npm run build` | All profiles | Build production output for the configured runtime |
 | `npm run preview` | All profiles | Serve the built output locally; run `check:quality` and `audit:ui` against it, never against the dev server |
+| `npm run verify:commit` | Root EmDash | Fast pre-commit static gate: staged-file syntax/template lint plus parallel docs, skills, standards, CSS, art-direction, i18n-facts and token checks |
 | `npm run verify:fast` | Root EmDash | Lint, CSS/art-direction/token checks and the unit test tier |
 | `npm run verify:site` | EmDash client sites | Downstream site checks (lint scripts/templates, CSS/art-direction, `check:i18n-facts`, `design:tokens`, typecheck) without Baseline maintainer tests |
 | `npm run design:tokens` | All profiles | Audit colors (WCAG 2.1, OKLab lightness-only contrast fix suggestions, APCA `Lc` readout, dark elevation monotonicity, WCAG 1.4.11 control borders), typography, fonts, fluid values and applicable editing bindings |
@@ -21,7 +22,7 @@ Run npm commands from the project that owns the work. This reference distinguish
 | `npm run typecheck` | All profiles | Astro/TypeScript diagnostics and applicable schema preflight |
 | `npm test` | All profiles | Run the installed test suite |
 
-In the root, full verify includes lint, CSS/art-direction/token checks, the full test suite and typecheck. The test runner executes bounded unit tests followed by sequential database, HTTP, importer and generated-project rehearsals. `test:unit` and `test:rehearsal` select those tiers independently. [CONTRIBUTING.md](../CONTRIBUTING.md) covers test classification, CI budgets and maintainer acceptance.
+In the root, full verify includes lint, CSS/art-direction/token checks, the core test suite (`unit` and `rehearsal`) and typecheck. Heavy database, D1, migration, importer and downstream site-audit harnesses live in the separate `ops` tier (`npm run test:ops`, or `npm run test:all` for all three tiers; CI runs `ops` in parallel). `test:unit`, `test:rehearsal` and `test:ops` select tiers independently. [CONTRIBUTING.md](../CONTRIBUTING.md) covers test classification, CI budgets and maintainer acceptance.
 
 Use `npm run design:tokens -- --init-client --lane <lane>` to initialize a real client site. The Art Direction Record it writes holds the lane's defaults under a marker comment; `check:art-direction --require-*` fails until the record is the site's own and the comment is deleted. It also applies the strict theme: Tailwind's default colour, type-size, radius and shadow namespaces are cleared at the top of `@theme` so only the site's tokens compile. An existing site adopts it on its own with `npm run design:tokens -- --strict-theme --write`, after `npm run check:css -- --guardrails` shows it uses none of those defaults. Read [art direction](art-direction-workflow.md) and the [design framework](design-framework.md) before writing/calibrating tokens.
 
@@ -39,7 +40,7 @@ npm run audit:html
 npm run check:dev-tools
 ```
 
-audit:html checks emitted HTML and, where needed, captures linked public SSR responses from the local production CMS. Missing published content or broken navigation fails the audit. See [HTML integrity](html-integrity.md) for capture limits and snapshot inspection. `npm run setup:hooks` installs the supplemental local doctor/verify:fast pre-commit hook.
+audit:html checks emitted HTML and, where needed, captures linked public SSR responses from the local production CMS. Missing published content or broken navigation fails the audit. See [HTML integrity](html-integrity.md) for capture limits and snapshot inspection. `npm run setup:hooks` installs the supplemental local doctor/verify:commit pre-commit hook.
 
 For generated static and static-sveltia projects:
 
@@ -52,8 +53,6 @@ npm run check:dev-tools
 check:dev-tools confirms that development styleguide/fixture markers are absent from production output. Follow the generated site's README for its exact loop. Deploy only verified production output; dist-fixtures/ is not deployable.
 
 Review public routes, narrow reflow, keyboard focus, images and relevant editing journeys in a browser. EmDash editing changes need actual typing/save/reload checks. Sveltia handoff needs real authentication, upload, save, rebuild and sign-out. Neither a green check nor a generated calibration record proves those observations.
-
-For the root maintainer's disposable workflow pilot, `npm run rehearse:workflow` exercises fictional owner tasks, collection loops and shared components using the existing local visual helper (Windows, macOS or Linux). It is not installed in generated static projects, CI or production builds. `-- --hold` leaves the owned temporary server available for read-only inspection/page evidence until its report-directory stop file is created. Keep raw receipts under ignored local report paths; no root CMS content is changed.
 
 ## Discovery and diagnostics
 
@@ -110,8 +109,6 @@ Read the [database workflow](database-workflow.md), [image delivery](image-deliv
 The backup/authentication checks are EmDash-only opt-in commands; they do not certify content equality, a restore drill or a successful owner login. Read `docs/release-trust.md` in the EmDash foundation for supported inputs and remaining acceptance. Generated static sites omit that CMS-only runbook and these commands.
 
 ## Visual regression and maintenance
-
-Root `npm run rehearse:tokens` is an explicit local rehearsal (Windows, macOS or Linux) of a synthetic HTML/CSS canvas mapping through existing token preview/apply, native styleguide calibration and production-before/after route comparisons. It owns disposable CMS source copies with fresh seed data and a dependency link, writes ignored `.emdash/visual/` evidence and cleans up its instances. It is maintainer-only, refuses CI and does not join ordinary verification/build or generated-site commands. It does not claim external-canvas integration, independent installation or human design approval.
 
 `npm run test:visual` uses the pinned local renderer and the reviewed image references for the system it runs on (Windows, macOS or Linux). Follow [visual regression](visual-regression.md); screenshot comparisons do not run in automated CI or production builds. `npm run check:cache` is the explicit local production cache/build rehearsal for the Node foundation; it refuses CI/GitHub Actions and does not certify Workers cache. When a shell exports `CI=true`, unset it for that local run rather than weakening the guard.
 

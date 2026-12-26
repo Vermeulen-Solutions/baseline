@@ -21,7 +21,7 @@ Inspect the installed profile and ownership before adopting helpers. In a full E
 | Change | Review together |
 | --- | --- |
 | Helper/source path | `profiles/file-inventory.json`; applicable resolved manifest membership only when it is actually distributed |
-| Top-level test | `tests/test-tiers.json` with meaningful unit/rehearsal reason, plus source classification |
+| Top-level test | `tests/test-tiers.json` with meaningful unit/rehearsal/ops reason, plus source classification |
 | Command | `package.json`, applicable manifest scripts and installed command documentation |
 | Dependency | Lockfile, dependency inventory and applicable manifest package membership; avoid CMS packages in static profiles |
 | Maintained skill | Reviewed source/provenance and bounded `sync:site-skills` membership; preserve local instructions/calibration |

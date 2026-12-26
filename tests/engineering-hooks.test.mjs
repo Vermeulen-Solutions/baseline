@@ -15,13 +15,13 @@ test('native pre-commit hook installs idempotently, executes in order and propag
     assert.equal(readFileSync(target, 'utf8'), preCommitHook);
     assert.equal(setupHooks(directory), target);
     if (process.platform !== 'win32') assert.equal(statSync(target).mode & 0o777, 0o755);
-    writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ scripts: { doctor: 'node gate.cjs doctor', 'verify:fast': 'node gate.cjs fast' } }));
+    writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ scripts: { doctor: 'node gate.cjs doctor', 'verify:commit': 'node gate.cjs commit' } }));
     writeFileSync(path.join(directory, 'gate.cjs'), 'const fs=require("node:fs");const gate=process.argv[2];fs.appendFileSync("order.txt",gate+"\\n");if(process.env.HOOK_FAIL===gate)process.exitCode=2;');
-    for (const failure of ['', 'doctor', 'fast']) {
+    for (const failure of ['', 'doctor', 'commit']) {
       writeFileSync(path.join(directory, 'order.txt'), '');
       const result = spawnSync('git', ['hook', 'run', 'pre-commit'], { cwd: directory, encoding: 'utf8', windowsHide: true, env: { ...process.env, HOOK_FAIL: failure } });
       assert.equal(result.status === 0, !failure, result.stdout + result.stderr);
-      assert.equal(readFileSync(path.join(directory, 'order.txt'), 'utf8'), failure === 'doctor' ? 'doctor\n' : 'doctor\nfast\n');
+      assert.equal(readFileSync(path.join(directory, 'order.txt'), 'utf8'), failure === 'doctor' ? 'doctor\n' : 'doctor\ncommit\n');
     }
     writeFileSync(target, '#!/bin/sh\n# existing owner\n');
     assert.throws(() => setupHooks(directory), /Existing pre-commit hook preserved/);

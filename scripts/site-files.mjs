@@ -82,14 +82,19 @@ export function candidates(inventory, platform) {
   return result.sort((a, b) => a.target.localeCompare(b.target));
 }
 
-function blobKnown(bytes, commit) {
+function blobKnown(bytes, commit, source) {
   const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
   const key = `${commit}:${blob}`;
   if (knownBlobs.has(key)) return knownBlobs.get(key);
   let known = false;
   try {
     if (git(['cat-file', '-t', blob]).toString('utf8').trim() === 'blob') {
-      known = Boolean(git(['log', '-1', '--format=%H', `--find-object=${blob}`, 'HEAD']).toString('utf8').trim());
+      if (source) {
+        known = Boolean(git(['log', '-1', '--format=%H', `--find-object=${blob}`, 'HEAD', '--', source]).toString('utf8').trim());
+      }
+      if (!known) {
+        known = Boolean(git(['log', '-1', '--format=%H', `--find-object=${blob}`, 'HEAD']).toString('utf8').trim());
+      }
     }
   } catch {}
   knownBlobs.set(key, known);
@@ -142,7 +147,7 @@ export function plan(site, { files = [] } = {}) {
     const current = lf(fs.readFileSync(local));
     if (current.equals(incoming)) return { source, target, status: 'current', incoming };
     const recorded = receipt.files?.[target]?.sha256 === hash(current);
-    return { source, target, status: recorded || blobKnown(current, commit) ? 'behind' : 'edited', incoming };
+    return { source, target, status: recorded || blobKnown(current, commit, source) ? 'behind' : 'edited', incoming };
   });
   // Named files are exactly what this run adopts; without names, every behind file is, plus any
   // missing Baseline-owned scripts/lib/ sibling module those behind files import transitively.
