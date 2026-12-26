@@ -298,9 +298,15 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
   }
   const root = path.resolve(projectRoot);
   const touched = [];
+  const stripGuessMarkers = (text) => String(text ?? '').replace(/\s*\[guess\]\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
+  const cleanRule = stripGuessMarkers(learning.rule);
+  const rawWhy = stripGuessMarkers(learning.why);
+  const cleanWhy = learning.sourceGuess && /needs owner confirmation to become an active rule/i.test(rawWhy)
+    ? 'Confirmed by owner from PRODUCT.md assumption.'
+    : rawWhy;
 
   if (learning.scope === 'craft-instinct') {
-    const motifError = validateNonMotifCraftInstinct(learning.rule, learning.why);
+    const motifError = validateNonMotifCraftInstinct(cleanRule, cleanWhy);
     if (motifError) throw Error(motifError);
     if (!craftInstinctsPath) {
       throw Error('Applying a craft-instinct learning requires --craft-instincts <path> so cross-site files are never modified implicitly.');
@@ -308,8 +314,8 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
     const targetPath = path.resolve(craftInstinctsPath);
     const existing = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : '# Owner Craft Instincts\n\n## Confirmed\n';
     const eol = detectEol(existing);
-    const entry = `- ${learning.rule} (${learning.why})`;
-    if (!existing.includes(learning.rule)) {
+    const entry = `- ${cleanRule} (${cleanWhy})`;
+    if (!existing.includes(cleanRule)) {
       let updated;
       if (/^## Confirmed\s*$/m.test(existing)) {
         updated = existing.replace(/^## Confirmed\s*$/m, (m) => `${m}${eol}${entry}`);
@@ -339,8 +345,8 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
     if (idx < 0) throw Error('Cannot apply site-antipattern: no "- **Site Anti-Patterns:**" line inside ## Art Direction Record.');
     const prefixMatch = lines[idx].match(/^(\s*- \*\*Site Anti-Patterns:\*\*[ \t]*)(.*)$/);
     const existingItems = prefixMatch[2].split(';').map((s) => s.trim()).filter(Boolean);
-    const formatted = `${learning.rule.replace(/;/g, ',')} (${learning.why.replace(/;/g, ',')})`;
-    if (!existingItems.some((item) => item.toLowerCase().includes(learning.rule.toLowerCase()))) {
+    const formatted = `${cleanRule.replace(/;/g, ',')} (${cleanWhy.replace(/;/g, ',')})`;
+    if (!existingItems.some((item) => item.toLowerCase().includes(cleanRule.toLowerCase()))) {
       if (existingItems.length >= 6) {
         throw Error('Site Anti-Patterns already holds 6 rules. Retire or loosen an older anti-pattern before adding another.');
       }
@@ -361,12 +367,12 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
         `# Settled: ${title}`,
         '',
         `- **Source:** ${learning.source ? `\`${learning.source}\`` : '`src/styles/global.css`'}`,
-        `- **Why:** ${learning.why}`,
-        `- **Do:** ${learning.doImages?.length ? learning.doImages.map((p) => `\`${p}\``).join(', ') : `Settled treatment: ${learning.rule}`}`,
+        `- **Why:** ${cleanWhy}`,
+        `- **Do:** ${learning.doImages?.length ? learning.doImages.map((p) => `\`${p}\``).join(', ') : `Settled treatment: ${cleanRule}`}`,
       ];
       if (learning.avoidImages?.length || learning.avoidNote) {
         const imgs = (learning.avoidImages || []).map((p) => `\`${p}\``).join(', ');
-        const note = learning.avoidNote ? (imgs ? ` — ${learning.avoidNote}` : learning.avoidNote) : '';
+        const note = learning.avoidNote ? (imgs ? ` - ${learning.avoidNote}` : learning.avoidNote) : '';
         docLines.push(`- **Avoid:** ${imgs}${note}`);
       }
       docLines.push('');
@@ -375,8 +381,8 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
     }
 
     const bulletText = exemplarRel
-      ? `  - ${learning.rule} (owner, ${date}) -> \`${exemplarRel}\``
-      : `  - ${learning.rule} — ${learning.why} (owner, ${date})`;
+      ? `  - ${cleanRule} (owner, ${date}) -> \`${exemplarRel}\``
+      : `  - ${cleanRule} (${cleanWhy}; owner, ${date})`;
     const settledIdx = lines.findIndex((line, i) => i > range.start && i < range.end && /^\s*- \*\*Settled Treatments:\*\*/.test(line));
     if (settledIdx >= 0) {
       const headerLine = lines[settledIdx];
@@ -384,7 +390,7 @@ export function applyApprovedLearning({ learning, projectRoot = process.cwd(), c
       let insertAt = settledIdx + 1;
       while (insertAt < range.end && /^\s+- /.test(lines[insertAt])) insertAt++;
       const existingSlice = lines.slice(settledIdx, insertAt).join('\n');
-      if (!existingSlice.toLowerCase().includes(learning.rule.toLowerCase())) {
+      if (!existingSlice.toLowerCase().includes(cleanRule.toLowerCase())) {
         if (inline) {
           lines[settledIdx] = '- **Settled Treatments:**';
           lines.splice(settledIdx + 1, 0, `  - ${inline}`, bulletText);

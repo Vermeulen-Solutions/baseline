@@ -573,6 +573,27 @@
       try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
     }
 
+    _positionHoverTip(r) {
+      const tip = this.els.hoverTip;
+      if (!tip || !r) return;
+      tip.hidden = false;
+      const tipRect = tip.getBoundingClientRect();
+      const tipW = Math.min(Math.max(40, Math.ceil(tipRect.width || 180)), Math.max(80, window.innerWidth - 24));
+      const tipH = Math.max(22, Math.ceil(tipRect.height || 26));
+      let minTop = 8;
+      for (const hdr of document.querySelectorAll('header[data-sticky-header], header')) {
+        const cs = getComputedStyle(hdr);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        if (!hdr.hasAttribute('data-sticky-header') && cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+        const hr = hdr.getBoundingClientRect();
+        if (hr.bottom > 0 && hr.top < 120) minTop = Math.max(minTop, Math.ceil(hr.bottom) + 6);
+      }
+      const preferredTop = r.top >= minTop + tipH + 4 ? r.top - tipH - 4 : Math.max(minTop, r.top + 8);
+      const tipPos = clampBox(r.left + 8, preferredTop, tipW, tipH, 12);
+      tip.style.left = `${tipPos.left}px`;
+      tip.style.top = `${Math.max(minTop, tipPos.top)}px`;
+    }
+
     _setRemixMode(on) {
       this._remixMode = Boolean(on);
       if (this._remixMode) {
@@ -594,11 +615,8 @@
             this.els.hoverBox.hidden = false;
             this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
             const ctx = sectionContextFor(sec);
-            this.els.hoverTip.hidden = false;
             this.els.hoverTip.textContent = `Remix: ${ctx.sectionLabel || ctx.sectionSelector || 'section'}`;
-            const tipPos = clampBox(r.left + 8, r.top >= 32 ? r.top - 28 : Math.max(8, r.top + 8), 240, 26, 16);
-            this.els.hoverTip.style.left = `${tipPos.left}px`;
-            this.els.hoverTip.style.top = `${tipPos.top}px`;
+            this._positionHoverTip(r);
           };
           this._remixClickHandler = (e) => {
             if (!this._remixMode) return;
@@ -670,8 +688,8 @@
       const r = st.targetEl.getBoundingClientRect();
       this.els.hoverBox.hidden = false;
       this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
-      this.els.hoverTip.hidden = false;
       this.els.hoverTip.textContent = `Remix ${st.scopeMode}: ${info.label}`;
+      this._positionHoverTip(r);
       try {
         window.parent.postMessage({
           type: 'baseline-review:remix-target',
@@ -759,8 +777,8 @@
         this.els.hoverBox.hidden = false;
         this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
         const info = describeTarget(targetEl);
-        this.els.hoverTip.hidden = false;
         this.els.hoverTip.textContent = `Remix ${scopeMode}: ${info.label}`;
+        this._positionHoverTip(r);
       };
 
       const card = document.createElement('div');
@@ -2016,8 +2034,10 @@
 
       const cancelDrag = () => {
         if (!this._drag) return false;
+        const prevUserSelect = this._drag.prevUserSelect;
         this._drag = null;
         this.els.regionDragBox.hidden = true;
+        if (prevUserSelect !== undefined) document.documentElement.style.userSelect = prevUserSelect;
         return true;
       };
 
@@ -2101,12 +2121,15 @@
         if (this.state.pickMode && event.type === 'pointerdown' && event.button === 0 && !event.shiftKey) {
           const sx = window.scrollX || 0;
           const sy = window.scrollY || 0;
+          const prevUserSelect = document.documentElement.style.userSelect;
+          document.documentElement.style.userSelect = 'none';
           this._drag = {
             pointerId: event.pointerId,
             startPageX: event.clientX + sx,
             startPageY: event.clientY + sy,
             curPageX: event.clientX + sx,
             curPageY: event.clientY + sy,
+            prevUserSelect,
             active: false,
           };
         }
@@ -2117,6 +2140,7 @@
         const drag = this._drag;
         this._drag = null;
         this.els.regionDragBox.hidden = true;
+        if (drag.prevUserSelect !== undefined) document.documentElement.style.userSelect = drag.prevUserSelect;
         if (!this.state.pickMode || !drag.active) return;
         const sx = window.scrollX || 0;
         const sy = window.scrollY || 0;
@@ -2285,7 +2309,7 @@
         }
         if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const lower = event.key.toLowerCase();
-          if (this._shellHosted && (['c', 'r', 'e', 'g', 'p', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || event.key === '?')) {
+          if (this._shellHosted && (['c', 'r', 'e', 'g', 'p', 't', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || event.key === '?')) {
             event.preventDefault();
             try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: event.key === '?' ? '?' : lower }, window.location.origin); } catch {}
             return;
@@ -2483,6 +2507,11 @@
       el.style.outlineOffset = '2px';
 
       let finished = false;
+      const notifyShellEditing = (active) => {
+        if (!this._shellHosted) return;
+        try { window.parent.postMessage({ type: 'baseline-review:copy-editing', active: Boolean(active) }, window.location.origin); } catch {}
+      };
+      notifyShellEditing(true);
       const cleanup = () => {
         el.removeEventListener('keydown', onKeyDown, true);
         el.removeEventListener('blur', onBlur);
@@ -2491,6 +2520,7 @@
         el.style.outline = prevOutline;
         el.style.outlineOffset = prevOffset;
         this._activeCopyEdit = null;
+        notifyShellEditing(false);
       };
 
       const finish = async (cancelled) => {
@@ -2563,7 +2593,16 @@
       el.addEventListener('keydown', onKeyDown, true);
       el.addEventListener('blur', onBlur);
       this._activeCopyEdit = { el, finish };
-      el.focus();
+      try { window.focus(); } catch {}
+      el.focus({ preventScroll: true });
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel?.removeAllRanges?.();
+        sel?.addRange?.(range);
+      } catch {}
     }
 
     _cancelActiveCopyEdit(cancelled) {

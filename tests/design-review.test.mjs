@@ -1771,6 +1771,83 @@ test('CMS stress-test metadata, no-capture stress URLs, shell controls, and over
   assert.match(overlaySrc, /el\.addEventListener\('keydown', onKeyDown, true\)/);
   assert.match(overlaySrc, /suppressClsForSwap/);
   assert.match(overlaySrc, /img\.decoding = 'sync'/);
+  // Phase A + B review-loop polish regression checks (BRL-01..08, BRL-10).
+  assert.match(shellHtml, /body\[data-dragging-range="true"\] iframe \{\s*pointer-events: none;/);
+  assert.match(shellHtml, /const remixSurfaceActive = activeTab === 'remix'/);
+  assert.doesNotMatch(shellHtml, /@media \(max-width: 1120px\) \{ \.mode-badge \{ display: none; \} \}/);
+  assert.match(shellHtml, /id="mood-display" aria-label="Display scale" aria-valuetext="1\.00×"/);
+  assert.match(shellHtml, /inp\.setAttribute\('aria-valuetext', nextText\)/);
+  assert.match(shellHtml, /baseline-review:copy-editing/);
+  assert.match(shellHtml, /const frameMatchesPath = \(f, target\) =>/);
+  assert.match(overlaySrc, /_positionHoverTip\(r\)/);
+  assert.match(overlaySrc, /type: 'baseline-review:copy-editing'/);
+});
+
+test('applyApprovedLearning strips [guess] markers and import-findings reads UTF-8/UTF-16LE BOM JSON', async () => {
+  const { applyApprovedLearning } = await import('../scripts/lib/review-learnings.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-polish-'));
+  try {
+    writeFileSync(path.join(dir, 'PRODUCT.md'), '# Brief\n## Assumptions\n- [guess] Keep nav to 4 links\n');
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial Paper',
+      '- **Narrative Metaphor:** Press proof sheet',
+      '- **Typography Pairing:** Display: Instrument Serif, Body: DM Sans',
+      '- **Token Physics:**',
+      '  - Canvas: Warm paper',
+      '  - Action/Accent: Vermilion',
+      '  - Borders: 1px hairline',
+      '  - Spatial Density: Standard',
+      '- **Site Anti-Patterns:** No split hero; No generic cards',
+    ].join('\n'));
+    const res = applyApprovedLearning({
+      learning: {
+        id: 'l-1',
+        status: 'approved',
+        scope: 'section',
+        rule: 'Keep nav to 4 links [guess]',
+        why: 'Inferred [guess] recorded in PRODUCT.md; needs owner confirmation to become an active rule or be deleted.',
+        sourceGuess: 'Keep nav to 4 links',
+      },
+      projectRoot: dir,
+      date: '2026-12-26',
+    });
+    assert.equal(res.applied, true);
+    const agentsAfter = readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    assert.match(agentsAfter, /Keep nav to 4 links/);
+    assert.doesNotMatch(agentsAfter, /\[guess\]/i);
+    const productAfter = readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8');
+    assert.doesNotMatch(productAfter, /\[guess\]/i);
+
+    // UTF-16LE BOM (PowerShell `>` default) and UTF-8 BOM import-findings parsing.
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    const payload = JSON.stringify({ findings: [{ severity: 'warn', rule: 'hero-fold-cut', route: '/', message: 'Check fold' }] });
+    const utf16Path = path.join(dir, 'findings-utf16.json');
+    writeFileSync(utf16Path, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(payload, 'utf16le')]));
+    const out16 = execFileSync(process.execPath, [
+      path.resolve('scripts/design-review.mjs'),
+      'import-findings',
+      '--file', utf16Path,
+      '--store', storePath,
+      '--source', 'audit:composition',
+    ], { encoding: 'utf8' });
+    assert.match(out16, /Imported 1 finding\(s\) from audit:composition/);
+
+    const utf8BomPath = path.join(dir, 'findings-utf8bom.json');
+    writeFileSync(utf8BomPath, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(payload, 'utf8')]));
+    const out8 = execFileSync(process.execPath, [
+      path.resolve('scripts/design-review.mjs'),
+      'import-findings',
+      '--file', utf8BomPath,
+      '--store', storePath,
+      '--source', 'audit:ui',
+    ], { encoding: 'utf8' });
+    assert.match(out8, /Imported 1 finding\(s\) from audit:ui/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function sendRawHttp(port, rawRequest) {
@@ -2563,6 +2640,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     mkdirSync(worldDir, { recursive: true });
     const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=', 'base64');
     writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><style>:root{--color-page:#f7f5f0;--color-text:#111111;--color-action:#1d4ed8;--color-on-action:#ffffff;}body{margin:0;background:var(--color-page);color:var(--color-text);}</style></head><body><main><section id="hero"><h1>Kiln Ledger</h1></section><section id="work"><h2>Recent Firings</h2></section></main></body></html>');
+    mkdirSync(path.join(siteDir, 'commands'), { recursive: true });
+    writeFileSync(path.join(siteDir, 'commands', 'index.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body><main><section id="cmd"><h1>Commands</h1></section></main></body></html>');
     writeFileSync(path.join(settledDir, 'hero-1440.png'), TINY_PNG);
     writeFileSync(path.join(settledDir, 'hero.md'), '# Settled: Opening Ledger\n- **Source:** `src/components/Hero.astro`\n- **Why:** Shows firing numbers first.\n- **Do:** `audit/settled/hero-1440.png`\n');
     writeFileSync(path.join(worldDir, 'faces.md'), '- Bricolage Grotesque (`bricolage-grotesque`): workshop display\n');
@@ -2656,6 +2735,14 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.ok(fontOpts.some((o) => /Newsreader/.test(o)));
       assert.ok(fontOpts.some((o) => /Bricolage Grotesque/.test(o)));
       assert.ok(!fontOpts.some((o) => /Space Grotesk|Syne|Fraunces/.test(o)));
+      // Tune sliders keep stable aria-label and update aria-valuetext
+      await page.locator('#mood-display').evaluate((el) => {
+        el.value = '1.12';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      assert.equal(await page.locator('#mood-display').getAttribute('aria-label'), 'Display scale');
+      assert.equal(await page.locator('#mood-display').getAttribute('aria-valuetext'), '1.12×');
+      await page.click('#mood-reset');
       await page.click('#tune-close');
       assert.equal(await page.locator('#pane-harness').isVisible(), true);
 
@@ -2667,13 +2754,31 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(chipTexts[0], 'Firing log');
       assert.ok(!chipTexts.includes('Feature split'));
 
-      // Narrow 1024px viewport keeps single-row header <= 48px
+      // Narrow 1024px viewport keeps single-row header <= 48px, 0px overflow, and keeps #mode-badge visible
       await page.setViewportSize({ width: 1024, height: 800 });
-      const narrowBarH = await page.locator('header.bar').evaluate((el) => el.getBoundingClientRect().height);
-      assert.ok(narrowBarH <= 48, `Expected narrow header.bar <= 48px, got ${narrowBarH}`);
+      const narrowBar = await page.locator('header.bar').evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        overflow: Math.max(0, el.scrollWidth - el.clientWidth),
+      }));
+      assert.ok(narrowBar.height <= 48, `Expected narrow header.bar <= 48px, got ${narrowBar.height}`);
+      assert.equal(narrowBar.overflow, 0, `Expected 0px header.bar overflow at 1024px, got ${narrowBar.overflow}px`);
+      assert.equal(await page.locator('#mode-badge').isVisible(), true);
 
-      // Reviewer doubt card + mode toggle + imported diagnostics in live Chromium
+      // Switching from Full on /commands/ back to Dual preserves /commands/ route (BRL-10)
       await page.setViewportSize({ width: 1440, height: 900 });
+      await page.click('[data-full="1"]');
+      await page.click('#route-label');
+      await page.fill('#route-input', '/commands/');
+      await page.click('#route-form button[type="submit"]');
+      await page.waitForFunction(() => document.getElementById('route-label')?.textContent?.trim() === '/commands/');
+      await page.click('#dual-btn');
+      await page.waitForTimeout(250);
+      assert.equal(await page.locator('#route-label').innerText(), '/commands/');
+      assert.match(await page.locator('#dual-frame-desktop').getAttribute('src') || '', /\/commands\/$/);
+      await page.click('#route-label');
+      await page.fill('#route-input', '/');
+      await page.click('#route-form button[type="submit"]');
+      await page.waitForFunction(() => document.getElementById('route-label')?.textContent?.trim() === '/');
       await page.click('#tab-notes');
       writeDiagnostics(path.dirname(storePath), normalizeImportedFindings([
         { severity: 'error', rule: 'covered-action', route: '/', message: 'Sticky header covers primary action' },
