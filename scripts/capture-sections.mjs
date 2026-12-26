@@ -246,7 +246,11 @@ export async function captureSections(options) {
             })();
 
             let prevSectionBottom = null;
+            for (const old of document.querySelectorAll('[data-baseline-crop-target]')) {
+              old.removeAttribute('data-baseline-crop-target');
+            }
             return picked.map(({ el, selector, rect }, idx) => {
+              el.setAttribute('data-baseline-crop-target', String(idx + 1));
               const absTop = rect.top + window.scrollY;
               const absBottom = absTop + rect.height;
               const tag = el.tagName.toLowerCase();
@@ -352,34 +356,13 @@ export async function captureSections(options) {
             });
           }, { selectors: options.selectors, maxCrops: options.maxCrops });
 
-          for (const item of rawItems) {
-            const label = slugForElement({ tag: item.tag, id: item.id, className: item.className, index: item.order });
-            const file = `${slugForRoute(route)}-${width}-${label}.png`;
-            const targetPath = path.join(options.out, file);
-            const locatorIndex = await page.evaluate(({ selectors, maxCrops, targetOrder }) => {
-              const seen = new Set();
-              const matched = [];
-              for (const selector of selectors) {
-                for (const el of document.querySelectorAll(selector)) {
-                  if (seen.has(el)) continue;
-                  seen.add(el);
-                  const style = getComputedStyle(el);
-                  if (style.display === 'none' || style.visibility === 'hidden') continue;
-                  const rect = el.getBoundingClientRect();
-                  if (rect.width < 4 || rect.height < 4) continue;
-                  matched.push({ el, top: rect.top + window.scrollY });
-                }
-              }
-              matched.sort((a, b) => a.top - b.top);
-              const entry = matched[targetOrder - 1];
-              if (!entry) return false;
-              entry.el.setAttribute('data-baseline-crop-target', String(targetOrder));
-              return true;
-            }, { selectors: options.selectors, maxCrops: options.maxCrops, targetOrder: item.order });
-
-            let captured = false;
-            if (locatorIndex) {
+          try {
+            for (const item of rawItems) {
+              const label = slugForElement({ tag: item.tag, id: item.id, className: item.className, index: item.order });
+              const file = `${slugForRoute(route)}-${width}-${label}.png`;
+              const targetPath = path.join(options.out, file);
               const locator = page.locator(`[data-baseline-crop-target="${item.order}"]`).first();
+              let captured = false;
               try {
                 if (item.tag !== 'header') {
                   await page.evaluate((ord) => {
@@ -415,26 +398,31 @@ export async function captureSections(options) {
               } catch {
                 captured = false;
               } finally {
-                await page.evaluate((ord) => {
-                  document.querySelector(`[data-baseline-crop-target="${ord}"]`)?.removeAttribute('data-baseline-crop-target');
+                await page.evaluate(() => {
                   for (const hidden of document.querySelectorAll('[data-baseline-crop-hidden]')) {
                     hidden.removeAttribute('data-baseline-crop-hidden');
                   }
-                }, item.order).catch(() => {});
+                }).catch(() => {});
               }
-            }
 
-            const evaluated = evaluateSectionMetrics({
-              route,
-              width,
-              label,
-              file: captured ? file : null,
-              ...item,
-            });
-            delete evaluated.id;
-            delete evaluated.className;
-            delete evaluated.order;
-            crops.push(evaluated);
+              const evaluated = evaluateSectionMetrics({
+                route,
+                width,
+                label,
+                file: captured ? file : null,
+                ...item,
+              });
+              delete evaluated.id;
+              delete evaluated.className;
+              delete evaluated.order;
+              crops.push(evaluated);
+            }
+          } finally {
+            await page.evaluate(() => {
+              for (const tagged of document.querySelectorAll('[data-baseline-crop-target]')) {
+                tagged.removeAttribute('data-baseline-crop-target');
+              }
+            }).catch(() => {});
           }
         }
       } finally {

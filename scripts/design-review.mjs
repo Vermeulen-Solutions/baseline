@@ -1416,7 +1416,21 @@ async function main() {
   }
 
   if (options.command === 'import-findings') {
-    const raw = JSON.parse(readFileSync(path.resolve(options.file), 'utf8'));
+    const buf = readFileSync(path.resolve(options.file));
+    let text;
+    if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+      text = buf.subarray(2).toString('utf16le');
+    } else if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+      const swapped = Buffer.allocUnsafe(buf.length - 2);
+      for (let i = 2; i + 1 < buf.length; i += 2) {
+        swapped[i - 2] = buf[i + 1];
+        swapped[i - 1] = buf[i];
+      }
+      text = swapped.toString('utf16le');
+    } else {
+      text = buf.toString('utf8').replace(/^\uFEFF/, '');
+    }
+    const raw = JSON.parse(text);
     const normalized = normalizeImportedFindings(raw, options.source || path.basename(options.file, path.extname(options.file)));
     const written = writeDiagnostics(path.dirname(path.resolve(options.store)), normalized);
     console.log(`Imported ${normalized.findings.length} finding(s) from ${normalized.source} -> ${written}`);

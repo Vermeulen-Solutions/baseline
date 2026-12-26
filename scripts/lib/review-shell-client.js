@@ -124,7 +124,23 @@
   let lastMainTab = 'notes';
   let reviewContext = null;
   let railOpen = window.innerWidth >= 820;
+  let iframeCopyEditing = false;
   const diagByFrame = new Map();
+
+  // Prevent browser text-selection bleed across shell/iframes while dragging Tune sliders.
+  const clearRangeDrag = () => {
+    if (document.body.dataset.draggingRange) delete document.body.dataset.draggingRange;
+  };
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target;
+    if (t && t.tagName === 'INPUT' && t.type === 'range') {
+      document.body.dataset.draggingRange = 'true';
+      try { window.getSelection()?.removeAllRanges?.(); } catch {}
+    }
+  }, true);
+  window.addEventListener('pointerup', clearRangeDrag, true);
+  window.addEventListener('pointercancel', clearRangeDrag, true);
+  window.addEventListener('blur', clearRangeDrag);
 
   const setRailOpen = (open) => {
     railOpen = Boolean(open);
@@ -224,6 +240,7 @@
     } else if (tabName === 'notes') {
       loadNotes();
     }
+    renderStagingStrips();
   };
   for (const t of tabs) t.addEventListener('click', () => selectTab(t.dataset.tab));
   if (tuneToggle) {
@@ -365,23 +382,33 @@
     stageFit.hidden = dualMode || compareMode;
     dualStage.hidden = !dualMode;
     if (compareStage) compareStage.hidden = !compareMode;
+    const frameMatchesPath = (f, target) => {
+      if (!f) return true;
+      const src = f.getAttribute('src') || '';
+      if (!src || src === 'about:blank') return false;
+      try {
+        const cur = f.contentWindow?.location?.pathname;
+        if (cur && cur !== 'blank' && cur.startsWith('/')) return cur === target;
+      } catch {}
+      return src === target;
+    };
     if (dualMode) {
       diagByFrame.delete('single');
-      if (dualDeskFrame.getAttribute('src') === 'about:blank' || pathOverride) {
-        if (dualDeskFrame.getAttribute('src') !== p) dualDeskFrame.src = p;
+      if (pathOverride || !frameMatchesPath(dualDeskFrame, p)) {
+        dualDeskFrame.src = p;
       }
-      if (dualPhoneFrame.getAttribute('src') === 'about:blank' || pathOverride) {
-        if (dualPhoneFrame.getAttribute('src') !== p) dualPhoneFrame.src = p;
+      if (pathOverride || !frameMatchesPath(dualPhoneFrame, p)) {
+        dualPhoneFrame.src = p;
       }
     } else if (compareMode && compareLeft && compareRight) {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
-      if (compareLeft.getAttribute('src') !== p) compareLeft.src = p;
+      if (pathOverride || !frameMatchesPath(compareLeft, p)) compareLeft.src = p;
       const cmpTarget = compareUrl.replace(/\/$/, '') + p;
       if (compareRight.getAttribute('src') !== cmpTarget) compareRight.src = cmpTarget;
     } else {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
-      if (frame.getAttribute('src') === 'about:blank' || pathOverride) {
-        if (frame.getAttribute('src') !== p) frame.src = p;
+      if (pathOverride || !frameMatchesPath(frame, p)) {
+        frame.src = p;
       }
       frame.style.width = fullMode ? '100%' : curWidth + 'px';
     }
@@ -1007,16 +1034,22 @@
     nm.style.fontSize = '11px';
     const valEl = document.createElement('span');
     valEl.className = 'dial-val';
-    valEl.textContent = c.value + (c.unit || '');
+    valEl.setAttribute('aria-hidden', 'true');
+    const initValText = c.value + (c.unit || '');
+    valEl.textContent = initValText;
     top.append(nm, valEl);
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.setAttribute('aria-label', friendly);
+    inp.setAttribute('aria-valuetext', initValText);
     inp.min = String(c.min);
     inp.max = String(c.max);
     inp.step = String(c.step);
     inp.value = String(c.value);
     inp.addEventListener('input', () => {
-      valEl.textContent = inp.value + (c.unit || '');
+      const nextText = inp.value + (c.unit || '');
+      valEl.textContent = nextText;
+      inp.setAttribute('aria-valuetext', nextText);
       const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
       for (const f of targets) {
         postToFrame(f, {
@@ -1076,17 +1109,23 @@
   });
   moodDisplay.addEventListener('input', () => {
     moodState.displayScale = Number(moodDisplay.value);
-    moodDisplayVal.textContent = moodState.displayScale.toFixed(2) + '×';
+    const txt = moodState.displayScale.toFixed(2) + '×';
+    moodDisplayVal.textContent = txt;
+    moodDisplay.setAttribute('aria-valuetext', txt);
     broadcastMood();
   });
   moodRhythm.addEventListener('input', () => {
     moodState.rhythmScale = Number(moodRhythm.value);
-    moodRhythmVal.textContent = moodState.rhythmScale.toFixed(2) + '×';
+    const txt = moodState.rhythmScale.toFixed(2) + '×';
+    moodRhythmVal.textContent = txt;
+    moodRhythm.setAttribute('aria-valuetext', txt);
     broadcastMood();
   });
   moodRadius.addEventListener('input', () => {
     moodState.radiusPx = Number(moodRadius.value);
-    moodRadiusVal.textContent = moodState.radiusPx + 'px';
+    const txt = moodState.radiusPx + 'px';
+    moodRadiusVal.textContent = txt;
+    moodRadius.setAttribute('aria-valuetext', txt);
     broadcastMood();
   });
   moodFont.addEventListener('change', () => {
@@ -1926,7 +1965,9 @@
   };
   const renderStagingStrips = () => {
     if (!remixStripLayer) return;
-    const ready = viewMode === 'site' ? [] : readyRemixesForRoute();
+    const remixToolActive = Boolean(document.querySelector('[data-cmd="remix"]')?.getAttribute('aria-pressed') === 'true');
+    const remixSurfaceActive = activeTab === 'remix' || remixToolActive || Boolean(remixComposer && !remixComposer.hidden);
+    const ready = (viewMode === 'site' || !remixSurfaceActive) ? [] : readyRemixesForRoute();
     if (!ready.length || !lastVariantRects.size) {
       remixStripLayer.hidden = true;
       remixStripLayer.innerHTML = '';
@@ -2853,7 +2894,12 @@
       }
       return;
     }
+    if (data.type === 'baseline-review:copy-editing') {
+      iframeCopyEditing = Boolean(data.active);
+      return;
+    }
     if (data.type === 'baseline-review:shortcut' && data.key) {
+      if (iframeCopyEditing && data.key !== 'Escape') return;
       runShellShortcut(data.key);
       return;
     }
@@ -3084,7 +3130,7 @@
       runShellShortcut('Escape');
       return;
     }
-    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typing || iframeCopyEditing || e.ctrlKey || e.metaKey || e.altKey) return;
     const lower = e.key.toLowerCase();
     if (['c', 'r', 'e', 'g', 'p', 't', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || e.key === '?') {
       e.preventDefault();
