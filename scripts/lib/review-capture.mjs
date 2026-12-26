@@ -102,7 +102,9 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({ viewport: { width: vw, height: vh }, reducedMotion: 'no-preference' });
     const page = await context.newPage();
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    await page.goto(targetUrl, { waitUntil: 'load', timeout: 10000 }).catch(async () => {
+      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    });
     await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
     if (stressPreset !== 'real') {
       try {
@@ -113,8 +115,27 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
       if (document.fonts?.ready) {
         try { await document.fonts.ready; } catch {}
       }
+      const deadline = Date.now() + 2400;
+      while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
       window.scrollTo({ top: y, behavior: 'instant' });
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+      const shaders = Array.from(document.querySelectorAll('[data-shader-surface]'));
+      if (shaders.length) {
+        const shaderDeadline = Date.now() + 2000;
+        while (Date.now() < shaderDeadline) {
+          const allReady = shaders.every((s) => {
+            if (s.dataset.shaderHasImage === 'true') return s.dataset.shaderTextureReady === 'true';
+            return s.dataset.shaderReady === 'true';
+          });
+          if (allReady) break;
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 120))));
     }, sy);
 
     let liveBox = comment.box || null;
@@ -198,7 +219,9 @@ export async function captureRouteThumbnail({ baseUrl, routePath = '/', width = 
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({ viewport: { width: vw, height: vh }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
     const page = await context.newPage();
-    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    await page.goto(targetUrl, { waitUntil: 'load', timeout: 10000 }).catch(async () => {
+      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    });
     await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
     if (cleanStress !== 'real') {
       try {
@@ -209,7 +232,17 @@ export async function captureRouteThumbnail({ baseUrl, routePath = '/', width = 
       if (document.fonts?.ready) {
         try { await document.fonts.ready; } catch {}
       }
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      const shaders = Array.from(document.querySelectorAll('[data-shader-surface]'));
+      if (shaders.length) {
+        const shaderDeadline = Date.now() + 1800;
+        while (Date.now() < shaderDeadline) {
+          const allReady = shaders.every((s) => s.dataset.shaderReady === 'true' || s.dataset.shaderHasImage === 'true');
+          if (allReady) break;
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100))));
     });
     mkdirSync(dir, { recursive: true });
     const tmp = path.join(dir, `.${filename}.${process.pid}.${Date.now()}.tmp`);

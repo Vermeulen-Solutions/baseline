@@ -11,7 +11,61 @@
     }
   }
 
-  function selectorFor(el) {
+  const GSAP_RUNTIME_CLASS_RE = /^(?:hover|focus|active|is-|pin-spacer|split-(?:line|word|char)(?:-mask)?)/;
+
+  function isPinSpacer(el) {
+    return Boolean(el && el.nodeType === 1 && el.classList && el.classList.contains('pin-spacer'));
+  }
+
+  function isSplitTextHost(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute && (el.hasAttribute('data-split-heading') || el.hasAttribute('data-section-split'))) return true;
+    if (!/^(H[1-6]|P)$/.test(el.tagName)) return false;
+    if (el.querySelector && el.querySelector('.split-line-mask, .split-line, .split-word, .split-char')) return true;
+    if (el.getAttribute && el.getAttribute('aria-label') && el.querySelector && el.querySelector(':scope > div[aria-hidden="true"]')) return true;
+    return false;
+  }
+
+  function resolveSemanticTarget(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (isPinSpacer(el)) {
+      const inner = el.firstElementChild;
+      if (inner && inner.nodeType === 1) return resolveSemanticTarget(inner);
+    }
+    const splitHost = el.closest && el.closest('[data-split-heading], [data-section-split]');
+    if (splitHost) return splitHost;
+    const heading = el.closest && el.closest('h1, h2, h3, h4, h5, h6, p');
+    if (heading && heading !== el && isSplitTextHost(heading)) return heading;
+    return el;
+  }
+
+  function isInsideStickyOrPinned(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement) {
+      if (isPinSpacer(cur)) return true;
+      if (cur.hasAttribute && (cur.hasAttribute('data-sticky-stage') || cur.hasAttribute('data-z-track') || cur.hasAttribute('data-z-sandwich'))) {
+        return true;
+      }
+      if (!/^(HEADER|NAV)$/.test(cur.tagName) && typeof window.getComputedStyle === 'function') {
+        const pos = window.getComputedStyle(cur).position;
+        if (pos === 'sticky' || pos === 'fixed') return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function buildSelectorPath(parts) {
+    let out = '';
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) out += parts[i - 1].join || ' > ';
+      out += parts[i].seg;
+    }
+    return out;
+  }
+
+  function selectorFor(rawEl) {
+    const el = resolveSemanticTarget(rawEl) || rawEl;
     if (!el || el.nodeType !== 1) return 'body';
     if (el.dataset && el.dataset.odId) {
       const sel = `[data-od-id="${cssEscape(el.dataset.odId)}"]`;
@@ -28,39 +82,47 @@
 
     const parts = [];
     let cur = el;
-    for (let depth = 0; cur && cur.nodeType === 1 && depth < 6; depth++) {
+    let pendingJoin = ' > ';
+    for (let depth = 0; cur && cur.nodeType === 1 && depth < 8; depth++) {
+      if (isPinSpacer(cur)) {
+        pendingJoin = ' ';
+        cur = cur.parentElement;
+        continue;
+      }
       const tag = cur.tagName.toLowerCase();
       if (tag === 'html') break;
-      if (cur.id && depth > 0) {
+      if (cur.id && parts.length > 0) {
         const anchor = `#${cssEscape(cur.id)}`;
         if (isUnique(anchor)) {
-          parts.unshift(anchor);
-          const candidate = parts.join(' > ');
+          parts.unshift({ seg: anchor, join: pendingJoin });
+          const candidate = buildSelectorPath(parts);
           if (isUnique(candidate)) return candidate;
         }
       }
       let seg = tag;
-      const classes = Array.from(cur.classList || []).filter((c) => c && c.length <= 40 && !/^(hover|focus|active|is-)/.test(c)).slice(0, 2);
+      const classes = Array.from(cur.classList || []).filter((c) => c && c.length <= 40 && !GSAP_RUNTIME_CLASS_RE.test(c)).slice(0, 2);
       if (classes.length) seg += '.' + classes.map(cssEscape).join('.');
       const parent = cur.parentElement;
-      if (parent) {
+      if (parent && !isPinSpacer(parent)) {
         const sameTag = Array.from(parent.children).filter((child) => child.tagName === cur.tagName);
         if (sameTag.length > 1) {
           seg += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
         }
       }
-      parts.unshift(seg);
-      const candidate = parts.join(' > ');
+      parts.unshift({ seg, join: pendingJoin });
+      pendingJoin = ' > ';
+      const candidate = buildSelectorPath(parts);
       if (isUnique(candidate)) return candidate;
       if (tag === 'body') break;
       cur = parent;
     }
-    return parts.join(' > ') || el.tagName.toLowerCase();
+    return buildSelectorPath(parts) || el.tagName.toLowerCase();
   }
 
   function sectionContextFor(el) {
     if (!el || el.nodeType !== 1) return {};
-    const sec = el.closest('main > section, section, header, footer');
+    const target = resolveSemanticTarget(el) || el;
+    const sec = target.closest('main > section, main > .pin-spacer > section, section, header, footer');
     if (!sec) return {};
     const sectionSelector = selectorFor(sec).slice(0, 260);
     let sectionLabel = '';
@@ -81,12 +143,16 @@
     const aria = el.getAttribute('aria-label');
     if (aria) return aria.trim().slice(0, 80);
     const tag = el.tagName.toLowerCase();
-    const cls = Array.from(el.classList || []).slice(0, 2).map((c) => `.${c}`).join('');
+    const cls = Array.from(el.classList || []).filter((c) => c && !GSAP_RUNTIME_CLASS_RE.test(c)).slice(0, 2).map((c) => `.${c}`).join('');
     return `${tag}${el.id ? '#' + el.id : cls}`;
   }
 
   function textFor(el) {
     if (!el) return '';
+    if (isSplitTextHost(el)) {
+      const aria = el.getAttribute?.('aria-label')?.trim();
+      if (aria) return aria.replace(/\s+/g, ' ').slice(0, 140);
+    }
     return String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   }
 

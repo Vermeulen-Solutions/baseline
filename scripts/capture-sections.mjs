@@ -105,6 +105,18 @@ export function parseArgs(argv) {
   return out;
 }
 
+export function computeSectionClip({ box, viewportWidth, docHeight, isCurtainStack = false, curtainOverlapPx = 0 }) {
+  const rawY = Math.max(0, Math.round(Number(box?.y) || 0));
+  const rawH = Math.max(1, Math.round(Number(box?.height) || 1));
+  const overlap = Math.max(0, Math.round(Number(curtainOverlapPx) || 0));
+  const topPad = isCurtainStack && rawY > 0
+    ? Math.min(rawY, Math.min(24, Math.max(8, Math.round(overlap * 0.35))))
+    : 0;
+  const clipY = Math.max(0, rawY - topPad);
+  const clipH = Math.max(1, Math.min(rawH + (rawY - clipY), Math.max(1, Math.round(Number(docHeight) || rawH) - clipY)));
+  return { x: 0, y: clipY, width: Math.max(1, Math.round(Number(viewportWidth) || 1)), height: clipH };
+}
+
 export function evaluateSectionMetrics(item) {
   const tag = String(item.tag || '').toLowerCase();
   const box = item.box ?? { x: 0, y: 0, width: 0, height: 0 };
@@ -115,6 +127,7 @@ export function evaluateSectionMetrics(item) {
   const headerRowCount = item.headerRowCount === null || item.headerRowCount === undefined ? null : Number(item.headerRowCount);
   const overlayOverlapCount = Math.max(0, Number(item.overlayOverlapCount) || 0);
   const anchorClippedCount = Math.max(0, Number(item.anchorClippedCount) || 0);
+  const shaderPendingCount = Math.max(0, Number(item.shaderPendingCount) || 0);
   const textChars = Math.max(0, Number(item.textChars) || 0);
   const mediaCount = Math.max(0, Number(item.mediaCount) || 0);
 
@@ -122,6 +135,7 @@ export function evaluateSectionMetrics(item) {
   if (headingHeightPx > 500) flags.push('tall-heading');
   if (horizontalOverflowPx > 1) flags.push('horizontal-overflow');
   if (imageFallbackCount > 0) flags.push('broken-image');
+  if (shaderPendingCount > 0) flags.push('shader-not-ready');
   if (tag === 'header' && headerRowCount !== null && headerRowCount > 1) flags.push('wrapped-header');
   if (tag === 'header' && overlayOverlapCount > 0) flags.push('overlay-occlusion');
   if (tag !== 'header' && anchorClippedCount > 0) flags.push('anchor-clipped-by-header');
@@ -139,6 +153,7 @@ export function evaluateSectionMetrics(item) {
     headerRowCount,
     overlayOverlapCount,
     anchorClippedCount,
+    shaderPendingCount,
     textChars,
     mediaCount,
     flags,
@@ -198,14 +213,29 @@ export async function captureSections(options) {
         for (const route of options.routes) {
           await page.goto(`${base}${route}`, { waitUntil: 'load', timeout: 30000 });
           await page.addStyleTag({ content: 'astro-dev-toolbar { display: none !important; } [data-baseline-crop-hidden] { visibility: hidden !important; pointer-events: none !important; }' }).catch(() => {});
-          await page.evaluate(async () => {
+          await page.evaluate(async (motionEnabled) => {
             if (document.fonts?.ready) await document.fonts.ready;
+            if (motionEnabled) {
+              const motionDeadline = Date.now() + 2400;
+              while (
+                document.documentElement.classList.contains('motion-prep') &&
+                document.documentElement.dataset.motionReady !== 'true' &&
+                Date.now() < motionDeadline
+              ) {
+                await new Promise((r) => setTimeout(r, 60));
+              }
+            }
+            const scrollToInstant = (y) => {
+              try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+              window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+              try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+            };
             const totalH = document.documentElement.scrollHeight;
             for (let y = 0; y < totalH; y += Math.max(300, window.innerHeight * 0.8)) {
-              window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+              scrollToInstant(y);
               await new Promise((r) => setTimeout(r, 80));
             }
-            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            scrollToInstant(0);
             for (const img of document.querySelectorAll('img')) {
               if (!img.complete) {
                 await new Promise((resolve) => {
@@ -215,12 +245,39 @@ export async function captureSections(options) {
                 });
               }
             }
-          });
+            const shaders = [...document.querySelectorAll('[data-shader-surface]')];
+            if (shaders.length) {
+              const probe = document.createElement('canvas');
+              const webglOk = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
+              if (webglOk) {
+                const shaderDeadline = Date.now() + 2500;
+                while (Date.now() < shaderDeadline) {
+                  const allReady = shaders.every((s) => {
+                    const hasImg = s.dataset.shaderHasImage === 'true';
+                    if (hasImg && !motionEnabled) return true;
+                    if (hasImg) return s.dataset.shaderTextureReady === 'true';
+                    return s.dataset.shaderReady === 'true';
+                  });
+                  if (allReady) break;
+                  await new Promise((r) => setTimeout(r, 60));
+                }
+                window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              }
+            }
+          }, options.motion);
 
-          const rawItems = await page.evaluate(({ selectors, maxCrops }) => {
+          const rawItems = await page.evaluate(({ selectors, maxCrops, motionEnabled }) => {
             const seen = new Set();
             const matched = [];
+            const expandedSelectors = [];
             for (const selector of selectors) {
+              expandedSelectors.push(selector);
+              if (/^main\s*>\s*section$/i.test(selector.trim())) {
+                expandedSelectors.push('main > .pin-spacer > section');
+              }
+            }
+            for (const selector of expandedSelectors) {
               for (const el of document.querySelectorAll(selector)) {
                 if (seen.has(el)) continue;
                 seen.add(el);
@@ -233,6 +290,15 @@ export async function captureSections(options) {
             }
             matched.sort((a, b) => (a.rect.top + window.scrollY) - (b.rect.top + window.scrollY));
             const picked = matched.slice(0, maxCrops);
+
+            const webglSupported = (() => {
+              try {
+                const c = document.createElement('canvas');
+                return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+              } catch {
+                return false;
+              }
+            })();
 
             const stickyHeaderHeightPx = (() => {
               let h = 0;
@@ -270,7 +336,31 @@ export async function captureSections(options) {
               const textChars = normalizedText.length;
               const textSnippet = normalizedText.slice(0, 800);
 
-              const hasBleedDescendant = el.querySelector('.bleed') !== null;
+              const elStyle = getComputedStyle(el);
+              const isCurtainStack = el.matches('.curtain-stack, [data-curtain-stack]');
+              const marginTopPx = parseFloat(elStyle.marginTop) || 0;
+              const topRadiusPx = parseFloat(elStyle.borderTopLeftRadius) || 0;
+              const curtainOverlapPx = isCurtainStack
+                ? Math.max(0, Math.round(marginTopPx < 0 ? -marginTopPx : topRadiusPx))
+                : 0;
+              const isGroundShift = el.matches('.ground-shift, [data-ground-shift]');
+              const isApertureExpand = el.matches('.aperture-expand, [data-aperture-expand]');
+              const hasBleedDescendant = el.matches('.bleed') || el.querySelector('.bleed') !== null;
+
+              const shaderNodes = el.matches('[data-shader-surface]')
+                ? [el]
+                : [...el.querySelectorAll('[data-shader-surface]')];
+              const hasWebglCanvas = shaderNodes.length > 0 || el.querySelector('canvas') !== null;
+              let shaderPendingCount = 0;
+              if (webglSupported && shaderNodes.length > 0) {
+                for (const s of shaderNodes) {
+                  const hasImg = s.dataset.shaderHasImage === 'true';
+                  if (hasImg && !motionEnabled) continue;
+                  const ready = hasImg ? s.dataset.shaderTextureReady === 'true' : s.dataset.shaderReady === 'true';
+                  if (!ready) shaderPendingCount += 1;
+                }
+              }
+
               let horizontalOverflowPx = Math.max(0, Math.round(el.scrollWidth - el.clientWidth));
               if (horizontalOverflowPx > 1 && hasBleedDescendant && document.documentElement.scrollWidth <= window.innerWidth + 1) {
                 const elRect = el.getBoundingClientRect();
@@ -343,6 +433,12 @@ export async function captureSections(options) {
                 },
                 horizontalOverflowPx,
                 hasBleedDescendant,
+                isCurtainStack,
+                curtainOverlapPx,
+                isGroundShift,
+                isApertureExpand,
+                hasWebglCanvas,
+                shaderPendingCount,
                 gapAbovePx,
                 headingHeightPx,
                 imageFallbackCount: brokenImgs + fallbacks,
@@ -354,7 +450,7 @@ export async function captureSections(options) {
                 mediaCount,
               };
             });
-          }, { selectors: options.selectors, maxCrops: options.maxCrops });
+          }, { selectors: options.selectors, maxCrops: options.maxCrops, motionEnabled: options.motion });
 
           try {
             for (const item of rawItems) {
@@ -376,14 +472,44 @@ export async function captureSections(options) {
                     }
                   }, item.order);
                 }
-                if (item.hasBleedDescendant) {
-                  const clipY = Math.max(0, item.box.y);
+                if (item.hasWebglCanvas || (options.motion && (item.isGroundShift || item.isApertureExpand))) {
+                  await page.evaluate(async ({ ord, settleMotion, redrawShader }) => {
+                    const target = document.querySelector(`[data-baseline-crop-target="${ord}"]`);
+                    if (target) {
+                      const r = target.getBoundingClientRect();
+                      const centerY = Math.max(0, Math.round(r.top + window.scrollY - Math.max(0, (window.innerHeight - r.height) / 2)));
+                      try { window.smoothScroll?.scrollTo?.(centerY, { immediate: true, force: true }); } catch {}
+                      window.scrollTo({ top: centerY, left: 0, behavior: 'instant' });
+                      if (settleMotion) {
+                        try {
+                          window.__baselineMotion?.ScrollTrigger?.update?.();
+                          for (const st of window.__baselineMotion?.ScrollTrigger?.getAll?.() || []) {
+                            const tween = st.getTween?.();
+                            if (tween) tween.progress(1);
+                          }
+                        } catch {}
+                      }
+                      if (redrawShader) {
+                        window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+                      }
+                      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    }
+                  }, { ord: item.order, settleMotion: options.motion, redrawShader: item.hasWebglCanvas });
+                }
+                const useFullPageClip = item.hasBleedDescendant || item.isCurtainStack || item.isGroundShift || item.isApertureExpand;
+                if (useFullPageClip) {
                   const docHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-                  const clipH = Math.max(1, Math.min(item.box.height, docHeight - clipY));
+                  const clip = computeSectionClip({
+                    box: item.box,
+                    viewportWidth: width,
+                    docHeight,
+                    isCurtainStack: item.isCurtainStack,
+                    curtainOverlapPx: item.curtainOverlapPx,
+                  });
                   await page.screenshot({
                     path: targetPath,
                     fullPage: true,
-                    clip: { x: 0, y: clipY, width, height: clipH },
+                    clip,
                     animations: options.motion ? 'allow' : 'disabled',
                     timeout: 15000,
                   });

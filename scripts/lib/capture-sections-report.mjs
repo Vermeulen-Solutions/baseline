@@ -74,10 +74,11 @@ export function describePairChanges(pair, store = null) {
       const cBox = c.region || c.box;
       let yMatch = false;
       if (refBox && cBox && Number.isFinite(cBox.y) && Number.isFinite(cBox.height)) {
+        const scrollOffset = !c.region && Number.isFinite(c.scrollY) ? Number(c.scrollY) : 0;
         const y0 = refBox.y - 48;
         const y1 = refBox.y + refBox.height + 48;
-        const cy0 = cBox.y;
-        const cy1 = cBox.y + cBox.height;
+        const cy0 = cBox.y + scrollOffset;
+        const cy1 = cBox.y + scrollOffset + cBox.height;
         const looksHeader = tag === 'header';
         if (!looksHeader || cy0 < 120 || String(c.selector || '').includes('header')) {
           yMatch = cy1 >= y0 && cy0 <= y1;
@@ -86,6 +87,8 @@ export function describePairChanges(pair, store = null) {
       const hay = [
         c.selector,
         c.label,
+        c.sectionSelector,
+        c.sectionLabel,
         ...(Array.isArray(c.nearby) ? c.nearby.map((n) => `${n.selector || ''} ${n.label || ''}`) : []),
       ].join(' ').toLowerCase();
       const idMatch = Boolean(labelToken && labelToken !== 'section' && labelToken.length >= 3 && hay.includes(labelToken));

@@ -1522,7 +1522,7 @@ test('MVP polish fixes: unsent calculation, Dual tool broadcast, leaf copy guard
   assert.match(overlaySrc, /CONTAINER_TAGS = new Set/);
   assert.match(overlaySrc, /BLOCK_CHILD_SEL/);
   assert.match(overlaySrc, /action === 'pause-motion' \? .* :|act === 'pause-motion'\).*typeof data\.enabled/);
-  assert.match(overlaySrc, /window\.scrollTo\(\{ top, behavior: 'smooth' \}\)/);
+  assert.match(overlaySrc, /this\._scrollToY\(top, \{ immediate: false \}\)/);
 });
 
 test('whole-site overview: --routes flag, /__review/overview, status probing, card filtering, and shared site notes', async () => {
@@ -2807,6 +2807,379 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('#mode-badge');
       assert.equal(await page.locator('#mode-badge').getAttribute('data-mode'), 'explore');
 
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Motion Tier impression hardening — Pause Motion freezes all 4 engines without scroll jump, picking/copy-edit/jump work under SplitText + pin-spacer + z-sandwich + curtain-stack, and Remix refreshes shaders and ScrollTriggers cleanly', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const ts = (await import('typescript')).default;
+    const shaderRuntimeJs = ts
+      .transpileModule(readFileSync(new URL('../src/lib/shader-surface.ts', import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText
+      .replace(/export\s*\{[^}]*\};?/g, '')
+      .replace(/export\s+/g, '');
+
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-impression-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --motion-scrub: 1; --motion-parallax: 1; --lenis-lerp: 0.095; --color-page: #141418; --color-surface: #22222c; --color-action: #f59e0b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #141418; color: #f4f4f5; }
+    @keyframes pulse { from { opacity: 0.4; } to { opacity: 1; } }
+    .css-anim { animation: pulse 1s linear infinite; }
+    #hero { position: relative; min-height: 540px; padding: 48px; }
+    .shader-surface { position: relative; width: 420px; height: 220px; }
+    .shader-surface canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .pin-spacer { position: relative; padding-bottom: 600px; }
+    #sandwich-stage { position: sticky; top: 0; height: 480px; display: grid; align-items: center; overflow: clip; background: #1b1b22; }
+    #sandwich-stage > [data-z-plane] { grid-area: 1 / 1; }
+    #sandwich-stage > [data-z-plane="back"] { z-index: 1; padding: 40px; }
+    #sandwich-stage > [data-z-plane="subject"] { z-index: 2; pointer-events: none; height: 100%; }
+    #sandwich-stage > [data-z-plane="front"] { z-index: 3; height: 100%; background: transparent; display: flex; align-items: flex-end; padding: 16px; }
+    #curtain-band { position: relative; z-index: 2; margin-top: -48px; border-radius: 40px 40px 0 0; min-height: 600px; padding: 64px 40px; background: #f4f1ea; color: #18181b; }
+    #tail-band { min-height: 700px; padding: 48px 40px; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="hero">
+      <h1 id="hero-title" class="css-anim" data-motion-opening data-split-heading aria-label="Monumental Atelier Opening"><div class="split-line-mask" aria-hidden="true"><div class="split-line">Monumental</div></div><div class="split-line-mask" aria-hidden="true"><div class="split-line">Atelier Opening</div></div></h1>
+      <div id="hero-shader" class="shader-surface" data-shader-surface data-shader-preset="caustics">
+        <canvas class="shader-surface__canvas"></canvas>
+      </div>
+      <div id="ambient-wrap" data-ambient-video>
+        <video id="ambient-vid" class="ambient-video__media" muted loop playsinline></video>
+      </div>
+    </section>
+    <div class="pin-spacer">
+      <section id="sandwich-stage" data-z-sandwich>
+        <div data-z-plane="back"><h2 id="sandwich-heading">Counter Glide Title</h2></div>
+        <div data-z-plane="subject"></div>
+        <div data-z-plane="front"><span class="hud-chip">Beat 1</span></div>
+      </section>
+    </div>
+    <section id="curtain-band" class="curtain-stack" data-curtain-stack>
+      <h2 id="curtain-title">Rising Curtain</h2>
+      <p>Negative margin overlap join.</p>
+    </section>
+    <section id="tail-band"><h2>Closing</h2></section>
+  </main>
+  <script>
+    ${shaderRuntimeJs}
+    window.__impressionDiag = {
+      gsapPaused: false,
+      scrollTriggerUpdates: 0,
+      scrollTriggerRefreshes: 0,
+      teardowns: 0,
+      reinits: 0,
+      activeTriggers: 2,
+      behaviourRefreshes: 0,
+      lenisScrollTos: [],
+      shaderDraws: 0,
+      shaderHostMounts: 0,
+      videoPlaying: true,
+    };
+    const fakeVideo = document.getElementById('ambient-vid');
+    let vidPaused = false;
+    Object.defineProperty(fakeVideo, 'paused', { get: () => vidPaused, configurable: true });
+    Object.defineProperty(fakeVideo, 'ended', { get: () => false, configurable: true });
+    fakeVideo.pause = () => { vidPaused = true; window.__impressionDiag.videoPlaying = false; };
+    fakeVideo.play = () => {
+      if (document.documentElement.dataset.baselineMotionPaused === 'true') return Promise.resolve();
+      vidPaused = false;
+      window.__impressionDiag.videoPlaying = true;
+      return Promise.resolve();
+    };
+    window.addEventListener('baseline:motion-pause', () => {
+      if (document.documentElement.dataset.baselineMotionPaused === 'true') fakeVideo.pause();
+      else fakeVideo.play();
+    });
+
+    // Mock Lenis with live inertia target different from current scrollY
+    const fakeLenis = {
+      isStopped: false,
+      options: { lerp: 0.095 },
+      targetScroll: 1200,
+      animatedScroll: 480,
+      stop() { this.isStopped = true; },
+      start() {
+        this.isStopped = false;
+        // If caller forgot to sync scrollTo before start(), Lenis would snap to targetScroll!
+        if (Math.abs(this.targetScroll - window.scrollY) > 2) {
+          window.scrollTo({ top: this.targetScroll, behavior: 'instant' });
+        }
+      },
+      scrollTo(y, opts) {
+        window.__impressionDiag.lenisScrollTos.push({ y, opts });
+        this.targetScroll = y;
+        this.animatedScroll = y;
+        if (opts && opts.immediate) window.scrollTo({ top: y, behavior: 'instant' });
+      },
+    };
+    window.smoothScroll = fakeLenis;
+
+    const fakeGlobalTl = {
+      paused(val) {
+        if (arguments.length) window.__impressionDiag.gsapPaused = Boolean(val);
+        return window.__impressionDiag.gsapPaused;
+      },
+      timeScale() { return 1; },
+    };
+    const fakeScrollTrigger = {
+      progress: 0.42,
+      update() { window.__impressionDiag.scrollTriggerUpdates += 1; },
+      refresh() { window.__impressionDiag.scrollTriggerRefreshes += 1; },
+      getAll() { return Array.from({ length: window.__impressionDiag.activeTriggers }, () => ({ progress: 0.42 })); },
+    };
+    window.__baselineMotion = {
+      gsap: { globalTimeline: fakeGlobalTl },
+      ScrollTrigger: fakeScrollTrigger,
+      teardown() {
+        window.__impressionDiag.teardowns += 1;
+        window.__impressionDiag.activeTriggers = 0;
+        const spacer = document.querySelector('.pin-spacer');
+        if (spacer && spacer.firstElementChild) spacer.replaceWith(spacer.firstElementChild);
+      },
+      reinit() {
+        window.__impressionDiag.reinits += 1;
+        window.__impressionDiag.activeTriggers = 2;
+      },
+      refresh() { fakeScrollTrigger.refresh(); fakeScrollTrigger.update(); },
+    };
+
+    const mountAllShaders = () => {
+      for (const host of document.querySelectorAll('[data-shader-surface]')) {
+        if (host.dataset.testMounted === 'true') continue;
+        host.dataset.testMounted = 'true';
+        window.__impressionDiag.shaderHostMounts += 1;
+        const canvas = host.querySelector('canvas');
+        const origGetCtx = canvas.getContext.bind(canvas);
+        canvas.getContext = (kind, attrs) => {
+          const gl = origGetCtx(kind, attrs);
+          if (gl && !gl.__wrappedDraw) {
+            gl.__wrappedDraw = true;
+            const origDraw = gl.drawArrays.bind(gl);
+            gl.drawArrays = (...args) => {
+              window.__impressionDiag.shaderDraws += 1;
+              return origDraw(...args);
+            };
+          }
+          return gl;
+        };
+        mountShaderSurface(host, { preset: host.dataset.shaderPreset || 'caustics', reducedMotion: false });
+      }
+    };
+    mountAllShaders();
+    document.addEventListener('baseline:behaviours-refresh', () => {
+      window.__impressionDiag.behaviourRefreshes += 1;
+      mountAllShaders();
+    });
+  </script>
+</body>
+</html>`;
+    writeFileSync(path.join(dir, 'index.html'), html);
+
+    // Publish a Remix variant for #sandwich-stage containing [data-motion-opening] (initially hidden via inline style) and a <ShaderSurface>
+    publishVariant({
+      storeDir: dir,
+      id: 'remix-stage',
+      key: 'a',
+      label: 'Variant A',
+      summary: 'Alternative kinetic stage with WebGL surface',
+      route: '/',
+      sectionSelector: '#sandwich-stage',
+      sectionLabel: 'Counter Glide Title',
+      html: '<section id="sandwich-stage-a"><h2 data-motion-opening style="opacity:0">Variant A Heading</h2><div class="shader-surface" data-shader-surface data-shader-preset="wash"><canvas class="shader-surface__canvas"></canvas></div></section>',
+      css: '.shader-surface { position: relative; width: 320px; height: 180px; } .shader-surface canvas { position: absolute; inset: 0; width: 100%; height: 100%; }',
+    });
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+
+      await page.goto(`${base}/`, { waitUntil: 'load' });
+      await page.waitForTimeout(120);
+
+      // 1. Pause Motion freezes CSS, GSAP, Lenis, WebGL ShaderSurface, and AmbientVideo with zero scrollY jump
+      const pauseCheck = await page.evaluate(async () => {
+        const host = document.querySelector('baseline-review-overlay');
+        window.scrollTo({ top: 480, behavior: 'instant' });
+        const scrollBefore = window.scrollY;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const drawsBeforePause = window.__impressionDiag.shaderDraws;
+
+        host._setMotionPaused(true);
+        const scrollWhilePaused = window.scrollY;
+        const pausedState = {
+          attr: document.documentElement.dataset.baselineMotionPaused,
+          gsapPaused: window.__impressionDiag.gsapPaused,
+          lenisStopped: window.smoothScroll.isStopped,
+          videoPlaying: window.__impressionDiag.videoPlaying,
+          scrollDeltaOnPause: Math.abs(scrollWhilePaused - scrollBefore),
+        };
+        const drawsRightAfterPause = window.__impressionDiag.shaderDraws;
+        await new Promise((r) => setTimeout(r, 120));
+        const drawsAfterWaitWhilePaused = window.__impressionDiag.shaderDraws;
+
+        // Resume: scrollY must NOT snap to stale Lenis targetScroll (1200)
+        host._setMotionPaused(false);
+        const scrollAfterResume = window.scrollY;
+        await new Promise((r) => setTimeout(r, 120));
+        const drawsAfterResume = window.__impressionDiag.shaderDraws;
+
+        return {
+          pausedState,
+          drawsBeforePause,
+          shaderFrozenWhilePaused: drawsAfterWaitWhilePaused === drawsRightAfterPause,
+          shaderResumed: drawsAfterResume > drawsAfterWaitWhilePaused,
+          scrollDeltaOnResume: Math.abs(scrollAfterResume - scrollBefore),
+          gsapResumed: window.__impressionDiag.gsapPaused === false,
+          lenisResumed: window.smoothScroll.isStopped === false,
+          videoResumed: window.__impressionDiag.videoPlaying === true,
+          scrollTriggerUpdatedOnResume: window.__impressionDiag.scrollTriggerUpdates > 0,
+        };
+      });
+      assert.equal(pauseCheck.pausedState.attr, 'true');
+      assert.equal(pauseCheck.pausedState.gsapPaused, true);
+      assert.equal(pauseCheck.pausedState.lenisStopped, true);
+      assert.equal(pauseCheck.pausedState.videoPlaying, false);
+      assert.equal(pauseCheck.pausedState.scrollDeltaOnPause, 0);
+      assert.equal(pauseCheck.shaderFrozenWhilePaused, true, 'WebGL ShaderSurface rAF freezes while paused');
+      assert.equal(pauseCheck.shaderResumed, true, 'WebGL ShaderSurface rAF resumes cleanly');
+      assert.equal(pauseCheck.scrollDeltaOnResume, 0, 'Resume keeps exact scrollY without Lenis inertia jump');
+      assert.equal(pauseCheck.gsapResumed, true);
+      assert.equal(pauseCheck.lenisResumed, true);
+      assert.equal(pauseCheck.videoResumed, true);
+      assert.equal(pauseCheck.scrollTriggerUpdatedOnResume, true);
+
+      // 2. Picking, selector stability, inline copy edit, and Jump scrollY restoration under SplitText, pin-spacer, z-sandwich, curtain-stack
+      const geometryCheck = await page.evaluate(async () => {
+        const host = document.querySelector('baseline-review-overlay');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+
+        // SplitText word click lifts to semantic #hero-title (never .split-line-mask)
+        const splitLine = document.querySelector('#hero-title .split-line');
+        const sr = splitLine.getBoundingClientRect();
+        const pickedSplit = host._pickTargetAt(sr.left + 10, sr.top + 8, splitLine);
+        const pickedCopy = host._pickCopyTargetAt(sr.left + 10, sr.top + 8, splitLine);
+
+        // Start & cancel inline copy edit on SplitText heading preserves split HTML
+        host._startCopyEdit(pickedCopy);
+        const editableTextDuringSplit = pickedCopy.textContent.trim();
+        pickedCopy.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        const splitRestoredAfterEsc = pickedCopy.querySelectorAll('.split-line-mask').length === 2;
+
+        // Scroll to sticky [data-z-sandwich] inside .pin-spacer: clicking heading passes through transparent [data-z-plane="front"] + pointer-events:none [data-z-plane="subject"]
+        window.scrollTo({ top: 680, behavior: 'instant' });
+        const sh = document.getElementById('sandwich-heading');
+        const shr = sh.getBoundingClientRect();
+        const pickedSandwich = host._pickTargetAt(shr.left + 16, shr.top + 10, null);
+        // Remove id temporarily to prove selectorFor never emits .pin-spacer
+        const origId = sh.id;
+        sh.removeAttribute('id');
+        const stageSec = document.getElementById('sandwich-stage');
+        const origStageId = stageSec.id;
+        stageSec.removeAttribute('id');
+        host._openComposer(sh, shr.left + 16, shr.top + 10);
+        const generatedSelector = host.state.draft?.selector || '';
+        const generatedScrollY = host.state.draft?.scrollY;
+        host._closeComposer();
+        sh.id = origId;
+        stageSec.id = origStageId;
+
+        // Verify _pageSectionNodes includes the pinned section inside .pin-spacer
+        const sectionIds = host._pageSectionNodes().map((el) => el.id);
+
+        // Verify _jumpTo restores pinned comment scrollY via Lenis
+        host.state.comments = [{
+          id: 'c-pin-1',
+          status: 'open',
+          kind: 'element',
+          page: '/',
+          selector: '#sandwich-heading',
+          scrollY: 740,
+          text: 'Check z-sandwich overlap at beat 2',
+        }];
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        host._jumpTo('c-pin-1');
+        const restoredScrollY = Math.round(window.scrollY);
+
+        return {
+          pickedSplitId: pickedSplit?.id,
+          pickedCopyId: pickedCopy?.id,
+          editableTextDuringSplit,
+          splitRestoredAfterEsc,
+          pickedSandwichId: pickedSandwich?.id,
+          generatedSelector,
+          generatedScrollY,
+          sectionIds,
+          restoredScrollY,
+        };
+      });
+      assert.equal(geometryCheck.pickedSplitId, 'hero-title');
+      assert.equal(geometryCheck.pickedCopyId, 'hero-title');
+      assert.equal(geometryCheck.editableTextDuringSplit, 'Monumental Atelier Opening');
+      assert.equal(geometryCheck.splitRestoredAfterEsc, true);
+      assert.equal(geometryCheck.pickedSandwichId, 'sandwich-heading');
+      assert.doesNotMatch(geometryCheck.generatedSelector, /pin-spacer|split-line/);
+      assert.ok(geometryCheck.sectionIds.includes('sandwich-stage'), 'Layers section list unwraps .pin-spacer');
+      assert.equal(geometryCheck.restoredScrollY, 740, '_jumpTo restores exact pinned stage scrollY');
+
+      // 3. Remix Current -> A -> Current cleanly tears down .pin-spacer, refreshes behaviours/shaders, reinits GSAP, and leaves zero blank [data-motion-opening]
+      const remixCheck = await page.evaluate(async () => {
+        const host = document.querySelector('baseline-review-overlay');
+        const mountsBefore = window.__impressionDiag.shaderHostMounts;
+        const refreshesBefore = window.__impressionDiag.behaviourRefreshes;
+        const teardownsBefore = window.__impressionDiag.teardowns;
+        const reinitsBefore = window.__impressionDiag.reinits;
+
+        await host._applyVariant('remix-stage', 'a');
+        const variantHeading = document.querySelector('#sandwich-stage-a [data-motion-opening]');
+        const variantHeadingOpacity = variantHeading ? getComputedStyle(variantHeading).opacity : null;
+        const orphanedSpacers = document.querySelectorAll('.pin-spacer').length;
+        const mountsAfterA = window.__impressionDiag.shaderHostMounts;
+        const refreshesAfterA = window.__impressionDiag.behaviourRefreshes;
+
+        await host._applyVariant('remix-stage', null);
+        const restoredStage = Boolean(document.getElementById('sandwich-stage'));
+
+        return {
+          variantHeadingOpacity,
+          orphanedSpacers,
+          shaderMountedInVariant: mountsAfterA > mountsBefore,
+          behaviourRefreshed: refreshesAfterA > refreshesBefore,
+          teardownCalled: window.__impressionDiag.teardowns > teardownsBefore,
+          reinitCalled: window.__impressionDiag.reinits > reinitsBefore,
+          restoredStage,
+        };
+      });
+      assert.equal(remixCheck.variantHeadingOpacity, '1', 'Swapped Remix variant [data-motion-opening] never stuck at opacity 0');
+      assert.equal(remixCheck.orphanedSpacers, 0, 'Remix swap leaves zero orphaned .pin-spacer wrappers');
+      assert.equal(remixCheck.shaderMountedInVariant, true, 'Remix variant <ShaderSurface> mounts cleanly');
+      assert.equal(remixCheck.behaviourRefreshed, true);
+      assert.equal(remixCheck.teardownCalled, true);
+      assert.equal(remixCheck.reinitCalled, true);
+      assert.equal(remixCheck.restoredStage, true);
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();
