@@ -105,6 +105,7 @@ Do not design or redesign whole screens in one go. Settle the styling of one sec
    # Settled: <Component or section name>
 
    - **Source:** `src/components/<Name>.astro` (`.<selector>`)
+   - **Why:** <one-line intent explaining why this treatment won and when it applies>
    - **Tokens:** `--color-...`, `--spacing-...`, `--radius-...`
    - **Do:** `audit/settled/<slug>-390.png`, `audit/settled/<slug>-1440.png`
    - **Avoid:** `audit/settled/<slug>-avoid.png` — <one-line reason the rejected variant or earlier build failed>

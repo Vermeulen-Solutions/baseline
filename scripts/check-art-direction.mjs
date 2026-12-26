@@ -336,8 +336,8 @@ export function settledTreatments(markdown) {
   return entries;
 }
 
-/** Validates structural file references inside an `audit/settled/<slug>.md` exemplar record. */
-export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = () => true } = {}) {
+/** Validates structural file references and optional Why rationale inside an `audit/settled/<slug>.md` exemplar record. */
+export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = () => true, requireWhy = false } = {}) {
   const prose = stripFences(exemplarMarkdown);
   const field = name => (prose.match(new RegExp(`^\\s*- (?:\\*\\*)?${name}:(?:\\*\\*)?[ \\t]*(.*)$`, 'mi'))?.[1] ?? '').trim();
   const errors = [];
@@ -352,6 +352,16 @@ export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = (
     for (const p of sourcePaths) {
       if (!exists(p)) errors.push(`${filePath}: Source cites \`${p}\`, which does not exist on disk.`);
     }
+  }
+
+  const whyLineMatch = prose.match(/^\s*- (?:\*\*)?(?:Why|Intent):(?:\*\*)?[ \t]*(.*)$/mi);
+  if (whyLineMatch) {
+    const whyVal = whyLineMatch[1].trim();
+    if (!whyVal || isUndecided(whyVal)) {
+      errors.push(`${filePath}: Why needs a concrete one-line rationale explaining why this treatment won and when it applies.`);
+    }
+  } else if (requireWhy) {
+    errors.push(`${filePath}: Why is required under --strict-rationale so future passes know why this settled treatment won and when it applies.`);
   }
 
   const doVal = field('Do');
@@ -384,7 +394,7 @@ export function validateSettledExemplar(filePath, exemplarMarkdown, { exists = (
 }
 
 /** Validates cited repo paths and `audit/settled/<slug>.md` exemplars under `- **Settled Treatments:**`. */
-export function validateSettledTreatments(markdown, { exists = () => true, readFile = null } = {}) {
+export function validateSettledTreatments(markdown, { exists = () => true, readFile = null, requireWhy = false } = {}) {
   const entries = settledTreatments(markdown);
   if (!entries.length) return [];
   const errors = [];
@@ -405,11 +415,29 @@ export function validateSettledTreatments(markdown, { exists = () => true, readF
       }
       if (file.startsWith(SETTLED_DIR) && file.endsWith('.md') && readFile && !checkedExemplars.has(file)) {
         checkedExemplars.add(file);
-        errors.push(...validateSettledExemplar(file, readFile(file), { exists }));
+        errors.push(...validateSettledExemplar(file, readFile(file), { exists, requireWhy }));
       }
     }
   }
   return errors;
+}
+
+/** Advisory warnings for existing `audit/settled/<slug>.md` exemplars that omit `- **Why:**`. */
+export function settledExemplarWarnings(markdown, { exists = () => true, readFile = null } = {}) {
+  if (!readFile) return [];
+  const warnings = [];
+  const checked = new Set();
+  for (const entry of settledTreatments(markdown)) {
+    for (const file of extractRepoPaths(entry, { bareSettledOnly: true })) {
+      if (!file.startsWith(SETTLED_DIR) || !file.endsWith('.md') || !exists(file) || checked.has(file)) continue;
+      checked.add(file);
+      const prose = stripFences(readFile(file));
+      if (!/^\s*- (?:\*\*)?(?:Why|Intent):(?:\*\*)?[ \t]*\S/mi.test(prose)) {
+        warnings.push(`${file}: omitting "- **Why:**" leaves future passes without the intent behind this settled treatment.`);
+      }
+    }
+  }
+  return warnings;
 }
 
 /** The files the record's World › Sources line names, in backticks. */
@@ -1181,7 +1209,13 @@ function main() {
   errors.push(...validateHeader(agentsMd, { required: false }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateSources(agentsMd, { required: requireRefs && worldExpected, exists: existsSync }).map(error => `AGENTS.md: ${error}`));
   errors.push(...validateFaces(agentsMd, { required: requireRefs && worldExpected, facesText: existsSync(FACES_FILE) ? readFileSync(FACES_FILE, 'utf8') : null }).map(error => `AGENTS.md: ${error}`));
-  errors.push(...validateSettledTreatments(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8') }).map(error => (error.startsWith(SETTLED_DIR) ? error : `AGENTS.md: ${error}`)));
+  const requireWhy = args.includes('--strict-rationale');
+  errors.push(...validateSettledTreatments(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8'), requireWhy }).map(error => (error.startsWith(SETTLED_DIR) ? error : `AGENTS.md: ${error}`)));
+  if (!requireWhy) {
+    for (const w of settledExemplarWarnings(agentsMd, { exists: existsSync, readFile: file => readFileSync(file, 'utf8') })) {
+      console.log(`Advisory: ${w}`);
+    }
+  }
   if (requireRefs && worldExpected) {
     const citedWorld = (worldSources(agentsMd) ?? []).some(file => file.startsWith(WORLD_SOURCES_DIR));
     const hasContactSheet = existsSync('audit/world') && readdirSync('audit/world').some(name => /^search-.*\.png$/i.test(name));
