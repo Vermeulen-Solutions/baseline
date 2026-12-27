@@ -11,7 +11,7 @@ Sites update to a tagged [standards release](standards-releases.md), not to `mai
 5. **Verify** with the before/after evidence described below (`capture:routes`, `parity:html`), the site's own verify and build, and `check:quality` and `audit:ui` against a local build.
 6. **Record** the adopted release and its date in the fleet record, and keep a short update note in the site (for example `docs/maintenance/standards-<version>-update.md`) listing what was adopted, deferred and left for the owner. `fleet:status` then reports the site as current, and `fleet:drift` lists Baseline-owned skills and pinned helpers the site has changed or added, as candidates to bring back into Baseline.
 
-The rest of this guide covers specific migrations and the general workflow for sites too old to have these helpers.
+The rest of this guide covers specific migrations and the general workflow for sites too old to have these helpers. Agency pattern packs (`npm run patterns:sync`, [pattern packs](pattern-packs.md)) sync independently of `sync:baseline` and `site:files`, tracking their own `synced` vs `detached` ownership in `baseline-patterns.json`.
 
 ### Taking the visible changes on a built site
 

@@ -41,7 +41,7 @@ The full spacing contract is in the [design framework](design-framework.md#casca
 - **SectionBlock:** opt-in token-bound wrapper over `Section` + `Container` (`src/components/SectionBlock.astro`, `src/lib/section-blocks.ts`) that normalizes bounded CMS presentation props (`ground`, `spacing`: `default`, `medium`, `content`, `tight`, `pause`, `none`, `variant`, `width`, `breakout`, `container`) onto Baseline's `data-ground`, `data-surface`, `data-pause`, `data-join="tight"`, and `data-block-variant` contracts while stripping arbitrary CSS and inline `style`. See [bounded site section kit](site-section-kit.md).
 - **`gap`** takes a token name from `src/lib/layout-style.ts`: `none`, a semantic step (`content`, `grid`, `container`, `section`, `section-m`), a fluid space step (`3xs` … `3xl`) or a pair (`s-m`, `l-2xl` …). It resolves to `var(--spacing-<name>)`. A raw CSS length still works for compatibility, and `check:css` reports it as an advisory.
 
-All three forward other HTML attributes, `class`, `class:list` and `style`.
+`Section`, `Container` and `Grid` forward other HTML attributes, `class`, `class:list` and `style`; `SectionBlock` intentionally strips raw `style` and presentation attributes by contract so CMS inputs stay token-bound.
 
 ## Native structural composition
 
@@ -716,6 +716,10 @@ import ThemeSelect from '../components/ThemeSelect.astro';
 - **Author defaults:** SiteShell's `surface="light|dark|system"` is recorded in `data-surface-default`. With no preference, an unset default leaves `data-surface` and `data-surface-mode` unset; it does not opt the page into OS dark mode.
 - **Explicit choices:** `applyTheme(preference, { persist: false })` applies an in-memory choice without writing storage. A normal selection persists under `baseline:surface` when storage is available. The explicit `system` choice is stored as `system`; `applyTheme(null)` clears the choice and restores the author default.
 - **Synchronization:** The controller updates surface attributes, select values, and toggle `aria-pressed` together. It follows OS changes only in system mode, handles cross-tab storage events, and re-synchronizes after ClientRouter swaps. Restricted storage does not prevent current-page theme changes. The CSS surface rules derive `color-scheme` from these attributes.
+
+### Complex ARIA widgets outside Baseline core
+
+Baseline keeps complex ARIA state machines (combobox, async autocomplete, multi-select, date-range pickers beyond native `<input type="date">`, drag-and-drop, sortable lists, treeviews, and interactive data grids) outside core starter primitives so site bundles stay small and teams avoid fragile custom state machines. When a public site brief requires one of these Tier 3 widgets, mount a headless accessible library such as [Zag.js](https://zagjs.com/), [Ark UI](https://ark-ui.com/), or [React Aria](https://react-aria.adobe.com/) styled with Baseline tokens from `src/styles/global.css`, scoped to the route and torn down across Astro View Transitions. For EmDash admin UI extensions, use `@cloudflare/kumo` rather than introducing a second admin component kit. See [capability routing](../.agents/skills/site-art-direction/references/capability-routing.md#complex-interactive-widgets-outside-baseline-core).
 
 ## Content navigation and structured primitives
 

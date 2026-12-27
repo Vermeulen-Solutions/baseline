@@ -1,7 +1,7 @@
 {
   "name": "emdash-baseline",
   "version": "0.0.3",
-  "description": "The visual-first Astro toolkit for EmDash CMS and AI-assisted developers: agent-first design tokens, component quarantine, schema safeguards, and local visual regression.",
+  "description": "Astro and EmDash CMS (plus Static and Static + Sveltia) website platform and agency delivery kit with Studio Shell visual review, fluid WCAG tokens, accessible and expressive primitives, bounded CMS section blocks, handover governance, Git-backed pattern packs, and rendered audits.",
   "repository": {
     "type": "git",
     "url": "https://github.com/Vermeulen-Solutions/baseline.git"

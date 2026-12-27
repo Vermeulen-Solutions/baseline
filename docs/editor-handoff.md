@@ -12,13 +12,13 @@ The examples below describe the CMS foundation. Static projects use their file-o
 
 ## Make the admin fit the editor
 
-Before handoff, remove what the editor would need to ask about: display-order numbers, select values in another language, a crowded sidebar, lists that do not say what an entry is for. [Editor experience](editor-experience.md) has the steps, templates and a reviewed metadata script.
+Before handoff, remove what the editor would need to ask about: display-order numbers, select values in another language, a crowded sidebar, lists that do not say what an entry is for. [Editor experience](editor-experience.md) has the steps, templates (including `SectionMapPanel` in `src/plugins/editor-ui/` for `blocks`-composed pages and `src/plugins/handover-policy/` for field/block/delete locks and AI/MCP draft-only enforcement), and a reviewed metadata script. For editor-assembled landing pages built from predefined token-bound sections, see [Bounded Site Section Kit](site-section-kit.md).
 
 ---
 
 ## 1. Roles and Permissions Model
 
-EmDash provides role-based access control to protect schema integrity and critical configuration while empowering content creators:
+EmDash defines five built-in roles (**Administrator**, **Editor**, **Author**, **Contributor**, and **Subscriber**) to protect schema integrity and critical configuration while empowering content creators. Most client handoffs center on Administrator and Editor; **Author** (publishes own entries), **Contributor** (creates and edits drafts without publishing), and **Subscriber** (read-only access) cover narrower contributor workflows:
 
 | Role | Permitted Actions | Restricted Actions |
 |---|---|---|
@@ -26,7 +26,7 @@ EmDash provides role-based access control to protect schema integrity and critic
 | **Editor** | Create, edit, schedule, and publish Pages and Posts; upload and organize media assets; view and export form submissions. | Cannot modify collections, schema settings, system environment, or administrative credentials. |
 
 > [!TIP]
-> Always grant client content managers the **Editor** role for daily work. Reserve the **Administrator** role for technical site owners or developers to avoid accidental structural changes.
+> Always grant client content managers the **Editor** role for daily work. Reserve the **Administrator** role for technical site owners or developers to avoid accidental structural changes. To lock structural fields (such as `slug`, `ground`, or `spacing`), protect key pages or blocks from accidental deletion, and keep AI/MCP edits in draft until a human publishes them, enable the `src/plugins/handover-policy/` plugin template ([editor experience](editor-experience.md#9-lock-layout-structure-and-keep-aimcp-edits-in-draft)).
 
 ---
 

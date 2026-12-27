@@ -30,7 +30,7 @@ reproduction. Open an issue before proposing broad architecture changes. For dur
 architectural choices in Baseline maintenance or complex sites, an optional
 immutable decision record at `docs/adr/NNNN-<slug>.md` (with `Status`, `Revisit
 Trigger` and `Superseded by`) captures why an approach was chosen; never edit an
-accepted ADR in place to reverse it—write a superseding ADR instead.
+accepted ADR in place to reverse it; write a superseding ADR instead.
 
 ## Understand the foundations
 
@@ -41,10 +41,10 @@ not come from deleting CMS code from the root application.
 | Area | Source and required considerations |
 | --- | --- |
 | Shared design and presentation | src/styles/global.css, src/layouts/SiteShell.astro and shared components; assess both foundations and the common styleguide specimens |
-| Platform integration | Root astro.config.mjs, src/layouts/Base.astro, src/live.config.ts and seed/seed.json; static replacements live under profiles/static/project/ |
+| Platform integration | Root astro.config.mjs, src/layouts/Base.astro, src/live.config.ts, seed/seed.json and trusted in-repo plugin templates under src/plugins/ (baseline-metadata, editorial-order, editor-ui, handover-policy); static replacements live under profiles/static/project/ |
 | Static generation | scripts/init-profile.mjs, profiles/contract.mjs and profiles/manifests/; inspect the resolved files, overrides, dependencies, scripts and skills for both static profiles |
 | Distribution inventory | profiles/file-inventory.json classifies sources; it does not authorize copying everything. New files ship only through the resolved manifest |
-| Reviewed downstream updates | scripts/sync-baseline.mjs and [update policy](docs/baseline-updates.md); preserve ownership, local edits, calibration, conflicts and tracked provenance |
+| Reviewed downstream updates & pattern packs | scripts/sync-baseline.mjs and [update policy](docs/baseline-updates.md) preserve ownership, local edits, calibration, conflicts and tracked provenance; scripts/sync-patterns.mjs (`patterns:sync`, [pattern packs](docs/pattern-packs.md)) manages agency pattern packs independently |
 | Skills | .agents/skills/ and the ownership rules below; changes to workflows may affect more than one profile |
 | Checks and runtime guarantees | scripts/, tests/, tests/test-tiers.json and .github/workflows/; keep command discovery, generated scripts and applicable checks aligned |
 

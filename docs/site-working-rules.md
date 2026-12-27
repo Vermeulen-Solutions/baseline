@@ -14,7 +14,7 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 | `seed/seed.json` | Initial Posts/Pages schema and sample content; a seed is not a deploy-time content migration |
 | `src/live.config.ts` | EmDash live collection registration |
 | `src/styles/global.css` | Neutral `@theme` tokens, base rules, flow spacing `.flow`, `.content-grid`, and shared layout classes (`src/styles/expressive.css` holds opt-in expressive and spatial section-continuity primitives) |
-| `src/components/` | `Section`, `Container` (including `breakout`), `Grid`, `Card`, native `Disclosure`, wrapping `Cluster`, intrinsic `Sidebar`, and expressive/showcase mediums (`MediaStage`, `IndexList`, `PhotoSet`, `AmbientVideo`, `ShaderSurface`; see `docs/native-composition.md` and `docs/reusable-public-patterns.md`) |
+| `src/components/` | `Section`, `Container` (including `breakout`), `Grid`, `SectionBlock` ([site section kit](site-section-kit.md)), `Card`, native `Disclosure`, wrapping `Cluster`, intrinsic `Sidebar`, accessible interactive primitives (`MegaMenu`, `Modal`, `Carousel`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `CopyButton`, `Announcer`, `ThemeSelect`, `BeforeAfter`, `ConsentBanner`), and expressive/showcase mediums (`MediaStage`, `IndexList`, `PhotoSet`, `AmbientVideo`, `ShaderSurface`; see `docs/native-composition.md`, `docs/reusable-public-patterns.md`, and `docs/pattern-packs.md`) |
 | `src/layouts/Base.astro` | Site shell, EmDash page contributions, menu, and widgets |
 | `src/pages/` | Server-rendered public routes |
 | `.agents/skills/` | Project-local EmDash and Vermeulen Solutions workflows |
@@ -28,8 +28,12 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 - `emdash-cli`: current CLI operations and editing flow.
 - `creating-plugins`: plugin implementation when a site actually needs one.
 - `upgrading-emdash`: the upstream `upgrade-emdash` updater and its `.emdash/UPGRADE.md` work order. Baseline's exact pins, reviewed skill synchronization and `docs/baseline-updates.md` still govern; do not let the updater replace managed skills outside that review.
+- `emdash-content-modeling`: relational schema design, versioned blocks, entity variants, migrations, and menu sync.
 - `emdash-site-setup`: hosting and sandbox runner selection, deployment, and site transfer.
+- `emdash-production-cutover`: production custom domain transition on Cloudflare Workers, preserving admin access and corporate mail DNS.
 - `wordpress-to-emdash-content`: WordPress import, media, and form behavior.
+- `site-migration`: non-WordPress website-builder, API, or URL-only migrations into any Baseline profile with rendered guardrails.
+- `site-copy`: copy, microcopy, headings, CTAs, form errors, empty states, tone, and translation checks (`check:quality` copy rules).
 - `astro-site-design`: visual inspection and maintainable public Astro presentation. For existing-site rebuilds, read its migration visual-audit reference before implementing pages.
 
 For complete site work, the normal sequence is: brief and evidence → platform decisions → content and routes → art direction → representative Astro/EmDash implementation → dual-assessment visual critique and refinement → full review and delivery. A scoped task may begin at the earliest affected stage, but must check whether its inputs are already established and update downstream decisions when they are invalidated.
@@ -38,7 +42,7 @@ During new-site design setup, explain **layout spacing**. Express defaults to sh
 
 For WordPress migrations, classify repeated material that is not a registered custom post type before implementing routes. Keep a substantial content-candidate register in `audit/content-candidate-register.md` and link it from `AGENTS.md`; classify each candidate as a collection, page content, site setting, plugin/integration data, or deliberate exclusion.
 
-Use the live [EmDash docs](https://docs.emdashcms.com/) or configured docs MCP to verify APIs and commands. The three EmDash-authored skills are upstream mirrors; change custom guidance in the other skill directories, not in those mirrors.
+Use the live [EmDash docs](https://docs.emdashcms.com/) or configured docs MCP to verify APIs and commands. The four EmDash-authored skills (`building-emdash-site`, `creating-plugins`, `emdash-cli`, `upgrading-emdash`) are upstream mirrors; change custom guidance in the other skill directories, not in those mirrors.
 
 ## Implementation rules
 
@@ -55,10 +59,10 @@ Use the live [EmDash docs](https://docs.emdashcms.com/) or configured docs MCP t
 ## Starter standards and optional design interchange
 
 - **Stage 4.5 component calibration:** After saving the art direction and before broad page assembly, calibrate primitives on `/_styleguide` and record evidence in `audit/component-calibration.md` (`npm run design:tokens -- --write-calibration`). Follow `.agents/skills/astro-site-design/references/component-quarantine.md` for open structural slots, semantic composites, and surface-aware actions.
-- **Asset provenance & native image delivery:** Download site content imagery to `src/assets/` or the EmDash Media Library — never directly to `public/`. Document unchanged-URL passthrough exceptions (favicons, `robots.txt`, fonts) and prefer Astro `<Image>` / `<Picture>` / `getImage()` with EmDash's storage-backed media endpoint (`docs/image-delivery.md`).
-- **Partner & gallery primitives:** Compose `Card`, `PartnersPanel`, `LogoTicker`, `ResponsiveImage`, `EditorialImage`, `PhotoGallery`, `RichText`, and bounded form recovery (`docs/reusable-public-patterns.md`). `LogoTicker` accepts only trusted, noninteractive, ID-free list items without scripts, islands, or edit proxies; linked/editor-owned partners use an unduplicated list.
+- **Asset provenance & native image delivery:** Download site content imagery to `src/assets/` or the EmDash Media Library, never directly to `public/`. Document unchanged-URL passthrough exceptions (favicons, `robots.txt`, fonts) and prefer Astro `<Image>` / `<Picture>` / `getImage()` with EmDash's storage-backed media endpoint (`docs/image-delivery.md`).
+- **Partner, section, and gallery primitives:** Compose `Card`, `SectionBlock` (`docs/site-section-kit.md`), `PartnersPanel`, `LogoTicker`, `ResponsiveImage`, `EditorialImage`, `PhotoGallery`, `RichText`, bounded form recovery (`docs/reusable-public-patterns.md`), and optional Git-backed agency pattern packs (`docs/pattern-packs.md`). `LogoTicker` accepts only trusted, noninteractive, ID-free list items without scripts, islands, or edit proxies; linked/editor-owned partners use an unduplicated list.
 - **Current implementation:** EmDash/auth 1.8.0 on Astro 7 (exact pins in `package.json`, which may run ahead of the last release); see `docs/emdash-1.8-upgrade.md`.
-- **Certified baseline & registry:** The scoped certified baseline is the release `standards/manifest.json` names (`standardsVersion`, tag `standards-v<version>`), with its certified Astro and EmDash versions (see `docs/standards-releases.md`), on Node `^22.23.4 || ^24.22.1 || >=26.12.1`, the October 2026 Node security floor that Astro requires (Node 24 LTS / 26 recommended; see `standards/manifest.json` and `docs/starter-meta-review.md`). Optional `DESIGN.md` references are non-authoritative notes alongside `AGENTS.md` and `src/styles/global.css` (`docs/art-direction-workflow.md`). Complete new sites with `npm run site:register` (`docs/site-registry.md`).
+- **Certified baseline & registry:** The scoped certified baseline is the release `standards/manifest.json` names (`standardsVersion`, tag `standards-v<version>`), with its certified Astro and EmDash versions (see `docs/standards-releases.md`), on Node `^22.23.4 || ^24.22.1 || >=26.12.1`, the October 2026 Node security floor that Astro requires (Node 26 LTS recommended; see `standards/manifest.json` and `docs/starter-meta-review.md`). Optional `DESIGN.md` references are non-authoritative notes alongside `AGENTS.md` and `src/styles/global.css` (`docs/art-direction-workflow.md`). Complete new sites with `npm run site:register` (`docs/site-registry.md`).
 - **Framework docs MCP & local visual regression:** Consult Astro Docs MCP and EmDash Docs MCP against installed versions (`docs/agent-documentation.md`). Run `npm run test:visual` locally on Windows, macOS or Linux, against that system's references (`docs/visual-regression.md`); never run visual regression in automated CI or production builds.
 
 ## Day-2 client changes and maintenance

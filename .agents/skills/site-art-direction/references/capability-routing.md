@@ -36,7 +36,7 @@ These are entry routes, not a requirement to install every named tool. If an old
 
 ## Complex interactive widgets outside Baseline core
 
-Baseline core ships zero-JS and lightweight progressive primitives (`Disclosure`, `Tabs`, `MegaMenu`, `Modal`, `Pagination`, `Breadcrumbs`, `TableOfContents`, `SearchDialog`, `CopyButton`, `Announcer`, `ThemeSelect`, `Form`, `BeforeAfter`, `LogoTicker`, `PhotoGallery`, `ConsentBanner`). Complex ARIA state machines stay outside Baseline core so starter bundles remain small and sites do not carry fragile one-off implementations of:
+Baseline core ships zero-JS and lightweight progressive primitives (`Disclosure`, `Tabs`, `MegaMenu`, `Modal`, `Carousel`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `TableOfContents`, `SearchDialog`, `CopyButton`, `Announcer`, `ThemeSelect`, `Form`, `BeforeAfter`, `LogoTicker`, `PhotoGallery`, `ConsentBanner`). Complex ARIA state machines stay outside Baseline core so starter bundles remain small and sites do not carry fragile one-off implementations of:
 
 - Combobox, async autocomplete, and multi-select controls
 - Date and date-range pickers beyond native `<input type="date">`

@@ -45,7 +45,7 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 
 Start with the [README quickstart](../README.md#quickstart) to prepare a site folder and open it as a project in your assistant. Then use the matching profile prompt and choose Express or Standard. The track-specific prompts below expand the brief once your assistant has access to the project.
 
-### Express / Autonomous Mode Kickoff (3 Checkpoints — For Smaller Sites)
+### Express / Autonomous Mode Kickoff (3 Checkpoints, For Smaller Sites)
 Use this prompt for a straightforward greenfield site (`<= 6` routes, `<= 3` collections, single locale), consolidating decisions into up to three checkpoints while continuing the authorized build.
 
 ```markdown
@@ -66,7 +66,7 @@ Determine the profile first and work in its project directory. Complete the site
 Reuse supplied evidence for a concise strategic synthesis and priority page briefs. Draft actual representative copy and map visitor questions to answers/evidence before choosing composition. Use deeper discovery only where uncertainty warrants it; do not invent proof or restart a settled interview.
 ```
 
-### Standard Agency Mode Kickoff (Full 7 Stages — For Complex Sites & Migrations)
+### Standard Agency Mode Kickoff (Full 7 Stages, For Complex Sites & Migrations)
 Use this prompt for a complex multi-collection build, multi-locale site or legacy migration with detailed stage handoffs and decisions resolved when they become material.
 
 ```markdown
@@ -966,13 +966,41 @@ Please:
 3. Start the printed `npm run dev` command (or local server) and confirm that local routes display the latest production content.
 ```
 
+### Bounded CMS Sections & Post-Handover Governance
+Use this prompt when wiring editor-assembled landing pages with token-bound sections and post-handover locks on an EmDash site ([site section kit](site-section-kit.md), [editor experience](editor-experience.md)).
+
+```markdown
+Read docs/site-section-kit.md and docs/editor-experience.md.
+Wire only the [2 to 6 section archetypes needed by this site] using `SectionBlock.astro` and `src/lib/section-blocks.ts`, verify seed-to-CSS `[data-ground]` parity with `npm run design:tokens`, enable `SECTION_MAP` (`SectionMapPanel`) in `src/plugins/editor-ui/`, and configure `src/plugins/handover-policy/` to lock structural fields (`slug`, `ground`, `spacing`), protect key pages/blocks from deletion, and enforce draft-only MCP publishing and scheduling. Rehearse editor permissions on a disposable database and report verification results.
+```
+
+### Agency Pattern Packs (`patterns:sync`)
+Use this prompt to install, update, or detach reusable token-bound components from an agency pattern pack ([pattern packs](pattern-packs.md)).
+
+```markdown
+Read docs/pattern-packs.md and run `npm run patterns:sync` against [pack path, e.g. ../agency-pattern-pack]:
+1. List or plan available patterns (`--list` / `--plan`), checking `requiredTokens` against `src/styles/global.css`.
+2. Preview, then `--apply` the requested `--add <slug>` (in `synced` or `detached` mode), `--update`, or `--detach <slug>` for client offboarding.
+3. Preserve locally edited files, verify token contrast and `npm run verify`, and report the resulting `baseline-patterns.json` state.
+```
+
+### Non-WordPress Site Migration (`site-migration`)
+Use this prompt when migrating from Webflow, Framer, Squarespace, Wix, Carrd, a static export, a headless CMS/API, or a public URL into any Baseline profile ([`site-migration`](../.agents/skills/site-migration/SKILL.md)).
+
+```markdown
+Read AGENTS.md and follow `.agents/skills/site-migration/SKILL.md` on the Standard track.
+Source URL or export: [source URL / repo / export path]
+Target profile: [emdash / static / static-sveltia]
+Account for every route, entry, asset, form, locale, redirect, and provider file; define rendered guardrails and verify the migrated build with `npm run migration:guardrails` and `npm run migration:verify`. Report the per-dimension migration summary and any unresolved items.
+```
+
 ---
 
 <a id="10-design-iteration-html-or-astro"></a>
 
 ## 10. Design Iteration: Browser Review and Astro Rollout
 
-For a new site or substantial overhaul, serve HTML/browser concepts (`task` and `editorial` tiers) and live local Astro routes (`Motion Tier: impression` Stage 4.5 Kinetic Sandbox and section rollout) with `npm run design:review` (supporting element-pinned, region-drag and copy-diff comments, live tuning sliders including `--motion-scrub` / `--motion-parallax` / `--lenis-lerp`, responsive resizing across `320-1600px`, Pause/Replay controls, an unsent-changes badge and Send verdicts). Use `site-art-direction/references/design-iteration.md` for side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
+For a new site or substantial overhaul, serve HTML/browser concepts (`task` and `editorial` tiers) and live local Astro routes (`Motion Tier: impression` Stage 4.5 Kinetic Sandbox and section rollout) with `npm run design:review` (**Studio Shell v3**: `Dual` `1440px`/`390px` preview, `Site` bird's-eye overview, `Explore | Harden` posture with nearest-token `Snap` hints, `Notes | Harness | Remix | Layers` rail with 15-type ground-aware `+ Add section` and `Generate now` vs `Queue with review`, top-bar `Tune` drawer with WCAG contrast and `--motion-scrub` / `--motion-parallax` / `--lenis-lerp` sliders, reversible CMS stress-test presets, `DOUBT -> PERSON` calls, human-gated learnings, and SSE sync; see [Design Canvas](design-canvas.md)). Use `site-art-direction/references/design-iteration.md` for side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
 
 ### Browser-native concept and Astro iteration, one agent
 

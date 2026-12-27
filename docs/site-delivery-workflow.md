@@ -52,8 +52,8 @@ Scoped maintenance (a field, a component, spacing, a route) does not replay the 
 ## Where the related guides are
 
 - **Context and records:** [project context](project-context.md) defines where the brief, the Art Direction Record and progress notes live, without adding mandatory files.
-- **Design:** [design framework](design-framework.md), [native composition](native-composition.md), [visual regression](visual-regression.md).
-- **Migration:** [WordPress migration](wordpress-migration.md), [migration acceptance](migration-acceptance.md), [migration cutover](migration-cutover.md).
+- **Design and sections:** [design canvas](design-canvas.md), [design framework](design-framework.md), [native composition](native-composition.md), [bounded site section kit](site-section-kit.md), [agency pattern packs](pattern-packs.md), [visual regression](visual-regression.md).
+- **Migration:** [WordPress migration](wordpress-migration.md), [non-WordPress site migration](../.agents/skills/site-migration/SKILL.md), [migration acceptance](migration-acceptance.md), [migration cutover](migration-cutover.md).
 - **Verification:** [commands](commands.md), [HTML integrity](html-integrity.md), [page performance](page-performance.md).
-- **Launch and operation:** [production deployment](production-deployment.md), [Node backup and recovery](node-backup-restore.md), [Cloudflare backup and restore](cloudflare-backup-restore.md), [editor handoff](editor-handoff.md), [site registry](site-registry.md).
+- **Launch and operation:** [production deployment](production-deployment.md), [Node backup and recovery](node-backup-restore.md), [Cloudflare backup and restore](cloudflare-backup-restore.md), [editor experience](editor-experience.md), [editor handoff](editor-handoff.md), [site registry](site-registry.md).
 - **Updates:** [staged Baseline updates](baseline-updates.md) for generated static sites and existing EmDash sites.

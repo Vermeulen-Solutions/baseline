@@ -1,4 +1,4 @@
-# Migration acceptance contracts — versions 1, 2 and 3
+# Migration acceptance contracts: versions 1, 2 and 3
 
 These contracts define expectations, observations and acceptance reports. **Without `--observations`, the CLI collects bounded live HTTP evidence.** Supplying observations keeps evaluation offline. Version 3 also reconciles hash-bound offline content inventories in full scope. Neither mode performs credentialed CMS reads, runs page JavaScript, tests editor saves or contacts email/form providers. See [content inventory contracts](migration-content-inventories.md).
 
