@@ -100,6 +100,7 @@
     "mcp:token": "node scripts/create-mcp-token.mjs",
     "init:profile": "node scripts/init-profile.mjs",
     "sync:baseline": "node scripts/sync-baseline.mjs",
+    "patterns:sync": "node scripts/sync-patterns.mjs",
     "test:profiles": "node scripts/verify-profiles.mjs",
     "check:emdash-current": "node scripts/check-emdash-current.mjs",
     "rehearse:importer": "node scripts/rehearse-importer.mjs",

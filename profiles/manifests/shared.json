@@ -258,7 +258,9 @@
     "src/lib/shader-surface.ts",
     "src/components/SectionBlock.astro",
     "src/lib/section-blocks.ts",
-    "docs/site-section-kit.md"
+    "docs/site-section-kit.md",
+    "scripts/sync-patterns.mjs",
+    "docs/pattern-packs.md"
   ],
   "packages": {
     "dependencies": [
@@ -302,6 +304,7 @@
     "fixtures:build",
     "fixtures:serve",
     "sync:baseline",
+    "patterns:sync",
     "lint:scripts",
     "lint:templates",
     "check:css",
