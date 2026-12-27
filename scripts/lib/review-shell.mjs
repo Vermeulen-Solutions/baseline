@@ -98,6 +98,7 @@ ${SHELL_CSS}
   <div class="pop pop--right" id="inspect-pop" hidden>
     <h3>Overlays &amp; emulation</h3>
     <button type="button" class="inspect-item" id="sync-btn" aria-pressed="true" ${isDual ? '' : 'hidden'}><span>Sync scroll (Dual)</span><span class="size">ON</span></button>
+    <button type="button" class="inspect-item" id="inspect-focal-btn" aria-pressed="false"><span>Focal point &amp; contrast</span><span class="size">Photo</span></button>
     <button type="button" class="inspect-item" data-cmd="guides" aria-pressed="false"><span>Layout guides</span><span class="size">G</span></button>
     <button type="button" class="inspect-item" id="state-focus" aria-pressed="false"><span>Focus rings</span><span class="size">:focus</span></button>
     <button type="button" class="inspect-item" data-cmd="pause-motion" aria-pressed="false"><span>Pause motion</span><span class="size">P</span></button>
@@ -222,6 +223,25 @@ ${SHELL_CSS}
             </div>
           </div>
         </section>
+
+        <section class="remix-compare-stage" id="remix-compare-stage" aria-label="Side-by-side variant comparison" hidden>
+          <div class="remix-compare-bar">
+            <div class="remix-compare-bar__left">
+              <span class="remix-compare-pill" id="remix-compare-pill">Compare A/B/C</span>
+              <strong class="remix-compare-title" id="remix-compare-title">Section variants</strong>
+              <div class="seg" role="group" aria-label="Comparison preview width">
+                <button type="button" class="wbtn" id="remix-compare-w1440" data-compare-w="1440" aria-pressed="true">1440</button>
+                <button type="button" class="wbtn" id="remix-compare-w390" data-compare-w="390" aria-pressed="false">390</button>
+              </div>
+            </div>
+            <div class="remix-compare-bar__right">
+              <button type="button" class="btn btn--sm btn--ghost" id="remix-compare-blind" aria-pressed="true" title="Hide variant labels and notes to pick purely by eye">Blind: ON · Reveal</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="remix-compare-current" aria-pressed="false" title="Show original section beside candidates">Include Current</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="remix-compare-exit">Exit 3-up</button>
+            </div>
+          </div>
+          <div class="remix-compare-grid" id="remix-compare-grid"></div>
+        </section>
       </main>
 
       <div class="remix-strip-layer" id="remix-strip-layer" hidden></div>
@@ -299,7 +319,53 @@ ${SHELL_CSS}
               <h3 class="sec-title">Element tune</h3>
               <button type="button" class="btn btn--sm btn--ghost" id="tune-pick-btn" aria-pressed="false">Pick element</button>
             </div>
-            <div id="tune-element-wrap"><div class="empty-hint">Click Pick element to adjust font size, line height, padding, gap, or radius on any element.</div></div>
+            <div class="focal-card" id="focal-card" role="region" aria-label="Photography focal point and overlay contrast" hidden>
+              <div class="row-between">
+                <span class="focal-card__title" id="focal-card-title">Focal point</span>
+                <div class="row">
+                  <span class="focal-comp-badge" id="focal-comp-badge">img</span>
+                  <button type="button" class="btn btn--sm btn--ghost" id="focal-close" title="Close focal inspector">Close</button>
+                </div>
+              </div>
+              <div class="focal-pad" id="focal-pad" role="application" aria-label="Drag to set photo focal point" tabindex="0">
+                <img class="focal-pad__img" id="focal-pad-img" alt="">
+                <div class="focal-pad__grid" aria-hidden="true"></div>
+                <div class="focal-pad__dot" id="focal-pad-dot" aria-hidden="true"></div>
+              </div>
+              <div class="row-between">
+                <code class="focal-coord" id="focal-coord">focus="50% 50%"</code>
+                <span class="size" id="focal-fit-note"></span>
+              </div>
+              <div class="focal-sliders">
+                <div class="dial">
+                  <label class="dial-top" for="focal-x"><span>Horizontal (X)</span><span class="dial-val" id="focal-x-val">50%</span></label>
+                  <input type="range" id="focal-x" aria-label="Focal point X" min="0" max="100" step="1" value="50">
+                </div>
+                <div class="dial">
+                  <label class="dial-top" for="focal-y"><span>Vertical (Y)</span><span class="dial-val" id="focal-y-val">50%</span></label>
+                  <input type="range" id="focal-y" aria-label="Focal point Y" min="0" max="100" step="1" value="50">
+                </div>
+              </div>
+              <div class="pill-grid" id="focal-presets">
+                <button type="button" class="vbtn" data-focal-preset="50,50">Center</button>
+                <button type="button" class="vbtn" data-focal-preset="50,25">Top 3rd</button>
+                <button type="button" class="vbtn" data-focal-preset="25,50">Left</button>
+                <button type="button" class="vbtn" data-focal-preset="75,50">Right</button>
+              </div>
+              <div class="focal-contrast" id="focal-contrast">
+                <div class="focal-contrast__head">
+                  <span class="sec-title">Overlay contrast</span>
+                  <span class="focal-contrast__status" id="focal-contrast-status">Checking…</span>
+                </div>
+                <div class="focal-scrim-warn" id="focal-scrim-warn" hidden></div>
+                <div class="focal-contrast__list" id="focal-contrast-list"></div>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn--sm btn--ghost" id="focal-reset" style="flex:1;justify-content:center;">Reset</button>
+                <button type="button" class="btn btn--sm btn--primary" id="focal-save" style="flex:2;justify-content:center;">Save focal note</button>
+              </div>
+            </div>
+            <div id="tune-element-wrap"><div class="empty-hint">Click Pick element to adjust font size, line height, padding, gap, or radius on any element — or click any photo for focal point &amp; contrast.</div></div>
             <div id="tune-root-wrap"></div>
           </div>
         </div>
@@ -361,6 +427,7 @@ ${SHELL_CSS}
                 <button type="button" class="vbtn" id="insert-n3" aria-pressed="true">3</button>
               </div>
             </div>
+            <div class="size" id="insert-grammar-hint">Auto-deals 3 divergent design:layout grammars</div>
             <div class="composer-actions">
               <button type="button" class="btn btn--ghost btn--sm" id="insert-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
               <button type="button" class="btn btn--remix btn--sm" id="insert-submit" title="Dispatch this section request immediately without sending other draft notes">Generate now</button>
@@ -380,6 +447,10 @@ ${SHELL_CSS}
             <div class="row-between">
               <span class="sec-title" id="variant-title" style="color:#ddd6fe;min-width:0;">Active remix</span>
               <select class="variant-select" id="variant-select" aria-label="Choose active section remix" hidden></select>
+            </div>
+            <div class="row-between" id="variant-tools" hidden>
+              <button type="button" class="vbtn" id="variant-blind-toggle" aria-pressed="false" title="Hide labels and notes to pick purely by eye">Blind</button>
+              <button type="button" class="vbtn vbtn--compare" id="variant-compare-btn" title="Compare candidates side by side">Compare 3-up</button>
             </div>
             <div class="pill-grid" id="variant-pills"></div>
             <div class="variant-summary" id="variant-summary"></div>
@@ -419,6 +490,7 @@ ${SHELL_CSS}
                 <button type="button" class="vbtn" id="remix-n3" aria-pressed="true">3</button>
               </div>
             </div>
+            <div class="size" id="remix-grammar-hint">Auto-deals 3 divergent design:layout grammars</div>
             <div class="composer-actions">
               <button type="button" class="btn btn--ghost btn--sm" id="remix-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
               <button type="button" class="btn btn--remix btn--sm" id="remix-submit" title="Dispatch this remix request immediately without sending other draft notes">Generate now</button>

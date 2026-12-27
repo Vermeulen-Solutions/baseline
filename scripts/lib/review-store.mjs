@@ -230,12 +230,13 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
         const isIns = vd.mode === 'insert' || comment.kind === 'insert';
         const keyTxt = vd.key ? ` variant ${String(vd.key).toUpperCase()}` : '';
         const lblTxt = vd.variantLabel ? ` (${vd.variantLabel})` : '';
+        const gramTxt = vd.grammar ? ` [grammar: ${vd.grammar}]` : '';
         const posTxt = isIns && vd.insertPosition ? ` ${vd.insertPosition} ${comment.sectionLabel || comment.selector || 'anchor'}` : '';
         if (vd.action === 'keep') {
-          return `  decision: keep${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}] — promote this preview into site source and clean up the staged preview`;
+          return `  decision: keep${keyTxt}${lblTxt}${gramTxt} [${isIns ? 'insert' : 'remix'}${posTxt}] — promote this preview into site source and clean up the staged preview`;
         }
         if (vd.action === 'iterate') {
-          return `  decision: iterate${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}]`;
+          return `  decision: iterate${keyTxt}${lblTxt}${gramTxt} [${isIns ? 'insert' : 'remix'}${posTxt}]`;
         }
         return `  decision: ${vd.action}${keyTxt} [${isIns ? 'insert' : 'remix'}]`;
       })()
@@ -243,6 +244,17 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const remixLine = comment.kind === 'remix' && !vd
       ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}\n  guide:   read AGENTS.md Art Direction Record + target .astro source + .agents/skills/site-art-direction/references/section-remix.md; check A/B/C in Dual (1440 + 390) before handing off`
       : null;
+    const grammarLines = !vd && (comment.kind === 'remix' || comment.kind === 'insert') && Array.isArray(comment.layoutGrammars) && comment.layoutGrammars.length
+      ? [
+        `  grammars: build each variant from its dealt design:layout blueprint (${comment.layoutGrammars.length} structurally divergent grammars):`,
+        ...comment.layoutGrammars.map((g) => {
+          const cols = g.desktopColumns ? ` cols=${g.desktopColumns}` : '';
+          const desk = g.desktopAreas ? ` | desktop: ${g.desktopAreas}${cols}` : '';
+          const phone = g.phoneAreas ? ` | phone: ${g.phoneAreas}` : '';
+          return `    ${String(g.key || '').toUpperCase()}: [${g.part || g.source || 'layout'}] ${g.id}${g.note ? ` — ${g.note}` : ''}${desk}${phone}`;
+        }),
+      ]
+      : [];
     const mediaLine = Array.isArray(comment.mediaAssets) && comment.mediaAssets.length
       ? `  media:   ${comment.mediaAssets.join(' | ')}`
       : null;
@@ -253,6 +265,42 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const insertLine = comment.kind === 'insert' && comment.insertSpec
       ? `  insert:  ${comment.insertSpec.sectionType} (${comment.variantCount || 3} variants) ${comment.insertSpec.position} ${comment.insertSpec.anchorSelector}${comment.insertSpec.anchorLabel ? ` (${comment.insertSpec.anchorLabel})` : ''}\n  guide:   publish previews with variant-publish --mode insert --position ${comment.insertSpec.position} --section "${comment.insertSpec.anchorSelector}" --id <id> --key a|b|c; check in Dual (1440 + 390)`
       : null;
+    const focalLines = comment.kind === 'focal' && comment.focalSpec
+      ? (() => {
+        const fs = comment.focalSpec;
+        const compTag = fs.component ? ` [${fs.component}]` : '';
+        const beforeTag = fs.beforeFocus && fs.beforeFocus !== fs.focus ? ` (was ${fs.beforeFocus})` : '';
+        const c = fs.contrast && typeof fs.contrast === 'object' ? fs.contrast : null;
+        let contrastLine = null;
+        if (c) {
+          if (c.tainted || c.status === 'tainted') {
+            contrastLine = '  contrast: unavailable (cross-origin image blocked canvas pixel sampling)';
+          } else if (c.status === 'no-overlay' || !Array.isArray(c.items) || !c.items.length) {
+            contrastLine = '  contrast: no overlay text detected over image';
+          } else {
+            const summary = c.needsScrim
+              ? `FAIL (${c.worstRatio ?? c.items[0].minRatio}:1 min, scrim needed)`
+              : `PASS (${c.worstRatio ?? c.items[0].minRatio}:1 min)`;
+            const details = c.items.slice(0, 4).map((it) => (
+              `${it.label}${it.text ? ` "${it.text}"` : ''}: ${it.minRatio}:1 ${it.level}${it.pane ? ` [${it.pane}]` : ''}${it.textHex && it.sampleHex ? ` (${it.textHex} on ${it.sampleHex})` : ''}`
+            )).join('; ');
+            contrastLine = `  contrast: ${summary} — ${details}`;
+          }
+        }
+        const propHint = fs.component === 'MediaStage'
+          ? `set focus="${fs.focus}" on this MediaStage`
+          : fs.component === 'PhotoSet'
+            ? `set focus: "${fs.focus}" on this PhotoSet item`
+            : `set object-position: ${fs.focus} (or focus="${fs.focus}") on this image`;
+        const scrimHint = c?.needsScrim ? '; add or darken scrim behind failing overlay text' : '';
+        return [
+          `  focal:   focus="${fs.focus}"${beforeTag}${compTag}`,
+          fs.src ? `  image:   ${fs.src}` : null,
+          contrastLine,
+          `  guide:   ${propHint}${scrimHint}`,
+        ].filter(Boolean);
+      })()
+      : [];
     const carryLines = comment.kind === 'carry' && comment.carrySpec
       ? (() => {
         const cs = comment.carrySpec;
@@ -339,9 +387,11 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       tagsList ? `  tags:    ${tagsList}` : null,
       decisionLine,
       remixLine,
+      ...grammarLines,
       mediaLine,
       orderLine,
       insertLine,
+      ...focalLines,
       ...carryLines,
       ...revertLines,
       groundLine,
@@ -365,7 +415,7 @@ export function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt', 'carry', 'revert']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt', 'carry', 'revert', 'focal']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
   'Editorial band', 'Feature split', 'Index / List', 'Gallery',
@@ -609,6 +659,9 @@ export function sanitizeCommentInput(body) {
       const variantLabel = typeof body.variantDecision.variantLabel === 'string' && body.variantDecision.variantLabel.trim()
         ? body.variantDecision.variantLabel.trim().slice(0, 60)
         : undefined;
+      const grammar = typeof body.variantDecision.grammar === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(body.variantDecision.grammar.trim())
+        ? body.variantDecision.grammar.trim()
+        : undefined;
       const insertPosition = mode === 'insert'
         ? (body.variantDecision.insertPosition === 'before' ? 'before' : 'after')
         : undefined;
@@ -618,11 +671,14 @@ export function sanitizeCommentInput(body) {
         mode,
         ...(key ? { key } : {}),
         ...(variantLabel ? { variantLabel } : {}),
+        ...(grammar ? { grammar } : {}),
         ...(insertPosition ? { insertPosition } : {}),
       };
     })()
     : undefined;
   const cleanStr = (v, max = 80) => String(v ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const layoutGrammars = sanitizeLayoutGrammars(body.layoutGrammars);
+  const focalSpec = sanitizeFocalSpec(body.focalSpec);
   const carrySpec = body.carrySpec && typeof body.carrySpec === 'object'
     ? (() => {
       const fromSelector = cleanStr(body.carrySpec.fromSelector, 260);
@@ -688,12 +744,12 @@ export function sanitizeCommentInput(body) {
     : undefined;
   const ruleRef = body.ruleRef !== undefined ? String(body.ruleRef ?? '').trim().slice(0, 140) : '';
   const author = body.author === 'reviewer' ? 'reviewer' : undefined;
-  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec) {
+  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec && !focalSpec) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
     ? body.kind
-    : (carrySpec ? 'carry' : (revertSpec ? 'revert' : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')))))));
+    : (focalSpec ? 'focal' : (carrySpec ? 'carry' : (revertSpec ? 'revert' : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))))))));
   if (kind === 'doubt' && !question && !text) {
     return { error: 'Doubt question is required.' };
   }
@@ -721,9 +777,11 @@ export function sanitizeCommentInput(body) {
     ...(capture ? { capture } : {}),
     ...(intentTags?.length ? { intentTags } : {}),
     ...(variantCount ? { variantCount } : {}),
+    ...(layoutGrammars?.length ? { layoutGrammars } : {}),
     ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(insertSpec ? { insertSpec } : {}),
+    ...(focalSpec ? { focalSpec } : {}),
     ...(carrySpec ? { carrySpec } : {}),
     ...(revertSpec ? { revertSpec } : {}),
     ...(variantDecision ? { variantDecision } : {}),
@@ -993,4 +1051,127 @@ export function sanitizeRoundInput(body = {}) {
     : [];
   const summary = cleanDnaStr(body.summary, 160);
   return { trigger, route, ...(viewport ? { viewport } : {}), sections, ...(summary ? { summary } : {}) };
+}
+
+export function sanitizeLayoutGrammars(raw) {
+  if (!Array.isArray(raw) || !raw.length) return undefined;
+  const out = [];
+  const seenKeys = new Set();
+  for (const item of raw.slice(0, 4)) {
+    if (!item || typeof item !== 'object') continue;
+    const key = typeof item.key === 'string' && /^[a-z]$/i.test(item.key.trim()) ? item.key.trim().toLowerCase() : '';
+    const id = typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(item.id.trim()) ? item.id.trim() : '';
+    if (!key || !id || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const source = item.source === 'opening' ? 'opening' : 'section';
+    const part = cleanDnaStr(item.part, 32);
+    const note = cleanDnaStr(item.note, 140);
+    const desktopAreas = cleanDnaStr(item.desktopAreas, 120);
+    const phoneAreas = cleanDnaStr(item.phoneAreas, 120);
+    const desktopColumns = cleanDnaStr(item.desktopColumns, 80);
+    out.push({
+      key,
+      id,
+      source,
+      ...(part ? { part } : {}),
+      ...(note ? { note } : {}),
+      ...(desktopAreas ? { desktopAreas } : {}),
+      ...(phoneAreas ? { phoneAreas } : {}),
+      ...(desktopColumns ? { desktopColumns } : {}),
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+const ALLOWED_FOCAL_COMPONENTS = new Set(['MediaStage', 'PhotoSet', 'ResponsiveImage', 'img']);
+const ALLOWED_CONTRAST_STATUSES = new Set(['ok', 'warn', 'tainted', 'no-overlay']);
+const ALLOWED_CONTRAST_LEVELS = new Set(['AAA', 'AA', 'AA Lg', 'FAIL']);
+
+export function sanitizeFocalSpec(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  let x = Number(raw.x);
+  let y = Number(raw.y);
+  if ((!Number.isFinite(x) || !Number.isFinite(y)) && typeof raw.focus === 'string') {
+    const m = /^\s*(-?\d+(?:\.\d+)?)%\s+(-?\d+(?:\.\d+)?)%\s*$/.exec(raw.focus);
+    if (m) {
+      x = Number(m[1]);
+      y = Number(m[2]);
+    }
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const clampedX = Math.max(0, Math.min(100, Math.round(x)));
+  const clampedY = Math.max(0, Math.min(100, Math.round(y)));
+  const focus = `${clampedX}% ${clampedY}%`;
+  const beforeFocus = cleanDnaStr(raw.beforeFocus, 40);
+  const component = ALLOWED_FOCAL_COMPONENTS.has(raw.component) ? raw.component : 'img';
+  const rawSrc = typeof raw.src === 'string' ? raw.src.replace(/[\r\n\t\x00-\x1f]+/g, '').trim().slice(0, 320) : '';
+  const isSafeFocalSrc = (u) => {
+    if (!u || /^\/\//.test(u)) return false;
+    if (/^\/(?!\/)/.test(u) || /^https?:\/\//i.test(u)) return true;
+    // Allow safe relative paths (e.g. images/hero.jpg or ./assets/hero.webp) without schemes or traversal.
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u) || /(?:^|\/)\.\.(?:\/|$)/.test(u)) return false;
+    return /^(?:\.\/)?[a-zA-Z0-9_@.-][^\s"'<>]*$/.test(u);
+  };
+  const src = isSafeFocalSrc(rawSrc) ? rawSrc : '';
+  const hostSelector = cleanDnaStr(raw.hostSelector, 260);
+  const rawHex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
+
+  let contrast;
+  if (raw.contrast && typeof raw.contrast === 'object' && !Array.isArray(raw.contrast)) {
+    const c = raw.contrast;
+    const tainted = c.tainted === true || c.status === 'tainted';
+    const items = Array.isArray(c.items)
+      ? c.items.slice(0, 8).map((it) => {
+        if (!it || typeof it !== 'object') return null;
+        const minRatio = Number(it.minRatio);
+        if (!Number.isFinite(minRatio) || minRatio < 0) return null;
+        const avgRatio = Number.isFinite(Number(it.avgRatio)) && Number(it.avgRatio) >= 0
+          ? Math.round(Number(it.avgRatio) * 100) / 100
+          : Math.round(minRatio * 100) / 100;
+        const threshold = Number(it.threshold) === 3 ? 3 : 4.5;
+        const level = ALLOWED_CONTRAST_LEVELS.has(it.level) ? it.level : (minRatio >= 7 ? 'AAA' : (minRatio >= 4.5 ? 'AA' : (threshold === 3 && minRatio >= 3 ? 'AA Lg' : 'FAIL')));
+        const pane = ['desktop', 'phone', 'single'].includes(it.pane) ? it.pane : undefined;
+        const textHex = rawHex(it.textHex);
+        const sampleHex = rawHex(it.sampleHex);
+        return {
+          label: cleanDnaStr(it.label, 40) || 'text',
+          ...(cleanDnaStr(it.text, 60) ? { text: cleanDnaStr(it.text, 60) } : {}),
+          minRatio: Math.round(minRatio * 100) / 100,
+          avgRatio,
+          threshold,
+          level,
+          needsScrim: it.needsScrim === true || level === 'FAIL',
+          ...(it.scrimDetected === true ? { scrimDetected: true } : {}),
+          ...(textHex ? { textHex } : {}),
+          ...(sampleHex ? { sampleHex } : {}),
+          ...(pane ? { pane } : {}),
+        };
+      }).filter(Boolean)
+      : [];
+    const needsScrim = !tainted && (c.needsScrim === true || items.some((it) => it.needsScrim));
+    const status = ALLOWED_CONTRAST_STATUSES.has(c.status)
+      ? c.status
+      : (tainted ? 'tainted' : (!items.length ? 'no-overlay' : (needsScrim ? 'warn' : 'ok')));
+    const worstRatio = !tainted && items.length
+      ? Math.round(Math.min(...items.map((it) => it.minRatio)) * 100) / 100
+      : (Number.isFinite(Number(c.worstRatio)) && Number(c.worstRatio) >= 0 ? Math.round(Number(c.worstRatio) * 100) / 100 : undefined);
+    contrast = {
+      status,
+      needsScrim,
+      tainted,
+      ...(worstRatio !== undefined ? { worstRatio } : {}),
+      items,
+    };
+  }
+
+  return {
+    focus,
+    x: clampedX,
+    y: clampedY,
+    ...(beforeFocus ? { beforeFocus } : {}),
+    component,
+    ...(src ? { src } : {}),
+    ...(hostSelector ? { hostSelector } : {}),
+    ...(contrast ? { contrast } : {}),
+  };
 }
