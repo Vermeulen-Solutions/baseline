@@ -18,6 +18,8 @@ test('storage keys remain distinct from media IDs and can use the public media o
   assert.equal(photoUrl(photo({ id: 'bare-id', provider: 'local' })), '');
   const p = photo({ id: 'different-media-id', src: '/_emdash/api/media/file/one.jpg', provider: 'local' });
   assert.equal(photoUrl(p, key => `https://cdn.example/${key}`), 'https://cdn.example/one.jpg');
+  const previewOnly = photo({ id: 'preview-only', provider: 'local', previewUrl: '/_emdash/api/media/file/preview.webp' });
+  assert.equal(photoUrl(previewOnly), '/_emdash/api/media/file/preview.webp');
   assert.equal(photoUrl(photo({ id: 'remote-id', provider: 'unsplash' })), '');
 });
 

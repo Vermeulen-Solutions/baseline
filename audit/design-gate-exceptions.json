@@ -200,8 +200,8 @@
   },
   {
     "path": "src/pages/posts/[slug].astro",
-    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. Functional routing fix: a missing post rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change.",
-    "sha256": "286ba8fb09cc52978976bf53c83023d1498eab03b789a3672f5ea0c25a0d41d3"
+    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. Functional routing fix: a missing post rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change. EmDash 1.8: rethrow getEmDashEntry() query errors instead of masking them as cached 404 rewrites.",
+    "sha256": "3ee3bec28a33fa47c7b6ddd9d2309d774c7cb7ffd56d7c8a0f5cdafb00c7836e"
   },
   {
     "path": "src/pages/tag/[slug].astro",
@@ -210,8 +210,8 @@
   },
   {
     "path": "src/pages/[slug].astro",
-    "reason": "Starter sample route: section-owned page rhythm and article flow only; existing SEO wiring and content/edit ownership preserved, no client visual implementation. Any source edit invalidates this exact LF-normalized exception. Functional routing fix: a missing page rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change.",
-    "sha256": "7644b787d163dbfc0afb229c93d7c6c68a5e988ffc0e7802cdf22adccfdbba34"
+    "reason": "Starter sample route: section-owned page rhythm and article flow only; existing SEO wiring and content/edit ownership preserved, no client visual implementation. Any source edit invalidates this exact LF-normalized exception. Functional routing fix: a missing page rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change. EmDash 1.8: rethrow getEmDashEntry() query errors instead of masking them as cached 404 rewrites.",
+    "sha256": "11785eadc23440ab63149d38f3338320a2a97287bd2bff61d64aacc453ba2fec"
   },
   {
     "path": "src/utils/site-identity.ts",
@@ -220,8 +220,8 @@
   },
   {
     "path": "src/lib/photo-gallery.ts",
-    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "1b1f27bb776cc1511d346e746c8debf0ada30c8f3d87902eec5ee103aeab7cd5"
+    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Any source edit invalidates this exact LF-normalized exception. EmDash 1.8: photo() falls back to previewUrl when url, src, and meta.storageKey are absent.",
+    "sha256": "0781206a880dfb2209a9c69ae4f906a4f5cc90fc6fcfeac01be4cba1420444cf"
   },
   {
     "path": "src/lib/justified-gallery.ts",
@@ -658,13 +658,13 @@
   },
   {
     "path": "src/plugins/editorial-order/admin.tsx",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard, cached pointerdown row rects, 4px drag slop, lostpointercapture/Escape cancel, and polite live-region announcements; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "d1540d4c4d899a49a1f17fc77cb28fdf4161b95df713154fc9e107cca728ce7e"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard, cached pointerdown row rects, 4px drag slop, lostpointercapture/Escape cancel, and polite live-region announcements; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: use orderImageUrl() for thumbnails from normalized media payloads.",
+    "sha256": "c17922d3aff86b55686ae439779639878cf3d339d729f1e12abd4298d0f249d1"
   },
   {
     "path": "src/plugins/editorial-order/config.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes polite move announcement template; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "da1215c6cbfb4411a71fe95db89e98d53cbcc9a34a3e95178ad04f8b1b410d7a"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes polite move announcement template; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: document normalized media fields in IMAGE_FIELD comment.",
+    "sha256": "3928415bdf83d5e706e1ffe63e68871d8a737a4ad99c703be861163ea6222db8"
   },
   {
     "path": "src/plugins/editorial-order/index.ts",
@@ -673,8 +673,8 @@
   },
   {
     "path": "src/plugins/editorial-order/order.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "f888db5e4134340c1c7602096aa09b97255194047344e9b7e2572a69d3eb7455"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: add orderImageUrl() to resolve normalized media previewUrl/meta.storageKey thumbnails.",
+    "sha256": "766c14a2637e2bea3793b150275cda44826da2613bb9fcbbf8c3cfc206db2208"
   },
   {
     "path": "src/plugins/editorial-order/runtime.ts",
@@ -738,8 +738,8 @@
   },
   {
     "path": "src/pages/llms.txt.ts",
-    "reason": "Non-visual text endpoint: /llms.txt for published pages and posts with cache hints; no HTML or presentation. Exact LF-normalized source hash.",
-    "sha256": "34bf8c103c9f588b8c1a8566b0aad58e945bee4b92f0a54a9ef573a146cf58f7"
+    "reason": "Non-visual text endpoint: /llms.txt for published pages and posts with cache hints; no HTML or presentation. Exact LF-normalized source hash. EmDash 1.8: encode each path segment of entry.id so locale-prefixed ids (e.g. en/slug) preserve slashes.",
+    "sha256": "a642a2fbf7090d72ef3715aff28388ce69e2ebf149dec5bf53b28f573b899da0"
   },
   {
     "path": "src/lib/speculation-rules.ts",
@@ -748,8 +748,8 @@
   },
   {
     "path": "src/lib/content-security-policy.ts",
-    "reason": "Non-visual production hardening: an optional Content-Security-Policy computed from each public HTML response (hashes of its inline scripts and styles), report-only or enforced by CSP_MODE; skips the EmDash admin and signed-in requests. Exact LF-normalized source hash.",
-    "sha256": "68b3a3630790fed9c0792fbe9c774d42b7117ad4087bd2d5b8453b4d77601ceb"
+    "reason": "Non-visual production hardening: an optional Content-Security-Policy computed from each public HTML response (hashes of its inline scripts and styles), report-only or enforced by CSP_MODE; skips the EmDash admin and signed-in requests. Exact LF-normalized source hash. EmDash 1.8: SIGNED_IN matcher accepts optional __Host- cookie prefix on production HTTPS builds.",
+    "sha256": "a871397681872b16a4d1c6e84b368c84b02ac6824a6fafcef72ccd1d96f0b1d4"
   },
   {
     "path": "public/apple-touch-icon.png",

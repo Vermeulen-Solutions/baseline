@@ -95,7 +95,7 @@ export function buildPolicy(hashes: { scripts: string[]; styles: string[] }, ext
   return Object.entries(policy).map(([directive, sources]) => `${directive} ${[...new Set(sources)].join(' ')}`).join('; ');
 }
 
-const SIGNED_IN = /(?:^|;\s*)(?:astro-session|emdash_session|emdash-edit-mode)=/;
+const SIGNED_IN = /(?:^|;\s*)(?:__Host-)?(?:astro-session|emdash_session|emdash-edit-mode)=/;
 
 export interface CspOptions {
   mode: CspMode;

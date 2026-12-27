@@ -12,7 +12,7 @@
 //
 // Plan file:
 // {
-//   "emdashVersion": "1.5.0",                       // optional: refuse other versions
+//   "emdashVersion": "1.8.0",                       // optional: refuse other versions
 //   "fields": [{ "collection": "events", "field": "day", "widget": "site-editor-ui:choice",
 //                "label": "Day", "options": ["Monday", "Tuesday"] }],
 //   "collections": [{ "collection": "messages", "admin": { "listColumns": ["submitted_at"], "quickCreate": false } }]
@@ -24,6 +24,22 @@ import { pathToFileURL } from 'node:url';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isLoopback = origin => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+const normalizeWidget = value => (value === undefined || value === null || value === '' ? null : value);
+
+export function resolveAuthConfigPath(env = process.env, home = os.homedir()) {
+  const xdg = env.XDG_CONFIG_HOME;
+  return xdg ? path.join(xdg, 'emdash', 'auth.json') : path.join(home, '.config', 'emdash', 'auth.json');
+}
+
+export function parseCustomHeaders(raw = process.env.EMDASH_HEADERS) {
+  const headers = {};
+  for (const line of String(raw ?? '').split(/\r?\n/).filter(Boolean)) {
+    const colon = line.indexOf(':');
+    if (colon <= 0) throw Error('Invalid EMDASH_HEADERS entry');
+    headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+  }
+  return headers;
+}
 
 export function parseArgs(argv) {
   const out = { base: null, plan: null, apply: false };
@@ -66,7 +82,15 @@ export function planChanges(plan, schemas) {
     if (!field) throw Error(`Field ${change.collection}.${change.field} not found`);
     const body = {};
     const before = {};
-    if (change.widget !== undefined && (field.widget ?? null) !== change.widget) { body.widget = change.widget; before.widget = field.widget ?? null; }
+    if (change.widget !== undefined) {
+      const currentWidget = normalizeWidget(field.widget);
+      const nextWidget = normalizeWidget(change.widget);
+      if (currentWidget !== nextWidget) {
+        // EmDash's updateFieldBody accepts `widget: z.string().optional()` (not null); send '' to clear.
+        body.widget = nextWidget ?? '';
+        before.widget = currentWidget;
+      }
+    }
     if (change.label !== undefined && field.label !== change.label) { body.label = change.label; before.label = field.label; }
     if (change.options !== undefined) {
       const current = field.validation?.options ?? [];
@@ -91,7 +115,7 @@ export function readbackMatches(change, schema) {
   if (change.kind === 'collection') return same(schema.admin ?? {}, change.body.admin);
   const field = schema.fields?.find(candidate => candidate.slug === change.field);
   if (!field) return false;
-  return (change.body.widget === undefined || (field.widget ?? null) === change.body.widget)
+  return (change.body.widget === undefined || normalizeWidget(field.widget) === normalizeWidget(change.body.widget))
     && (change.body.label === undefined || field.label === change.body.label)
     && (change.body.validation === undefined || same(field.validation?.options ?? [], change.body.validation.options));
 }
@@ -105,11 +129,13 @@ async function session(base) {
     headers.Cookie = cookie;
   } else {
     let token = process.env.EMDASH_TOKEN;
-    if (!token) {
-      const file = path.join(os.homedir(), '.config/emdash/auth.json');
-      token = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[base]?.accessToken : undefined;
-    }
+    let storedHeaders = {};
+    const file = resolveAuthConfigPath();
+    const stored = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[base] : undefined;
+    if (!token) token = stored?.accessToken;
+    if (stored?.customHeaders && typeof stored.customHeaders === 'object') storedHeaders = stored.customHeaders;
     if (!token) throw Error(`No token for ${base}: sign in with the EmDash CLI or set EMDASH_TOKEN`);
+    Object.assign(headers, storedHeaders, parseCustomHeaders());
     headers.Authorization = `Bearer ${token}`;
   }
   return async (route, method = 'GET', body) => {

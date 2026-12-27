@@ -24,9 +24,10 @@ export const GET: APIRoute = async ({ site, url, cache }) => {
   }
   const { siteTitle, siteTagline } = resolveStarterSiteIdentity(settings);
   const origin = resolvePublicSiteUrl(settings.url, site, url);
+  const encodeEntryPath = (id: string) => id.split('/').map(encodeURIComponent).join('/');
   const links = (entries: Array<{ id: string; data: unknown }>, base: string): LlmsLink[] => entries
     .filter(entry => !isNoIndexEntry(entry))
-    .map(entry => entryLink(entry, defaultCanonicalUrl(origin, `${base}${encodeURIComponent(entry.id)}`)));
+    .map(entry => entryLink(entry, defaultCanonicalUrl(origin, `${base}${encodeEntryPath(entry.id)}`)));
 
   const body = buildLlmsTxt({
     title: siteTitle,

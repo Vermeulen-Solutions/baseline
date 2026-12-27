@@ -280,6 +280,24 @@ export function applySafeSeed({
         if (existingTables.has('_emdash_content_bylines')) {
           db.prepare('DELETE FROM _emdash_content_bylines WHERE collection_slug = ?').run(collectionSlug);
         }
+        if (existingTables.has('_emdash_content_references') && existingTables.has('_emdash_relations')) {
+          db.prepare('DELETE FROM _emdash_content_references WHERE relation_id IN (SELECT id FROM _emdash_relations WHERE parent_collection = ? OR child_collection = ?)').run(collectionSlug, collectionSlug);
+        }
+        if (existingTables.has('_emdash_entry_locks')) {
+          db.prepare('DELETE FROM _emdash_entry_locks WHERE collection = ?').run(collectionSlug);
+        }
+        if (existingTables.has('_emdash_comment_reactions') && existingTables.has('_emdash_comments')) {
+          db.prepare('DELETE FROM _emdash_comment_reactions WHERE comment_id IN (SELECT id FROM _emdash_comments WHERE collection = ?)').run(collectionSlug);
+        }
+        if (existingTables.has('_emdash_comments')) {
+          db.prepare('DELETE FROM _emdash_comments WHERE collection = ?').run(collectionSlug);
+        }
+        if (existingTables.has('_emdash_editorial_comments') && existingTables.has('_emdash_editorial_threads')) {
+          db.prepare('DELETE FROM _emdash_editorial_comments WHERE thread_id IN (SELECT id FROM _emdash_editorial_threads WHERE collection = ?)').run(collectionSlug);
+        }
+        if (existingTables.has('_emdash_editorial_threads')) {
+          db.prepare('DELETE FROM _emdash_editorial_threads WHERE collection = ?').run(collectionSlug);
+        }
       }
       db.exec('COMMIT');
     } catch (error) {

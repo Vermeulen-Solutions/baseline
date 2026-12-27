@@ -132,6 +132,8 @@ test('seed allowlist retains array/reference/locale semantics and refuses exclud
   const policy = { policyVersion: 1, collections: { pages: { fields: ['title'], content: true } } }, result = projectSeed(seed, policy);
   assert.deepEqual(result.seed.content.pages[0].data.title, ['second', 'first']); assert.equal(JSON.stringify(result).includes('never-export'), false); assert.equal(JSON.stringify(result.seed).includes('secret'), false);
   seed.content.pages[0].data.title = '$ref:excluded'; assert.throws(() => projectSeed(seed, policy), /excluded/);
+  const targetRefSeed = { version: '1', collections: [{ slug: 'pages', label: 'Pages', fields: [{ slug: 'author', label: 'Author', type: 'reference', validation: { targetCollection: 'authors' } }] }], content: {} };
+  assert.throws(() => projectSeed(targetRefSeed, { policyVersion: 1, collections: { pages: { fields: ['author'], content: false } } }), /relation adapter/);
 });
 test('installed EmDash CLI export wrapper is read-only, allowlisted and round-trips a fresh synthetic seed without leaking private fields', () => sandbox(directory => {
   const seed = { version: '1', collections: [{ slug: 'pages', label: 'Pages', fields: [{ slug: 'title', label: 'Title', type: 'string' }, { slug: 'private_note', label: 'Private note', type: 'string' }] }], content: { pages: [{ id: 'one', slug: 'one', status: 'published', data: { title: 'Synthetic title', private_note: 'DO-NOT-EXPORT' } }] } };

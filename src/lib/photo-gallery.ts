@@ -20,7 +20,7 @@ export function photo(value: unknown, key = ''): Photo | null {
   const n = record(value), a = record(n.asset || value), meta = record(a.meta);
   const id = text(a._ref || a.id);
   const storageKey = text(meta.storageKey);
-  const url = text(a.url || a.src) || (storageKey ? `/_emdash/api/media/file/${encodeURIComponent(storageKey)}` : '');
+  const url = text(a.url || a.src) || (storageKey ? `/_emdash/api/media/file/${encodeURIComponent(storageKey)}` : text(a.previewUrl));
   if (!id && !url) return null;
   const width = dimension(n.width ?? a.width);
   const height = dimension(n.height ?? a.height);

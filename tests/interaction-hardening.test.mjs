@@ -80,6 +80,11 @@ test('llms.txt respects the SEO panel noindex flag and falls back to the entry i
   assert.match(route, /export const prerender = false;/);
   assert.match(route, /filter\(entry => !isNoIndexEntry\(entry\)\)/);
   assert.match(route, /cache\.set\(posts\.cacheHint\)/);
+  assert.match(route, /split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/, 'locale-prefixed entry.id values preserve path separators');
+  for (const detailRoute of ['src/pages/[slug].astro', 'src/pages/posts/[slug].astro']) {
+    const source = read(detailRoute);
+    assert.match(source, /if\s*\(error\)\s*throw error;/, `${detailRoute} rethrows getEmDashEntry errors instead of caching a 404`);
+  }
 });
 
 test('unknown Portable Text types render nothing publicly and are reported once per type', () => {

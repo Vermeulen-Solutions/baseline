@@ -13,7 +13,8 @@ if (!slug) {
 	return Astro.rewrite("/404");
 }
 
-const { entry: page, cacheHint } = await getEmDashEntry("pages", slug);
+const { entry: page, error, cacheHint } = await getEmDashEntry("pages", slug);
+if (error) throw error;
 // Set before the miss: the hint then carries the collection tag, so a cached 404 is purged when
 // the entry is published.
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);

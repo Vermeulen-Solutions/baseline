@@ -196,7 +196,7 @@ Desired capability: [E.g., Event management & ticketing / Multilingual translati
 Please:
 1. Check whether an existing registry plugin matches (e.g. @vermeulen.solutions/eventual for events or @swiss.ky/linguadash for translations).
 2. Advise whether our hosting target (Node.js vs Cloudflare Workers) needs a sandbox runner configured (workerd or LOADER).
-3. Guide me through installing the plugin via `npx emdash plugins add <name>` and integrating its published data into our Astro pages.
+3. Guide me through installing the plugin from the EmDash admin Plugins / Registry UI (`/_emdash/admin/plugins`) and integrating its published data into our Astro pages.
 ```
 
 ---

@@ -11,7 +11,7 @@ export const TOKEN_PRESETS = Object.freeze({
   'content-authoring': Object.freeze(['content:read', 'content:write', 'media:read', 'media:write']),
   setup: Object.freeze(['content:read', 'content:write', 'media:read', 'media:write', 'schema:read', 'schema:write', 'taxonomies:manage', 'menus:manage', 'settings:read', 'settings:manage']),
 });
-const usage = `Local SQLite MCP token fallback (EmDash 1.3). Hosted sites: use OAuth or Admin > API tokens.
+const usage = `Local SQLite MCP token fallback (EmDash). Hosted sites: use OAuth or Admin > API tokens.
   npm run mcp:token -- --db <existing.sqlite> --user <id-or-email> [--preset read-only|content-authoring|setup]
     [--scopes <comma-separated-scopes>] [--name <name>] [--url <loopback-origin>]
     [--expires-at <future-ISO-timestamp>] [--apply]
@@ -57,7 +57,7 @@ export function tokenOperation(args, now = Date.now()) {
     }
     const allowed = clampScopes(scopes, level);
     requireFact(allowed.length === scopes.length, 'Selected account role cannot hold all requested scopes; choose narrower scopes or another existing account');
-    const result = { status: args.apply ? 'created' : 'planned', action: 'create', user, preset, scopes: [...scopes], elevated: scopes.some(scope => !TOKEN_PRESETS['read-only'].includes(scope)), name, expiresAt: expires.toISOString(), endpoint: url.href.replace(/\/$/, '') + '/_emdash/api/mcp', notes: ['Scopes and account roles both apply. Draft visibility and publication follow the account role.', ...(scopes.includes('content:write') ? ['EmDash 1.3 content:write also allows taxonomy and menu writes for compatibility.'] : [])] };
+    const result = { status: args.apply ? 'created' : 'planned', action: 'create', user, preset, scopes: [...scopes], elevated: scopes.some(scope => !TOKEN_PRESETS['read-only'].includes(scope)), name, expiresAt: expires.toISOString(), endpoint: url.href.replace(/\/$/, '') + '/_emdash/api/mcp', notes: ['Scopes and account roles both apply. Draft visibility and publication follow the account role.', ...(scopes.includes('content:write') ? ['EmDash content:write also allows taxonomy and menu writes for compatibility.'] : [])] };
     if (args.apply) {
       const { raw, hash, prefix } = generatePrefixedToken('ec_pat_'), id = ulid();
       db.prepare('INSERT INTO _emdash_api_tokens (id, name, token_hash, prefix, user_id, scopes, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, name, hash, prefix, user.id, JSON.stringify(scopes), result.expiresAt, new Date(now).toISOString());
