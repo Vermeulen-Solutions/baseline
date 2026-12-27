@@ -13,25 +13,47 @@ interface LoadedEntryBaseline {
   data: Record<string, unknown>;
 }
 
+type BaselineLoadResult =
+  | { status: 'ok'; baseline: LoadedEntryBaseline }
+  | { status: 'unavailable' };
+
 /**
  * Overlay a draft revision onto live entry data (matching EmDash's overlayDraft semantics)
  * so lower-role editors can save copy edits while an admin's staged draft change exists on a
- * locked field.
+ * locked field. Returns `{ status: 'unavailable' }` when the entry or its staged draft revision
+ * cannot be read so save policy can fail closed on locked collections.
  */
 async function loadEntryBaseline(
   ctx: PluginContext,
   collection: string,
   id: string,
-): Promise<LoadedEntryBaseline | null> {
-  if (!ctx.content) return null;
-  const existing = await ctx.content.get(collection, id);
-  if (!existing) return null;
+): Promise<BaselineLoadResult> {
+  if (!ctx.content) return { status: 'unavailable' };
+  let existing;
+  try {
+    existing = await ctx.content.get(collection, id);
+  } catch (error) {
+    ctx.log.warn('Handover policy could not read baseline entry', { collection, id, error: String(error) });
+    return { status: 'unavailable' };
+  }
+  if (!existing) return { status: 'unavailable' };
 
-  let data: Record<string, unknown> = { ...existing.data };
+  const data: Record<string, unknown> = { ...existing.data };
   let slug: string | null = existing.slug;
 
   if (existing.draftRevisionId && ctx.content.getRevision) {
-    const draft = await ctx.content.getRevision(collection, id, existing.draftRevisionId).catch(() => null);
+    let draft;
+    try {
+      draft = await ctx.content.getRevision(collection, id, existing.draftRevisionId);
+    } catch (error) {
+      ctx.log.warn('Handover policy could not read staged draft revision', {
+        collection,
+        id,
+        revisionId: existing.draftRevisionId,
+        error: String(error),
+      });
+      return { status: 'unavailable' };
+    }
     if (draft?.data) {
       const stagedSlug = draft.data._slug;
       if (typeof stagedSlug === 'string' || stagedSlug === null) slug = stagedSlug;
@@ -41,7 +63,7 @@ async function loadEntryBaseline(
     }
   }
 
-  return { slug, data };
+  return { status: 'ok', baseline: { slug, data } };
 }
 
 /**
@@ -107,9 +129,17 @@ export function createHandoverPolicyPlugin(
             ? undefined
             : await resolveEditedByRoles(ctx, event.actor, event.editedBy);
 
-          const baseline = !event.isNew && event.id
-            ? await loadEntryBaseline(ctx, event.collection, event.id)
-            : null;
+          let baseline: LoadedEntryBaseline | null = null;
+          let baselineUnavailable = false;
+          if (!event.isNew) {
+            if (!event.id) {
+              baselineUnavailable = true;
+            } else {
+              const loaded = await loadEntryBaseline(ctx, event.collection, event.id);
+              if (loaded.status === 'ok') baseline = loaded.baseline;
+              else baselineUnavailable = true;
+            }
+          }
 
           const decision = evaluateSavePolicy(
             policy,
@@ -119,6 +149,7 @@ export function createHandoverPolicyPlugin(
               id: event.id,
               previousSlug: baseline?.slug,
               previousData: baseline?.data,
+              baselineUnavailable,
               nextData: event.content,
               actor: event.actor,
               editedByRoles,
@@ -148,9 +179,20 @@ export function createHandoverPolicyPlugin(
         handler: async (event, ctx) => {
           const entryId = typeof event.content.id === 'string' ? event.content.id : undefined;
           const currentSlug = typeof event.content.slug === 'string' ? event.content.slug : null;
-          const live = entryId && ctx.content
-            ? await ctx.content.get(event.collection, entryId).catch(() => null)
-            : null;
+          let live: { slug: string | null } | null = null;
+          let liveLookupFailed = false;
+          if (entryId && ctx.content) {
+            try {
+              live = await ctx.content.get(event.collection, entryId);
+            } catch (error) {
+              liveLookupFailed = true;
+              ctx.log.warn('Handover policy could not read live entry before publish', {
+                collection: event.collection,
+                id: entryId,
+                error: String(error),
+              });
+            }
+          }
 
           const decision = evaluatePublishPolicy(
             policy,
@@ -161,6 +203,7 @@ export function createHandoverPolicyPlugin(
               slug: currentSlug,
               previousSlug: live?.slug,
               currentSlug,
+              liveLookupFailed,
               origin: event.origin,
               actor: event.actor,
             },
@@ -185,9 +228,20 @@ export function createHandoverPolicyPlugin(
         handler: async (event, ctx) => {
           const entryId = typeof event.content.id === 'string' ? event.content.id : undefined;
           const currentSlug = typeof event.content.slug === 'string' ? event.content.slug : null;
-          const live = entryId && ctx.content
-            ? await ctx.content.get(event.collection, entryId).catch(() => null)
-            : null;
+          let live: { slug: string | null } | null = null;
+          let liveLookupFailed = false;
+          if (entryId && ctx.content) {
+            try {
+              live = await ctx.content.get(event.collection, entryId);
+            } catch (error) {
+              liveLookupFailed = true;
+              ctx.log.warn('Handover policy could not read live entry before schedule', {
+                collection: event.collection,
+                id: entryId,
+                error: String(error),
+              });
+            }
+          }
 
           const decision = evaluatePublishPolicy(
             policy,
@@ -198,6 +252,7 @@ export function createHandoverPolicyPlugin(
               slug: currentSlug,
               previousSlug: live?.slug,
               currentSlug,
+              liveLookupFailed,
               origin: event.origin,
               actor: event.actor,
               scheduledAt: event.scheduledAt,
@@ -222,16 +277,33 @@ export function createHandoverPolicyPlugin(
         priority: 10,
         errorPolicy: 'abort',
         handler: async (event, ctx) => {
-          const existing = ctx.content
-            ? await ctx.content.get(event.collection, event.id).catch(() => null)
-            : null;
+          let existing: { slug: string | null } | null = null;
+          let lookupFailed = false;
+          if (!ctx.content) {
+            lookupFailed = true;
+          } else {
+            try {
+              existing = await ctx.content.get(event.collection, event.id);
+            } catch (error) {
+              lookupFailed = true;
+              ctx.log.warn('Handover policy could not read entry before delete', {
+                collection: event.collection,
+                id: event.id,
+                error: String(error),
+              });
+            }
+          }
 
           const decision = evaluateDeletePolicy(
             policy,
             {
               collection: event.collection,
               id: event.id,
-              slug: existing?.slug ?? null,
+              // EmDash's handleContentDelete resolves slug-or-ID after content:beforeDelete while
+              // ctx.content.get looks up by ID only. Fall back to event.id as candidate slug so
+              // slug-addressed deletes cannot bypass slug-scoped delete locks.
+              slug: existing ? existing.slug : event.id,
+              lookupFailed,
               permanent: event.permanent,
               actor: event.actor,
             },
@@ -242,7 +314,7 @@ export function createHandoverPolicyPlugin(
             ctx.log.warn('Handover policy blocked content delete', {
               collection: event.collection,
               id: event.id,
-              slug: existing?.slug,
+              slug: existing ? existing.slug : event.id,
               actorId: event.actor?.id,
             });
             return false;

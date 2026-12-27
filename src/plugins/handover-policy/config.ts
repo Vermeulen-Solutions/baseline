@@ -196,6 +196,7 @@ export interface HandoverPolicyText {
     blockTypeChanged: (block: string, minRole: string) => string;
     blockFieldLocked: (block: string, field: string, minRole: string) => string;
     unresolvedEditors: (minRole: string) => string;
+    baselineUnavailable: (collection: string, minRole: string) => string;
     draftOnlyPublish: (source: string) => string;
     draftOnlySchedule: (source: string) => string;
     minPublishRole: (minRole: string) => string;
@@ -247,6 +248,7 @@ export const TEXT: HandoverPolicyText = {
     blockTypeChanged: (block, minRole) => `Changing the type of section "${block}" requires ${minRole} role.`,
     blockFieldLocked: (block, field, minRole) => `Changing "${field}" on section "${block}" requires ${minRole} role.`,
     unresolvedEditors: minRole => `Every editor in this save must hold ${minRole} role to modify locked fields.`,
+    baselineUnavailable: (collection, minRole) => `Unable to verify existing "${collection}" entry against handover locks. ${minRole} role is required.`,
     draftOnlyPublish: source => `Publishing from "${source}" is disabled by handover policy. Save a draft for human review.`,
     draftOnlySchedule: source => `Scheduling from "${source}" is disabled by handover policy. Save a draft for human review.`,
     minPublishRole: minRole => `Publishing requires ${minRole} role.`,

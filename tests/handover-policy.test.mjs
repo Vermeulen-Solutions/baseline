@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
 import { createHookPipeline, isContentSaveRejection } from 'emdash';
 import { Role } from '@emdash-cms/auth';
 import handoverPolicyPlugin from '../src/plugins/handover-policy/index.ts';
@@ -75,7 +81,7 @@ const samplePolicy = {
   ],
 };
 
-function makePipeline(policy, { entries = {}, revisions = {}, users = {} } = {}) {
+function makePipeline(policy, { entries = {}, revisions = {}, users = {}, throwOnGet = false, throwOnRevision = false } = {}) {
   const plugin = createHandoverPolicyPlugin(policy, { id: 'test-handover-policy' });
   const pipeline = createHookPipeline([plugin]);
   const logs = [];
@@ -94,9 +100,11 @@ function makePipeline(policy, { entries = {}, revisions = {}, users = {} } = {})
     },
     content: {
       async get(collection, id) {
+        if (throwOnGet) throw new Error('Simulated DB read failure');
         return entries[`${collection}/${id}`] ?? null;
       },
       async getRevision(collection, id, revId) {
+        if (throwOnRevision) throw new Error('Simulated revision read failure');
         return revisions[`${collection}/${id}/${revId}`] ?? null;
       },
     },
@@ -570,7 +578,7 @@ test('EmDash HookPipeline integration enforces beforeSave, beforePublish, before
       ],
     },
   };
-  // Admin previously staged a draft change moving layout to 'editorial' — editor copy edits must compare against this baseline.
+  // Admin previously staged a draft change moving layout to 'editorial'; editor copy edits must compare against this baseline.
   const draftRevision = {
     id: 'rev-draft-1',
     collection: 'pages',
@@ -824,4 +832,385 @@ test('handover-policy and editor-ui section-map CSS follow @layer components, co
   const sectionMapRules = editorUiCss.slice(editorUiCss.indexOf('.site-section-map'));
   assert.match(sectionMapRules, /container-type:\s*inline-size/);
   assert.deepEqual(inspectCssGuardrails(`@layer components {\n${sectionMapRules}`, { file: 'src/plugins/editor-ui/styles.css' }), []);
+});
+
+test('hardening: duplicate block _key, missing baseline, nextSlug on create, editableFields unchanged slug, and actor.source MCP', () => {
+  const prevBlocks = [
+    { _key: 'hero-1', _type: 'hero', heading: 'Welcome', ground: 'ink', spacing: 'l' },
+  ];
+  const blockPolicy = samplePolicy.entries[0].blocks[0];
+
+  // Duplicate _key with mutated block first (previously overwritten in nextByKey Map) must be rejected.
+  const dupEvilFirst = evaluateBlocksDiff(
+    'sections',
+    prevBlocks,
+    [
+      { _key: 'hero-1', _type: 'hero', heading: 'Injected', ground: 'evil', spacing: 'l' },
+      { _key: 'hero-1', _type: 'hero', heading: 'Welcome', ground: 'ink', spacing: 'l' },
+    ],
+    { ...blockPolicy, allowAddBlocks: true },
+    Role.EDITOR,
+  );
+  assert.ok(dupEvilFirst.some(v => v.kind === 'block-field-locked' && v.field === 'sections.ground'));
+  assert.ok(dupEvilFirst.some(v => v.kind === 'block-added' && v.blockKey === 'hero-1'));
+
+  // Duplicate _key with identical block when allowAddBlocks: false must still be flagged as block-added.
+  const dupSame = evaluateBlocksDiff(
+    'sections',
+    prevBlocks,
+    [prevBlocks[0], { ...prevBlocks[0] }],
+    blockPolicy,
+    Role.EDITOR,
+  );
+  assert.ok(dupSame.some(v => v.kind === 'block-added' && v.blockKey === 'hero-1'));
+
+  // Missing baseline on update fails closed for locked collections, stays open for Admin or unlocked collections.
+  const missingBaselineEditor = evaluateSavePolicy(samplePolicy, {
+    collection: 'pages',
+    isNew: false,
+    id: 'p-home',
+    baselineUnavailable: true,
+    nextData: { title: 'Hi', sections: [] },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(missingBaselineEditor.allowed, false);
+  assert.equal(missingBaselineEditor.violations[0].kind, 'baseline-unavailable');
+
+  const missingBaselineAdmin = evaluateSavePolicy(samplePolicy, {
+    collection: 'pages',
+    isNew: false,
+    id: 'p-home',
+    baselineUnavailable: true,
+    nextData: { title: 'Hi', sections: [] },
+    actor: { id: 'u-admin', role: Role.ADMIN },
+  });
+  assert.equal(missingBaselineAdmin.allowed, true);
+
+  const missingBaselineUnlocked = evaluateSavePolicy(samplePolicy, {
+    collection: 'posts',
+    isNew: false,
+    id: 'post-1',
+    baselineUnavailable: true,
+    nextData: { title: 'Hi' },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(missingBaselineUnlocked.allowed, true);
+
+  // Programmatic undefined on a blocks field does not falsely trigger block deletion; null still does.
+  const undefBlocks = evaluateSavePolicy(samplePolicy, {
+    collection: 'pages',
+    isNew: false,
+    id: 'p-home',
+    previousSlug: 'home',
+    previousData: { title: 'Home', sections: prevBlocks },
+    nextData: { title: 'Home 2', sections: undefined },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(undefBlocks.allowed, true);
+
+  // isNew: true with nextSlug matches slug-scoped lockOnCreate rules.
+  const slugCreatePolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [
+      {
+        collection: 'pages',
+        slugs: ['home'],
+        lockOnCreate: true,
+        lockedFields: [{ field: 'layout', minRole: 'ADMIN' }],
+      },
+    ],
+  };
+  const blockedNewHome = evaluateSavePolicy(slugCreatePolicy, {
+    collection: 'pages',
+    isNew: true,
+    nextSlug: 'home',
+    nextData: { title: 'Home', layout: 'custom' },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(blockedNewHome.allowed, false);
+  assert.equal(blockedNewHome.violations[0].field, 'layout');
+
+  // editableFields allowlist permits unchanged slug inside nextData while blocking changed slug.
+  const allowlistPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [{ collection: 'settings_copy', editableFields: { fields: ['headline'], minRole: 'ADMIN' } }],
+  };
+  const unchangedSlugAllowed = evaluateSavePolicy(allowlistPolicy, {
+    collection: 'settings_copy',
+    isNew: false,
+    id: 's1',
+    previousSlug: 'global',
+    previousData: { headline: 'Old', theme: 'light' },
+    nextData: { headline: 'New', slug: 'global' },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(unchangedSlugAllowed.allowed, true);
+
+  const changedSlugBlocked = evaluateSavePolicy(allowlistPolicy, {
+    collection: 'settings_copy',
+    isNew: false,
+    id: 's1',
+    previousSlug: 'global',
+    previousData: { headline: 'Old', theme: 'light' },
+    nextData: { headline: 'New', slug: 'hacked' },
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(changedSlugBlocked.allowed, false);
+  assert.equal(changedSlugBlocked.violations[0].field, 'slug');
+
+  // Publish guard also catches actor.source in draftOnlySources even when origin.source differs.
+  const actorMcpPublish = evaluatePublishPolicy(samplePolicy, {
+    action: 'publish',
+    collection: 'posts',
+    id: 'post-1',
+    slug: 'news',
+    origin: { source: 'api' },
+    actor: { id: 'u-admin', role: Role.ADMIN, source: 'mcp' },
+  });
+  assert.equal(actorMcpPublish.allowed, false);
+  assert.equal(actorMcpPublish.violations[0].kind, 'draft-only-origin');
+});
+
+test('HookPipeline fail-closed hardening: slug-addressed beforeDelete, lookup failures, failed draft revision read, and slug-only beforeSave', async () => {
+  const homeEntry = {
+    id: 'p-home',
+    type: 'pages',
+    slug: 'home',
+    status: 'published',
+    locale: 'en',
+    draftRevisionId: 'rev-draft-1',
+    data: { title: 'Home', layout: 'hero-split' },
+  };
+
+  // 1. Slug-addressed delete (emdash.handleContentDelete('pages', 'home')) must still block Editor even though ctx.content.get('pages', 'home') returns null.
+  const { pipeline } = makePipeline(samplePolicy, { entries: { 'pages/p-home': homeEntry } });
+  const slugDeleteEditor = await pipeline.runContentBeforeDelete('home', 'pages', { id: 'u-editor', role: Role.EDITOR });
+  assert.equal(slugDeleteEditor.allowed, false);
+  const slugDeleteAdmin = await pipeline.runContentBeforeDelete('home', 'pages', { id: 'u-admin', role: Role.ADMIN });
+  assert.equal(slugDeleteAdmin.allowed, true);
+
+  // 2. Slug-only update (event.content = {}) still pins locked slug to 'home'.
+  const slugOnlySave = await pipeline.runContentBeforeSave(
+    {},
+    'pages',
+    false,
+    'p-home',
+    { id: 'u-editor', role: Role.EDITOR },
+    { editedBy: ['u-editor'] },
+    new Set(['title', 'layout']),
+  );
+  assert.equal(slugOnlySave.slug, 'home');
+
+  // 3. DB read error fails closed on beforeSave, beforePublish, beforeSchedule and beforeDelete for locked collections.
+  const { pipeline: failingPipeline } = makePipeline(samplePolicy, { throwOnGet: true });
+  await assert.rejects(
+    () => failingPipeline.runContentBeforeSave(
+      { title: 'Updated' },
+      'pages',
+      false,
+      'p-home',
+      { id: 'u-editor', role: Role.EDITOR },
+      { editedBy: ['u-editor'] },
+      new Set(['title']),
+    ),
+    error => isContentSaveRejection(error),
+  );
+  const failingDelete = await failingPipeline.runContentBeforeDelete('p-home', 'pages', { id: 'u-editor', role: Role.EDITOR });
+  assert.equal(failingDelete.allowed, false);
+  const failingPublish = await failingPipeline.runContentPolicy('content:beforePublish', {
+    content: homeEntry,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(failingPublish.cancellation?.pluginId, 'test-handover-policy');
+
+  // 4. Failed draft revision read on an entry with draftRevisionId fails closed instead of comparing against stale live data.
+  const { pipeline: failingRevPipeline } = makePipeline(samplePolicy, {
+    entries: { 'pages/p-home': homeEntry },
+    throwOnRevision: true,
+  });
+  await assert.rejects(
+    () => failingRevPipeline.runContentBeforeSave(
+      { title: 'Updated' },
+      'pages',
+      false,
+      'p-home',
+      { id: 'u-editor', role: Role.EDITOR },
+      { editedBy: ['u-editor'] },
+      new Set(['title']),
+    ),
+    error => isContentSaveRejection(error),
+  );
+});
+
+test('summarizeEntryLocks merges overlapping block rules per field, intersects equal-role allowlists, and omits inactive block sections', () => {
+  const overlappingPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [
+      {
+        collection: 'pages',
+        slugs: ['home'],
+        editableFields: { fields: ['title', 'body'], minRole: 'ADMIN' },
+        blocks: [
+          {
+            field: 'sections',
+            minRole: 'EDITOR',
+            rules: [{ type: 'hero', minRole: 'ADMIN', lockDelete: true }],
+          },
+        ],
+      },
+      {
+        collection: 'pages',
+        editableFields: { fields: ['title'], minRole: 'ADMIN' },
+        blocks: [
+          {
+            field: 'sections',
+            minRole: 'ADMIN',
+            allowAddBlocks: false,
+            rules: [{ type: 'hero', minRole: 'ADMIN', lockedFields: ['ground'] }],
+          },
+        ],
+      },
+    ],
+  };
+
+  const merged = summarizeEntryLocks(
+    overlappingPolicy,
+    { collection: 'pages', slug: 'home', id: 'p-home' },
+    { sections: [{ _key: 'h1', _type: 'hero', heading: 'Hi', ground: 'ink' }] },
+  );
+  assert.deepEqual(merged.editableFieldsOnly, { fields: ['title'], minRole: 'ADMIN' });
+  assert.equal(merged.blockLocks.length, 1);
+  assert.equal(merged.blockLocks[0].field, 'sections');
+  assert.equal(merged.blockLocks[0].allowAddBlocks, false);
+  assert.equal(merged.blockLocks[0].minRole, 'ADMIN');
+  assert.equal(merged.blockLocks[0].activeBlocks.length, 1);
+  assert.equal(merged.blockLocks[0].activeBlocks[0].lockDelete, true);
+  assert.deepEqual(merged.blockLocks[0].activeBlocks[0].lockedFields, ['ground']);
+
+  // Entry with no matching blocks and open container add/reorder has hasLocks === false (no orphan sidebar heading).
+  const inactiveBlocksOnly = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [
+      {
+        collection: 'pages',
+        blocks: [{ field: 'sections', rules: [{ type: 'hero', minRole: 'ADMIN', lockDelete: true }] }],
+      },
+    ],
+  };
+  const aboutSummary = summarizeEntryLocks(
+    inactiveBlocksOnly,
+    { collection: 'pages', slug: 'about', id: 'p-about' },
+    { sections: [{ _key: 't1', _type: 'rich_copy', body: 'Hello' }] },
+  );
+  assert.equal(aboutSummary.hasLocks, false);
+});
+
+async function loadTsxModule(relativeSourcePath) {
+  const sourcePath = path.resolve(new URL(relativeSourcePath, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const sourceDir = path.dirname(sourcePath);
+  const reactUrl = import.meta.resolve('react');
+  const raw = fs.readFileSync(sourcePath, 'utf8')
+    .replace(/^\s*import\s+['"][^'"]+\.css['"];?\s*$/gm, '')
+    .replace(/from\s+['"]react['"]/g, `from '${reactUrl}'`)
+    .replace(/from\s+['"](\.[^'"]+)['"]/g, (_match, spec) => {
+      const target = path.resolve(sourceDir, spec);
+      return `from '${pathToFileURL(target).href}'`;
+    });
+  const transpiled = ts.transpileModule(raw, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+    },
+    fileName: sourcePath,
+  });
+  const tempFile = path.join(os.tmpdir(), `emdash-baseline-tsx-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`);
+  fs.writeFileSync(tempFile, transpiled.outputText, 'utf8');
+  try {
+    return await import(`${pathToFileURL(tempFile).href}?t=${Date.now()}`);
+  } finally {
+    fs.rmSync(tempFile, { force: true });
+  }
+}
+
+test('React SSR renders HandoverPolicyPage, HandoverLockPanel and SectionMapPanel cleanly with live drafts and locale fallback', async () => {
+  const handoverAdmin = await loadTsxModule('../src/plugins/handover-policy/admin.tsx');
+  const editorUiAdmin = await loadTsxModule('../src/plugins/editor-ui/admin.tsx');
+
+  // 1. HandoverPolicyPage renders configured publish rules and entry locks.
+  const pageHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverPolicyPage, { policy: samplePolicy }));
+  assert.match(pageHtml, /Handover policy/);
+  assert.match(pageHtml, /Homepage/);
+  assert.match(pageHtml, /Hero banner/);
+  assert.match(pageHtml, /mcp/);
+
+  // 2. HandoverLockPanel reads live editorDraft blocks and never renders an orphan empty <h3>.
+  const lockedPanelHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: { id: 'p-home', slug: 'home', data: { sections: [] } },
+    editorDraft: {
+      get: () => ({
+        fields: {
+          sections: [
+            { _key: 'hero-1', _type: 'hero', heading: 'Live draft hero', ground: 'ink' },
+          ],
+        },
+      }),
+    },
+    policy: samplePolicy,
+  }));
+  assert.match(lockedPanelHtml, /URL slug/);
+  assert.match(lockedPanelHtml, /Hero banner/);
+  assert.match(lockedPanelHtml, /Cannot delete/);
+
+  const unlockedBlockOnlyPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [{ collection: 'pages', blocks: [{ field: 'sections', rules: [{ type: 'hero', minRole: 'ADMIN', lockDelete: true }] }] }],
+  };
+  const emptyBlockPanelHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: { id: 'p-about', slug: 'about', data: { sections: [{ _key: 't1', _type: 'rich_copy' }] } },
+    policy: unlockedBlockOnlyPolicy,
+  }));
+  assert.doesNotMatch(emptyBlockPanelHtml, /<h3/);
+  assert.match(emptyBlockPanelHtml, /All fields on this entry are unlocked/);
+
+  // 3. SectionMapPanel uses locale prop fallback, editorDraft blocks, CHOICES badges, locks and safe preview URL.
+  const sectionMapConfig = {
+    pages: {
+      field: 'sections',
+      blockLabels: { hero: 'Hero banner' },
+      locks: { hero: 'Layout locked (Admin)' },
+      previewPath: '/{locale}/{slug}',
+    },
+  };
+  const choices = {
+    ...DEFAULT_CHOICES,
+    labels: { ...DEFAULT_CHOICES.labels, ink: 'Dark ink', l: 'Generous' },
+  };
+  const sectionMapHtml = renderToStaticMarkup(React.createElement(editorUiAdmin.SectionMapPanel, {
+    collection: 'pages',
+    locale: 'fr',
+    entry: { id: 'p-home', slug: 'accueil', locale: null, data: { sections: [] } },
+    editorDraft: {
+      get: () => ({
+        fields: {
+          sections: [
+            { _key: 'h1', _type: 'hero', heading: 'Bienvenue', ground: 'ink', spacing: 'l' },
+            { _key: 'h1', _type: 'feature_split', title: 'Duplicate key handled safely' },
+          ],
+        },
+      }),
+    },
+    sectionMap: sectionMapConfig,
+    choices,
+  }));
+  assert.match(sectionMapHtml, /Hero banner/);
+  assert.match(sectionMapHtml, /Bienvenue/);
+  assert.match(sectionMapHtml, /Dark ink/);
+  assert.match(sectionMapHtml, /Generous/);
+  assert.match(sectionMapHtml, /Layout locked \(Admin\)/);
+  assert.match(sectionMapHtml, /href="\/fr\/accueil"/);
 });

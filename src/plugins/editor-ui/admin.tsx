@@ -40,28 +40,38 @@ function PlacePanel({ entry }: { entry: { slug?: string | null } }) {
 
 type SectionMapPanelProps = {
   collection: string;
+  locale?: string;
   entry: { id?: string; slug?: string | null; locale?: string | null; data?: Record<string, unknown> };
   editorDraft?: { get(): { fields: Record<string, unknown> } };
+  sectionMap?: typeof SECTION_MAP;
+  choices?: typeof CHOICES;
 };
 
-function SectionMapPanel({ collection, entry, editorDraft }: SectionMapPanelProps) {
-  const config = SECTION_MAP[collection];
+export function SectionMapPanel({
+  collection,
+  locale,
+  entry,
+  editorDraft,
+  sectionMap = SECTION_MAP,
+  choices = CHOICES,
+}: SectionMapPanelProps) {
+  const config = sectionMap[collection];
   if (!config) return null;
   let data = entry.data;
   try {
-    const draftFields = editorDraft?.get().fields;
+    const draftFields = editorDraft?.get()?.fields;
     if (draftFields) data = { ...entry.data, ...draftFields };
   } catch {
     // Fall back to saved entry data if draft snapshot is unavailable.
   }
-  const summary = summarizeSectionMap({ id: entry.id, slug: entry.slug, locale: entry.locale, data }, config, CHOICES);
+  const summary = summarizeSectionMap({ id: entry.id, slug: entry.slug, locale: entry.locale ?? locale, data }, config, choices);
   return <div className="site-section-map">
     {summary.items.length === 0 ? (
       <p className="site-panel-text">{TEXT.sectionMapEmpty}</p>
     ) : (
       <ol className="site-section-map-list">
         {summary.items.map(item => (
-          <li key={item.key} className="site-section-map-item">
+          <li key={`${item.key}-${item.index}`} className="site-section-map-item">
             <div className="site-section-map-row">
               <span className="site-section-map-index">{item.index}</span>
               <span className="site-section-map-title">

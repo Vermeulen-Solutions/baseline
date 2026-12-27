@@ -1,5 +1,5 @@
 import React from 'react';
-import { POLICY, TEXT, type RoleName } from './config.ts';
+import { POLICY, TEXT, type HandoverPolicyConfig, type RoleName } from './config.ts';
 import { summarizeEntryLocks } from './policy.ts';
 import './styles.css';
 
@@ -7,12 +7,13 @@ type EditorPanelProps = {
   collection: string;
   entry: { id?: string; slug?: string | null; data?: Record<string, unknown> };
   editorDraft?: { get(): { fields: Record<string, unknown> } };
+  policy?: HandoverPolicyConfig;
 };
 
 const roleText = (role: RoleName) => TEXT.roleNames[role] ?? role;
 
-function HandoverPolicyPage() {
-  const publish = POLICY.publish;
+export function HandoverPolicyPage({ policy = POLICY }: { policy?: HandoverPolicyConfig }) {
+  const publish = policy.publish;
   const draftOnlyText = publish.draftOnlySources.length
     ? publish.draftOnlySources.join(', ')
     : TEXT.noneConfigured;
@@ -43,11 +44,11 @@ function HandoverPolicyPage() {
 
     <section className="site-handover-card">
       <h2>{TEXT.entriesSectionHeading}</h2>
-      {POLICY.entries.length === 0 ? (
+      {policy.entries.length === 0 ? (
         <p className="site-handover-muted">{TEXT.noEntryRules}</p>
       ) : (
         <ul className="site-handover-rules">
-          {POLICY.entries.map((rule, index) => {
+          {policy.entries.map((rule, index) => {
             const scope = rule.slugs?.length
               ? `${rule.collection}: ${rule.slugs.join(', ')}`
               : rule.ids?.length
@@ -76,8 +77,8 @@ function HandoverPolicyPage() {
               {rule.lockDelete && (
                 <p className="site-handover-muted">{TEXT.deleteProtectedNote(roleText(rule.lockDelete.minRole))}</p>
               )}
-              {rule.blocks && rule.blocks.map(blockPolicy => (
-                <div key={blockPolicy.field} className="site-handover-panel-section">
+              {rule.blocks && rule.blocks.map((blockPolicy, blockIndex) => (
+                <div key={`${blockPolicy.field}-${blockIndex}`} className="site-handover-panel-section">
                   <h3>{blockPolicy.field}</h3>
                   {blockPolicy.allowAddBlocks === false && (
                     <p className="site-handover-muted">{TEXT.blockCannotAdd(roleText(blockPolicy.minRole ?? 'ADMIN'))}</p>
@@ -111,16 +112,19 @@ function HandoverPolicyPage() {
   </article>;
 }
 
-function HandoverLockPanel({ collection, entry, editorDraft }: EditorPanelProps) {
+export function HandoverLockPanel({ collection, entry, editorDraft, policy = POLICY }: EditorPanelProps) {
   let liveData: Record<string, unknown> | undefined = entry.data;
   try {
-    const draftFields = editorDraft?.get().fields;
+    const draftFields = editorDraft?.get()?.fields;
     if (draftFields) liveData = { ...entry.data, ...draftFields };
   } catch {
     // Fall back to saved entry data if draft snapshot is unavailable.
   }
 
-  const summary = summarizeEntryLocks(POLICY, { collection, slug: entry.slug, id: entry.id }, liveData);
+  const summary = summarizeEntryLocks(policy, { collection, slug: entry.slug, id: entry.id }, liveData);
+  const visibleBlockLocks = summary.blockLocks.filter(
+    blockPolicy => !blockPolicy.allowAddBlocks || !blockPolicy.allowReorderAll || blockPolicy.activeBlocks.length > 0,
+  );
 
   return <div className="site-handover-panel">
     {!summary.hasLocks ? (
@@ -155,7 +159,7 @@ function HandoverLockPanel({ collection, entry, editorDraft }: EditorPanelProps)
           </div>
         )}
 
-        {summary.blockLocks.map(blockPolicy => (
+        {visibleBlockLocks.map(blockPolicy => (
           <div key={blockPolicy.field} className="site-handover-panel-section">
             <h3>{TEXT.blocksHeading} ({blockPolicy.field})</h3>
             {!blockPolicy.allowAddBlocks && (
