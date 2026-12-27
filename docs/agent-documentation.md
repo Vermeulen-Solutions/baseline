@@ -171,7 +171,7 @@ For Streamable HTTP clients such as **Claude Code** (`.mcp.json`) or **Cursor** 
 For **OpenAI Codex** (`.codex/config.toml`), add `[mcp_servers.inspicado]` with `url = "https://inspicado.com/api/mcp"`. For **OpenCode** (`opencode.json` / `opencode.jsonc`), add `"inspicado": { "type": "remote", "url": "https://inspicado.com/api/mcp" }` under `mcp` (v1) or `mcp.servers` (v2). If Inspicado returns `403 verification_required`, open `https://inspicado.com/verify` in a browser with the same signed-in account and retry once after completing the check.
 
 > [!TIP]
-> **Browser-native design review:** At the Stage 4 checkpoint, serve HTML/browser concepts and live Astro routes with `npm run design:review` (element-pinned and drag-region comments, one-click Keep marks, inline copy diffs, responsive `320-1600px` width scaling, live `#review-tuner` token tuning, and SSE sync, with no separate desktop canvas app required). Local lane/token tooling (`npm run design:tokens`) and `/_styleguide` also run without external services. See [Art Direction Workflow](art-direction-workflow.md).
+> **Browser-native design review:** At the Stage 4 checkpoint, serve HTML/browser concepts and live Astro routes with `npm run design:review` (**Studio Shell v3**: `Dual` `1440px`/`390px` preview, `Explore | Harden` posture with nearest-token `Snap` hints, `Notes | Harness | Remix | Layers` rail, top-bar `Tune` drawer with live WCAG contrast and motion sliders, CMS stress-test presets, and SSE sync, with no separate desktop canvas app required). Local lane/token tooling (`npm run design:tokens`) and `/_styleguide` also run without external services. See [Design Canvas](design-canvas.md) and [Art Direction Workflow](art-direction-workflow.md).
 
 ---
 
@@ -213,6 +213,8 @@ Configure client tool-approval rules by action risk so an agent never triggers a
 | `reads-only` | Docs MCP lookup (`astro`, `emdash`), `content:read`, `media:read`, `schema:read`, `design:review -- list`, git status/diff reads | Allow automatically within session scope |
 | `writes-draft-or-local` | Saving draft EmDash entries, uploading staged media to a local/disposable instance, resolving local `design:review` comments, writing concept HTML under `audit/visual-concepts/` | Prompt on first write or restrict to explicitly authorized local/disposable target |
 | `publishes-or-mutates-live` | EmDash publish, delete, schema/menu write or media overwrite tools on a live site (`content:write`, `media:write`, `schema:write`, `settings:manage`, `taxonomies:manage`, `menus:manage`, `publish`), external issue-tracker create/update calls, remote deploy or DNS mutations | Pin to `"ask"` in client settings so every live mutation requires explicit user confirmation |
+
+On EmDash sites, enforce draft-only MCP publishing and scheduling server-side (alongside field, block, and delete locks) with the `src/plugins/handover-policy/` template ([editor experience](editor-experience.md#9-lock-layout-structure-and-keep-aimcp-edits-in-draft)).
 
 ---
 

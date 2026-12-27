@@ -4,8 +4,8 @@
 
 <!--
 Optional template for the site's one product brief. Copy it to PRODUCT.md when a site benefits
-from a durable brief; a small site can keep its facts in AGENTS.md instead. Baseline critique passes read
-reads and updates this same file (its `init` writes it in this schema), so there is never a second
+from a durable brief; a small site can keep its facts in AGENTS.md instead. Baseline critique passes
+read and update this same file (its `init` writes it in this schema), so there is never a second
 brief beside it. Keep existing facts in their current home until deliberately moving them here.
 Replace placeholders with known facts and omit irrelevant sections; a missing answer is unresolved,
 not a reason to stop work that is already authorized. Delete this comment when adopting the file.
@@ -57,7 +57,7 @@ web
 | [content, form or integration] | [source or linked inventory] | [role] | [role] |
 
 - Owner's other sites (optional): [URLs, so a new direction can be checked against them for borrowed motifs]
-- Owner craft instincts (optional): [path such as `~/.baseline/craft-instincts.md` — reusable non-motif craft and review sensibilities, never client palettes, type pairings, or visual motifs]
+- Owner craft instincts (optional): [path such as `~/.baseline/craft-instincts.md`: reusable non-motif craft and review sensibilities, never client palettes, type pairings, or visual motifs]
 
 ## Capabilities and Constraints
 

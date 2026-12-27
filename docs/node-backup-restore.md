@@ -148,11 +148,11 @@ node --env-file=.env ./dist/server/entry.mjs
 
 | Tool | Purpose | What it Contains | Can it be used for Disaster Recovery? |
 |---|---|---|---|
-| **Disaster Recovery Backup** (This runbook) | Complete operational restore after server failure | Binary SQLite DB + Media + `.env` secrets + lockfile | **YES** — Restores full production state |
-| **`emdash site export`** | Portable content transfer into an empty target | Content/schema/media and supported settings | **NO** — excludes users, credentials and plugin secrets/state |
-| **`seed/seed.json`** (`db:export-seed`) | Development starter & test bootstrap | Privacy-reviewed schema & sample rows | **NO** — Development bootstrap only; drops sensitive data |
-| **`schema.json`** (`db:diff`) | Schema column budget checking (D1 preflight) | Table column definitions & metadata | **NO** — Contains zero content data |
-| **`db:pull-remote`** | Pulling staging/D1 data for local debugging | Debug snapshot | Partial — Non-production debugging only |
+| **Disaster Recovery Backup** (This runbook) | Complete operational restore after server failure | Binary SQLite DB + Media + `.env` secrets + lockfile | **YES**: Restores full production state |
+| **`emdash site export`** | Portable content transfer into an empty target | Content/schema/media and supported settings | **NO**: excludes users, credentials and plugin secrets/state |
+| **`seed/seed.json`** (`db:export-seed`) | Development starter & test bootstrap | Privacy-reviewed schema & sample rows | **NO**: Development bootstrap only; drops sensitive data |
+| **`schema.json`** (`db:diff`) | Schema column budget checking (D1 preflight) | Table column definitions & metadata | **NO**: Contains zero content data |
+| **`db:pull-remote`** | Pulling staging/D1 data for local debugging | Debug snapshot | Partial: Non-production debugging only |
 
 ---
 
