@@ -8,7 +8,7 @@ export const portraitImage = { src: portrait.src, width: 200, height: 600, alt: 
 export const fixtureImage = { src: specimen.src, width: 1200, height: 800, alt: 'Synthetic image: circle centered on a rectangular grid' };
 export const specimenTokens = ['page', 'surface', 'text', 'muted', 'border', 'action', 'on-action', 'focus'] as const;
 export const componentCoverage = {
-  rendered: ['Section', 'Container', 'Grid', 'Card', 'PartnersPanel', 'ResponsiveImage', 'Markdown', 'FormError', 'LogoTicker', 'Disclosure', 'Cluster', 'Sidebar', 'Tabs', 'CopyButton', 'Announcer', 'ThemeSelect', 'Heading', 'TableOfContents', 'Callout', 'Steps', 'MegaMenu', 'Modal', 'Carousel', 'PopoverMenu', 'Pagination', 'Breadcrumbs'],
+  rendered: ['Section', 'Container', 'Grid', 'Card', 'PartnersPanel', 'ResponsiveImage', 'Markdown', 'FormError', 'LogoTicker', 'Disclosure', 'Cluster', 'Sidebar', 'Tabs', 'CopyButton', 'Announcer', 'ThemeSelect', 'Heading', 'TableOfContents', 'Callout', 'Steps', 'MegaMenu', 'Modal', 'Carousel', 'PopoverMenu', 'FilterBar', 'Pagination', 'Breadcrumbs'],
   variants: {
     Disclosure: ['native independent/grouped', 'dark surface', 'long German summary', 'Markdown or platform-owned Portable Text body'],
     Cluster: ['wrapping actions', 'narrow RTL siblings'],
@@ -32,6 +32,7 @@ export const componentCoverage = {
     Modal: ['native <dialog> (showModal)', 'modal / drawer-start / drawer-end / sheet-bottom variants', 'backdrop-drag guard', 'reference-counted scroll lock', 'focus return and View Transitions teardown'],
     Carousel: ['CSS scroll-snap track with 0-KB JS fallback', 'single-press prev/next with aria-disabled boundaries', 'track and indicator keyboard navigation', 'RTL-safe cross-browser scrolling', 'optional counter/indicators announced via Announcer', 'reduced-motion instant scroll and View Transitions teardown'],
     PopoverMenu: ['WAI-ARIA Disclosure Popover on native popover="auto"', 'progressive CSS Anchor Positioning with viewport-clamped fallback', '390px edge collision clamping and RTL alignment', 'zero-JS <details> disclosure or direct-link fallbackHref', 'Escape/outside-click/focus-leave dismissal, focus return, and View Transitions teardown'],
+    FilterBar: ['zero-JS <form method="get"> and real-link modes', 'progressive URL query sync with Back/Forward popstate and shareable links', 'aria-pressed buttons, aria-current links, and multi-facet inputs', 'type- and locale-aware sort select', 'live result counts via Announcer', 'explicit empty state and reset control with focus return', 'RTL-aware logical CSS and View Transitions teardown'],
     Pagination: ['0 KB client JS', 'semantic nav/ol with aria-current="page"', 'rel="prev"/rel="next" links and non-linked disabled boundary controls', 'windowed ellipses', 'localized labels and RTL-aware chevrons'],
     Breadcrumbs: ['0 KB client JS', 'semantic nav/ol with aria-current="page" plain-text current crumb', 'aria-hidden separators (slash/chevron/custom)', 'opt-in BreadcrumbList JSON-LD', 'localized labels and RTL-aware chevrons'],
   },

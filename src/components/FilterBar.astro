@@ -1,0 +1,985 @@
+---
+/**
+ * Opt-in accessible FilterBar primitive for progressive collection filtering
+ * and sorting on directories, archives, schedules, and catalogues.
+ *
+ * - Zero-JS baseline via either `<form method="get">` (`mode="form"`, default)
+ *   or real `<a href>` filter links (`mode="links"`), preserving shareable
+ *   URLs and working without client JavaScript.
+ * - Progressively enhances client-tagged items (`[data-filter-bar-item]`) with
+ *   in-page single- and multi-facet filtering, optional type- and locale-aware
+ *   sorting, URL query synchronization preserving unrelated parameters and
+ *   browser Back/Forward (`popstate`) navigation, `aria-pressed` /
+ *   `aria-current` state, live result-count updates announced through
+ *   `Announcer` (with an internal polite live-region fallback), explicit empty
+ *   state and reset control with focus restoration, RTL-aware logical CSS, and
+ *   `AbortSignal` teardown across Astro View Transitions and BFCache.
+ * - Open `controls`, `empty`, and default slots let each site own collection
+ *   markup, typography, surfaces, and composition.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import {
+  buildFilterUrl,
+  buildToggleFacetState,
+  formatFilterCount,
+  isFilterStateActive,
+  normalizeFilterBarHistoryMode,
+  normalizeFilterBarMatchMode,
+  normalizeFilterBarMode,
+  normalizeFilterBarSortDirection,
+  normalizeFilterBarSortType,
+  normalizeFilterState,
+  normalizeOptionValue,
+  resolveFacetControl,
+  resolveFilterBarLabels,
+  sanitizeFilterBarId,
+  sanitizeFilterHref,
+  sanitizeFilterParam,
+  type FilterBarFacet,
+  type FilterBarHistoryMode,
+  type FilterBarLabels,
+  type FilterBarMode,
+  type FilterBarOption,
+  type FilterBarResolvedControl,
+  type FilterBarSerializedConfig,
+  type FilterBarSortOption,
+  type NormalizedFacetConfig,
+  type NormalizedSortConfig,
+} from '../lib/filter-bar';
+
+export interface Props extends Omit<HTMLAttributes<'section'>, 'children'> {
+  /** Required unique ID for the FilterBar root (`aria-controls`, controller lookup, control IDs). */
+  id: string;
+  /** ID of the external collection container holding `[data-filter-bar-item]` elements. Omit when slotting the collection inside `<FilterBar>`. */
+  targetId?: string;
+  /** Optional ID of an external empty-state element to toggle when 0 items match. Defaults to the built-in empty state. */
+  emptyId?: string;
+  /** Zero-JS baseline mode: `'form'` (`<form method="get">`, default) or `'links'` (real `<a href>` links). */
+  mode?: FilterBarMode;
+  /** Base URL for zero-JS GET submission and shareable link generation (defaults to current pathname). */
+  action?: string;
+  /** Facet filter definitions. Combine with or omit in favor of `slot="controls"` for custom filter markup. */
+  facets?: readonly FilterBarFacet[];
+  /** Optional sort choices rendered as a native `<select>` bound to `sortParam`. */
+  sortOptions?: readonly FilterBarSortOption[];
+  /** Query parameter name for sorting (default `'sort'`). */
+  sortParam?: string;
+  /** Default sort value omitted from clean URLs (defaults to the first `sortOptions` value or `'default'`). */
+  defaultSort?: string;
+  /** Initial active filter values for SSR / zero-JS rendering. */
+  initialFilters?: Record<string, string | readonly string[]>;
+  /** Initial active sort value for SSR / zero-JS rendering. */
+  initialSort?: string;
+  /** Optional server-rendered total item count shown prior to JS enhancement. */
+  initialTotal?: number;
+  /** Optional server-rendered visible item count shown prior to JS enhancement (defaults to `initialTotal`). */
+  initialVisible?: number;
+  /** Synchronize filter and sort state with `window.location.search` and restore on `popstate` / BFCache (default `true`). */
+  syncUrl?: boolean;
+  /** History update mode when `syncUrl` is enabled: `'push'` (default, preserves Back/Forward) or `'replace'`. */
+  historyMode?: FilterBarHistoryMode;
+  /** Apply filter and sort changes automatically when JS enhances the bar (default `true`; `false` keeps the submit button visible). */
+  autoApply?: boolean;
+  /** Render the result count status line (default `true`). */
+  showCount?: boolean;
+  /** Render the reset control when any filter or non-default sort is active (default `true`). */
+  showReset?: boolean;
+  /** Convenience shorthand for `labels.region` (`aria-label`). */
+  label?: string;
+  /** Element ID of a visible heading naming the filter landmark (`aria-labelledby`). */
+  labelledBy?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<FilterBarLabels>;
+  /** Root element tag (`'section'` default, `'div'` emits `role="region"`, `'nav'` for link-only filter bars). */
+  as?: 'section' | 'div' | 'nav';
+  /** ID of the page's shared `Announcer` component (default `'site-announcer'`). */
+  announcerId?: string;
+  class?: string;
+}
+
+const {
+  id,
+  targetId,
+  emptyId,
+  mode = 'form',
+  action,
+  facets = [],
+  sortOptions = [],
+  sortParam = 'sort',
+  defaultSort,
+  initialFilters,
+  initialSort,
+  initialTotal,
+  initialVisible,
+  syncUrl = true,
+  historyMode = 'push',
+  autoApply = true,
+  showCount = true,
+  showReset = true,
+  label,
+  labelledBy,
+  labels: labelOverrides,
+  as = 'section',
+  announcerId = 'site-announcer',
+  'aria-label': ariaLabelAttr,
+  'aria-labelledby': ariaLabelledByAttr,
+  class: className,
+  ...rest
+} = Astro.props as Props;
+
+if (!id || !id.trim()) {
+  throw new Error('FilterBar component requires an explicit "id" prop.');
+}
+
+const safeId = sanitizeFilterBarId(id);
+const resolvedMode = normalizeFilterBarMode(mode);
+const resolvedHistoryMode = normalizeFilterBarHistoryMode(historyMode);
+const resolvedSortParam = sanitizeFilterParam(sortParam) || 'sort';
+
+const rawAction = typeof action === 'string' ? action.trim() : '';
+let resolvedAction: string;
+if (rawAction) {
+  const safeAction = sanitizeFilterHref(rawAction);
+  if (!safeAction) {
+    throw new Error(`FilterBar "${safeId}" received an unsafe or invalid "action" URL.`);
+  }
+  resolvedAction = safeAction;
+} else {
+  const pathname = Astro.url?.pathname;
+  resolvedAction = pathname && pathname.startsWith('/') ? pathname : './';
+}
+
+interface PreparedOption extends FilterBarOption {
+  normalizedValue: string;
+  safeHref?: string;
+}
+
+interface PreparedFacet {
+  param: string;
+  label: string;
+  multiple: boolean;
+  matchMode: 'any' | 'all';
+  allValue: string;
+  control: FilterBarResolvedControl;
+  options: PreparedOption[];
+}
+
+const seenParams = new Set<string>();
+const preparedFacets: PreparedFacet[] = [];
+
+for (const facet of facets) {
+  const param = sanitizeFilterParam(facet.param);
+  if (!param) {
+    throw new Error(`FilterBar "${safeId}" facet requires a valid alphanumeric "param" name.`);
+  }
+  if (seenParams.has(param)) {
+    throw new Error(`FilterBar "${safeId}" received duplicate facet param "${param}".`);
+  }
+  seenParams.add(param);
+
+  const allValue = normalizeOptionValue(facet.allValue || 'all') || 'all';
+  const preparedOptions: PreparedOption[] = [];
+  for (const opt of facet.options ?? []) {
+    let safeHref: string | undefined;
+    if (typeof opt.href === 'string' && opt.href.trim()) {
+      safeHref = sanitizeFilterHref(opt.href);
+      if (!safeHref) {
+        throw new Error(
+          `FilterBar "${safeId}" facet "${param}" option "${opt.value}" received an unsafe or invalid "href" URL.`,
+        );
+      }
+    }
+    preparedOptions.push({
+      ...opt,
+      normalizedValue: normalizeOptionValue(opt.value),
+      safeHref,
+    });
+  }
+
+  preparedFacets.push({
+    param,
+    label: facet.label,
+    multiple: Boolean(facet.multiple),
+    matchMode: normalizeFilterBarMatchMode(facet.matchMode),
+    allValue,
+    control: resolveFacetControl(facet, resolvedMode, facets.length),
+    options: preparedOptions,
+  });
+}
+
+const normalizedSortOptions: NormalizedSortConfig[] = [];
+for (const opt of sortOptions) {
+  const value = String(opt.value ?? '').trim();
+  if (!value) continue;
+  const by = opt.by ? sanitizeFilterParam(opt.by) : undefined;
+  normalizedSortOptions.push({
+    value,
+    label: opt.label,
+    by: by || undefined,
+    direction: normalizeFilterBarSortDirection(opt.direction),
+    type: normalizeFilterBarSortType(opt.type),
+  });
+}
+
+const hasSort = normalizedSortOptions.length > 0;
+if (hasSort && seenParams.has(resolvedSortParam)) {
+  throw new Error(
+    `FilterBar "${safeId}" sortParam "${resolvedSortParam}" collides with a facet param of the same name.`,
+  );
+}
+
+const resolvedDefaultSort =
+  (typeof defaultSort === 'string' && defaultSort.trim()) ||
+  normalizedSortOptions[0]?.value ||
+  'default';
+
+const normalizedFacetConfigs: NormalizedFacetConfig[] = preparedFacets.map((f) => ({
+  param: f.param,
+  multiple: f.multiple,
+  matchMode: f.matchMode,
+  allValue: f.allValue,
+  optionValues: f.options
+    .map((o) => o.normalizedValue)
+    .filter((v) => v && v !== f.allValue),
+}));
+
+const resolvedLabels = resolveFilterBarLabels(
+  labelOverrides,
+  label ?? (typeof ariaLabelAttr === 'string' ? ariaLabelAttr : undefined),
+);
+
+const trimmedLabelledBy =
+  (typeof labelledBy === 'string' ? labelledBy.trim() : '') ||
+  (typeof ariaLabelledByAttr === 'string' ? ariaLabelledByAttr.trim() : '');
+const ariaLabelledBy = trimmedLabelledBy || undefined;
+const ariaLabel = !ariaLabelledBy ? resolvedLabels.region : undefined;
+
+const hasDefaultSlot = Astro.slots.has('default');
+const hasControlsSlot = Astro.slots.has('controls');
+const hasEmptySlot = Astro.slots.has('empty');
+
+const trimmedTargetId = typeof targetId === 'string' ? targetId.trim() : '';
+const resolvedTargetId = trimmedTargetId || (hasDefaultSlot ? `${safeId}-results` : undefined);
+const trimmedEmptyId = typeof emptyId === 'string' ? emptyId.trim() : '';
+const trimmedAnnouncerId = typeof announcerId === 'string' ? announcerId.trim() : '';
+
+const initialState = normalizeFilterState(
+  { filters: initialFilters, sort: initialSort },
+  normalizedFacetConfigs,
+  normalizedSortOptions,
+  resolvedDefaultSort,
+);
+const initialHasActive = isFilterStateActive(
+  initialState,
+  normalizedFacetConfigs,
+  resolvedDefaultSort,
+  hasSort,
+);
+
+const hasInitialTotal = typeof initialTotal === 'number' && Number.isFinite(initialTotal);
+const safeInitialTotal = hasInitialTotal ? Math.max(0, Math.trunc(initialTotal!)) : 0;
+const safeInitialVisible =
+  typeof initialVisible === 'number' && Number.isFinite(initialVisible)
+    ? Math.max(0, Math.trunc(initialVisible))
+    : safeInitialTotal;
+const initialCountText = hasInitialTotal
+  ? formatFilterCount(resolvedLabels, safeInitialVisible, safeInitialTotal)
+  : '';
+const initialIsEmpty = hasInitialTotal && safeInitialTotal > 0 && safeInitialVisible === 0;
+
+const resetState = normalizeFilterState(
+  { filters: {}, sort: resolvedDefaultSort },
+  normalizedFacetConfigs,
+  normalizedSortOptions,
+  resolvedDefaultSort,
+);
+const resetHref = buildFilterUrl(
+  resolvedAction,
+  '',
+  resetState,
+  normalizedFacetConfigs,
+  resolvedDefaultSort,
+  resolvedSortParam,
+  hasSort,
+);
+
+const serializedConfig: FilterBarSerializedConfig = {
+  facets: normalizedFacetConfigs,
+  sortOptions: normalizedSortOptions,
+  sortParam: resolvedSortParam,
+  defaultSort: resolvedDefaultSort,
+  labels: {
+    count: resolvedLabels.count,
+    countOne: resolvedLabels.countOne,
+    countZero: resolvedLabels.countZero,
+    sortedStatus: resolvedLabels.sortedStatus,
+  },
+};
+
+const hasNativeFormInputs =
+  preparedFacets.some((f) => f.control !== 'buttons' && f.control !== 'link') ||
+  hasSort ||
+  hasControlsSlot;
+
+// When mode="form" has a single button facet plus a sort select, attaching the active
+// facet value to the Apply submit button preserves it in zero-JS GET submission without
+// duplicating query parameters when a facet button itself is clicked.
+const singleButtonFacet =
+  resolvedMode === 'form' &&
+  preparedFacets.length === 1 &&
+  preparedFacets[0].control === 'buttons'
+    ? preparedFacets[0]
+    : undefined;
+const singleButtonActiveValue = singleButtonFacet
+  ? initialState.filters[singleButtonFacet.param]?.[0]
+  : undefined;
+
+const sortSelectId = `${safeId}-sort`;
+const RootTag = as === 'div' ? 'div' : as === 'nav' ? 'nav' : 'section';
+const rootRole = as === 'div' ? 'region' : undefined;
+
+function isOptionActive(facet: PreparedFacet, opt: PreparedOption): boolean {
+  const activeList = initialState.filters[facet.param] ?? [];
+  if (!facet.multiple && (!opt.normalizedValue || opt.normalizedValue === facet.allValue)) {
+    return activeList.length === 0;
+  }
+  return activeList.includes(opt.normalizedValue);
+}
+
+function linkHrefForOption(facet: PreparedFacet, opt: PreparedOption): string {
+  if (opt.safeHref) return opt.safeHref;
+  const facetCfg = normalizedFacetConfigs.find((c) => c.param === facet.param)!;
+  const nextState = buildToggleFacetState(initialState, facetCfg, opt.normalizedValue);
+  return buildFilterUrl(
+    resolvedAction,
+    '',
+    nextState,
+    normalizedFacetConfigs,
+    resolvedDefaultSort,
+    resolvedSortParam,
+    hasSort,
+  );
+}
+---
+
+<RootTag
+  id={safeId}
+  class:list={['filter-bar', className]}
+  role={rootRole}
+  aria-labelledby={ariaLabelledBy}
+  aria-label={ariaLabel}
+  data-filter-bar
+  data-filter-bar-id={safeId}
+  data-filter-bar-mode={resolvedMode}
+  data-filter-bar-target={resolvedTargetId}
+  data-filter-bar-empty={trimmedEmptyId || undefined}
+  data-filter-bar-announcer={trimmedAnnouncerId}
+  data-filter-bar-sync-url={syncUrl ? 'true' : 'false'}
+  data-filter-bar-history-mode={resolvedHistoryMode}
+  data-filter-bar-auto-apply={autoApply ? 'true' : 'false'}
+  data-filter-bar-action={resolvedAction}
+  data-filter-bar-sort-param={resolvedSortParam}
+  data-filter-bar-default-sort={resolvedDefaultSort}
+  data-filter-bar-has-active={initialHasActive ? 'true' : 'false'}
+  data-filter-bar-initial-total={hasInitialTotal ? String(safeInitialTotal) : undefined}
+  data-filter-bar-config={JSON.stringify(serializedConfig)}
+  {...rest}
+>
+  {resolvedMode === 'form' ? (
+    <form
+      method="get"
+      action={resolvedAction}
+      class="filter-bar__form"
+      data-filter-bar-form
+    >
+      <div class="filter-bar__controls">
+        {preparedFacets.map((facet) => {
+          const groupLabelId = `${safeId}-facet-${facet.param}-label`;
+          const selectId = `${safeId}-facet-${facet.param}`;
+
+          if (facet.control === 'buttons') {
+            return (
+              <div class="filter-bar__group" role="group" aria-labelledby={groupLabelId}>
+                <span id={groupLabelId} class="filter-bar__label">{facet.label}</span>
+                <div class="filter-bar__options">
+                  {facet.options.map((opt) => {
+                    const active = isOptionActive(facet, opt);
+                    return (
+                      <button
+                        type="submit"
+                        name={facet.param}
+                        value={opt.normalizedValue === facet.allValue ? '' : opt.value}
+                        class="filter-bar__option"
+                        aria-pressed={active ? 'true' : 'false'}
+                        aria-controls={resolvedTargetId}
+                        data-filter-bar-option
+                        data-filter-facet={facet.param}
+                        data-filter-value={opt.value}
+                        data-active={active ? '' : undefined}
+                      >
+                        <span>{opt.label}</span>
+                        {opt.count !== undefined && (
+                          <span class="filter-bar__badge">{opt.count}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (facet.control === 'select') {
+            const selectedVal = initialState.filters[facet.param]?.[0] ?? facet.allValue;
+            return (
+              <div class="filter-bar__field">
+                <label class="filter-bar__label" for={selectId}>{facet.label}</label>
+                <select
+                  id={selectId}
+                  name={facet.param}
+                  class="filter-bar__select"
+                  aria-controls={resolvedTargetId}
+                  data-filter-bar-input
+                  data-filter-facet={facet.param}
+                >
+                  {facet.options.map((opt) => {
+                    const active =
+                      opt.normalizedValue === selectedVal ||
+                      (opt.normalizedValue === facet.allValue && selectedVal === facet.allValue);
+                    return (
+                      <option value={opt.value} selected={active}>
+                        {opt.count !== undefined ? `${opt.label} (${opt.count})` : opt.label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            );
+          }
+
+          const inputType = facet.control === 'checkboxes' ? 'checkbox' : 'radio';
+          return (
+            <fieldset class="filter-bar__group filter-bar__fieldset">
+              <legend class="filter-bar__label">{facet.label}</legend>
+              <div class="filter-bar__options">
+                {facet.options.map((opt) => {
+                  const active = isOptionActive(facet, opt);
+                  return (
+                    <label class="filter-bar__chip">
+                      <input
+                        class="filter-bar__native-input"
+                        type={inputType}
+                        name={facet.param}
+                        value={opt.value}
+                        checked={active}
+                        aria-controls={resolvedTargetId}
+                        data-filter-bar-input
+                        data-filter-facet={facet.param}
+                      />
+                      <span class="filter-bar__chip-label">
+                        <span>{opt.label}</span>
+                        {opt.count !== undefined && (
+                          <span class="filter-bar__badge">{opt.count}</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          );
+        })}
+
+        {hasControlsSlot && (
+          <div class="filter-bar__slot-controls">
+            <slot name="controls" />
+          </div>
+        )}
+
+        {hasSort && (
+          <div class="filter-bar__field filter-bar__sort">
+            <label class="filter-bar__label" for={sortSelectId}>{resolvedLabels.sort}</label>
+            <select
+              id={sortSelectId}
+              name={resolvedSortParam}
+              class="filter-bar__select"
+              aria-controls={resolvedTargetId}
+              data-filter-bar-sort
+            >
+              {normalizedSortOptions.map((opt) => (
+                <option value={opt.value} selected={initialState.sort === opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {hasNativeFormInputs && (
+          <button
+            type="submit"
+            class="filter-bar__submit"
+            name={singleButtonFacet && singleButtonActiveValue ? singleButtonFacet.param : undefined}
+            value={singleButtonFacet && singleButtonActiveValue ? singleButtonActiveValue : undefined}
+            data-filter-bar-submit
+          >
+            {resolvedLabels.apply}
+          </button>
+        )}
+      </div>
+    </form>
+  ) : (
+    <div class="filter-bar__controls">
+      {preparedFacets.map((facet) => {
+        const groupLabelId = `${safeId}-facet-${facet.param}-label`;
+        return (
+          <div class="filter-bar__group" role="group" aria-labelledby={groupLabelId}>
+            <span id={groupLabelId} class="filter-bar__label">{facet.label}</span>
+            <ul class="filter-bar__options filter-bar__list">
+              {facet.options.map((opt) => {
+                const active = isOptionActive(facet, opt);
+                const href = linkHrefForOption(facet, opt);
+                return (
+                  <li>
+                    <a
+                      href={href}
+                      class="filter-bar__option"
+                      aria-current={active ? 'true' : undefined}
+                      aria-controls={resolvedTargetId}
+                      data-filter-bar-option
+                      data-filter-facet={facet.param}
+                      data-filter-value={opt.value}
+                      data-filter-multiple={facet.multiple ? 'true' : undefined}
+                      data-filter-custom-href={opt.safeHref ? '' : undefined}
+                      data-active={active ? '' : undefined}
+                    >
+                      <span>{opt.label}</span>
+                      {opt.count !== undefined && (
+                        <span class="filter-bar__badge">{opt.count}</span>
+                      )}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+
+      {hasControlsSlot && (
+        <div class="filter-bar__slot-controls">
+          <slot name="controls" />
+        </div>
+      )}
+
+      {hasSort && (
+        <form
+          method="get"
+          action={resolvedAction}
+          class="filter-bar__sort-form"
+          data-filter-bar-sort-form
+        >
+          {normalizedFacetConfigs.flatMap((facet) =>
+            (initialState.filters[facet.param] ?? []).map((val) => (
+              <input
+                type="hidden"
+                name={facet.param}
+                value={val}
+                data-filter-bar-hidden-facet
+              />
+            )),
+          )}
+          <div class="filter-bar__field filter-bar__sort">
+            <label class="filter-bar__label" for={sortSelectId}>{resolvedLabels.sort}</label>
+            <select
+              id={sortSelectId}
+              name={resolvedSortParam}
+              class="filter-bar__select"
+              aria-controls={resolvedTargetId}
+              data-filter-bar-sort
+            >
+              {normalizedSortOptions.map((opt) => (
+                <option value={opt.value} selected={initialState.sort === opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" class="filter-bar__submit" data-filter-bar-submit>
+            {resolvedLabels.apply}
+          </button>
+        </form>
+      )}
+    </div>
+  )}
+
+  {(showCount || showReset) && (
+    <div class="filter-bar__status">
+      {showCount && (
+        <p class="filter-bar__count" data-filter-bar-count>{initialCountText}</p>
+      )}
+      {showReset && (
+        <a
+          href={resetHref}
+          class="filter-bar__reset"
+          data-filter-bar-reset
+          hidden={!initialHasActive}
+        >
+          {resolvedLabels.reset}
+        </a>
+      )}
+    </div>
+  )}
+
+  {hasDefaultSlot && (
+    <div
+      id={!trimmedTargetId ? `${safeId}-results` : undefined}
+      class="filter-bar__results"
+      data-filter-bar-results
+    >
+      <slot />
+    </div>
+  )}
+
+  {!trimmedEmptyId && (
+    <div class="filter-bar__empty" data-filter-bar-empty hidden={!initialIsEmpty}>
+      {hasEmptySlot ? (
+        <slot name="empty" />
+      ) : (
+        <>
+          <p class="filter-bar__empty-title">{resolvedLabels.emptyTitle}</p>
+          <p class="filter-bar__empty-description">{resolvedLabels.emptyDescription}</p>
+          <a
+            href={resetHref}
+            class="filter-bar__reset filter-bar__empty-reset"
+            data-filter-bar-reset
+          >
+            {resolvedLabels.reset}
+          </a>
+        </>
+      )}
+    </div>
+  )}
+
+  <div class="filter-bar__live" aria-live="polite" aria-atomic="true" data-filter-bar-live></div>
+</RootTag>
+
+<script>
+  import { bindFilterBarLifecycle, initFilterBars } from '../lib/filter-bar';
+
+  if (typeof document !== 'undefined') {
+    bindFilterBarLifecycle();
+    initFilterBars(document);
+  }
+</script>
+
+<style is:global>
+  /* Zero-specificity default rules in @layer components so site stylesheets restyle
+     .filter-bar and its sub-elements with plain single-class selectors without
+     fighting scoped Astro attribute specificity. */
+  @layer components {
+    :where(.filter-bar) {
+      --filter-bar-surface: var(--color-surface);
+      --filter-bar-text: var(--color-text);
+      --filter-bar-muted: var(--color-muted);
+      --filter-bar-border: var(--color-border);
+      --filter-bar-border-strong: var(--color-border-strong);
+      --filter-bar-action: var(--color-action);
+      --filter-bar-on-action: var(--color-on-action);
+      --filter-bar-focus: var(--color-focus);
+      --filter-bar-radius: var(--radius-card);
+      --filter-bar-control-radius: var(--radius-control);
+      --filter-bar-pill-radius: var(--radius-pill, 9999px);
+      --filter-bar-gap: var(--spacing-xs);
+      --filter-bar-control-height: 2.75rem;
+
+      display: grid;
+      gap: var(--filter-bar-gap);
+      margin: 0;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      color: var(--filter-bar-text);
+    }
+
+    :where(.filter-bar__form),
+    :where(.filter-bar__sort-form) {
+      margin: 0;
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__controls) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--filter-bar-gap);
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__sort-form) {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--spacing-2xs);
+      margin-inline-start: auto;
+      max-inline-size: 100%;
+    }
+
+    :where(.filter-bar__group) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-3xs);
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.filter-bar__fieldset) {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    :where(.filter-bar__label) {
+      display: block;
+      margin: 0;
+      padding: 0;
+      font-size: var(--text-step--1);
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--filter-bar-muted);
+      text-align: start;
+    }
+
+    :where(.filter-bar__options) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--spacing-2xs);
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__list) {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    :where(.filter-bar__option),
+    :where(.filter-bar__chip-label),
+    :where(.filter-bar__submit),
+    :where(.filter-bar__reset) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacing-3xs);
+      min-block-size: var(--filter-bar-control-height);
+      min-inline-size: var(--filter-bar-control-height);
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid var(--filter-bar-border-strong);
+      border-radius: var(--filter-bar-pill-radius);
+      background-color: var(--filter-bar-surface);
+      color: var(--filter-bar-text);
+      font: inherit;
+      line-height: 1.25;
+      text-decoration: none;
+      text-align: start;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.filter-bar__submit),
+    :where(.filter-bar__reset) {
+      border-radius: var(--filter-bar-control-radius);
+      font-weight: 600;
+    }
+
+    :where(.filter-bar__chip) {
+      position: relative;
+      display: inline-flex;
+      max-inline-size: 100%;
+      cursor: pointer;
+    }
+
+    :where(.filter-bar__native-input) {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    :where(.filter-bar__option[aria-pressed="true"]),
+    :where(.filter-bar__option[aria-current="true"]),
+    :where(.filter-bar__option[aria-current="page"]),
+    :where(.filter-bar__native-input:checked) + :where(.filter-bar__chip-label) {
+      background-color: var(--filter-bar-action);
+      border-color: var(--filter-bar-action);
+      color: var(--filter-bar-on-action);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+
+    :where(.filter-bar__badge) {
+      font-size: var(--text-step--1);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.85;
+    }
+
+    :where(.filter-bar__field) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-3xs);
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.filter-bar__form) :where(.filter-bar__sort) {
+      margin-inline-start: auto;
+    }
+
+    :where(.filter-bar__select) {
+      min-block-size: var(--filter-bar-control-height);
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid var(--filter-bar-border-strong);
+      border-radius: var(--filter-bar-control-radius);
+      background-color: var(--filter-bar-surface);
+      color: var(--filter-bar-text);
+      font: inherit;
+      line-height: 1.25;
+      cursor: pointer;
+    }
+
+    :where(.filter-bar__slot-controls) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--spacing-2xs);
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__status) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__count) {
+      margin: 0;
+      font-size: var(--text-step--1);
+      font-variant-numeric: tabular-nums;
+      color: var(--filter-bar-muted);
+    }
+
+    :where(.filter-bar__results) {
+      min-inline-size: 0;
+    }
+
+    :where(.filter-bar__empty) {
+      display: grid;
+      justify-items: start;
+      gap: var(--spacing-2xs);
+      padding: var(--spacing-content);
+      border: 1px solid var(--filter-bar-border);
+      border-radius: var(--filter-bar-radius);
+      background-color: var(--filter-bar-surface);
+      color: var(--filter-bar-text);
+      text-align: start;
+    }
+
+    :where(.filter-bar__empty-title) {
+      margin: 0;
+      font-weight: 600;
+    }
+
+    :where(.filter-bar__empty-description) {
+      margin: 0;
+      color: var(--filter-bar-muted);
+    }
+
+    :where(.filter-bar__submit[hidden]),
+    :where(.filter-bar__reset[hidden]),
+    :where(.filter-bar__empty[hidden]) {
+      display: none;
+    }
+
+    :where(.filter-bar__option:focus-visible),
+    :where(.filter-bar__select:focus-visible),
+    :where(.filter-bar__submit:focus-visible),
+    :where(.filter-bar__reset:focus-visible),
+    :where(.filter-bar__native-input:focus-visible) + :where(.filter-bar__chip-label) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--filter-bar-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    :where(.filter-bar__live) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (hover: hover) {
+      :where(.filter-bar__option:not([aria-pressed="true"], [aria-current="true"], [aria-current="page"]):hover),
+      :where(.filter-bar__chip:hover) > :where(.filter-bar__native-input:not(:checked)) + :where(.filter-bar__chip-label),
+      :where(.filter-bar__select:hover),
+      :where(.filter-bar__submit:hover),
+      :where(.filter-bar__reset:hover) {
+        border-color: var(--filter-bar-action);
+        background-color: color-mix(in oklch, var(--filter-bar-action) 8%, var(--filter-bar-surface));
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.filter-bar__option),
+      :where(.filter-bar__chip-label),
+      :where(.filter-bar__select),
+      :where(.filter-bar__submit),
+      :where(.filter-bar__reset) {
+        transition:
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth),
+          color var(--duration-fast) var(--ease-smooth);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.filter-bar__option),
+      :where(.filter-bar__chip-label),
+      :where(.filter-bar__select),
+      :where(.filter-bar__submit),
+      :where(.filter-bar__reset),
+      :where(.filter-bar__empty) {
+        border: 1px solid CanvasText;
+      }
+
+      :where(.filter-bar__option[aria-pressed="true"]),
+      :where(.filter-bar__option[aria-current="true"]),
+      :where(.filter-bar__option[aria-current="page"]),
+      :where(.filter-bar__native-input:checked) + :where(.filter-bar__chip-label) {
+        background-color: Highlight;
+        border-color: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+      }
+    }
+
+    @media print {
+      :where(.filter-bar__form),
+      :where(.filter-bar__controls),
+      :where(.filter-bar__reset) {
+        display: none;
+      }
+    }
+  }
+</style>

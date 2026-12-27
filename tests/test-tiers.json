@@ -575,6 +575,10 @@
     "tier": "unit",
     "reason": "PopoverMenu label/option/href/anchor-ident helpers, viewport-clamped LTR/RTL/390px positioning math, native popover and non-popover controller state machine, zero-JS <details> and fallbackHref upgrades, View Transitions and BFCache teardown, and strict CSS guardrails; no browser"
   },
+  "filter-bar.test.mjs": {
+    "tier": "unit",
+    "reason": "FilterBar label/param/href helpers, URL query parsing and serialization, multi-facet AND/OR matching, locale/type-aware sorting, form/links controller state machine, popstate/Announcer/empty-state focus return, View Transitions and BFCache teardown, and strict CSS guardrails; no browser"
+  },
   "wayfinding.test.mjs": {
     "tier": "unit",
     "reason": "Zero-JS Pagination and Breadcrumbs helpers (range windowing, ellipsis suppression, URL sanitization, localized labels, BreadcrumbList JSON-LD and XSS escaping), zero-script markup contracts, and strict CSS guardrails; no browser"

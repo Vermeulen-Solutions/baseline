@@ -16,7 +16,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `EmDashImage`, `EditorialImage`, `PhotoGallery`, `RichText` | EmDash (static has its own `RichText`) | CMS images, Portable Text, justified galleries | [Responsive media](#responsive-media), [PhotoGallery](#justified-photogallery-css-flexbox-engine) |
 | `PartnersPanel`, `LogoTicker` | All | Partner/logo grids and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
 | `Form`, `FormError` | All | Progressively enhanced forms, error summaries | [Forms](#progressively-enhanced-forms), [Form recovery](#form-recovery-and-error-summaries) |
-| `Tabs`, `MegaMenu`, `Modal`, `Carousel`, `PopoverMenu`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
+| `Tabs`, `MegaMenu`, `Modal`, `Carousel`, `PopoverMenu`, `FilterBar`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
 | `Analytics`, `ConsentBanner`, `VideoEmbed`, `MapEmbed` | All | Consent-aware analytics, click-to-load embeds | [Analytics, consent and embeds](#analytics-consent-and-embeds) |
 | `Heading`, `TableOfContents`, `Pagination`, `Breadcrumbs`, `Callout`, `Steps` | All | Content navigation, wayfinding, and structure | [Content navigation](#content-navigation-and-structured-primitives) |
@@ -584,6 +584,58 @@ import PopoverMenu from '../components/PopoverMenu.astro';
 - **Zero-JS fallback:** By default, the component renders a native `<details>` / `<summary>` disclosure positioned with logical CSS so it opens and closes with 0 KB of client JavaScript; JavaScript upgrades the panel in place to `popover="auto"` without duplicating slot markup. Passing a safe `fallbackHref` switches the zero-JS state to an ordinary `<a href>` link (hiding the JS trigger and panel until enhancement mounts), rejecting unsafe URL schemes.
 - **Keyboard, dismissal, and stacking:** `Enter` and `Space` toggle the panel; `ArrowDown` and `ArrowUp` on the trigger open and focus the first or last item; inside the open panel, `Tab` / `Shift+Tab` stay native while `ArrowDown`, `ArrowUp`, `Home`, and `End` cycle focusable items without hijacking form inputs. `Escape` closes the panel and restores focus to the trigger (`preventScroll: true`), closing an inner `PopoverMenu` inside an open `Modal` without dismissing the parent dialog. Outside clicks light-dismiss natively (and via a document `pointerdown` fallback when Popover API is absent), focus-leave closes when tabbing past the panel, and `closeOnSelect` (default `true`) closes on activating links or buttons unless opted out per item with `data-popover-keep-open` or per instance with `closeOnSelect={false}`.
 - **Localization, tokens, and lifecycle:** Provide localized `triggerLabel` / `panelLabel` / `labels` on non-English or multilingual sites. Zero-specificity `:where()` rules in `@layer components` keep `margin: 0`, enforce 44px touch targets, provide optional `.popover-menu__list`, `.popover-menu__item`, and `.popover-menu__separator` helpers, and expose `--popover-menu-surface`, `--popover-menu-text`, `--popover-menu-muted`, `--popover-menu-border`, `--popover-menu-border-strong`, `--popover-menu-action`, `--popover-menu-focus`, `--popover-menu-radius`, `--popover-menu-control-radius`, `--popover-menu-shadow`, `--popover-menu-padding`, `--popover-menu-offset`, `--popover-menu-gutter`, `--popover-menu-min-width`, `--popover-menu-max-width`, and `--popover-menu-max-height`. Controllers tear down with `AbortSignal` across Astro View Transitions (`astro:before-swap` / `astro:after-swap` / `astro:page-load`), DOM removal, and BFCache `pagehide` / `pageshow` events, closing open popovers cleanly even inside persisted headers.
+
+### Collection filter and sort (`FilterBar.astro`, `src/lib/filter-bar.ts`)
+
+```astro
+---
+import FilterBar from '../components/FilterBar.astro';
+import Announcer from '../components/Announcer.astro';
+---
+
+<FilterBar
+  id="directory-filters"
+  targetId="directory-list"
+  mode="form"
+  label="Directory filters"
+  facets={[
+    {
+      param: 'category',
+      label: 'Category',
+      options: [
+        { value: 'all', label: 'All' },
+        { value: 'guides', label: 'Guides' },
+        { value: 'workshops', label: 'Workshops' },
+      ],
+    },
+    {
+      param: 'topic',
+      label: 'Topics',
+      multiple: true,
+      matchMode: 'any',
+      options: [
+        { value: 'a11y', label: 'Accessibility' },
+        { value: 'css', label: 'CSS' },
+      ],
+    },
+  ]}
+  sortOptions={[
+    { value: 'default', label: 'Featured' },
+    { value: 'title-asc', label: 'Title A-Z', by: 'title', direction: 'asc', type: 'text' },
+    { value: 'date-desc', label: 'Newest first', by: 'date', direction: 'desc', type: 'date' },
+  ]}
+/>
+<ul id="directory-list">
+  <li data-filter-bar-item data-facet-category="guides" data-facet-topic="a11y css" data-sort-title="Accessible Forms" data-sort-date="2026-05-12">Accessible Forms</li>
+</ul>
+<Announcer id="site-announcer" />
+```
+
+- **Zero-JS baselines (`mode="form"` and `mode="links"`):** `mode="form"` (default) renders a `<form method="get">` with `<button type="submit" aria-pressed>` for single-facet button bars, `<fieldset>` + radio/checkbox chips or `<select>` for multi-facet filters, an optional sort `<select>`, a zero-JS submit button (`labels.apply`, hidden once JS enhances unless `autoApply={false}`), and a real reset `<a href>`. `mode="links"` renders real `<a href>` facet links carrying `aria-current="true"` on active choices (computing every link URL from the full active filter and sort state so multi-facet combinations work with 0 KB JS) plus an optional GET sort form carrying hidden active-facet inputs. When no client-tagged `[data-filter-bar-item]` elements exist on the page (server-filtered archives), links and GET submissions navigate natively without interception.
+- **URL query sync and history (`popstate`):** With `syncUrl={true}` (default) and `historyMode="push"` (default, or `"replace"`), filter, sort, and reset updates synchronize `window.location.search` while preserving unrelated query parameters and fragments and stripping default values for clean shareable links. Direct loads of shared URLs hydrate immediately, browser Back and Forward restore exact states through `popstate`, and `pushState(null, ...)` stays compatible with Astro `<ClientRouter />`.
+- **Multi-facet matching and stable sorting:** Tag items in `#targetId` (or inside `<FilterBar>`'s default slot) with `data-filter-bar-item`, `data-facet-<param>="token1 token2"`, and optional `data-sort-<by>`. Different facets combine with AND logic; multi-select facets support `matchMode="any"` (OR, default) or `"all"` (AND). Sorting supports locale-aware `'text'` (`Intl.Collator`), `'number'`, and `'date'`, places missing or invalid values last regardless of direction, and preserves original server-rendered order on ties and when reset to `defaultSort`.
+- **Live announcements, empty state, and reset focus:** Result counts render in `.filter-bar__count` and announce politely through `Announcer` (`announcerId`, default `'site-announcer'`, with an internal polite live-region fallback when no `Announcer` is mounted), including localized `sortedStatus` when sort order changes. When 0 items match, `.filter-bar__empty` (or `slot="empty"`, or external `emptyId`) displays an explicit empty state with a reset control; activating Reset restores all items and returns keyboard focus to the first focusable filter control if the triggered reset control becomes hidden.
+- **Localization, RTL, tokens, and lifecycle:** Pass localized `label` / `labelledBy` / `labels` (`region`, `sort`, `apply`, `reset`, `count`, `countOne`, `countZero`, `sortedStatus`, `emptyTitle`, `emptyDescription`) on non-English or multilingual sites. Zero-specificity `:where()` rules in `@layer components` use logical CSS properties for automatic RTL mirroring, keep `margin: 0`, enforce 44px touch targets, support `forced-colors: active` and print media, and expose `--filter-bar-surface`, `--filter-bar-text`, `--filter-bar-muted`, `--filter-bar-border`, `--filter-bar-border-strong`, `--filter-bar-action`, `--filter-bar-on-action`, `--filter-bar-focus`, `--filter-bar-radius`, `--filter-bar-control-radius`, `--filter-bar-pill-radius`, `--filter-bar-gap`, and `--filter-bar-control-height`. Controllers tear down with `AbortSignal` across Astro View Transitions (`astro:before-swap` / `astro:after-swap` / `astro:page-load`), DOM removal, and BFCache `pageshow` restoration.
 
 ### Copy button and live announcer (`CopyButton.astro`, `Announcer.astro`)
 

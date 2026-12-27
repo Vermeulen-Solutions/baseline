@@ -47,6 +47,7 @@ let paginationMod;
 let breadcrumbsMod;
 let carouselMod;
 let popoverMenuMod;
+let filterBarMod;
 
 test.before(async () => {
   // Use a minimal CMS-free configuration (configFile: false) so primitive rendering tests retain isolation
@@ -66,6 +67,7 @@ test.before(async () => {
   breadcrumbsMod = await server.ssrLoadModule('./src/components/Breadcrumbs.astro');
   carouselMod = await server.ssrLoadModule('./src/components/Carousel.astro');
   popoverMenuMod = await server.ssrLoadModule('./src/components/PopoverMenu.astro');
+  filterBarMod = await server.ssrLoadModule('./src/components/FilterBar.astro');
 });
 
 test.after(async () => {
@@ -530,5 +532,156 @@ test('PopoverMenu renders zero-JS <details> and fallbackHref modes, localized la
   await assert.rejects(
     () => container.renderToString(popoverMenuMod.default, { props: { id: 'bad-href', triggerLabel: 'Share', fallbackHref: 'javascript:alert(1)' } }),
     /unsafe or invalid "fallbackHref"/,
+  );
+});
+
+test('FilterBar renders zero-JS form and links modes, multi-facet controls, custom empty slot, and validates props', async () => {
+  const formHtml = await container.renderToString(filterBarMod.default, {
+    props: {
+      id: 'dir-filter',
+      targetId: 'dir-list',
+      mode: 'form',
+      action: '/directory/',
+      label: 'Filtres du répertoire',
+      labels: {
+        sort: 'Trier par',
+        apply: 'Appliquer',
+        reset: 'Réinitialiser',
+        count: '{visible} sur {total} éléments',
+        emptyTitle: 'Aucun résultat',
+      },
+      facets: [
+        {
+          param: 'category',
+          label: 'Catégorie',
+          options: [
+            { value: 'all', label: 'Tous' },
+            { value: 'guide', label: 'Guides', count: 4 },
+          ],
+        },
+      ],
+      sortOptions: [
+        { value: 'default', label: 'Par défaut' },
+        { value: 'title-asc', label: 'Titre A-Z', by: 'title', direction: 'asc', type: 'text' },
+      ],
+      initialFilters: { category: 'guide' },
+      initialTotal: 10,
+      initialVisible: 4,
+    },
+  });
+
+  const formDoc = parse(formHtml);
+  const formRoot = queryOne(formDoc, n => n.tagName === 'section' && getAttr(n, 'id') === 'dir-filter');
+  assert.ok(formRoot, 'FilterBar form root renders');
+  assert.equal(getAttr(formRoot, 'aria-label'), 'Filtres du répertoire');
+  assert.equal(getAttr(formRoot, 'data-filter-bar-mode'), 'form');
+  assert.equal(getAttr(formRoot, 'data-filter-bar-has-active'), 'true');
+
+  const formEl = queryOne(formRoot, n => n.tagName === 'form');
+  assert.ok(formEl);
+  assert.equal(getAttr(formEl, 'method'), 'get');
+  assert.equal(getAttr(formEl, 'action'), '/directory/');
+
+  const pressedBtn = queryOne(formRoot, n => n.tagName === 'button' && getAttr(n, 'data-filter-value') === 'guide');
+  assert.ok(pressedBtn);
+  assert.equal(getAttr(pressedBtn, 'aria-pressed'), 'true');
+  assert.equal(getAttr(pressedBtn, 'aria-controls'), 'dir-list');
+
+  const countNode = queryOne(formRoot, n => getAttr(n, 'data-filter-bar-count') !== undefined);
+  assert.match(getTextContent(countNode), /4 sur 10 éléments/);
+
+  const resetAnchor = queryOne(formRoot, n => n.tagName === 'a' && getAttr(n, 'data-filter-bar-reset') !== undefined);
+  assert.ok(resetAnchor);
+  assert.equal(getAttr(resetAnchor, 'href'), '/directory/');
+  assert.equal(getAttr(resetAnchor, 'hidden'), undefined, 'Reset link visible when initial filter active');
+
+  // Links mode with multi-facet + custom empty slot + zero-JS sort form
+  const linksHtml = await container.renderToString(filterBarMod.default, {
+    props: {
+      id: 'archive-links',
+      mode: 'links',
+      action: '/archive/',
+      as: 'nav',
+      label: 'Archive filters',
+      facets: [
+        {
+          param: 'type',
+          label: 'Type',
+          options: [
+            { value: 'all', label: 'All' },
+            { value: 'note', label: 'Notes' },
+          ],
+        },
+        {
+          param: 'tag',
+          label: 'Tags',
+          multiple: true,
+          options: [
+            { value: 'css', label: 'CSS' },
+            { value: 'a11y', label: 'Accessibility' },
+          ],
+        },
+      ],
+      initialFilters: { type: 'note', tag: ['css'] },
+      initialTotal: 5,
+      initialVisible: 0,
+    },
+    slots: {
+      default: '<ul role="list"><li data-filter-bar-item data-facet-type="note" data-facet-tag="a11y">Item</li></ul>',
+      empty: '<p class="custom-empty">Custom empty state</p>',
+    },
+  });
+  const linksDoc = parse(linksHtml);
+  const linksRoot = queryOne(linksDoc, n => n.tagName === 'nav' && getAttr(n, 'id') === 'archive-links');
+  assert.ok(linksRoot, 'FilterBar nav root renders in links mode');
+  const currentNote = queryOne(linksRoot, n => n.tagName === 'a' && getAttr(n, 'data-filter-value') === 'note');
+  assert.equal(getAttr(currentNote, 'aria-current'), 'true');
+  const a11yLink = queryOne(linksRoot, n => n.tagName === 'a' && getAttr(n, 'data-filter-value') === 'a11y');
+  assert.equal(getAttr(a11yLink, 'href'), '/archive/?type=note&tag=css&tag=a11y', 'Multi-facet link preserves active facets');
+  const emptyWrap = queryOne(linksRoot, n => getAttr(n, 'data-filter-bar-empty') !== undefined);
+  assert.equal(getAttr(emptyWrap, 'hidden'), undefined, 'Empty state renders unhidden when initialVisible is 0');
+  assert.match(getTextContent(emptyWrap), /Custom empty state/);
+
+  // Prop validation errors
+  await assert.rejects(
+    () => container.renderToString(filterBarMod.default, { props: { id: '' } }),
+    /explicit "id"/,
+  );
+  await assert.rejects(
+    () => container.renderToString(filterBarMod.default, { props: { id: 'bad-action', action: 'javascript:alert(1)' } }),
+    /unsafe or invalid "action"/,
+  );
+  await assert.rejects(
+    () => container.renderToString(filterBarMod.default, {
+      props: {
+        id: 'bad-opt',
+        mode: 'links',
+        facets: [{ param: 'cat', label: 'Cat', options: [{ value: 'x', label: 'X', href: 'data:text/html,x' }] }],
+      },
+    }),
+    /unsafe or invalid "href"/,
+  );
+  await assert.rejects(
+    () => container.renderToString(filterBarMod.default, {
+      props: {
+        id: 'dup-facet',
+        facets: [
+          { param: 'cat', label: 'Cat 1', options: [] },
+          { param: 'cat', label: 'Cat 2', options: [] },
+        ],
+      },
+    }),
+    /duplicate facet param/,
+  );
+  await assert.rejects(
+    () => container.renderToString(filterBarMod.default, {
+      props: {
+        id: 'sort-collision',
+        sortParam: 'cat',
+        facets: [{ param: 'cat', label: 'Cat', options: [] }],
+        sortOptions: [{ value: 'default', label: 'Default' }],
+      },
+    }),
+    /collides with a facet param/,
   );
 });
