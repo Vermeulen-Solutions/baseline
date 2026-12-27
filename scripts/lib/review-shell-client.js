@@ -157,6 +157,7 @@
     railOpen = Boolean(open);
     document.body.dataset.rail = railOpen ? 'open' : 'closed';
     railToggle.setAttribute('aria-expanded', String(railOpen));
+    if (tuneToggle) tuneToggle.setAttribute('aria-pressed', String(railOpen && activeTab === 'design'));
     if (!railOpen && activeTab === 'design') disarmTunePick();
     window.requestAnimationFrame(() => syncFit());
   };
@@ -2869,8 +2870,29 @@
     const ifrBottom = Math.round(ifrRect.bottom - colRect.top);
     const ordered = ready.slice().sort((a, b) => (a.id === activeRemixId ? -1 : (b.id === activeRemixId ? 1 : 0)));
     const placedStrips = [];
+    const sectionHeadings = [];
+    const headingByRemix = new Map();
+    for (const m of ordered) {
+      const info = lastVariantRects.get(m.id);
+      if (!info || info.missing || !info.visible || !info.rect || !info.headingRect) continue;
+      const r = info.rect;
+      const hr = info.headingRect;
+      const sx = ifrRect.width / Math.max(1, r.vw || ifrRect.width);
+      const sy = ifrRect.height / Math.max(1, r.vh || ifrRect.height);
+      const hBox = {
+        left: Math.round(ifrLeft + hr.left * sx) - 4,
+        top: Math.round(ifrTop + hr.top * sy) - 4,
+        right: Math.round(ifrLeft + (hr.left + hr.width) * sx) + 4,
+        bottom: Math.round(ifrTop + (hr.top + hr.height) * sy) + 4,
+      };
+      sectionHeadings.push(hBox);
+      headingByRemix.set(m.id, hBox);
+    }
     const overlapsAny = (cand) => placedStrips.some((p) => (
       cand.left < p.right + 6 && cand.right + 6 > p.left && cand.top < p.bottom + 6 && cand.bottom + 6 > p.top
+    ));
+    const overlapsHeadings = (cand) => sectionHeadings.some((h) => (
+      cand.left < h.right && cand.right > h.left && cand.top < h.bottom && cand.bottom > h.top
     ));
     let rendered = 0;
     for (const m of ordered) {
@@ -2978,34 +3000,48 @@
       remixStripLayer.appendChild(strip);
       const stripW = Math.min(availStripW, Math.max(120, Math.ceil(strip.offsetWidth || 200)));
       const stripH = Math.max(30, Math.ceil(strip.offsetHeight || 33));
-      const clampTop = (t) => Math.max(minStripTop, Math.min(Math.max(minStripTop, ifrBottom - stripH - 54), Math.round(t)));
+      const maxTop = Math.max(minStripTop, ifrBottom - stripH - 54);
+      const clampTop = (t) => Math.max(minStripTop, Math.min(maxTop, Math.round(t)));
       // Align right inside section bounds to stay clear of left-aligned section headings.
       const stripLeft = Math.max(ifrLeft + 4, Math.min(ifrRight - stripW - 4, visRight - stripW - 6));
+      const ownHeading = headingByRemix.get(m.id) || null;
+      const step = stripH + 8;
+      const rawCandidates = [];
       let preferredTop;
       if (isInsertHidden) {
         const edgeY = m.insertPosition === 'before' ? visTop : visBottom;
         preferredTop = clampTop(m.insertPosition === 'before' ? edgeY - stripH - 4 : edgeY - Math.round(stripH / 2));
+        rawCandidates.push(preferredTop, preferredTop + step, preferredTop - step, preferredTop + step * 2, preferredTop - step * 2);
       } else {
-        preferredTop = clampTop(visTop + 6);
+        const aboveRaw = visTop - stripH - 4;
+        if (aboveRaw >= minStripTop) rawCandidates.push(aboveRaw);
+        const topInside = visTop + 6;
+        const bottomInside = visBottom - stripH - 6;
+        preferredTop = aboveRaw >= minStripTop ? clampTop(aboveRaw) : clampTop(topInside);
+        rawCandidates.push(topInside);
+        if (bottomInside >= minStripTop) rawCandidates.push(bottomInside);
+        if (ownHeading && ownHeading.bottom + 4 <= visBottom - stripH) rawCandidates.push(ownHeading.bottom + 4);
+        rawCandidates.push(topInside + step, bottomInside - step, topInside + step * 2, bottomInside + step, topInside - step);
       }
-      const makeRect = (topVal) => ({ left: stripLeft, top: topVal, right: stripLeft + stripW, bottom: topVal + stripH });
-      let placed = makeRect(preferredTop);
-      if (overlapsAny(placed)) {
-        let resolved = null;
-        for (const delta of [stripH + 8, -(stripH + 8), (stripH + 8) * 2, -((stripH + 8) * 2)]) {
-          const nextTop = clampTop(preferredTop + delta);
-          const cand = makeRect(nextTop);
-          if (!overlapsAny(cand) && Math.abs(nextTop - preferredTop) <= Math.max(80, visBottom - visTop)) {
-            resolved = cand;
-            break;
-          }
-        }
-        if (resolved) {
-          placed = resolved;
-        } else if (rendered > 0) {
+      const maxDrift = Math.max(100, (visBottom - visTop) + stripH + 20);
+      const seenTops = new Set();
+      const candRects = [];
+      for (const rawT of rawCandidates) {
+        const t = clampTop(rawT);
+        if (seenTops.has(t)) continue;
+        seenTops.add(t);
+        if (Math.abs(t - preferredTop) > maxDrift) continue;
+        candRects.push({ left: stripLeft, top: t, right: stripLeft + stripW, bottom: t + stripH });
+      }
+      let placed = candRects.find((c) => !overlapsAny(c) && !overlapsHeadings(c))
+        || candRects.find((c) => !overlapsAny(c))
+        || null;
+      if (!placed) {
+        if (rendered > 0) {
           strip.remove();
           continue;
         }
+        placed = { left: stripLeft, top: preferredTop, right: stripLeft + stripW, bottom: preferredTop + stripH };
       }
       strip.style.top = placed.top + 'px';
       strip.style.left = placed.left + 'px';
@@ -3283,6 +3319,14 @@
     if (!orderBaseline.length || orderCurrent.length !== orderBaseline.length) return false;
     return orderCurrent.some((s, i) => s.selector !== orderBaseline[i].selector);
   };
+  const isCommentDispatched = (c, lastSentMs) => {
+    if (!c) return false;
+    if (c.status === 'acknowledged') return true;
+    if (c.sentAt) return true;
+    if (!lastSentMs) return false;
+    const effectiveMs = Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0);
+    return effectiveMs > 0 && effectiveMs <= lastSentMs;
+  };
   const renderSendManifest = () => {
     if (!sendManifestEl) return;
     const designPending = collectPendingDesignChanges();
@@ -3290,7 +3334,7 @@
     const all = cachedComments || [];
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
     const lastSentMs = lastStore?.lastSentAt ? Date.parse(lastStore.lastSentAt) : 0;
-    const unsent = open.filter((c) => c.kind !== 'doubt' && c.status === 'open' && !c.sentAt && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = open.filter((c) => c.kind !== 'doubt' && c.status === 'open' && !isCommentDispatched(c, lastSentMs)).length;
     const unsentDoubts = open.filter((c) => c.kind === 'doubt' && c.resolution?.choice && (!lastSentMs || (Date.parse(c.resolution.resolvedAt || c.updatedAt || '') || 0) > lastSentMs)).length;
     const unsentLearnings = (lastStore?.learnings || []).filter(
       (l) => l.status !== 'proposed' && l.status !== 'applied' && (!lastSentMs || (Date.parse(l.decidedAt || l.updatedAt || '') || 0) > lastSentMs),
@@ -3537,9 +3581,7 @@
     if (c.status === 'acknowledged') return { key: 'working', label: 'Working' };
     if (c.status === 'resolved') return { key: 'resolved', label: 'Resolved' };
     if (c.status === 'dismissed') return { key: 'dismissed', label: 'Dismissed' };
-    const createdMs = Date.parse(c.createdAt || '') || 0;
-    const dispatched = Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
-    return dispatched ? { key: 'sent', label: 'Sent' } : { key: 'draft', label: 'Draft' };
+    return isCommentDispatched(c, lastSentMs) ? { key: 'sent', label: 'Sent' } : { key: 'draft', label: 'Draft' };
   };
 
   const formatNoteKindBadge = (c) => {
@@ -3628,17 +3670,30 @@
     const all = Array.isArray(s?.comments) ? s.comments : [];
     const lastSentMs = s?.lastSentAt ? Date.parse(s.lastSentAt) : 0;
     const regularOpen = all.filter((c) => c.kind !== 'doubt' && c.status !== 'resolved' && c.status !== 'dismissed');
-    const sentOpen = regularOpen.filter((c) => {
-      if (c.status === 'acknowledged') return true;
-      const createdMs = Date.parse(c.createdAt || '') || 0;
-      return Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
-    });
+    const sentOpen = regularOpen.filter((c) => isCommentDispatched(c, lastSentMs));
     const ackedCount = sentOpen.filter((c) => c.status === 'acknowledged').length;
     const resolvedSinceSend = lastSentMs > 0
-      ? all.filter((c) => c.kind !== 'doubt' && (c.status === 'resolved' || c.status === 'dismissed') && (Date.parse(c.updatedAt || '') || 0) >= lastSentMs && (Date.parse(c.createdAt || '') || 0) <= lastSentMs)
+      ? all.filter((c) => c.kind !== 'doubt'
+        && c.variantDecision?.action !== 'discard'
+        && (c.status === 'resolved' || c.status === 'dismissed')
+        && (Date.parse(c.updatedAt || '') || 0) >= lastSentMs
+        && Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0) <= lastSentMs)
       : [];
     const doneCount = resolvedSinceSend.length;
     const totalRound = sentOpen.length + doneCount;
+    const sentDoubts = lastSentMs > 0
+      ? all.filter((c) => c.kind === 'doubt' && c.status !== 'resolved' && c.status !== 'dismissed' && c.resolution?.choice && (Date.parse(c.resolution.resolvedAt || c.updatedAt || '') || 0) <= lastSentMs).length
+      : 0;
+    const sentLearnings = lastSentMs > 0
+      ? (s?.learnings || []).filter((l) => l.status !== 'proposed' && l.status !== 'applied' && (Date.parse(l.decidedAt || l.updatedAt || '') || 0) <= lastSentMs).length
+      : 0;
+    const sentRetirements = lastSentMs > 0
+      ? (s?.retirements || []).filter((r) => r.status === 'open' && (Date.parse(r.createdAt || '') || 0) <= lastSentMs).length
+      : 0;
+    const sentAssumptions = lastSentMs > 0
+      ? (s?.assumptionDecisions || []).filter((a) => (a.status === 'confirmed' || a.status === 'rejected') && (Date.parse(a.decidedAt || a.updatedAt || '') || 0) <= lastSentMs).length
+      : 0;
+    const sentDecisions = sentDoubts + sentLearnings + sentRetirements + sentAssumptions;
 
     let state = 'idle';
     let bannerText = '';
@@ -3660,6 +3715,11 @@
       bannerText = 'Round complete · ' + doneCount + ' resolved';
       pillText = doneCount + ' resolved';
       titleText = 'All ' + doneCount + ' note(s) from the last round have been handled. Expand Resolved last round to inspect.';
+    } else if (sentDecisions > 0) {
+      state = 'waiting';
+      bannerText = 'Sent · waiting for agent (' + sentDecisions + ' ' + (sentDecisions === 1 ? 'decision' : 'decisions') + ')';
+      pillText = 'Sent · waiting for agent';
+      titleText = sentDecisions + ' sent review decision(s) waiting for agent pickup.';
     } else if (lastSentMs > 0 && (s?.direction || (s?.mark !== null && s?.mark !== undefined) || s?.sendNote)) {
       const dirLabels = { approve: 'Approved', on_track: 'On track', refine: 'Refine', rethink: 'Rethink' };
       const parts = [];
@@ -3812,7 +3872,7 @@
     const regularOpen = open.filter((c) => c.kind !== 'doubt');
     renderDoubts(openDoubts);
     const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
-    const unsent = regularOpen.filter((c) => c.status === 'open' && !c.sentAt && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = regularOpen.filter((c) => c.status === 'open' && !isCommentDispatched(c, lastSentMs)).length;
     dockCount.textContent = String(open.length);
     dockUnsent.textContent = String(unsent);
     dockUnsent.hidden = unsent === 0;
@@ -3970,9 +4030,7 @@
     }
     const classify = (c) => {
       if (c.status === 'acknowledged') return 'active';
-      const createdMs = Date.parse(c.createdAt || '') || 0;
-      const dispatched = Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
-      return dispatched ? 'waiting' : 'queued';
+      return isCommentDispatched(c, lastSentMs) ? 'waiting' : 'queued';
     };
     const reversed = candidates.slice().reverse();
     const pending = reversed.find((c) => classify(c) === 'active')

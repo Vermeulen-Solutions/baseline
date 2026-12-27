@@ -1143,9 +1143,7 @@
         suppressClsForSwap();
         this._withMotionAndBehaviourRefresh(() => {
           let anchor = record?.origNode?.isConnected ? record.origNode : null;
-          if (!anchor && sel) {
-            try { anchor = document.querySelector(sel); } catch { anchor = null; }
-          }
+          if (!anchor && sel) anchor = this._resolveAnchorBySelector(sel);
           if (!anchor || !anchor.parentElement) {
             missingAnchor = true;
             return null;
@@ -1240,6 +1238,22 @@
       }
     }
 
+    _resolveAnchorBySelector(sel) {
+      if (!sel) return null;
+      try {
+        const direct = document.querySelector(sel);
+        if (direct && direct.isConnected) return direct;
+      } catch {}
+      if (this._variantOriginals) {
+        for (const rec of this._variantOriginals.values()) {
+          if (rec && rec.mode !== 'insert' && rec.selector === sel && rec.hostNode?.isConnected) {
+            return rec.hostNode;
+          }
+        }
+      }
+      return null;
+    }
+
     _postVariantRects() {
       if (!this._shellHosted || !Array.isArray(this._variantTargets) || !this._variantTargets.length) return;
       const vh = window.innerHeight || 0;
@@ -1259,7 +1273,7 @@
         const record = this._variantOriginals?.get?.(t.id);
         let el = record?.hostNode?.isConnected ? record.hostNode : (record?.origNode?.isConnected ? record.origNode : null);
         if (!el && t.selector) {
-          try { el = document.querySelector(t.selector); } catch { el = null; }
+          el = this._resolveAnchorBySelector(t.selector);
         }
         if (!el || !el.isConnected) {
           rects.push({ remixId: t.id, missing: true, visible: false, rect: null, stickyHeaderBottom });
@@ -1267,6 +1281,21 @@
         }
         const r = el.getBoundingClientRect();
         const visible = r.height > 8 && r.width > 8 && r.bottom > 16 && r.top < vh - 16;
+        let headingRect = null;
+        try {
+          const hEl = el.querySelector?.('h1, h2, h3');
+          if (hEl && !hEl.closest('baseline-review-overlay')) {
+            const hr = hEl.getBoundingClientRect();
+            if (hr.width > 4 && hr.height > 4) {
+              headingRect = {
+                left: Math.round(hr.left),
+                top: Math.round(hr.top),
+                width: Math.round(hr.width),
+                height: Math.round(hr.height),
+              };
+            }
+          }
+        } catch {}
         rects.push({
           remixId: t.id,
           missing: false,
@@ -1275,6 +1304,7 @@
           mode: t.mode === 'insert' ? 'insert' : 'replace',
           insertPosition: t.insertPosition === 'before' ? 'before' : 'after',
           insertActive: Boolean(record?.hostNode?.isConnected),
+          ...(headingRect ? { headingRect } : {}),
           rect: {
             left: Math.round(r.left),
             top: Math.round(r.top),
@@ -2761,7 +2791,12 @@
         this._notify('Switch Stress back to Real before editing copy');
         return;
       }
-      const el = resolveSemanticTarget(rawEl) || rawEl;
+      const resolved = resolveSemanticTarget(rawEl);
+      const isSafeResolved = resolved
+        && !/^(SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|BODY|HTML|FORM|UL|OL|TABLE)$/.test(resolved.tagName)
+        && (isSplitTextHost(resolved) || !resolved.querySelector?.('section,main,article,header,footer,nav,aside,div,ul,ol,li,table,form,blockquote,h1,h2,h3,h4,h5,h6,p'));
+      const el = isSafeResolved ? resolved : rawEl;
+      if (!el || /^(SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|BODY|HTML|FORM|UL|OL|TABLE)$/.test(el.tagName)) return;
       this._cancelActiveCopyEdit(true);
       const isSplit = isSplitTextHost(el);
       const before = (isSplit ? (el.getAttribute('aria-label')?.trim() || rawCopyText(el)) : rawCopyText(el)).replace(/\s+/g, ' ').trim();

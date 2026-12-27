@@ -144,7 +144,7 @@
       const href = String(link.getAttribute('href') || '').trim();
       const cls = String(link.className || '');
       if (/^#(?:main|content|main-content)/i.test(href) || /\bskip\b/i.test(cls)) return false;
-      if (/^(?:\/|\.\/|index\.html?|\/[a-z]{2}(?:-[a-z]{2})?\/?|#top|#)$/i.test(href)) return true;
+      if (/^(?:\/(?:#(?:top)?)?|\.\/(?:#(?:top)?)?|\/?index\.html?(?:#(?:top)?)?|\/[a-z]{2}(?:-[a-z]{2})?\/?(?:#(?:top)?)?|#top|#)$/i.test(href)) return true;
       if (/\b(?:logo|brand|wordmark|home|site-title|site-name)\b/i.test(cls)) return true;
       if (/\bhome\b/i.test(String(link.getAttribute('aria-label') || ''))) return true;
       return false;

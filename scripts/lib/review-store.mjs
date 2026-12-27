@@ -22,6 +22,26 @@ export function isActiveStatus(status) {
   return status !== 'resolved' && status !== 'dismissed';
 }
 
+export function nextStoreTimestamp(currentStore) {
+  let maxMs = 0;
+  if (currentStore && typeof currentStore === 'object') {
+    for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt]) {
+      const ms = raw ? Date.parse(raw) : 0;
+      if (ms > maxMs) maxMs = ms;
+    }
+    const comments = Array.isArray(currentStore.comments) ? currentStore.comments : [];
+    for (let i = Math.max(0, comments.length - 8); i < comments.length; i++) {
+      const item = comments[i];
+      if (!item) continue;
+      for (const raw of [item.createdAt, item.updatedAt, item.sentAt, item.reopenedAt]) {
+        const ms = raw ? Date.parse(raw) : 0;
+        if (ms > maxMs) maxMs = ms;
+      }
+    }
+  }
+  return new Date(Math.max(Date.now(), maxMs + 1)).toISOString();
+}
+
 export function emptyStore() {
   return {
     version: 1,
