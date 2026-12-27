@@ -12,6 +12,7 @@ import {
   computePopoverPosition,
   getPopoverMenuController,
   initPopoverMenus,
+  isAnchoredRectAligned,
   isRectWithinViewport,
   normalizePopoverAlign,
   normalizePopoverPlacement,
@@ -760,7 +761,7 @@ test('PopoverMenuController supports fallbackHref link mode, non-Popover-API fal
   }
 });
 
-test('PopoverMenuController uses CSS Anchor Positioning when supported and falls back when rect overflows viewport', () => {
+test('PopoverMenuController uses CSS Anchor Positioning when supported and falls back when rect overflows viewport or detaches from trigger', () => {
   const env = createFakeEnvironment({
     nativePopover: true,
     cssAnchor: true,
@@ -777,7 +778,7 @@ test('PopoverMenuController uses CSS Anchor Positioning when supported and falls
     initPopoverMenus(env.documentMock);
     const controller = getPopoverMenuController(root);
 
-    // Fits comfortably inside 390px viewport -> keeps anchor mode
+    // Fits comfortably inside 390px viewport and aligns with trigger -> keeps anchor mode
     controller.open();
     assert.equal(controller.currentPositioningMode, 'anchor');
     assert.equal(panel.getAttribute('data-popover-positioning'), 'anchor');
@@ -788,6 +789,129 @@ test('PopoverMenuController uses CSS Anchor Positioning when supported and falls
     assert.equal(controller.currentPositioningMode, 'fallback');
     assert.equal(panel.getAttribute('data-popover-positioning'), 'fallback');
     assert.ok(Number.parseInt(panel.style.getPropertyValue('--popover-menu-left'), 10) <= 182);
+
+    // Scrolling while already in fallback mode updates coordinates without thrashing back to anchor
+    const positioningWrites = [];
+    const origSetAttr = panel.setAttribute.bind(panel);
+    panel.setAttribute = (name, value) => {
+      if (name === 'data-popover-positioning') positioningWrites.push(value);
+      return origSetAttr(name, value);
+    };
+    env.windowMock.dispatchEvent({ type: 'scroll', target: env.documentMock });
+    assert.deepEqual(positioningWrites, ['fallback']);
+    panel.setAttribute = origSetAttr;
+
+    // Detached CSS Anchor Positioning (e.g. ancestor transform quirk) falls back to trigger-aligned coordinates
+    panel._rect = { left: 80, top: 110, right: 280, bottom: 230, width: 200, height: 120 };
+    controller.reposition();
+    assert.equal(controller.currentPositioningMode, 'fallback');
+    assert.equal(panel.style.getPropertyValue('--popover-menu-left'), '20px');
+  } finally {
+    env.restore();
+  }
+});
+
+test('isAnchoredRectAligned validates vertical adjacency, edge/center alignment, span-all, and catches detached anchors', () => {
+  const trigger = { left: 72, top: 100, right: 192, bottom: 144, width: 120, height: 44 };
+  // Properly aligned start panel below trigger
+  assert.equal(
+    isAnchoredRectAligned({ left: 72, top: 150, right: 272, bottom: 270, width: 200, height: 120 }, trigger, 'start', 1280),
+    true,
+  );
+  // Properly flip-inline aligned panel (right edge matches trigger right)
+  assert.equal(
+    isAnchoredRectAligned({ left: -8, top: 150, right: 192, bottom: 270, width: 200, height: 120 }, trigger, 'start', 1280),
+    true,
+  );
+  // Detached by ancestor transform (-40px horizontal shift with ample viewport room)
+  assert.equal(
+    isAnchoredRectAligned({ left: 32, top: 150, right: 232, bottom: 270, width: 200, height: 120 }, trigger, 'start', 1280),
+    false,
+  );
+  // Vertically detached from trigger
+  assert.equal(
+    isAnchoredRectAligned({ left: 72, top: 260, right: 272, bottom: 380, width: 200, height: 120 }, trigger, 'start', 1280),
+    false,
+  );
+  // Narrow viewport span-all fallback is accepted when neither inline side fits
+  const narrowTrigger = { left: 100, top: 100, right: 200, bottom: 144, width: 100, height: 44 };
+  assert.equal(
+    isAnchoredRectAligned({ left: 12, top: 150, right: 352, bottom: 270, width: 340, height: 120 }, narrowTrigger, 'start', 390),
+    true,
+  );
+});
+
+test('PopoverMenuController preserves contenteditable keys, restores focus on Escape from non-interactive host, and measures clamped scrollHeight', () => {
+  const env = createFakeEnvironment({
+    nativePopover: true,
+    cssAnchor: false,
+    viewportWidth: 390,
+    viewportHeight: 500,
+  });
+  try {
+    const { root, trigger, panel } = env.buildPopoverDom({
+      id: 'edge-behaviors',
+      triggerRect: { left: 20, top: 340, right: 140, bottom: 384, width: 120, height: 44 },
+      panelWidth: 220,
+      panelHeight: 100,
+    });
+    // Simulate a tall scrollable panel previously clamped to 100px offsetHeight with 320px scrollHeight
+    panel.offsetHeight = 100;
+    panel.clientHeight = 98;
+    panel.scrollHeight = 320;
+
+    const editable = new FakeElement('div', { id: 'editable-box', contenteditable: '' });
+    panel.appendChild(editable);
+
+    initPopoverMenus(env.documentMock);
+    const controller = getPopoverMenuController(root);
+    controller.open();
+
+    // Because scrollHeight (320) > spaceBelow (102) and spaceAbove (326) > spaceBelow, panel flips to top
+    assert.equal(panel.getAttribute('data-placement'), 'top');
+
+    // ArrowDown inside <div contenteditable> (empty attribute) must NOT hijack focus
+    editable.focus();
+    const arrowEvt = {
+      type: 'keydown',
+      key: 'ArrowDown',
+      target: editable,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() {},
+    };
+    panel.dispatchEvent(arrowEvt);
+    assert.equal(arrowEvt.defaultPrevented, false);
+    assert.equal(env.documentMock.activeElement, editable);
+
+    // Document Escape restores focus to trigger when activeElement is body or non-interactive <main tabindex="-1"> (Safari/WebKit behavior)
+    const mainHost = new FakeElement('main', { id: 'main-content', tabindex: '-1' });
+    env.body.appendChild(mainHost);
+    env.documentMock.activeElement = mainHost;
+    env.documentMock.dispatchEvent({
+      type: 'keydown',
+      key: 'Escape',
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() {},
+    });
+    assert.equal(controller.isOpen, false);
+    assert.equal(env.documentMock.activeElement, trigger);
+
+    // Document Escape does NOT steal focus from an unrelated external interactive input
+    const externalInput = new FakeElement('input', { id: 'external-search', type: 'text' });
+    env.body.appendChild(externalInput);
+    controller.open();
+    env.documentMock.activeElement = externalInput;
+    env.documentMock.dispatchEvent({
+      type: 'keydown',
+      key: 'Escape',
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() {},
+    });
+    assert.equal(controller.isOpen, false);
+    assert.equal(env.documentMock.activeElement, externalInput);
   } finally {
     env.restore();
   }

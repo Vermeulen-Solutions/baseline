@@ -212,6 +212,56 @@ export function isRectWithinViewport(
 }
 
 /**
+ * Returns `true` when a CSS-anchor-positioned `panelRect` is visually attached
+ * to `triggerRect` (vertically adjacent and horizontally aligned or legitimately
+ * clamped via `span-all` on narrow viewports). Catches browser Anchor
+ * Positioning quirks such as transformed ancestors detaching the Top Layer
+ * popover from its trigger.
+ */
+export function isAnchoredRectAligned(
+  panelRect: PopoverRectLike,
+  triggerRect: PopoverRectLike,
+  align: PopoverMenuAlign,
+  viewportWidth: number,
+  gutter = DEFAULT_GUTTER_PX,
+): boolean {
+  if (panelRect.width <= 0 || panelRect.height <= 0) return false;
+  if (triggerRect.width <= 0 || triggerRect.height <= 0) return false;
+
+  const maxGap = 48;
+  const verticalOverlapTolerance = 12;
+  const isBelow =
+    panelRect.top >= triggerRect.bottom - verticalOverlapTolerance &&
+    panelRect.top - triggerRect.bottom <= maxGap;
+  const isAbove =
+    panelRect.bottom <= triggerRect.top + verticalOverlapTolerance &&
+    triggerRect.top - panelRect.bottom <= maxGap;
+  if (!isBelow && !isAbove) return false;
+
+  const edgeTolerance = Math.max(8, panelRect.width * 0.03);
+  const safeGutter = Math.max(0, gutter);
+
+  if (align === 'center') {
+    const triggerCenter = triggerRect.left + triggerRect.width / 2;
+    const panelCenter = panelRect.left + panelRect.width / 2;
+    if (Math.abs(panelCenter - triggerCenter) <= edgeTolerance) return true;
+    return (
+      triggerCenter - panelRect.width / 2 < safeGutter ||
+      triggerCenter + panelRect.width / 2 > viewportWidth - safeGutter
+    );
+  }
+
+  const alignedToLeftEdge = Math.abs(panelRect.left - triggerRect.left) <= edgeTolerance;
+  const alignedToRightEdge = Math.abs(panelRect.right - triggerRect.right) <= edgeTolerance;
+  if (alignedToLeftEdge || alignedToRightEdge) return true;
+
+  return (
+    triggerRect.left + panelRect.width > viewportWidth - safeGutter &&
+    triggerRect.right - panelRect.width < safeGutter
+  );
+}
+
+/**
  * Computes viewport-clamped physical fixed coordinates (`top`, `left`,
  * `maxWidth`, `maxHeight`, and resolved `placement`) for an anchored floating
  * panel. Handles logical `start` / `end` / `center` alignment in both LTR and
@@ -348,7 +398,13 @@ function isTextInputElement(el: HTMLElement | null): boolean {
   if (!el) return false;
   const tag = el.tagName?.toUpperCase();
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return el.getAttribute('contenteditable') === 'true';
+  if (el.isContentEditable) return true;
+  const editableHost = el.closest?.<HTMLElement>('[contenteditable]');
+  if (editableHost) {
+    const value = editableHost.getAttribute('contenteditable')?.trim().toLowerCase();
+    if (value === '' || value === 'true' || value === 'plaintext-only') return true;
+  }
+  return false;
 }
 
 function findTopmostOpenModal(): HTMLElement | null {
@@ -490,21 +546,33 @@ export class PopoverMenuController {
     const trigger = this.trigger!;
     const panel = this.panel!;
 
-    // Track pointerdown/mousedown inside trigger/panel across the full event turn
-    const markPointerInside = () => {
-      this.pointerDownInside = true;
+    // Track pointer press inside trigger/panel until pointer release (with safety fallback)
+    const schedulePointerInsideReset = (delayMs: number) => {
       if (this.pointerDownResetTimer !== null) {
         clearTimeout(this.pointerDownResetTimer);
       }
       this.pointerDownResetTimer = setTimeout(() => {
         this.pointerDownResetTimer = null;
         this.pointerDownInside = false;
-      }, 0);
+      }, delayMs);
+    };
+    const markPointerInside = () => {
+      this.pointerDownInside = true;
+      schedulePointerInsideReset(1000);
+    };
+    const releasePointerInside = () => {
+      if (!this.pointerDownInside) return;
+      schedulePointerInsideReset(0);
     };
     trigger.addEventListener('pointerdown', markPointerInside, { signal });
     trigger.addEventListener('mousedown', markPointerInside, { signal });
     panel.addEventListener('pointerdown', markPointerInside, { signal });
     panel.addEventListener('mousedown', markPointerInside, { signal });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', releasePointerInside, { signal, passive: true });
+      window.addEventListener('pointercancel', releasePointerInside, { signal, passive: true });
+      window.addEventListener('mouseup', releasePointerInside, { signal, passive: true });
+    }
 
     // Native Popover API beforetoggle & toggle lifecycle
     panel.addEventListener(
@@ -711,7 +779,7 @@ export class PopoverMenuController {
           this.close({ restoreFocus: false });
           return;
         }
-        this.reposition();
+        this.reposition({ reprobeAnchor: this.positioningMode !== 'fallback' });
       };
 
       window.addEventListener('resize', onResize, { signal, passive: true });
@@ -744,14 +812,19 @@ export class PopoverMenuController {
     const topModal = findTopmostOpenModal();
     if (topModal && !topModal.contains(this.root)) return;
 
-    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     const focusWasInside = Boolean(
       active &&
         (this.root.contains(active) || (this.panel && this.panel.contains(active))),
     );
+    const focusOnNonInteractiveHost =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      (typeof active.matches === 'function' && !active.matches(FOCUSABLE_SELECTOR));
     event.preventDefault();
     event.stopPropagation();
-    this.close({ restoreFocus: focusWasInside });
+    this.close({ restoreFocus: focusWasInside || focusOnNonInteractiveHost });
   }
 
   private handleDocumentPointerDown(event: Event): void {
@@ -808,12 +881,15 @@ export class PopoverMenuController {
     return { width, height };
   }
 
-  reposition(): void {
+  reposition(options: { reprobeAnchor?: boolean } = {}): void {
     if (!this.panel || !this.trigger || typeof window === 'undefined') return;
     const { width: vw, height: vh } = this.getViewportSize();
+    const reprobeAnchor = options.reprobeAnchor !== false;
 
     const canAnchor =
-      supportsNativePopover(this.panel) && supportsCssAnchorPositioning();
+      reprobeAnchor &&
+      supportsNativePopover(this.panel) &&
+      supportsCssAnchorPositioning();
     if (canAnchor) {
       // First give CSS Anchor Positioning a chance to settle in the Top Layer.
       this.positioningMode = 'anchor';
@@ -825,7 +901,14 @@ export class PopoverMenuController {
 
       if (panelRect.width > 0 && panelRect.height > 0) {
         const fitsViewport = isRectWithinViewport(panelRect, vw, vh, DEFAULT_GUTTER_PX);
-        if (fitsViewport) {
+        const staysAnchored = isAnchoredRectAligned(
+          panelRect,
+          triggerRect,
+          this.align,
+          vw,
+          DEFAULT_GUTTER_PX,
+        );
+        if (fitsViewport && staysAnchored) {
           const actualPlacement: PopoverMenuPlacement =
             panelRect.bottom <= triggerRect.top + 2 ? 'top' : 'bottom';
           this.panel.setAttribute('data-placement', actualPlacement);
@@ -842,12 +925,26 @@ export class PopoverMenuController {
     this.positioningMode = 'fallback';
     this.panel.setAttribute('data-popover-positioning', 'fallback');
 
+    // Clear stale computed max constraints so re-measurement reflects true natural size
+    this.panel.style.removeProperty('--popover-menu-computed-max-width');
+    this.panel.style.removeProperty('--popover-menu-computed-max-height');
+
     const triggerRect = this.trigger.getBoundingClientRect();
     const panelRect = this.panel.getBoundingClientRect();
     const panelWidth =
       this.panel.offsetWidth > 0 ? this.panel.offsetWidth : panelRect.width;
-    const panelHeight =
+    const baseHeight =
       this.panel.offsetHeight > 0 ? this.panel.offsetHeight : panelRect.height;
+    const scrollHeight =
+      typeof this.panel.scrollHeight === 'number' && this.panel.scrollHeight > 0
+        ? this.panel.scrollHeight
+        : 0;
+    const clientHeight =
+      typeof this.panel.clientHeight === 'number' && this.panel.clientHeight > 0
+        ? this.panel.clientHeight
+        : baseHeight;
+    const verticalChrome = Math.max(0, baseHeight - clientHeight);
+    const panelHeight = Math.max(baseHeight, scrollHeight > 0 ? scrollHeight + verticalChrome : 0);
 
     const { width: vw, height: vh } = this.getViewportSize();
     const pos = computePopoverPosition({
@@ -1064,10 +1161,15 @@ export function teardownPopoverMenus(
     }
     const persistEl = controller.root.closest('[data-astro-transition-persist]');
     const persistKey = persistEl?.getAttribute('data-astro-transition-persist');
+    const escapedPersistKey = persistKey
+      ? typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(persistKey)
+        : persistKey.replace(/["\\]/g, '\\$&')
+      : '';
     const willSurvive =
       preservePersisted &&
-      Boolean(persistKey) &&
-      Boolean(newDocument?.querySelector(`[data-astro-transition-persist="${persistKey}"]`));
+      Boolean(escapedPersistKey) &&
+      Boolean(newDocument?.querySelector(`[data-astro-transition-persist="${escapedPersistKey}"]`));
 
     if (willSurvive) {
       // Close open popovers cleanly before swap even when the surrounding header persists.

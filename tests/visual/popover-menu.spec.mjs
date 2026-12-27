@@ -158,7 +158,32 @@ test('behavior: PopoverMenu desktop interactions, anchor positioning, keyboard, 
   await page.locator('#fixture-popover-actions [data-popover-trigger]').click();
   await expect(page.locator('#fixture-popover-actions [data-popover-panel]')).toBeVisible();
   await page.keyboard.press('Escape');
+  const closingPointerEvents = await page.evaluate(() => {
+    const panel = document.querySelector('#fixture-popover-actions [data-popover-panel]');
+    return panel ? getComputedStyle(panel).pointerEvents : '';
+  });
+  expect(closingPointerEvents).toBe('none');
   await expect(page.locator('#fixture-popover-actions [data-popover-panel]')).toBeHidden();
+
+  // Dark surface contrast check via axe-core
+  await page.evaluate(() => {
+    const host = document.querySelector('#fixture-popover-locale')?.parentElement;
+    if (host) {
+      host.setAttribute('data-surface', 'dark');
+      host.style.background = 'var(--color-surface)';
+      host.style.color = 'var(--color-text)';
+    }
+  });
+  await page.locator('#fixture-popover-locale [data-popover-trigger]').click();
+  await expect(page.locator('#fixture-popover-locale [data-popover-panel]')).toBeVisible();
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('#fixture-popover-locale [data-popover-panel]');
+    return panel ? getComputedStyle(panel).opacity === '1' : false;
+  });
+  const axeDark = await new AxeBuilder({ page }).include('#fixture-popover-locale').analyze();
+  expect(axeDark.violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fixture-popover-locale [data-popover-panel]')).toBeHidden();
 
   // Styleguide axe scan with specimen PopoverMenu open
   await page.goto(`${origin}/_styleguide/`);
@@ -287,6 +312,36 @@ test('behavior: PopoverMenu cross-browser LTR/RTL, 390px edge collision clamping
       await desktopPage.keyboard.press('Escape');
       await expect(rtlPanel, `${engine.name} RTL closed on Escape`).toBeHidden();
       await expect(rtlTrigger, `${engine.name} RTL focus returned`).toBeFocused();
+
+      // Pointer-opening trigger then pressing Escape restores focus across all engines (including WebKit)
+      const actionsTrigger = desktopPage.locator('#fixture-popover-actions [data-popover-trigger]');
+      const actionsPanel = desktopPage.locator('#fixture-popover-actions [data-popover-panel]');
+      await actionsTrigger.scrollIntoViewIfNeeded();
+      await desktopPage.evaluate(() => document.activeElement?.blur?.());
+      await actionsTrigger.click();
+      await expect(actionsPanel, `${engine.name} click-open visible`).toBeVisible();
+      await desktopPage.keyboard.press('Escape');
+      await expect(actionsPanel, `${engine.name} click-open Escape closes`).toBeHidden();
+      await expect(actionsTrigger, `${engine.name} click-open Escape restores trigger focus`).toBeFocused();
+
+      // Transformed ancestor keeps anchored/fallback panel aligned with trigger (catches Firefox Anchor Positioning offset)
+      await desktopPage.evaluate(() => {
+        const host = document.querySelector('#fixture-popover-actions')?.parentElement;
+        if (host) host.style.transform = 'translateX(40px)';
+      });
+      await actionsTrigger.click();
+      await expect(actionsPanel, `${engine.name} transformed-ancestor open`).toBeVisible();
+      await expect.poll(
+        () =>
+          desktopPage.evaluate(() => {
+            const trig = document.querySelector('#fixture-popover-actions [data-popover-trigger]').getBoundingClientRect();
+            const panel = document.querySelector('#fixture-popover-actions [data-popover-panel]').getBoundingClientRect();
+            return Math.abs(panel.left - trig.left);
+          }),
+        { message: `${engine.name} transformed-ancestor horizontal alignment` },
+      ).toBeLessThanOrEqual(4);
+      await desktopPage.keyboard.press('Escape');
+      await expect(actionsPanel).toBeHidden();
 
       expect(desktopErrors, `${engine.name} desktop pageerrors`).toEqual([]);
       await desktopContext.close();

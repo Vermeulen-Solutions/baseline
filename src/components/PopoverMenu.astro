@@ -413,13 +413,13 @@ if (typeof callerStyle === 'string' && callerStyle.trim().length > 0) {
       margin: 0;
       inline-size: max-content;
       min-inline-size: min(var(--popover-menu-min-width), calc(100vi - 2 * var(--popover-menu-gutter)));
-      max-inline-size: var(
-        --popover-menu-computed-max-width,
-        min(var(--popover-menu-max-width), calc(100vi - 2 * var(--popover-menu-gutter)))
+      max-inline-size: min(
+        var(--popover-menu-max-width),
+        var(--popover-menu-computed-max-width, calc(100vi - 2 * var(--popover-menu-gutter)))
       );
-      max-block-size: var(
-        --popover-menu-computed-max-height,
-        min(var(--popover-menu-max-height), calc(100dvb - 2 * var(--popover-menu-gutter)))
+      max-block-size: min(
+        var(--popover-menu-max-height),
+        var(--popover-menu-computed-max-height, calc(100dvb - 2 * var(--popover-menu-gutter)))
       );
       overflow-y: auto;
       overscroll-behavior: contain;
@@ -577,6 +577,7 @@ if (typeof callerStyle === 'string' && callerStyle.trim().length > 0) {
 
       :where(.popover-menu__panel[popover]) {
         opacity: 0;
+        pointer-events: none;
         transform: translateY(-0.25rem) scale(0.97);
         transition:
           opacity var(--duration-fast) var(--ease-exit),
@@ -591,6 +592,7 @@ if (typeof callerStyle === 'string' && callerStyle.trim().length > 0) {
 
       :where(.popover-menu__panel[popover]:popover-open) {
         opacity: 1;
+        pointer-events: auto;
         transform: translateY(0) scale(1);
         transition:
           opacity var(--duration-base) var(--ease-smooth),
@@ -636,6 +638,7 @@ if (typeof callerStyle === 'string' && callerStyle.trim().length > 0) {
 
     @media print {
       :where(.popover-menu__panel[popover]),
+      :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__panel),
       :where(.popover-menu__trigger),
       :where(.popover-menu__summary) {
         display: none;

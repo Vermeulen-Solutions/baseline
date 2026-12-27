@@ -37,7 +37,7 @@
   {
     "path": "src/lib/popover-menu.ts",
     "reason": "Functional interaction primitive: client controller and pure helpers for accessible Disclosure PopoverMenu/Dropdown primitive (native popover=\"auto\", progressive CSS Anchor Positioning with viewport-clamped LTR/RTL/390px fallback, zero-JS <details> and fallbackHref upgrades, keyboard navigation, Escape/outside-click/focus-leave dismissal with trigger focus return, mutual exclusivity, modal stacking, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
-    "sha256": "2ac81d6592cf6240f079333a2808be82cda5e110766cd2405c834cf49bdef080"
+    "sha256": "d8f053c383b4134a198add7b443103a2cb7c892cebdc9930d598dafa28e36a83"
   },
   {
     "path": "src/lib/pagination.ts",
@@ -87,7 +87,7 @@
   {
     "path": "src/components/PopoverMenu.astro",
     "reason": "Functional interaction primitive: opt-in WAI-ARIA Disclosure PopoverMenu/Dropdown primitive built on native popover=\"auto\" with progressive CSS Anchor Positioning and safe positioned fallback, zero-JS <details> disclosure or fallbackHref direct-link fallback, open default and trigger slots, localized labels, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
-    "sha256": "5fd72077598375335c7121cda14228f2cd8be38d3f5c5b995749a199220e48de"
+    "sha256": "bbacc85acb1cdac3c2a1dcea98f0e69b8d3b69cffe4548f5db38f275825d4868"
   },
   {
     "path": "src/components/Pagination.astro",
