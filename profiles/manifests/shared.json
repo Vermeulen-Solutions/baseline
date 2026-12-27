@@ -255,7 +255,10 @@
     "scripts/lib/craft/aperture-matting.mjs",
     "src/components/AmbientVideo.astro",
     "src/components/ShaderSurface.astro",
-    "src/lib/shader-surface.ts"
+    "src/lib/shader-surface.ts",
+    "src/components/SectionBlock.astro",
+    "src/lib/section-blocks.ts",
+    "docs/site-section-kit.md"
   ],
   "packages": {
     "dependencies": [

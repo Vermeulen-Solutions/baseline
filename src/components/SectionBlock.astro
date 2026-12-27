@@ -1,0 +1,127 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import Section from './Section.astro';
+import Container from './Container.astro';
+import type { LayoutGap } from '../lib/layout-style';
+import {
+	normalizeSectionGap,
+	resolveSectionBlockProps,
+	type SectionBlockSpacing,
+	type SectionBlockWidth,
+} from '../lib/section-blocks';
+
+/**
+ * Thin, token-bound wrapper over Baseline's `<Section>` and `<Container>` for CMS or static
+ * section blocks. Normalizes bounded presentation props (`ground`, `spacing`, `variant`, `width`)
+ * onto Baseline's actual CSS contracts and strips arbitrary inline styles so 100% of visual
+ * styling stays in `src/styles/global.css` and the site's Art Direction Record.
+ */
+interface Props extends Omit<HTMLAttributes<'section'>, 'style'> {
+	/** Named `[data-ground]` slug, `'light'`/`'dark'` surface, or `'default'`. */
+	ground?: string;
+	/** Optional allowlist of declared ground slugs for stricter template enforcement. */
+	allowedGrounds?: readonly string[];
+	/** Bounded section rhythm: `'default'`, `'medium'`, `'content'`, `'tight'`, `'pause'`, or `'none'`. */
+	spacing?: SectionBlockSpacing | 'section';
+	/** Optional named visual variant slug mapped to `data-block-variant`. */
+	variant?: string;
+	/** Optional allowlist of declared variant slugs. */
+	allowedVariants?: readonly string[];
+	/** Inner container measure (`'reading'`, `'content'`, or `'wide'`). */
+	width?: SectionBlockWidth;
+	/** Use `.content-grid` editorial breakout tracks inside the container. */
+	breakout?: boolean;
+	/** Wrap slotted content in `<Container>` (default `true`). Set `false` for full-bleed stages. */
+	container?: boolean;
+	/** Optional heading element ID referenced by `aria-labelledby`. */
+	labelledBy?: string;
+	/** Fallback accessible name (`aria-label`) when no `labelledBy` heading ID is provided. */
+	label?: string;
+	/** Token gap forwarded to `<Container>` (or `<Section>` when `container={false}`). */
+	gap?: LayoutGap;
+	/** Layout mode forwarded to `<Container>` (or `<Section>` when `container={false}`). */
+	layout?: 'stack' | 'custom';
+	id?: string;
+	class?: string;
+}
+
+const {
+	ground,
+	allowedGrounds,
+	spacing,
+	variant,
+	allowedVariants,
+	width,
+	breakout = false,
+	container = true,
+	labelledBy,
+	label,
+	gap,
+	layout,
+	id,
+	class: className,
+	'class:list': classes,
+	...rawRest
+} = Astro.props;
+
+// Never allow raw CMS spreads to smuggle inline CSS or bypass bounded ground/rhythm/landmark contracts.
+const {
+	style: _ignoredStyle,
+	'data-ground': _ignoredGround,
+	'data-surface': _ignoredSurface,
+	'data-spacing': _ignoredSpacing,
+	'data-pause': _ignoredPause,
+	'data-join': _ignoredJoin,
+	'data-block-variant': _ignoredVariant,
+	'data-palette': _ignoredPalette,
+	'data-layout': _ignoredLayout,
+	'aria-labelledby': _ignoredAriaLabelledBy,
+	'aria-label': rawAriaLabel,
+	...rest
+} = rawRest as Record<string, unknown>;
+
+const resolved = resolveSectionBlockProps({
+	ground,
+	allowedGrounds,
+	spacing,
+	variant,
+	allowedVariants,
+	width,
+	id,
+	labelledBy,
+});
+
+const safeGap = normalizeSectionGap(gap);
+
+const ariaLabel = !resolved.labelledBy
+	? (typeof label === 'string' && label.trim()
+		? label.trim()
+		: typeof rawAriaLabel === 'string' && rawAriaLabel.trim()
+			? rawAriaLabel.trim()
+			: undefined)
+	: undefined;
+---
+
+<Section
+	{...rest}
+	id={resolved.id}
+	labelledBy={resolved.labelledBy ?? ''}
+	aria-label={ariaLabel}
+	spacing={resolved.sectionSpacing}
+	data-ground={resolved.dataGround}
+	data-surface={resolved.dataSurface}
+	data-pause={resolved.dataPause}
+	data-join={resolved.dataJoin}
+	data-block-variant={resolved.dataBlockVariant}
+	layout={!container ? layout : undefined}
+	gap={!container ? safeGap : undefined}
+	class:list={['section-block', className, classes]}
+>
+	{container ? (
+		<Container width={resolved.width} breakout={breakout} gap={safeGap} layout={layout}>
+			<slot />
+		</Container>
+	) : (
+		<slot />
+	)}
+</Section>

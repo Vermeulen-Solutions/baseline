@@ -9,7 +9,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | Component | Profiles | Purpose | Documented in |
 | --- | --- | --- | --- |
 | `SiteShell.astro` (`src/layouts/`) | All | Document, head, landmarks, theme, transitions, prefetch | [Page shell](#page-shell-siteshellastro) |
-| `Section`, `Container`, `Grid` | All | Section rhythm, measures, intrinsic grids | [Layout primitives](#layout-primitives-section-container-grid) |
+| `Section`, `Container`, `Grid`, `SectionBlock` | All | Section rhythm, measures, intrinsic grids, bounded CMS/static section wrapper | [Layout primitives](#layout-primitives-section-container-grid), [Site section kit](site-section-kit.md) |
 | `Disclosure`, `Cluster`, `Sidebar` | All | Native details, wrapping rows, main-first sidebar | [Native composition](native-composition.md) |
 | `Card` | All | Semantic article card with stretched link | [Cards](#cards) |
 | `ResponsiveImage` | All | Native Astro `getImage` responsive images | [Responsive media](#responsive-media) |
@@ -38,6 +38,7 @@ The full spacing contract is in the [design framework](design-framework.md#casca
 - **Section:** `labelledBy` (the heading ID), `spacing` (`section` default, `medium`, `content` or `none`), `gap` and `layout` (`stack` or `custom` when the caller owns display and gaps).
 - **Container:** `width` (`content` default, `reading` or `wide`), `breakout` (switch to the `.content-grid` tracks below), `gap` and `layout`.
 - **Grid:** `minimum` (`standard` default, `compact` or `wide` column minimum), `gap` and `slots` (default `true`: each item is a named `card-slot` inline-size query container, so cards inside respond to their cell; `false` leaves items as they are).
+- **SectionBlock:** opt-in token-bound wrapper over `Section` + `Container` (`src/components/SectionBlock.astro`, `src/lib/section-blocks.ts`) that normalizes bounded CMS presentation props (`ground`, `spacing`: `default`, `medium`, `content`, `tight`, `pause`, `none`, `variant`, `width`, `breakout`, `container`) onto Baseline's `data-ground`, `data-surface`, `data-pause`, `data-join="tight"`, and `data-block-variant` contracts while stripping arbitrary CSS and inline `style`. See [bounded site section kit](site-section-kit.md).
 - **`gap`** takes a token name from `src/lib/layout-style.ts`: `none`, a semantic step (`content`, `grid`, `container`, `section`, `section-m`), a fluid space step (`3xs` … `3xl`) or a pair (`s-m`, `l-2xl` …). It resolves to `var(--spacing-<name>)`. A raw CSS length still works for compatibility, and `check:css` reports it as an advisory.
 
 All three forward other HTML attributes, `class`, `class:list` and `style`.
