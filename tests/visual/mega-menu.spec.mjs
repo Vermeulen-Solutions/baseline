@@ -38,6 +38,11 @@ test('behavior: MegaMenu desktop WAI-ARIA disclosure, keyboard, safe-triangle ho
   const resourcesPanel = menu.locator('[data-mega-panel="resources"]');
   const companyPanel = menu.locator('[data-mega-panel="company"]');
 
+  // Labeled panel uses ARIA 1.2 role="group"; unlabeled panel has no role
+  await expect(productsPanel).toHaveAttribute('role', 'group');
+  await expect(productsPanel).toHaveAttribute('aria-label', 'Products overview');
+  await expect(resourcesPanel).not.toHaveAttribute('role');
+
   await expect(productsBtn).toBeVisible();
   await expect(productsBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(productsPanel).toHaveAttribute('popover', 'auto');
@@ -47,9 +52,23 @@ test('behavior: MegaMenu desktop WAI-ARIA disclosure, keyboard, safe-triangle ho
   const axeRest = await new AxeBuilder({ page }).include('#fixture-mega-menu').analyze();
   expect(axeRest.violations).toEqual([]);
 
-  // Click open and click same trigger again closes cleanly (no light-dismiss-then-reopen race)
+  // Click open stays open when mouse moves away and is not hijacked by hovering a sibling trigger
   await productsBtn.click();
   await expect(productsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(productsPanel).toBeVisible();
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(350);
+  await expect(productsPanel).toBeVisible();
+  const resBoxInit = await resourcesBtn.boundingBox();
+  await page.mouse.move(resBoxInit.x + resBoxInit.width / 2, resBoxInit.y + resBoxInit.height / 2);
+  await page.waitForTimeout(180);
+  await expect(productsPanel).toBeVisible();
+  await expect(resourcesPanel).toBeHidden();
+
+  // Clicking non-focusable content (heading) inside an open panel does not trigger focus-leave dismissal
+  await page.locator('#mm-link-widgets').focus();
+  await page.locator('.mega-fixture-heading').first().click();
+  await page.waitForTimeout(80);
   await expect(productsPanel).toBeVisible();
 
   // Axe scan while mega panel is open in Top Layer
@@ -131,21 +150,46 @@ test('behavior: MegaMenu desktop WAI-ARIA disclosure, keyboard, safe-triangle ho
   await page.waitForTimeout(160);
   await expect(productsPanel).toBeHidden();
 
-  // Mouse hover opens after intent delay, diagonal aim across adjacent trigger stays open,
-  // and moving into panel keeps it open
+  // Mouse hover opens after intent delay, slow diagonal aim (260ms, inside 450ms safe-triangle budget)
+  // across adjacent trigger stays open, and moving into panel keeps it open
   const prodBox = await productsBtn.boundingBox();
   const resBox = await resourcesBtn.boundingBox();
   await page.mouse.move(prodBox.x + prodBox.width / 2, prodBox.y + prodBox.height / 2);
   await expect(productsPanel).toBeVisible({ timeout: 1000 });
   const openPanelBox = await productsPanel.boundingBox();
-  // Move diagonally downward across Resources trigger's lower edge toward open Products panel
   await page.mouse.move(resBox.x + 12, resBox.y + resBox.height - 2, { steps: 3 });
+  await page.waitForTimeout(130);
+  await page.mouse.move(resBox.x + 30, resBox.y + resBox.height + 2, { steps: 3 });
+  await page.waitForTimeout(130);
   await expect(productsPanel).toBeVisible();
+  await expect(resourcesPanel).toBeHidden();
   await page.mouse.move(openPanelBox.x + Math.min(openPanelBox.width - 24, resBox.x + 24), openPanelBox.y + 24, { steps: 3 });
   await page.waitForTimeout(260);
   await expect(productsPanel).toBeVisible();
 
-  // Moving away closes after hoverCloseDelay
+  // Hover-opened panel stays open when keyboard focus moves inside and mouse leaves (WCAG 1.4.13)
+  await productsBtn.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#mm-link-widgets')).toBeFocused();
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(350);
+  await expect(productsPanel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(productsPanel).toBeHidden();
+
+  // Hover->click promotion within 300ms keeps panel open even after mouse leaves
+  await page.mouse.move(prodBox.x + prodBox.width / 2, prodBox.y + prodBox.height / 2);
+  await expect(productsPanel).toBeVisible({ timeout: 1000 });
+  await page.mouse.click(prodBox.x + prodBox.width / 2, prodBox.y + prodBox.height / 2);
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(350);
+  await expect(productsPanel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(productsPanel).toBeHidden();
+
+  // Hover open without focus inside closes after hoverCloseDelay when pointer moves away
+  await page.mouse.move(prodBox.x + prodBox.width / 2, prodBox.y + prodBox.height / 2);
+  await expect(productsPanel).toBeVisible({ timeout: 1000 });
   await page.mouse.move(10, 10);
   await expect(productsPanel).toBeHidden({ timeout: 1000 });
 
@@ -197,18 +241,60 @@ test('behavior: MegaMenu desktop WAI-ARIA disclosure, keyboard, safe-triangle ho
   await page.waitForTimeout(50);
   expect(await page.evaluate(() => window.__mmCtrlAfter?.isDestroyed && window.__mmCtrlAfter?.abortSignal?.aborted)).toBe(true);
 
-  // Verify /_styleguide specimen also passes axe with panel open
+  // Verify /_styleguide specimen passes axe with panel open, flips above near viewport bottom,
+  // and closes if a non-sticky menu scrolls completely offscreen
   const sgRes = await page.goto(`${origin}/_styleguide`);
   expect(sgRes.status()).toBe(200);
   const sgMenu = page.locator('#specimen-mega-menu');
+  const sgCatBtn = sgMenu.locator('[data-mega-trigger="catalog"]');
+  const sgCatPanel = sgMenu.locator('[data-mega-panel="catalog"]');
   await expect(sgMenu).toHaveAttribute('data-mega-menu-mode', 'desktop');
-  await sgMenu.locator('[data-mega-trigger="catalog"]').click();
-  await expect(sgMenu.locator('[data-mega-panel="catalog"]')).toBeVisible();
+  await sgCatBtn.click();
+  await expect(sgCatPanel).toBeVisible();
   const axeSg = await new AxeBuilder({ page }).include('#specimen-mega-menu').analyze();
   expect(axeSg.violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(sgCatPanel).toBeHidden();
+
+  const nearBottom = await sgCatBtn.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    window.scrollBy({ top: rect.top - (window.innerHeight - 80), behavior: 'instant' });
+    const after = el.getBoundingClientRect();
+    return { x: after.left + after.width / 2, y: after.top + after.height / 2, top: after.top };
+  });
+  await page.mouse.click(nearBottom.x, nearBottom.y);
+  await expect(sgCatPanel).toBeVisible();
+  await expect(sgCatPanel).toHaveAttribute('data-placement', 'top');
+  const flippedBox = await sgCatPanel.boundingBox();
+  expect(flippedBox.y).toBeGreaterThanOrEqual(0);
+  expect(flippedBox.y + flippedBox.height).toBeLessThanOrEqual(nearBottom.top + 1);
+
+  await sgCatBtn.evaluate(() => window.scrollBy({ top: 1000, behavior: 'instant' }));
+  await expect(sgCatPanel).toBeHidden();
 
   expect(failedUrls).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('behavior: MegaMenu tablet touch tap toggles cleanly without hover interference', async ({ browser }, info) => {
+  test.skip(info.project.name && info.project.name !== 'chromium-1440', 'Tablet touch suite runs once');
+  const origin = process.env.VISUAL_ORIGIN;
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    const res = await page.goto(`${origin}/_primitives-fixture`);
+    expect(res.status()).toBe(200);
+    const prodBtn = page.locator('#fixture-mega-menu [data-mega-trigger="products"]');
+    const prodPanel = page.locator('#fixture-mega-menu [data-mega-panel="products"]');
+    await prodBtn.tap();
+    await expect(prodPanel).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(prodPanel).toBeVisible();
+    await prodBtn.tap();
+    await expect(prodPanel).toBeHidden();
+  } finally {
+    await context.close();
+  }
 });
 
 test('behavior: MegaMenu 390px/320px mobile disclosures, enlarged phone text reflow, Escape hierarchy, and axe', async ({ page }, info) => {

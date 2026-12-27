@@ -140,6 +140,25 @@ test('computePanelPosition clamps panels to viewport bounds in LTR, RTL, contain
     dir: 'rtl',
   });
   assert.equal(midRtlPos.left, 420);
+  assert.equal(midRtlPos.placement, 'bottom');
+
+  // Trigger near bottom of viewport flips above trigger instead of clipping below viewport
+  const bottomTrigger = { left: 100, top: 820, right: 220, bottom: 864, width: 120, height: 44 };
+  const flippedPos = computePanelPosition({
+    triggerRect: bottomTrigger,
+    containerRect: { left: 40, top: 812, right: 1240, bottom: 872, width: 1200, height: 60 },
+    panelWidth: 600,
+    panelHeight: 200,
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    align: 'container',
+    dir: 'ltr',
+  });
+  assert.equal(flippedPos.placement, 'top');
+  assert.equal(flippedPos.top, 820 - 8 - 200);
+  assert.ok(flippedPos.top >= 16);
+  assert.ok(flippedPos.top + 200 <= bottomTrigger.top);
+  assert.equal(flippedPos.maxHeight, 820 - 8 - 16);
 });
 
 // Minimal DOM harness for controller state-machine and lifecycle unit verification.
@@ -473,7 +492,7 @@ test('MegaMenuController desktop popover mode: mutual exclusivity, Escape focus 
     env.fireDoc({ type: 'pointermove', pointerType: 'mouse', clientX: 200, clientY: 20, target: env.resources.trigger });
     assert.equal(ctrl.activePanelValue, 'resources');
 
-    // Hover-then-click promotion within 300ms prevents immediate snap-shut
+    // Hover-then-click promotion within 300ms prevents immediate snap-shut AND keeps panel open on pointerleave
     let clickPrevented = false;
     env.resources.trigger.dispatchEvent({
       type: 'click',
@@ -483,11 +502,93 @@ test('MegaMenuController desktop popover mode: mutual exclusivity, Escape focus 
     assert.equal(clickPrevented, true, 'Click immediately after hover-open must keep panel open');
     assert.equal(ctrl.activePanelValue, 'resources');
 
+    // Moving mouse off click-promoted panel must NOT auto-close it or let hover hijack to sibling
+    env.resources.trigger.dispatchEvent({ type: 'pointerleave', pointerType: 'mouse', clientX: 10, clientY: 10, relatedTarget: outside });
+    env.products.trigger.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse', clientX: 50, clientY: 20 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(ctrl.activePanelValue, 'resources', 'Click-opened panel must survive mouse leave and sibling hover');
+
+    // Clicking non-focusable content inside panel (pointerdown -> microtask flush -> mousedown -> focusout) stays open
+    env.resources.panel.dispatchEvent({ type: 'pointerdown' });
+    await Promise.resolve();
+    env.resources.panel.dispatchEvent({ type: 'mousedown' });
+    env.resources.li.dispatchEvent({ type: 'focusout', relatedTarget: null });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ctrl.activePanelValue, 'resources', 'Clicking non-focusable panel content must not trigger focus-leave');
+
+    // Escape respects event.defaultPrevented
+    env.fireDoc({ type: 'keydown', key: 'Escape', defaultPrevented: true, preventDefault() {} });
+    assert.equal(ctrl.activePanelValue, 'resources', 'Pre-handled Escape must not close MegaMenu');
+
+    // Hover-opened panel with keyboard focus inside stays open on mouse leave (WCAG 1.4.13)
+    ctrl.closeAll();
+    env.products.trigger.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse', clientX: 50, clientY: 20 });
+    assert.equal(ctrl.activePanelValue, 'products');
+    env.products.link.focus();
+    env.products.panel.dispatchEvent({ type: 'focusin' });
+    env.products.panel.dispatchEvent({ type: 'pointerleave', pointerType: 'mouse', clientX: 10, clientY: 10, relatedTarget: outside });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(ctrl.activePanelValue, 'products', 'Hover-opened panel with keyboard focus inside must stay open on mouse leave');
+
+    // Scrolling non-sticky menu completely offscreen closes open panel
+    env.products.trigger._rect = { left: 20, top: -80, right: 120, bottom: -36, width: 100, height: 44 };
+    env.fireWin({ type: 'scroll' });
+    assert.equal(ctrl.activePanelValue, null, 'Offscreen scroll must close detached non-sticky panel');
+    env.products.trigger._rect = { left: 20, top: 4, right: 120, bottom: 48, width: 100, height: 44 };
+
     // BFCache pageshow persisted closes open panels
+    ctrl.openPanel('resources', 'click');
     env.fireWin({ type: 'pageshow', persisted: true });
     assert.equal(ctrl.activePanelValue, null);
 
     ctrl.destroy();
+  } finally {
+    env.restore();
+  }
+});
+
+test('MegaMenuController openOnHover=false and sibling instance mutual exclusivity in fallback mode', () => {
+  const env = createFakeMegaMenu({ desktop: true, withPopoverApi: false });
+  try {
+    env.root.setAttribute('data-open-on-hover', 'false');
+    const ctrl1 = new MegaMenuController(env.root);
+
+    // openOnHover=false ignores mouse pointerenter
+    env.products.trigger.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse', clientX: 50, clientY: 20 });
+    assert.equal(ctrl1.activePanelValue, null);
+
+    // Click opens ctrl1
+    ctrl1.openPanel('products', 'click');
+    assert.equal(ctrl1.activePanelValue, 'products');
+
+    // Second MegaMenu instance in non-popover fallback mode closes ctrl1 when opened
+    const root2 = new FakeElement('nav', {
+      id: 'test-mm-2',
+      'data-mega-menu': 'test-mm-2',
+      'data-open-on-hover': 'false',
+    });
+    const drawer2 = new FakeElement('details', { 'data-mega-drawer': '' });
+    const list2 = new FakeElement('ul', { 'data-mega-list': '' });
+    const li2 = new FakeElement('li', { 'data-mega-item': 'help' });
+    const trigger2 = new FakeElement('button', { id: 'test-mm-2-trigger-help', 'data-mega-trigger': 'help' });
+    const disclosure2 = new FakeElement('details', { 'data-mega-disclosure': 'help' });
+    const summary2 = new FakeElement('summary', { 'data-mega-summary': 'help' });
+    const panel2 = new FakeElement('div', { id: 'test-mm-2-panel-help', 'data-mega-panel': 'help' });
+    disclosure2.appendChild(summary2);
+    disclosure2.appendChild(panel2);
+    li2.appendChild(trigger2);
+    li2.appendChild(disclosure2);
+    list2.appendChild(li2);
+    drawer2.appendChild(list2);
+    root2.appendChild(drawer2);
+
+    const ctrl2 = new MegaMenuController(root2);
+    ctrl2.openPanel('help', 'click');
+    assert.equal(ctrl2.activePanelValue, 'help');
+    assert.equal(ctrl1.activePanelValue, null, 'Opening sibling MegaMenu must close first instance');
+
+    ctrl1.destroy();
+    ctrl2.destroy();
   } finally {
     env.restore();
   }
@@ -604,4 +705,6 @@ test('MegaMenu.astro adheres to WAI-ARIA Disclosure Navigation and Baseline stri
   assert.ok(css.includes('@media print'), 'Must include print contract');
   assert.ok(css.includes('allow-discrete'), 'Popover transitions must use allow-discrete');
   assert.ok(css.includes('transform-origin:'), 'Scaling popover must declare transform-origin');
+  assert.ok(css.includes('@supports selector(::details-content)'), 'Zero-JS desktop drawer expansion must guard on ::details-content');
+  assert.ok(source.includes("role={item.trimmedPanelLabel ? 'group' : undefined}"), 'Labeled panel must set role="group" per ARIA 1.2');
 });

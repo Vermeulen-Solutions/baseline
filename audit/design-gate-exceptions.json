@@ -22,7 +22,7 @@
   {
     "path": "src/lib/mega-menu.ts",
     "reason": "Functional interaction primitive: client controller and pure geometry/label helpers for WAI-ARIA Disclosure Navigation MegaMenu (native popover=\"auto\" on desktop with <details name> zero-JS and mobile fallback, safe-triangle hover bridge, touch isolation, Escape/focus-leave dismissal, BFCache and View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
-    "sha256": "826bffdf811a4a74bb8f557de9a112bc58d0459d563ec1cc275835f5c4d24dae"
+    "sha256": "ece0dc651aa6b70991c79a2d3f484daded1185422d1a1382080f9038a8b4fcbf"
   },
   {
     "path": "src/lib/announce.ts",
@@ -47,7 +47,7 @@
   {
     "path": "src/components/MegaMenu.astro",
     "reason": "Functional interaction primitive: opt-in WAI-ARIA Disclosure Navigation MegaMenu with open named panel slots, localized labels, native <details name> zero-JS and mobile disclosure fallback, progressive desktop popover=\"auto\" upgrade, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
-    "sha256": "85efd74eccc8d4b99710d22798cd75bb5c95cdc0f211585adaeb8636f31a864c"
+    "sha256": "719a5c83e89dfe6ef2f4ec20b2b7477edf327c07184ad9ea7aa8081f72c393a4"
   },
   {
     "path": "src/components/Announcer.astro",

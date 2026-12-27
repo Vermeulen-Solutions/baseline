@@ -77,6 +77,7 @@ export interface PanelPositionInput {
   containerRect: RectLike;
   listRect?: RectLike;
   panelWidth: number;
+  panelHeight?: number;
   viewportWidth: number;
   viewportHeight: number;
   align: MegaMenuAlign;
@@ -91,6 +92,7 @@ export interface PanelPositionResult {
   maxWidth: number;
   maxHeight: number;
   inlineSize: number | null;
+  placement: 'bottom' | 'top';
 }
 
 export const DEFAULT_MEGA_MENU_LABELS: Readonly<MegaMenuLabels> = Object.freeze({
@@ -197,8 +199,30 @@ export function computePanelPosition(input: PanelPositionInput): PanelPositionRe
     input.triggerRect.bottom,
     input.listRect ? input.listRect.bottom : input.triggerRect.bottom,
   );
-  const top = Math.max(gutter, Math.round(anchorBottom + gap));
-  const maxHeight = Math.max(160, Math.floor(input.viewportHeight - top - gutter));
+  const anchorTop = Math.min(
+    input.triggerRect.top,
+    input.listRect ? input.listRect.top : input.triggerRect.top,
+  );
+
+  const belowTop = Math.max(gutter, Math.round(anchorBottom + gap));
+  const availableBelow = Math.max(0, Math.floor(input.viewportHeight - belowTop - gutter));
+  const availableAbove = Math.max(0, Math.floor(anchorTop - gap - gutter));
+
+  let placement: 'bottom' | 'top' = 'bottom';
+  let top = belowTop;
+  let maxHeight = availableBelow;
+
+  if (availableBelow < 160 && availableAbove > availableBelow) {
+    placement = 'top';
+    maxHeight = availableAbove;
+    const measuredHeight = input.panelHeight && input.panelHeight > 0 ? input.panelHeight : 0;
+    if (measuredHeight > 0) {
+      const effectiveHeight = Math.min(measuredHeight, maxHeight);
+      top = Math.max(gutter, Math.round(anchorTop - gap - effectiveHeight));
+    } else {
+      top = gutter;
+    }
+  }
 
   let inlineSize: number | null = null;
   let effectiveWidth: number;
@@ -227,6 +251,7 @@ export function computePanelPosition(input: PanelPositionInput): PanelPositionRe
     maxWidth,
     maxHeight,
     inlineSize,
+    placement,
   };
 }
 
@@ -294,12 +319,14 @@ export class MegaMenuController {
   private openedBy: 'click' | 'hover' | 'keyboard' | null = null;
   private openedAt = 0;
   private pointerDownInside = false;
+  private pointerDownResetTimer: ReturnType<typeof setTimeout> | null = null;
   private hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
   private hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private leaveOrigin: Point | null = null;
   private leaveStartedAt = 0;
   private pendingHoverEntry: ManagedItem | null = null;
   private desktopMql: MediaQueryList | null = null;
+  private headerResizeObserver: ResizeObserver | null = null;
   private abortController: AbortController = new AbortController();
 
   constructor(root: HTMLElement) {
@@ -412,14 +439,14 @@ export class MegaMenuController {
     // Top-level keyboard navigation (ArrowRight/Left/Home/End/Escape)
     this.root.addEventListener('keydown', (e) => this.handleRootKeyDown(e), { signal });
 
-    // Close panels when clicking any link inside the menu (e.g. hash links or ClientRouter nav)
+    // Close panels when clicking any link inside the menu (e.g. hash links, hybrid links, or ClientRouter nav)
     this.root.addEventListener(
       'click',
       (e) => {
         const target = e.target as HTMLElement | null;
         const anchor = target?.closest?.('a[href]');
         if (!anchor) return;
-        if (this.mode === 'desktop' && this.openItem && this.openItem.panel.contains(anchor)) {
+        if (this.mode === 'desktop' && this.openItem) {
           this.closePanel(this.openItem, { restoreFocus: false });
         } else if (this.mode === 'mobile' && this.drawer?.open) {
           this.drawer.open = false;
@@ -435,15 +462,36 @@ export class MegaMenuController {
       document.addEventListener('keydown', (e) => this.handleDocumentKeyDown(e), { signal });
     }
 
-    // Reposition open panel on resize/scroll and handle BFCache restore
+    // Reposition open panel on resize/scroll/sticky-header compact transitions and handle BFCache restore
     if (typeof window !== 'undefined') {
       const reposition = () => {
         if (this.mode === 'desktop' && this.openItem) {
           this.positionPanel(this.openItem);
         }
       };
+      const onScroll = () => {
+        if (this.mode !== 'desktop' || !this.openItem) return;
+        const rect = this.openItem.trigger.getBoundingClientRect();
+        const vh = window.innerHeight || 0;
+        if (vh > 0 && (rect.bottom <= 0 || rect.top >= vh)) {
+          this.closePanel(this.openItem, { restoreFocus: false });
+          return;
+        }
+        this.positionPanel(this.openItem);
+      };
       window.addEventListener('resize', reposition, { signal, passive: true });
-      window.addEventListener('scroll', reposition, { signal, passive: true });
+      window.addEventListener('scroll', onScroll, { signal, passive: true });
+
+      const headerEl = this.root.closest<HTMLElement>('[data-sticky-header], header, .site-nav') ?? this.root;
+      headerEl.addEventListener('transitionend', reposition, { signal });
+      if (typeof ResizeObserver === 'function') {
+        try {
+          this.headerResizeObserver = new ResizeObserver(() => reposition());
+          this.headerResizeObserver.observe(headerEl);
+        } catch {
+          this.headerResizeObserver = null;
+        }
+      }
       window.addEventListener(
         'pageshow',
         (event) => {
@@ -555,15 +603,35 @@ export class MegaMenuController {
       { signal },
     );
 
-    // Track pointerdown inside panel/trigger so clicking non-focusable whitespace never triggers focus-leave
+    // Track pointerdown/mousedown inside panel/trigger across the full event turn
+    // (macrotask reset runs after mousedown + focusout, unlike a microtask which resets too early)
     const markPointerInside = () => {
       this.pointerDownInside = true;
-      queueMicrotask(() => {
+      if (this.pointerDownResetTimer !== null) {
+        clearTimeout(this.pointerDownResetTimer);
+      }
+      this.pointerDownResetTimer = setTimeout(() => {
+        this.pointerDownResetTimer = null;
         this.pointerDownInside = false;
-      });
+      }, 0);
     };
     panel.addEventListener('pointerdown', markPointerInside, { signal });
+    panel.addEventListener('mousedown', markPointerInside, { signal });
     trigger.addEventListener('pointerdown', markPointerInside, { signal });
+    trigger.addEventListener('mousedown', markPointerInside, { signal });
+
+    // Cancel pending hover-close when keyboard focus enters the open panel (WCAG 1.4.13)
+    panel.addEventListener(
+      'focusin',
+      () => {
+        if (this.mode === 'desktop' && this.openItem === entry) {
+          this.clearHoverCloseTimer();
+          this.leaveOrigin = null;
+          this.pendingHoverEntry = null;
+        }
+      },
+      { signal },
+    );
 
     // Focus-leave dismissal: closing when Tab/Shift+Tab moves focus outside this item + panel
     itemEl.addEventListener(
@@ -634,13 +702,19 @@ export class MegaMenuController {
         if (this.mode !== 'desktop') return;
         if ((e as PointerEvent).pointerType !== 'mouse') return;
         if (!this.isFineHoverPointer()) return;
-        if (this.openItem !== entry) return;
+        if (this.openItem !== entry || this.openedBy !== 'hover') return;
+        if (this.isFocusInsidePanel(entry)) return;
         const related = (e as PointerEvent).relatedTarget as Node | null;
         if (related && (trigger.contains(related) || panel.contains(related))) return;
         this.scheduleHoverClose(entry);
       },
       { signal },
     );
+  }
+
+  private isFocusInsidePanel(entry: ManagedItem): boolean {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    return Boolean(active && entry.panel.contains(active));
   }
 
   private handleTriggerPointerEnter(entry: ManagedItem, event: PointerEvent): void {
@@ -650,6 +724,12 @@ export class MegaMenuController {
       this.clearHoverCloseTimer();
       this.leaveOrigin = null;
       this.pendingHoverEntry = null;
+      return;
+    }
+
+    // Do not let passive mouse hover hijack a panel explicitly opened by click or keyboard
+    // or a hover panel that currently owns keyboard focus inside it.
+    if (this.openItem && (this.openedBy !== 'hover' || this.isFocusInsidePanel(this.openItem))) {
       return;
     }
 
@@ -680,6 +760,9 @@ export class MegaMenuController {
     this.hoverOpenTimer = setTimeout(() => {
       this.hoverOpenTimer = null;
       if (!this.isDestroyed && this.mode === 'desktop') {
+        if (this.openItem && (this.openedBy !== 'hover' || this.isFocusInsidePanel(this.openItem))) {
+          return;
+        }
         this.openPanel(entry, 'hover');
       }
     }, delay);
@@ -691,7 +774,8 @@ export class MegaMenuController {
       this.pendingHoverEntry = null;
     }
 
-    if (this.openItem !== entry) return;
+    if (this.openItem !== entry || this.openedBy !== 'hover') return;
+    if (this.isFocusInsidePanel(entry)) return;
 
     const related = event.relatedTarget as Node | null;
     if (related && entry.panel.contains(related)) {
@@ -706,6 +790,11 @@ export class MegaMenuController {
 
   private handleDocumentPointerMove(event: PointerEvent): void {
     if (this.mode !== 'desktop' || !this.openItem || !this.leaveOrigin) return;
+    if (this.openedBy !== 'hover') {
+      this.leaveOrigin = null;
+      this.pendingHoverEntry = null;
+      return;
+    }
     if (event.pointerType !== 'mouse') return;
 
     const openEntry = this.openItem;
@@ -718,13 +807,15 @@ export class MegaMenuController {
     }
 
     const panelRect = openEntry.panel.getBoundingClientRect();
-    const withinBudget = Date.now() - this.leaveStartedAt < SAFE_TRIANGLE_MAX_MS;
+    const elapsed = Date.now() - this.leaveStartedAt;
+    const remainingBudget = SAFE_TRIANGLE_MAX_MS - elapsed;
     const inTriangle =
-      withinBudget &&
+      remainingBudget > 0 &&
       isPointInSafeTriangle({ x: event.clientX, y: event.clientY }, this.leaveOrigin, panelRect);
 
     if (inTriangle) {
-      // Keep the current panel alive while aiming toward it, bounded by SAFE_TRIANGLE_MAX_MS.
+      // Keep the current panel alive while actively aiming toward it, bounded by SAFE_TRIANGLE_MAX_MS.
+      this.scheduleHoverClose(openEntry, Math.max(40, Math.min(this.hoverCloseDelay, remainingBudget)));
       return;
     }
 
@@ -740,11 +831,12 @@ export class MegaMenuController {
     }
   }
 
-  private scheduleHoverClose(entry: ManagedItem): void {
+  private scheduleHoverClose(entry: ManagedItem, delayMs: number = this.hoverCloseDelay): void {
     this.clearHoverCloseTimer();
     this.hoverCloseTimer = setTimeout(() => {
       this.hoverCloseTimer = null;
       if (this.isDestroyed || this.mode !== 'desktop' || this.openItem !== entry) return;
+      if (this.openedBy !== 'hover' || this.isFocusInsidePanel(entry)) return;
       this.leaveOrigin = null;
       if (this.pendingHoverEntry) {
         const next = this.pendingHoverEntry;
@@ -753,7 +845,7 @@ export class MegaMenuController {
       } else {
         this.closePanel(entry, { restoreFocus: false });
       }
-    }, this.hoverCloseDelay);
+    }, delayMs);
   }
 
   private clearHoverOpenTimer(): void {
@@ -789,8 +881,15 @@ export class MegaMenuController {
   }
 
   private handleDocumentKeyDown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (this.mode !== 'desktop') return;
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+      try {
+        if (document.querySelector('dialog:modal')) return;
+      } catch {
+        if (document.querySelector('dialog[open]')) return;
+      }
+    }
     const entry = this.openItem ?? this.items.find((item) => isPopoverOpen(item.panel)) ?? null;
     if (!entry) return;
     const active = typeof document !== 'undefined' ? document.activeElement : null;
@@ -854,7 +953,7 @@ export class MegaMenuController {
   }
 
   private handleMobileEscape(event: KeyboardEvent): void {
-    if (!this.drawer?.open) return;
+    if (event.defaultPrevented || !this.drawer?.open) return;
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     // If focus is inside an open nested disclosure, close it first and return focus to its summary.
     for (const entry of this.items) {
@@ -975,9 +1074,14 @@ export class MegaMenuController {
         : entryOrValue;
     if (!entry) return false;
 
-    // Enforce mutual exclusivity before opening
+    // Enforce mutual exclusivity within this menu and across sibling MegaMenu instances
     if (this.openItem && this.openItem !== entry) {
       this.closePanel(this.openItem, { restoreFocus: false });
+    }
+    for (const other of liveControllers) {
+      if (other !== this && other.currentMode === 'desktop' && other.activePanelValue !== null) {
+        other.closeAll({ restoreFocus: false });
+      }
     }
 
     entry.pendingOpenReason = reason;
@@ -1100,18 +1204,22 @@ export class MegaMenuController {
     const containerRect = containerEl.getBoundingClientRect();
     const listRect = this.listEl?.getBoundingClientRect();
     const panelRect = entry.panel.getBoundingClientRect();
+    const panelWidth = entry.panel.offsetWidth > 0 ? entry.panel.offsetWidth : panelRect.width;
+    const panelHeight = entry.panel.offsetHeight > 0 ? entry.panel.offsetHeight : panelRect.height;
 
     const pos = computePanelPosition({
       triggerRect,
       containerRect,
       listRect,
-      panelWidth: panelRect.width,
+      panelWidth,
+      panelHeight,
       viewportWidth: window.innerWidth || 1024,
       viewportHeight: window.innerHeight || 768,
       align: entry.align,
       dir: this.getDirection(),
     });
 
+    entry.panel.setAttribute('data-placement', pos.placement);
     entry.panel.style.setProperty('--mega-menu-panel-top', `${pos.top}px`);
     entry.panel.style.setProperty('--mega-menu-panel-left', `${pos.left}px`);
     entry.panel.style.setProperty('--mega-menu-panel-max-width', `${pos.maxWidth}px`);
@@ -1124,6 +1232,7 @@ export class MegaMenuController {
   }
 
   private clearPanelPositionStyles(panel: HTMLElement): void {
+    panel.removeAttribute('data-placement');
     panel.style.removeProperty('--mega-menu-panel-top');
     panel.style.removeProperty('--mega-menu-panel-left');
     panel.style.removeProperty('--mega-menu-panel-max-width');
@@ -1133,6 +1242,14 @@ export class MegaMenuController {
 
   destroy(): void {
     this.closeAll({ restoreFocus: false });
+    if (this.pointerDownResetTimer !== null) {
+      clearTimeout(this.pointerDownResetTimer);
+      this.pointerDownResetTimer = null;
+    }
+    if (this.headerResizeObserver) {
+      this.headerResizeObserver.disconnect();
+      this.headerResizeObserver = null;
+    }
     this.abortController.abort();
     liveControllers.delete(this);
     activeControllers.delete(this.root);

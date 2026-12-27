@@ -65,6 +65,7 @@ const resolvedLabels = resolveMegaMenuLabels(labelOverrides, label);
 const disclosureGroup = `${safeId}-group`;
 
 const seenValues = new Set<string>();
+const seenSafeValues = new Set<string>();
 const normalizedItems = items.map((item) => {
   if (!item.value || !item.value.trim()) {
     throw new Error(`Each MegaMenu item in "${safeId}" must specify a non-empty "value".`);
@@ -86,6 +87,14 @@ const normalizedItems = items.map((item) => {
   }
 
   const safeValue = sanitizeMegaMenuId(item.value, 'item');
+  if (seenSafeValues.has(safeValue)) {
+    throw new Error(
+      `MegaMenu item "${item.value}" in "${safeId}" collides with another item's sanitized ID "${safeValue}".`,
+    );
+  }
+  seenSafeValues.add(safeValue);
+  const trimmedPanelLabel = typeof item.panelLabel === 'string' ? item.panelLabel.trim() : '';
+
   return {
     ...item,
     hasPanel,
@@ -95,6 +104,7 @@ const normalizedItems = items.map((item) => {
     panelId: `${safeId}-panel-${safeValue}`,
     itemAlign: item.align ?? align,
     expandLabel: formatExpandLabel(resolvedLabels.expandSubmenu, item.label),
+    trimmedPanelLabel,
   };
 });
 
@@ -278,7 +288,8 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
                     id={item.panelId}
                     class="mega-menu__panel"
                     data-mega-panel={item.value}
-                    aria-label={item.panelLabel || undefined}
+                    role={item.trimmedPanelLabel ? 'group' : undefined}
+                    aria-label={item.trimmedPanelLabel || undefined}
                   >
                     <div class="mega-menu__panel-inner">
                       <slot name={item.value} />
@@ -510,22 +521,96 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
       border-color: var(--mega-menu-border);
     }
 
-    /* Desktop (>= --breakpoint-md, 48rem): horizontal bar + top-layer popover (or zero-JS absolute panel). */
+    /* Desktop (>= --breakpoint-md, 48rem): horizontal bar + top-layer popover (or zero-JS absolute panel).
+       Zero-JS inline expansion is gated on @supports selector(::details-content) so browsers without
+       ::details-content keep the working native Menu disclosure instead of hiding the navigation.
+       When JS enhances desktop mode ([data-mega-menu-mode="desktop"]), drawer.open = true unlocks the
+       inline horizontal bar regardless of ::details-content support. */
     @media (min-width: 48rem) {
-      :where(.mega-menu__mobile-toggle),
-      :where(.mega-menu__mobile-close) {
+      @supports selector(::details-content) {
+        :where(.mega-menu__mobile-toggle),
+        :where(.mega-menu__mobile-close) {
+          display: none;
+        }
+
+        :where(.mega-menu__drawer)::details-content {
+          content-visibility: visible;
+        }
+
+        :where(.mega-menu__drawer:not([open])) > :where(.mega-menu__drawer-body) {
+          display: block;
+        }
+
+        :where(.mega-menu__drawer-body) {
+          margin-block-start: 0;
+          padding: 0;
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+          box-shadow: none;
+        }
+
+        :where(.mega-menu__list) {
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: var(--mega-menu-gap);
+        }
+
+        :where(.mega-menu__item--hybrid) {
+          display: inline-flex;
+          align-items: center;
+          gap: 0;
+        }
+
+        :where(.mega-menu__link),
+        :where(.mega-menu__trigger),
+        :where(.mega-menu__summary) {
+          inline-size: auto;
+          justify-content: center;
+        }
+
+        :where(.mega-menu__summary--hybrid) {
+          min-inline-size: 2.75rem;
+          padding-inline: var(--spacing-2xs);
+        }
+
+        :where(.mega-menu__summary-mobile-label) {
+          position: absolute;
+          inline-size: 1px;
+          block-size: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+
+        /* Zero-JS desktop fallback panel inside <details name> */
+        :where(.mega-menu__disclosure) > :where(.mega-menu__panel) {
+          position: absolute;
+          inset-inline-start: 0;
+          inset-block-start: calc(100% + var(--spacing-2xs));
+          z-index: var(--z-sticky);
+          inline-size: max-content;
+          max-inline-size: min(var(--mega-menu-panel-width), calc(100vi - 2 * var(--spacing-container)));
+          max-block-size: min(75dvb, calc(100dvb - var(--spacing-xl)));
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          margin-block-start: 0;
+          padding: var(--mega-menu-panel-padding);
+          border: 1px solid var(--mega-menu-border);
+          border-radius: var(--mega-menu-radius);
+          background: var(--mega-menu-surface);
+          box-shadow: var(--mega-menu-shadow);
+        }
+      }
+
+      /* JS-enhanced desktop mode (works even in browsers without ::details-content because drawer.open = true) */
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__mobile-toggle),
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__mobile-close) {
         display: none;
       }
 
-      :where(.mega-menu__drawer)::details-content {
-        content-visibility: visible;
-      }
-
-      :where(.mega-menu__drawer:not([open])) > :where(.mega-menu__drawer-body) {
-        display: block;
-      }
-
-      :where(.mega-menu__drawer-body) {
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__drawer-body) {
         margin-block-start: 0;
         padding: 0;
         border: 0;
@@ -534,57 +619,23 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
         box-shadow: none;
       }
 
-      :where(.mega-menu__list) {
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__list) {
         flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
         gap: var(--mega-menu-gap);
       }
 
-      :where(.mega-menu__item--hybrid) {
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__item--hybrid) {
         display: inline-flex;
         align-items: center;
         gap: 0;
       }
 
-      :where(.mega-menu__link),
-      :where(.mega-menu__trigger),
-      :where(.mega-menu__summary) {
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__link),
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__trigger) {
         inline-size: auto;
         justify-content: center;
-      }
-
-      :where(.mega-menu__summary--hybrid) {
-        min-inline-size: 2.75rem;
-        padding-inline: var(--spacing-2xs);
-      }
-
-      :where(.mega-menu__summary-mobile-label) {
-        position: absolute;
-        inline-size: 1px;
-        block-size: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
-
-      /* Zero-JS desktop fallback panel inside <details name> */
-      :where(.mega-menu__disclosure) > :where(.mega-menu__panel) {
-        position: absolute;
-        inset-inline-start: 0;
-        inset-block-start: calc(100% + var(--spacing-2xs));
-        z-index: var(--z-sticky);
-        inline-size: max-content;
-        max-inline-size: min(var(--mega-menu-panel-width), calc(100vi - 2 * var(--spacing-container)));
-        max-block-size: min(75dvb, calc(100dvb - var(--spacing-xl)));
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        margin-block-start: 0;
-        padding: var(--mega-menu-panel-padding);
-        border: 1px solid var(--mega-menu-border);
-        border-radius: var(--mega-menu-radius);
-        background: var(--mega-menu-surface);
-        box-shadow: var(--mega-menu-shadow);
       }
 
       /* Enhanced desktop panel using native popover="auto" in the Top Layer */
@@ -611,6 +662,10 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
         transform-origin: top center;
       }
 
+      :where(.mega-menu__panel[popover][data-placement="top"]) {
+        transform-origin: bottom center;
+      }
+
       /* Non-popover JS fallback panel on desktop */
       :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__panel:not([popover])) {
         position: fixed;
@@ -633,6 +688,10 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
         color: var(--mega-menu-text);
         box-shadow: var(--mega-menu-shadow);
         transform-origin: top center;
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__panel:not([popover])[data-placement="top"]) {
+        transform-origin: bottom center;
       }
     }
 
@@ -662,6 +721,10 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
             overlay var(--duration-fast) allow-discrete;
         }
 
+        :where(.mega-menu__panel[popover][data-placement="top"]) {
+          transform: translateY(0.375rem) scale(0.98);
+        }
+
         :where(.mega-menu__panel[popover]:popover-open) {
           opacity: 1;
           transform: translateY(0) scale(1);
@@ -676,6 +739,11 @@ const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
           :where(.mega-menu__panel[popover]:popover-open) {
             opacity: 0;
             transform: translateY(-0.375rem) scale(0.98);
+          }
+
+          :where(.mega-menu__panel[popover][data-placement="top"]:popover-open) {
+            opacity: 0;
+            transform: translateY(0.375rem) scale(0.98);
           }
         }
       }
