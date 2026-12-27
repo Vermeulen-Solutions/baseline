@@ -4030,6 +4030,7 @@ test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTie
   assert.equal(tokEq.value, '#93c5fd');
   assert.equal(tokEq.file, 'src/styles/global.css');
   assert.throws(() => parseArgs(['apply-token', '--var', '--value', '#fff', '--file', 'a.css']), /Missing value for --var/);
+  assert.throws(() => parseArgs(['apply-token', '--var', '--file=src/styles/global.css', '--value', '#fff']), /Missing value for --var/);
 
   const cssDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-apply-token-'));
   try {
@@ -4073,6 +4074,15 @@ test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTie
       html: '<section><h2>Valid</h2></section>',
       css: '/* broken \uFFFD comment */ .x { padding: 1rem; }',
     }), /U\+FFFD/);
+    assert.throws(() => publishVariant({
+      storeDir: dir,
+      id: 'r-moji',
+      key: 'a',
+      label: 'Bad Section Label',
+      sectionLabel: 'Work \uFFFD Showcase',
+      html: '<section><h2>Valid</h2></section>',
+      css: '',
+    }), /U\+FFFD/);
     const mojiWarnings = checkVariantQuality('', '<section><p>CafÃ© â€” craft</p></section>');
     assert.ok(mojiWarnings.some((w) => /mojibake/i.test(w)), 'checkVariantQuality must warn on double-encoded mojibake');
 
@@ -4080,6 +4090,7 @@ test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTie
     const mClean = sanitizeMotionSpec({ progressPct: 44, speed: 0.5, motionTier: 'impression — "choreographed hero and scroll reveals with GSAP"' });
     assert.equal(mClean.motionTier, 'impression');
     assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: '`custom` bespoke WebGL stage' }).motionTier, 'custom');
+    assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: '**editorial** — subtle transitions' }).motionTier, 'editorial');
     assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: 'unknown-prose' }).motionTier, undefined);
 
     // 4. focal Card & ResponsiveImage component guides + compass CLI guide with valid lanes & Base.astro surface
@@ -8440,6 +8451,14 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       '  - Spatial Density: balanced',
       '- **Site Anti-Patterns:** Generic SaaS gradients; Neon glow cards',
     ].join('\n'));
+    mkdirSync(path.join(dir, 'audit', 'world'), { recursive: true });
+    writeFileSync(path.join(dir, 'audit', 'world', 'faces.md'), [
+      '# Display face shortlist',
+      '',
+      '## Fraunces',
+      '- Slug: `fraunces`',
+      '- Source: serif field journal candidate',
+    ].join('\n'));
     const svgPhoto = 'data:image/svg+xml,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#1e293b"/><circle cx="300" cy="180" r="90" fill="#f59e0b"/></svg>',
     );
@@ -8623,7 +8642,9 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.ok(compassQuality.linkContrast >= 4.5, `Dark Compass card header link contrast must be >= 4.5:1, got ${compassQuality.linkContrast.toFixed(2)}`);
       assert.notEqual(compassQuality.secBg, compassQuality.priBg, '.btn--secondary must keep distinct transparent/outlined hierarchy separate from primary CTA');
       assert.ok(compassQuality.h1Weight <= 700, `Compass display weight must stay refined (<= 700), got ${compassQuality.h1Weight}`);
-      assert.match(compassQuality.h1Font, /Georgia/i, 'Compass must not replace site editorial serif display face with generic system sans');
+      assert.match(compassQuality.h1Font, /Georgia/i, 'Compass must not replace site editorial serif display face with generic system sans even when faces.md lists serif candidates');
+      const card3Meta = await page.locator('.compass-card[data-compass-idx="3"]').innerText();
+      assert.doesNotMatch(card3Meta, /crisp sans/i, 'Serif-only faces.md must not falsely trigger sans-face classification');
 
       // Select dark card (index 3) and Promote -> Tune swatches sync to promoted dark palette
       await page.click('.compass-card[data-compass-idx="3"] [data-compass-select="3"]');
@@ -8631,6 +8652,24 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForSelector('#compass-stage', { state: 'hidden' });
       const promotedComment = readStore(storePath).comments.find((c) => c.kind === 'compass');
       assert.ok(promotedComment?.compassSpec?.tokens?.['--color-link'], 'Promoted compass spec must include --color-link');
+      // Verify all design:tokens contrast pairs pass on the promoted Compass palette
+      const promotedContrast = await page.evaluate((tok) => {
+        const hexToRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+        const lum = ([r, g, b]) => {
+          const f = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const cr = (a, b) => { const l1 = lum(hexToRgb(a)); const l2 = lum(hexToRgb(b)); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+        return {
+          textPage: cr(tok['--color-text'], tok['--color-page']),
+          mutedSurface: cr(tok['--color-muted'], tok['--color-surface']),
+          onActionAction: cr(tok['--color-on-action'], tok['--color-action']),
+          actionPage: cr(tok['--color-action'], tok['--color-page']),
+          linkPage: cr(tok['--color-link'], tok['--color-page']),
+          linkSurface: cr(tok['--color-link'], tok['--color-surface']),
+        };
+      }, promotedComment.compassSpec.tokens);
+      assert.ok(promotedContrast.textPage >= 4.5 && promotedContrast.mutedSurface >= 4.5 && promotedContrast.onActionAction >= 4.5 && promotedContrast.actionPage >= 3.0 && promotedContrast.linkPage >= 4.5 && promotedContrast.linkSurface >= 4.5, `All promoted Compass token pairs must satisfy design:tokens contrast: ${JSON.stringify(promotedContrast)}`);
 
       await page.click('#tune-toggle');
       const tunePageHex = await page.locator('#mood-colors input[aria-label="--color-page"]').inputValue();
@@ -8648,6 +8687,17 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const settledCardStore = readStore(storePath).settledSections.find((s) => s.selector === '#hero');
       assert.ok(settledCardStore?.capture, 'Settled DNA capture must complete and broadcast via SSE');
       assert.equal(settledCardStore?.captureStatus, 'ready');
+      // Verify shimmer ::after paints above .dna-card__thumb when data-loading="true"
+      const shimmerLayering = await page.evaluate(() => {
+        const wrap = document.querySelector('#settled-dna-list .dna-card__thumb-wrap');
+        const img = wrap?.querySelector('.dna-card__thumb');
+        wrap.dataset.loading = 'true';
+        const afterZ = Number(getComputedStyle(wrap, '::after').zIndex);
+        const imgZ = Number(getComputedStyle(img).zIndex);
+        wrap.dataset.loading = 'false';
+        return { afterZ, imgZ };
+      });
+      assert.ok(shimmerLayering.afterZ > shimmerLayering.imgZ, `Settled DNA loading shimmer ::after z-index (${shimmerLayering.afterZ}) must be above .dna-card__thumb (${shimmerLayering.imgZ})`);
       // Verify st-1.png actually preserved the promoted dark Taste Compass mood (dark background pixels, not original light #f6f2ea!)
       const stDarkAvg = await page.evaluate(() => {
         const img = document.querySelector('#settled-dna-list .dna-card__thumb');
@@ -8804,6 +8854,50 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       writeStore(storePath, quietStore);
       await page.waitForSelector('#send-status-hint:not([hidden])', { timeout: 6000 });
       assert.match(await page.locator('#send-status-hint').innerText(), /Quiet for 1m\+/);
+
+      // Verify a newer scoped Keep / Generate now after an older completed Send round resets the elapsed timer to 0:0x,
+      // stays in "waiting" (not falsely "working" from the prior round's resolved notes), and clears stale agentActivity!
+      const allOpenIds = readStore(storePath).comments.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').map((c) => c.id);
+      if (allOpenIds.length) {
+        execFileSync(process.execPath, [SCRIPT, 'resolve', ...allOpenIds, '--store', storePath], { encoding: 'utf8' });
+      }
+      const postRoundStore = readStore(storePath);
+      const twentyMinsAgo = new Date(Date.now() - 20 * 60_000).toISOString();
+      postRoundStore.lastSentAt = twentyMinsAgo;
+      postRoundStore.agentActivity = { message: 'Stale prior step', updatedAt: twentyMinsAgo };
+      for (const c of postRoundStore.comments) {
+        c.createdAt = twentyMinsAgo;
+        c.updatedAt = twentyMinsAgo;
+        if (c.sentAt) c.sentAt = twentyMinsAgo;
+      }
+      postRoundStore.revision += 1;
+      writeStore(storePath, postRoundStore);
+      await page.waitForSelector('#send-status[data-state="done"]:not([hidden])', { timeout: 6000 });
+
+      const scopedRes = await page.evaluate(async () => {
+        const res = await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'remix',
+            sendNow: true,
+            page: '/',
+            selector: '#work',
+            sectionSelector: '#work',
+            sectionLabel: 'Selected Work',
+            label: 'Selected Work',
+            variantCount: 3,
+            text: 'Fresh scoped remix',
+          }),
+        });
+        return res.ok;
+      });
+      assert.equal(scopedRes, true);
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])', { timeout: 6000 });
+      const scopedElapsed = await page.locator('#send-status-elapsed').innerText();
+      assert.match(scopedElapsed, /^· 0:0\d$/, `Scoped Generate now after an old Send round must start elapsed timer at 0:0x, got "${scopedElapsed}"`);
+      assert.equal(await page.locator('#send-status-step').isHidden(), true, 'Scoped Generate now must clear stale agentActivity step text');
+      assert.equal(await page.locator('#send-status-hint').isHidden(), true, 'Scoped Generate now must clear stale >60s quiet hint');
 
       // Zero page errors and zero ResizeObserver loop console errors!
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);

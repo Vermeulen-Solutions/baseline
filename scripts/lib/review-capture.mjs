@@ -242,7 +242,7 @@ export function buildCaptureMoodCss(rawMood) {
     if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
     if (linkCol) heroVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
     if (heroVars.length) {
-      cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+      cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-surface] { ${heroVars.join(' ')} }`);
     }
     const bandVars = [];
     if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
@@ -251,7 +251,7 @@ export function buildCaptureMoodCss(rawMood) {
     if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
     if (linkCol) bandVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
     if (bandVars.length) {
-      cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+      cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-surface] { ${bandVars.join(' ')} }`);
     }
     if (surfaceBg || borderCol) {
       const surfProps = [];
@@ -263,10 +263,10 @@ export function buildCaptureMoodCss(rawMood) {
       cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]):not(.btn--secondary):not(.btn--ghost):not([data-action="secondary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
     }
     if (borderCol || textCol) {
-      cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
+      cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, .btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
     }
     if (linkCol || textCol) {
-      cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
+      cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost, .btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
     }
   }
   if (mood.fontSpec?.body) cssLines.push(`body { font-family: ${mood.fontSpec.body} !important; }`);

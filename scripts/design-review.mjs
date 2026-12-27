@@ -166,7 +166,8 @@ export function parseArgs(argv) {
       const next = rest[++i];
       if (next === undefined) throw Error(`Missing value for ${flag}`);
       if (allowCssCustomProp) {
-        if (KNOWN_VALUE_FLAGS.has(next) || KNOWN_BOOL_FLAGS.has(next)) throw Error(`Missing value for ${flag}`);
+        const nextFlag = next.includes('=') ? next.slice(0, next.indexOf('=')) : next;
+        if (KNOWN_VALUE_FLAGS.has(nextFlag) || KNOWN_BOOL_FLAGS.has(nextFlag)) throw Error(`Missing value for ${flag}`);
         return next;
       }
       if (next.startsWith('--')) throw Error(`Missing value for ${flag}`);
@@ -1021,7 +1022,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       };
       const captureMood = sanitizeCaptureMood(body.captureMood);
       store.nextId += 1;
-      if (sendNow) store.lastVariantRequestAt = now;
+      if (sendNow) {
+        store.lastVariantRequestAt = now;
+        store.agentActivity = null;
+      }
       store.revision += 1;
       store.comments.push(comment);
       writeStore(resolvedStore, store);
@@ -1114,6 +1118,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       let round = null;
       if (body.action !== 'discard') {
         store.lastVariantRequestAt = now;
+        store.agentActivity = null;
       }
       if (body.action === 'keep') {
         round = recordRoundCheckpoint({

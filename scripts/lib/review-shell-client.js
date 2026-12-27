@@ -5181,8 +5181,8 @@
       if (quietMs > 60_000) {
         const quietMins = Math.max(1, Math.floor(quietMs / 60_000));
         sendStatusHint.textContent = state === 'working'
-          ? ('Quiet for ' + quietMins + 'm+ — agent may still be editing files or running checks; check terminal if stuck.')
-          : ('Quiet for ' + quietMins + 'm+ — waiting for agent pickup; verify design:review -- wait is running.');
+          ? ('Quiet for ' + quietMins + 'm+ · agent may still be editing files or running checks; check terminal if stuck.')
+          : ('Quiet for ' + quietMins + 'm+ · waiting for agent pickup; verify design:review -- wait is running.');
         sendStatusHint.hidden = false;
       } else {
         sendStatusHint.hidden = true;
@@ -5200,13 +5200,27 @@
     const regularOpen = all.filter((c) => c.kind !== 'doubt' && c.status !== 'resolved' && c.status !== 'dismissed');
     const sentOpen = regularOpen.filter((c) => isCommentDispatched(c, lastSentMs));
     const ackedCount = sentOpen.filter((c) => c.status === 'acknowledged').length;
-    const resolvedSinceSend = lastSentMs > 0
+    const scopedOpenStarts = sentOpen
+      .map((c) => Date.parse(c.sentAt || '') || 0)
+      .filter((ms) => ms > 0);
+    const hasNewerScopedDispatch = lastVarMs > lastSentMs
+      && sentOpen.length > 0
+      && scopedOpenStarts.length === sentOpen.length
+      && scopedOpenStarts.every((ms) => ms > lastSentMs);
+    const scopedStartMs = hasNewerScopedDispatch ? Math.min(...scopedOpenStarts) : 0;
+    const resolvedSinceSend = hasNewerScopedDispatch
       ? all.filter((c) => c.kind !== 'doubt'
         && c.variantDecision?.action !== 'discard'
         && (c.status === 'resolved' || c.status === 'dismissed')
-        && (Date.parse(c.updatedAt || '') || 0) >= lastSentMs
-        && Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0) <= lastSentMs)
-      : [];
+        && (Date.parse(c.updatedAt || '') || 0) >= scopedStartMs
+        && (Date.parse(c.sentAt || '') || 0) >= scopedStartMs)
+      : (lastSentMs > 0
+        ? all.filter((c) => c.kind !== 'doubt'
+          && c.variantDecision?.action !== 'discard'
+          && (c.status === 'resolved' || c.status === 'dismissed')
+          && (Date.parse(c.updatedAt || '') || 0) >= lastSentMs
+          && Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0) <= lastSentMs)
+        : []);
     const doneCount = resolvedSinceSend.length;
     const totalRound = sentOpen.length + doneCount;
     const sentDoubts = lastSentMs > 0
@@ -5267,7 +5281,9 @@
     const activeDispatchedStarts = sentOpen
       .map((c) => Date.parse(c.sentAt || c.createdAt || '') || 0)
       .filter((n) => n > 0);
-    const roundStartMs = lastSentMs || lastVarMs || (activeDispatchedStarts.length ? Math.min(...activeDispatchedStarts) : 0);
+    const roundStartMs = hasNewerScopedDispatch
+      ? scopedStartMs
+      : (lastSentMs || lastVarMs || (activeDispatchedStarts.length ? Math.min(...activeDispatchedStarts) : 0));
     const activityObj = s?.agentActivity && typeof s.agentActivity === 'object' ? s.agentActivity : null;
     const activityMs = activityObj?.updatedAt ? (Date.parse(activityObj.updatedAt) || 0) : 0;
     const activityMsg = activityObj?.message && (!roundStartMs || activityMs >= roundStartMs) ? String(activityObj.message) : '';
@@ -6264,8 +6280,17 @@
   };
   const pickCompassFonts = (isArch) => {
     const opts = Array.isArray(reviewContext?.fontOptions) ? reviewContext.fontOptions : [];
-    const editorialOpt = opts.find((o) => o?.display && /serif|garamond|newsreader|fraunces|playfair|instrument|lora|merriweather|baskerville|crimson/i.test(o.display));
-    const archOpt = opts.find((o) => o?.display && /grotesk|sans|inter|space|mono|helvetica|syne|manrope|plus jakarta|dm sans|archivo|geist/i.test(o.display));
+    const primaryFamily = (display) => String(display || '').split(',')[0].replace(/["']/g, '').trim();
+    const isSerifFamily = (fam) => /serif|garamond|newsreader|fraunces|playfair|instrument|lora|merriweather|baskerville|crimson|bodoni|cormorant|georgia|iowan|caslon|minion/i.test(fam);
+    const isSansFamily = (fam) => !isSerifFamily(fam) && /grotesk|grotesque|sans|inter|space|mono|helvetica|syne|manrope|plus jakarta|dm sans|archivo|geist|outfit|sora|work sans|ibm plex/i.test(fam);
+    const editorialOpt = opts.find((o) => {
+      const fam = primaryFamily(o?.display);
+      return fam && isSerifFamily(fam);
+    });
+    const archOpt = opts.find((o) => {
+      const fam = primaryFamily(o?.display);
+      return fam && isSansFamily(fam);
+    });
     if (isArch) {
       // Only swap to a sans display face when the site/faces already declare one; never replace
       // an editorial serif display face with a heavy generic system sans fallback.
@@ -6281,7 +6306,7 @@
     const bgs = bgHexes.filter(Boolean);
     const passesAll = (hex) => bgs.every((bg) => (contrastRatio(hex, bg) || 0) >= minRatio);
     let l = Math.round(startL);
-    for (let step = 0; step < 30; step++) {
+    for (let step = 0; step < 32; step++) {
       const clampedL = Math.max(8, Math.min(96, l));
       const cand = hslToHex(hue, sat, clampedL);
       if (passesAll(cand)) return cand;
@@ -6289,6 +6314,25 @@
       l += lighter ? 3 : -3;
     }
     return fallbackHex;
+  };
+  const ensureActionPair = (hue, sat, startL, pageHex, isDarkGround, fallbackAction) => {
+    let l = Math.round(startL);
+    for (let step = 0; step < 32; step++) {
+      const clampedL = Math.max(10, Math.min(92, l));
+      const cand = hslToHex(hue, sat, clampedL);
+      const onDark = contrastRatio('#111114', cand) || 1;
+      const onLight = contrastRatio('#ffffff', cand) || 1;
+      const bestOn = onDark >= onLight ? '#111114' : '#ffffff';
+      const bestOnRatio = Math.max(onDark, onLight);
+      if ((contrastRatio(cand, pageHex) || 0) >= 3.2 && bestOnRatio >= 4.7) {
+        return { actionHex: cand, onActionHex: bestOn };
+      }
+      if ((isDarkGround && clampedL >= 92) || (!isDarkGround && clampedL <= 10)) break;
+      l += isDarkGround ? 3 : -3;
+    }
+    const onDark = contrastRatio('#111114', fallbackAction) || 1;
+    const onLight = contrastRatio('#ffffff', fallbackAction) || 1;
+    return { actionHex: fallbackAction, onActionHex: onDark >= onLight ? '#111114' : '#ffffff' };
   };
   const buildCompassCandidate = (px, py, nudges, slotIdx) => {
     const x = Math.max(0, Math.min(100, Math.round(px)));
@@ -6327,12 +6371,11 @@
       surfaceHex = hslToHex(groundHue, darkS + 3, baseDarkL + 7);
       borderHex = hslToHex(groundHue, darkS + 1, baseDarkL + 18);
       textHex = contrastBoost < 0 ? '#e7e5e4' : '#f8f6f1';
-      mutedHex = '#b4b2ac';
+      mutedHex = ensureMinContrastHex(groundHue, 6, 70, [pageHex, surfaceHex], 4.8, true, '#d4d4d8');
       const actHue = ((baseActionHue ?? (isWarmEditorial ? 24 : 38)) + warmShift + slotHueShift + Math.round((x - 50) * 0.4) + 360) % 360;
       const actS = Math.min(88, 74 + Math.round(Math.max(0, energy) * 12));
       const actL = Math.max(48, Math.min(64, Math.round(55 + slotLShift * 0.9)));
-      actionHex = hslToHex(actHue, actS, actL);
-      onActionHex = contrastRatio('#111114', actionHex) >= contrastRatio('#ffffff', actionHex) ? '#111114' : '#ffffff';
+      ({ actionHex, onActionHex } = ensureActionPair(actHue, actS, actL, pageHex, true, '#f59e0b'));
       linkHex = ensureMinContrastHex(actHue, Math.min(90, actS), Math.max(66, actL + 12), [pageHex, surfaceHex], 4.8, true, '#f8f6f1');
       toneWord = baseDarkL <= 8 ? 'obsidian ink' : (baseDarkL <= 11 ? 'darkroom ink' : (baseDarkL <= 14 ? 'charcoal slate' : 'graphite dusk'));
     } else if (isWarmEditorial && x >= 52) {
@@ -6343,10 +6386,9 @@
       surfaceHex = hslToHex(34 + warmShift * 0.3 + slotHueShift * 0.4, Math.min(40, toneS + 5), Math.max(76, toneL - 6));
       borderHex = hslToHex(30, 18, Math.max(66, toneL - 16));
       textHex = contrastBoost > 0 ? '#110f0d' : '#1c1917';
-      mutedHex = '#57534e';
+      mutedHex = ensureMinContrastHex(30, 8, 34, [pageHex, surfaceHex], 4.8, false, '#292524');
       const actHue = ((baseActionHue ?? 12) + warmShift + slotHueShift * 1.2 + Math.round((y - 25) * 0.5) + 360) % 360;
-      actionHex = hslToHex(actHue, 68, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
-      onActionHex = '#fffdf9';
+      ({ actionHex, onActionHex } = ensureActionPair(actHue, 68, Math.max(32, Math.min(44, Math.round(38 + slotLShift))), pageHex, false, '#1c1917'));
       linkHex = ensureMinContrastHex(actHue, 68, 34, [pageHex, surfaceHex], 4.8, false, '#1c1917');
       toneWord = toneL <= 87 ? 'ochre parchment' : (toneL >= 93 ? 'bright linen' : 'warm parchment');
     } else if (!isWarmEditorial) {
@@ -6357,11 +6399,10 @@
       surfaceHex = hslToHex(214 + warmShift * 0.35 + slotHueShift * 0.45, lightS + 3, Math.max(82, lightL - 5));
       borderHex = hslToHex(215, 14, Math.max(70, lightL - 18));
       textHex = contrastBoost > 0 ? '#09090b' : '#18181b';
-      mutedHex = '#52525b';
+      mutedHex = ensureMinContrastHex(220, 6, 36, [pageHex, surfaceHex], 4.8, false, '#27272a');
       const actHue = ((baseActionHue ?? 220) + warmShift + slotHueShift * 1.2 + Math.round((x - 25) * 0.5) + 360) % 360;
       const actS = Math.min(82, 64 + Math.round(Math.max(0, arch) * 14));
-      actionHex = hslToHex(actHue, actS, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
-      onActionHex = '#ffffff';
+      ({ actionHex, onActionHex } = ensureActionPair(actHue, actS, Math.max(32, Math.min(44, Math.round(38 + slotLShift))), pageHex, false, '#18181b'));
       linkHex = ensureMinContrastHex(actHue, actS, 36, [pageHex, surfaceHex], 4.8, false, '#18181b');
       toneWord = lightL <= 92 ? 'cool stone' : (lightL >= 97 ? 'crisp alabaster' : 'gallery light');
     } else {
@@ -6372,10 +6413,9 @@
       surfaceHex = hslToHex(40 + warmShift * 0.3 + slotHueShift * 0.4, paperS + 2, Math.max(82, paperL - 5));
       borderHex = hslToHex(38, 14, Math.max(72, paperL - 16));
       textHex = '#23201c';
-      mutedHex = '#625d55';
+      mutedHex = ensureMinContrastHex(36, 8, 36, [pageHex, surfaceHex], 4.8, false, '#292524');
       const actHue = ((baseActionHue ?? 162) + warmShift + slotHueShift * 1.3 + Math.round((y - 25) * 0.6) + 360) % 360;
-      actionHex = hslToHex(actHue, 46, Math.max(28, Math.min(40, Math.round(33 + slotLShift))));
-      onActionHex = '#fafaf9';
+      ({ actionHex, onActionHex } = ensureActionPair(actHue, 46, Math.max(28, Math.min(40, Math.round(33 + slotLShift))), pageHex, false, '#23201c'));
       linkHex = ensureMinContrastHex(actHue, 50, 32, [pageHex, surfaceHex], 4.8, false, '#23201c');
       toneWord = paperL <= 92 ? 'oatmeal paper' : (paperL >= 97 ? 'ivory paper' : 'warm paper');
     }
@@ -6927,7 +6967,7 @@
 
   // Feature #4: Motion & Scroll-Choreography Scrubber (Mini Video Timeline + 0.25x/0.5x slow-mo + 5-frame filmstrip)
   const parseMotionTierKeyword = (raw) => {
-    const m = /^\s*`?(task|editorial|impression|custom)\b/i.exec(String(raw || ''));
+    const m = /^\s*[*_`]{0,2}(task|editorial|impression|custom)\b/i.exec(String(raw || ''));
     return m ? m[1].toLowerCase() : '';
   };
   const isMotionTierAutoEligible = () => {

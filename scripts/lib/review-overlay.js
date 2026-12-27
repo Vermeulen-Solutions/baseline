@@ -1573,7 +1573,7 @@
         if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
         if (linkCol) heroVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
         if (heroVars.length) {
-          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-surface] { ${heroVars.join(' ')} }`);
         }
         const bandVars = [];
         if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
@@ -1582,7 +1582,7 @@
         if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
         if (linkCol) bandVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
         if (bandVars.length) {
-          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-surface] { ${bandVars.join(' ')} }`);
         }
         if (surfaceBg || borderCol) {
           const surfProps = [];
@@ -1594,10 +1594,10 @@
           cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]):not(.btn--secondary):not(.btn--ghost):not([data-action="secondary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
         }
         if (borderCol || textCol) {
-          cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
+          cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, .btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
         }
         if (linkCol || textCol) {
-          cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
+          cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost, .btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
         }
       }
       if (fontSpec) {
@@ -2190,7 +2190,7 @@
         if (!isTextLeaf(node)) return false;
         // Stretched card links (.clickable-parent::after / .card-link::after) cover the card image outside the <a> text box;
         // clicking over the photo must pass through to the underlying <img>.
-        if (node.matches?.('.clickable-parent, .card-link') && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+        if (node.matches?.('a, .clickable-parent, .card-link') && Number.isFinite(clientX) && Number.isFinite(clientY)) {
           const nr = node.getBoundingClientRect();
           if (clientX < nr.left || clientX > nr.right || clientY < nr.top || clientY > nr.bottom) return false;
         }
@@ -3906,7 +3906,7 @@
           if (!el) return;
           const imgTarget = this._resolveImageTarget(el, event.clientX, event.clientY, { strictClick: true });
           const clickedThroughStretchedLink = Boolean(
-            imgTarget && el.matches?.('.clickable-parent, .card-link') && (() => {
+            imgTarget && el.matches?.('a, .clickable-parent, .card-link') && (() => {
               const nr = el.getBoundingClientRect();
               return event.clientX < nr.left || event.clientX > nr.right || event.clientY < nr.top || event.clientY > nr.bottom;
             })(),

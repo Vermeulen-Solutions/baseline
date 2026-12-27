@@ -373,7 +373,6 @@ export function readVariantBundle(storeDir, id, key) {
   return { manifest, entry, key, html, css, scopedCss };
 }
 
-const REPLACEMENT_CHAR_RE = /\uFFFD/;
 const COMMON_MOJIBAKE_RE = /(?:Ã[\x80-\xBF]|â€[™“”–—•…]|Â[·\u00A0°©®])/;
 
 export function detectMojibake(raw, label = 'input') {
@@ -585,10 +584,11 @@ export function publishVariant({
   const cleanMode = mode === 'insert' ? 'insert' : 'replace';
   const cleanPos = insertPosition === 'before' ? 'before' : 'after';
   const cleanGrammar = typeof grammar === 'string' && GRAMMAR_ID_RE.test(grammar.trim()) ? grammar.trim() : '';
-  const cleanHtml = sanitizeVariantHtml(html);
+  const rawHtmlStr = String(html ?? '');
+  const cleanHtml = sanitizeVariantHtml(rawHtmlStr);
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
-  for (const [fieldName, text] of [['Variant HTML', cleanHtml], ['Variant CSS', cleanCss], ['Variant label', label], ['Variant summary', summary]]) {
+  for (const [fieldName, text] of [['Variant HTML', rawHtmlStr], ['Variant CSS', cleanCss], ['Variant label', label], ['Variant summary', summary], ['Variant section label', sectionLabel]]) {
     const issue = detectMojibake(text, fieldName);
     if (issue?.fatal) throw Error(issue.message);
   }

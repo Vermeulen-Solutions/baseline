@@ -1378,7 +1378,7 @@ export function computeMotionFilmstripStops(rawProgressPct, count = 5, stepPct =
 }
 
 export function parseMotionTierKeyword(raw) {
-  const m = /^\s*`?(task|editorial|impression|custom)\b/i.exec(String(raw ?? ''));
+  const m = /^\s*[*_`]{0,2}(task|editorial|impression|custom)\b/i.exec(String(raw ?? ''));
   return m ? m[1].toLowerCase() : '';
 }
 
