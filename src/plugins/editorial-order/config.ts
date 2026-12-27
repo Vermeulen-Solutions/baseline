@@ -5,7 +5,7 @@ export const PLUGIN_ID = 'site-editorial-order';
 export const COLLECTION = 'partners';
 export const ORDER_FIELD = 'sort_order';
 export const TITLE_FIELD = 'title';
-/** Optional image field shown as a thumbnail (a media value with `url`), or null. */
+/** Optional image field shown as a thumbnail (an EmDash media value with `previewUrl`, `meta.storageKey`, `src`, or `url`), or null. */
 export const IMAGE_FIELD: string | null = 'logo';
 /** Every locale the collection has rows in; the first is the one shown in the list. */
 export const LOCALES = ['en'];

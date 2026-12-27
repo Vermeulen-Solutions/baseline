@@ -47,6 +47,7 @@ function resolveSiteContext(input) {
   };
   add(input.siteUrl);
   for (const origin of input.origins ?? []) add(origin);
+  add(process.env.EMDASH_SITE_URL);
   add(process.env.SITE_URL);
   for (const parsed of configSiteOrigins(input.cwd)) add(parsed);
   return { origins, hosts };

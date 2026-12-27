@@ -1,7 +1,7 @@
 import { Button } from '@cloudflare/kumo';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { COLLECTION, IMAGE_FIELD, LOCALES, ORDER_FIELD, TEXT, TITLE_FIELD } from './config';
-import { dropIndex, move, orderChanges, orderRows, type OrderItem, type OrderRow } from './order';
+import { dropIndex, move, orderChanges, orderImageUrl, orderRows, type OrderItem, type OrderRow } from './order';
 import './styles.css';
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -27,7 +27,7 @@ async function listLocale(locale: string): Promise<OrderItem[]> {
 }
 
 const titleOf = (row: OrderRow) => String(row.entry.data?.[TITLE_FIELD] ?? '');
-const imageOf = (row: OrderRow): string | undefined => (IMAGE_FIELD ? row.entry.data?.[IMAGE_FIELD]?.url : undefined);
+const imageOf = (row: OrderRow): string | undefined => (IMAGE_FIELD ? orderImageUrl(row.entry.data?.[IMAGE_FIELD]) : undefined);
 
 function EditorialOrderPage() {
   const [rows, setRows] = useState<readonly OrderRow[]>([]);

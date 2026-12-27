@@ -16,7 +16,7 @@ Check these four items around every WordPress import before moving to Astro temp
 A clean migration provides a maintainable content model and intuitive editing forms rather than copying raw WordPress postmeta shapes.
 
 1. **Semantic field typing over stringly-typed dumping:**
-   - **Enums and choices:** convert fixed categories, partner types, tiers, statuses, or roles to `select` or `multiSelect` fields with explicit options, labels, and a default matching the most common source value.
+   - **Enums and choices:** convert fixed categories, partner types, tiers, statuses, or roles to `select` or `multiSelect` fields with explicit string `validation.options` and a default matching the most common source value (use a custom field widget such as `src/plugins/editor-ui/` when editors need localized display labels distinct from stored option values).
    - **Routable vs. non-routable:** set `routable: false` on collections without public URLs (for example `sessions`, `membership_submissions`, `contact_messages`, `slider_items`) so editors are not forced to fill meaningless slugs.
    - **Rich text vs. plain text:** strip legacy WordPress shortcodes and HTML wrapper markup when mapping to `portableText` or plain `text`.
 
@@ -29,6 +29,6 @@ A clean migration provides a maintainable content model and intuitive editing fo
 
 3. **Admin audience, language strategy, and form polish:**
    - **Working language:** identify the editors' primary language (French, Dutch, English, etc.).
-   - **Slugs vs. display labels:** keep programmatic slugs ASCII kebab-case English (`sessions`, `title`, `phone`, `kind`, `sort_order`, `url`) for query and schema stability; author display labels (`label`, `label_singular`, `field.label`, select option labels, `nav_group`) in the client's working language.
+   - **Slugs vs. display labels:** keep programmatic collection and field slugs ASCII `snake_case` English (`/^[a-z][a-z0-9_]*$/`, for example `sessions`, `title`, `phone`, `kind`, `sort_order`, `url`) for query and schema stability; author display labels (`label`, `label_singular`, `field.label`, widget option labels, `nav_group`) in the client's working language.
    - **Admin organization:** group collections into 2 to 4 collapsible sidebar folders (`nav_group`), assign Phosphor icons, and write helpful descriptions.
    - **Post-import form hygiene and pruning:** once raw attachments, legacy IDs, serialized JSON dumps, or obsolete multilingual markers (`period_en`, `day_en`) are migrated into structured fields and relations, prune or retire those scratch fields from `_emdash_fields` so editors never see raw legacy dumps.

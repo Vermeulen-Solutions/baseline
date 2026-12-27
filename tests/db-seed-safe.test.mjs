@@ -101,12 +101,46 @@ test('db:seed:safe dry-run writes nothing, --apply creates records, fills only e
   assert.equal(trashedRow.deleted_at, '2026-12-01T00:00:00Z');
   checkDb.close();
 
-  // 6. --apply --reset=posts resets posts only while keeping pages/about Owner About.
+  // 6. Insert relation, lock, comment, and editorial-thread rows for posts and pages, then --reset=posts
+  // must clean only posts rows while leaving pages rows intact.
+  const preResetDb = new DatabaseSync(dbPath);
+  const now = '2026-12-01T00:00:00Z';
+  try {
+    preResetDb.prepare("INSERT INTO users (id, email, name, role, email_verified, created_at, updated_at) VALUES ('u1', 'u1@example.test', 'Editor', 40, 1, ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_relations (id, slug, parent_collection, child_collection, parent_label, child_label, created_at, updated_at) VALUES ('rel-posts', 'post_pages', 'posts', 'pages', 'Posts', 'Pages', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_relations (id, slug, parent_collection, child_collection, parent_label, child_label, created_at, updated_at) VALUES ('rel-pages', 'page_pages', 'pages', 'pages', 'Parent', 'Child', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_content_references (id, relation_id, parent_group, child_group, sort_order, created_at) VALUES ('ref-1', 'rel-posts', 'g1', 'g2', 0, ?)").run(now);
+    preResetDb.prepare("INSERT INTO _emdash_content_references (id, relation_id, parent_group, child_group, sort_order, created_at) VALUES ('ref-2', 'rel-pages', 'g2', 'g3', 0, ?)").run(now);
+    preResetDb.prepare("INSERT INTO _emdash_entry_locks (collection, entry_id, user_id, token, acquired_at, expires_at) VALUES ('posts', 'e1', 'u1', 't1', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_entry_locks (collection, entry_id, user_id, token, acquired_at, expires_at) VALUES ('pages', 'e2', 'u1', 't2', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_comments (id, collection, content_id, author_name, author_email, body, status, created_at, updated_at) VALUES ('c1', 'posts', 'e1', 'Reader', 'r@example.test', 'Hi', 'approved', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_comments (id, collection, content_id, author_name, author_email, body, status, created_at, updated_at) VALUES ('c2', 'pages', 'e2', 'Reader', 'r@example.test', 'Keep', 'approved', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_revision_prune_queue (collection, entry_id, revision_id) VALUES ('posts', 'e1', 'rev1')").run();
+    preResetDb.prepare("INSERT INTO _emdash_revision_prune_queue (collection, entry_id, revision_id) VALUES ('pages', 'e2', 'rev2')").run();
+    preResetDb.prepare("INSERT INTO _emdash_rooms (room_id, part, record, host, claimed_at, updated_at) VALUES ('posts:e1', 0, '{}', NULL, NULL, ?)").run(now);
+    preResetDb.prepare("INSERT INTO _emdash_rooms (room_id, part, record, host, claimed_at, updated_at) VALUES ('pages:e2', 0, '{}', NULL, NULL, ?)").run(now);
+    preResetDb.prepare("INSERT INTO _emdash_rooms (room_id, part, record, host, claimed_at, updated_at) VALUES ('posts_extra:e3', 0, '{}', NULL, NULL, ?)").run(now);
+    preResetDb.prepare("INSERT INTO _emdash_room_updates (room_id, seq, part, data) VALUES ('posts:e1', 1, 0, X'01')").run();
+    preResetDb.prepare("INSERT INTO _emdash_room_updates (room_id, seq, part, data) VALUES ('pages:e2', 1, 0, X'02')").run();
+    preResetDb.prepare("INSERT INTO _emdash_room_updates (room_id, seq, part, data) VALUES ('posts_extra:e3', 1, 0, X'03')").run();
+    preResetDb.prepare("INSERT INTO _emdash_editorial_threads (id, collection, entry_id, anchor, anchor_state, status, created_at, updated_at) VALUES ('th1', 'posts', 'e1', '{}', 'attached', 'open', ?, ?)").run(now, now);
+    preResetDb.prepare("INSERT INTO _emdash_editorial_threads (id, collection, entry_id, anchor, anchor_state, status, created_at, updated_at) VALUES ('th2', 'pages', 'e2', '{}', 'attached', 'open', ?, ?)").run(now, now);
+  } finally {
+    preResetDb.close();
+  }
+
   applySafeSeed({ databasePath: dbPath, seedPath, uploadsDir, apply: true, resetCollections: ['posts'], skipMedia: true });
   checkDb = new DatabaseSync(`${pathToFileURL(dbPath).href}?immutable=1`, { readOnly: true });
   assert.equal(checkDb.prepare("SELECT title FROM ec_posts WHERE slug = 'first-post'").get().title, 'Seed Title 1');
   assert.equal(checkDb.prepare("SELECT deleted_at FROM ec_posts WHERE slug = 'trashed-post'").get().deleted_at, null);
   assert.equal(checkDb.prepare("SELECT title FROM ec_pages WHERE slug = 'about'").get().title, 'Owner About');
+  assert.deepEqual(checkDb.prepare('SELECT id FROM _emdash_content_references ORDER BY id').all().map(r => r.id), ['ref-2']);
+  assert.deepEqual(checkDb.prepare('SELECT collection FROM _emdash_revision_prune_queue ORDER BY collection').all().map(r => r.collection), ['pages']);
+  assert.deepEqual(checkDb.prepare('SELECT room_id FROM _emdash_rooms ORDER BY room_id').all().map(r => r.room_id), ['pages:e2', 'posts_extra:e3']);
+  assert.deepEqual(checkDb.prepare('SELECT room_id FROM _emdash_room_updates ORDER BY room_id').all().map(r => r.room_id), ['pages:e2', 'posts_extra:e3']);
+  assert.deepEqual(checkDb.prepare('SELECT collection FROM _emdash_entry_locks ORDER BY collection').all().map(r => r.collection), ['pages']);
+  assert.deepEqual(checkDb.prepare('SELECT id FROM _emdash_comments ORDER BY id').all().map(r => r.id), ['c2']);
+  assert.deepEqual(checkDb.prepare('SELECT id FROM _emdash_editorial_threads ORDER BY id').all().map(r => r.id), ['th2']);
   checkDb.close();
 }));
 

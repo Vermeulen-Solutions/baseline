@@ -5,9 +5,10 @@ import Base from "../layouts/Base.astro";
 import Section from "../components/Section.astro";
 import { resolveStarterSiteIdentity } from "../utils/site-identity";
 
-const { entries: posts, cacheHint } = await getEmDashCollection("posts", {
+const { entries: posts, error, cacheHint } = await getEmDashCollection("posts", {
 	orderBy: { published_at: "desc" },
 });
+if (error) throw error;
 const { data: settings, cacheHint: settingsCacheHint } = await getSiteSettingsWithCacheHint();
 const { siteTitle, siteTagline } = resolveStarterSiteIdentity(settings);
 if (Astro.cache?.enabled) Astro.cache.set(settingsCacheHint);

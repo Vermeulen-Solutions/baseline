@@ -60,3 +60,29 @@ export function dropIndex(boxes: ReadonlyArray<{ top: number; height: number }>,
   const index = boxes.findIndex(box => clientY < box.top + box.height / 2);
   return index < 0 ? boxes.length - 1 : index;
 }
+
+function safeStorageKeyUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.length || /[\x00-\x1f?#%\\]/.test(raw)) return '';
+  const segments = raw.split('/');
+  if (segments.some(segment => !segment || segment === '.' || segment === '..')) return '';
+  return `/_emdash/api/media/file/${segments.map(encodeURIComponent).join('/')}`;
+}
+
+/**
+ * Resolves a thumbnail URL from an EmDash media field value returned by `/_emdash/api/content/*`.
+ * Normalized local media strips `src` and carries `previewUrl` and `meta.storageKey`; external media
+ * carries `src` (and older fixtures may carry `url`). Only root-relative and http(s) URLs are returned.
+ */
+export function orderImageUrl(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const media = value as Record<string, unknown>;
+  const meta = media.meta && typeof media.meta === 'object' && !Array.isArray(media.meta)
+    ? media.meta as Record<string, unknown>
+    : null;
+  const candidate = [media.url, media.src, media.previewUrl].find(
+    (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+  ) ?? safeStorageKeyUrl(meta?.storageKey);
+  const trimmed = candidate.trim();
+  if (/^https?:\/\//i.test(trimmed) || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) return trimmed;
+  return undefined;
+}

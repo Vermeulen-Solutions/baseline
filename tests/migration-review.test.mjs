@@ -61,4 +61,15 @@ test('editorial review flags editorial-absolute-link in Portable Text and HTML w
 
   const clean=checkEditorialContent({reviewVersion:1,format:'html',siteUrl:'https://example.org',value:'<p><a href="/about/">About</a> and <a href="https://external.example.net/">Partner</a></p>'});
   assert.equal(clean.status,'no-mechanical-findings');
+
+  const prevEmdashSiteUrl=process.env.EMDASH_SITE_URL;
+  process.env.EMDASH_SITE_URL='https://emdash-env.example.org';
+  try {
+    const envResult=checkEditorialContent({reviewVersion:1,format:'html',value:'<p><a href="https://emdash-env.example.org/news/">News</a></p>'});
+    assert.equal(envResult.status,'review-required');
+    assert.deepEqual(envResult.findings,[{index:0,code:'editorial-absolute-link'}]);
+  } finally {
+    if(prevEmdashSiteUrl===undefined) delete process.env.EMDASH_SITE_URL;
+    else process.env.EMDASH_SITE_URL=prevEmdashSiteUrl;
+  }
 });

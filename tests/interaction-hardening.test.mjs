@@ -80,6 +80,17 @@ test('llms.txt respects the SEO panel noindex flag and falls back to the entry i
   assert.match(route, /export const prerender = false;/);
   assert.match(route, /filter\(entry => !isNoIndexEntry\(entry\)\)/);
   assert.match(route, /cache\.set\(posts\.cacheHint\)/);
+  assert.match(route, /if\s*\(pages\.error\)\s*throw pages\.error;/, 'llms.txt rethrows pages collection errors');
+  assert.match(route, /if\s*\(posts\.error\)\s*throw posts\.error;/, 'llms.txt rethrows posts collection errors');
+  assert.match(route, /split\('\/'\)\.map\(encodeURIComponent\)\.join\('\/'\)/, 'locale-prefixed entry.id values preserve path separators');
+  for (const detailRoute of ['src/pages/[slug].astro', 'src/pages/posts/[slug].astro']) {
+    const source = read(detailRoute);
+    assert.match(source, /if\s*\(error\)\s*throw error;/, `${detailRoute} rethrows getEmDashEntry errors instead of caching a 404`);
+  }
+  for (const listRoute of ['src/pages/index.astro', 'src/pages/posts/index.astro', 'src/pages/category/[slug].astro', 'src/pages/tag/[slug].astro']) {
+    const source = read(listRoute);
+    assert.match(source, /if\s*\(error\)\s*throw error;/, `${listRoute} rethrows getEmDashCollection errors instead of caching an empty 200`);
+  }
 });
 
 test('unknown Portable Text types render nothing publicly and are reported once per type', () => {

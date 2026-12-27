@@ -58,7 +58,7 @@ export async function runCommitChecks() {
     tasks.push(['lint:scripts', ['scripts/check-script-syntax.mjs', ...stagedScripts]]);
   }
   if (stagedTemplates.length) {
-    tasks.push(['lint:templates', [path.join('node_modules', 'eslint', 'bin', 'eslint.js'), '--max-warnings', '0', ...stagedTemplates]]);
+    tasks.push(['lint:templates', [path.join('node_modules', 'eslint', 'bin', 'eslint.js'), '--no-warn-ignored', '--max-warnings', '0', ...stagedTemplates]]);
   }
 
   const results = await Promise.all(tasks.map(([name, args]) => runNode(name, args)));

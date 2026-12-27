@@ -212,7 +212,7 @@ Configure client tool-approval rules by action risk so an agent never triggers a
 | --- | --- | --- |
 | `reads-only` | Docs MCP lookup (`astro`, `emdash`), `content:read`, `media:read`, `schema:read`, `design:review -- list`, git status/diff reads | Allow automatically within session scope |
 | `writes-draft-or-local` | Saving draft EmDash entries, uploading staged media to a local/disposable instance, resolving local `design:review` comments, writing concept HTML under `audit/visual-concepts/` | Prompt on first write or restrict to explicitly authorized local/disposable target |
-| `publishes-or-mutates-live` | EmDash publish, delete, schema/menu write or media overwrite tools on a live site (`content:write`, `media:write`, `schema:write`, `settings:write`, `publish`), external issue-tracker create/update calls, remote deploy or DNS mutations | Pin to `"ask"` in client settings so every live mutation requires explicit user confirmation |
+| `publishes-or-mutates-live` | EmDash publish, delete, schema/menu write or media overwrite tools on a live site (`content:write`, `media:write`, `schema:write`, `settings:manage`, `taxonomies:manage`, `menus:manage`, `publish`), external issue-tracker create/update calls, remote deploy or DNS mutations | Pin to `"ask"` in client settings so every live mutation requires explicit user confirmation |
 
 ---
 

@@ -185,33 +185,33 @@
   },
   {
     "path": "src/pages/category/[slug].astro",
-    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change. Functional routing fix: a missing category rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the taxonomy cache hint, read in the page locale, is set before the 404 rewrite; no markup or style change.",
-    "sha256": "5e6b80057849327d5fb04b622bf36dd0e0b4e44993d9fb1eec2bd7bf83ce7fa7"
+    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change. Functional routing fix: a missing category rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the taxonomy cache hint, read in the page locale, is set before the 404 rewrite; no markup or style change. EmDash 1.8: rethrow getEmDashCollection() query errors instead of caching empty 200 responses.",
+    "sha256": "edd3492ca683d513fde9b87e5fb6381b2c4f1b9658bd058a0e0915eea3183627"
   },
   {
     "path": "src/pages/index.astro",
-    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change.",
-    "sha256": "7cd2de7b4683081165b78579f0c00e980a15ff8177951e8fe7ea4b270b31daf4"
+    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change. EmDash 1.8: rethrow getEmDashCollection() query errors instead of caching empty 200 responses.",
+    "sha256": "ae98588149ca4faa56d3dfda425c8afd07515601089a9acc00fc5c16fde85d13"
   },
   {
     "path": "src/pages/posts/index.astro",
-    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. EmDash 1.6: the tag cache hint is read in the page locale; no markup or style change.",
-    "sha256": "b9c90c13d0402d0e7886d18afe10f565084772a1d8ab6777d4dc2352cd1175c3"
+    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. EmDash 1.6: the tag cache hint is read in the page locale; no markup or style change. EmDash 1.8: rethrow getEmDashCollection() query errors instead of caching empty 200 responses.",
+    "sha256": "628484bc12e4b9d33346081f4bbf6040d13ee3000a1b47133922da968de9e8b4"
   },
   {
     "path": "src/pages/posts/[slug].astro",
-    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. Functional routing fix: a missing post rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change.",
-    "sha256": "286ba8fb09cc52978976bf53c83023d1498eab03b789a3672f5ea0c25a0d41d3"
+    "reason": "Functional cache-contract correction: register supported taxonomy hints for rendered hydrated and batched term labels; preserve current styling, layout, data and metadata. No client visual implementation. Any edit invalidates this LF-normalized exception. Functional routing fix: a missing post rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change. EmDash 1.8: rethrow getEmDashEntry() query errors instead of masking them as cached 404 rewrites.",
+    "sha256": "3ee3bec28a33fa47c7b6ddd9d2309d774c7cb7ffd56d7c8a0f5cdafb00c7836e"
   },
   {
     "path": "src/pages/tag/[slug].astro",
-    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change. Functional routing fix: a missing tag rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the taxonomy cache hint, read in the page locale, is set before the 404 rewrite; no markup or style change.",
-    "sha256": "ab29abce5702604002e01cfffb5b84ffdf3d4b8ce2cd1a6f55fd5ef5f47d3ff7"
+    "reason": "Neutral starter maintenance: extract identical post-list item markup into its native shared component; preserve queries, URLs, image values, empty states, date policy and CSS. No client-specific visual direction or styling change. Functional routing fix: a missing tag rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the taxonomy cache hint, read in the page locale, is set before the 404 rewrite; no markup or style change. EmDash 1.8: rethrow getEmDashCollection() query errors instead of caching empty 200 responses.",
+    "sha256": "25c9bc94d5a672dd5e5ebec165a9e520102ee26a7eee179375d6ce5affa8ba18"
   },
   {
     "path": "src/pages/[slug].astro",
-    "reason": "Starter sample route: section-owned page rhythm and article flow only; existing SEO wiring and content/edit ownership preserved, no client visual implementation. Any source edit invalidates this exact LF-normalized exception. Functional routing fix: a missing page rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change.",
-    "sha256": "7644b787d163dbfc0afb229c93d7c6c68a5e988ffc0e7802cdf22adccfdbba34"
+    "reason": "Starter sample route: section-owned page rhythm and article flow only; existing SEO wiring and content/edit ownership preserved, no client visual implementation. Any source edit invalidates this exact LF-normalized exception. Functional routing fix: a missing page rewrites to the 404 page (real 404 status) instead of redirecting to /404; presentation unchanged. Exact LF-normalized source hash. EmDash 1.6: the entry cache hint is set before the 404 rewrite so a cached miss is purged on publish; no markup or style change. EmDash 1.8: rethrow getEmDashEntry() query errors instead of masking them as cached 404 rewrites.",
+    "sha256": "11785eadc23440ab63149d38f3338320a2a97287bd2bff61d64aacc453ba2fec"
   },
   {
     "path": "src/utils/site-identity.ts",
@@ -220,8 +220,8 @@
   },
   {
     "path": "src/lib/photo-gallery.ts",
-    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "1b1f27bb776cc1511d346e746c8debf0ada30c8f3d87902eec5ee103aeab7cd5"
+    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Any source edit invalidates this exact LF-normalized exception. EmDash 1.8: add segment-safe localMediaFileUrl() for multi-segment storageKey paths and photo() previewUrl fallback.",
+    "sha256": "0bed8cd76c013017876f0acbde3d554d6dfecd14c84a96f946dfd260a73bba6a"
   },
   {
     "path": "src/lib/justified-gallery.ts",
@@ -235,8 +235,8 @@
   },
   {
     "path": "src/components/EditorialImage.astro",
-    "reason": "Functional starter correction: nested CMS link flags accept integer 1 and boolean true through the shared reader; valid-input styling/tokens and media presentation remain intact. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "82e15c4aff80c130670a80c3766488c6c7e66e8ea9377bbe47f4644a5ee9f29c"
+    "reason": "Functional starter correction: nested CMS link flags accept integer 1 and boolean true through the shared reader; valid-input styling/tokens and media presentation remain intact. Any source edit invalidates this exact LF-normalized exception. EmDash 1.8: use segment-safe localMediaFileUrl() for storageKey paths.",
+    "sha256": "dc3ba7ee51c0855430597dcb51a921acc906fda50205ced24a5710f25bf921d9"
   },
   {
     "path": "src/components/RichText.astro",
@@ -658,13 +658,13 @@
   },
   {
     "path": "src/plugins/editorial-order/admin.tsx",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard, cached pointerdown row rects, 4px drag slop, lostpointercapture/Escape cancel, and polite live-region announcements; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "d1540d4c4d899a49a1f17fc77cb28fdf4161b95df713154fc9e107cca728ce7e"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; active-only beforeunload guard, cached pointerdown row rects, 4px drag slop, lostpointercapture/Escape cancel, and polite live-region announcements; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: use orderImageUrl() for thumbnails from normalized media payloads.",
+    "sha256": "c17922d3aff86b55686ae439779639878cf3d339d729f1e12abd4298d0f249d1"
   },
   {
     "path": "src/plugins/editorial-order/config.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes polite move announcement template; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "da1215c6cbfb4411a71fe95db89e98d53cbcc9a34a3e95178ad04f8b1b410d7a"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes polite move announcement template; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: document normalized media fields in IMAGE_FIELD comment.",
+    "sha256": "3928415bdf83d5e706e1ffe63e68871d8a737a4ad99c703be861163ea6222db8"
   },
   {
     "path": "src/plugins/editorial-order/index.ts",
@@ -673,8 +673,8 @@
   },
   {
     "path": "src/plugins/editorial-order/order.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "f888db5e4134340c1c7602096aa09b97255194047344e9b7e2572a69d3eb7455"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash. EmDash 1.8: add orderImageUrl() to resolve normalized media previewUrl and segment-safe meta.storageKey thumbnails.",
+    "sha256": "dd1d9efd91efed7da02ec7a0cdbdc299b83fac6bb338ddc4f801de41f1bd5d50"
   },
   {
     "path": "src/plugins/editorial-order/runtime.ts",
@@ -738,8 +738,8 @@
   },
   {
     "path": "src/pages/llms.txt.ts",
-    "reason": "Non-visual text endpoint: /llms.txt for published pages and posts with cache hints; no HTML or presentation. Exact LF-normalized source hash.",
-    "sha256": "34bf8c103c9f588b8c1a8566b0aad58e945bee4b92f0a54a9ef573a146cf58f7"
+    "reason": "Non-visual text endpoint: /llms.txt for published pages and posts with cache hints; no HTML or presentation. Exact LF-normalized source hash. EmDash 1.8: rethrow getEmDashCollection() errors and encode each path segment of entry.id so locale-prefixed ids (e.g. en/slug) preserve slashes.",
+    "sha256": "88aff9a6935788ec1a2cae8b648fdf96fb3636254ae53a735de457d9d82ea5c4"
   },
   {
     "path": "src/lib/speculation-rules.ts",
@@ -748,8 +748,8 @@
   },
   {
     "path": "src/lib/content-security-policy.ts",
-    "reason": "Non-visual production hardening: an optional Content-Security-Policy computed from each public HTML response (hashes of its inline scripts and styles), report-only or enforced by CSP_MODE; skips the EmDash admin and signed-in requests. Exact LF-normalized source hash.",
-    "sha256": "68b3a3630790fed9c0792fbe9c774d42b7117ad4087bd2d5b8453b4d77601ceb"
+    "reason": "Non-visual production hardening: an optional Content-Security-Policy computed from each public HTML response (hashes of its inline scripts and styles), report-only or enforced by CSP_MODE; skips the EmDash admin and signed-in requests. Exact LF-normalized source hash. EmDash 1.8: SIGNED_IN matcher accepts optional __Host- cookie prefix on production HTTPS builds.",
+    "sha256": "a871397681872b16a4d1c6e84b368c84b02ac6824a6fafcef72ccd1d96f0b1d4"
   },
   {
     "path": "public/apple-touch-icon.png",

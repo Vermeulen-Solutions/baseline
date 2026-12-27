@@ -20,7 +20,7 @@ function installedCLI(origin, projectRoot) {
 }
 function downloadHeaders() {
   const headers = {};
-  for (const line of (process.env.EMDASH_HEADERS ?? '').split(/\r?\n/).filter(Boolean)) {
+  for (const line of (process.env.EMDASH_HEADERS ?? '').split(/\r?\n/).map(entry => entry.trim()).filter(Boolean)) {
     const colon = line.indexOf(':'); requireImageFact(colon > 0, 'Invalid EMDASH_HEADERS entry');
     headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
   }

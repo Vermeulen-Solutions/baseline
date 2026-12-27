@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareByListThenTitle, compareByTermRankThenName, compareByWeekdayAndTime, startMinutes, termRanker, weekdayIndex } from '../src/lib/derived-order.ts';
-import { dropIndex, move, orderChanges, orderRows } from '../src/plugins/editorial-order/order.ts';
+import { dropIndex, move, orderChanges, orderImageUrl, orderRows } from '../src/plugins/editorial-order/order.ts';
 import { TEXT as ORDER_TEXT } from '../src/plugins/editorial-order/config.ts';
 import { choiceLabel, choiceOptions, entryLocale } from '../src/plugins/editor-ui/labels.ts';
-import { parseArgs, planChanges, readbackMatches, validatePlan } from '../scripts/cms-admin-metadata.mjs';
+import { parseArgs, parseCustomHeaders, planChanges, readbackMatches, resolveAuthConfigPath, resolveSessionAuth, validatePlan } from '../scripts/cms-admin-metadata.mjs';
 
 const entry = data => ({ data });
 const titles = list => list.map(item => item.data.title);
@@ -129,6 +129,53 @@ test('admin-metadata refuses unsupported plan keys, bad widgets and plain-http r
   assert.throws(() => validatePlan({ fields: [{ collection: 'events', field: 'day', widget: 'choice' }] }), /widget must be/);
   assert.throws(() => parseArgs(['--base', 'http://example.org', '--plan', 'p.json']), /https/);
   assert.deepEqual(parseArgs(['--base', 'http://127.0.0.1:4321/x', '--plan', 'p.json']), { base: 'http://127.0.0.1:4321', plan: 'p.json', apply: false });
+});
+
+test('editorial order resolves thumbnails from EmDash 1.8 normalized media payloads and rejects unsafe URLs', () => {
+  assert.equal(orderImageUrl({ id: '01ABC', provider: 'local', previewUrl: '/_emdash/api/media/file/logo.webp', meta: { storageKey: 'logo.webp' } }), '/_emdash/api/media/file/logo.webp');
+  assert.equal(orderImageUrl({ id: '01ABC', provider: 'local', meta: { storageKey: 'only-key.png' } }), '/_emdash/api/media/file/only-key.png');
+  assert.equal(orderImageUrl({ id: '01SUB', provider: 'local', meta: { storageKey: '2026/04/team logo.webp' } }), '/_emdash/api/media/file/2026/04/team%20logo.webp');
+  assert.equal(orderImageUrl({ id: '01EXT', provider: 'external', src: 'https://cdn.example.test/logo.svg' }), 'https://cdn.example.test/logo.svg');
+  assert.equal(orderImageUrl({ url: '/_emdash/api/media/file/legacy.jpg' }), '/_emdash/api/media/file/legacy.jpg');
+  for (const invalid of [null, undefined, 'string', { url: 'javascript:alert(1)' }, { src: '//evil.example/x.png' }, { meta: { storageKey: '../escape.png' } }, { meta: { storageKey: 'a//b.png' } }, { meta: { storageKey: 'a/./b.png' } }]) {
+    assert.equal(orderImageUrl(invalid), undefined);
+  }
+});
+
+test('admin-metadata clears widgets with empty string for EmDash 1.8 updateFieldBody and honors XDG_CONFIG_HOME and EMDASH_HEADERS', () => {
+  const withWidget = { events: { admin: {}, fields: [{ slug: 'day', label: 'Day', widget: 'site-editor-ui:choice', validation: { options: ['Monday'] } }] } };
+  const clearPlan = validatePlan({ fields: [{ collection: 'events', field: 'day', widget: null }] });
+  const clearChanges = planChanges(clearPlan, withWidget);
+  assert.deepEqual(clearChanges[0].body, { widget: '' });
+  assert.deepEqual(clearChanges[0].before, { widget: 'site-editor-ui:choice' });
+  assert.equal(clearChanges[0].applied, false);
+  assert.equal(readbackMatches(clearChanges[0], { fields: [{ slug: 'day', label: 'Day', widget: '' }] }), true);
+  assert.equal(readbackMatches(clearChanges[0], { fields: [{ slug: 'day', label: 'Day', widget: null }] }), true);
+  assert.equal(readbackMatches(clearChanges[0], { fields: [{ slug: 'day', label: 'Day' }] }), true);
+  assert.equal(planChanges(clearPlan, { events: { admin: {}, fields: [{ slug: 'day', label: 'Day', widget: '' }] } })[0].applied, true);
+
+  assert.match(resolveAuthConfigPath({ XDG_CONFIG_HOME: '/tmp/xdg' }, '/home/user'), /xdg[\\/]emdash[\\/]auth\.json$/);
+  assert.match(resolveAuthConfigPath({}, '/home/user'), /home[\\/]user[\\/]\.config[\\/]emdash[\\/]auth\.json$/);
+  assert.deepEqual(parseCustomHeaders('CF-Access-Client-Id: id-1\n   \nCF-Access-Client-Secret: sec-2\n'), {
+    'CF-Access-Client-Id': 'id-1',
+    'CF-Access-Client-Secret': 'sec-2',
+  });
+  assert.throws(() => parseCustomHeaders('malformed-header'), /Invalid EMDASH_HEADERS/);
+  assert.deepEqual(
+    resolveSessionAuth('http://127.0.0.1:4321', { env: { EMDASH_TOKEN: 'ec_pat_local' } }),
+    { mode: 'token', token: 'ec_pat_local', customHeaders: {} },
+  );
+  assert.deepEqual(
+    resolveSessionAuth('http://127.0.0.1:4321', { env: {} }),
+    { mode: 'dev-bypass', customHeaders: {} },
+  );
+  assert.deepEqual(
+    resolveSessionAuth('https://site.example', {
+      env: { EMDASH_HEADERS: 'authorization: Bearer spoof\nCF-Access-Client-Id: id-1' },
+      authStore: { 'https://site.example': { accessToken: 'tok-1', customHeaders: { 'X-Custom': 'yes', 'content-type': 'text/plain' } } },
+    }),
+    { mode: 'token', token: 'tok-1', customHeaders: { 'X-Custom': 'yes', 'CF-Access-Client-Id': 'id-1' } },
+  );
 });
 
 test('admin plugin templates use container queries, readable alert text and an active-only beforeunload guard', async () => {

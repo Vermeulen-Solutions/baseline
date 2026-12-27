@@ -50,7 +50,12 @@ test('the policy skips the admin, signed-in requests, existing policies, non-HTM
   assert.equal(cspApplies(html('<p>'), options({ pathname: '/_emdashboard' })), true, 'only the /_emdash segment is skipped');
   assert.equal(cspApplies(html('<p>'), options({ method: 'HEAD' })), false);
   assert.equal(cspApplies(html('<p>'), options({ cookie: 'theme=dark; astro-session=abc' })), false);
+  assert.equal(cspApplies(html('<p>'), options({ cookie: '__Host-astro-session=abc' })), false, 'EmDash 1.8 production __Host- session cookie skips CSP');
+  assert.equal(cspApplies(html('<p>'), options({ cookie: 'theme=dark; __Host-astro-session=abc' })), false);
+  assert.equal(cspApplies(html('<p>'), options({ cookie: '__Host-emdash_session=abc' })), false);
+  assert.equal(cspApplies(html('<p>'), options({ cookie: '__Host-emdash-edit-mode=true' })), false);
   assert.equal(cspApplies(html('<p>'), options({ cookie: 'emdash-edit-mode=1' })), false);
+  assert.equal(cspApplies(html('<p>'), options({ cookie: '__Host-theme=dark' })), true);
   assert.equal(cspApplies(html('<p>'), options({ cookie: 'theme=dark' })), true);
   assert.equal(cspApplies(html('<p>', { 'content-security-policy': "default-src 'none'" }), options()), false);
   assert.equal(cspApplies(html('<p>', { 'content-security-policy-report-only': "default-src 'none'" }), options()), false);

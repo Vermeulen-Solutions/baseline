@@ -18,7 +18,7 @@ export function projectSeed(seed, policy) {
     if (selection.content === true) result.content[slug] = (seed.content?.[slug] ?? []).map(entry => ({ id: entry.id, ...(Object.hasOwn(entry, 'slug') ? { slug: entry.slug } : {}), ...(entry.status ? { status: entry.status } : {}), ...(entry.locale ? { locale: entry.locale } : {}), ...(entry.translationOf ? { translationOf: entry.translationOf } : {}), data: Object.fromEntries(selection.fields.filter(field => Object.hasOwn(entry.data, field)).map(field => [field, structuredClone(entry.data[field])])) }));
   }
   // Relations need full schema ownership review; never silently strip their binding or include an unselected collection.
-  requireFact(!result.collections.some(collection => collection.fields.some(field => field.type === 'reference' && field.validation?.relation)), 'Relation-backed fields require a reviewed portable relation adapter');
+  requireFact(!result.collections.some(collection => collection.fields.some(field => field.type === 'reference' && (field.validation?.relation || field.validation?.targetCollection))), 'Relation-backed fields require a reviewed portable relation adapter');
   const ids = new Set(Object.values(result.content).flat().map(entry => entry.id)), warnings = new Set();
   function inspect(value, depth = 0) {
     requireFact(depth <= 50, 'Export nesting bound exceeded');
