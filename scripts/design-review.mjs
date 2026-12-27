@@ -808,22 +808,44 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         return sendJson(res, 400, { error: error.message });
       }
       const now = nextStoreTimestamp(store);
+      const isInsert = manifest.mode === 'insert';
+      const insertPos = manifest.insertPosition === 'before' ? 'before' : 'after';
+      const chosenKey = body.key ? String(body.key).trim().toLowerCase() : '';
+      const keyUpper = chosenKey.toUpperCase();
+      const chosenVariant = chosenKey ? (manifest.variants || []).find((v) => v.key === chosenKey) : null;
+      const targetLabel = manifest.sectionLabel || manifest.sectionSelector || 'section';
       const summary = body.action === 'keep'
-        ? `Keep variant ${String(body.key || '').toUpperCase()} for remix ${id} (${manifest.sectionLabel || manifest.sectionSelector || 'section'})`
+        ? (isInsert
+          ? `Keep variant ${keyUpper} for inserted section ${id} (${insertPos} ${targetLabel})`
+          : `Keep variant ${keyUpper} for remix ${id} (${targetLabel})`)
         : body.action === 'iterate'
-          ? `Iterate on remix ${id}${body.key ? ` from ${String(body.key).toUpperCase()}` : ''}`
-          : `Discard remix ${id}`;
+          ? (isInsert
+            ? `Iterate on inserted section ${id}${chosenKey ? ` from ${keyUpper}` : ''} (${insertPos} ${targetLabel})`
+            : `Iterate on remix ${id}${chosenKey ? ` from ${keyUpper}` : ''}`)
+          : (isInsert
+            ? `Discard inserted section ${id} (${insertPos} ${targetLabel})`
+            : `Discard remix ${id}`);
+      const variantDecision = {
+        action: body.action,
+        remixId: id,
+        mode: isInsert ? 'insert' : 'replace',
+        ...(chosenKey ? { key: chosenKey } : {}),
+        ...(chosenVariant?.label ? { variantLabel: chosenVariant.label } : {}),
+        ...(isInsert ? { insertPosition: insertPos } : {}),
+      };
       store.comments.push({
         id: `c-${store.nextId}`,
-        kind: 'remix',
+        kind: isInsert ? 'insert' : 'remix',
         status: body.action === 'discard' ? 'dismissed' : 'open',
         createdAt: now,
         updatedAt: now,
+        ...(body.action !== 'discard' ? { sentAt: now } : {}),
         replies: [],
         page: manifest.route || '/',
         selector: manifest.sectionSelector || 'body',
         sectionSelector: manifest.sectionSelector || undefined,
         sectionLabel: manifest.sectionLabel || undefined,
+        variantDecision,
         ...(promoteToBlock ? { promoteToBlock: true } : {}),
         text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
       });

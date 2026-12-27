@@ -463,9 +463,11 @@
             try {
               const target = document.querySelector(data.selector);
               const isContainer = target && /^(SECTION|MAIN|HEADER|FOOTER|BODY|HTML|ARTICLE|NAV|ASIDE)$/.test(target.tagName);
-              const hasBlockKids = target && Boolean(target.querySelector?.('section, article, div, p, ul, ol, h1, h2, h3, h4, h5, h6, figure, table, form'));
+              const isSplit = Boolean(target && isSplitTextHost(target));
+              const hasBlockKids = target && !isSplit && Boolean(target.querySelector?.('section, article, div, p, ul, ol, h1, h2, h3, h4, h5, h6, figure, table, form'));
               if (target && !isContainer && !hasBlockKids && !target.closest('baseline-review-overlay')) {
                 target.textContent = data.text;
+                if (isSplit && target.hasAttribute('aria-label')) target.setAttribute('aria-label', data.text);
               }
             } catch {}
           }
@@ -483,7 +485,11 @@
         else if (act === 'read-tuner') this._postTunerData();
         else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
         else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
-        else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
+        else if (act === 'reset-tuner') {
+          this._setTunePickMode(false);
+          this._resetTuner();
+          this._postTunerData();
+        }
         else if (act === 'clear-tuner-changes') {
           this._tunerEdits.clear();
           this.state.tuneTargetEl = null;
@@ -492,7 +498,14 @@
           this._postTunerData();
         }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
-        else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
+        else if (act === 'clear-highlight') {
+          this.state.hoverEl = null;
+          this.els.hoverBox.hidden = true;
+          this.els.hoverBox.style.cssText = '';
+          this.els.hoverTip.hidden = true;
+          this.els.flashBox.hidden = true;
+          try { window.getSelection()?.removeAllRanges?.(); } catch {}
+        }
         else if (act === 'jump-section' && (data.selector || data.commentId)) {
           if (data.commentId) {
             this._jumpTo(data.commentId);
@@ -1259,6 +1272,9 @@
           missing: false,
           visible,
           stickyHeaderBottom,
+          mode: t.mode === 'insert' ? 'insert' : 'replace',
+          insertPosition: t.insertPosition === 'before' ? 'before' : 'after',
+          insertActive: Boolean(record?.hostNode?.isConnected),
           rect: {
             left: Math.round(r.left),
             top: Math.round(r.top),
@@ -2697,6 +2713,7 @@
           if (isPinSpacer(raw) || this._isTransparentZPlaneShell(raw, stack, i)) continue;
           const node = resolveSemanticTarget(raw) || raw;
           if (isEditableCandidate(node)) { el = node; break; }
+          if (node !== raw && isEditableCandidate(raw)) { el = raw; break; }
         }
       } catch {}
       if (!el) {
@@ -3372,11 +3389,18 @@
       this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
       if (!this.state.tunePickMode) {
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
+        window.requestAnimationFrame(() => {
+          if (!this.state.tunePickMode && !this._activeCopyEdit) {
+            try { window.getSelection()?.removeAllRanges?.(); } catch {}
+          }
+        });
       }
       if (!this.state.tunePickMode && !this.state.copyMode && !this.state.pickMode) {
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
+        this.els.hoverBox.style.cssText = '';
         this.els.hoverTip.hidden = true;
+        this.els.flashBox.hidden = true;
       }
     }
 

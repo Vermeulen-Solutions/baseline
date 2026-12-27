@@ -18,7 +18,18 @@
   const dualDeskInner = document.getElementById('dual-desktop-inner');
   const dualDeskScale = document.getElementById('dual-desk-scale');
   const dualDeskFrame = document.getElementById('dual-frame-desktop');
+  const dualPhoneFit = document.getElementById('dual-phone-fit');
+  const dualPhoneInner = document.getElementById('dual-phone-inner');
+  const dualPhoneScale = document.getElementById('dual-phone-scale');
   const dualPhoneFrame = document.getElementById('dual-frame-phone');
+  const roundStatusEl = document.getElementById('round-status');
+  const roundStatusText = document.getElementById('round-status-text');
+  const sendStatusEl = document.getElementById('send-status');
+  const sendStatusText = document.getElementById('send-status-text');
+  const resolvedRoundSection = document.getElementById('resolved-round-section');
+  const resolvedRoundTitle = document.getElementById('resolved-round-title');
+  const resolvedRoundCount = document.getElementById('resolved-round-count');
+  const resolvedRoundList = document.getElementById('resolved-round-list');
   const paneDesktop = document.getElementById('pane-desktop');
   const panePhone = document.getElementById('pane-phone');
   const paneChip = document.getElementById('pane-chip');
@@ -179,12 +190,18 @@
     if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
   };
+  const clearWindowSelection = (win) => {
+    try { win?.getSelection?.()?.removeAllRanges?.(); } catch {}
+  };
   const disarmTunePick = ({ clearHint = true, excludeFrame = null } = {}) => {
     const tp = document.getElementById('tune-pick-btn');
     if (tp) tp.setAttribute('aria-pressed', 'false');
+    clearWindowSelection(window);
     for (const f of allPreviewFrames()) {
       if (f === excludeFrame) continue;
+      clearWindowSelection(f.contentWindow);
       postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+      postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-highlight' });
     }
     if (clearHint) {
       const mh = document.getElementById('mode-hint');
@@ -192,6 +209,25 @@
         mh.textContent = '';
         mh.hidden = true;
       }
+    }
+  };
+  const syncActiveToolsToFrame = (targetFrame, { active = true } = {}) => {
+    if (!targetFrame) return;
+    for (const cmd of ['pick', 'remix', 'copy-edit', 'guides', 'reduced-motion', 'pause-motion']) {
+      const btn = document.querySelector('[data-cmd="' + cmd + '"]');
+      if (!btn) continue;
+      const pressed = active && btn.getAttribute('aria-pressed') === 'true';
+      if (cmd === 'copy-edit' && stressPreset !== 'real') {
+        postToFrame(targetFrame, { type: 'baseline-review:cmd', action: cmd, enabled: false });
+      } else {
+        postToFrame(targetFrame, { type: 'baseline-review:cmd', action: cmd, enabled: pressed });
+      }
+    }
+  };
+  const syncActiveToolsAcrossFrames = () => {
+    const activeTargets = new Set(dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()]);
+    for (const f of allPreviewFrames()) {
+      syncActiveToolsToFrame(f, { active: activeTargets.has(f) });
     }
   };
   const syncStressUi = () => {
@@ -315,16 +351,49 @@
     if (viewMode === 'site') return;
     if (dualMode) {
       if (dualStage.hidden || stage.clientWidth < 100) return;
-      // Compute Desktop column deterministically from stage width so panes can never overlap.
-      const avail = Math.max(240, stage.clientWidth - 28 - 16 - 390);
-      const scale = Math.min(1, avail / 1440);
-      dualDeskFit.style.width = Math.round(avail) + 'px';
+      stageFit.style.width = '';
+      stageFit.style.height = '';
+      // Compute Desktop + Phone columns deterministically from stage width so panes never crush or overlap.
+      const gap = 16;
+      const availTotal = Math.max(280, Math.floor(stage.clientWidth - 28));
+      const stacked = availTotal < 576;
+      let deskVisW;
+      let phoneVisW;
+      if (stacked) {
+        dualStage.dataset.layout = 'stacked';
+        dualStage.style.gridTemplateColumns = 'minmax(0, 1fr)';
+        deskVisW = Math.min(1440, availTotal);
+        phoneVisW = Math.min(390, availTotal);
+      } else {
+        delete dualStage.dataset.layout;
+        const innerW = availTotal - gap;
+        if (innerW >= 1070) {
+          phoneVisW = 390;
+          deskVisW = Math.min(1440, Math.max(240, stage.clientWidth - 28 - 16 - 390));
+        } else {
+          const t = Math.max(0, Math.min(1, (innerW - 560) / (1070 - 560)));
+          phoneVisW = Math.round(180 + t * 210);
+          deskVisW = Math.min(1440, Math.max(240, innerW - phoneVisW));
+        }
+        dualStage.style.gridTemplateColumns = Math.round(deskVisW) + 'px ' + Math.round(phoneVisW) + 'px';
+      }
+      const scale = Math.min(1, deskVisW / 1440);
+      const phoneScale = Math.min(1, phoneVisW / 390);
+      dualDeskFit.style.width = Math.round(deskVisW) + 'px';
       dualDeskInner.style.transform = scale < 0.999 ? 'scale(' + scale.toFixed(4) + ')' : 'none';
       const rawH = Math.max(360, stage.clientHeight - 102);
       dualDeskFrame.style.height = Math.round(rawH / Math.max(0.22, scale)) + 'px';
       dualDeskFit.style.height = Math.round(rawH) + 'px';
       dualDeskScale.textContent = Math.round(scale * 100) + '%';
-      dualPhoneFrame.style.height = Math.round(rawH) + 'px';
+      if (dualPhoneFit && dualPhoneInner) {
+        dualPhoneFit.style.width = Math.round(phoneVisW) + 'px';
+        dualPhoneInner.style.transform = phoneScale < 0.999 ? 'scale(' + phoneScale.toFixed(4) + ')' : 'none';
+        dualPhoneFrame.style.height = Math.round(rawH / Math.max(0.25, phoneScale)) + 'px';
+        dualPhoneFit.style.height = Math.round(rawH) + 'px';
+        if (dualPhoneScale) dualPhoneScale.textContent = phoneScale < 0.999 ? Math.round(phoneScale * 100) + '%' : '';
+      } else {
+        dualPhoneFrame.style.height = Math.round(rawH) + 'px';
+      }
       renderStagingStrips();
       return;
     }
@@ -448,9 +517,14 @@
     stage.scrollLeft = 0;
     stageFit.scrollLeft = 0;
     dualStage.scrollLeft = 0;
+    if (dualMode) {
+      dualDeskFit.style.width = '';
+      if (dualPhoneFit) dualPhoneFit.style.width = '';
+    }
     lastVariantRects.clear();
     syncSize();
     syncFit();
+    syncActiveToolsAcrossFrames();
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
     window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
     syncUrl(pathOverride);
@@ -1432,6 +1506,7 @@
     moodFont.value = '';
     renderMoodColors();
     renderMoodContrast();
+    disarmTunePick();
     for (const f of allPreviewFrames()) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
@@ -1511,6 +1586,7 @@
   const addSectionBtn = document.getElementById('add-section-btn');
   const insertComposer = document.getElementById('insert-composer');
   const insertClose = document.getElementById('insert-close');
+  const insertAnchorSelect = document.getElementById('insert-anchor-select');
   const insertSlotLabel = document.getElementById('insert-slot-label');
   const insertPosBefore = document.getElementById('insert-pos-before');
   const insertPosAfter = document.getElementById('insert-pos-after');
@@ -2393,17 +2469,55 @@
   };
   if (harnessRefresh) harnessRefresh.addEventListener('click', () => loadReviewContext());
   loadReviewContext();
+  const renderInsertAnchorSelect = () => {
+    if (!insertAnchorSelect) return;
+    insertAnchorSelect.innerHTML = '';
+    if (!orderCurrent.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'No sections detected';
+      insertAnchorSelect.appendChild(opt);
+      insertAnchorSelect.disabled = true;
+      return;
+    }
+    insertAnchorSelect.disabled = false;
+    orderCurrent.forEach((sec, idx) => {
+      const opt = document.createElement('option');
+      opt.value = sec.selector;
+      opt.textContent = (idx + 1) + '. ' + sec.label;
+      insertAnchorSelect.appendChild(opt);
+    });
+    const matched = insertAnchor && orderCurrent.find((s) => s.selector === insertAnchor.selector);
+    const chosen = matched || orderCurrent[0];
+    insertAnchor = chosen;
+    insertAnchorSelect.value = chosen.selector;
+    syncInsertPos();
+  };
+  if (insertAnchorSelect) {
+    insertAnchorSelect.addEventListener('change', () => {
+      const next = orderCurrent.find((s) => s.selector === insertAnchorSelect.value);
+      if (!next) return;
+      insertAnchor = next;
+      syncInsertPos();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'highlight-section', selector: next.selector });
+      window.setTimeout(() => {
+        if (!insertComposer.hidden) postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'clear-highlight' });
+      }, 900);
+    });
+  }
   const openInsertComposer = (anchor, position = 'after') => {
     if (!anchor) return;
     insertAnchor = anchor;
     insertPosition = position === 'before' ? 'before' : 'after';
+    renderInsertAnchorSelect();
     syncInsertPos();
     insertComposer.hidden = false;
     insertComposer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
   addSectionBtn.addEventListener('click', () => {
-    const fallback = orderCurrent[0] || null;
-    if (fallback) openInsertComposer(fallback, 'after');
+    const currentValid = insertAnchor && orderCurrent.find((s) => s.selector === insertAnchor.selector);
+    const fallback = currentValid || orderCurrent[0] || null;
+    if (fallback) openInsertComposer(fallback, insertPosition || 'after');
   });
   insertClose.addEventListener('click', () => { insertComposer.hidden = true; });
   insertPosBefore.addEventListener('click', () => { insertPosition = 'before'; syncInsertPos(); });
@@ -2480,6 +2594,7 @@
     orderList.innerHTML = '';
     if (!orderCurrent.length) {
       orderList.innerHTML = '<li><span class="size">No sections found on this route.</span></li>';
+      renderInsertAnchorSelect();
       return;
     }
     orderList.appendChild(makeInsertSlot(orderCurrent[0], 'before', 'Insert section before ' + orderCurrent[0].label));
@@ -2515,6 +2630,7 @@
       orderList.appendChild(li);
       orderList.appendChild(makeInsertSlot(item, 'after', 'Insert section after ' + item.label));
     });
+    renderInsertAnchorSelect();
   };
   orderReset.addEventListener('click', () => {
     orderCurrent = orderBaseline.slice();
@@ -2702,9 +2818,28 @@
     if (dualMode) return dualDeskFrame;
     return frame;
   };
+  const formatVariantDisplayLabel = (m) => {
+    if (!m) return '';
+    if (m.mode === 'insert') {
+      const pos = m.insertPosition === 'before' ? 'before' : 'after';
+      const anchor = m.sectionLabel || m.sectionSelector || m.id;
+      const orig = (cachedComments || []).find((c) => c.id === m.id);
+      const typeTitle = orig?.insertSpec?.sectionType || '';
+      if (typeTitle && typeTitle.toLowerCase() !== String(anchor).toLowerCase()) {
+        return 'Add ' + pos + ' ' + anchor + ': ' + typeTitle;
+      }
+      return 'Add ' + pos + ' ' + anchor;
+    }
+    return m.sectionLabel || m.id;
+  };
   const pushVariantTargets = () => {
     const ready = readyRemixesForRoute();
-    const targets = ready.map((m) => ({ id: m.id, selector: m.sectionSelector || '', mode: m.mode || 'replace' }));
+    const targets = ready.map((m) => ({
+      id: m.id,
+      selector: m.sectionSelector || '',
+      mode: m.mode || 'replace',
+      insertPosition: m.insertPosition === 'before' ? 'before' : 'after',
+    }));
     const f = primaryStripFrame();
     if (f) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant-targets', targets });
   };
@@ -2727,45 +2862,69 @@
       return;
     }
     remixStripLayer.innerHTML = '';
+    remixStripLayer.hidden = false;
+    const ifrLeft = Math.round(ifrRect.left - colRect.left);
+    const ifrTop = Math.round(ifrRect.top - colRect.top);
+    const ifrRight = Math.round(ifrRect.right - colRect.left);
+    const ifrBottom = Math.round(ifrRect.bottom - colRect.top);
+    const ordered = ready.slice().sort((a, b) => (a.id === activeRemixId ? -1 : (b.id === activeRemixId ? 1 : 0)));
+    const placedStrips = [];
+    const overlapsAny = (cand) => placedStrips.some((p) => (
+      cand.left < p.right + 6 && cand.right + 6 > p.left && cand.top < p.bottom + 6 && cand.bottom + 6 > p.top
+    ));
     let rendered = 0;
-    for (const m of ready) {
+    for (const m of ordered) {
       const info = lastVariantRects.get(m.id);
       if (!info || info.missing || !info.visible || !info.rect) continue;
       const r = info.rect;
       const sx = ifrRect.width / Math.max(1, r.vw || ifrRect.width);
       const sy = ifrRect.height / Math.max(1, r.vh || ifrRect.height);
-      const boxLeft = Math.round((ifrRect.left - colRect.left) + r.left * sx);
-      const boxTop = Math.round((ifrRect.top - colRect.top) + r.top * sy);
+      const boxLeft = Math.round(ifrLeft + r.left * sx);
+      const boxTop = Math.round(ifrTop + r.top * sy);
       const boxW = Math.round(r.width * sx);
       const boxH = Math.round(r.height * sy);
 
       // Clamp outline neatly to visible iframe bounds.
-      const visLeft = Math.max(Math.round(ifrRect.left - colRect.left), boxLeft);
-      const visTop = Math.max(Math.round(ifrRect.top - colRect.top), boxTop);
-      const visRight = Math.min(Math.round(ifrRect.right - colRect.left), boxLeft + boxW);
-      const visBottom = Math.min(Math.round(ifrRect.bottom - colRect.top), boxTop + boxH);
+      const visLeft = Math.max(ifrLeft, boxLeft);
+      const visTop = Math.max(ifrTop, boxTop);
+      const visRight = Math.min(ifrRight, boxLeft + boxW);
+      const visBottom = Math.min(ifrBottom, boxTop + boxH);
       if (visRight - visLeft < 60 || visBottom - visTop < 24) continue;
 
-      const ifrTop = Math.round(ifrRect.top - colRect.top);
       const headerOff = Number(info.stickyHeaderBottom) > 0 ? Math.round(info.stickyHeaderBottom * sy) : 0;
       const minStripTop = ifrTop + headerOff + 6;
+      const maxStripTop = Math.max(minStripTop, ifrBottom - 36 - 54);
       // Hide strip when section has already scrolled mostly under a sticky header.
       if (boxTop < ifrTop + headerOff - 12 && visBottom < minStripTop + 44) continue;
 
-      const box = document.createElement('div');
-      box.className = 'remix-strip-box';
-      box.style.left = visLeft + 'px';
-      box.style.top = visTop + 'px';
-      box.style.width = (visRight - visLeft) + 'px';
-      box.style.height = (visBottom - visTop) + 'px';
-      remixStripLayer.appendChild(box);
+      const activeKey = selectedByRemix.get(m.id) ?? null;
+      const isInsertHidden = m.mode === 'insert' && activeKey === null && !info.insertActive;
+      const displayLabel = formatVariantDisplayLabel(m);
+
+      let markerEl = null;
+      if (isInsertHidden) {
+        const lineY = Math.max(minStripTop, Math.min(ifrBottom - 8, m.insertPosition === 'before' ? visTop : visBottom));
+        markerEl = document.createElement('div');
+        markerEl.className = 'remix-strip-line';
+        markerEl.style.left = visLeft + 'px';
+        markerEl.style.top = lineY + 'px';
+        markerEl.style.width = (visRight - visLeft) + 'px';
+        remixStripLayer.appendChild(markerEl);
+      } else {
+        markerEl = document.createElement('div');
+        markerEl.className = 'remix-strip-box';
+        markerEl.style.left = visLeft + 'px';
+        markerEl.style.top = visTop + 'px';
+        markerEl.style.width = (visRight - visLeft) + 'px';
+        markerEl.style.height = (visBottom - visTop) + 'px';
+        remixStripLayer.appendChild(markerEl);
+      }
 
       const strip = document.createElement('div');
-      strip.className = 'remix-strip';
+      strip.className = 'remix-strip' + (m.id === activeRemixId ? ' is-active' : '') + (m.mode === 'insert' ? ' remix-strip--insert' : '');
       strip.setAttribute('role', 'toolbar');
-      strip.setAttribute('aria-label', 'Remix staging strip for ' + (m.sectionLabel || m.id));
+      strip.setAttribute('aria-label', 'Staging strip for ' + displayLabel);
       strip.dataset.remixId = m.id;
-      const activeKey = selectedByRemix.get(m.id) ?? null;
 
       // Keep the strip neatly inside the active iframe's horizontal bounds (never overlapping Phone).
       const availStripW = Math.max(120, visRight - visLeft - 4);
@@ -2773,8 +2932,8 @@
       if (availStripW >= 290) {
         const lbl = document.createElement('span');
         lbl.className = 'remix-strip__label';
-        lbl.textContent = m.sectionLabel || m.id;
-        lbl.title = (m.sectionLabel || m.id) + (m.mode === 'insert' ? ' (insert preview)' : '');
+        lbl.textContent = displayLabel;
+        lbl.title = displayLabel;
         strip.appendChild(lbl);
       }
 
@@ -2816,12 +2975,41 @@
       });
       strip.appendChild(keepBtn);
 
-      // Place strip cleanly above the section border and clear any sticky header.
-      const stripTop = Math.max(minStripTop, visTop - 38);
-      const stripLeft = Math.max(Math.round(ifrRect.left - colRect.left) + 2, visLeft);
-      strip.style.top = stripTop + 'px';
-      strip.style.left = stripLeft + 'px';
       remixStripLayer.appendChild(strip);
+      const stripW = Math.min(availStripW, Math.max(120, Math.ceil(strip.offsetWidth || 200)));
+      const stripH = Math.max(30, Math.ceil(strip.offsetHeight || 33));
+      const clampTop = (t) => Math.max(minStripTop, Math.min(Math.max(minStripTop, ifrBottom - stripH - 54), Math.round(t)));
+      // Align right inside section bounds to stay clear of left-aligned section headings.
+      const stripLeft = Math.max(ifrLeft + 4, Math.min(ifrRight - stripW - 4, visRight - stripW - 6));
+      let preferredTop;
+      if (isInsertHidden) {
+        const edgeY = m.insertPosition === 'before' ? visTop : visBottom;
+        preferredTop = clampTop(m.insertPosition === 'before' ? edgeY - stripH - 4 : edgeY - Math.round(stripH / 2));
+      } else {
+        preferredTop = clampTop(visTop + 6);
+      }
+      const makeRect = (topVal) => ({ left: stripLeft, top: topVal, right: stripLeft + stripW, bottom: topVal + stripH });
+      let placed = makeRect(preferredTop);
+      if (overlapsAny(placed)) {
+        let resolved = null;
+        for (const delta of [stripH + 8, -(stripH + 8), (stripH + 8) * 2, -((stripH + 8) * 2)]) {
+          const nextTop = clampTop(preferredTop + delta);
+          const cand = makeRect(nextTop);
+          if (!overlapsAny(cand) && Math.abs(nextTop - preferredTop) <= Math.max(80, visBottom - visTop)) {
+            resolved = cand;
+            break;
+          }
+        }
+        if (resolved) {
+          placed = resolved;
+        } else if (rendered > 0) {
+          strip.remove();
+          continue;
+        }
+      }
+      strip.style.top = placed.top + 'px';
+      strip.style.left = placed.left + 'px';
+      placedStrips.push(placed);
       rendered += 1;
     }
     remixStripLayer.hidden = rendered === 0;
@@ -2857,19 +3045,19 @@
     variantBar.hidden = false;
     variantWarn.hidden = true;
     if (routeMatches.length > 1) {
-      variantTitle.textContent = 'Active remix';
+      variantTitle.textContent = 'Active preview';
       variantSelect.hidden = false;
       variantSelect.innerHTML = '';
       for (const rm of routeMatches) {
         const opt = document.createElement('option');
         opt.value = rm.id;
-        opt.textContent = (rm.sectionLabel || rm.id) + ' (' + rm.variants.length + ')';
+        opt.textContent = formatVariantDisplayLabel(rm) + ' (' + rm.variants.length + ')';
         opt.selected = rm.id === m.id;
         variantSelect.appendChild(opt);
       }
     } else {
       variantSelect.hidden = true;
-      variantTitle.textContent = 'Remix · ' + (m.sectionLabel || m.id);
+      variantTitle.textContent = m.mode === 'insert' ? formatVariantDisplayLabel(m) : ('Remix · ' + (m.sectionLabel || m.id));
     }
     variantPills.innerHTML = '';
     const makePill = (txt, keyVal) => {
@@ -3014,12 +3202,15 @@
   const saveDraftComment = async (tagsOverride = null) => {
     if (!currentDraft) return;
     const promoteToBlock = isEmdashProfile() && Boolean(commentPromoteBlock?.checked);
+    const mergedTags = tagsOverride
+      ? Array.from(new Set([...Array.from(draftTags), ...tagsOverride]))
+      : Array.from(draftTags);
     const payload = {
       ...currentDraft,
       ...(stressPreset !== 'real' && !currentDraft.stressPreset ? { stressPreset } : {}),
       ...(promoteToBlock ? { promoteToBlock: true } : {}),
-      tags: tagsOverride || Array.from(draftTags),
-      text: tagsOverride ? '' : commentText.value.trim(),
+      tags: mergedTags,
+      text: commentText.value.trim(),
     };
     if (!payload.text && !payload.tags.length) return;
     commentSave.disabled = true;
@@ -3322,6 +3513,289 @@
     }
   };
 
+  let resolvedUserToggled = false;
+  if (resolvedRoundSection) {
+    resolvedRoundSection.addEventListener('toggle', () => {
+      if (resolvedRoundSection.dataset.autoToggle === '1') {
+        delete resolvedRoundSection.dataset.autoToggle;
+        return;
+      }
+      resolvedUserToggled = true;
+    });
+  }
+  if (roundStatusEl) {
+    roundStatusEl.addEventListener('click', () => {
+      selectTab('notes');
+      const targetEl = roundStatusEl.dataset.state === 'done' && resolvedRoundSection && !resolvedRoundSection.hidden
+        ? resolvedRoundSection
+        : document.getElementById('send-card');
+      if (targetEl) window.setTimeout(() => targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 40);
+    });
+  }
+
+  const classifyNoteLifecycle = (c, lastSentMs) => {
+    if (c.status === 'acknowledged') return { key: 'working', label: 'Working' };
+    if (c.status === 'resolved') return { key: 'resolved', label: 'Resolved' };
+    if (c.status === 'dismissed') return { key: 'dismissed', label: 'Dismissed' };
+    const createdMs = Date.parse(c.createdAt || '') || 0;
+    const dispatched = Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
+    return dispatched ? { key: 'sent', label: 'Sent' } : { key: 'draft', label: 'Draft' };
+  };
+
+  const formatNoteKindBadge = (c) => {
+    if (c.variantDecision?.action === 'keep') {
+      const isIns = c.variantDecision.mode === 'insert' || c.kind === 'insert';
+      return { kind: 'keep', label: isIns ? 'keep · insert' : 'keep · remix' };
+    }
+    if (c.kind === 'site') return { kind: 'site', label: 'site' };
+    if (c.kind === 'remix') return { kind: 'remix', label: 'remix' };
+    if (c.kind === 'insert') return { kind: 'insert', label: 'insert' };
+    if (c.kind === 'reorder') return { kind: 'order', label: 'order' };
+    if (c.kind === 'tune') return { kind: 'tune', label: 'tune' };
+    if (c.kind === 'copy') return { kind: 'copy', label: 'copy' };
+    if (c.kind === 'region') return { kind: 'region', label: 'region' };
+    if (c.kind === 'group') return { kind: 'group', label: 'group' };
+    return null;
+  };
+
+  const buildNoteDetailText = (c) => {
+    const detailLines = [];
+    const noteGround = c.targetGround || c.insertSpec?.targetGround || '';
+    if (c.stressPreset) detailLines.push('Stress: ' + c.stressPreset);
+    if (c.kind === 'insert' && c.insertSpec) {
+      detailLines.push(c.insertSpec.sectionType + ' · ' + c.insertSpec.position + ' ' + (c.insertSpec.anchorLabel || c.insertSpec.anchorSelector) + (noteGround ? ' · ground: ' + noteGround : ''));
+    }
+    if (Array.isArray(c.tunerChanges) && c.tunerChanges.length) {
+      for (const tc of c.tunerChanges.slice(0, 4)) detailLines.push(tc.target + ' ' + tc.property + ': ' + tc.before + ' -> ' + tc.after + (tc.token ? ' [' + tc.token + ']' : ''));
+      if (c.tunerChanges.length > 4) detailLines.push('+' + (c.tunerChanges.length - 4) + ' more change(s)');
+    }
+    if (Array.isArray(c.copyChanges) && c.copyChanges.length) {
+      for (const cc of c.copyChanges.slice(0, 2)) {
+        const b = truncatePreview(cc.before, 120);
+        const a = truncatePreview(cc.after, 120);
+        detailLines.push('"' + b + '" -> "' + a + '"');
+      }
+    }
+    if (c.text) detailLines.push(c.text);
+    return detailLines.join('\n') || (Array.isArray(c.tags) ? c.tags.join(', ') : '');
+  };
+
+  const buildNoteRepliesEl = (c) => {
+    if (!Array.isArray(c.replies) || !c.replies.length) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'note-replies';
+    for (const r of c.replies) {
+      const text = String(r?.text || '').trim();
+      if (!text) continue;
+      const author = r?.author === 'owner' ? 'owner' : 'agent';
+      const item = document.createElement('div');
+      item.className = 'note-reply';
+      item.dataset.author = author;
+      const who = document.createElement('span');
+      who.className = 'note-reply__author';
+      who.textContent = author === 'owner' ? 'You' : 'Agent';
+      const body = document.createElement('span');
+      body.className = 'note-reply__text';
+      body.textContent = text;
+      item.append(who, body);
+      wrap.appendChild(item);
+    }
+    return wrap.childElementCount ? wrap : null;
+  };
+
+  const selectResolvedLastRound = (store) => {
+    const all = Array.isArray(store?.comments) ? store.comments : [];
+    const closed = all.filter((c) => c.status === 'resolved' || c.status === 'dismissed');
+    if (!closed.length) return [];
+    const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
+    const lastVarMs = store?.lastVariantRequestAt ? Date.parse(store.lastVariantRequestAt) : 0;
+    let picked = [];
+    if (lastSentMs > 0) {
+      picked = closed.filter((c) => (Date.parse(c.updatedAt || c.createdAt || '') || 0) >= lastSentMs);
+    }
+    if (!picked.length && lastVarMs > 0) {
+      picked = closed.filter((c) => (Date.parse(c.updatedAt || c.createdAt || '') || 0) >= lastVarMs);
+    }
+    if (!picked.length) {
+      picked = closed.slice(-12);
+    }
+    return picked.slice().sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.updatedAt || a.createdAt || '') || 0));
+  };
+
+  const renderRoundStatus = (store) => {
+    const s = store || lastStore;
+    if (!sendStatusEl && !roundStatusEl) return;
+    const all = Array.isArray(s?.comments) ? s.comments : [];
+    const lastSentMs = s?.lastSentAt ? Date.parse(s.lastSentAt) : 0;
+    const regularOpen = all.filter((c) => c.kind !== 'doubt' && c.status !== 'resolved' && c.status !== 'dismissed');
+    const sentOpen = regularOpen.filter((c) => {
+      if (c.status === 'acknowledged') return true;
+      const createdMs = Date.parse(c.createdAt || '') || 0;
+      return Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
+    });
+    const ackedCount = sentOpen.filter((c) => c.status === 'acknowledged').length;
+    const resolvedSinceSend = lastSentMs > 0
+      ? all.filter((c) => c.kind !== 'doubt' && (c.status === 'resolved' || c.status === 'dismissed') && (Date.parse(c.updatedAt || '') || 0) >= lastSentMs && (Date.parse(c.createdAt || '') || 0) <= lastSentMs)
+      : [];
+    const doneCount = resolvedSinceSend.length;
+    const totalRound = sentOpen.length + doneCount;
+
+    let state = 'idle';
+    let bannerText = '';
+    let pillText = '';
+    let titleText = '';
+
+    if (sentOpen.length > 0 && (ackedCount > 0 || doneCount > 0)) {
+      state = 'working';
+      bannerText = 'Agent working (' + doneCount + '/' + totalRound + ')';
+      pillText = bannerText;
+      titleText = doneCount + ' resolved, ' + ackedCount + ' in progress of ' + totalRound + ' sent notes.';
+    } else if (sentOpen.length > 0) {
+      state = 'waiting';
+      bannerText = 'Sent · waiting for agent (' + sentOpen.length + ' ' + (sentOpen.length === 1 ? 'note' : 'notes') + ')';
+      pillText = 'Sent · waiting for agent';
+      titleText = sentOpen.length + ' sent note(s) waiting for agent pickup.';
+    } else if (doneCount > 0) {
+      state = 'done';
+      bannerText = 'Round complete · ' + doneCount + ' resolved';
+      pillText = doneCount + ' resolved';
+      titleText = 'All ' + doneCount + ' note(s) from the last round have been handled. Expand Resolved last round to inspect.';
+    } else if (lastSentMs > 0 && (s?.direction || (s?.mark !== null && s?.mark !== undefined) || s?.sendNote)) {
+      const dirLabels = { approve: 'Approved', on_track: 'On track', refine: 'Refine', rethink: 'Rethink' };
+      const parts = [];
+      if (s.direction) parts.push(dirLabels[s.direction] || s.direction);
+      if (s.mark !== null && s.mark !== undefined) parts.push(s.mark + '/10');
+      state = s.direction === 'approve' ? 'done' : 'waiting';
+      bannerText = s.direction === 'approve'
+        ? ('Sent · ' + (parts.join(' · ') || 'Approved'))
+        : ('Sent · waiting for agent' + (parts.length ? ' (' + parts.join(' · ') + ')' : ''));
+      pillText = s.direction === 'approve' ? 'Sent · Approved' : 'Sent · waiting for agent';
+      titleText = 'Review verdict sent to agent.';
+    }
+
+    if (sendStatusEl && sendStatusText) {
+      if (state === 'idle') {
+        sendStatusEl.hidden = true;
+        sendStatusEl.dataset.state = 'idle';
+      } else {
+        sendStatusEl.dataset.state = state;
+        sendStatusText.textContent = bannerText;
+        sendStatusEl.title = titleText;
+        sendStatusEl.hidden = false;
+      }
+    }
+    if (roundStatusEl && roundStatusText) {
+      const remixPillVisible = Boolean(remixPendingEl && !remixPendingEl.hidden);
+      if (state === 'idle' || remixPillVisible) {
+        roundStatusEl.hidden = true;
+      } else {
+        roundStatusEl.dataset.state = state;
+        roundStatusText.textContent = pillText;
+        roundStatusEl.title = titleText;
+        roundStatusEl.hidden = false;
+      }
+    }
+  };
+
+  const renderResolvedLastRound = (store, regularOpen, openDoubts) => {
+    if (!resolvedRoundSection || !resolvedRoundList) return;
+    const items = selectResolvedLastRound(store);
+    if (!items.length) {
+      resolvedRoundSection.hidden = true;
+      resolvedRoundList.innerHTML = '';
+      if (resolvedRoundCount) resolvedRoundCount.textContent = '0';
+      return;
+    }
+    resolvedRoundSection.hidden = false;
+    if (resolvedRoundTitle) resolvedRoundTitle.textContent = 'Resolved last round';
+    if (resolvedRoundCount) resolvedRoundCount.textContent = String(items.length);
+    if (!resolvedUserToggled) {
+      const shouldOpen = regularOpen.length === 0 && openDoubts.length === 0;
+      if (resolvedRoundSection.open !== shouldOpen) {
+        resolvedRoundSection.dataset.autoToggle = '1';
+        resolvedRoundSection.open = shouldOpen;
+      }
+    }
+    resolvedRoundList.innerHTML = '';
+    for (const c of items) {
+      const card = document.createElement('div');
+      card.className = 'note-card note-card--resolved';
+      card.dataset.commentId = c.id || '';
+      card.dataset.kind = c.kind || 'element';
+      card.dataset.lifecycle = c.status;
+
+      const meta = document.createElement('div');
+      meta.className = 'note-meta';
+      const isSharedNote = c.kind === 'site' || c.scope === 'shared' || c.page === '*';
+      const sel = document.createElement('span');
+      sel.className = 'note-sel';
+      sel.textContent = (isSharedNote ? 'Shared · ' : '') + (c.sectionLabel || c.label || c.selector || 'element');
+      const badges = document.createElement('span');
+      badges.className = 'note-badges';
+      const kindInfo = formatNoteKindBadge(c);
+      if (kindInfo) {
+        const kb = document.createElement('span');
+        kb.className = 'note-kind';
+        kb.dataset.kind = kindInfo.kind;
+        kb.textContent = kindInfo.label;
+        badges.appendChild(kb);
+      }
+      const st = document.createElement('span');
+      st.className = 'note-status';
+      st.dataset.lifecycle = c.status;
+      st.textContent = c.status === 'dismissed' ? 'Dismissed' : 'Resolved';
+      badges.appendChild(st);
+      meta.append(sel, badges);
+
+      const origText = buildNoteDetailText(c);
+      const body = document.createElement('div');
+      body.className = 'note-text';
+      body.textContent = origText;
+
+      const replies = Array.isArray(c.replies) ? c.replies.filter((r) => String(r?.text || '').trim()) : [];
+      const resolutionBox = document.createElement('div');
+      resolutionBox.className = 'note-resolution';
+      if (replies.length) {
+        const latest = replies[replies.length - 1];
+        resolutionBox.textContent = latest.text;
+      } else {
+        resolutionBox.textContent = c.status === 'dismissed' ? 'Dismissed' : 'Resolved';
+      }
+
+      const acts = document.createElement('div');
+      acts.className = 'note-actions';
+      if (!isSharedNote && c.selector && c.selector !== ':root' && c.selector !== 'region' && c.selector !== 'main' && c.selector !== 'site') {
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button'; jumpBtn.className = 'btn btn--sm btn--ghost'; jumpBtn.textContent = 'Jump';
+        jumpBtn.addEventListener('click', () => postToFrame(activeFrame(), {
+          type: 'baseline-review:cmd',
+          action: 'jump-section',
+          selector: c.selector,
+          commentId: c.id,
+          ...(Number.isFinite(c.scrollY) ? { scrollY: c.scrollY } : {}),
+        }));
+        acts.appendChild(jumpBtn);
+      }
+      const reopenBtn = document.createElement('button');
+      reopenBtn.type = 'button'; reopenBtn.className = 'btn btn--sm btn--ghost'; reopenBtn.textContent = 'Reopen';
+      reopenBtn.addEventListener('click', async () => {
+        await fetch('/__review/comments/' + encodeURIComponent(c.id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'open' }) });
+        loadNotes();
+      });
+      acts.appendChild(reopenBtn);
+
+      card.append(meta);
+      if (origText) card.appendChild(body);
+      card.appendChild(resolutionBox);
+      if (replies.length > 1) {
+        const earlier = buildNoteRepliesEl({ replies: replies.slice(0, -1) });
+        if (earlier) card.appendChild(earlier);
+      }
+      card.appendChild(acts);
+      resolvedRoundList.appendChild(card);
+    }
+  };
+
   const renderNotes = (store) => {
     if (store && typeof store === 'object') {
       if (lastStore && Number.isInteger(store.revision) && Number.isInteger(lastStore.revision) && store.revision < lastStore.revision) {
@@ -3345,48 +3819,55 @@
     dockSend.dataset.hasUnsent = String(unsent > 0);
     sendMeta.textContent = unsent > 0 ? unsent + ' unsent' : (open.length + ' sent');
     notesList.innerHTML = '';
+    renderResolvedLastRound(lastStore || store, regularOpen, openDoubts);
+    if (allVariants.length) renderVariantBar();
     if (!regularOpen.length) {
+      const hasResolved = selectResolvedLastRound(lastStore || store).length > 0;
       notesList.innerHTML = openDoubts.length
         ? '<div class="empty-hint">No open owner notes. Answer the reviewer doubts above, then click Send review.</div>'
-        : '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>';
+        : (hasResolved
+          ? '<div class="empty-hint">All notes from the last round are resolved. Review what changed below or pin new feedback.</div>'
+          : '<div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div>');
       renderSendManifest();
+      renderRoundStatus(lastStore || store);
       return;
     }
     for (const c of regularOpen.slice().reverse()) {
+      const lifecycle = classifyNoteLifecycle(c, lastSentMs);
       const card = document.createElement('div');
       card.className = 'note-card';
+      card.dataset.commentId = c.id || '';
+      card.dataset.kind = c.kind || 'element';
+      card.dataset.lifecycle = lifecycle.key;
       const meta = document.createElement('div');
       meta.className = 'note-meta';
       const isSharedNote = c.kind === 'site' || c.scope === 'shared' || c.page === '*';
       const sel = document.createElement('span');
       sel.className = 'note-sel';
       sel.textContent = (isSharedNote ? 'Shared · ' : '') + (c.sectionLabel || c.label || c.selector || 'element');
+      const badges = document.createElement('span');
+      badges.className = 'note-badges';
+      const kindInfo = formatNoteKindBadge(c);
+      if (kindInfo) {
+        const kb = document.createElement('span');
+        kb.className = 'note-kind';
+        kb.dataset.kind = kindInfo.kind;
+        kb.textContent = kindInfo.label;
+        badges.appendChild(kb);
+      }
       const st = document.createElement('span');
       st.className = 'note-status';
-      st.textContent = c.kind === 'site' ? 'site' : (c.kind === 'remix' ? 'remix' : (c.kind === 'insert' ? 'insert' : (c.kind === 'reorder' ? 'order' : (c.kind === 'tune' ? 'design' : (c.kind === 'copy' ? 'copy' : c.status)))));
-      meta.append(sel, st);
+      st.dataset.lifecycle = lifecycle.key;
+      st.textContent = lifecycle.label;
+      badges.appendChild(st);
+      meta.append(sel, badges);
 
-      const detailLines = [];
       const noteGround = c.targetGround || c.insertSpec?.targetGround || '';
-      if (c.stressPreset) detailLines.push('Stress: ' + c.stressPreset);
-      if (c.kind === 'insert' && c.insertSpec) {
-        detailLines.push(c.insertSpec.sectionType + ' · ' + c.insertSpec.position + ' ' + (c.insertSpec.anchorLabel || c.insertSpec.anchorSelector) + (noteGround ? ' · ground: ' + noteGround : ''));
-      }
-      if (Array.isArray(c.tunerChanges) && c.tunerChanges.length) {
-        for (const tc of c.tunerChanges.slice(0, 4)) detailLines.push(tc.target + ' ' + tc.property + ': ' + tc.before + ' -> ' + tc.after + (tc.token ? ' [' + tc.token + ']' : ''));
-        if (c.tunerChanges.length > 4) detailLines.push('+' + (c.tunerChanges.length - 4) + ' more change(s)');
-      }
-      if (Array.isArray(c.copyChanges) && c.copyChanges.length) {
-        for (const cc of c.copyChanges.slice(0, 2)) {
-          const b = truncatePreview(cc.before, 120);
-          const a = truncatePreview(cc.after, 120);
-          detailLines.push('"' + b + '" -> "' + a + '"');
-        }
-      }
-      if (c.text) detailLines.push(c.text);
       const body = document.createElement('div');
       body.className = 'note-text';
-      body.textContent = detailLines.join('\n') || (Array.isArray(c.tags) ? c.tags.join(', ') : '');
+      body.textContent = buildNoteDetailText(c);
+
+      const repliesEl = buildNoteRepliesEl(c);
 
       let tagsWrap = null;
       const hasPills = Boolean((Array.isArray(c.tags) && c.tags.length) || noteGround || c.promoteToBlock === true);
@@ -3455,11 +3936,13 @@
       });
       acts.append(disBtn, resBtn);
       card.append(meta, body);
+      if (repliesEl) card.appendChild(repliesEl);
       if (tagsWrap) card.appendChild(tagsWrap);
       card.appendChild(acts);
       notesList.appendChild(card);
     }
     renderSendManifest();
+    renderRoundStatus(lastStore || store);
   };
 
   const loadNotes = async () => {
@@ -3481,6 +3964,8 @@
       remixPendingEl.hidden = true;
       delete remixPendingEl.dataset.commentId;
       delete remixPendingEl.dataset.kind;
+      delete remixPendingEl.dataset.decision;
+      renderRoundStatus(store);
       return;
     }
     const classify = (c) => {
@@ -3494,31 +3979,50 @@
       || reversed.find((c) => classify(c) === 'queued')
       || reversed[0];
     const state = classify(pending);
-    const isInsert = pending.kind === 'insert';
+    const vd = pending.variantDecision && typeof pending.variantDecision === 'object' ? pending.variantDecision : null;
+    const isInsert = pending.kind === 'insert' || vd?.mode === 'insert';
     const rawLabel = isInsert
-      ? (pending.insertSpec?.sectionType || 'section')
+      ? (pending.insertSpec?.sectionType || String(pending.sectionLabel || pending.label || 'section').trim())
       : String(pending.sectionLabel || pending.label || '').trim();
     const remixCleanLabel = rawLabel.replace(/^remix\s+/i, '').trim();
     const remixSubject = rawLabel ? (/^remix\b/i.test(rawLabel) ? rawLabel : ('Remix ' + rawLabel)) : 'Remix';
-    const subject = isInsert ? rawLabel : remixSubject;
+    const keyUpper = vd?.key ? String(vd.key).toUpperCase() : '';
+    let subject = isInsert ? rawLabel : remixSubject;
+    let activePrefix = isInsert ? ('Adding ' + rawLabel + '...') : ('Remixing ' + (remixCleanLabel || 'section') + '...');
+    if (vd?.action === 'keep') {
+      const anchor = String(pending.sectionLabel || pending.label || 'section').trim();
+      subject = isInsert
+        ? ('Keep insert ' + (keyUpper ? keyUpper + ' ' : '') + '(' + anchor + ')')
+        : ('Keep ' + (keyUpper ? keyUpper + ' ' : '') + '(' + anchor + ')');
+      activePrefix = isInsert
+        ? ('Promoting insert ' + (keyUpper || anchor) + '...')
+        : ('Promoting ' + (keyUpper || anchor) + '...');
+    } else if (vd?.action === 'iterate') {
+      const anchor = String(pending.sectionLabel || pending.label || 'section').trim();
+      subject = isInsert ? ('Iterate insert (' + anchor + ')') : ('Iterate ' + anchor);
+      activePrefix = isInsert ? ('Iterating insert...') : ('Iterating ' + anchor + '...');
+    }
 
     remixPendingEl.dataset.state = state;
     remixPendingEl.dataset.kind = pending.kind;
     remixPendingEl.dataset.commentId = pending.id || '';
+    if (vd?.action) remixPendingEl.dataset.decision = vd.action;
+    else delete remixPendingEl.dataset.decision;
 
     if (state === 'queued') {
       remixPendingText.textContent = 'Queued: ' + subject + ' (Send)';
       remixPendingEl.title = 'Queued locally. Click to open Send and deliver to agent.';
       remixPendingEl.hidden = false;
+      renderRoundStatus(store);
       return;
     }
     if (state === 'waiting') {
       remixPendingText.textContent = 'Waiting: ' + subject;
       remixPendingEl.title = 'Sent to agent. Waiting for agent pickup. Click to view in Notes.';
       remixPendingEl.hidden = false;
+      renderRoundStatus(store);
       return;
     }
-    const activePrefix = isInsert ? ('Adding ' + rawLabel + '...') : ('Remixing ' + (remixCleanLabel || 'section') + '...');
     const started = Date.parse(pending.updatedAt || pending.createdAt || '') || Date.now();
     const tick = () => {
       const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -3530,6 +4034,7 @@
     tick();
     remixPendingEl.hidden = false;
     pendingTimer = setInterval(tick, 1000);
+    renderRoundStatus(store);
   };
   if (remixPendingEl) {
     remixPendingEl.addEventListener('click', () => {
@@ -3665,9 +4170,8 @@
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
       if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
-      if (document.querySelector('[data-cmd="pause-motion"]')?.getAttribute('aria-pressed') === 'true') {
-        postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'pause-motion', enabled: true });
-      }
+      const activeSet = new Set(dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()]);
+      syncActiveToolsToFrame(srcFrame, { active: activeSet.has(srcFrame) });
       syncVariantSelectionToFrames(srcFrame);
       if (srcFrame === primaryStripFrame()) pushVariantTargets();
       if (data.route && data.route.startsWith('/')) {
@@ -3765,7 +4269,12 @@
       if (data.picked) {
         disarmTunePick({ clearHint: true, excludeFrame: srcFrame });
       } else if (data.tunePickMode === true) {
-        tunePickBtn.setAttribute('aria-pressed', 'true');
+        if (activeTab === 'design' && railOpen) {
+          tunePickBtn.setAttribute('aria-pressed', 'true');
+        } else {
+          postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+          postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'clear-highlight' });
+        }
       }
       const activeIsRange = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'range';
       const keepElementSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneElWrap.contains(document.activeElement);
@@ -3857,6 +4366,7 @@
       const paneName = f === dualPhoneFrame ? 'phone' : (f === dualDeskFrame ? 'desktop' : 'single');
       postToFrame(f, { type: 'baseline-review:shell-ready', pane: paneName });
       syncUrl();
+      syncFit();
     });
   }
 
@@ -4137,7 +4647,6 @@
   if (typeof ResizeObserver !== 'undefined') {
     const fitRo = new ResizeObserver(() => window.requestAnimationFrame(() => syncFit()));
     fitRo.observe(stage);
-    if (dualDeskFit) fitRo.observe(dualDeskFit);
   }
   window.addEventListener('resize', () => { syncFit(); syncSize(); renderStagingStrips(); });
   document.getElementById('replay-btn').addEventListener('click', () => {

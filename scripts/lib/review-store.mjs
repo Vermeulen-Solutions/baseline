@@ -190,7 +190,23 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const tagsList = Array.isArray(comment.tags) && comment.tags.length
       ? comment.tags.join(', ')
       : '';
-    const remixLine = comment.kind === 'remix'
+    const vd = comment.variantDecision && typeof comment.variantDecision === 'object' ? comment.variantDecision : null;
+    const decisionLine = vd
+      ? (() => {
+        const isIns = vd.mode === 'insert' || comment.kind === 'insert';
+        const keyTxt = vd.key ? ` variant ${String(vd.key).toUpperCase()}` : '';
+        const lblTxt = vd.variantLabel ? ` (${vd.variantLabel})` : '';
+        const posTxt = isIns && vd.insertPosition ? ` ${vd.insertPosition} ${comment.sectionLabel || comment.selector || 'anchor'}` : '';
+        if (vd.action === 'keep') {
+          return `  decision: keep${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}] — promote this preview into site source and clean up the staged preview`;
+        }
+        if (vd.action === 'iterate') {
+          return `  decision: iterate${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}]`;
+        }
+        return `  decision: ${vd.action}${keyTxt} [${isIns ? 'insert' : 'remix'}]`;
+      })()
+      : null;
+    const remixLine = comment.kind === 'remix' && !vd
       ? `  remix:   ${comment.variantCount || 3} variants${Array.isArray(comment.intentTags) && comment.intentTags.length ? ` [${comment.intentTags.join(', ')}]` : ''}\n  guide:   read AGENTS.md Art Direction Record + target .astro source + .agents/skills/site-art-direction/references/section-remix.md; check A/B/C in Dual (1440 + 390) before handing off`
       : null;
     const mediaLine = Array.isArray(comment.mediaAssets) && comment.mediaAssets.length
@@ -264,6 +280,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       brokenLine,
       errorsLine,
       tagsList ? `  tags:    ${tagsList}` : null,
+      decisionLine,
       remixLine,
       mediaLine,
       orderLine,
@@ -519,6 +536,33 @@ export function sanitizeCommentInput(body) {
       };
     }).filter((item) => item.target && item.property)
     : undefined;
+  const variantDecision = body.variantDecision && typeof body.variantDecision === 'object'
+    ? (() => {
+      const action = ['keep', 'iterate', 'discard'].includes(body.variantDecision.action) ? body.variantDecision.action : '';
+      const remixId = typeof body.variantDecision.remixId === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(body.variantDecision.remixId)
+        ? body.variantDecision.remixId
+        : '';
+      if (!action || !remixId) return undefined;
+      const mode = body.variantDecision.mode === 'insert' ? 'insert' : 'replace';
+      const key = typeof body.variantDecision.key === 'string' && /^[a-z]$/i.test(body.variantDecision.key.trim())
+        ? body.variantDecision.key.trim().toLowerCase()
+        : undefined;
+      const variantLabel = typeof body.variantDecision.variantLabel === 'string' && body.variantDecision.variantLabel.trim()
+        ? body.variantDecision.variantLabel.trim().slice(0, 60)
+        : undefined;
+      const insertPosition = mode === 'insert'
+        ? (body.variantDecision.insertPosition === 'before' ? 'before' : 'after')
+        : undefined;
+      return {
+        action,
+        remixId,
+        mode,
+        ...(key ? { key } : {}),
+        ...(variantLabel ? { variantLabel } : {}),
+        ...(insertPosition ? { insertPosition } : {}),
+      };
+    })()
+    : undefined;
   const question = body.question !== undefined ? String(body.question ?? '').trim().slice(0, 320) : '';
   const options = Array.isArray(body.options)
     ? Array.from(new Set(body.options.map((o) => String(o ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80)).filter(Boolean))).slice(0, 4)
@@ -561,6 +605,7 @@ export function sanitizeCommentInput(body) {
     ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(insertSpec ? { insertSpec } : {}),
+    ...(variantDecision ? { variantDecision } : {}),
     ...(targetGround ? { targetGround } : {}),
     ...(promoteToBlock ? { promoteToBlock } : {}),
     ...(region ? { region } : {}),

@@ -69,6 +69,7 @@ ${SHELL_CSS}
     </div>
     <div class="bar-right">
       <button type="button" class="remix-pending" id="remix-pending" data-state="queued" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Queued</span></button>
+      <button type="button" class="round-status" id="round-status" data-state="waiting" hidden><span class="round-status__dot" aria-hidden="true"></span><span id="round-status-text">Sent · waiting for agent</span></button>
       <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
       <button type="button" class="tbtn" id="tune-toggle" aria-pressed="false" aria-controls="pane-design" title="Live token, motion, and element tune sliders (t)">Tune</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
@@ -142,8 +143,12 @@ ${SHELL_CSS}
             </div>
           </div>
           <div class="dual-pane dual-phone" id="pane-phone" data-active="false">
-            <div class="dual-pane__head"><span>Phone · 390px</span></div>
-            <iframe id="dual-frame-phone" title="Phone preview 390px" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
+            <div class="dual-pane__head"><span>Phone · 390px</span><span id="dual-phone-scale"></span></div>
+            <div class="dual-phone-fit" id="dual-phone-fit">
+              <div class="dual-phone-inner" id="dual-phone-inner">
+                <iframe id="dual-frame-phone" title="Phone preview 390px" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -285,6 +290,10 @@ ${SHELL_CSS}
               <strong id="insert-title" style="min-width:0;flex:1 1 auto;font-size:12px;color:#ede9fe;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Add section</strong>
               <button type="button" class="btn btn--sm btn--ghost" id="insert-close" style="flex:0 0 auto;">Close</button>
             </div>
+            <div class="insert-field">
+              <label class="insert-field__label" for="insert-anchor-select">Anchor section</label>
+              <select class="select" id="insert-anchor-select" aria-label="Anchor section"></select>
+            </div>
             <div class="row-between">
               <span class="size" id="insert-slot-label">After section</span>
               <div class="row">
@@ -393,7 +402,7 @@ ${SHELL_CSS}
               <span>Editable as CMS block</span>
             </label>
             <div class="row-between">
-              <button type="button" class="btn btn--sm btn--keep" id="comment-keep">Mark Keep</button>
+              <button type="button" class="btn btn--sm btn--keep" id="comment-keep" title="Save note tagged Keep (preserves any text typed above)">Mark Keep</button>
               <button type="button" class="btn btn--sm btn--primary" id="comment-save">Save note</button>
             </div>
           </div>
@@ -412,12 +421,24 @@ ${SHELL_CSS}
             </div>
             <div class="note-list" id="notes-list"><div class="empty-hint">No open notes yet. Use Comment to pin feedback on any element or region.</div></div>
           </div>
+
+          <details class="sec resolved-round" id="resolved-round-section" hidden>
+            <summary class="resolved-round__summary">
+              <span class="sec-title" id="resolved-round-title">Resolved last round</span>
+              <span class="badge" id="resolved-round-count">0</span>
+            </summary>
+            <div class="note-list resolved-round__list" id="resolved-round-list"></div>
+          </details>
         </div>
 
         <div class="send-card" id="send-card">
           <div class="row-between">
             <h3 class="sec-title">Send to agent</h3>
             <span class="size" id="send-meta"></span>
+          </div>
+          <div class="send-status" id="send-status" data-state="idle" role="status" aria-live="polite" hidden>
+            <span class="send-status__dot" aria-hidden="true"></span>
+            <span class="send-status__text" id="send-status-text"></span>
           </div>
           <div class="manifest-box" id="send-manifest" hidden></div>
           <div class="pill-grid" id="send-directions">
