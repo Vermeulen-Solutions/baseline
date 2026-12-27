@@ -761,6 +761,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "src/lib/popover-menu.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "src/lib/pagination.ts": {
       "disposition": "shared",
       "static": "copy"
@@ -878,6 +882,10 @@
       "static": "copy"
     },
     "tests/carousel.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/popover-menu.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1338,6 +1346,10 @@
       "static": "copy"
     },
     "src/components/Carousel.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/components/PopoverMenu.astro": {
       "disposition": "shared",
       "static": "copy"
     },

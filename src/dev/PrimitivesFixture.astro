@@ -11,6 +11,7 @@ import Steps from '../components/Steps.astro';
 import MegaMenu from '../components/MegaMenu.astro';
 import Modal from '../components/Modal.astro';
 import Carousel from '../components/Carousel.astro';
+import PopoverMenu from '../components/PopoverMenu.astro';
 import Pagination from '../components/Pagination.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import { ClientRouter } from 'astro:transitions';
@@ -561,6 +562,194 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
             </details>
           </section>
 
+          <section class="popover-fixture flow" aria-label="PopoverMenu fixtures">
+            <div class="popover-fixture-bar">
+              <PopoverMenu
+                id="fixture-popover-actions"
+                triggerLabel="Share"
+                panelLabel="Share actions"
+                align="start"
+              >
+                <ul class="popover-menu__list">
+                  <li>
+                    <a id="popover-action-link" class="popover-menu__item" href="#section-architecture">
+                      Jump to architecture
+                    </a>
+                  </li>
+                  <li>
+                    <button id="popover-action-btn" type="button" class="popover-menu__item">
+                      Run quick action
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      id="popover-keep-open-btn"
+                      type="button"
+                      class="popover-menu__item"
+                      data-popover-keep-open
+                    >
+                      Keep panel open
+                    </button>
+                  </li>
+                </ul>
+              </PopoverMenu>
+
+              <PopoverMenu
+                id="fixture-popover-locale"
+                triggerLabel="EN"
+                panelLabel="Choose language"
+                align="end"
+              >
+                <ul class="popover-menu__list">
+                  <li>
+                    <a class="popover-menu__item" href="#lang-en" hreflang="en" aria-current="page">
+                      English
+                    </a>
+                  </li>
+                  <li>
+                    <a class="popover-menu__item" href="#lang-fr" hreflang="fr">
+                      Français
+                    </a>
+                  </li>
+                  <li>
+                    <a class="popover-menu__item" href="#lang-de" hreflang="de">
+                      Deutsch
+                    </a>
+                  </li>
+                </ul>
+              </PopoverMenu>
+
+              <PopoverMenu
+                id="fixture-popover-fallback"
+                triggerLabel="Add to calendar"
+                panelLabel="Calendar downloads"
+                fallbackHref="#section-architecture"
+              >
+                <ul class="popover-menu__list">
+                  <li><a class="popover-menu__item" href="#cal-ics">Download .ics file</a></li>
+                  <li><a class="popover-menu__item" href="#cal-web">Open web calendar</a></li>
+                </ul>
+              </PopoverMenu>
+
+              <PopoverMenu
+                id="fixture-popover-custom-trigger"
+                panelLabel="Contextual menu"
+                labels={{ triggerAriaLabel: 'More item actions' }}
+                showChevron={false}
+                closeOnSelect={false}
+              >
+                <span slot="trigger" class="popover-fixture-badge" aria-hidden="true">•••</span>
+                <ul class="popover-menu__list">
+                  <li>
+                    <button id="popover-sticky-btn" type="button" class="popover-menu__item">
+                      Toggle bookmark
+                    </button>
+                  </li>
+                  <li>
+                    <a class="popover-menu__item" href="#section-primitives">View details</a>
+                  </li>
+                </ul>
+              </PopoverMenu>
+
+              <PopoverMenu
+                id="fixture-popover-top"
+                triggerLabel="Open upward"
+                panelLabel="Upward panel"
+                placement="top"
+                align="center"
+              >
+                <ul class="popover-menu__list">
+                  <li><a class="popover-menu__item" href="#top-one">First upward item</a></li>
+                  <li><a class="popover-menu__item" href="#top-two">Second upward item</a></li>
+                </ul>
+              </PopoverMenu>
+            </div>
+
+            <div class="popover-fixture-edge-row">
+              <span>Edge collision probe</span>
+              <PopoverMenu
+                id="fixture-popover-edge"
+                triggerLabel="Edge menu"
+                panelLabel="Right-edge clamped menu"
+                align="start"
+              >
+                <ul class="popover-menu__list">
+                  <li>
+                    <a class="popover-menu__item" href="#edge-one">
+                      Download complete seasonal schedule archive (.ics)
+                    </a>
+                  </li>
+                  <li>
+                    <a class="popover-menu__item" href="#edge-two">
+                      Subscribe to fixtures calendar feed
+                    </a>
+                  </li>
+                </ul>
+              </PopoverMenu>
+            </div>
+
+            <div dir="rtl" lang="ar" id="fixture-popover-rtl-host" class="popover-fixture-bar">
+              <PopoverMenu
+                id="fixture-popover-rtl"
+                triggerLabel="اللغة"
+                panelLabel="اختر اللغة"
+                align="start"
+              >
+                <ul class="popover-menu__list">
+                  <li>
+                    <a id="popover-rtl-item-1" class="popover-menu__item" href="#rtl-ar" hreflang="ar" aria-current="page">
+                      العربية
+                    </a>
+                  </li>
+                  <li>
+                    <a id="popover-rtl-item-2" class="popover-menu__item" href="#rtl-en" hreflang="en">
+                      English
+                    </a>
+                  </li>
+                  <li>
+                    <a id="popover-rtl-item-3" class="popover-menu__item" href="#rtl-fr" hreflang="fr">
+                      Français
+                    </a>
+                  </li>
+                </ul>
+              </PopoverMenu>
+              <PopoverMenu
+                id="fixture-popover-rtl-end"
+                triggerLabel="خيارات إضافية"
+                panelLabel="خيارات الحافة"
+                align="end"
+              >
+                <ul class="popover-menu__list">
+                  <li>
+                    <a class="popover-menu__item" href="#rtl-edge-1">مشاركة الرابط السريع مع الفريق</a>
+                  </li>
+                  <li>
+                    <a class="popover-menu__item" href="#rtl-edge-2">إضافة إلى التقويم الشخصي</a>
+                  </li>
+                </ul>
+              </PopoverMenu>
+            </div>
+
+            <Modal
+              id="fixture-popover-in-modal"
+              title="Dialog with PopoverMenu"
+              triggerLabel="Open popover modal"
+              labels={{ close: 'Close popover dialog' }}
+            >
+              <p>Pressing Escape while the inner PopoverMenu is open closes only the popover.</p>
+              <PopoverMenu
+                id="fixture-inner-popover"
+                triggerLabel="Inner actions"
+                panelLabel="Inner dialog actions"
+              >
+                <ul class="popover-menu__list">
+                  <li><button id="inner-popover-btn" type="button" class="popover-menu__item">Inner action</button></li>
+                  <li><a class="popover-menu__item" href="#section-architecture">Inner link</a></li>
+                </ul>
+              </PopoverMenu>
+            </Modal>
+          </section>
+
           <section class="wayfinding-fixture flow" aria-label="Wayfinding fixtures">
             <Breadcrumbs
               id="fixture-breadcrumbs"
@@ -709,6 +898,27 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
 
     .carousel-fixture-slide--lg {
       inline-size: min(80vi, 30rem);
+    }
+
+    .popover-fixture-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+    }
+
+    .popover-fixture-edge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      inline-size: 100%;
+    }
+
+    .popover-fixture-badge {
+      display: inline-block;
+      line-height: 1;
     }
   }
 </style>

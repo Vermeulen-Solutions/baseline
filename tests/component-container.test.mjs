@@ -46,6 +46,7 @@ let disclosureMod;
 let paginationMod;
 let breadcrumbsMod;
 let carouselMod;
+let popoverMenuMod;
 
 test.before(async () => {
   // Use a minimal CMS-free configuration (configFile: false) so primitive rendering tests retain isolation
@@ -64,6 +65,7 @@ test.before(async () => {
   paginationMod = await server.ssrLoadModule('./src/components/Pagination.astro');
   breadcrumbsMod = await server.ssrLoadModule('./src/components/Breadcrumbs.astro');
   carouselMod = await server.ssrLoadModule('./src/components/Carousel.astro');
+  popoverMenuMod = await server.ssrLoadModule('./src/components/PopoverMenu.astro');
 });
 
 test.after(async () => {
@@ -449,5 +451,84 @@ test('Carousel renders accessible region, zero-JS scrollable track, hidden progr
   await assert.rejects(
     () => container.renderToString(carouselMod.default, { props: { id: 'unnamed' } }),
     /accessible name/,
+  );
+});
+
+test('PopoverMenu renders zero-JS <details> and fallbackHref modes, localized labels, custom trigger slot, and validates props', async () => {
+  const detailsHtml = await container.renderToString(popoverMenuMod.default, {
+    props: {
+      id: 'locale-menu',
+      triggerLabel: 'Langue : FR',
+      panelLabel: 'Choisir la langue',
+      align: 'end',
+      placement: 'top',
+    },
+    slots: {
+      default: '<ul class="popover-menu__list" role="list"><li><a href="/fr/" aria-current="page">Français</a></li><li><a href="/en/">English</a></li></ul>',
+    },
+  });
+
+  const doc = parse(detailsHtml);
+  const root = queryOne(doc, n => n.tagName === 'div' && getAttr(n, 'id') === 'locale-menu');
+  assert.ok(root, 'PopoverMenu root renders');
+  assert.equal(getAttr(root, 'data-popover-align'), 'end');
+  assert.equal(getAttr(root, 'data-popover-placement'), 'top');
+  assert.equal(getAttr(root, 'data-popover-fallback-mode'), 'details');
+  assert.match(getAttr(root, 'style') || '', /--popover-menu-anchor:\s*--pm-locale-menu/);
+
+  const trigger = queryOne(root, n => n.tagName === 'button' && getAttr(n, 'data-popover-trigger') !== undefined);
+  assert.ok(trigger, 'Enhanced trigger button renders hidden until JS mounts');
+  assert.equal(getAttr(trigger, 'hidden'), '');
+  assert.equal(getAttr(trigger, 'aria-expanded'), 'false');
+  assert.equal(getAttr(trigger, 'aria-controls'), 'locale-menu-panel');
+
+  const details = queryOne(root, n => n.tagName === 'details' && getAttr(n, 'data-popover-disclosure') !== undefined);
+  assert.ok(details, 'Zero-JS <details> disclosure renders by default');
+  const summary = queryOne(details, n => n.tagName === 'summary');
+  assert.ok(summary);
+  assert.match(getTextContent(summary), /Langue : FR/);
+
+  const panel = queryOne(details, n => getAttr(n, 'id') === 'locale-menu-panel');
+  assert.ok(panel, 'Panel renders inside <details> for zero-JS');
+  assert.equal(getAttr(panel, 'role'), 'group');
+  assert.equal(getAttr(panel, 'aria-label'), 'Choisir la langue');
+  assert.ok(!detailsHtml.includes('role="menu"'), 'Must not emit role="menu"');
+
+  // Direct-link fallbackHref mode with custom slot="trigger"
+  const linkHtml = await container.renderToString(popoverMenuMod.default, {
+    props: {
+      id: 'share-menu',
+      fallbackHref: '/share/',
+      labels: { triggerAriaLabel: 'Partager cette page' },
+      showChevron: false,
+      closeOnSelect: false,
+    },
+    slots: {
+      trigger: '<span class="icon-only">•••</span>',
+      default: '<a href="#copy">Copier le lien</a>',
+    },
+  });
+  const linkDoc = parse(linkHtml);
+  const linkRoot = queryOne(linkDoc, n => n.tagName === 'div' && getAttr(n, 'id') === 'share-menu');
+  assert.equal(getAttr(linkRoot, 'data-popover-fallback-mode'), 'link');
+  assert.equal(getAttr(linkRoot, 'data-popover-close-on-select'), 'false');
+  assert.equal(queryOne(linkRoot, n => n.tagName === 'details'), null, 'fallbackHref mode omits <details>');
+  const fallbackAnchor = queryOne(linkRoot, n => n.tagName === 'a' && getAttr(n, 'data-popover-fallback') === 'share-menu');
+  assert.ok(fallbackAnchor);
+  assert.equal(getAttr(fallbackAnchor, 'href'), '/share/');
+  assert.equal(getAttr(fallbackAnchor, 'aria-label'), 'Partager cette page');
+
+  // Required props & unsafe fallbackHref validation
+  await assert.rejects(
+    () => container.renderToString(popoverMenuMod.default, { props: { id: '', triggerLabel: 'Share' } }),
+    /explicit "id"/,
+  );
+  await assert.rejects(
+    () => container.renderToString(popoverMenuMod.default, { props: { id: 'no-label' } }),
+    /trigger label/,
+  );
+  await assert.rejects(
+    () => container.renderToString(popoverMenuMod.default, { props: { id: 'bad-href', triggerLabel: 'Share', fallbackHref: 'javascript:alert(1)' } }),
+    /unsafe or invalid "fallbackHref"/,
   );
 });
