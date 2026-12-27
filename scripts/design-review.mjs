@@ -1303,7 +1303,8 @@ async function main() {
     } else {
       for (const m of list) {
         const chosen = m.chosen ? ` chosen=${m.chosen}` : '';
-        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}`);
+        const cms = m.promoteToBlock === true ? ' [cms-block]' : '';
+        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}${cms}`);
         for (const v of m.variants || []) console.log(`  ${v.key}: ${v.label}${v.summary ? ` - ${v.summary}` : ''}`);
       }
     }

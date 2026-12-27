@@ -224,17 +224,17 @@ ${SHELL_CSS}
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
             <div class="dial">
               <label class="dial-top" for="mood-display"><span>Display scale</span><span class="dial-val" id="mood-display-val" aria-hidden="true">1.00×</span></label>
-              <input type="range" id="mood-display" aria-label="Display scale" aria-valuetext="1.00×" min="0.8" max="1.25" step="0.02" value="1">
+              <input type="range" id="mood-display" aria-label="Display scale" aria-valuetext="1.00×" min="0.8" max="1.25" step="0.01" value="1">
               <div class="dial-snap" id="mood-display-snap" hidden></div>
             </div>
             <div class="dial">
               <label class="dial-top" for="mood-rhythm"><span>Vertical airiness</span><span class="dial-val" id="mood-rhythm-val" aria-hidden="true">1.00×</span></label>
-              <input type="range" id="mood-rhythm" aria-label="Vertical airiness" aria-valuetext="1.00×" min="0.7" max="1.35" step="0.05" value="1">
+              <input type="range" id="mood-rhythm" aria-label="Vertical airiness" aria-valuetext="1.00×" min="0.7" max="1.35" step="0.01" value="1">
               <div class="dial-snap" id="mood-rhythm-snap" hidden></div>
             </div>
             <div class="dial">
               <label class="dial-top" for="mood-radius"><span>Card radius</span><span class="dial-val" id="mood-radius-val" aria-hidden="true">default</span></label>
-              <input type="range" id="mood-radius" aria-label="Card radius" aria-valuetext="default" min="0" max="36" step="2" value="16">
+              <input type="range" id="mood-radius" aria-label="Card radius" aria-valuetext="default" min="0" max="36" step="1" value="16">
               <div class="dial-snap" id="mood-radius-snap" hidden></div>
             </div>
           </div>

@@ -626,22 +626,24 @@ function toChipLabel(raw) {
 }
 
 function isBannedByRecord(label, antiPatterns, governingIdea) {
-  const hay = `${antiPatterns.join(' ')} ${governingIdea}`.toLowerCase();
+  const antiHay = (Array.isArray(antiPatterns) ? antiPatterns : []).join(' ; ').toLowerCase();
+  const govHay = String(governingIdea ?? '').toLowerCase();
   const l = label.toLowerCase();
-  if (/faq/i.test(l) && /\bno\s+faq|\bforbids?[^.;]*faq|\banti[^.;]*faq/i.test(hay)) return true;
-  if (/pricing/i.test(l) && /\bno\s+pricing|\bforbids?[^.;]*pricing|\banti[^.;]*pricing/i.test(hay)) return true;
-  if (/(?:testimonial|reviews)/i.test(l) && /\bno\s+(?:testimonial|review|quote|social\s+proof)|\bforbids?[^.;]*(?:testimonial|review|quote|social\s+proof)|\banti[^.;]*(?:testimonial|review|quote)/i.test(hay)) return true;
-  if (/gallery/i.test(l) && /\bno\s+gallery|\bforbids?[^.;]*gallery|\banti[^.;]*gallery/i.test(hay)) return true;
-  if (/feature split/i.test(l) && /\bno\s+50\/50|\bforbids?[^.;]*split/i.test(hay)) return true;
-  if (/comparison/i.test(l) && /\bno\s+comparison|\bforbids?[^.;]*comparison|\banti[^.;]*comparison/i.test(hay)) return true;
-  if (/metrics/i.test(l) && /\bno\s+(?:metrics?|stats?|kpis?|numbers?\s+bar)|\bforbids?[^.;]*(?:metrics?|stats?|kpis?)|\banti[^.;]*(?:metrics?|stats?|kpis?)/i.test(hay)) return true;
-  if (/call to action|\bcta\b/i.test(l) && /\bno\s+(?:ctas?|call[- ]to[- ]action)|\bforbids?[^.;]*(?:ctas?|call[- ]to[- ]action)|\banti[^.;]*(?:ctas?|call[- ]to[- ]action)/i.test(hay)) return true;
+  const banned = (antiRe, govRe) => antiRe.test(antiHay) || govRe.test(govHay);
+  if (/faq/i.test(l) && banned(/\bfaq\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\bfaq\b/i)) return true;
+  if (/pricing/i.test(l) && banned(/\bpricing\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\bpricing\b/i)) return true;
+  if (/(?:testimonial|reviews)/i.test(l) && banned(/\b(?:testimonials?|reviews?|social\s+proof|invented\s+proof|fake\s+quotes?)\b|\bno\s+quotes?\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\b(?:testimonials?|reviews?|quotes?|social\s+proof)\b/i)) return true;
+  if (/gallery/i.test(l) && banned(/\bgallery\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\bgallery\b/i)) return true;
+  if (/feature split/i.test(l) && banned(/\b(?:50\/50|split\s+hero|feature\s+split)\b|\bforbids?[^.;]*split\b/i, /\b(?:no|without|forbids?|anti)[^.;]*(?:50\/50|split)\b/i)) return true;
+  if (/comparison/i.test(l) && banned(/\bcomparison\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\bcomparison\b/i)) return true;
+  if (/metrics/i.test(l) && banned(/\b(?:metrics?|kpis?|stats?\s+(?:bar|strip|grid|wall|row)|numbers?\s+bar|counter\s+walls?)\b|\bno\s+stats?\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\b(?:metrics?|stats?|kpis?|numbers?\s+bar)\b/i)) return true;
+  if (/call to action|\bcta\b/i.test(l) && banned(/\b(?:ctas?|call[- ]to[- ]action)\b/i, /\b(?:no|without|forbids?|anti)[^.;]*\b(?:ctas?|call[- ]to[- ]action)\b/i)) return true;
   return false;
 }
 
 function sanitizeGroundColor(raw) {
   const val = String(raw ?? '').trim();
-  if (!val || val.length > 120 || /[;{}<>]/.test(val)) return '';
+  if (!val || val.length > 120 || /[;{}<>]/.test(val) || /\bvar\s*\(/i.test(val)) return '';
   return val;
 }
 
@@ -649,6 +651,15 @@ function formatGroundLabel(slug) {
   const clean = String(slug ?? '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function isInsideConditionalAtRule(node) {
+  let cur = node?.parent;
+  while (cur) {
+    if (cur.type === 'atrule' && /^(?:media|supports|container)$/i.test(cur.name)) return true;
+    cur = cur.parent;
+  }
+  return false;
 }
 
 /**
@@ -668,6 +679,7 @@ export function parseDeclaredGrounds(projectRoot) {
       });
     });
     ast.walkRules((rule) => {
+      if (isInsideConditionalAtRule(rule)) return;
       const sels = rule.selector.split(',').map((s) => s.trim());
       if (!sels.some((s) => /^(:root|html|:where\(:root\))$/i.test(s))) return;
       for (const node of rule.nodes || []) {

@@ -416,6 +416,9 @@
   function measureScaleTokens() {
     const out = { spacing: [], text: [], radius: [] };
     if (typeof window.getComputedStyle !== 'function' || !document.documentElement || !document.body) return out;
+    const moodStyle = document.getElementById('__br-mood');
+    const prevDisabled = moodStyle ? moodStyle.disabled : false;
+    if (moodStyle) moodStyle.disabled = true;
     const rootCs = window.getComputedStyle(document.documentElement);
     const probe = document.createElement('div');
     probe.setAttribute('aria-hidden', 'true');
@@ -454,6 +457,7 @@
       }
     } finally {
       probe.remove();
+      if (moodStyle) moodStyle.disabled = prevDisabled;
     }
     return out;
   }
@@ -476,11 +480,14 @@
     const gapRaw = cs.gap === 'normal' ? 0 : (parseFloat(cs.gap) || 0);
     const gap = Math.round(gapRaw);
     const radius = Math.round(parseFloat(cs.borderTopLeftRadius || cs.borderRadius) || 0);
+    const fsMax = Math.min(240, Math.max(120, Math.ceil(fs * 1.5)));
+    const padMax = Math.min(240, Math.max(160, Math.ceil(pad * 1.5)));
+    const gapMax = Math.min(240, Math.max(120, Math.ceil(gap * 1.5)));
     return [
-      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px` },
+      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: fsMax, step: 1, unit: 'px', value: Math.min(fsMax, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px` },
       { targetEl: el, targetSelector, property: 'line-height', label: 'line-height', min: 0.9, max: 2.2, step: 0.05, unit: '', value: Math.min(2.2, Math.max(0.9, lh)), initialDisplay: cs.lineHeight || String(lh) },
-      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px` },
-      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px` },
+      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: padMax, step: 1, unit: 'px', value: Math.min(padMax, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px` },
+      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: gapMax, step: 1, unit: 'px', value: Math.min(gapMax, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px` },
       { targetEl: el, targetSelector, property: 'border-radius', label: 'border-radius', min: 0, max: 48, step: 1, unit: 'px', value: Math.min(48, Math.max(0, radius)), initialDisplay: cs.borderRadius || `${radius}px` },
     ];
   }

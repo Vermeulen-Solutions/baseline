@@ -225,10 +225,28 @@
     if (syncUrlNow) syncUrl();
   };
 
+  const refreshDesignSnapData = () => {
+    if (activeTab !== 'design') return;
+    postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-mood' });
+    postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-tuner' });
+  };
   const selectTab = (tabName) => {
     if (!railPanes[tabName]) return;
+    const prevTab = activeTab;
     activeTab = tabName;
     if (tabName !== 'design') lastMainTab = tabName;
+    if (prevTab === 'design' && tabName !== 'design') {
+      const tp = document.getElementById('tune-pick-btn');
+      if (tp && tp.getAttribute('aria-pressed') === 'true') {
+        tp.setAttribute('aria-pressed', 'false');
+        for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+        const mh = document.getElementById('mode-hint');
+        if (mh && /element to tune/i.test(mh.textContent || '')) {
+          mh.textContent = '';
+          mh.hidden = true;
+        }
+      }
+    }
     if (!railOpen) setRailOpen(true);
     for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === tabName));
     if (tuneToggle) tuneToggle.setAttribute('aria-pressed', String(tabName === 'design'));
@@ -347,10 +365,13 @@
   };
 
   const setActivePane = (name) => {
-    activePane = name === 'phone' ? 'phone' : 'desktop';
+    const next = name === 'phone' ? 'phone' : 'desktop';
+    const changed = next !== activePane;
+    activePane = next;
     paneDesktop.dataset.active = String(activePane === 'desktop');
     panePhone.dataset.active = String(activePane === 'phone');
     paneChip.textContent = activePane === 'phone' ? '390' : '1440';
+    if (changed) refreshDesignSnapData();
   };
 
   const defaultWidth = clampWidth(__BR_CFG__.width);
@@ -370,7 +391,7 @@
     syncFit();
     syncSize();
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); }, 160);
+    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
     syncUrl();
   };
 
@@ -422,7 +443,7 @@
     syncSize();
     syncFit();
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); }, 160);
+    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
     syncUrl(pathOverride);
   };
 
@@ -993,10 +1014,22 @@
     const sectionTok = list.find((t) => t.name === '--spacing-section');
     return sectionTok ? [sectionTok, ...list.filter((t) => t.name !== '--spacing-section')] : list;
   };
+  const reachableMacroCandidates = (candidates, basePx, minScale, maxScale) => {
+    if (!Array.isArray(candidates) || !candidates.length) return [];
+    if (!Number.isFinite(basePx) || basePx <= 0) return candidates;
+    const minPx = basePx * minScale - 0.5;
+    const maxPx = basePx * maxScale + 0.5;
+    const inRange = candidates.filter((item) => {
+      const px = Number(item?.px);
+      return Number.isFinite(px) && px >= minPx && px <= maxPx;
+    });
+    return inRange.length ? inRange : candidates;
+  };
   const updateMacroSnapHints = () => {
+    const displayCandidates = reachableMacroCandidates(scaleTokens?.text || [], moodBaseline.displayBasePx, 0.8, 1.25);
     renderDialSnap(moodDisplaySnap, {
       valuePx: moodBaseline.displayBasePx ? moodBaseline.displayBasePx * moodState.displayScale : NaN,
-      candidates: scaleTokens?.text || [],
+      candidates: displayCandidates,
       snappedToken: moodState.displayToken,
       onSnap: (nearest) => {
         if (!moodBaseline.displayBasePx) return;
@@ -1011,9 +1044,10 @@
         updateMacroSnapHints();
       },
     });
+    const rhythmCandidates = reachableMacroCandidates(spacingCandidatesForSection(), moodBaseline.rhythmBasePx, 0.7, 1.35);
     renderDialSnap(moodRhythmSnap, {
       valuePx: moodBaseline.rhythmBasePx ? moodBaseline.rhythmBasePx * moodState.rhythmScale : NaN,
-      candidates: spacingCandidatesForSection(),
+      candidates: rhythmCandidates,
       snappedToken: moodState.rhythmToken,
       onSnap: (nearest) => {
         if (!moodBaseline.rhythmBasePx) return;
@@ -1029,12 +1063,15 @@
       },
     });
     const effectiveRadiusPx = moodState.radiusPx !== null ? moodState.radiusPx : moodBaseline.radiusPx;
+    const allRadii = Array.isArray(scaleTokens?.radius) ? scaleTokens.radius : [];
+    const finiteRadii = allRadii.filter((item) => Number.isFinite(Number(item?.px)) && Number(item.px) <= 48);
     renderDialSnap(moodRadiusSnap, {
       valuePx: effectiveRadiusPx !== null ? effectiveRadiusPx : NaN,
-      candidates: scaleTokens?.radius || [],
+      candidates: finiteRadii.length ? finiteRadii : allRadii,
       snappedToken: moodState.radiusToken,
       onSnap: (nearest) => {
-        const snappedPx = Math.min(36, Math.max(0, Math.round(nearest.px)));
+        const snappedPx = Math.min(48, Math.max(0, Math.round(nearest.px)));
+        if (snappedPx > Number(moodRadius.max)) moodRadius.max = String(snappedPx);
         moodState.radiusPx = snappedPx;
         moodState.radiusToken = nearest.name;
         moodRadius.value = String(snappedPx);
@@ -1207,7 +1244,13 @@
         candidates,
         snappedToken,
         onSnap: (nearest) => {
-          const snappedPx = Math.min(Number(c.max), Math.max(Number(c.min), Math.round(nearest.px)));
+          const roundedPx = Math.round(nearest.px);
+          let sliderMax = Number(inp.max);
+          if (roundedPx > sliderMax && roundedPx <= 240) {
+            sliderMax = roundedPx;
+            inp.max = String(sliderMax);
+          }
+          const snappedPx = Math.min(sliderMax, Math.max(Number(c.min), roundedPx));
           snappedToken = nearest.name;
           inp.value = String(snappedPx);
           const nextText = 'var(' + nearest.name + ')';
@@ -1363,6 +1406,7 @@
     moodState.fontSpec = null;
     moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
     moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
+    moodRadius.max = '36';
     moodRadius.value = String(moodBaseline.radiusPx ?? 16);
     const radResetTxt = moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default';
     moodRadiusVal.textContent = radResetTxt;
@@ -1370,8 +1414,7 @@
     moodFont.value = '';
     renderMoodColors();
     renderMoodContrast();
-    const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
-    for (const f of targets) {
+    for (const f of allPreviewFrames()) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
     }
@@ -1475,15 +1518,16 @@
   const isEmdashProfile = () => reviewContext?.platformProfile === 'emdash';
   const syncCmsToggles = () => {
     const show = isEmdashProfile();
-    for (const [wrapId, boxId] of [
-      ['insert-cms-toggle', 'insert-promote-block'],
-      ['variant-cms-toggle', 'variant-promote-block'],
-      ['comment-cms-toggle', 'comment-promote-block'],
+    const hideCommentCms = !show || (typeof currentDraft !== 'undefined' && currentDraft?.kind === 'site');
+    for (const [wrapId, boxId, hidden] of [
+      ['insert-cms-toggle', 'insert-promote-block', !show],
+      ['variant-cms-toggle', 'variant-promote-block', !show],
+      ['comment-cms-toggle', 'comment-promote-block', hideCommentCms],
     ]) {
       const wrap = document.getElementById(wrapId);
       const box = document.getElementById(boxId);
-      if (wrap) wrap.hidden = !show;
-      if (!show && box) box.checked = false;
+      if (wrap) wrap.hidden = hidden;
+      if (hidden && box) box.checked = false;
     }
   };
   const renderInsertGrounds = (declaredGrounds) => {
@@ -1496,7 +1540,10 @@
     for (const g of Array.isArray(declaredGrounds) ? declaredGrounds : []) {
       const slug = String(g?.name || '').trim().toLowerCase();
       if (!slug || seen.has(slug)) {
-        if (slug === 'dark' && g?.bg) opts[1].bg = g.bg;
+        if (slug === 'dark') {
+          if (g?.bg) opts[1].bg = g.bg;
+          if (g?.text) opts[1].text = g.text;
+        }
         continue;
       }
       seen.add(slug);
@@ -2513,7 +2560,13 @@
   let activeRemixId = null;
   let activeVariantKey = null;
   const selectedByRemix = new Map();
+  const promoteByRemix = new Map();
   const knownRemixIds = new Set();
+  if (variantPromoteBlock) {
+    variantPromoteBlock.addEventListener('change', () => {
+      if (activeRemixId) promoteByRemix.set(activeRemixId, Boolean(variantPromoteBlock.checked));
+    });
+  }
   let variantsInitialized = false;
   let pendingTimer = 0;
   let remixTarget = null;
@@ -2801,13 +2854,15 @@
     const sel = m.variants.find((v) => v.key === activeVariantKey);
     variantSummary.textContent = sel?.summary || (m.mode === 'insert' ? 'Hidden (comparing without new section)' : 'Comparing original section');
     variantKeep.disabled = !activeVariantKey;
+    if (variantPromoteBlock) variantPromoteBlock.checked = Boolean(promoteByRemix.get(m.id));
     syncRemixEmpty();
     renderStagingStrips();
   };
   const sendDecision = async (action) => {
     if (!activeRemixId) return;
     const body = { action, key: activeVariantKey || undefined };
-    if (action === 'keep' && isEmdashProfile() && variantPromoteBlock?.checked) {
+    const shouldPromote = Boolean(promoteByRemix.get(activeRemixId));
+    if (action === 'keep' && isEmdashProfile() && shouldPromote) {
       body.promoteToBlock = true;
     }
     if (action === 'iterate') {
@@ -2820,6 +2875,7 @@
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       if (res.ok) {
+        promoteByRemix.delete(activeRemixId);
         if (variantPromoteBlock) variantPromoteBlock.checked = false;
         if (action === 'discard') broadcastVariant(activeRemixId, null);
         await loadVariants();
@@ -3567,6 +3623,7 @@
       return;
     }
     if (data.type === 'baseline-review:mood-data') {
+      if (srcFrame && srcFrame !== activeFrame()) return;
       if (data.scaleTokens && typeof data.scaleTokens === 'object') {
         scaleTokens = {
           spacing: Array.isArray(data.scaleTokens.spacing) ? data.scaleTokens.spacing : [],
@@ -3574,16 +3631,20 @@
           radius: Array.isArray(data.scaleTokens.radius) ? data.scaleTokens.radius : [],
         };
       }
+      if (typeof data.displayBasePx === 'number') {
+        moodBaseline.displayBasePx = data.displayBasePx;
+        if (!moodBaselineFrozen) moodInitialBaseline.displayBasePx = data.displayBasePx;
+      }
+      if (typeof data.rhythmBasePx === 'number') {
+        moodBaseline.rhythmBasePx = data.rhythmBasePx;
+        if (!moodBaselineFrozen) moodInitialBaseline.rhythmBasePx = data.rhythmBasePx;
+      }
       if (data.colors && typeof data.colors === 'object') {
         if (!hasActiveMood() && !moodBaselineFrozen) {
           moodInitialBaseline.colors = { ...data.colors };
           moodInitialBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
-          moodInitialBaseline.displayBasePx = typeof data.displayBasePx === 'number' ? data.displayBasePx : null;
-          moodInitialBaseline.rhythmBasePx = typeof data.rhythmBasePx === 'number' ? data.rhythmBasePx : null;
           moodBaseline.colors = { ...data.colors };
           moodBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
-          moodBaseline.displayBasePx = typeof data.displayBasePx === 'number' ? data.displayBasePx : null;
-          moodBaseline.rhythmBasePx = typeof data.rhythmBasePx === 'number' ? data.rhythmBasePx : null;
         }
         if (moodBaseline.radiusPx !== null && moodState.radiusPx === null) {
           moodRadius.value = String(moodBaseline.radiusPx);
@@ -3596,6 +3657,7 @@
       return;
     }
     if (data.type === 'baseline-review:tuner-data') {
+      if (srcFrame && srcFrame !== activeFrame()) return;
       tunerChanges = Array.isArray(data.changes) ? data.changes : [];
       if (data.scaleTokens && typeof data.scaleTokens === 'object') {
         scaleTokens = {
@@ -3605,8 +3667,9 @@
         };
       }
       tunePickBtn.setAttribute('aria-pressed', String(Boolean(data.tunePickMode)));
-      const draggingElementSlider = document.body.dataset.draggingRange === 'true' && tuneElWrap.contains(document.activeElement);
-      if (!draggingElementSlider) {
+      const activeIsRange = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'range';
+      const keepElementSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneElWrap.contains(document.activeElement);
+      if (!keepElementSlider) {
         if (data.element && Array.isArray(data.element.controls) && data.element.controls.length) {
           renderTunerGroup(tuneElWrap, data.element.label || data.element.selector, data.element.controls);
         } else {
@@ -3614,12 +3677,12 @@
           tuneElWrap.innerHTML = '<div class="empty-hint">Click Pick element to adjust font size, line height, padding, gap, or radius on any element.</div>';
         }
       }
-      const draggingRootSlider = document.body.dataset.draggingRange === 'true' && tuneRootWrap.contains(document.activeElement);
-      if (!draggingRootSlider) {
+      const keepRootSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneRootWrap.contains(document.activeElement);
+      if (!keepRootSlider) {
         const combinedRoot = [...(Array.isArray(data.controls) ? data.controls : []), ...(Array.isArray(data.rootTokens) ? data.rootTokens : [])];
         renderTunerGroup(tuneRootWrap, combinedRoot.length ? 'Spacing & layout tokens' : '', combinedRoot);
       }
-      updateMacroSnapHints();
+      updateAllSnapHints();
       renderSendManifest();
       return;
     }
@@ -3668,6 +3731,7 @@
       syncRemixEmpty();
       setModeHint('');
       commentTarget.textContent = data.title || data.draft.selector || '';
+      syncCmsToggles();
       commentComposer.hidden = false;
       selectTab('notes');
       window.setTimeout(() => commentText.focus(), 40);
@@ -3928,6 +3992,7 @@
     };
     draftSourceFrame = null;
     commentTarget.textContent = 'Shared site note (applies across routes)';
+    syncCmsToggles();
     commentComposer.hidden = false;
     selectTab('notes');
     window.setTimeout(() => commentText.focus(), 40);

@@ -484,7 +484,7 @@
         else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
         else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
         else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
-        else if (act === 'clear-tuner-changes') { this._tunerEdits.clear(); this._syncTunerFooter(); }
+        else if (act === 'clear-tuner-changes') { this._tunerEdits.clear(); this._syncTunerFooter(); this._postTunerData(); }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
         else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
         else if (act === 'jump-section' && (data.selector || data.commentId)) {
@@ -560,10 +560,19 @@
         this._clsValue = 0;
         this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 700;
         this._lastDiagnosticsKey = '';
+        this._moodHeadBaselines = null;
+        this._moodSecBaselines = null;
+        if (this._lastMood) this._applyMood(this._lastMood);
         if (this._guidesOn) this._renderGuides();
         this._postVariantRects();
         clearTimeout(diagTimer);
-        diagTimer = window.setTimeout(() => this._runDiagnostics(true), 220);
+        diagTimer = window.setTimeout(() => {
+          this._runDiagnostics(true);
+          if (this._shellHosted) {
+            this._postMoodBaseline();
+            this._postTunerData();
+          }
+        }, 220);
       };
 
       window.addEventListener('message', onMessage);
@@ -1307,53 +1316,59 @@
     }
 
     _postMoodBaseline() {
-      const cs = window.getComputedStyle(document.documentElement);
-      const tokenOrder = [
-        '--color-page',
-        '--color-surface',
-        '--color-text',
-        '--color-muted',
-        '--color-action',
-        '--color-action-strong',
-        '--color-on-action',
-        '--color-link',
-        '--color-focus',
-      ];
+      const moodStyle = document.getElementById('__br-mood');
+      const prevMoodDisabled = moodStyle ? moodStyle.disabled : false;
+      if (moodStyle) moodStyle.disabled = true;
       const colors = {};
-      for (const name of tokenOrder) {
-        const raw = cs.getPropertyValue(name).trim();
-        if (!raw) continue;
-        const hex = this._cssColorToHex(raw);
-        if (hex) colors[name] = hex;
-      }
       let radiusPx = null;
-      const radRaw = cs.getPropertyValue('--radius-card').trim();
-      if (radRaw) {
-        const probe = document.createElement('div');
-        probe.style.cssText = `position:fixed;left:-9999px;top:-9999px;border-radius:${radRaw};`;
-        document.body.appendChild(probe);
-        const parsed = parseFloat(window.getComputedStyle(probe).borderTopLeftRadius);
-        probe.remove();
-        if (Number.isFinite(parsed)) radiusPx = Math.round(parsed);
-      }
       let displayBasePx = null;
-      for (const h of document.querySelectorAll('h1, h2')) {
-        if (h.closest('baseline-review-overlay')) continue;
-        const base = this._moodHeadBaselines?.get(h) || parseFloat(window.getComputedStyle(h).fontSize);
-        if (Number.isFinite(base) && base > 0) {
-          displayBasePx = Math.round(base * 100) / 100;
-          break;
-        }
-      }
       let rhythmBasePx = null;
-      for (const s of document.querySelectorAll('main > section, section')) {
-        if (s.closest('baseline-review-overlay')) continue;
-        const cached = this._moodSecBaselines?.get(s);
-        const top = cached ? cached.top : (parseFloat(window.getComputedStyle(s).paddingTop) || 0);
-        if (Number.isFinite(top) && top > 8) {
-          rhythmBasePx = Math.round(top * 100) / 100;
-          break;
+      try {
+        const cs = window.getComputedStyle(document.documentElement);
+        const tokenOrder = [
+          '--color-page',
+          '--color-surface',
+          '--color-text',
+          '--color-muted',
+          '--color-action',
+          '--color-action-strong',
+          '--color-on-action',
+          '--color-link',
+          '--color-focus',
+        ];
+        for (const name of tokenOrder) {
+          const raw = cs.getPropertyValue(name).trim();
+          if (!raw) continue;
+          const hex = this._cssColorToHex(raw);
+          if (hex) colors[name] = hex;
         }
+        const radRaw = cs.getPropertyValue('--radius-card').trim();
+        if (radRaw) {
+          const probe = document.createElement('div');
+          probe.style.cssText = `position:fixed;left:-9999px;top:-9999px;border-radius:${radRaw};`;
+          document.body.appendChild(probe);
+          const parsed = parseFloat(window.getComputedStyle(probe).borderTopLeftRadius);
+          probe.remove();
+          if (Number.isFinite(parsed)) radiusPx = Math.round(parsed);
+        }
+        for (const h of document.querySelectorAll('h1, h2')) {
+          if (h.closest('baseline-review-overlay')) continue;
+          const base = parseFloat(window.getComputedStyle(h).fontSize);
+          if (Number.isFinite(base) && base > 0) {
+            displayBasePx = Math.round(base * 100) / 100;
+            break;
+          }
+        }
+        for (const s of document.querySelectorAll('main > section, section')) {
+          if (s.closest('baseline-review-overlay')) continue;
+          const top = parseFloat(window.getComputedStyle(s).paddingTop) || 0;
+          if (Number.isFinite(top) && top > 8) {
+            rhythmBasePx = Math.round(top * 100) / 100;
+            break;
+          }
+        }
+      } finally {
+        if (moodStyle) moodStyle.disabled = prevMoodDisabled;
       }
       const scaleTokens = measureScaleTokens();
       try {
@@ -1362,6 +1377,9 @@
     }
 
     _applyMood(mood) {
+      this._lastMood = mood && typeof mood === 'object' ? { ...mood } : null;
+      const existingStyle = document.getElementById('__br-mood');
+      const prevStyleDisabled = existingStyle ? existingStyle.disabled : false;
       const rootVars = [];
       if (mood.colors && typeof mood.colors === 'object') {
         for (const [k, v] of Object.entries(mood.colors)) {
@@ -1404,41 +1422,48 @@
 
       // Display scale dial (safe on clamp() values by scaling captured baseline px)
       const ds = Number(mood.displayScale);
-      if (Number.isFinite(ds) && Math.abs(ds - 1) > 0.005) {
-        if (!this._moodHeadBaselines) this._moodHeadBaselines = new WeakMap();
-        const headings = document.querySelectorAll('h1, h2');
-        headings.forEach((h, idx) => {
-          if (h.closest('baseline-review-overlay')) return;
-          let base = this._moodHeadBaselines.get(h);
-          if (!base) {
-            base = parseFloat(window.getComputedStyle(h).fontSize);
-            if (Number.isFinite(base) && base > 0) this._moodHeadBaselines.set(h, base);
-          }
-          if (base) {
-            h.setAttribute('data-br-mood-h', String(idx));
-            cssLines.push(`[data-br-mood-h="${idx}"] { font-size: ${(base * ds).toFixed(1)}px !important; }`);
-          }
-        });
-      }
-
-      // Vertical rhythm dial (scales section padding-block)
       const rs = Number(mood.rhythmScale);
-      if (Number.isFinite(rs) && Math.abs(rs - 1) > 0.005) {
-        if (!this._moodSecBaselines) this._moodSecBaselines = new WeakMap();
-        const secs = document.querySelectorAll('main > section, section');
-        secs.forEach((s, idx) => {
-          if (s.closest('baseline-review-overlay')) return;
-          let base = this._moodSecBaselines.get(s);
-          if (!base) {
-            const cs = window.getComputedStyle(s);
-            base = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
-            this._moodSecBaselines.set(s, base);
-          }
-          if (base.top > 8 || base.bottom > 8) {
-            s.setAttribute('data-br-mood-s', String(idx));
-            cssLines.push(`[data-br-mood-s="${idx}"] { padding-top: ${(base.top * rs).toFixed(1)}px !important; padding-bottom: ${(base.bottom * rs).toFixed(1)}px !important; }`);
-          }
-        });
+      if ((Number.isFinite(ds) && Math.abs(ds - 1) > 0.005) || (Number.isFinite(rs) && Math.abs(rs - 1) > 0.005)) {
+        if (existingStyle) existingStyle.disabled = true;
+      }
+      try {
+        if (Number.isFinite(ds) && Math.abs(ds - 1) > 0.005) {
+          if (!this._moodHeadBaselines) this._moodHeadBaselines = new WeakMap();
+          const headings = document.querySelectorAll('h1, h2');
+          headings.forEach((h, idx) => {
+            if (h.closest('baseline-review-overlay')) return;
+            let base = this._moodHeadBaselines.get(h);
+            if (!base) {
+              base = parseFloat(window.getComputedStyle(h).fontSize);
+              if (Number.isFinite(base) && base > 0) this._moodHeadBaselines.set(h, base);
+            }
+            if (base) {
+              h.setAttribute('data-br-mood-h', String(idx));
+              cssLines.push(`[data-br-mood-h="${idx}"] { font-size: ${(base * ds).toFixed(1)}px !important; }`);
+            }
+          });
+        }
+
+        // Vertical rhythm dial (scales section padding-block)
+        if (Number.isFinite(rs) && Math.abs(rs - 1) > 0.005) {
+          if (!this._moodSecBaselines) this._moodSecBaselines = new WeakMap();
+          const secs = document.querySelectorAll('main > section, section');
+          secs.forEach((s, idx) => {
+            if (s.closest('baseline-review-overlay')) return;
+            let base = this._moodSecBaselines.get(s);
+            if (!base) {
+              const cs = window.getComputedStyle(s);
+              base = { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+              this._moodSecBaselines.set(s, base);
+            }
+            if (base.top > 8 || base.bottom > 8) {
+              s.setAttribute('data-br-mood-s', String(idx));
+              cssLines.push(`[data-br-mood-s="${idx}"] { padding-top: ${(base.top * rs).toFixed(1)}px !important; padding-bottom: ${(base.bottom * rs).toFixed(1)}px !important; }`);
+            }
+          });
+        }
+      } finally {
+        if (existingStyle) existingStyle.disabled = prevStyleDisabled;
       }
 
       const styleId = '__br-mood';
@@ -1449,7 +1474,10 @@
           style.id = styleId;
           document.head.appendChild(style);
         }
-        if (style) style.textContent = cssLines.join('\n');
+        if (style) {
+          style.disabled = false;
+          style.textContent = cssLines.join('\n');
+        }
       } else if (style) {
         style.remove();
       }
@@ -1459,6 +1487,9 @@
     }
 
     _resetMood() {
+      this._lastMood = null;
+      this._moodHeadBaselines = null;
+      this._moodSecBaselines = null;
       const style = document.getElementById('__br-mood');
       if (style) style.remove();
       const link = document.getElementById('__br-mood-fonts');
@@ -1549,8 +1580,12 @@
     }
 
     _postSections() {
-      const nodes = this._ensureSectionSnapshot();
-      const sections = nodes.filter((el) => el.isConnected).map((el, idx) => {
+      const snapshotNodes = this._ensureSectionSnapshot();
+      const connected = snapshotNodes.filter((el) => el.isConnected);
+      const nodes = connected.length === snapshotNodes.length && connected.length > 0
+        ? connected
+        : this._pageSectionNodes().filter((el) => el.isConnected);
+      const sections = nodes.map((el, idx) => {
         const ctx = sectionContextFor(el);
         return {
           selector: ctx.sectionSelector || selectorFor(el),

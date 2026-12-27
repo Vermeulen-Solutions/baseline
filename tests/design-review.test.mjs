@@ -2906,6 +2906,51 @@ test('review-context expands section suggestions with anti-pattern filtering, ex
     writeFileSync(path.join(brokenCssDir, 'src', 'styles', 'global.css'), '[data-ground="broken" { --ground-bg: ');
     assert.deepEqual(parseDeclaredGrounds(brokenCssDir), []);
 
+    // Conditional @media :root overrides must not pollute default ground swatches, and unresolved var() becomes ''
+    const mediaCssDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-mediacss-'));
+    try {
+      mkdirSync(path.join(mediaCssDir, 'src', 'styles'), { recursive: true });
+      writeFileSync(
+        path.join(mediaCssDir, 'src', 'styles', 'global.css'),
+        [
+          ':root { --color-paper: #f6f2e8; --color-ink: #1b1917; }',
+          '@media (prefers-color-scheme: dark) { :root { --color-paper: #0a0a0a; } }',
+          '[data-ground="paper"] { --ground-bg: var(--color-paper); --ground-text: var(--color-ink); }',
+          '[data-ground="missing-var"] { --ground-bg: var(--does-not-exist); --ground-text: var(--also-missing); }',
+        ].join('\n'),
+      );
+      const parsedMedia = parseDeclaredGrounds(mediaCssDir);
+      assert.deepEqual(parsedMedia[0], { name: 'paper', label: 'Paper', bg: '#f6f2e8', text: '#1b1917' });
+      assert.deepEqual(parsedMedia[1], { name: 'missing-var', label: 'Missing var', bg: '', text: '' });
+
+      // Anti-patterns without leading "No " still exclude banned archetypes, while positive Governing Idea mentions do not
+      writeFileSync(
+        path.join(mediaCssDir, 'AGENTS.md'),
+        [
+          '## Art Direction Record',
+          '- **Aesthetic Lane:** Editorial Paper',
+          '- **Narrative Metaphor:** Press proof',
+          '- **Governing Idea:** Transparent pricing and real customer reviews with zero gimmicks',
+          '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+          '- **Token Physics:**',
+          '  - Canvas: Paper',
+          '  - Action/Accent: Cobalt',
+          '  - Borders: 1px hairline',
+          '  - Spatial Density: Standard',
+          '- **Site Anti-Patterns:** FAQ accordions; Comparison matrix; KPI stat bars; Generic CTA banners; 50/50 split hero',
+        ].join('\n'),
+      );
+      const positiveCtx = readReviewContext(mediaCssDir);
+      const posLabels = positiveCtx.sectionSuggestions.map((s) => s.label);
+      assert.ok(posLabels.includes('Pricing'), 'Positive Governing Idea pricing mention must not ban Pricing');
+      assert.ok(posLabels.includes('Reviews / Proof'), 'Positive Governing Idea reviews mention must not ban Reviews / Proof');
+      for (const banned of ['FAQ', 'Comparison', 'Metrics / Facts', 'Call to action', 'Feature split']) {
+        assert.ok(!posLabels.includes(banned), `Anti-pattern without leading "No " should exclude "${banned}"`);
+      }
+    } finally {
+      rmSync(mediaCssDir, { recursive: true, force: true });
+    }
+
     // /__review/context serves grounds and platformProfile over HTTP
     const storePath = path.join(dir, 'audit', 'review-comments.json');
     const server = createReviewServer({ dir: path.join(dir, 'concepts'), port: 0, store: storePath, noCapture: true, projectRoot: dir });
@@ -4198,6 +4243,250 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       stServer.close();
       rmSync(emdashDir, { recursive: true, force: true });
       rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Harden fluid clamp() viewport refresh, mood-isolation, Display/Rhythm snap, Done/keyboard focus, Notes CMS toggle, multi-remix isolation, static-sveltia, and 280px narrow rail', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const emDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-edge-em-'));
+    const svDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-edge-sv-'));
+    const emSite = path.join(emDir, 'concepts');
+    const svSite = path.join(svDir, 'concepts');
+    const emStore = path.join(emDir, 'audit', 'review-comments.json');
+    const svStore = path.join(svDir, 'audit', 'review-comments.json');
+    mkdirSync(emSite, { recursive: true });
+    mkdirSync(path.join(emDir, 'src', 'styles'), { recursive: true });
+    mkdirSync(svSite, { recursive: true });
+
+    const fluidHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+      :root {
+        --color-page: #faf8f5;
+        --color-surface: #ffffff;
+        --color-text: #18181b;
+        --color-muted: #52525b;
+        --color-action: #1d4ed8;
+        --color-on-action: #ffffff;
+        --spacing-s: clamp(1rem, calc(0.8333rem + 0.8333vi), 1.5rem);
+        --spacing-l: clamp(2rem, calc(1.6667rem + 1.6667vi), 3rem);
+        --spacing-xl: clamp(3rem, calc(2.5rem + 2.5vi), 4.5rem);
+        --spacing-section: clamp(3rem, calc(1rem + 10vi), 9rem);
+        --text-step-2: clamp(1.75rem, calc(1.25rem + 2.5vi), 3.25rem);
+        --text-step-3: clamp(2.125rem, calc(1.4167rem + 3.5417vi), 4.25rem);
+        --text-step-4: clamp(2.5rem, calc(1.5rem + 5vi), 5.5rem);
+        --radius-control: 5px;
+        --radius-card: 12px;
+        --radius-pill: 9999px;
+      }
+      body { margin: 0; font-family: system-ui, sans-serif; background: var(--color-page); color: var(--color-text); }
+      main > section { padding-block: clamp(3rem, calc(1.2rem + 8vi), 8rem); padding-inline: 24px; }
+      #hero { border-radius: 10px; display: grid; gap: 18px; }
+      h1 { font-size: clamp(2.25rem, calc(1.5rem + 3.8vi), 4.5rem); margin: 0; }
+    </style></head><body><main><section id="hero"><h1>Fluid Atelier</h1><p id="lead">Handcrafted press sheets.</p></section><section id="work"><h2>Archive</h2></section></main></body></html>`;
+
+    writeFileSync(path.join(emSite, 'index.html'), fluidHtml);
+    writeFileSync(path.join(svSite, 'index.html'), fluidHtml);
+    writeFileSync(path.join(emDir, 'package.json'), JSON.stringify({ name: 'emdash-fluid', dependencies: { emdash: '1.8.0' } }));
+    writeFileSync(path.join(svDir, 'baseline.config.json'), JSON.stringify({ schemaVersion: 1, platformProfile: 'static-sveltia' }));
+    writeFileSync(
+      path.join(emDir, 'src', 'styles', 'global.css'),
+      '[data-ground="heritage-kiln-parchment-band"] { --ground-bg: #ebe2d3; --ground-text: #1c1917; }\n',
+    );
+
+    const emServer = createReviewServer({ dir: emSite, port: 0, store: emStore, noCapture: true, projectRoot: emDir, reviewMode: 'harden' });
+    const svServer = createReviewServer({ dir: svSite, port: 0, store: svStore, noCapture: true, projectRoot: svDir, reviewMode: 'harden' });
+    let browser;
+    try {
+      await Promise.all([
+        new Promise((resolve) => emServer.on('listening', resolve)),
+        new Promise((resolve) => svServer.on('listening', resolve)),
+      ]);
+      const emBase = `http://127.0.0.1:${emServer.address().port}`;
+      const svBase = `http://127.0.0.1:${svServer.address().port}`;
+
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${emBase}/__review/shell?path=%2F&w=1440&mode=harden`, { waitUntil: 'networkidle' });
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#mood-rhythm-snap:not([hidden])');
+      await page.waitForSelector('#mood-display-snap:not([hidden])');
+
+      // 1. Fluid clamp() token px readout refreshes when switching 1440 -> 390 while Tune is open
+      const rhythmAt1440 = await page.locator('#mood-rhythm-snap .dial-snap__label').innerText();
+      assert.match(rhythmAt1440, /144px/, `Expected 144px --spacing-section at 1440px, got ${rhythmAt1440}`);
+      await page.click('button[data-w="390"]');
+      await page.waitForFunction(() => !/144px/.test(document.querySelector('#mood-rhythm-snap .dial-snap__label')?.textContent || ''));
+      const rhythmAt390 = await page.locator('#mood-rhythm-snap .dial-snap__label').innerText();
+      assert.match(rhythmAt390, /49\.8px|50px|55px/, `Expected fluid 390px spacing token readout, got ${rhythmAt390}`);
+
+      // Switch back to 1440px for macro Snap + mood isolation checks
+      await page.click('button[data-w="1440"]');
+      await page.waitForFunction(() => /144px/.test(document.querySelector('#mood-rhythm-snap .dial-snap__label')?.textContent || ''));
+
+      // 2. Dragging Card radius to 22px does NOT pollute measureScaleTokens() when Pick element runs
+      await page.locator('#mood-radius').evaluate((el) => {
+        el.value = '22';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#tune-pick-btn');
+      const heroBox = await page.frameLocator('#review-frame').locator('#hero').boundingBox();
+      assert.ok(heroBox);
+      await page.mouse.click(heroBox.x + heroBox.width / 2, heroBox.y + 10);
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"]:not([hidden])');
+      const radLabelAfterMood = await page.locator('#mood-radius-snap .dial-snap__label').innerText();
+      assert.match(radLabelAfterMood, /var\(--radius-card\) 12px/, `Expected real 12px --radius-card (not 22px preview override), got ${radLabelAfterMood}`);
+
+      // Odd px token (--radius-control: 5px) snaps without HTML range step rounding drift
+      await page.locator('#mood-radius').evaluate((el) => {
+        el.value = '4';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#mood-radius-snap .dial-snap__btn');
+      await page.waitForSelector('#mood-radius-snap[data-snapped="true"]');
+      assert.equal(await page.locator('#mood-radius').inputValue(), '5');
+
+      // 3. Macro Display scale & Vertical airiness Snap clicks record tokens accurately
+      await page.click('#mood-display-snap .dial-snap__btn');
+      await page.waitForSelector('#mood-display-snap[data-snapped="true"]');
+      await page.click('#mood-rhythm-snap .dial-snap__btn');
+      await page.waitForSelector('#mood-rhythm-snap[data-snapped="true"]');
+
+      // 4. Keyboard arrows on Element tune slider preserve focus across repeated presses
+      const padSlider = page.locator('#tune-element-wrap input[type="range"][aria-label="padding"]');
+      await padSlider.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(80);
+      await page.keyboard.press('ArrowRight');
+      const focusKept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'padding');
+      assert.equal(focusKept, true, 'Element tune slider must keep keyboard focus across ArrowRight presses');
+
+      // 5. Snap Element padding, send changes -> snap state resets cleanly after send; Done disarms tune-pick
+      await page.click('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__btn');
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
+      await page.click('#mood-send');
+      await page.waitForFunction(() => document.getElementById('mood-send')?.textContent === 'Sent!');
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="false"]');
+
+      const tuneChanges = readStore(emStore).comments.find((c) => c.kind === 'tune')?.tunerChanges || [];
+      assert.ok(tuneChanges.some((c) => c.property === 'display-scale' && c.token === '--text-step-3'));
+      assert.ok(tuneChanges.some((c) => c.property === 'vertical-rhythm' && c.token === '--spacing-section'));
+      assert.ok(tuneChanges.some((c) => c.property === '--radius-card' && c.token === '--radius-control'));
+
+      // Leaving Tune via Done disarms Pick element cleanly
+      await page.click('#tune-pick-btn');
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'true');
+      await page.click('#tune-close');
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'false');
+
+      // 6. Notes composer #comment-promote-block works on element pin and hides on Site note
+      await page.click('button[data-cmd="pick"]');
+      const emFrame = page.frame({ url: `${emBase}/` });
+      assert.ok(emFrame);
+      await emFrame.waitForFunction(() => document.querySelector('baseline-review-overlay')?.state.pickMode === true);
+      await page.frameLocator('#review-frame').locator('#lead').click();
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      assert.equal(await page.locator('#comment-cms-toggle').isVisible(), true);
+      await page.check('#comment-promote-block');
+      await page.click('#comment-keep');
+      await page.waitForSelector('#comment-composer', { state: 'hidden' });
+      const keptElNote = readStore(emStore).comments.find((c) => Array.isArray(c.tags) && c.tags.includes('keep'));
+      assert.equal(keptElNote?.promoteToBlock, true);
+
+      await page.click('#view-site-btn');
+      await page.click('#site-note-btn');
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      assert.equal(await page.locator('#comment-cms-toggle').isVisible(), false, 'Shared site note must hide CMS block toggle');
+      await page.click('#comment-cancel');
+      await page.click('#view-page-btn');
+
+      // 7. Multi-remix CMS toggle isolation + floating staging strip Keep
+      publishVariant({
+        storeDir: path.dirname(emStore),
+        id: 'r-first',
+        key: 'a',
+        label: 'First A',
+        route: '/',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        html: '<section class="r-first-a"><h1>First A</h1></section>',
+        css: '.r-first-a { padding: 2rem; }',
+      });
+      publishVariant({
+        storeDir: path.dirname(emStore),
+        id: 'r-second',
+        key: 'a',
+        label: 'Second A',
+        route: '/',
+        sectionSelector: '#work',
+        sectionLabel: 'Archive',
+        html: '<section class="r-second-a"><h2>Second A</h2></section>',
+        css: '.r-second-a { padding: 2rem; }',
+      });
+      await page.click('#tab-remix');
+      await page.waitForSelector('#variant-select:not([hidden])');
+      await page.selectOption('#variant-select', 'r-first');
+      await page.click('#variant-pills button:has-text("First A")');
+      await page.check('#variant-promote-block');
+
+      // Switching to r-second must NOT leak r-first's checked CMS toggle
+      await page.selectOption('#variant-select', 'r-second');
+      assert.equal(await page.locator('#variant-promote-block').isChecked(), false);
+      await page.click('#variant-pills button:has-text("Second A")');
+      await page.click('#variant-keep');
+      await page.waitForFunction(() => document.getElementById('variant-select')?.hidden === true);
+
+      // Now keep r-first via floating staging strip Keep button and verify its checked CMS toggle is honored
+      await page.waitForSelector('.remix-strip[data-remix-id="r-first"] .remix-strip__btn--keep:not([disabled])');
+      await page.click('.remix-strip[data-remix-id="r-first"] .remix-strip__btn--keep');
+      await page.waitForFunction(() => document.getElementById('variant-bar')?.hidden === true);
+      const remixNotes = readStore(emStore).comments.filter((c) => c.kind === 'remix');
+      const secondNote = remixNotes.find((c) => /r-second/.test(c.text));
+      const firstNote = remixNotes.find((c) => /r-first/.test(c.text));
+      assert.equal(secondNote?.promoteToBlock, undefined);
+      assert.equal(firstNote?.promoteToBlock, true);
+
+      // 8. Narrow 900px viewport (--rail-w: 280px) has 0px horizontal overflow with long ground & token labels
+      await page.setViewportSize({ width: 900, height: 820 });
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      await page.waitForSelector('#insert-grounds .chip--ground[data-ground="heritage-kiln-parchment-band"]');
+      assert.equal(await page.locator('#pane-layers .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth)), 0);
+      await page.click('#insert-grounds .chip--ground[data-ground="heritage-kiln-parchment-band"]');
+      await page.click('#insert-submit');
+      await page.click('#tab-notes');
+      await page.waitForSelector('.note-pill--ground');
+      assert.equal(await page.locator('#pane-notes .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth)), 0);
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#mood-rhythm-snap:not([hidden])');
+      assert.equal(await page.locator('#pane-design .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth)), 0);
+
+      // 9. static-sveltia profile hides all EmDash CMS toggles cleanly in headless Chromium
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${svBase}/__review/shell?path=%2F&w=1440&mode=harden`, { waitUntil: 'networkidle' });
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      assert.equal(await page.locator('#insert-cms-toggle').isVisible(), false);
+      assert.equal(await page.locator('#variant-cms-toggle').isVisible(), false);
+      assert.equal(await page.locator('#comment-cms-toggle').isVisible(), false);
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      emServer.closeAllConnections?.();
+      svServer.closeAllConnections?.();
+      emServer.close();
+      svServer.close();
+      rmSync(emDir, { recursive: true, force: true });
+      rmSync(svDir, { recursive: true, force: true });
     }
   });
 }
