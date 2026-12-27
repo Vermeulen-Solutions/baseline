@@ -25,6 +25,11 @@
     "sha256": "ece0dc651aa6b70991c79a2d3f484daded1185422d1a1382080f9038a8b4fcbf"
   },
   {
+    "path": "src/lib/modal.ts",
+    "reason": "Functional interaction primitive: client controller and pure helpers for native <dialog> Modal/Drawer primitive (modal, drawer-start, drawer-end, sheet-bottom variants, pointerdown/pointerup backdrop-drag guard fallback, reference-counted scroll lock with scrollbar compensation, keyboard-focusable scrollable body observer, Invoker Commands and fallbackHref support, focus restoration, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
+    "sha256": "bad7816e5634d3a0935baa114cb772b67e652aaa16b403dd57acdd8f4cd0b0d9"
+  },
+  {
     "path": "src/lib/announce.ts",
     "reason": "Non-visual accessibility utility: dual-channel polite and assertive live region messaging with signal abort support. Exact LF-normalized source hash.",
     "sha256": "1ea2045f076cddeaa464442ee67cec0127c071ff5b6905a53feb5b353c1b763d"
@@ -48,6 +53,11 @@
     "path": "src/components/MegaMenu.astro",
     "reason": "Functional interaction primitive: opt-in WAI-ARIA Disclosure Navigation MegaMenu with open named panel slots, localized labels, native <details name> zero-JS and mobile disclosure fallback, progressive desktop popover=\"auto\" upgrade, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
     "sha256": "719a5c83e89dfe6ef2f4ec20b2b7477edf327c07184ad9ea7aa8081f72c393a4"
+  },
+  {
+    "path": "src/components/Modal.astro",
+    "reason": "Functional interaction primitive: opt-in native <dialog> Modal/Drawer primitive supporting modal, drawer-start, drawer-end, and sheet-bottom variants, open trigger/header/body/footer slots, localized labels, native Invoker Commands and optional fallbackHref zero-JS fallback, and low-specificity token-bound styles in @layer components. Exact LF-normalized source hash.",
+    "sha256": "005e21bebe90ae386729ac50c555e58fb90c44be091b192d6007368a2aac26de"
   },
   {
     "path": "src/components/Announcer.astro",
@@ -101,8 +111,8 @@
   },
   {
     "path": "src/dev/PrimitivesFixture.astro",
-    "reason": "Synthetic test fixture for interaction primitives (Tabs, MegaMenu, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "4de0f49a48e1d286128f7f94db58b92228b3fc7c7546bba9a48c2f29d168643c"
+    "reason": "Synthetic test fixture for interaction primitives (Tabs, MegaMenu, Modal, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
+    "sha256": "dc3f2283fe4841e4535197b586866e09e4e96ae8c494ebdec4e75f42d39eb4e0"
   },
   {
     "path": "src/lib/form-transport.ts",
@@ -307,8 +317,8 @@
   },
   {
     "path": "src/dev/styleguide-fixtures.ts",
-    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "80f1edf76e5ace356b64ef34f8bcd2be6654a5341f43e18639c95ecfc6d0004b"
+    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "15b4f7300cd58fd3eb55f1c35fadae56dce9cad1d860169f50d6faffa7b3a115"
   },
   {
     "path": "src/pages/_styleguide.astro",
@@ -317,8 +327,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, and the opt-in MegaMenu disclosure navigation specimen; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "a6f114fa3a57ab2e7f1a6cb0d704664b66a657737f3bfbf2e717fa5122316257"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, and the opt-in Modal/Drawer specimen; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "913dfb26f9ce9a22bc50b7f10466710f5dd023fbc911fb8233af5626dd87d27f"
   },
   {
     "path": "src/utils/grid-guide.ts",

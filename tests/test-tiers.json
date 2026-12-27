@@ -562,5 +562,9 @@
   "mega-menu.test.mjs": {
     "tier": "unit",
     "reason": "MegaMenu WAI-ARIA Disclosure Navigation labels, safe-triangle geometry, viewport-clamped panel positioning, controller state machine, View Transitions teardown, and strict CSS guardrails; no browser"
+  },
+  "modal.test.mjs": {
+    "tier": "unit",
+    "reason": "Modal/Drawer label and variant resolution, backdrop-drag rect geometry, controller open/close/scroll-lock/focus-return state machine, View Transitions teardown, and strict CSS guardrails; no browser"
   }
 }

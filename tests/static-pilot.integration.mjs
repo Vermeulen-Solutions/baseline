@@ -236,6 +236,12 @@ try {
     2,
     'MegaMenu zero-JS disclosure group rendered',
   );
+  const modalNode = fixtureNodes.find(node => node.tagName === 'dialog' && attr(node, 'id') === 'specimen-modal');
+  assert.ok(modalNode, 'Modal specimen rendered on static styleguide');
+  assert.equal(attr(modalNode, 'data-modal-variant'), 'modal');
+  const drawerNode = fixtureNodes.find(node => node.tagName === 'dialog' && attr(node, 'id') === 'specimen-drawer-end');
+  assert.ok(drawerNode, 'Drawer specimen rendered on static styleguide');
+  assert.equal(attr(drawerNode, 'data-modal-variant'), 'drawer-end');
   assert.ok(fixtureHTML.includes('native Markdown'), 'Static native Markdown body fallback rendered');
   for (const id of ['specimen-cluster', 'specimen-sidebar-wide', 'specimen-sidebar-narrow', 'specimen-sidebar-single']) {
     assert.equal(fixtureNodes.filter(node => attr(node, 'id') === id).length, 1, id);

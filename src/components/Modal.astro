@@ -1,0 +1,614 @@
+---
+/**
+ * Opt-in accessible Modal / Drawer primitive wrapping native `<dialog>`.
+ *
+ * - Supports four geometry variants: `modal` (centered), `drawer-start`
+ *   (inline-start slide-over), `drawer-end` (inline-end slide-over), and
+ *   `sheet-bottom` (bottom sheet), all logical/RTL-aware.
+ * - Opens via native `showModal()` in the Top Layer, trapping focus and making
+ *   background content inert automatically.
+ * - Reuses the pointerdown/pointerup backdrop-drag guard from `SearchDialog`
+ *   when native `closedBy` is unavailable so text-selection drags onto the
+ *   backdrop never dismiss the dialog.
+ * - Open default, `trigger`, `header`, and `footer` slots let each site own
+ *   composition, typography, and surfaces.
+ */
+import {
+  normalizeModalCloseBehavior,
+  normalizeModalVariant,
+  resolveModalLabels,
+  sanitizeModalId,
+  type ModalCloseBehavior,
+  type ModalLabels,
+  type ModalVariant,
+} from '../lib/modal';
+
+export interface Props {
+  /** Required unique ID for the `<dialog>` element (`aria-controls`, `data-modal-open`, `commandfor`). */
+  id: string;
+  /** Presentation geometry: `'modal'`, `'drawer-start'`, `'drawer-end'`, or `'sheet-bottom'`. */
+  variant?: ModalVariant;
+  /** Visible heading rendered in the dialog header and referenced by `aria-labelledby`. */
+  title?: string;
+  /** Heading level for `title` (default `2`). */
+  headingLevel?: 2 | 3 | 4;
+  /** Optional description rendered below the title and referenced by `aria-describedby`. */
+  description?: string;
+  /** Explicit `aria-labelledby` element ID when supplying a custom heading in `slot="header"` or default slot. */
+  labelledBy?: string;
+  /** Explicit `aria-describedby` element ID when supplying a custom description in the slot. */
+  describedBy?: string;
+  /** Localized labels (`close`, optional `dialog` fallback `aria-label`). */
+  labels?: Partial<ModalLabels>;
+  /** Convenience shorthand for `labels.close`. */
+  closeLabel?: string;
+  /** Optional built-in trigger button label. Omit to open via external `[data-modal-open={id}]`, `commandfor={id}`, or `openModal(id)`. */
+  triggerLabel?: string;
+  /** Optional zero-JS fallback link URL shown while JavaScript is unavailable (requires `triggerLabel`, `title`, or `labels.dialog`). */
+  fallbackHref?: string;
+  /** Dismissal policy: `'any'` (backdrop + Escape + close button), `'closerequest'` (Escape + close button), or `'none'` (explicit close only). */
+  closedBy?: ModalCloseBehavior;
+  /** Render the built-in close button in the header (default `true`). */
+  showClose?: boolean;
+  /** Optional selector inside the dialog (or `'panel'`) to focus when opened. */
+  initialFocus?: string;
+  class?: string;
+}
+
+const {
+  id,
+  variant = 'modal',
+  title,
+  headingLevel = 2,
+  description,
+  labelledBy,
+  describedBy,
+  labels: labelOverrides,
+  closeLabel,
+  triggerLabel,
+  fallbackHref,
+  closedBy = 'any',
+  showClose = true,
+  initialFocus,
+  class: className,
+} = Astro.props as Props;
+
+if (!id || !id.trim()) {
+  throw new Error('Modal component requires an explicit "id" prop.');
+}
+
+const safeId = sanitizeModalId(id);
+const resolvedVariant = normalizeModalVariant(variant);
+const resolvedClosedBy = normalizeModalCloseBehavior(closedBy);
+const resolvedLabels = resolveModalLabels(labelOverrides, closeLabel);
+
+const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+const trimmedDescription = typeof description === 'string' ? description.trim() : '';
+const trimmedLabelledBy = typeof labelledBy === 'string' ? labelledBy.trim() : '';
+const trimmedDescribedBy = typeof describedBy === 'string' ? describedBy.trim() : '';
+const trimmedTriggerLabel = typeof triggerLabel === 'string' ? triggerLabel.trim() : '';
+const trimmedFallbackHref = typeof fallbackHref === 'string' ? fallbackHref.trim() : '';
+const trimmedInitialFocus = typeof initialFocus === 'string' ? initialFocus.trim() : '';
+
+const titleId = `${safeId}-title`;
+const descriptionId = `${safeId}-description`;
+
+const ariaLabelledBy = trimmedLabelledBy || (trimmedTitle ? titleId : undefined);
+const ariaLabel = !ariaLabelledBy ? resolvedLabels.dialog : undefined;
+const ariaDescribedBy = trimmedDescribedBy || (trimmedDescription ? descriptionId : undefined);
+
+if (!ariaLabelledBy && !ariaLabel) {
+  throw new Error(
+    `Modal "${safeId}" requires an accessible name via "title", "labelledBy", or "labels.dialog".`,
+  );
+}
+
+const HeadingTag = headingLevel === 3 ? 'h3' : headingLevel === 4 ? 'h4' : 'h2';
+const hasTriggerSlot = Astro.slots.has('trigger');
+const hasHeaderSlot = Astro.slots.has('header');
+const hasFooterSlot = Astro.slots.has('footer');
+const hasHeaderContent = Boolean(trimmedTitle || trimmedDescription || hasHeaderSlot);
+const renderHeader = Boolean(hasHeaderContent || showClose);
+const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialog || resolvedLabels.close;
+---
+
+{trimmedFallbackHref && (
+  <a
+    class="modal__fallback"
+    href={trimmedFallbackHref}
+    data-modal-fallback={safeId}
+  >
+    {fallbackText}
+  </a>
+)}
+
+{trimmedTriggerLabel && (
+  <button
+    type="button"
+    class="modal__trigger"
+    data-modal-open={safeId}
+    data-modal-trigger-for={trimmedFallbackHref ? safeId : undefined}
+    commandfor={!trimmedFallbackHref ? safeId : undefined}
+    command={!trimmedFallbackHref ? 'show-modal' : undefined}
+    aria-haspopup="dialog"
+    aria-controls={safeId}
+    aria-expanded="false"
+    hidden={trimmedFallbackHref ? true : undefined}
+  >
+    {trimmedTriggerLabel}
+  </button>
+)}
+
+{hasTriggerSlot && <slot name="trigger" />}
+
+<dialog
+  id={safeId}
+  class:list={['modal', className]}
+  aria-labelledby={ariaLabelledBy}
+  aria-label={ariaLabel}
+  aria-describedby={ariaDescribedBy}
+  closedby={resolvedClosedBy}
+  data-modal-root
+  data-modal-id={safeId}
+  data-modal-variant={resolvedVariant}
+  data-modal-closedby={resolvedClosedBy}
+  data-modal-initial-focus={trimmedInitialFocus || undefined}
+>
+  <div class="modal__panel" data-modal-panel tabindex="-1">
+    {renderHeader && (
+      <div class="modal__header">
+        {hasHeaderContent && (
+          <div class="modal__heading-group">
+            {trimmedTitle && (
+              <HeadingTag id={titleId} class="modal__title">
+                {trimmedTitle}
+              </HeadingTag>
+            )}
+            {hasHeaderSlot && <slot name="header" />}
+            {trimmedDescription && (
+              <p id={descriptionId} class="modal__description">
+                {trimmedDescription}
+              </p>
+            )}
+          </div>
+        )}
+        {showClose && (
+          <button
+            type="button"
+            class="modal__close"
+            data-modal-close
+            commandfor={safeId}
+            command="close"
+          >
+            <span class="modal__close-label">{resolvedLabels.close}</span>
+            <svg
+              class="modal__close-icon"
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        )}
+      </div>
+    )}
+    <div class="modal__body" data-modal-body>
+      <slot />
+    </div>
+    {hasFooterSlot && (
+      <div class="modal__footer">
+        <slot name="footer" />
+      </div>
+    )}
+  </div>
+</dialog>
+
+<script>
+  import { bindModalLifecycle, initModals } from '../lib/modal';
+
+  if (typeof document !== 'undefined') {
+    bindModalLifecycle();
+    initModals(document);
+  }
+</script>
+
+<style is:global>
+  /* Dialog defaults use `dialog:where(.modal)` (specificity 0,0,1) inside @layer components so
+     they reliably win over global.css `:where(dialog)` (0,0,0) regardless of CSS chunk order,
+     while any single-class site selector (`.modal`, specificity 0,1,0) overrides them cleanly. */
+  @layer components {
+    :where(html[data-modal-scroll-lock="true"]),
+    :where(html:has(dialog.modal[open])) {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    :where(html[data-modal-scroll-lock="true"]) {
+      padding-inline-end: var(--modal-scrollbar-compensation, 0px);
+    }
+
+    :where(.modal__trigger),
+    :where(.modal__close) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacing-2xs);
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      font: inherit;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius-control);
+      cursor: pointer;
+    }
+
+    :where(.modal__close) {
+      flex: 0 0 auto;
+      margin-inline-start: auto;
+      color: var(--modal-text, var(--color-text));
+      background: var(--modal-surface, var(--color-surface));
+      border-color: var(--modal-divider, var(--color-border));
+      border-radius: var(--modal-control-radius, var(--radius-control));
+    }
+
+    :where(.modal__close-icon) {
+      flex: none;
+      inline-size: 1em;
+      block-size: 1em;
+    }
+
+    :where(.modal__trigger:focus-visible),
+    :where(.modal__close:focus-visible),
+    :where(.modal__fallback:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--modal-focus, var(--color-focus));
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    :where(.modal__panel:focus-visible),
+    :where(.modal__body:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--modal-focus, var(--color-focus));
+      outline-offset: calc(var(--focus-ring-offset, 0.2rem) * -1);
+    }
+
+    dialog:where(.modal) {
+      --modal-surface: var(--color-surface);
+      --modal-text: var(--color-text);
+      --modal-muted: var(--color-muted);
+      --modal-border: var(--color-border-strong);
+      --modal-divider: var(--color-border);
+      --modal-focus: var(--color-focus);
+      --modal-radius: var(--radius-card);
+      --modal-control-radius: var(--radius-control);
+      --modal-shadow: var(--shadow-lg);
+      --modal-padding: var(--spacing-content);
+      --modal-gap: var(--spacing-content);
+      --modal-width: min(36rem, calc(100vi - 2 * var(--spacing-content)));
+      --modal-max-height: calc(100dvb - 2 * var(--spacing-content));
+      --modal-drawer-width: min(28rem, 90vi);
+      --modal-sheet-width: min(44rem, 100vi);
+      --modal-sheet-max-height: min(85dvb, 44rem);
+      --modal-backdrop: color-mix(in oklch, var(--color-text) 45%, transparent);
+
+      box-sizing: border-box;
+      inline-size: var(--modal-width);
+      max-inline-size: calc(100vi - 2 * var(--spacing-content));
+      max-block-size: var(--modal-max-height);
+      margin: auto;
+      padding: 0;
+      color: var(--modal-text);
+      background: var(--modal-surface);
+      border: 1px solid var(--modal-border);
+      border-radius: var(--modal-radius);
+      box-shadow: var(--surface-highlight), var(--modal-shadow);
+      overflow: hidden;
+      overscroll-behavior: contain;
+      transform-origin: center;
+    }
+
+    dialog:where(.modal[open]) {
+      display: flex;
+      flex-direction: column;
+    }
+
+    dialog:where(.modal)::backdrop {
+      background: var(--modal-backdrop);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    /* Logical inline-start drawer (left in LTR, right in RTL). */
+    dialog:where(.modal[data-modal-variant="drawer-start"]) {
+      inline-size: var(--modal-drawer-width);
+      max-inline-size: 100vi;
+      block-size: 100vh;
+      block-size: 100dvb;
+      max-block-size: 100dvb;
+      margin-block: 0;
+      margin-inline-start: 0;
+      margin-inline-end: auto;
+      border-block-width: 0;
+      border-inline-start-width: 0;
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
+      border-start-end-radius: var(--modal-radius);
+      border-end-end-radius: var(--modal-radius);
+    }
+
+    /* Logical inline-end drawer (right in LTR, left in RTL). */
+    dialog:where(.modal[data-modal-variant="drawer-end"]) {
+      inline-size: var(--modal-drawer-width);
+      max-inline-size: 100vi;
+      block-size: 100vh;
+      block-size: 100dvb;
+      max-block-size: 100dvb;
+      margin-block: 0;
+      margin-inline-start: auto;
+      margin-inline-end: 0;
+      border-block-width: 0;
+      border-inline-end-width: 0;
+      border-start-start-radius: var(--modal-radius);
+      border-end-start-radius: var(--modal-radius);
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    /* Slide-over bottom sheet anchored to block-end edge. */
+    dialog:where(.modal[data-modal-variant="sheet-bottom"]) {
+      inline-size: var(--modal-sheet-width);
+      max-inline-size: 100vi;
+      max-block-size: var(--modal-sheet-max-height);
+      margin-block-start: auto;
+      margin-block-end: 0;
+      margin-inline: auto;
+      border-block-end-width: 0;
+      border-start-start-radius: var(--modal-radius);
+      border-start-end-radius: var(--modal-radius);
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    :where(.modal__panel) {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      min-block-size: 0;
+      max-block-size: 100%;
+    }
+
+    dialog:where(.modal[data-modal-variant="sheet-bottom"]) :where(.modal__panel) {
+      padding-block-end: env(safe-area-inset-bottom, 0px);
+    }
+
+    :where(.modal__header) {
+      flex: 0 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      padding: var(--modal-padding);
+      border-block-end: 1px solid var(--modal-divider);
+    }
+
+    :where(.modal__heading-group) {
+      flex: 1 1 12rem;
+      min-inline-size: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-3xs);
+    }
+
+    :where(.modal__title) {
+      margin: 0;
+      font-size: var(--text-step-0);
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.modal__description) {
+      margin: 0;
+      color: var(--modal-muted);
+      font-size: var(--text-step--1);
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.modal__body) {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: var(--modal-padding);
+      overflow-wrap: break-word;
+    }
+
+    :where(.modal__footer) {
+      flex: 0 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: var(--spacing-xs);
+      padding: var(--modal-padding);
+      border-block-start: 1px solid var(--modal-divider);
+    }
+
+    /* Short landscape viewports or extreme zoom: allow the whole panel to scroll rather than crushing the body. */
+    @media (max-block-size: 28rem) {
+      :where(.modal__panel) {
+        overflow-y: auto;
+      }
+
+      :where(.modal__body) {
+        overflow-y: visible;
+      }
+    }
+
+    @media (hover: hover) {
+      :where(.modal__trigger:hover),
+      :where(.modal__close:hover) {
+        background: var(--color-elevated);
+        border-color: var(--color-border-strong);
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.modal__trigger),
+      :where(.modal__close) {
+        transition:
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth);
+      }
+
+      dialog:where(.modal) {
+        opacity: 0;
+        transform: translateY(0.5rem) scale(0.97);
+        transform-origin: center;
+        transition:
+          opacity var(--duration-fast) var(--ease-exit),
+          transform var(--duration-fast) var(--ease-exit),
+          overlay var(--duration-fast) var(--ease-exit) allow-discrete,
+          display var(--duration-fast) var(--ease-exit) allow-discrete;
+      }
+
+      dialog:where(.modal[data-modal-variant="drawer-start"]) {
+        opacity: 1;
+        transform: translateX(-100%);
+      }
+
+      dialog:where(.modal[data-modal-variant="drawer-start"]):dir(rtl) {
+        transform: translateX(100%);
+      }
+
+      dialog:where(.modal[data-modal-variant="drawer-end"]) {
+        opacity: 1;
+        transform: translateX(100%);
+      }
+
+      dialog:where(.modal[data-modal-variant="drawer-end"]):dir(rtl) {
+        transform: translateX(-100%);
+      }
+
+      dialog:where(.modal[data-modal-variant="sheet-bottom"]) {
+        opacity: 1;
+        transform: translateY(100%);
+      }
+
+      dialog:where(.modal[open]) {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        transition-duration: var(--duration-base);
+        transition-timing-function: var(--ease-smooth);
+      }
+
+      @starting-style {
+        dialog:where(.modal[open]) {
+          opacity: 0;
+          transform: translateY(0.5rem) scale(0.97);
+          transform-origin: center;
+        }
+
+        dialog:where(.modal[open][data-modal-variant="drawer-start"]) {
+          opacity: 1;
+          transform: translateX(-100%);
+        }
+
+        dialog:where(.modal[open][data-modal-variant="drawer-start"]):dir(rtl) {
+          opacity: 1;
+          transform: translateX(100%);
+        }
+
+        dialog:where(.modal[open][data-modal-variant="drawer-end"]) {
+          opacity: 1;
+          transform: translateX(100%);
+        }
+
+        dialog:where(.modal[open][data-modal-variant="drawer-end"]):dir(rtl) {
+          opacity: 1;
+          transform: translateX(-100%);
+        }
+
+        dialog:where(.modal[open][data-modal-variant="sheet-bottom"]) {
+          opacity: 1;
+          transform: translateY(100%);
+        }
+      }
+
+      dialog:where(.modal)::backdrop {
+        opacity: 0;
+        transition:
+          opacity var(--duration-fast) var(--ease-exit),
+          overlay var(--duration-fast) var(--ease-exit) allow-discrete,
+          display var(--duration-fast) var(--ease-exit) allow-discrete;
+      }
+
+      dialog:where(.modal[open])::backdrop {
+        opacity: 1;
+        transition-duration: var(--duration-base);
+        transition-timing-function: var(--ease-smooth);
+      }
+
+      @starting-style {
+        dialog:where(.modal[open])::backdrop {
+          opacity: 0;
+        }
+      }
+    }
+
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      dialog:where(.modal)::backdrop {
+        background: color-mix(in oklch, var(--color-text) 62%, transparent);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+    }
+
+    @media (forced-colors: active) {
+      dialog:where(.modal) {
+        border-color: CanvasText;
+        background: Canvas;
+        color: CanvasText;
+      }
+
+      :where(.modal__header),
+      :where(.modal__footer) {
+        border-color: CanvasText;
+      }
+
+      :where(.modal__trigger),
+      :where(.modal__close) {
+        border-color: ButtonBorder;
+      }
+
+      dialog:where(.modal)::backdrop {
+        background: color-mix(in oklch, CanvasText 62%, transparent);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+    }
+
+    @media print {
+      :where(.modal__trigger),
+      :where(.modal__close) {
+        display: none;
+      }
+    }
+  }
+</style>
