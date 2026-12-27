@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,12 @@ import {
   sanitizeStyles,
   sanitizeCommentInput,
   sanitizeSendInput,
+  sanitizeDna,
+  sanitizeSettledInput,
+  formatDnaLine,
+  sanitizeRoundHtml,
+  writeRoundSnapshot,
+  resolveRoundSnapshotPath,
   extractSitemapPaths,
   extractNavPaths,
   normalizeRoutesList,
@@ -3487,6 +3493,210 @@ test('Studio Shell v3 polish: insert vs remix Keep decisions, variantDecision fo
   }
 });
 
+test('Settle & Carry Across and Round Time Machine: DNA store CRUD, carry/revert formatting, round snapshots, and XSS sanitization', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-boost-unit-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(
+    path.join(dir, 'index.html'),
+    '<!doctype html><html><head><style>body{background:#f8f6f2;}</style></head><body><main><section id="hero"><h1>Timber</h1></section></main></body></html>',
+  );
+
+  // 1. sanitizeRoundHtml strips active content, rejects oversized HTML, preserves body text, & injects <base>
+  const dirtyHtml = '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example"><script>alert(1)</script></head><body onclick="evil()"><iframe src="https://evil.example"></iframe><a href="javascript:alert(2)">Link</a><a href=javascript:alert(3)>Unquoted</a><baseline-review-overlay></baseline-review-overlay><section id="hero"><h1>Clean only=1</h1></section></body></html>';
+  const cleanHtml = sanitizeRoundHtml(dirtyHtml, '/work');
+  assert.doesNotMatch(cleanHtml, /<script/i);
+  assert.doesNotMatch(cleanHtml, /<iframe/i);
+  assert.doesNotMatch(cleanHtml, /onclick=/i);
+  assert.doesNotMatch(cleanHtml, /javascript:/i);
+  assert.doesNotMatch(cleanHtml, /http-equiv="refresh"/i);
+  assert.doesNotMatch(cleanHtml, /<baseline-review-overlay/i);
+  assert.match(cleanHtml, /<base href="\/work">/i);
+  assert.match(cleanHtml, /<h1>Clean only=1<\/h1>/);
+  assert.equal(sanitizeRoundHtml('<html><body>' + 'x'.repeat(1_600_000) + '</body></html>', '/'), '', 'Oversized HTML must fail closed instead of slicing mid-tag');
+
+  // 2. DNA + carrySpec + revertSpec sanitization and formatText output
+  const dna = sanitizeDna({
+    ground: { attr: 'kraft', bg: '#ebe2d3', text: '#1c1917' },
+    rhythm: { paddingTop: '72px', paddingBottom: '72px', gap: '24px' },
+    typeScale: { displayFamily: 'Newsreader', displaySize: '48px', bodyFamily: 'Inter', bodySize: '16px', ratio: '3.0×' },
+    surface: { border: '1px solid #d6cbb8', radius: '12px', shadow: 'none' },
+    media: { count: 1, aspect: '4:3', radius: '8px', fit: 'cover', treatment: '1 visual · 4:3 · cover · r 8px' },
+    layoutHint: 'split 2-col',
+  });
+  assert.match(formatDnaLine(dna), /ground=\[kraft\] #ebe2d3/);
+  assert.match(formatDnaLine(dna), /rhythm=pad-y 72px, gap 24px/);
+  assert.match(formatDnaLine(dna), /type=Newsreader 48px \/ Inter 16px \(3\.0×\)/);
+  assert.match(formatDnaLine(dna), /surface=border 1px solid #d6cbb8, radius 12px/);
+
+  const carryClean = sanitizeCommentInput({
+    page: '/about',
+    selector: '#story',
+    carrySpec: {
+      fromSettledId: 'st-1',
+      fromRoute: '/',
+      fromSelector: '#hero',
+      fromLabel: 'Hero',
+      dna,
+      targetRoute: '/about',
+      targetSelector: '#story',
+      targetLabel: 'Story',
+    },
+    text: 'Carry Hero physics onto Story while diverging layout',
+  });
+  assert.equal(carryClean.kind, 'carry');
+  assert.equal(carryClean.carrySpec.divergeLayout, true);
+
+  const revertClean = sanitizeCommentInput({
+    page: '/',
+    selector: '#hero',
+    revertSpec: {
+      roundId: 'round-1',
+      roundNumber: 1,
+      roundLabel: 'Round 1',
+      snapshotFile: 'review-rounds/round-1.html',
+      sectionSelector: '#hero',
+      sectionLabel: 'Hero',
+      resolvedNoteIds: ['c-1', 'bad-id'],
+    },
+    text: 'Revert Hero back to Round 1',
+  });
+  assert.equal(revertClean.kind, 'revert');
+  assert.deepEqual(revertClean.revertSpec.resolvedNoteIds, ['c-1']);
+
+  const formatted = formatText([
+    { id: 'c-10', status: 'open', ...carryClean },
+    { id: 'c-11', status: 'open', ...revertClean },
+  ]);
+  assert.match(formatted, /carry:\s+from Hero \(\/ #hero\) -> Story \(\/about #story\)/);
+  assert.match(formatted, /dna:\s+ground=\[kraft\] #ebe2d3/);
+  assert.match(formatted, /diverging layout geometry \(do not repeat split 2-col\)/);
+  assert.match(formatted, /revert:\s+section Hero \(#hero\) -> Round 1 \(round-1, snapshot: review-rounds\/round-1\.html\)/);
+  assert.match(formatted, /reverses:\s+c-1/);
+  assert.match(formatted, /inspect review-rounds\/round-1\.html/);
+
+  // 3. Server endpoints: /__review/settled, /__review/send -> Round 1, Keep -> Round 2, Discard -> no round, /__review/rounds/:id/page CSP & traversal guard
+  publishVariant({
+    storeDir: dir,
+    id: 'r-hero',
+    key: 'a',
+    label: 'Hero A',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    mode: 'replace',
+    html: '<section class="rmx-hero-a"><h1>Hero Variant A</h1></section>',
+    css: '',
+  });
+  publishVariant({
+    storeDir: dir,
+    id: 'r-dis',
+    key: 'a',
+    label: 'Discard A',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    mode: 'replace',
+    html: '<section class="rmx-dis-a"><h1>Discard</h1></section>',
+    css: '',
+  });
+
+  const srv = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => srv.on('listening', resolve));
+    const base = `http://127.0.0.1:${srv.address().port}`;
+
+    // Settled CRUD + deduplication on same route+selector
+    const s1Res = await fetch(`${base}/__review/settled`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ route: '/', selector: '#hero', label: 'Hero', dna }),
+    });
+    assert.equal(s1Res.status, 201);
+    const s1 = (await s1Res.json()).settled;
+    assert.equal(s1.id, 'st-1');
+
+    const s1UpdateRes = await fetch(`${base}/__review/settled`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ route: '/', selector: '#hero', label: 'Hero Refined', dna }),
+    });
+    assert.equal(s1UpdateRes.status, 200);
+    const sListRes = await fetch(`${base}/__review/settled`);
+    const sList = (await sListRes.json()).settledSections;
+    assert.equal(sList.length, 1, 'Re-settling same route+selector must update in place without duplicates');
+    assert.equal(sList[0].label, 'Hero Refined');
+
+    const sDelRes = await fetch(`${base}/__review/settled/st-1`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({}),
+    });
+    assert.equal(sDelRes.status, 200);
+    assert.equal(readStore(storePath).settledSections.length, 0);
+
+    // Send creates Round 1 checkpoint with sanitized HTML snapshot
+    const sendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({
+        route: '/',
+        sections: [{ selector: '#hero', label: 'Hero' }],
+        snapshotHtml: '<!doctype html><html><head><style>#hero{background:#ebe2d3;}</style><script>window.pwn=1</script></head><body><section id="hero"><h1>Round 1 Frozen</h1></section></body></html>',
+      }),
+    });
+    assert.equal(sendRes.status, 200);
+    const sendData = await sendRes.json();
+    assert.equal(sendData.round?.id, 'round-1');
+    assert.equal(sendData.round?.trigger, 'send');
+    assert.equal(sendData.round?.snapshotFile, 'review-rounds/round-1.html');
+
+    // Serving Round 1 snapshot enforces script-src 'none' CSP and strips <script>
+    const snapRes = await fetch(`${base}/__review/rounds/round-1/page`);
+    assert.equal(snapRes.status, 200);
+    assert.match(snapRes.headers.get('content-security-policy') || '', /script-src 'none'/);
+    const snapBody = await snapRes.text();
+    assert.match(snapBody, /Round 1 Frozen/);
+    assert.doesNotMatch(snapBody, /<script/i);
+
+    // Invalid / traversal round id rejected cleanly
+    const badSnap = await fetch(`${base}/__review/rounds/..%2Freview-comments/page`);
+    assert.equal(badSnap.status, 400);
+    const missingSnap = await fetch(`${base}/__review/rounds/round-99/page`);
+    assert.equal(missingSnap.status, 404);
+
+    // Variant Keep creates Round 2 checkpoint; Discard does NOT create a round
+    const keepRes = await fetch(`${base}/__review/variants/r-hero/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({
+        action: 'keep',
+        key: 'a',
+        route: '/',
+        sections: [{ selector: '#hero', label: 'Hero' }],
+        snapshotHtml: '<!doctype html><html><body><section id="hero"><h1>Round 2 Kept A</h1></section></body></html>',
+      }),
+    });
+    assert.equal(keepRes.status, 200);
+    const keepData = await keepRes.json();
+    assert.equal(keepData.round?.id, 'round-2');
+    assert.equal(keepData.round?.trigger, 'keep');
+
+    const disRes = await fetch(`${base}/__review/variants/r-dis/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'discard' }),
+    });
+    assert.equal(disRes.status, 200);
+    const roundsRes = await fetch(`${base}/__review/rounds`);
+    const roundsList = (await roundsRes.json()).rounds;
+    assert.equal(roundsList.length, 2, 'Discard must not add a Round checkpoint');
+  } finally {
+    srv.closeAllConnections?.();
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -5716,6 +5926,547 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
       const phoneBrand = await page.evaluate(() => document.getElementById('dual-frame-phone').contentDocument.querySelector('header nav > a')?.textContent?.trim());
       assert.equal(phoneBrand, 'Atelier Nord');
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: polish nits (Reopen/Tune hides Round complete, compact header Menu toggle stays intact under Long copy at 390px) + Settle & Carry Across + Round Wipe Curtain & Single-Section Revert', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-boost-browser-'));
+    const siteDir = path.join(dir, 'public');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    mkdirSync(path.dirname(storePath), { recursive: true });
+
+    const homeHtmlV1 = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --color-page: #f8f6f2; --color-surface: #ffffff; --color-text: #18181b; --color-action: #1d4ed8; --color-on-action: #ffffff; --radius-card: 12px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Georgia, serif; background: var(--color-page); color: var(--color-text); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #e4e4e7; }
+    header .brand-link { font-weight: 700; text-decoration: none; color: #18181b; white-space: nowrap; }
+    header .menu-btn { padding: 6px 10px; border: 1px solid #d4d4d8; background: #fff; border-radius: 6px; font: 600 13px/1 system-ui, sans-serif; }
+    header .cta-btn { padding: 6px 10px; background: #1d4ed8; color: #fff; border: 0; border-radius: 6px; font: 600 13px/1 system-ui, sans-serif; }
+    header nav ul { display: none; list-style: none; margin: 0; padding: 0; gap: 12px; }
+    @media (min-width: 768px) { header .menu-btn { display: none; } header nav ul { display: flex; } }
+    main > section { padding: 64px 24px; border-bottom: 1px solid #e4e4e7; }
+    #hero { background: #ebe2d3; color: #1c1917; border: 1px solid #d6cbb8; border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    #hero h1 { font-size: 48px; line-height: 1.1; margin: 0 0 12px; }
+    #hero p { font-family: system-ui, sans-serif; font-size: 16px; line-height: 1.5; margin: 0; }
+    #work { background: #ffffff; }
+    #work h2 { font-size: 32px; margin: 0 0 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand-link" href="/">North Timber</a>
+    <button type="button" class="menu-btn">Menu</button>
+    <button type="button" class="cta-btn">Book a call</button>
+    <nav aria-label="Primary"><ul><li><a href="/">Home</a></li><li><a href="/about">About</a></li></ul></nav>
+  </header>
+  <main>
+    <section id="hero" data-ground="kraft" aria-label="Hero">
+      <div>
+        <h1 id="hero-h1">Quiet Workshop Tools</h1>
+        <p id="hero-lead">Handcrafted joinery and architectural benches.</p>
+      </div>
+      <div>
+        <img alt="Timber bench" width="400" height="300" style="width:240px;height:180px;object-fit:cover;border-radius:8px;" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='400' height='300' fill='%238c6d46'/%3E%3C/svg%3E">
+      </div>
+    </section>
+    <section id="work" aria-label="Selected Work">
+      <h2 id="work-h2">Selected Work</h2>
+      <p>Recent commissions across residential and studio spaces.</p>
+    </section>
+  </main>
+</body>
+</html>`;
+
+    const aboutHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><main><section id="story" aria-label="Studio Story"><h1>Our Workshop</h1><p>Founded in 2018.</p></section></main></body></html>`;
+    writeFileSync(path.join(siteDir, 'index.html'), homeHtmlV1);
+    mkdirSync(path.join(siteDir, 'about'), { recursive: true });
+    writeFileSync(path.join(siteDir, 'about', 'index.html'), aboutHtml);
+
+    const server = createReviewServer({ dir: siteDir, projectRoot: dir, port: 0, store: storePath, noCapture: true, reviewMode: 'harden', routes: ['/', '/about'] });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-h1')
+        && document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('hero-h1')
+      ));
+
+      // --- NIT 1B: Compact mobile header Menu toggle stays intact under Long copy at 390px ---
+      await page.click('#inspect-btn');
+      await page.click('button[data-stress="long-copy"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
+      const phoneHeaderMetrics = await page.evaluate(() => {
+        const doc = document.getElementById('dual-frame-phone').contentDocument;
+        const brand = doc.querySelector('header .brand-link');
+        const menuBtn = doc.querySelector('header .menu-btn');
+        const ctaBtn = doc.querySelector('header .cta-btn');
+        return {
+          brandText: brand?.textContent?.trim(),
+          brandWidth: Math.round(brand?.getBoundingClientRect().width || 0),
+          menuText: menuBtn?.textContent?.trim(),
+          ctaText: ctaBtn?.textContent?.trim(),
+        };
+      });
+      assert.equal(phoneHeaderMetrics.menuText, 'Menu', 'Compact mobile header Menu toggle must stay intact under Long copy');
+      assert.equal(phoneHeaderMetrics.brandText, 'North Timber', 'Brand wordmark must stay intact');
+      assert.ok(phoneHeaderMetrics.brandWidth >= 80, `Brand wordmark must not be crushed at 390px, got ${phoneHeaderMetrics.brandWidth}px`);
+      assert.notEqual(phoneHeaderMetrics.ctaText, 'Book a call', 'Regular CTA buttons should still expand under Long copy');
+      await page.click('button[data-stress="real"]');
+      await page.click('#inspect-btn');
+
+      // --- NIT 1A: Reopen (or Tune draft) suppresses "Round complete" while other notes stay resolved ---
+      const addViaApi = async (selector, text) => {
+        await page.evaluate(async ({ sel, txt }) => {
+          await fetch('/__review/comments', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ page: '/', selector: sel, sectionSelector: sel, sectionLabel: sel === '#hero' ? 'Hero' : 'Selected Work', text: txt }),
+          });
+        }, { sel: selector, txt: text });
+      };
+      await addViaApi('#hero', 'Tighten hero headline rhythm');
+      await addViaApi('#work', 'Balance selected work spacing');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2);
+
+      // Send Round 1 -> captures Round 1 snapshot checkpoint!
+      await page.click('#send-submit');
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])');
+      await page.waitForSelector('#rounds-btn:not([hidden])');
+      assert.equal(await page.locator('#rounds-count').innerText(), '1');
+
+      const [c1, c2] = readStore(storePath).comments.map((c) => c.id);
+      execFileSync(process.execPath, [SCRIPT, 'resolve', c1, '--note', 'Tightened hero rhythm', '--store', storePath], { encoding: 'utf8' });
+      execFileSync(process.execPath, [SCRIPT, 'resolve', c2, '--note', 'Balanced work spacing', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#send-status[data-state="done"]:not([hidden])');
+      assert.equal(await page.locator('#send-status-text').innerText(), 'Round complete · 2 resolved');
+      assert.equal(await page.locator('#round-status').isVisible(), true);
+
+      // Reopen 1 of the 2 resolved notes while 1 remains resolved -> "Round complete" MUST hide immediately!
+      await page.locator('#resolved-round-list button:has-text("Reopen")').first().click();
+      await page.waitForSelector('#notes-list .note-card[data-lifecycle="draft"]');
+      assert.equal(await page.locator('#send-manifest').isVisible(), true);
+      assert.equal(await page.locator('#send-status').isHidden(), true, 'Round complete banner must stay hidden when unsent draft/reopen exists');
+      assert.equal(await page.locator('#round-status').isHidden(), true, 'Top-bar Round complete pill must stay hidden when unsent draft/reopen exists');
+
+      // Re-resolve reopened note -> Round complete returns; tweak Tune slider -> Round complete hides again!
+      const reopenedId = readStore(storePath).comments.find((c) => c.status === 'open').id;
+      execFileSync(process.execPath, [SCRIPT, 'resolve', reopenedId, '--note', 'Re-checked spacing', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#send-status[data-state="done"]:not([hidden])');
+      await page.click('#tune-toggle');
+      await page.locator('#mood-radius').evaluate((el) => {
+        el.value = '20';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForFunction(() => document.getElementById('send-status')?.hidden === true);
+      await page.click('#mood-reset');
+      await page.click('#tune-close');
+      await page.waitForSelector('#send-status[data-state="done"]:not([hidden])');
+
+      // --- FEATURE #2: First-Class "Settle & Carry Across" Workflow ---
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#hero"] button[data-settle-selector="#hero"]');
+      await page.click('.order-item[data-selector="#hero"] button[data-settle-selector="#hero"]');
+      await page.waitForSelector('#settled-dna-section:not([hidden]) .dna-card[data-active="true"]');
+
+      const dnaText = await page.locator('#settled-dna-list .dna-card').first().innerText();
+      assert.match(dnaText, /Hero/);
+      assert.match(dnaText, /kraft/i);
+      assert.match(dnaText, /#ebe2d3/i);
+      assert.match(dnaText, /48px/);
+      assert.match(dnaText, /3\.0×/);
+      assert.match(dnaText, /r 12px/);
+      assert.match(dnaText, /4:3/);
+      assert.equal(await page.locator('.order-item[data-selector="#hero"] button[data-settle-selector="#hero"]').innerText(), 'Settled ✓');
+      assert.equal(await page.locator('.order-item[data-selector="#hero"] button[data-carry-selector]').count(), 0, 'Settled source section should not show Carry onto itself');
+      assert.equal(await page.locator('.order-item[data-selector="#work"] button[data-carry-selector="#work"]').innerText(), 'Carry from Hero');
+
+      // Zero horizontal overflow in Layers rail at both 1440px (320px rail) and 900px (280px rail)
+      const layersOvf1440 = await page.locator('#pane-layers .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(layersOvf1440, 0, `Expected 0px rail overflow in Layers at 1440px, got ${layersOvf1440}px`);
+      await page.setViewportSize({ width: 900, height: 800 });
+      const layersOvf900 = await page.locator('#pane-layers .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(layersOvf900, 0, `Expected 0px rail overflow in Layers at 900px, got ${layersOvf900}px`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 1-click Carry treatment onto sibling section #work
+      await page.click('.order-item[data-selector="#work"] button[data-carry-selector="#work"]');
+      await page.click('#tab-notes');
+      await page.waitForSelector('#notes-list .note-card[data-kind="carry"]');
+      assert.equal(await page.locator('#notes-list .note-card[data-kind="carry"] .note-kind').innerText(), 'carry');
+      const carryNote = readStore(storePath).comments.find((c) => c.kind === 'carry');
+      assert.equal(carryNote?.carrySpec?.fromSelector, '#hero');
+      assert.equal(carryNote?.carrySpec?.targetSelector, '#work');
+      assert.equal(carryNote?.carrySpec?.divergeLayout, true);
+      assert.equal(carryNote?.carrySpec?.dna?.ground?.attr, 'kraft');
+
+      // 1-click Carry treatment across routes in Site view (/about card)
+      await page.click('#view-site-btn');
+      await page.waitForSelector('.site-card[data-route="/about"] .site-card__carry');
+      assert.equal(await page.locator('.site-card[data-route="/"] .site-card__carry').count(), 0);
+      await page.click('.site-card[data-route="/about"] .site-card__carry');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="carry"]').length === 2);
+      const crossRouteCarry = readStore(storePath).comments.filter((c) => c.kind === 'carry').find((c) => c.page === '/about');
+      assert.ok(crossRouteCarry, 'Cross-route Carry from Site view must queue a carry note for /about');
+      assert.equal(crossRouteCarry.carrySpec?.targetRoute, '/about');
+      await page.click('#view-page-btn');
+
+      // --- FEATURE #3: Round-by-Round Visual Time Machine (Split Curtain + One-Click Section Revert) ---
+      // Agent updates index.html after Round 1 (simulating a Round 2 edit that changed Hero ground and headline)
+      writeFileSync(
+        path.join(siteDir, 'index.html'),
+        homeHtmlV1
+          .replace('#ebe2d3', '#1e293b')
+          .replace('#1c1917', '#f8fafc')
+          .replace('Quiet Workshop Tools', 'Updated Round 2 Headline'),
+      );
+
+      // Keep a Remix variant -> creates Round 2 checkpoint automatically
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-tm',
+        key: 'a',
+        label: 'Work A',
+        route: '/',
+        sectionSelector: '#work',
+        sectionLabel: 'Selected Work',
+        mode: 'replace',
+        html: '<section class="rmx-work-a"><h2>Work Variant A</h2></section>',
+        css: '',
+      });
+      await page.click('#tab-remix');
+      await page.waitForSelector('#variant-bar:not([hidden])');
+      await page.click('#variant-pills button:has-text("Work A")');
+      await page.click('#variant-keep');
+      await page.waitForFunction(() => document.getElementById('rounds-count')?.textContent === '2');
+
+      // Top bar stays <= 48px at 1024px even with Rounds badge visible
+      await page.setViewportSize({ width: 1024, height: 860 });
+      const barH1024 = await page.locator('header.bar').evaluate((el) => Math.round(el.getBoundingClientRect().height));
+      assert.ok(barH1024 <= 48, `Top bar with Rounds pill must stay <= 48px at 1024px, got ${barH1024}px`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // Open Round Time Machine wipe curtain and select Round 1 vs Current
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      await page.selectOption('#round-select', 'round-1');
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('round-frame-before')?.contentDocument?.getElementById('hero-h1')
+        && document.getElementById('round-frame-after')?.contentDocument?.getElementById('hero-h1')
+      ));
+
+      const curtainCheck = await page.evaluate(() => {
+        const beforeDoc = document.getElementById('round-frame-before').contentDocument;
+        const afterDoc = document.getElementById('round-frame-after').contentDocument;
+        const beforeHero = beforeDoc.getElementById('hero');
+        const afterHero = afterDoc.getElementById('hero');
+        const afterToolbar = afterDoc.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('.toolbar');
+        return {
+          beforeHeading: beforeDoc.getElementById('hero-h1')?.textContent?.trim(),
+          afterHeading: afterDoc.getElementById('hero-h1')?.textContent?.trim(),
+          beforeBg: beforeDoc.defaultView.getComputedStyle(beforeHero).backgroundColor,
+          afterBg: afterDoc.defaultView.getComputedStyle(afterHero).backgroundColor,
+          beforeHasOverlay: Boolean(beforeDoc.querySelector('baseline-review-overlay')),
+          afterToolbarHidden: !afterToolbar || afterToolbar.hidden === true,
+          badgeBefore: document.getElementById('round-badge-before')?.textContent?.trim(),
+        };
+      });
+      assert.equal(curtainCheck.badgeBefore, 'Round 1');
+      assert.equal(curtainCheck.beforeHeading, 'Quiet Workshop Tools', 'Round 1 frozen snapshot must preserve Round 1 DOM');
+      assert.equal(curtainCheck.afterHeading, 'Updated Round 2 Headline', 'Current side must render live updated DOM');
+      assert.notEqual(curtainCheck.beforeBg, curtainCheck.afterBg, 'Round 1 snapshot must preserve original CSS styles independently of live CSS edits');
+      assert.equal(curtainCheck.beforeHasOverlay, false, 'Frozen Round snapshot must strip overlay markup');
+      assert.equal(curtainCheck.afterToolbarHidden, true, 'Current curtain iframe must suppress standalone overlay toolbar');
+
+      // Wipe divider keyboard + dblclick controls work smoothly
+      await page.locator('#round-divider').focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      assert.equal(await page.locator('#round-divider').getAttribute('aria-valuenow'), '60');
+      await page.keyboard.press('Home');
+      assert.equal(await page.locator('#round-divider').getAttribute('aria-valuenow'), '0');
+      await page.locator('#round-divider').dblclick();
+      assert.equal(await page.locator('#round-divider').getAttribute('aria-valuenow'), '50');
+
+      // Resolved notes between Round 1 and Current appear in tray with agent reply
+      const diffTrayText = await page.locator('#round-diff-notes').innerText();
+      assert.match(diffTrayText, /Tighten hero headline rhythm/);
+      assert.match(diffTrayText, /Tightened hero rhythm/);
+
+      // One-click single-section Revert from the Time Machine tray queues kind: 'revert' note
+      await page.click('#round-revert-sections button[data-round-revert-selector="#hero"]');
+      await page.click('#tab-notes');
+      await page.waitForSelector('#notes-list .note-card[data-kind="revert"]');
+      assert.equal(await page.locator('#notes-list .note-card[data-kind="revert"] .note-kind').innerText(), 'revert');
+      const revertNote = readStore(storePath).comments.find((c) => c.kind === 'revert');
+      assert.equal(revertNote?.revertSpec?.roundId, 'round-1');
+      assert.equal(revertNote?.revertSpec?.sectionSelector, '#hero');
+      assert.equal(revertNote?.revertSpec?.snapshotFile, 'review-rounds/round-1.html');
+
+      // Escape exits wipe curtain cleanly back to canvas
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#round-stage', { state: 'hidden' });
+
+      // Unpinning settled DNA card removes it cleanly
+      await page.click('#tab-layers');
+      await page.click('.dna-card__unpin');
+      await page.waitForSelector('#settled-dna-section', { state: 'hidden' });
+      assert.equal(readStore(storePath).settledSections.length, 0);
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Settle & Carry + Round Time Machine edge cases — real noCapture:false below-fold crop, @import CSS freeze, ?view=site Send, cross-route diff isolation, Site Carry iframe survival, multi-route DNA switch, pointer drag + Esc + scroll sync, and BEM/short-copy menu toggle guard', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-boost-edge-'));
+    const siteDir = path.join(dir, 'public');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    mkdirSync(path.dirname(storePath), { recursive: true });
+
+    writeFileSync(path.join(siteDir, 'tokens.css'), ':root { --hero-bg: #cc2222; --pricing-bg: #1144bb; }');
+    writeFileSync(
+      path.join(siteDir, 'styles.css'),
+      [
+        '@import "./tokens.css";',
+        'body { margin: 0; font-family: system-ui, sans-serif; }',
+        'header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #fff; }',
+        '#hero { background: var(--hero-bg); color: #fff; height: 950px; padding: 48px; }',
+        '#pricing { background: var(--pricing-bg); color: #fff; height: 700px; padding: 48px; }',
+      ].join('\n'),
+    );
+    writeFileSync(
+      path.join(siteDir, 'index.html'),
+      `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>header a.brand { font-weight: 700; text-decoration: none; color: #111; }</style>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Nord</a>
+    <button type="button" class="site-header__nav-btn">Open</button>
+    <button type="button" aria-expanded="false">Open navigation menu</button>
+    <a href="#mobile-nav">Nav</a>
+  </header>
+  <main>
+    <section id="hero" aria-label="Hero"><h1>Hero Top</h1><p>Red hero band.</p></section>
+    <section id="pricing" aria-label="Pricing"><h2>Pricing Below Fold</h2><p>Blue pricing band.</p></section>
+  </main>
+</body>
+</html>`,
+    );
+    mkdirSync(path.join(siteDir, 'about'), { recursive: true });
+    writeFileSync(
+      path.join(siteDir, 'about', 'index.html'),
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}#story{background:#225533;color:#fff;padding:64px;height:600px}</style></head><body><main><section id="story" aria-label="Story"><h1>Studio Story</h1><p>Founded in 2018.</p></section></main></body></html>',
+    );
+
+    const server = createReviewServer({ dir: siteDir, projectRoot: dir, port: 0, store: storePath, noCapture: false, reviewMode: 'harden', routes: ['/', '/about'] });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      // 1. Send from ?view=site (when #review-frame is about:blank) must NOT save an empty blank page
+      await page.goto(`${base}/__review/shell?view=site`, { waitUntil: 'networkidle' });
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('rounds-count')?.textContent === '1');
+      const r1File = path.join(dir, 'audit', 'review-rounds', 'round-1.html');
+      const r1Text = readFileSync(r1File, 'utf8');
+      assert.match(r1Text, /Hero Top/, 'Send from ?view=site must fall back to real route HTML instead of empty about:blank');
+
+      // 2. Real noCapture:false Playwright crop on a BELOW-THE-FOLD settled section (#pricing) captures #pricing (blue), NOT #hero (red)
+      await page.goto(`${base}/__review/shell?path=%2F`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('pricing')));
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#pricing"] button[data-settle-selector="#pricing"]');
+      await page.click('.order-item[data-selector="#pricing"] button[data-settle-selector="#pricing"]');
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.dna-card__thumb');
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      }, { timeout: 25000 });
+      const cropInfo = await page.evaluate(() => {
+        const img = document.querySelector('.dna-card__thumb');
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+        return { rgba: Array.from(px), src: img.src };
+      });
+      assert.ok(cropInfo.rgba[2] > 140 && cropInfo.rgba[0] < 60, `Expected blue #pricing crop, got rgba(${cropInfo.rgba.join(',')})`);
+      assert.match(cropInfo.src, /\?v=/, 'DNA thumbnail URL must include cache-buster query for re-captures');
+
+      // 3. Cross-route resolved note isolation + @import external CSS freezing + CSP https: allowance
+      await page.evaluate(async () => {
+        await fetch('/__review/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: '/', selector: '#hero', sectionSelector: '#hero', sectionLabel: 'Hero', text: 'Home hero note' }) });
+        await fetch('/__review/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: '/about', selector: '#story', sectionSelector: '#story', sectionLabel: 'Story', text: 'About story note' }) });
+      });
+      await page.click('#tab-notes');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2);
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('rounds-count')?.textContent === '2');
+
+      // Edit imported tokens.css AFTER Round 2 snapshot!
+      writeFileSync(path.join(siteDir, 'tokens.css'), ':root { --hero-bg: #118833; --pricing-bg: #118833; }');
+
+      // Resolve both / and /about notes
+      for (const c of readStore(storePath).comments) {
+        execFileSync(process.execPath, [SCRIPT, 'resolve', c.id, '--note', 'Fixed', '--store', storePath], { encoding: 'utf8' });
+      }
+
+      // Verify CSP allows https: styles/fonts/images while blocking scripts
+      const roundResp = await fetch(`${base}/__review/rounds/round-2/page`);
+      const csp = roundResp.headers.get('content-security-policy') || '';
+      assert.match(csp, /script-src 'none'/);
+      assert.match(csp, /style-src[^;]*https:/);
+      assert.match(csp, /font-src[^;]*https:/);
+      assert.match(csp, /img-src[^;]*https:/);
+
+      // Open Rounds curtain on Round 2 (/)
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      await page.selectOption('#round-select', 'round-2');
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('round-frame-before')?.contentDocument?.getElementById('hero')
+        && document.getElementById('round-frame-after')?.contentDocument?.getElementById('hero')
+      ));
+      const importFreeze = await page.evaluate(() => {
+        const b = document.getElementById('round-frame-before').contentDocument;
+        const a = document.getElementById('round-frame-after').contentDocument;
+        return {
+          beforeBg: b.defaultView.getComputedStyle(b.getElementById('hero')).backgroundColor,
+          afterBg: a.defaultView.getComputedStyle(a.getElementById('hero')).backgroundColor,
+          diffTexts: Array.from(document.querySelectorAll('#round-diff-notes .round-diff-item')).map((el) => el.innerText),
+        };
+      });
+      assert.equal(importFreeze.beforeBg, 'rgb(204, 34, 34)', 'Round 2 must recursively freeze @import tokens.css (red)');
+      assert.equal(importFreeze.afterBg, 'rgb(17, 136, 51)', 'Current side must reflect updated tokens.css (green)');
+      assert.equal(importFreeze.diffTexts.length, 1, 'Cross-route /about resolved note must not leak into / Round 2 diff tray');
+      assert.match(importFreeze.diffTexts[0], /Home hero note/);
+
+      // 4. Pointer-dragging #round-divider + mid-drag Escape cancel + committed drag + scroll sync
+      const divBox = await page.locator('#round-divider').boundingBox();
+      const curBox = await page.locator('#round-curtain').boundingBox();
+      await page.mouse.move(divBox.x + divBox.width / 2, divBox.y + divBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(curBox.x + curBox.width * 0.78, divBox.y + divBox.height / 2, { steps: 4 });
+      assert.ok(Number(await page.locator('#round-divider').getAttribute('aria-valuenow')) >= 70);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#round-divider').getAttribute('aria-valuenow'), '50', 'Escape mid-drag must restore starting split');
+      assert.equal(await page.locator('#round-stage').isVisible(), true, 'Escape mid-drag must NOT exit Round curtain');
+      await page.mouse.up();
+
+      const divBox2 = await page.locator('#round-divider').boundingBox();
+      await page.mouse.move(divBox2.x + divBox2.width / 2, divBox2.y + divBox2.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(curBox.x + curBox.width * 0.25, divBox2.y + divBox2.height / 2, { steps: 4 });
+      await page.mouse.up();
+      assert.ok(Number(await page.locator('#round-divider').getAttribute('aria-valuenow')) <= 30);
+
+      await page.evaluate(() => { document.getElementById('round-frame-after').contentWindow.scrollTo(0, 620); });
+      await page.waitForFunction(() => Math.abs((document.getElementById('round-frame-before')?.contentWindow?.scrollY || 0) - 620) <= 5);
+      await page.click('#round-exit-btn');
+
+      // 5. Multi-route settled DNA switching + Site view live iframe survival on Carry
+      await page.click('#route-label');
+      await page.click('#route-list button:has-text("/about")');
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('story')));
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#story"] button[data-settle-selector="#story"]');
+      await page.click('.order-item[data-selector="#story"] button[data-settle-selector="#story"]');
+      await page.waitForFunction(() => document.querySelectorAll('#settled-dna-list .dna-card').length === 2);
+
+      // Switch to Site view: active settled is Story (/about), so / card has Carry from Story, /about card has none
+      await page.click('#view-site-btn');
+      await page.waitForSelector('.site-card[data-route="/"] iframe');
+      await page.waitForSelector('.site-card[data-route="/"] .site-card__carry');
+      assert.equal(await page.locator('.site-card[data-route="/about"] .site-card__carry').count(), 0);
+      assert.match(await page.locator('.site-card[data-route="/"] .site-card__carry').innerText(), /Carry from Story/);
+
+      // Mark live iframe with sentinel; switch active DNA card to Pricing (/) and click Carry on /about -> iframe MUST survive!
+      await page.evaluate(() => { document.querySelector('.site-card[data-route="/about"] iframe').dataset.sentinel = 'alive'; });
+      await page.locator('#settled-dna-list .dna-card', { hasText: 'Pricing' }).click();
+      await page.waitForSelector('.site-card[data-route="/about"] .site-card__carry');
+      assert.equal(await page.locator('.site-card[data-route="/"] .site-card__carry').count(), 0);
+      await page.click('.site-card[data-route="/about"] .site-card__carry');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="carry"]').length === 1);
+      const sentinel = await page.evaluate(() => document.querySelector('.site-card[data-route="/about"] iframe')?.dataset?.sentinel);
+      assert.equal(sentinel, 'alive', 'Site view live iframes must NOT be destroyed/reloaded on Carry or DNA switch');
+
+      // 6. BEM header menu toggle (site-header__nav-btn) & anchor #mobile-nav intact under Long copy, and aria-expanded intact under Short copy
+      await page.click('#view-page-btn');
+      await page.click('#route-label');
+      await page.click('#route-list button:has-text("/")');
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.querySelector('.site-header__nav-btn')));
+      await page.click('#inspect-btn');
+      await page.click('button[data-stress="long-copy"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
+      const longStress = await page.evaluate(() => {
+        const d = document.getElementById('review-frame').contentDocument;
+        return {
+          bemBtn: d.querySelector('.site-header__nav-btn')?.textContent?.trim(),
+          anchorToggle: d.querySelector('a[href="#mobile-nav"]')?.textContent?.trim(),
+        };
+      });
+      assert.equal(longStress.bemBtn, 'Open', 'BEM site-header__nav-btn must stay intact under Long copy');
+      assert.equal(longStress.anchorToggle, 'Nav', 'Hash anchor #mobile-nav menu toggle must stay intact under Long copy');
+
+      await page.click('button[data-stress="short-copy"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'short-copy');
+      const shortToggle = await page.evaluate(() => document.getElementById('review-frame').contentDocument.querySelector('[aria-expanded]')?.textContent?.trim());
+      assert.equal(shortToggle, 'Open navigation menu', 'Compact aria-expanded menu toggle must stay intact under Short copy');
+      await page.click('button[data-stress="real"]');
+      await page.click('#inspect-btn');
+
+      // Unpinning st-1 removes its captured PNG file from disk too
+      const capBefore = readStore(storePath).settledSections.find((s) => s.selector === '#pricing')?.capture;
+      assert.ok(capBefore && existsSync(path.join(dir, 'audit', capBefore)));
+      await page.locator('#settled-dna-list .dna-card', { hasText: 'Pricing' }).locator('.dna-card__unpin').click();
+      await page.waitForFunction(() => document.querySelectorAll('#settled-dna-list .dna-card').length === 1);
+      assert.equal(existsSync(path.join(dir, 'audit', capBefore)), false, 'Unpinning settled section should clean up its capture PNG');
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(errors, []);

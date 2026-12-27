@@ -157,6 +157,45 @@
     return false;
   }
 
+  function isCompactHeaderMenuToggle(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const header = el.closest?.('header, [role="banner"]');
+    if (!header) return false;
+    const ctrl = el.closest?.('button, summary, [role="button"], label, a[href^="#"]');
+    if (!ctrl || !header.contains(ctrl)) return false;
+    if (ctrl.closest?.('ul, ol')) return false;
+    const txt = String(ctrl.textContent || '').replace(/\s+/g, ' ').trim();
+    if (txt.length > 24) return false;
+    if (ctrl.tagName === 'A') {
+      const href = String(ctrl.getAttribute('href') || '').trim();
+      return txt.length <= 16 && /^#(?:menu|nav|navigation|drawer|mobile[-_]?nav)\b/i.test(href);
+    }
+    if (ctrl.tagName === 'SUMMARY' && ctrl.closest?.('details')) return true;
+    if (
+      ctrl.hasAttribute('aria-controls')
+      || ctrl.hasAttribute('aria-expanded')
+      || ctrl.hasAttribute('aria-haspopup')
+      || ctrl.hasAttribute('popovertarget')
+      || ctrl.hasAttribute('data-menu-toggle')
+      || ctrl.hasAttribute('data-nav-toggle')
+      || ctrl.hasAttribute('data-mobile-nav')
+      || ctrl.hasAttribute('data-drawer-toggle')
+    ) {
+      return true;
+    }
+    const meta = `${ctrl.className || ''} ${ctrl.id || ''} ${ctrl.getAttribute('aria-label') || ''}`;
+    if (
+      /(?:^|[\s_-])(?:hamburger|burger|(?:menu|nav|mobile|drawer)[-_](?:toggle|btn|button|trigger|open|close|control)|(?:open|close|toggle)[-_]?(?:menu|nav|drawer))(?=$|[\s_-])/i.test(meta)
+      || /(?:^|\s)menu(?=$|\s)/i.test(meta)
+    ) {
+      return true;
+    }
+    if (txt.length <= 16 && /^(?:menu|nav|navigation|close|fermer|ouvrir|menü|menú|toggle(?:\s+menu)?|open\s+menu|close\s+menu)$/i.test(txt)) {
+      return true;
+    }
+    return false;
+  }
+
   function expandTextRealistic(raw, el, idx, lang) {
     const bank = STRESS_COPY[lang] || STRESS_COPY.en;
     const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
@@ -164,7 +203,7 @@
     const trimmed = match ? match[2] : raw.trim();
     const trail = match ? match[3] : '';
     if (!shouldExpandText(trimmed)) return raw;
-    if (isHeaderBrandWordmark(el)) return raw;
+    if (isHeaderBrandWordmark(el) || isCompactHeaderMenuToggle(el)) return raw;
     const tag = (el?.tagName || '').toUpperCase();
     const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, header, [role="banner"], button'));
     const isHeading = /^H[1-6]$/.test(tag) || Boolean(el?.closest?.('h1,h2,h3,h4,h5,h6'));
@@ -202,7 +241,7 @@
     const trimmed = match ? match[2] : raw.trim();
     const trail = match ? match[3] : '';
     if (!shouldExpandText(trimmed)) return raw;
-    if (isHeaderBrandWordmark(el)) return raw;
+    if (isHeaderBrandWordmark(el) || isCompactHeaderMenuToggle(el)) return raw;
     const words = trimmed.split(/\s+/).filter(Boolean);
     const tag = (el?.tagName || '').toUpperCase();
     const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, button'));

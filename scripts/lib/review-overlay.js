@@ -480,6 +480,7 @@
         else if (act === 'remix-clear') this._clearRemixHover();
         else if (act === 'state-preview') this._setStatePreview(data.state || {});
         else if (act === 'read-sections') this._postSections();
+        else if (act === 'capture-section-dna') this._postSectionDna(data.selector, data.label || '');
         else if (act === 'apply-order') this._applySectionOrder(data.order || []);
         else if (act === 'reset-order') this._resetSectionOrder();
         else if (act === 'read-tuner') this._postTunerData();
@@ -1646,6 +1647,174 @@
       });
       try {
         window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
+      } catch {}
+    }
+
+    _extractSectionDna(selector, fallbackLabel = '') {
+      let el = null;
+      try { el = selector ? document.querySelector(selector) : null; } catch { el = null; }
+      if (!el || !el.isConnected) return null;
+      const cs = window.getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const ctx = sectionContextFor(el);
+
+      const primaryFont = (raw) => {
+        const first = String(raw || '').split(',')[0] || '';
+        return first.replace(/["']/g, '').trim().slice(0, 48);
+      };
+      const isTransparent = (raw) => !raw || raw === 'transparent' || /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0(?:\.0+)?\s*\)$/i.test(raw);
+      const visibleBgHex = (node) => {
+        let cur = node;
+        while (cur && cur.nodeType === 1) {
+          const bg = window.getComputedStyle(cur).backgroundColor;
+          if (!isTransparent(bg)) return this._cssColorToHex(bg) || bg;
+          cur = cur.parentElement;
+        }
+        return this._cssColorToHex(window.getComputedStyle(document.body).backgroundColor) || '#ffffff';
+      };
+
+      const groundAttr = el.getAttribute('data-ground') || el.getAttribute('data-surface') || '';
+      const bgHex = visibleBgHex(el);
+      const textHex = this._cssColorToHex(cs.color) || cs.color;
+      let accentHex = '';
+      const accentEl = el.querySelector('a.btn, button:not([disabled]), [class*="btn"], a[href]');
+      if (accentEl && !accentEl.closest('baseline-review-overlay')) {
+        const acs = window.getComputedStyle(accentEl);
+        const abg = !isTransparent(acs.backgroundColor) ? this._cssColorToHex(acs.backgroundColor) : null;
+        const afg = this._cssColorToHex(acs.color);
+        if (abg && abg !== bgHex && abg !== textHex) accentHex = abg;
+        else if (afg && afg !== textHex && afg !== bgHex) accentHex = afg;
+      }
+
+      const pxRound = (v) => {
+        const n = parseFloat(v);
+        return Number.isFinite(n) ? `${Math.round(n)}px` : '';
+      };
+      const padTop = pxRound(cs.paddingTop);
+      const padBottom = pxRound(cs.paddingBottom);
+      const padInline = pxRound(cs.paddingLeft);
+
+      let gapVal = cs.gap && cs.gap !== 'normal' && parseFloat(cs.gap) > 0 ? pxRound(cs.gap) : '';
+      let layoutHint = 'editorial stack';
+      const layoutCandidates = [el, ...Array.from(el.querySelectorAll('div, ul, ol')).slice(0, 12)];
+      for (const cand of layoutCandidates) {
+        if (cand.closest('baseline-review-overlay')) continue;
+        const lcs = window.getComputedStyle(cand);
+        if (!gapVal && lcs.gap && lcs.gap !== 'normal' && parseFloat(lcs.gap) > 0) {
+          gapVal = pxRound(lcs.gap);
+        }
+        if (layoutHint === 'editorial stack') {
+          if (lcs.display.includes('grid')) {
+            const cols = lcs.gridTemplateColumns ? lcs.gridTemplateColumns.split(/\s+/).filter((c) => c && c !== 'none').length : 0;
+            if (cols >= 2) layoutHint = cols === 2 ? 'split 2-col' : `grid ${cols}-col`;
+          } else if (lcs.display.includes('flex') && lcs.flexDirection === 'row' && cand.children.length >= 2) {
+            layoutHint = 'horizontal flex';
+          }
+        }
+      }
+
+      const headEl = el.querySelector('h1, h2, h3');
+      const bodyEl = el.querySelector('p, li') || el;
+      const hcs = headEl ? window.getComputedStyle(headEl) : null;
+      const bcs = window.getComputedStyle(bodyEl);
+      const dispPx = hcs ? parseFloat(hcs.fontSize) : NaN;
+      const bodyPx = parseFloat(bcs.fontSize);
+      const ratio = Number.isFinite(dispPx) && Number.isFinite(bodyPx) && bodyPx > 0
+        ? `${(dispPx / bodyPx).toFixed(1)}×`
+        : '';
+      const typeScale = {
+        ...(hcs ? {
+          displayFamily: primaryFont(hcs.fontFamily),
+          displaySize: pxRound(hcs.fontSize),
+          displayWeight: String(hcs.fontWeight || ''),
+          displayLineHeight: hcs.lineHeight && hcs.lineHeight !== 'normal' ? pxRound(hcs.lineHeight) : '',
+        } : {}),
+        bodyFamily: primaryFont(bcs.fontFamily),
+        bodySize: pxRound(bcs.fontSize),
+        bodyLineHeight: bcs.lineHeight && bcs.lineHeight !== 'normal' ? pxRound(bcs.lineHeight) : '',
+        ...(ratio ? { ratio } : {}),
+      };
+
+      const surfaceProbe = el.querySelector('.card, article, [class*="card"], figure') || el;
+      const scs = window.getComputedStyle(surfaceProbe);
+      const bWidth = parseFloat(scs.borderTopWidth) || parseFloat(cs.borderTopWidth) || 0;
+      const bStyle = parseFloat(scs.borderTopWidth) > 0 ? scs.borderTopStyle : cs.borderTopStyle;
+      const bColorRaw = parseFloat(scs.borderTopWidth) > 0 ? scs.borderTopColor : cs.borderTopColor;
+      const bColor = this._cssColorToHex(bColorRaw) || bColorRaw;
+      const borderStr = bWidth > 0 && bStyle && bStyle !== 'none' ? `${Math.round(bWidth)}px ${bStyle} ${bColor}` : 'none';
+      const radPx = Math.round(parseFloat(scs.borderTopLeftRadius) || parseFloat(cs.borderTopLeftRadius) || 0);
+      const shadowRaw = scs.boxShadow && scs.boxShadow !== 'none' ? scs.boxShadow : (cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow : '');
+      const surface = {
+        border: borderStr,
+        radius: `${radPx}px`,
+        shadow: shadowRaw ? 'elevated' : 'none',
+      };
+
+      const mediaNodes = Array.from(el.querySelectorAll('img, video')).filter((m) => {
+        if (m.closest('baseline-review-overlay')) return false;
+        const mr = m.getBoundingClientRect();
+        return mr.width >= 32 && mr.height >= 32;
+      });
+      let media = { count: 0, treatment: 'Typographic (no media)' };
+      if (mediaNodes.length) {
+        const first = mediaNodes[0];
+        const mr = first.getBoundingClientRect();
+        const mcs = window.getComputedStyle(first);
+        const ar = mr.height > 0 ? mr.width / mr.height : 0;
+        const known = [[16 / 9, '16:9'], [16 / 10, '16:10'], [3 / 2, '3:2'], [4 / 3, '4:3'], [1, '1:1'], [4 / 5, '4:5'], [3 / 4, '3:4']];
+        let aspect = '';
+        if (ar > 0) {
+          const hit = known.find(([val]) => Math.abs(val - ar) < 0.08);
+          aspect = hit ? hit[1] : `${ar.toFixed(2)}:1`;
+        }
+        const mRad = Math.round(parseFloat(mcs.borderTopLeftRadius) || 0);
+        const fit = mcs.objectFit && mcs.objectFit !== 'fill' ? mcs.objectFit : 'natural';
+        const parts = [`${mediaNodes.length} ${mediaNodes.length === 1 ? 'visual' : 'visuals'}`, aspect, fit, mRad > 0 ? `r ${mRad}px` : 'square'].filter(Boolean);
+        media = { count: mediaNodes.length, aspect, radius: `${mRad}px`, fit, treatment: parts.join(' · ') };
+      }
+
+      const isOffscreen = r.bottom <= 16 || r.top >= window.innerHeight - 16;
+      const targetScrollY = isOffscreen
+        ? Math.max(0, Math.round(r.top + window.scrollY - 24))
+        : Math.round(window.scrollY);
+      const boxTop = isOffscreen
+        ? Math.round((r.top + window.scrollY) - targetScrollY)
+        : Math.round(r.top);
+
+      return {
+        route: currentRoute(),
+        selector: ctx.sectionSelector || selector,
+        label: fallbackLabel || ctx.sectionLabel || selector,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        scrollY: targetScrollY,
+        box: { x: Math.round(r.left), y: boxTop, width: Math.round(r.width), height: Math.round(r.height) },
+        source: sourceFor(el),
+        dna: {
+          ground: {
+            ...(groundAttr ? { attr: groundAttr } : {}),
+            bg: bgHex,
+            text: textHex,
+            ...(accentHex ? { accent: accentHex } : {}),
+          },
+          rhythm: {
+            ...(padTop ? { paddingTop: padTop } : {}),
+            ...(padBottom ? { paddingBottom: padBottom } : {}),
+            ...(padInline ? { paddingInline: padInline } : {}),
+            ...(gapVal ? { gap: gapVal } : {}),
+          },
+          typeScale,
+          surface,
+          media,
+          layoutHint,
+        },
+      };
+    }
+
+    _postSectionDna(selector, fallbackLabel = '') {
+      const payload = this._extractSectionDna(selector, fallbackLabel);
+      if (!payload) return;
+      try {
+        window.parent.postMessage({ type: 'baseline-review:section-dna', payload }, window.location.origin);
       } catch {}
     }
 
