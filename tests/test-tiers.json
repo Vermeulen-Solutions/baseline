@@ -582,5 +582,9 @@
   "wayfinding.test.mjs": {
     "tier": "unit",
     "reason": "Zero-JS Pagination and Breadcrumbs helpers (range windowing, ellipsis suppression, URL sanitization, localized labels, BreadcrumbList JSON-LD and XSS escaping), zero-script markup contracts, and strict CSS guardrails; no browser"
+  },
+  "handover-policy.test.mjs": {
+    "tier": "unit",
+    "reason": "Handover policy role/field/block/delete/editedBy/MCP-draft-only evaluation, real EmDash HookPipeline hook contract execution, editor-ui Section Map formatting, and admin CSS contract/guardrail checks; no browser or database"
   }
 }

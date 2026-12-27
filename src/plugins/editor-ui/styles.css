@@ -19,4 +19,15 @@
   .site-help .site-help-toc { display: block; columns: 2 14rem; }
   @container (max-width: 34rem) { .site-help .site-help-toc { columns: 1; } }
   .site-help section { padding-top: .75rem; border-top: 1px solid var(--color-kumo-line); scroll-margin-top: 4rem; }
+  .site-section-map { container-type: inline-size; display: grid; gap: .6rem; color: var(--text-color-kumo-default); }
+  .site-section-map-list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+  .site-section-map-item { display: grid; gap: .3rem; padding: .45rem .55rem; border: 1px solid var(--color-kumo-line); border-radius: .375rem; background: var(--color-kumo-base); font-size: .825rem; }
+  .site-section-map-row { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); align-items: baseline; gap: .4rem; }
+  .site-section-map-index { color: var(--text-color-kumo-subtle); font-variant-numeric: tabular-nums; text-align: right; }
+  .site-section-map-title { display: grid; gap: .1rem; min-width: 0; }
+  .site-section-map-title strong { overflow-wrap: anywhere; }
+  .site-section-map-excerpt { color: var(--text-color-kumo-subtle); font-size: .775rem; overflow-wrap: anywhere; }
+  .site-section-map-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .site-section-map-badge { display: inline-flex; align-items: center; padding: .1rem .4rem; border: 1px solid var(--color-kumo-line); border-radius: .25rem; font-size: .725rem; color: var(--text-color-kumo-subtle); }
+  .site-section-map-badge.is-lock { border-color: var(--color-kumo-accent); color: var(--text-color-kumo-default); }
 }

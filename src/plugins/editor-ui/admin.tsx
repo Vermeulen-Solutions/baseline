@@ -1,6 +1,7 @@
 import React from 'react';
-import { CHOICES, DEFAULT_LOCALE, HELP, PLACES, PLACES_COLLECTION, TASKS, TEXT, VALUE_COLUMNS } from './config';
-import { choiceLabel, choiceOptions, entryLocale } from './labels';
+import { CHOICES, DEFAULT_LOCALE, HELP, PLACES, PLACES_COLLECTION, SECTION_MAP, TASKS, TEXT, VALUE_COLUMNS } from './config.ts';
+import { choiceLabel, choiceOptions, entryLocale } from './labels.ts';
+import { summarizeSectionMap } from './section-map.ts';
 import './styles.css';
 
 type Option = { value: string; label: string };
@@ -37,6 +38,66 @@ function PlacePanel({ entry }: { entry: { slug?: string | null } }) {
   return <p className="site-panel-text">{place.place}. <a href={place.path} target="_blank" rel="noopener noreferrer">{TEXT.viewPage}</a></p>;
 }
 
+type SectionMapPanelProps = {
+  collection: string;
+  locale?: string;
+  entry: { id?: string; slug?: string | null; locale?: string | null; data?: Record<string, unknown> };
+  editorDraft?: { get(): { fields: Record<string, unknown> } };
+  sectionMap?: typeof SECTION_MAP;
+  choices?: typeof CHOICES;
+};
+
+export function SectionMapPanel({
+  collection,
+  locale,
+  entry,
+  editorDraft,
+  sectionMap = SECTION_MAP,
+  choices = CHOICES,
+}: SectionMapPanelProps) {
+  const config = sectionMap[collection];
+  if (!config) return null;
+  let data = entry.data;
+  try {
+    const draftFields = editorDraft?.get()?.fields;
+    if (draftFields) data = { ...entry.data, ...draftFields };
+  } catch {
+    // Fall back to saved entry data if draft snapshot is unavailable.
+  }
+  const summary = summarizeSectionMap({ id: entry.id, slug: entry.slug, locale: entry.locale ?? locale, data }, config, choices);
+  return <div className="site-section-map">
+    {summary.items.length === 0 ? (
+      <p className="site-panel-text">{TEXT.sectionMapEmpty}</p>
+    ) : (
+      <ol className="site-section-map-list">
+        {summary.items.map(item => (
+          <li key={`${item.key}-${item.index}`} className="site-section-map-item">
+            <div className="site-section-map-row">
+              <span className="site-section-map-index">{item.index}</span>
+              <span className="site-section-map-title">
+                <strong>{item.label}</strong>
+                {item.title && <span className="site-section-map-excerpt">{item.title}</span>}
+              </span>
+            </div>
+            {(item.ground || item.spacing || item.lock) && (
+              <div className="site-section-map-badges">
+                {item.ground && <span className="site-section-map-badge">{TEXT.sectionMapGround}: {item.ground.label}</span>}
+                {item.spacing && <span className="site-section-map-badge">{TEXT.sectionMapSpacing}: {item.spacing.label}</span>}
+                {item.lock && <span className="site-section-map-badge is-lock">{item.lock}</span>}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    )}
+    {summary.previewUrl && (
+      <p className="site-panel-text">
+        <a href={summary.previewUrl} target="_blank" rel="noopener noreferrer">{TEXT.viewPage}</a>
+      </p>
+    )}
+  </div>;
+}
+
 function StartWidget() {
   return <ul className="site-start">
     {TASKS.map(task => {
@@ -66,6 +127,10 @@ export const contentListColumns = [
   ...VALUE_COLUMNS.map(([collection, field, label]) => ({ id: `${collection}-${field}`, label, cell: valueCell(field), collections: [collection], order: 10 })),
   ...(PLACES_COLLECTION ? [{ id: 'place', label: TEXT.placesColumn, cell: PlaceCell, collections: [PLACES_COLLECTION], order: 10 }] : []),
 ];
-export const contentEditorPanels = PLACES_COLLECTION ? [{ id: 'place', title: TEXT.placesPanel, component: PlacePanel, collections: [PLACES_COLLECTION], order: 5 }] : [];
+const sectionMapCollections = Object.keys(SECTION_MAP);
+export const contentEditorPanels = [
+  ...(PLACES_COLLECTION ? [{ id: 'place', title: TEXT.placesPanel, component: PlacePanel, collections: [PLACES_COLLECTION], order: 5 }] : []),
+  ...(sectionMapCollections.length ? [{ id: 'section-map', title: TEXT.sectionMapPanel, component: SectionMapPanel, collections: sectionMapCollections, order: 6 }] : []),
+];
 export const pages = { '/': HelpPage };
 export const widgets = { start: StartWidget };
