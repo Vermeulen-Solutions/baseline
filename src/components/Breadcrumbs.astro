@@ -1,0 +1,263 @@
+---
+/* eslint-disable astro/jsx-a11y/no-redundant-roles */
+/**
+ * Zero-JS accessible breadcrumb trail wayfinding primitive.
+ *
+ * - Renders a semantic `<nav aria-label>` with an `<ol role="list">` list and
+ *   0 KB of client JavaScript.
+ * - Marks the current/final crumb with `aria-current="page"` and renders it as
+ *   plain text by default (`linkCurrent={false}`) even when `href` is present
+ *   for structured data.
+ * - Renders separators with `aria-hidden="true"` inside each non-final `<li>`
+ *   so assistive technology reads the exact trail length.
+ * - Supports opt-in `BreadcrumbList` JSON-LD emission aligned with
+ *   `src/lib/structured-data.ts`, localized `labels`, RTL-aware logical CSS,
+ *   and zero-specificity `:where()` styles in `@layer components`.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import {
+  buildBreadcrumbListGraph,
+  normalizeBreadcrumbItems,
+  resolveBreadcrumbsLabels,
+  serializeBreadcrumbJsonLd,
+  type BreadcrumbItem,
+  type BreadcrumbsLabels,
+} from '../lib/breadcrumbs';
+
+export interface Props extends Omit<HTMLAttributes<'nav'>, 'children'> {
+  /** Ordered trail from site root to the current page. */
+  items: readonly BreadcrumbItem[];
+  /** Convenience shorthand for `labels.nav`. */
+  label?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<BreadcrumbsLabels>;
+  /** Separator style: `'slash'` (`/`), `'chevron'` (RTL-aware SVG), or a custom decorative string. */
+  separator?: 'slash' | 'chevron' | (string & {});
+  /** Keep the current item linked when it has an `href` (default `false`: plain text). */
+  linkCurrent?: boolean;
+  /** Emit a `<script type="application/ld+json">` `BreadcrumbList` graph (default `false`). */
+  structuredData?: boolean;
+  /** Base site URL for resolving relative hrefs in JSON-LD (defaults to `Astro.site?.href`). */
+  siteUrl?: string;
+  /** Fallback URL for the final item in JSON-LD when it omits `href` (defaults to `Astro.url?.pathname`). */
+  currentUrl?: string;
+  class?: string;
+}
+
+const {
+  items = [],
+  label,
+  labels: labelOverrides,
+  separator = 'slash',
+  linkCurrent = false,
+  structuredData = false,
+  siteUrl,
+  currentUrl,
+  'aria-label': ariaLabelAttr,
+  class: className,
+  ...rest
+} = Astro.props as Props;
+
+const resolvedLabels = resolveBreadcrumbsLabels(
+  labelOverrides,
+  label ?? (typeof ariaLabelAttr === 'string' ? ariaLabelAttr : undefined),
+);
+
+const normalizedItems = normalizeBreadcrumbItems(items);
+const resolvedSiteUrl = siteUrl ?? Astro.site?.href;
+const resolvedCurrentUrl = currentUrl ?? Astro.url?.pathname;
+
+const jsonLdGraph = structuredData
+  ? buildBreadcrumbListGraph(normalizedItems, {
+      siteUrl: resolvedSiteUrl,
+      currentUrl: resolvedCurrentUrl,
+    })
+  : undefined;
+
+const serializedJsonLd = jsonLdGraph
+  ? serializeBreadcrumbJsonLd(jsonLdGraph as unknown as Record<string, unknown>)
+  : undefined;
+
+const isChevronSeparator = separator === 'chevron';
+const separatorText = separator === 'slash' ? '/' : separator;
+---
+
+{normalizedItems.length > 0 && (
+  <nav
+    class:list={['breadcrumbs', className]}
+    aria-label={resolvedLabels.nav}
+    data-breadcrumbs
+    {...rest}
+  >
+    <ol class="breadcrumbs__list" role="list">
+      {normalizedItems.map((item, index) => {
+        const isLast = index === normalizedItems.length - 1;
+        const shouldLink = Boolean(item.href) && (!item.current || linkCurrent);
+
+        return (
+          <li class:list={['breadcrumbs__item', item.current && 'breadcrumbs__item--current']}>
+            {shouldLink ? (
+              <a
+                class:list={['breadcrumbs__link', item.current && 'breadcrumbs__current']}
+                href={item.href}
+                aria-current={item.current ? 'page' : undefined}
+              >
+                {item.label}
+              </a>
+            ) : item.current ? (
+              <span class="breadcrumbs__current" aria-current="page">
+                {item.label}
+              </span>
+            ) : (
+              <span class="breadcrumbs__text">
+                {item.label}
+              </span>
+            )}
+            {!isLast && (
+              <span class="breadcrumbs__separator" aria-hidden="true">
+                {isChevronSeparator ? (
+                  <svg
+                    class="breadcrumbs__separator-icon"
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M6 3.5L10.5 8L6 12.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  separatorText
+                )}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  </nav>
+)}
+
+{serializedJsonLd && (
+  <script is:inline type="application/ld+json" set:html={serializedJsonLd} />
+)}
+
+<style is:global>
+  @layer components {
+    :where(.breadcrumbs) {
+      --breadcrumbs-gap: var(--spacing-3xs);
+      --breadcrumbs-text: var(--color-text);
+      --breadcrumbs-muted: var(--color-muted);
+      --breadcrumbs-separator: var(--color-subtle, var(--color-muted));
+      --breadcrumbs-action: var(--color-action);
+      --breadcrumbs-focus: var(--color-focus);
+      --breadcrumbs-radius: var(--radius-control);
+
+      margin: 0;
+      max-inline-size: 100%;
+      font-size: var(--text-step--1);
+      line-height: 1.4;
+    }
+
+    :where(.breadcrumbs__list) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      row-gap: var(--spacing-3xs);
+      column-gap: var(--breadcrumbs-gap);
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    :where(.breadcrumbs__item) {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--breadcrumbs-gap);
+      margin: 0;
+      padding: 0;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.breadcrumbs__link),
+    :where(.breadcrumbs__current),
+    :where(.breadcrumbs__text) {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 1.75rem;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.breadcrumbs__link) {
+      color: var(--breadcrumbs-muted);
+      text-decoration: underline;
+      text-decoration-color: transparent;
+      text-underline-offset: 0.18em;
+      border-radius: var(--breadcrumbs-radius);
+    }
+
+    :where(.breadcrumbs__current) {
+      color: var(--breadcrumbs-text);
+    }
+
+    :where(.breadcrumbs__text) {
+      color: var(--breadcrumbs-muted);
+    }
+
+    :where(.breadcrumbs__separator) {
+      display: inline-flex;
+      align-items: center;
+      color: var(--breadcrumbs-separator);
+      user-select: none;
+      flex: none;
+    }
+
+    :where(.breadcrumbs__separator-icon) {
+      inline-size: 0.875em;
+      block-size: 0.875em;
+    }
+
+    :where(.breadcrumbs__separator-icon:dir(rtl)),
+    :where([dir="rtl"] .breadcrumbs__separator-icon) {
+      transform: scaleX(-1);
+    }
+
+    @media (hover: hover) {
+      :where(.breadcrumbs__link:hover) {
+        color: var(--breadcrumbs-action);
+        text-decoration-color: currentColor;
+      }
+    }
+
+    :where(.breadcrumbs__link:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--breadcrumbs-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.breadcrumbs__link) {
+        transition:
+          color var(--duration-fast) var(--ease-smooth),
+          text-decoration-color var(--duration-fast) var(--ease-smooth);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.breadcrumbs__link) {
+        color: LinkText;
+      }
+
+      :where(.breadcrumbs__current) {
+        color: CanvasText;
+      }
+    }
+  }
+</style>

@@ -1,0 +1,404 @@
+---
+/* eslint-disable astro/jsx-a11y/no-redundant-roles */
+/**
+ * Zero-JS accessible pagination wayfinding primitive.
+ *
+ * - Renders a semantic `<nav aria-label>` with an `<ol role="list">` list and
+ *   0 KB of client JavaScript.
+ * - Marks the active page with `aria-current="page"` (non-linked), sets
+ *   `rel="prev"` and `rel="next"` on active boundary links, and renders
+ *   disabled boundary controls as non-linked text rather than dead `<a href="#">`.
+ * - Supports windowed ellipses (`siblingCount`, `boundaryCount`), localized
+ *   `labels`, RTL-aware logical CSS, and zero-specificity `:where()` styles in
+ *   `@layer components` bound to Baseline tokens.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import {
+  buildPaginationModel,
+  formatPaginationLabel,
+  resolvePaginationLabels,
+  type PaginationLabels,
+} from '../lib/pagination';
+
+export interface Props extends Omit<HTMLAttributes<'nav'>, 'children'> {
+  /** Current 1-based page number. */
+  currentPage: number;
+  /** Total number of pages. */
+  totalPages: number;
+  /** Function returning the URL for a 1-based page number. */
+  hrefForPage?: (page: number) => string | undefined | null;
+  /** Array of page URLs indexed by `page - 1`. */
+  pageUrls?: readonly (string | undefined | null)[];
+  /** URL template containing `{page}` (e.g. `'/posts/page/{page}/'` or `'?page={page}'`). */
+  urlTemplate?: string;
+  /** Optional explicit URL for page 1 (for example `'/posts/'` when `urlTemplate` is `'/posts/page/{page}/'`). */
+  firstPageUrl?: string;
+  /** Number of sibling pages on each side of the current page (default `1`). */
+  siblingCount?: number;
+  /** Number of pages anchored at each end (default `1`). */
+  boundaryCount?: number;
+  /** Render previous and next controls (default `true`). */
+  showPrevNext?: boolean;
+  /** Render numbered page items (default `true`). */
+  showPageNumbers?: boolean;
+  /** Hide the entire navigation when `totalPages <= 1` (default `true`). */
+  hideSinglePage?: boolean;
+  /** Convenience shorthand for `labels.nav`. */
+  label?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<PaginationLabels>;
+  class?: string;
+}
+
+const {
+  currentPage,
+  totalPages,
+  hrefForPage,
+  pageUrls,
+  urlTemplate,
+  firstPageUrl,
+  siblingCount = 1,
+  boundaryCount = 1,
+  showPrevNext = true,
+  showPageNumbers = true,
+  hideSinglePage = true,
+  label,
+  labels: labelOverrides,
+  'aria-label': ariaLabelAttr,
+  class: className,
+  ...rest
+} = Astro.props as Props;
+
+const resolvedLabels = resolvePaginationLabels(
+  labelOverrides,
+  label ?? (typeof ariaLabelAttr === 'string' ? ariaLabelAttr : undefined),
+);
+
+const model = buildPaginationModel({
+  currentPage,
+  totalPages,
+  hrefForPage,
+  pageUrls,
+  urlTemplate,
+  firstPageUrl,
+  siblingCount,
+  boundaryCount,
+  hideSinglePage,
+});
+---
+
+{model.shouldRender && (
+  <nav
+    class:list={['pagination', className]}
+    aria-label={resolvedLabels.nav}
+    data-pagination
+    {...rest}
+  >
+    <ol class="pagination__list" role="list">
+      {showPrevNext && (
+        <li class:list={['pagination__item', 'pagination__item--prev', model.previous.disabled && 'pagination__item--disabled']}>
+          {!model.previous.disabled && model.previous.href ? (
+            <a
+              class="pagination__link pagination__prev"
+              href={model.previous.href}
+              rel="prev"
+            >
+              <svg
+                class="pagination__icon"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M10 3.5L5.5 8L10 12.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="pagination__control-label">{resolvedLabels.previous}</span>
+            </a>
+          ) : (
+            <span
+              class="pagination__control pagination__prev pagination__control--disabled"
+              data-pagination-disabled="true"
+            >
+              <svg
+                class="pagination__icon"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M10 3.5L5.5 8L10 12.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="pagination__control-label">{resolvedLabels.previous}</span>
+            </span>
+          )}
+        </li>
+      )}
+
+      {showPageNumbers && model.items.map((item) => {
+        if (item.type === 'ellipsis') {
+          return (
+            <li class="pagination__item pagination__item--ellipsis" data-pagination-ellipsis={item.id}>
+              <span class="pagination__ellipsis" aria-hidden="true">&hellip;</span>
+              <span class="pagination__sr-only">{resolvedLabels.ellipsis}</span>
+            </li>
+          );
+        }
+
+        if (item.current) {
+          return (
+            <li class="pagination__item pagination__item--current">
+              <span class="pagination__current" aria-current="page">
+                <span class="pagination__sr-only">
+                  {formatPaginationLabel(resolvedLabels.currentPage, item.page, model.totalPages)}
+                </span>
+                <span aria-hidden="true">{item.page}</span>
+              </span>
+            </li>
+          );
+        }
+
+        if (item.href) {
+          return (
+            <li class="pagination__item">
+              <a
+                class="pagination__link pagination__page"
+                href={item.href}
+                aria-label={formatPaginationLabel(resolvedLabels.page, item.page, model.totalPages)}
+              >
+                {item.page}
+              </a>
+            </li>
+          );
+        }
+
+        return (
+          <li class="pagination__item pagination__item--disabled">
+            <span
+              class="pagination__control pagination__page pagination__control--disabled"
+              data-pagination-disabled="true"
+            >
+              {item.page}
+            </span>
+          </li>
+        );
+      })}
+
+      {showPrevNext && (
+        <li class:list={['pagination__item', 'pagination__item--next', model.next.disabled && 'pagination__item--disabled']}>
+          {!model.next.disabled && model.next.href ? (
+            <a
+              class="pagination__link pagination__next"
+              href={model.next.href}
+              rel="next"
+            >
+              <span class="pagination__control-label">{resolvedLabels.next}</span>
+              <svg
+                class="pagination__icon"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M6 3.5L10.5 8L6 12.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+          ) : (
+            <span
+              class="pagination__control pagination__next pagination__control--disabled"
+              data-pagination-disabled="true"
+            >
+              <span class="pagination__control-label">{resolvedLabels.next}</span>
+              <svg
+                class="pagination__icon"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M6 3.5L10.5 8L6 12.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+          )}
+        </li>
+      )}
+    </ol>
+  </nav>
+)}
+
+<style is:global>
+  @layer components {
+    :where(.pagination) {
+      --pagination-gap: var(--spacing-3xs);
+      --pagination-surface: var(--color-surface);
+      --pagination-text: var(--color-text);
+      --pagination-muted: var(--color-muted);
+      --pagination-border: var(--color-border);
+      --pagination-action: var(--color-action);
+      --pagination-on-action: var(--color-on-action);
+      --pagination-focus: var(--color-focus);
+      --pagination-radius: var(--radius-control);
+      --pagination-min-size: 2.75rem;
+
+      margin: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.pagination__list) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--pagination-gap);
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    :where(.pagination__item) {
+      margin: 0;
+      padding: 0;
+      min-inline-size: 0;
+    }
+
+    :where(.pagination__link),
+    :where(.pagination__control),
+    :where(.pagination__current) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacing-3xs);
+      min-inline-size: var(--pagination-min-size);
+      min-block-size: var(--pagination-min-size);
+      padding-block: var(--spacing-3xs);
+      padding-inline: var(--spacing-2xs);
+      font-size: var(--text-step--1);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      border: 1px solid var(--pagination-border);
+      border-radius: var(--pagination-radius);
+      text-decoration: none;
+    }
+
+    :where(.pagination__link) {
+      color: var(--pagination-text);
+      background-color: var(--pagination-surface);
+    }
+
+    :where(.pagination__current) {
+      color: var(--pagination-on-action);
+      background-color: var(--pagination-action);
+      border-color: var(--pagination-action);
+    }
+
+    :where(.pagination__control--disabled) {
+      color: var(--pagination-muted);
+      background-color: transparent;
+      border-color: var(--pagination-border);
+      cursor: default;
+      user-select: none;
+    }
+
+    :where(.pagination__ellipsis) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 2rem;
+      min-block-size: var(--pagination-min-size);
+      padding-inline: var(--spacing-3xs);
+      color: var(--pagination-muted);
+      line-height: 1;
+      user-select: none;
+    }
+
+    :where(.pagination__icon) {
+      flex: none;
+      inline-size: 1em;
+      block-size: 1em;
+    }
+
+    :where(.pagination__icon:dir(rtl)),
+    :where([dir="rtl"] .pagination__icon) {
+      transform: scaleX(-1);
+    }
+
+    :where(.pagination__sr-only) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (hover: hover) {
+      :where(.pagination__link:hover) {
+        color: var(--pagination-action);
+        border-color: var(--pagination-action);
+        background-color: color-mix(in oklch, var(--pagination-action) 8%, var(--pagination-surface));
+      }
+    }
+
+    :where(.pagination__link:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--pagination-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.pagination__link) {
+        transition:
+          color var(--duration-fast) var(--ease-smooth),
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.pagination__current) {
+        background-color: Highlight;
+        color: HighlightText;
+        border-color: Highlight;
+        forced-color-adjust: none;
+      }
+
+      :where(.pagination__control--disabled) {
+        color: GrayText;
+        border-color: GrayText;
+      }
+    }
+  }
+</style>

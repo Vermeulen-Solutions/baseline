@@ -43,6 +43,8 @@ let cardMod;
 let sectionMod;
 let containerMod;
 let disclosureMod;
+let paginationMod;
+let breadcrumbsMod;
 
 test.before(async () => {
   // Use a minimal CMS-free configuration (configFile: false) so primitive rendering tests retain isolation
@@ -58,6 +60,8 @@ test.before(async () => {
   sectionMod = await server.ssrLoadModule('./src/components/Section.astro');
   containerMod = await server.ssrLoadModule('./src/components/Container.astro');
   disclosureMod = await server.ssrLoadModule('./src/components/Disclosure.astro');
+  paginationMod = await server.ssrLoadModule('./src/components/Pagination.astro');
+  breadcrumbsMod = await server.ssrLoadModule('./src/components/Breadcrumbs.astro');
 });
 
 test.after(async () => {
@@ -236,4 +240,136 @@ test('Disclosure renders accessible native details and summary with synchronized
   assert.ok(hasClass(body, 'disclosure__body'), 'Body must have .disclosure__body class');
   assert.equal(getAttr(body, 'data-editorial-content'), '');
   assert.match(getTextContent(body), /A multi-profile Astro starter\./);
+});
+
+test('Pagination renders zero-JS nav/ol, rel prev/next, aria-current, ellipses, and non-linked disabled controls', async () => {
+  const middleHtml = await container.renderToString(paginationMod.default, {
+    props: {
+      id: 'archive-pagination',
+      currentPage: 5,
+      totalPages: 12,
+      firstPageUrl: '/posts/',
+      urlTemplate: '/posts/page/{page}/',
+      labels: {
+        nav: 'Pagination des articles',
+        previous: 'Précédent',
+        next: 'Suivant',
+        page: 'Page {page} sur {total}',
+        ellipsis: 'Autres pages',
+      },
+      'data-testid': 'pg-middle',
+    },
+  });
+
+  const middleDoc = parse(middleHtml);
+  assert.equal(queryAll(middleDoc, n => n.tagName === 'script').length, 0, 'Pagination must emit zero script tags');
+  const nav = queryOne(middleDoc, n => n.tagName === 'nav');
+  assert.ok(nav, 'Pagination must render <nav>');
+  assert.equal(getAttr(nav, 'id'), 'archive-pagination');
+  assert.equal(getAttr(nav, 'aria-label'), 'Pagination des articles');
+  assert.equal(getAttr(nav, 'data-testid'), 'pg-middle');
+
+  const ol = queryOne(nav, n => n.tagName === 'ol');
+  assert.ok(ol, 'Pagination must render <ol>');
+  assert.equal(getAttr(ol, 'role'), 'list');
+
+  const prevLink = queryOne(nav, n => n.tagName === 'a' && getAttr(n, 'rel') === 'prev');
+  assert.ok(prevLink, 'Middle page must render rel="prev" link');
+  assert.equal(getAttr(prevLink, 'href'), '/posts/page/4/');
+
+  const nextLink = queryOne(nav, n => n.tagName === 'a' && getAttr(n, 'rel') === 'next');
+  assert.ok(nextLink, 'Middle page must render rel="next" link');
+  assert.equal(getAttr(nextLink, 'href'), '/posts/page/6/');
+
+  const currentNodes = queryAll(nav, n => getAttr(n, 'aria-current') === 'page');
+  assert.equal(currentNodes.length, 1, 'Exactly one item carries aria-current="page"');
+  assert.equal(currentNodes[0].tagName, 'span', 'Current page renders as non-linked span');
+  assert.match(getTextContent(currentNodes[0]), /Page 5 sur 12/);
+
+  const pageOneLink = queryOne(nav, n => n.tagName === 'a' && getAttr(n, 'href') === '/posts/');
+  assert.ok(pageOneLink, 'Page 1 must honor firstPageUrl');
+  assert.equal(getAttr(pageOneLink, 'aria-label'), 'Page 1 sur 12');
+
+  const ellipses = queryAll(nav, n => getAttr(n, 'data-pagination-ellipsis') !== undefined);
+  assert.equal(ellipses.length, 2, 'Middle page of 12 must render both start and end ellipses');
+
+  // First page: Previous is non-linked disabled control, no dead <a href="#">
+  const firstHtml = await container.renderToString(paginationMod.default, {
+    props: { currentPage: 1, totalPages: 4, urlTemplate: '?page={page}' },
+  });
+  const firstDoc = parse(firstHtml);
+  assert.equal(queryAll(firstDoc, n => n.tagName === 'a' && getAttr(n, 'rel') === 'prev').length, 0);
+  assert.equal(queryAll(firstDoc, n => n.tagName === 'a' && getAttr(n, 'href') === '#').length, 0);
+  const disabledPrev = queryOne(firstDoc, n => n.tagName === 'span' && getAttr(n, 'data-pagination-disabled') === 'true');
+  assert.ok(disabledPrev, 'Disabled previous control renders as a non-linked span');
+
+  // Single page hidden by default
+  const singleHtml = await container.renderToString(paginationMod.default, {
+    props: { currentPage: 1, totalPages: 1, urlTemplate: '?page={page}' },
+  });
+  assert.equal(queryOne(parse(singleHtml), n => n.tagName === 'nav'), null, 'Single-page pagination is hidden by default');
+});
+
+test('Breadcrumbs renders zero-JS nav/ol, plain-text current item, aria-hidden separators, and opt-in XSS-safe JSON-LD', async () => {
+  const html = await container.renderToString(breadcrumbsMod.default, {
+    props: {
+      id: 'article-breadcrumbs',
+      label: 'Fil d’Ariane',
+      separator: 'chevron',
+      structuredData: true,
+      siteUrl: 'https://example.test',
+      items: [
+        { label: 'Accueil', href: '/' },
+        { label: 'Guides', href: '/guides/' },
+        { label: 'Balise </script><script>alert(1)</script>', href: '/guides/wayfinding/' },
+      ],
+      'data-testid': 'bc-trail',
+    },
+  });
+
+  const doc = parse(html);
+  const nav = queryOne(doc, n => n.tagName === 'nav');
+  assert.ok(nav, 'Breadcrumbs must render <nav>');
+  assert.equal(getAttr(nav, 'id'), 'article-breadcrumbs');
+  assert.equal(getAttr(nav, 'aria-label'), 'Fil d’Ariane');
+  assert.equal(getAttr(nav, 'data-testid'), 'bc-trail');
+
+  const items = queryAll(nav, n => n.tagName === 'li');
+  assert.equal(items.length, 3, 'List item count matches trail items without extra separator list items');
+
+  const separators = queryAll(nav, n => hasClass(n, 'breadcrumbs__separator'));
+  assert.equal(separators.length, 2, 'Two separators rendered between three crumbs');
+  for (const sep of separators) {
+    assert.equal(getAttr(sep, 'aria-hidden'), 'true');
+  }
+
+  const currentNodes = queryAll(nav, n => getAttr(n, 'aria-current') === 'page');
+  assert.equal(currentNodes.length, 1);
+  assert.equal(currentNodes[0].tagName, 'span', 'Current crumb renders as plain text by default even when href is present');
+
+  const scripts = queryAll(doc, n => n.tagName === 'script');
+  assert.equal(scripts.length, 1, 'Exactly one JSON-LD script emitted when structuredData=true');
+  assert.equal(getAttr(scripts[0], 'type'), 'application/ld+json');
+  const rawJson = getTextContent(scripts[0]);
+  assert.ok(!rawJson.includes('</script>'), 'JSON-LD must escape closing script sequences');
+  const parsed = JSON.parse(rawJson);
+  assert.equal(parsed['@type'], 'BreadcrumbList');
+  assert.equal(parsed.itemListElement.length, 3);
+  assert.equal(parsed.itemListElement[2].item, 'https://example.test/guides/wayfinding/');
+
+  // Default structuredData=false emits zero script tags and linkCurrent=true links the current crumb
+  const linkedHtml = await container.renderToString(breadcrumbsMod.default, {
+    props: {
+      linkCurrent: true,
+      items: [
+        { label: 'Home', href: '/' },
+        { label: 'Docs', href: '/docs/' },
+      ],
+    },
+  });
+  const linkedDoc = parse(linkedHtml);
+  assert.equal(queryAll(linkedDoc, n => n.tagName === 'script').length, 0, 'No JSON-LD script emitted by default');
+  const currentLink = queryOne(linkedDoc, n => n.tagName === 'a' && getAttr(n, 'aria-current') === 'page');
+  assert.ok(currentLink, 'linkCurrent=true renders current crumb as an anchor with aria-current="page"');
+  assert.equal(getAttr(currentLink, 'href'), '/docs/');
 });

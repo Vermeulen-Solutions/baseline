@@ -19,7 +19,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `Tabs`, `MegaMenu`, `Modal`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
 | `Analytics`, `ConsentBanner`, `VideoEmbed`, `MapEmbed` | All | Consent-aware analytics, click-to-load embeds | [Analytics, consent and embeds](#analytics-consent-and-embeds) |
-| `Heading`, `TableOfContents`, `Callout`, `Steps` | All | Content navigation and structure | [Content navigation](#content-navigation-and-structured-primitives) |
+| `Heading`, `TableOfContents`, `Pagination`, `Breadcrumbs`, `Callout`, `Steps` | All | Content navigation, wayfinding, and structure | [Content navigation](#content-navigation-and-structured-primitives) |
 | `MediaStage`, `IndexList`, `PhotoSet`, `AmbientVideo`, `ShaderSurface`, `src/styles/expressive.css` | All | Image-led stage, ruled index with inline or floating cursor preview, photo sets, muted atmospheric video plates, token-coupled WebGL shader surfaces, bleed, frame shapes, photograph treatments, fitted display line, scroll-driven reveals, page-transition styles (opt-in) | [Expressive layer](#expressive-layer-opt-in) |
 | `SearchDialog` | All, when search is configured | Pagefind search in a native dialog | [Optional site search](search.md) |
 | `PostListItem` | EmDash | Starter blog list row (`post`, `showDate`) | Starter routes |
@@ -650,6 +650,56 @@ const headings: HeadingRecord[] = [
 - **Native navigation:** Recursive `<ol role="list">` markup retains all eligible levels and works without JavaScript. The component adds no outer margin. Root-scoped global descendant selectors style the injected list inside `@layer components`.
 - **Scroll spy:** IntersectionObserver plus scroll/resize updates keep the last heading at the reading threshold active through long sections. Explicit `offsetIds`, `[data-sticky-header]`, and a pixel-valued `--header-height` fallback inform the threshold. Only `aria-current="location"` changes; there is no `is-active` class, history mutation, or focus transfer. At most one link per TOC is current. Controllers tear down on removal and `astro:before-swap`, and initialize on `astro:page-load`.
 - **Fragments:** Generated fragments are encoded. Matching decodes once, with raw fallback only for malformed encoding, so IDs such as `100%` and `100%25` remain distinct. `spy={false}` leaves static navigation without scroll tracking.
+
+### Pagination (`Pagination.astro`, `src/lib/pagination.ts`)
+
+```astro
+---
+import Pagination from '../components/Pagination.astro';
+---
+
+<Pagination
+  currentPage={3}
+  totalPages={12}
+  firstPageUrl="/posts/"
+  urlTemplate="/posts/page/{page}/"
+  labels={{
+    nav: 'Archive pages',
+    previous: 'Previous',
+    next: 'Next',
+    page: 'Page {page} of {total}',
+    ellipsis: 'More pages',
+  }}
+/>
+```
+
+- **Zero-JS wayfinding:** Renders `<nav aria-label>` with `<ol role="list">` and 0 KB of client JavaScript. The active page renders as non-linked text with `aria-current="page"` and localized screen-reader context (`labels.currentPage`, inheriting `labels.page` when omitted). Active previous/next controls emit `rel="prev"` and `rel="next"`; disabled boundary controls render as non-linked `<span>` elements rather than dead `<a href="#">` links.
+- **URL sources and safety:** Supply `hrefForPage={(page) => ...}`, `pageUrls={[...]}`, or `urlTemplate="/posts/page/{page}/"` with optional `firstPageUrl` for page 1. Destinations are sanitized by `sanitizePaginationHref()` (accepting root-relative `/`, query `?`, fragment `#`, and credential-free `http:`/`https:` URLs).
+- **Windowing and layout:** `siblingCount` (default `1`) and `boundaryCount` (default `1`) compact long archives with ellipses while never replacing a single missing page with an ellipsis. `hideSinglePage` (default `true`) omits the nav when `totalPages <= 1`; `showPrevNext` and `showPageNumbers` default to `true`. Additional attributes (`id`, `class`, `...rest`) forward to `<nav>`.
+- **RTL and token styling:** Uses logical CSS properties, flips directional chevrons in RTL (`:dir(rtl)`), keeps `margin: 0`, enforces 44px (`2.75rem`) minimum touch targets, uses `tabular-nums`, and scopes zero-specificity `:where()` defaults in `@layer components` with `--pagination-*` overrides bound to Baseline tokens.
+
+### Breadcrumbs (`Breadcrumbs.astro`, `src/lib/breadcrumbs.ts`)
+
+```astro
+---
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+---
+
+<Breadcrumbs
+  label="Breadcrumb"
+  separator="chevron"
+  items={[
+    { label: 'Home', href: '/' },
+    { label: 'Articles', href: '/posts/' },
+    { label: 'Wayfinding primitives', href: '/posts/wayfinding/' },
+  ]}
+/>
+```
+
+- **Zero-JS hierarchy trail:** Renders `<nav aria-label>` with `<ol role="list">` and 0 KB of client JavaScript. Items with empty labels are omitted and `href` values are sanitized. At most one item receives `aria-current="page"` (the last explicit `current: true`, or the final item by default) and renders as plain text unless `linkCurrent={true}` is passed.
+- **Separators and localization:** `separator` accepts `'slash'` (`/` default), `'chevron'` (an inline SVG that mirrors in RTL), or any custom decorative string. Separators render with `aria-hidden="true"` inside each non-final `<li>` so assistive technology reports the exact trail length. Localize the landmark via `label` or `labels={{ nav: '...' }}`.
+- **Opt-in `BreadcrumbList` JSON-LD:** Set `structuredData={true}` (with `siteUrl` defaulting to `Astro.site?.href` and `currentUrl` defaulting to `Astro.url?.pathname`) to emit an XSS-safe `<script type="application/ld+json">` `BreadcrumbList` graph aligned with `breadcrumbGraph()` in `src/lib/structured-data.ts`. Leave `structuredData={false}` (the default) whenever `EmDashHead` or `StaticMetadata` already emits `BreadcrumbList` in `<head>` to avoid duplicate structured data.
+- **RTL and token styling:** Uses logical CSS properties, wraps long trails cleanly at narrow viewports, keeps `margin: 0`, and scopes zero-specificity `:where()` defaults in `@layer components` with `--breadcrumbs-*` overrides bound to Baseline tokens.
 
 ### Callouts (`Callout.astro`)
 

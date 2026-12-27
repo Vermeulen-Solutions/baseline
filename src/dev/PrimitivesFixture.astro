@@ -10,6 +10,8 @@ import Callout from '../components/Callout.astro';
 import Steps from '../components/Steps.astro';
 import MegaMenu from '../components/MegaMenu.astro';
 import Modal from '../components/Modal.astro';
+import Pagination from '../components/Pagination.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
 import { ClientRouter } from 'astro:transitions';
 
 if (!import.meta.env.DEV && !import.meta.env.STARTER_TEST_FIXTURES) {
@@ -395,6 +397,73 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
           <p id="para-10025">
             Target coverage verified for double-encoded literal percent strings.
           </p>
+
+          <section class="wayfinding-fixture flow" aria-label="Wayfinding fixtures">
+            <Breadcrumbs
+              id="fixture-breadcrumbs"
+              label="Fixture breadcrumb"
+              separator="chevron"
+              structuredData={true}
+              siteUrl="https://example.test"
+              items={[
+                { label: 'Home', href: '/' },
+                { label: 'Articles', href: '/articles/' },
+                { label: 'Zero-JS Wayfinding', href: '/articles/wayfinding/' },
+              ]}
+            />
+            <div dir="rtl" lang="ar">
+              <Breadcrumbs
+                id="fixture-breadcrumbs-rtl"
+                label="مسار التنقل"
+                separator="chevron"
+                items={[
+                  { label: 'الرئيسية', href: '/' },
+                  { label: 'المقالات', href: '/articles/' },
+                  { label: 'التنقل' },
+                ]}
+              />
+            </div>
+            <Pagination
+              id="fixture-pagination-middle"
+              currentPage={5}
+              totalPages={12}
+              firstPageUrl="/articles/"
+              urlTemplate="/articles/page/{page}/"
+              labels={{
+                nav: 'Fixture archive pagination',
+                previous: 'Previous',
+                next: 'Next',
+                page: 'Page {page} of {total}',
+                ellipsis: 'More pages',
+              }}
+            />
+            <Pagination
+              id="fixture-pagination-first"
+              currentPage={1}
+              totalPages={4}
+              urlTemplate="?page={page}"
+              labels={{
+                nav: 'Fixture first-page pagination',
+                previous: 'Previous',
+                next: 'Next',
+              }}
+            />
+            <div dir="rtl" lang="ar">
+              <Pagination
+                id="fixture-pagination-rtl"
+                currentPage={3}
+                totalPages={8}
+                urlTemplate="?rtl-page={page}"
+                labels={{
+                  nav: 'ترقيم الصفحات',
+                  previous: 'السابق',
+                  next: 'التالي',
+                  page: 'الصفحة {page} من {total}',
+                  ellipsis: 'صفحات إضافية',
+                }}
+              />
+            </div>
+          </section>
 
           <h2 id="align-center" class="heading-target has-text-align-center">Centered Heading</h2>
           <h2 id="align-right" class="heading-target has-text-align-right">Right Heading</h2>

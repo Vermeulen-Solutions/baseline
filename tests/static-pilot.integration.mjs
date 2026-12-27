@@ -242,6 +242,10 @@ try {
   const drawerNode = fixtureNodes.find(node => node.tagName === 'dialog' && attr(node, 'id') === 'specimen-drawer-end');
   assert.ok(drawerNode, 'Drawer specimen rendered on static styleguide');
   assert.equal(attr(drawerNode, 'data-modal-variant'), 'drawer-end');
+  const breadcrumbsNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-breadcrumbs');
+  assert.ok(breadcrumbsNode, 'Breadcrumbs specimen rendered on static styleguide');
+  const paginationNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-pagination');
+  assert.ok(paginationNode, 'Pagination specimen rendered on static styleguide');
   assert.ok(fixtureHTML.includes('native Markdown'), 'Static native Markdown body fallback rendered');
   for (const id of ['specimen-cluster', 'specimen-sidebar-wide', 'specimen-sidebar-narrow', 'specimen-sidebar-single']) {
     assert.equal(fixtureNodes.filter(node => attr(node, 'id') === id).length, 1, id);
