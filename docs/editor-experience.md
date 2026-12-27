@@ -8,10 +8,11 @@ Start from the editor's real tasks, as [the editor handoff guide](editor-handoff
 | --- | --- |
 | Order derived from data | `src/lib/derived-order.ts` |
 | Editorial order editors set by dragging | `src/plugins/editorial-order/` (template) |
-| Select labels, list columns, "where this appears", help page, dashboard card | `src/plugins/editor-ui/` (template) |
+| Select labels, list columns, "where this appears", Section Map panel, help page, dashboard card | `src/plugins/editor-ui/` (template) |
+| Handover locks (fields, blocks, delete protection) and AI/MCP draft-only publish and schedule guard | `src/plugins/handover-policy/` (template) |
 | Reviewed admin metadata (widgets, labels, list columns, quick create) | `npm run cms:admin-metadata` |
 
-The two plugins are templates: nothing in `src/plugins/` is active until `astro.config.mjs` imports it (see `src/plugins/README.md`). Copy or adapt them per site, set their `config.ts` and translate their text into the editors' language.
+The three plugins are templates: nothing in `src/plugins/` is active until `astro.config.mjs` imports it (see `src/plugins/README.md`). Copy or adapt them per site, set their `config.ts` and translate their text into the editors' language.
 
 ## 1. Avoid "display order" number fields
 
@@ -56,6 +57,7 @@ Option lists can only grow through the metadata script; it refuses a plan that w
 - **Dual-purpose field descriptions.** Write each field's `description` / help text so both a non-technical editor and a future agent read the same contract: what the visitor sees ("Shown on the homepage card, one sentence under 160 characters") and any content rule ("Root-relative path such as /contact").
 - **Restraint when grouping long forms.** Group fields into 2 to 5 task-oriented sections only when an entry form is genuinely long (past roughly 8 fields). Never add single-field groups or catch-all "General" / "Other" buckets, and never use a raw `json` field for content an editor is meant to edit.
 - **"Where this appears."** Reusable snippets (hero images, call-to-action boxes, footer text) are hard to find by slug. The template's `PLACES` map adds a list column and an editor panel (`contentEditorPanels`) naming the page and the place, with a link to the page.
+- **Section Map panel for block-composed entries.** For collections composed with an EmDash `blocks` field, set `SECTION_MAP` in `src/plugins/editor-ui/config.ts` to enable the opt-in Section Map sidebar panel (`contentEditorPanels`). It shows block order, human-readable block labels, chosen ground and spacing badges mapped through `CHOICES`, optional lock summaries and a safe preview link. Leave `SECTION_MAP` empty (`{}`) when a site does not use `blocks` collections.
 - **Help page.** A plugin admin page with the editor's common tasks, step by step, in their language. Write the steps as the editor sees the buttons, and give the English label in brackets where the admin catalog is not translated. Include "if something goes wrong": nothing changes until Publish, Revisions → Restore, the Trash.
 - **Container-responsive admin panes & dirty guards.** Custom plugin admin pages (such as `editorial-order` and `editor-ui`) wrap their root in `container-type: inline-size` so they adapt cleanly when an open sidebar or preview narrows the pane on desktop monitors as well as phones. Interactive order/form pages attach a `beforeunload` warning only while unsaved changes exist, never auto-rewrite saved slugs on title edits, and keep Save/Publish reachable on narrow viewports.
 - **Dashboard card.** A plugin dashboard widget linking each common task to its list or page.
@@ -111,6 +113,21 @@ A changed seed does not change an existing site: put the same metadata in `seed/
 ## 8. Before discarding a draft, compare it with the live row
 
 An entry can show "unpublished changes" left over from someone's earlier edits. Discarding the draft looks like the safe clean-up, but compare the draft with the live row first: a live revision can lack data that the row, and therefore the public page, still shows (in the case we met, the page's hero image). Discarding would restore the live revision and drop that data. When the draft holds the same content plus what the page already shows, publish it instead. When unsure, render the page before and after on a copy of the database.
+
+## 9. Lock layout structure and keep AI/MCP edits in draft
+
+After handover, editors should be free to change copy and media without accidentally renaming key URLs, deleting the homepage, removing a required block or changing a section's `ground` or `spacing` token. Automation and MCP assistants should prepare drafts for human review rather than publishing or scheduling directly.
+
+`src/plugins/handover-policy/` is an inactive native plugin template that enforces those boundaries through EmDash's server-side hooks:
+
+- **Per-collection and per-entry field locks (`content:beforeSave`).** Lock fields such as `slug`, `layout`, `ground` or `spacing` below a minimum EmDash role (`SUBSCRIBER`, `CONTRIBUTOR`, `AUTHOR`, `EDITOR`, `ADMIN`), or use `editableFields` allowlist mode. Unauthorised changes throw `ContentSaveRejectedError` with a human-readable refusal message, and locked slugs are pinned on updates.
+- **Block-level locks inside `blocks` arrays (`content:beforeSave`).** Match blocks by `_type` or `_key` to prevent deleting or reordering protected sections, block adding new sections (`allowAddBlocks: false`), or lock specific block fields (`lockedFields` / `editableFields`) while keeping copy and image fields editable for lower roles.
+- **Collaborative editor checks (`editedBy`).** Every user ID listed in `event.editedBy` is resolved via `ctx.users.get()` and checked against the required role; unknown or deleted accounts fail closed. Draft revisions are overlaid on the stored row so editors can still save copy updates while an admin has staged a draft change on a locked field.
+- **AI and automation draft-only guard (`content:beforePublish` and `content:beforeSchedule`).** Both publishing and scheduling are cancelled when `event.origin.source` appears in `POLICY.publish.draftOnlySources` (default `['mcp']`), closing the scheduled-post loophole. Optional `minPublishRole` and `minScheduleRole` limits apply to human actions while allowing already-approved `scheduler` runs to fire on time.
+- **Delete protection (`content:beforeDelete`).** Return `false` for pinned entries such as `pages/home` below their configured `minRole`.
+- **Admin visibility.** The template ships a container-responsive overview page summarizing active publish rules and locks, plus a `contentEditorPanels` sidebar panel showing which fields and blocks are locked on the entry currently open in the editor.
+
+Configure `src/plugins/handover-policy/config.ts`, translate `TEXT` for the site's editors and import `handoverPolicyPlugin()` in `astro.config.mjs`.
 
 ## Acceptance
 

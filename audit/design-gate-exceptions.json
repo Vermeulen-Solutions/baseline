@@ -622,8 +622,8 @@
   },
   {
     "path": "src/plugins/README.md",
-    "reason": "Starter infrastructure documentation for the site-owned metadata hook and the inactive editor admin templates; no client visual design. Any source edit invalidates this LF-normalized exception.",
-    "sha256": "1da1d0c93fd151ead9a45a681c76b810762278e8f1c2561b4a50adffc74e3f06"
+    "reason": "Starter infrastructure documentation for the site-owned metadata hook and the inactive editor and handover-policy admin templates; no client visual design. Any source edit invalidates this LF-normalized exception.",
+    "sha256": "ca60727fa844bf41be3ffb31f6b95d64ea92eb4ec5e24dd34c616606dbe92c0a"
   },
   {
     "path": "src/styles/photoswipe.css",
@@ -758,13 +758,13 @@
   },
   {
     "path": "src/plugins/editor-ui/admin.tsx",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "2f63b92512251801414797eac6a16d78deecef8a988ebdf12a746feae180af37"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; includes opt-in SectionMapPanel when SECTION_MAP is configured; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "fe0b6ebab3c2183742c99babdf51d5a9e20f0d7fd141a76decffce95c89eae91"
   },
   {
     "path": "src/plugins/editor-ui/config.ts",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "2ea4c7ad1a21c64f74e3840a68dee4bc9c28606b95b9028d1f54098a231e354f"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; adds opt-in SECTION_MAP config (empty by default); no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "4bf780e16811735ebc8ee82d1ae1905c7b8319587854afd0c135fa9be6531368"
   },
   {
     "path": "src/plugins/editor-ui/index.ts",
@@ -782,9 +782,44 @@
     "sha256": "fd52c19b2da3bbb4f06a1308d3435e1ab0638fa02dab821afcdc9f65add74f19"
   },
   {
+    "path": "src/plugins/editor-ui/section-map.ts",
+    "reason": "Inactive EmDash admin plugin template helper for opt-in Section Map sidebar panel (docs/editor-experience.md): pure block summary and safe preview URL formatting; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "13a0901790502b2efc94a5f2352437821018ad2a17eb461e4e89d9f729b9ed17"
+  },
+  {
     "path": "src/plugins/editor-ui/styles.css",
-    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow layout fallback; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "1d6dfb0bb8ff0d8241e5e2e3a015ad4db16d92033f2a138997d536d9d54bd081"
+    "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; container-query narrow layout fallback and opt-in .site-section-map sidebar styles; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "20e87b9d39b6d210d29aa64af09c8916a3655abab1ce143d971106f0a852cb6b"
+  },
+  {
+    "path": "src/plugins/handover-policy/admin.tsx",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; overview page and contentEditorPanels lock summary; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "3e95b8877a23331bf997969652f03605d8b75b82015e3139809f68fd50965246"
+  },
+  {
+    "path": "src/plugins/handover-policy/config.ts",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): declarative typed policy and localized copy; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "62a13d8ade7ba0d6e0f609e9eed567fb88a33460c6cf9c4e6f5b88cf168be3ad"
+  },
+  {
+    "path": "src/plugins/handover-policy/index.ts",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): PluginDescriptor factory matching editor-ui/editorial-order; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "747fc281fa49f23aca7ceff0fb713f7b18ab40fb7a7def688895793f325cc9a8"
+  },
+  {
+    "path": "src/plugins/handover-policy/policy.ts",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): pure role, field, block-diff, editedBy, delete and publish/schedule policy engine; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "5d9851532204ea7a8c49bed8ff1a454ac96346b0cce7711d727acf057ca59ff7"
+  },
+  {
+    "path": "src/plugins/handover-policy/runtime.ts",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): EmDash 1.8 definePlugin hooks for content:beforeSave, content:beforePublish, content:beforeSchedule and content:beforeDelete; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "089bc5465dbf38f3dac9ef2c8e0f1e017fc25fbca9fe3863a5389f8022b9911c"
+  },
+  {
+    "path": "src/plugins/handover-policy/styles.css",
+    "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): container-responsive Kumo-token admin CSS inside @layer components; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
+    "sha256": "a670f4615614aac70699576fe430d06cdb22b61a6655be8c20bfba4642d3de5e"
   },
   {
     "path": "src/components/PortableTextUnknown.astro",

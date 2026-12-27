@@ -1,6 +1,7 @@
 // Site content for the editor-ui template. Replace every value with the site's own wording, in the
 // editors' language. See docs/editor-experience.md.
-import type { ChoiceConfig } from './labels';
+import type { ChoiceConfig } from './labels.ts';
+import type { SectionMapCollectionConfig } from './section-map.ts';
 
 export const PLUGIN_ID = 'site-editor-ui';
 export const DEFAULT_LOCALE = 'en';
@@ -18,6 +19,24 @@ export const VALUE_COLUMNS: ReadonlyArray<readonly [collection: string, field: s
 /** Where each entry of a collection of reusable snippets appears on the site, keyed by slug. */
 export const PLACES_COLLECTION: string | null = null;
 export const PLACES: Readonly<Record<string, { place: string; path: string }>> = {};
+
+/**
+ * Opt-in Section Map sidebar panel for collections composed with an EmDash `blocks` field.
+ * Keyed by collection slug; leave empty to omit the panel.
+ *
+ * Example:
+ * ```ts
+ * export const SECTION_MAP: Readonly<Record<string, SectionMapCollectionConfig>> = {
+ *   pages: {
+ *     field: 'sections',
+ *     blockLabels: { hero: 'Hero', feature_split: 'Feature split', cta: 'Call to action' },
+ *     locks: { hero: 'Layout locked (Admin)' },
+ *     previewPath: entry => (entry.slug === 'home' ? '/' : `/${entry.slug}`),
+ *   },
+ * };
+ * ```
+ */
+export const SECTION_MAP: Readonly<Record<string, SectionMapCollectionConfig>> = {};
 
 /** The editor's common tasks, shown as a dashboard card. Admin links start with /_emdash/admin. */
 export const TASKS: ReadonlyArray<{ title: string; href: string; text: string }> = [
@@ -37,6 +56,10 @@ export const TEXT = {
   placesPanel: 'Where this appears',
   notUsed: 'This text is not used on the site yet.',
   viewPage: 'View the page',
+  sectionMapPanel: 'Section map',
+  sectionMapEmpty: 'No sections added yet.',
+  sectionMapGround: 'Ground',
+  sectionMapSpacing: 'Spacing',
 };
 
 /** Help page sections. Write steps as the editor sees the buttons; name untranslated admin labels as shown. */
