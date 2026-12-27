@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { photo, albumPhotos, photoUrl, galleryJsonLd } from '../src/lib/photo-gallery.ts';
+import { localMediaFileUrl, photo, albumPhotos, photoUrl, galleryJsonLd } from '../src/lib/photo-gallery.ts';
 
 test('native editor and seeded media shapes preserve ordered duplicates and context', () => {
   const editor = { _type: 'image', asset: { _ref: 'one', provider: 'local', url: '/_emdash/api/media/file/one.jpg' }, width: 1200, height: 800, alt: '', caption: '<b>Caption</b>' };
@@ -20,6 +20,11 @@ test('storage keys remain distinct from media IDs and can use the public media o
   assert.equal(photoUrl(p, key => `https://cdn.example/${key}`), 'https://cdn.example/one.jpg');
   const previewOnly = photo({ id: 'preview-only', provider: 'local', previewUrl: '/_emdash/api/media/file/preview.webp' });
   assert.equal(photoUrl(previewOnly), '/_emdash/api/media/file/preview.webp');
+  const nestedKey = photo({ id: 'nested-key', provider: 'local', meta: { storageKey: '2026/04/hero photo.webp' } });
+  assert.equal(photoUrl(nestedKey), '/_emdash/api/media/file/2026/04/hero%20photo.webp');
+  assert.equal(localMediaFileUrl('../escape.png'), '');
+  assert.equal(localMediaFileUrl('a//b.png'), '');
+  assert.equal(photoUrl(photo({ id: 'escape-id', provider: 'local', meta: { storageKey: '../escape.png' } })), '');
   assert.equal(photoUrl(photo({ id: 'remote-id', provider: 'unsplash' })), '');
 });
 

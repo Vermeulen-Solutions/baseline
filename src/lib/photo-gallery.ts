@@ -16,11 +16,18 @@ export function getKnownImageDimensions(src: string | undefined): { width?: numb
   return knownDimensions.get(src) ?? {};
 }
 
+/** Builds a segment-encoded internal media file route URL, rejecting traversal or control chars. */
+export function localMediaFileUrl(storageKey: unknown): string {
+  if (typeof storageKey !== 'string' || !storageKey.length || /[\x00-\x1f?#%\\]/.test(storageKey)) return '';
+  const segments = storageKey.split('/');
+  if (segments.some(segment => !segment || segment === '.' || segment === '..')) return '';
+  return `/_emdash/api/media/file/${segments.map(encodeURIComponent).join('/')}`;
+}
+
 export function photo(value: unknown, key = ''): Photo | null {
   const n = record(value), a = record(n.asset || value), meta = record(a.meta);
   const id = text(a._ref || a.id);
-  const storageKey = text(meta.storageKey);
-  const url = text(a.url || a.src) || (storageKey ? `/_emdash/api/media/file/${encodeURIComponent(storageKey)}` : text(a.previewUrl));
+  const url = text(a.url || a.src) || localMediaFileUrl(meta.storageKey) || text(a.previewUrl);
   if (!id && !url) return null;
   const width = dimension(n.width ?? a.width);
   const height = dimension(n.height ?? a.height);

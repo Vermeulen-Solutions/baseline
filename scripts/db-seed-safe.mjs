@@ -274,6 +274,9 @@ export function applySafeSeed({
         if (existingTables.has('revisions')) {
           db.prepare('DELETE FROM revisions WHERE collection = ?').run(collectionSlug);
         }
+        if (existingTables.has('_emdash_revision_prune_queue')) {
+          db.prepare('DELETE FROM _emdash_revision_prune_queue WHERE collection = ?').run(collectionSlug);
+        }
         if (existingTables.has('_emdash_seo')) {
           db.prepare('DELETE FROM _emdash_seo WHERE collection = ?').run(collectionSlug);
         }
@@ -285,6 +288,13 @@ export function applySafeSeed({
         }
         if (existingTables.has('_emdash_entry_locks')) {
           db.prepare('DELETE FROM _emdash_entry_locks WHERE collection = ?').run(collectionSlug);
+        }
+        const roomPrefix = `${collectionSlug}:`;
+        if (existingTables.has('_emdash_room_updates')) {
+          db.prepare('DELETE FROM _emdash_room_updates WHERE substr(room_id, 1, length(?)) = ?').run(roomPrefix, roomPrefix);
+        }
+        if (existingTables.has('_emdash_rooms')) {
+          db.prepare('DELETE FROM _emdash_rooms WHERE substr(room_id, 1, length(?)) = ?').run(roomPrefix, roomPrefix);
         }
         if (existingTables.has('_emdash_comment_reactions') && existingTables.has('_emdash_comments')) {
           db.prepare('DELETE FROM _emdash_comment_reactions WHERE comment_id IN (SELECT id FROM _emdash_comments WHERE collection = ?)').run(collectionSlug);

@@ -4,9 +4,10 @@ import { Image } from "emdash/ui";
 import Base from "../../layouts/Base.astro";
 import Section from "../../components/Section.astro";
 
-const { entries: posts, cacheHint } = await getEmDashCollection("posts", {
+const { entries: posts, error, cacheHint } = await getEmDashCollection("posts", {
 	orderBy: { published_at: "desc" },
 });
+if (error) throw error;
 if (Astro.cache?.enabled) {
 	Astro.cache.set(cacheHint);
 	const { cacheHint: taxonomyHint } = await getTaxonomyTermsWithCacheHint('tag', { includeCounts: false, locale: Astro.currentLocale });

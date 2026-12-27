@@ -132,7 +132,9 @@ async function run(options) {
   if (!existsSync(options.db)) throw Error(`--db not found: ${options.db}`);
   const { base } = options;
   const auth = await fetch(`${base}/_emdash/api/auth/dev-bypass`, { redirect: 'manual' });
-  const cookie = auth.headers.get('set-cookie')?.split(';')[0]; await auth.text();
+  const setCookies = auth.headers.getSetCookie?.() ?? [];
+  const cookie = (setCookies.length ? setCookies : [auth.headers.get('set-cookie')].filter(Boolean)).map(value => value.split(';')[0]).join('; ');
+  await auth.text();
   if (!cookie) throw Error('No dev-bypass session: is this a dev server (astro dev) of an EmDash site?');
   const headers = { Cookie: cookie, Origin: base, 'Content-Type': 'application/json', 'X-EmDash-Request': '1' };
   const api = async (p, method = 'GET', body) => { const r = await fetch(`${base}/_emdash/api${p}`, { method, headers, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); return { status: r.status, ...j }; };
@@ -141,7 +143,7 @@ async function run(options) {
   const save = async (collection, id, patch) => {
     const read = await api(`/content/${collection}/${id}`);
     if (read.status !== 200 || !read.data?._rev) throw Error(`cannot read ${collection}/${id}: ${read.status}`);
-    const put = await api(`/content/${collection}/${id}`, 'PUT', { _rev: read.data._rev, data: { ...read.data.item.data, ...patch } });
+    const put = await api(`/content/${collection}/${id}`, 'PUT', { _rev: read.data._rev, data: patch });
     if (put.status !== 200) throw Error(`save ${collection}/${id} answered ${put.status} ${JSON.stringify(put.error ?? '').slice(0, 160)}`);
     const published = await api(`/content/${collection}/${id}/publish`, 'POST', {});
     if (![200, 201].includes(published.status)) throw Error(`publish ${collection}/${id} answered ${published.status} ${JSON.stringify(published.error ?? '').slice(0, 160)}`);

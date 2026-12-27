@@ -18,10 +18,11 @@ if (!term) {
 	return Astro.rewrite("/404");
 }
 
-const { entries: posts, cacheHint } = await getEmDashCollection("posts", {
+const { entries: posts, error, cacheHint } = await getEmDashCollection("posts", {
 	where: { category: term.slug },
 	orderBy: { published_at: "desc" },
 });
+if (error) throw error;
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 ---
 

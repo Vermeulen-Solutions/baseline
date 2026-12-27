@@ -17,6 +17,8 @@ export const GET: APIRoute = async ({ site, url, cache }) => {
     getEmDashCollection('pages'),
     getEmDashCollection('posts', { orderBy: { published_at: 'desc' } }),
   ]);
+  if (pages.error) throw pages.error;
+  if (posts.error) throw posts.error;
   if (cache?.enabled) {
     cache.set(settingsHint);
     cache.set(pages.cacheHint);

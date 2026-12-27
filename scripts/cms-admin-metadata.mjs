@@ -33,12 +33,28 @@ export function resolveAuthConfigPath(env = process.env, home = os.homedir()) {
 
 export function parseCustomHeaders(raw = process.env.EMDASH_HEADERS) {
   const headers = {};
-  for (const line of String(raw ?? '').split(/\r?\n/).filter(Boolean)) {
+  for (const line of String(raw ?? '').split(/\r?\n/).map(entry => entry.trim()).filter(Boolean)) {
     const colon = line.indexOf(':');
-    if (colon <= 0) throw Error('Invalid EMDASH_HEADERS entry');
-    headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+    const name = colon > 0 ? line.slice(0, colon).trim() : '';
+    if (!name) throw Error('Invalid EMDASH_HEADERS entry');
+    headers[name] = line.slice(colon + 1).trim();
   }
   return headers;
+}
+
+const RESERVED_HEADERS = new Set(['authorization', 'cookie', 'origin', 'content-type', 'x-emdash-request']);
+
+export function resolveSessionAuth(base, { env = process.env, authStore = {} } = {}) {
+  const stored = authStore && typeof authStore === 'object' ? authStore[base] : undefined;
+  const storedHeaders = stored?.customHeaders && typeof stored.customHeaders === 'object' ? stored.customHeaders : {};
+  const merged = { ...storedHeaders, ...parseCustomHeaders(env.EMDASH_HEADERS) };
+  const customHeaders = Object.fromEntries(
+    Object.entries(merged).filter(([name]) => !RESERVED_HEADERS.has(name.toLowerCase())),
+  );
+  if (env.EMDASH_TOKEN) return { mode: 'token', token: env.EMDASH_TOKEN, customHeaders };
+  if (isLoopback(base)) return { mode: 'dev-bypass', customHeaders };
+  if (stored?.accessToken) return { mode: 'token', token: stored.accessToken, customHeaders };
+  throw Error(`No token for ${base}: sign in with the EmDash CLI or set EMDASH_TOKEN`);
 }
 
 export function parseArgs(argv) {
@@ -122,21 +138,17 @@ export function readbackMatches(change, schema) {
 
 async function session(base) {
   const headers = { 'X-EmDash-Request': '1', 'Content-Type': 'application/json', Origin: base };
-  if (isLoopback(base)) {
+  const file = resolveAuthConfigPath();
+  const authStore = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const authConfig = resolveSessionAuth(base, { env: process.env, authStore });
+  Object.assign(headers, authConfig.customHeaders);
+  if (authConfig.mode === 'dev-bypass') {
     const auth = await fetch(`${base}/_emdash/api/auth/dev-bypass`, { redirect: 'manual' });
     const cookie = (auth.headers.getSetCookie?.() ?? []).map(value => value.split(';')[0]).join('; ');
-    if (!cookie) throw Error('No dev-bypass session: is this an EmDash dev server (astro dev)?');
+    if (!cookie) throw Error('No dev-bypass session: is this an EmDash dev server (astro dev)? For a built local server, set EMDASH_TOKEN.');
     headers.Cookie = cookie;
   } else {
-    let token = process.env.EMDASH_TOKEN;
-    let storedHeaders = {};
-    const file = resolveAuthConfigPath();
-    const stored = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[base] : undefined;
-    if (!token) token = stored?.accessToken;
-    if (stored?.customHeaders && typeof stored.customHeaders === 'object') storedHeaders = stored.customHeaders;
-    if (!token) throw Error(`No token for ${base}: sign in with the EmDash CLI or set EMDASH_TOKEN`);
-    Object.assign(headers, storedHeaders, parseCustomHeaders());
-    headers.Authorization = `Bearer ${token}`;
+    headers.Authorization = `Bearer ${authConfig.token}`;
   }
   return async (route, method = 'GET', body) => {
     const response = await fetch(`${base}/_emdash/api${route}`, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}) });
