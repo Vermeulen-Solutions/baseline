@@ -234,26 +234,43 @@ export function computeCarouselBoundary(
 
 /**
  * Computes the unclamped logical scroll position that aligns `slideRect` with
- * `trackRect`'s snap anchor (`start` or `center`) in either LTR or RTL.
+ * `trackRect`'s snapport anchor (`start` or `center`) in either LTR or RTL,
+ * accounting for optional track borders and `scroll-padding-inline-*`.
  */
 export function computeSlideLogicalPosition(
   slideRect: HorizontalRectLike,
   trackRect: HorizontalRectLike,
   currentLogical: number,
-  options: { isRtl: boolean; align: CarouselAlign; scrollPaddingStart?: number },
+  options: {
+    isRtl: boolean;
+    align: CarouselAlign;
+    scrollPaddingStart?: number;
+    scrollPaddingEnd?: number;
+    borderLeft?: number;
+    borderRight?: number;
+  },
 ): number {
   const paddingStart = Number.isFinite(options.scrollPaddingStart)
     ? Math.max(0, options.scrollPaddingStart!)
     : 0;
+  const paddingEnd = Number.isFinite(options.scrollPaddingEnd)
+    ? Math.max(0, options.scrollPaddingEnd!)
+    : paddingStart;
+  const borderLeft = Number.isFinite(options.borderLeft) ? Math.max(0, options.borderLeft!) : 0;
+  const borderRight = Number.isFinite(options.borderRight) ? Math.max(0, options.borderRight!) : 0;
+  const portLeft = trackRect.left + borderLeft;
+  const portRight = trackRect.right - borderRight;
   let delta: number;
   if (options.align === 'center') {
     const slideCenter = (slideRect.left + slideRect.right) / 2;
-    const trackCenter = (trackRect.left + trackRect.right) / 2;
+    const snapLeft = portLeft + (options.isRtl ? paddingEnd : paddingStart);
+    const snapRight = portRight - (options.isRtl ? paddingStart : paddingEnd);
+    const trackCenter = (snapLeft + snapRight) / 2;
     delta = options.isRtl ? trackCenter - slideCenter : slideCenter - trackCenter;
   } else if (options.isRtl) {
-    delta = trackRect.right - paddingStart - slideRect.right;
+    delta = portRight - paddingStart - slideRect.right;
   } else {
-    delta = slideRect.left - (trackRect.left + paddingStart);
+    delta = slideRect.left - (portLeft + paddingStart);
   }
   return currentLogical + delta;
 }
@@ -302,7 +319,12 @@ export function findNextStepTarget(
   }
   for (let i = clampedTargets.length - 1; i >= 0; i -= 1) {
     if (clampedTargets[i] < currentLogical - tol) {
-      return { index: i, target: clampedTargets[i] };
+      const target = clampedTargets[i];
+      let firstIdx = i;
+      while (firstIdx > 0 && Math.abs(clampedTargets[firstIdx - 1] - target) <= tol) {
+        firstIdx -= 1;
+      }
+      return { index: firstIdx, target: clampedTargets[firstIdx] };
     }
   }
   return null;
@@ -436,27 +458,63 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return Boolean(el.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
 }
 
-function readScrollPaddingInlineStart(track: HTMLElement, isRtl: boolean): number {
+function parsePositivePx(raw?: string | null): number {
+  const parsed = parseFloat(raw || '0');
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function readTrackScrollInsets(
+  track: HTMLElement,
+  isRtl: boolean,
+): {
+  scrollPaddingStart: number;
+  scrollPaddingEnd: number;
+  borderLeft: number;
+  borderRight: number;
+} {
   if (typeof getComputedStyle !== 'function' || !('nodeType' in track) || track.nodeType !== 1) {
-    return 0;
+    return { scrollPaddingStart: 0, scrollPaddingEnd: 0, borderLeft: 0, borderRight: 0 };
   }
   try {
     const style = getComputedStyle(track) as CSSStyleDeclaration & {
       scrollPaddingInlineStart?: string;
+      scrollPaddingInlineEnd?: string;
     };
-    const raw =
-      style.scrollPaddingInlineStart ||
-      (isRtl ? style.scrollPaddingRight : style.scrollPaddingLeft) ||
-      '0';
-    const parsed = parseFloat(raw);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    const startRaw =
+      style.scrollPaddingInlineStart || (isRtl ? style.scrollPaddingRight : style.scrollPaddingLeft);
+    const endRaw =
+      style.scrollPaddingInlineEnd || (isRtl ? style.scrollPaddingLeft : style.scrollPaddingRight);
+    return {
+      scrollPaddingStart: parsePositivePx(startRaw),
+      scrollPaddingEnd: parsePositivePx(endRaw),
+      borderLeft: parsePositivePx(style.borderLeftWidth),
+      borderRight: parsePositivePx(style.borderRightWidth),
+    };
   } catch {
-    return 0;
+    return { scrollPaddingStart: 0, scrollPaddingEnd: 0, borderLeft: 0, borderRight: 0 };
   }
 }
 
 const SLIDE_IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE']);
 const IMPLICIT_SLIDE_ROLES = new Set(['ARTICLE', 'FIGURE', 'LI']);
+const INTERACTIVE_SLIDE_TAGS = new Set(['A', 'BUTTON', 'DETAILS', 'INPUT', 'SELECT', 'TEXTAREA']);
+const INTERACTIVE_SLIDE_ROLES = new Set([
+  'link',
+  'button',
+  'tab',
+  'menuitem',
+  'option',
+  'checkbox',
+  'radio',
+  'switch',
+]);
+
+function isInteractiveSlide(slide: HTMLElement): boolean {
+  const tag = slide.tagName?.toUpperCase() || '';
+  if (INTERACTIVE_SLIDE_TAGS.has(tag)) return true;
+  const role = slide.getAttribute('role')?.trim().toLowerCase() || '';
+  return INTERACTIVE_SLIDE_ROLES.has(role);
+}
 
 function isDisabledButton(button: HTMLElement | null): boolean {
   if (!button) return true;
@@ -493,6 +551,7 @@ export class CarouselController {
   private readonly lifetime = new AbortController();
   private resizeObserver: ResizeObserver | null = null;
   private mutationObserver: MutationObserver | null = null;
+  private readonly observedSlides = new Set<HTMLElement>();
 
   private _activeIndex = 0;
   private _slideCount = 0;
@@ -618,7 +677,7 @@ export class CarouselController {
     );
 
     const trackRect = this.track.getBoundingClientRect?.() ?? { left: 0, right: clientWidth };
-    const scrollPaddingStart = readScrollPaddingInlineStart(this.track, isRtl);
+    const insets = readTrackScrollInsets(this.track, isRtl);
 
     const rawPositions: number[] = [];
     const clampedTargets: number[] = [];
@@ -630,7 +689,10 @@ export class CarouselController {
       const rawPos = computeSlideLogicalPosition(slideRect, trackRect, currentLogical, {
         isRtl,
         align: this.align,
-        scrollPaddingStart,
+        scrollPaddingStart: insets.scrollPaddingStart,
+        scrollPaddingEnd: insets.scrollPaddingEnd,
+        borderLeft: insets.borderLeft,
+        borderRight: insets.borderRight,
       });
       rawPositions.push(rawPos);
       clampedTargets.push(clamp(rawPos, 0, maxScroll));
@@ -694,6 +756,7 @@ export class CarouselController {
       'keydown',
       (event) => {
         const kbEvent = event as KeyboardEvent;
+        if (kbEvent.altKey || kbEvent.ctrlKey || kbEvent.metaKey) return;
         const target = (kbEvent.target as HTMLElement | null)?.closest?.<HTMLButtonElement>(
           '[data-carousel-indicator]',
         );
@@ -817,10 +880,23 @@ export class CarouselController {
 
       if (typeof MutationObserver !== 'undefined') {
         try {
-          this.mutationObserver = new MutationObserver(() => {
-            if (!this.isDestroyed) this.refresh();
+          this.mutationObserver = new MutationObserver((records) => {
+            if (this.isDestroyed || !this.track) return;
+            const relevant = records.some(
+              (record) =>
+                (record.type === 'childList' && record.target === this.track) ||
+                (record.type === 'attributes' &&
+                  record.attributeName === 'hidden' &&
+                  (record.target as Element | null)?.parentElement === this.track),
+            );
+            if (relevant) this.refresh();
           });
-          this.mutationObserver.observe(this.track, { childList: true });
+          this.mutationObserver.observe(this.track, {
+            childList: true,
+            attributes: true,
+            attributeFilter: ['hidden'],
+            subtree: true,
+          });
         } catch {
           this.mutationObserver = null;
         }
@@ -870,11 +946,37 @@ export class CarouselController {
     this.syncFromScroll(true);
   }
 
+  private syncObservedSlides(slides: HTMLElement[]): void {
+    if (!this.resizeObserver) return;
+    const current = new Set<HTMLElement>(slides);
+    for (const prev of Array.from(this.observedSlides)) {
+      if (!current.has(prev)) {
+        try {
+          this.resizeObserver.unobserve(prev);
+        } catch {
+          // Ignore unobserve failures on detached nodes
+        }
+        this.observedSlides.delete(prev);
+      }
+    }
+    for (const slide of slides) {
+      if (!this.observedSlides.has(slide)) {
+        try {
+          this.resizeObserver.observe(slide);
+          this.observedSlides.add(slide);
+        } catch {
+          // Ignore observe failures
+        }
+      }
+    }
+  }
+
   private syncSlideSemantics(slides: HTMLElement[]): void {
     const total = slides.length;
     slides.forEach((slide, i) => {
       slide.setAttribute('data-carousel-slide', '');
       slide.setAttribute('data-carousel-index', String(i));
+      if (isInteractiveSlide(slide)) return;
       const tag = slide.tagName?.toUpperCase() || '';
       if (!slide.hasAttribute('role') && !IMPLICIT_SLIDE_ROLES.has(tag)) {
         slide.setAttribute('role', 'group');
@@ -906,13 +1008,29 @@ export class CarouselController {
     }
 
     this.indicatorsEl.hidden = false;
-    if (this.indicatorSlideCount === total) return;
+    const existing = Array.from(
+      this.indicatorsEl.querySelectorAll<HTMLButtonElement>('[data-carousel-indicator]'),
+    );
+    if (this.indicatorSlideCount === total && existing.length === total) return;
 
     const doc = this.root.ownerDocument || (typeof document !== 'undefined' ? document : null);
     if (!doc || typeof doc.createElement !== 'function') return;
 
-    this.indicatorsEl.replaceChildren?.();
-    for (let i = 0; i < total; i += 1) {
+    const activeEl = doc.activeElement as HTMLElement | null;
+    const focusedBtn = activeEl?.closest?.<HTMLButtonElement>('[data-carousel-indicator]') ?? null;
+    const hadFocusInside = Boolean(focusedBtn && this.indicatorsEl.contains(focusedBtn));
+    const focusedIdx = hadFocusInside
+      ? Number.parseInt(focusedBtn?.getAttribute('data-carousel-indicator') || '', 10)
+      : -1;
+
+    const shared = Math.min(existing.length, total);
+    for (let i = 0; i < shared; i += 1) {
+      const btn = existing[i];
+      btn.setAttribute('data-carousel-indicator', String(i));
+      btn.setAttribute('aria-label', formatCarouselLabel(this.goToSlideTemplate, i + 1, total));
+    }
+
+    for (let i = existing.length; i < total; i += 1) {
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'carousel__indicator';
@@ -924,6 +1042,18 @@ export class CarouselController {
       btn.appendChild(dot);
       this.indicatorsEl.appendChild(btn);
     }
+
+    for (let i = existing.length - 1; i >= total; i -= 1) {
+      existing[i].remove?.();
+    }
+
+    if (hadFocusInside && Number.isInteger(focusedIdx) && focusedIdx >= total && total > 0) {
+      const surviving = this.indicatorsEl.querySelectorAll<HTMLButtonElement>(
+        '[data-carousel-indicator]',
+      );
+      surviving[total - 1]?.focus();
+    }
+
     this.indicatorSlideCount = total;
   }
 
@@ -933,7 +1063,7 @@ export class CarouselController {
     this._boundary = boundary;
 
     if (this.controls) {
-      this.controls.hidden = total <= 1;
+      this.controls.hidden = total <= 1 || !boundary.isScrollable;
     }
 
     if (this.track) {
@@ -992,12 +1122,18 @@ export class CarouselController {
       }
     }
 
-    const nearest = findNearestSlideIndex(m.rawPositions, m.currentLogical);
+    const nearest = findNearestSlideIndex(m.clampedTargets, m.currentLogical);
     let resolvedIndex = nearest;
     if (this.pinnedIndex !== null) {
-      if (boundary.atEnd && this.pinnedIndex >= nearest && this.pinnedIndex < total) {
+      const pinnedTarget = m.clampedTargets[this.pinnedIndex];
+      if (
+        this.pinnedIndex >= 0 &&
+        this.pinnedIndex < total &&
+        pinnedTarget !== undefined &&
+        Math.abs(pinnedTarget - m.currentLogical) <= SCROLL_EPSILON
+      ) {
         resolvedIndex = this.pinnedIndex;
-      } else if (!boundary.atEnd) {
+      } else {
         this.pinnedIndex = null;
       }
     }
@@ -1022,14 +1158,21 @@ export class CarouselController {
   refresh(): void {
     if (this.isDestroyed) return;
     const m = this.measure();
+    this.syncObservedSlides(m.slides);
     this.syncSlideSemantics(m.slides);
     this.syncIndicatorElements(m.slides.length);
     const boundary = computeCarouselBoundary(m.currentLogical, m.maxScroll);
-    const nearest = findNearestSlideIndex(m.rawPositions, m.currentLogical);
-    const resolvedIndex =
-      this.pinnedIndex !== null && boundary.atEnd && this.pinnedIndex < m.slides.length
-        ? this.pinnedIndex
-        : nearest;
+    const nearest = findNearestSlideIndex(m.clampedTargets, m.currentLogical);
+    const pinnedTarget =
+      this.pinnedIndex !== null ? m.clampedTargets[this.pinnedIndex] : undefined;
+    const keepPinned =
+      this.pinnedIndex !== null &&
+      this.pinnedIndex >= 0 &&
+      this.pinnedIndex < m.slides.length &&
+      pinnedTarget !== undefined &&
+      Math.abs(pinnedTarget - m.currentLogical) <= SCROLL_EPSILON;
+    if (!keepPinned) this.pinnedIndex = null;
+    const resolvedIndex = keepPinned ? this.pinnedIndex! : nearest;
     this.applyUiState(resolvedIndex, m.slides.length, boundary);
   }
 
@@ -1156,10 +1299,13 @@ export class CarouselController {
     if (this.isDestroyed || !this.track) return false;
     const m = this.measure();
     if (m.slides.length === 0) return false;
+    if (!computeCarouselBoundary(m.currentLogical, m.maxScroll).isScrollable) return false;
     const targetIndex = clamp(Math.trunc(index), 0, m.slides.length - 1);
     const targetLogical = m.clampedTargets[targetIndex] ?? 0;
-    const boundary = computeCarouselBoundary(targetLogical, m.maxScroll);
-    this.pinnedIndex = boundary.atEnd ? targetIndex : null;
+    const sharesClampedTarget = m.clampedTargets.some(
+      (t, i) => i !== targetIndex && Math.abs(t - targetLogical) <= SCROLL_EPSILON,
+    );
+    this.pinnedIndex = sharesClampedTarget ? targetIndex : null;
     return this.scrollToTarget(
       targetIndex,
       targetLogical,
@@ -1229,10 +1375,12 @@ export class CarouselController {
     }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.observedSlides.clear();
     this.mutationObserver?.disconnect();
     this.mutationObserver = null;
 
-    for (const slide of this.getSlides()) {
+    for (const child of Array.from(this.track?.children ?? [])) {
+      const slide = child as HTMLElement;
       slide.removeAttribute('data-carousel-slide');
       slide.removeAttribute('data-carousel-index');
       if (slide.hasAttribute('data-carousel-auto-role')) {

@@ -92,11 +92,12 @@ test('behavior: Carousel desktop controls, boundary focus preservation, keyboard
   await expect(single.locator('[data-carousel-indicator="2"]')).toHaveAttribute('aria-current', 'true');
   await expect(politeRegion).toHaveText('Slide 3 of 4');
 
-  // Multi-card reel carousel advances cleanly and reaches end boundary with Prev returning cleanly
+  // Multi-card reel carousel advances cleanly and reaches end boundary without counter bounce-back
   const reel = page.locator('#fixture-carousel-reel');
   const reelPrev = reel.locator('[data-carousel-prev]');
   const reelNext = reel.locator('[data-carousel-next]');
   const reelTrack = reel.locator('[data-carousel-track]');
+  const reelCounter = reel.locator('[data-carousel-counter]');
   await expect(reel).toHaveAttribute('data-carousel-enhanced', 'true');
   await expect(reelPrev).toHaveAttribute('aria-disabled', 'true');
 
@@ -105,16 +106,115 @@ test('behavior: Carousel desktop controls, boundary focus preservation, keyboard
     const disabled = await reelNext.getAttribute('aria-disabled');
     if (disabled === 'true') break;
     await reelNext.click();
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(150);
   }
   await expect(reelNext).toHaveAttribute('aria-disabled', 'true');
   await expect(reelPrev).not.toHaveAttribute('aria-disabled', 'true');
+  const endCounterBeforeSettle = await reelCounter.textContent();
+  await page.waitForTimeout(700);
+  await expect(reelCounter).toHaveText(endCounterBeforeSettle);
   const endScroll = await reelTrack.evaluate((el) => el.scrollLeft);
   expect(endScroll).toBeGreaterThan(0);
 
   // Click Prev once and verify track moves strictly backward (never stuck on clamped trailing slides)
   await reelPrev.click();
   await expect.poll(async () => reelTrack.evaluate((el) => el.scrollLeft)).toBeLessThan(endScroll - 10);
+
+  // Centered uneven-width reel with --carousel-scroll-padding starts at 1 / 5 (not 2 / 5) and returns to 1 / 5
+  const center = page.locator('#fixture-carousel-center');
+  const centerPrev = center.locator('[data-carousel-prev]');
+  const centerNext = center.locator('[data-carousel-next]');
+  const centerCounter = center.locator('[data-carousel-counter]');
+  await expect(center).toHaveAttribute('data-carousel-enhanced', 'true');
+  await expect(centerCounter).toHaveText('1 / 5');
+  await expect(centerPrev).toHaveAttribute('aria-disabled', 'true');
+  await centerNext.click();
+  await expect(centerPrev).not.toHaveAttribute('aria-disabled', 'true');
+  await page.waitForTimeout(700);
+  await centerPrev.click();
+  await expect(centerCounter).toHaveText('1 / 5');
+  await expect(centerPrev).toHaveAttribute('aria-disabled', 'true');
+
+  // Carousel mounted inside a closed <details> becomes scrollable with active controls once revealed
+  const detailsCarousel = page.locator('#fixture-carousel-in-details');
+  await page.locator('#fixture-carousel-details-summary').click();
+  await expect(detailsCarousel.locator('[data-carousel-controls]')).toBeVisible();
+  await expect(detailsCarousel.locator('[data-carousel-next]')).not.toHaveAttribute('aria-disabled', 'true');
+  await detailsCarousel.locator('[data-carousel-next]').click();
+  await expect(detailsCarousel.locator('[data-carousel-counter]')).toHaveText('2 / 3');
+
+  // Dynamic slide mutations preserve indicator focus, respect Alt+Arrow, detect slide.hidden, and keep nested LTR chevrons unflipped
+  const dynamicChecks = await page.evaluate(async () => {
+    const root = document.getElementById('fixture-carousel-single');
+    const track = root.querySelector('[data-carousel-track]');
+    const counter = root.querySelector('[data-carousel-counter]');
+    const ind1 = root.querySelector('[data-carousel-indicator="1"]');
+    ind1.focus();
+
+    // Alt+ArrowRight must not be hijacked on indicator buttons
+    const altEv = new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true });
+    ind1.dispatchEvent(altEv);
+
+    // Appending a slide keeps focus on indicator 1
+    const added = document.createElement('a');
+    added.href = '#section-architecture';
+    added.className = 'carousel-fixture-slide';
+    added.textContent = 'Direct link slide';
+    track.appendChild(added);
+    await new Promise((r) => setTimeout(r, 60));
+    const focusAfterAppend = document.activeElement?.getAttribute('data-carousel-indicator');
+    const linkAttrs = {
+      role: added.getAttribute('role'),
+      ariaLabel: added.getAttribute('aria-label'),
+    };
+    const countAfterAppend = counter.textContent;
+
+    // Equal-height slide.hidden = true updates counter via MutationObserver
+    track.style.height = '180px';
+    added.hidden = true;
+    await new Promise((r) => setTimeout(r, 60));
+    const countAfterHide = counter.textContent;
+    added.hidden = false;
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Removing focused last indicator shifts focus cleanly to new last indicator
+    const lastInd = root.querySelector('[data-carousel-indicator="4"]');
+    lastInd.focus();
+    added.remove();
+    track.style.height = '';
+    await new Promise((r) => setTimeout(r, 60));
+    const focusAfterRemove = document.activeElement?.getAttribute('data-carousel-indicator');
+
+    // Nested LTR inside RTL must NOT mirror chevron icons
+    const rtlWrap = document.createElement('div');
+    rtlWrap.dir = 'rtl';
+    const ltrWrap = document.createElement('div');
+    ltrWrap.dir = 'ltr';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('class', 'carousel__icon');
+    ltrWrap.appendChild(icon);
+    rtlWrap.appendChild(ltrWrap);
+    document.body.appendChild(rtlWrap);
+    const nestedIconTransform = getComputedStyle(icon).transform;
+    rtlWrap.remove();
+
+    return {
+      altPrevented: altEv.defaultPrevented,
+      focusAfterAppend,
+      linkAttrs,
+      countAfterAppend,
+      countAfterHide,
+      focusAfterRemove,
+      nestedIconTransform,
+    };
+  });
+  expect(dynamicChecks.altPrevented).toBe(false);
+  expect(dynamicChecks.focusAfterAppend).toBe('1');
+  expect(dynamicChecks.linkAttrs).toEqual({ role: null, ariaLabel: null });
+  expect(dynamicChecks.countAfterAppend).toContain('/ 5');
+  expect(dynamicChecks.countAfterHide).toContain('/ 4');
+  expect(dynamicChecks.focusAfterRemove).toBe('3');
+  expect(dynamicChecks.nestedIconTransform).toBe('none');
 
   // View Transitions teardown and re-initialization across Page A -> Page B -> Page A
   await page.locator('#nav-to-b').click();
@@ -131,10 +231,18 @@ test('behavior: Carousel desktop controls, boundary focus preservation, keyboard
   await page.locator('#fixture-carousel-single [data-carousel-prev]').click();
   await expect(page.locator('#fixture-carousel-single [data-carousel-counter]')).toHaveText('1 / 4');
 
-  // Styleguide /_styleguide/ axe scan for both LTR and RTL Carousel specimens
+  // Styleguide /_styleguide/ specimens are both scrollable, step cleanly without bounce-back, and pass axe
   await page.goto(`${origin}/_styleguide/`);
-  await expect(page.locator('#specimen-carousel')).toHaveAttribute('data-carousel-enhanced', 'true');
-  await expect(page.locator('#specimen-carousel-rtl')).toHaveAttribute('data-carousel-enhanced', 'true');
+  const specLtr = page.locator('#specimen-carousel');
+  const specRtl = page.locator('#specimen-carousel-rtl');
+  await expect(specLtr).toHaveAttribute('data-carousel-enhanced', 'true');
+  await expect(specRtl).toHaveAttribute('data-carousel-enhanced', 'true');
+  await expect(specLtr.locator('[data-carousel-next]')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(specRtl.locator('[data-carousel-next]')).not.toHaveAttribute('aria-disabled', 'true');
+  await specLtr.locator('[data-carousel-next]').click();
+  await expect(specLtr.locator('[data-carousel-counter]')).toHaveText('2 / 5');
+  await page.waitForTimeout(700);
+  await expect(specLtr.locator('[data-carousel-counter]')).toHaveText('2 / 5');
   const axeStyleguide = await new AxeBuilder({ page })
     .include('#specimen-carousel')
     .include('#specimen-carousel-rtl')

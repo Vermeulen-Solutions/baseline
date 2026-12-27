@@ -32,7 +32,7 @@
   {
     "path": "src/lib/carousel.ts",
     "reason": "Functional interaction primitive: client controller and pure helpers for accessible CSS scroll-snap Carousel primitive (WCAG 2.5.1/2.5.7 single-press prev/next controls with focus-preserving aria-disabled boundaries, track and indicator keyboard navigation, cross-browser RTL scrollLeft normalization, rapid smooth-scroll chaining, Announcer live announcements with polite fallback, reduced-motion instant scroll, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
-    "sha256": "bbd6a981fffceaab94a4d8a693f10546ec03671e267a2daa833e5047cc03c325"
+    "sha256": "f3d1896754d4c5396e9e0121dd1af8fda945d2dc450c0f26d0bc1426c6fc580a"
   },
   {
     "path": "src/lib/pagination.ts",
@@ -77,7 +77,7 @@
   {
     "path": "src/components/Carousel.astro",
     "reason": "Functional interaction primitive: opt-in accessible CSS scroll-snap Carousel upgrading .reel-snap with zero-JS keyboard-scrollable track fallback, hidden-until-enhanced WCAG 2.5.1/2.5.7 prev/next buttons, optional counter and indicators, localized labels, RTL-aware chevrons, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
-    "sha256": "2688dee605fb341f189a46c3df85cf021c233b450f7cb0003d09a01d16808959"
+    "sha256": "c275ded49d18dfd16ff750bbc4739a86c8459b62134e93b96aed2b6fd9a4ed99"
   },
   {
     "path": "src/components/Pagination.astro",
@@ -142,7 +142,7 @@
   {
     "path": "src/dev/PrimitivesFixture.astro",
     "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Carousel, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "3687ab0d3a4a22cbfb1de6e915c24ff2563c3fa8831b5afa1bc072bfdbfe182c"
+    "sha256": "6b7aac933dc75480d20178139f0316b5e194910fcf0caf2907bcd7b1dd8d2107"
   },
   {
     "path": "src/lib/form-transport.ts",
@@ -358,7 +358,7 @@
   {
     "path": "src/components/dev/Styleguide.astro",
     "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, the opt-in Carousel scroll-snap reel specimen (LTR and RTL), and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "fab6945eb38cd0431b46f120e80ff3eba2e16b0edc5eaf9de0888dc4392503aa"
+    "sha256": "e338ca3e15b6090bd6a88c4a81e38a24aa425b75eb41042cd78aa521f47a64cb"
   },
   {
     "path": "src/utils/grid-guide.ts",

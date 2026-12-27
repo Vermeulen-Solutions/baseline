@@ -376,6 +376,10 @@ const trimmedAnnouncerId = typeof announcerId === 'string' ? announcerId.trim() 
       outline-offset: var(--focus-ring-offset, 0.2rem);
     }
 
+    :where(.carousel__header > .carousel__controls:only-child) {
+      flex: 1 1 100%;
+    }
+
     :where(.carousel__controls) {
       display: flex;
       flex-wrap: wrap;
@@ -426,9 +430,14 @@ const trimmedAnnouncerId = typeof announcerId === 'string' ? announcerId.trim() 
       block-size: 1em;
     }
 
-    :where(.carousel__icon:dir(rtl)),
-    :where([dir="rtl"] .carousel__icon) {
+    :where(.carousel__icon:dir(rtl)) {
       transform: scaleX(-1);
+    }
+
+    @supports not selector(:dir(rtl)) {
+      :where([dir="rtl"] .carousel__icon) {
+        transform: scaleX(-1);
+      }
     }
 
     :where(.carousel__indicators) {

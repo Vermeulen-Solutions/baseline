@@ -497,11 +497,32 @@ test('boundary, snap-anchor, nearest-slide, and multi-card clamped step math sta
     }),
     350,
   );
+  // Track borders and asymmetric scroll-padding-inline-end adjust snapport geometry
+  assert.equal(
+    computeSlideLogicalPosition({ left: 320, right: 620 }, { left: 10, right: 410 }, 0, {
+      isRtl: false,
+      align: 'start',
+      scrollPaddingStart: 20,
+      borderLeft: 4,
+      borderRight: 4,
+    }),
+    286,
+  );
+  assert.equal(
+    computeSlideLogicalPosition({ left: 200, right: 400 }, { left: 0, right: 600 }, 0, {
+      isRtl: false,
+      align: 'center',
+      scrollPaddingStart: 40,
+      scrollPaddingEnd: 0,
+    }),
+    -20,
+  );
 
   // Multi-card reel where trailing slides 2, 3, 4 clamp to maxScroll = 464
   const rawPositions = [0, 276, 552, 828, 1104];
   const clamped = [0, 276, 464, 464, 464];
   assert.equal(findNearestSlideIndex(rawPositions, 464), 2);
+  assert.equal(findNearestSlideIndex(clamped, 464), 2);
   assert.deepEqual(findNextStepTarget(clamped, 0, 1), { index: 1, target: 276 });
   assert.deepEqual(findNextStepTarget(clamped, 276, 1), { index: 2, target: 464 });
   assert.equal(findNextStepTarget(clamped, 464, 1), null);
@@ -509,6 +530,11 @@ test('boundary, snap-anchor, nearest-slide, and multi-card clamped step math sta
   assert.deepEqual(findNextStepTarget(clamped, 464, -1), { index: 1, target: 276 });
   assert.deepEqual(findNextStepTarget(clamped, 276, -1), { index: 0, target: 0 });
   assert.equal(findNextStepTarget(clamped, 0, -1), null);
+
+  // Leading tied clamped targets (align="center" reel) step backward to canonical first index 0
+  const centerClamped = [0, 0, 290, 580, 580];
+  assert.equal(findNearestSlideIndex(centerClamped, 0), 0);
+  assert.deepEqual(findNextStepTarget(centerClamped, 290, -1), { index: 0, target: 0 });
 
   // Page step advances roughly a viewport while snapping to a slide boundary
   const singleTargets = [0, 320, 640, 960, 1280];
@@ -675,20 +701,154 @@ test('CarouselController supports reduced-motion instant scroll, RTL keyboard ar
   );
 });
 
-test('CarouselController hides controls for single-item carousels and removes tabindex when non-scrollable', async () => {
+test('CarouselController hides controls when single-item or non-scrollable and refuses goTo', async () => {
   await withFakeBrowser((doc) => {
     const single = buildCarouselFixture(doc, { id: 'one-item', slideCount: 1, slideWidth: 300, clientWidth: 300 });
     const fitsAll = buildCarouselFixture(doc, { id: 'fits-all', slideCount: 2, slideWidth: 200, gap: 20, clientWidth: 900 });
 
     initCarousels(doc);
+    const fitsCtrl = getCarouselController('fits-all');
 
     assert.equal(single.controls.hidden, true);
     assert.equal(single.track.hasAttribute('tabindex'), false);
 
-    assert.equal(fitsAll.controls.hidden, false);
+    assert.equal(fitsAll.controls.hidden, true, 'Non-scrollable reel hides dead controls');
     assert.equal(fitsAll.prevBtn.getAttribute('aria-disabled'), 'true');
     assert.equal(fitsAll.nextBtn.getAttribute('aria-disabled'), 'true');
     assert.equal(fitsAll.track.hasAttribute('tabindex'), false);
+    assert.equal(fitsCtrl.goTo(1), false, 'goTo is a no-op when non-scrollable');
+
+    // Narrowing the container reveals controls automatically on refresh()
+    fitsAll.track.clientWidth = 300;
+    fitsCtrl.refresh();
+    assert.equal(fitsAll.controls.hidden, false);
+    assert.equal(fitsAll.nextBtn.getAttribute('aria-disabled'), null);
+    assert.equal(fitsAll.track.getAttribute('tabindex'), '0');
+  });
+});
+
+test('CarouselController prevents reel end bounce-back and handles align=center start/end clamping', async () => {
+  await withFakeBrowser((doc) => {
+    // 4 slides of 320px + 36px gap = 1388px inside 1344px track -> maxScroll = 44px
+    const tightReel = buildCarouselFixture(doc, {
+      id: 'tight-reel',
+      slideCount: 4,
+      slideWidth: 320,
+      gap: 36,
+      clientWidth: 1344,
+    });
+    const events = [];
+    tightReel.root.addEventListener('baseline:carousel-change', (ev) => events.push(ev.detail));
+
+    initCarousels(doc);
+    const tightCtrl = getCarouselController('tight-reel');
+    assert.equal(tightCtrl.activeIndex, 0);
+    assert.equal(tightReel.counterEl.textContent, '1 / 4');
+
+    tightReel.nextBtn.dispatchEvent({ type: 'click' });
+    assert.equal(tightCtrl.activeIndex, 1);
+    assert.equal(tightReel.counterEl.textContent, '2 / 4');
+    assert.equal(tightReel.nextBtn.getAttribute('aria-disabled'), 'true');
+
+    // Settling scrollend at maxScroll=44 must NOT bounce activeIndex back to 0
+    tightReel.track.dispatchEvent({ type: 'scrollend' });
+    assert.equal(tightCtrl.activeIndex, 1);
+    assert.equal(tightReel.counterEl.textContent, '2 / 4');
+    assert.equal(events.length, 1, 'No duplicate bounce-back change event after scrollend');
+
+    // align="center" reel starts at slide 0 (1 / 5), steps forward and back to 0, and pins start ties
+    const center = buildCarouselFixture(doc, {
+      id: 'center-reel',
+      slideCount: 5,
+      slideWidth: 300,
+      gap: 20,
+      clientWidth: 1000,
+      align: 'center',
+    });
+    initCarousels(doc);
+    const centerCtrl = getCarouselController('center-reel');
+    assert.equal(centerCtrl.activeIndex, 0, 'align=center starts on slide 0, not slide 1');
+    assert.equal(center.counterEl.textContent, '1 / 5');
+    assert.equal(center.prevBtn.getAttribute('aria-disabled'), 'true');
+
+    centerCtrl.next({ behavior: 'instant' });
+    assert.equal(centerCtrl.activeIndex, 2);
+    centerCtrl.prev({ behavior: 'instant' });
+    assert.equal(centerCtrl.activeIndex, 0, 'prev() from slide 2 returns to canonical slide 0');
+    center.track.dispatchEvent({ type: 'scrollend' });
+    assert.equal(centerCtrl.activeIndex, 0);
+
+    // Clicking indicator 1 (tied at clamped target 0) stays pinned across scrollend/refresh
+    centerCtrl.goTo(1, { behavior: 'instant' });
+    assert.equal(centerCtrl.activeIndex, 1);
+    center.track.dispatchEvent({ type: 'scrollend' });
+    centerCtrl.refresh();
+    assert.equal(centerCtrl.activeIndex, 1);
+  });
+});
+
+test('CarouselController preserves indicator focus on slide mutations, respects modifier keys, and avoids clobbering interactive slides', async () => {
+  await withFakeBrowser((doc) => {
+    const fx = buildCarouselFixture(doc, {
+      id: 'interactive-reel',
+      slideCount: 3,
+      slideWidth: 300,
+      gap: 20,
+      clientWidth: 300,
+      slideTag: 'a',
+    });
+
+    initCarousels(doc);
+    const ctrl = getCarouselController('interactive-reel');
+
+    // Direct <a> slides must keep native link semantics (no role="group" or overwritten aria-label)
+    assert.equal(fx.slides[0].getAttribute('role'), null);
+    assert.equal(fx.slides[0].getAttribute('aria-label'), null);
+    assert.equal(fx.slides[0].getAttribute('aria-roledescription'), null);
+    assert.equal(fx.slides[0].getAttribute('data-carousel-slide'), '');
+
+    // Modifier-key arrow presses (Alt+ArrowRight, Ctrl+ArrowRight) on indicators are never hijacked
+    const initialIndicators = fx.indicatorsEl.querySelectorAll('[data-carousel-indicator]');
+    initialIndicators[0].focus();
+    const altEv = {
+      type: 'keydown',
+      key: 'ArrowRight',
+      altKey: true,
+      target: initialIndicators[0],
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    fx.indicatorsEl.dispatchEvent(altEv);
+    assert.equal(altEv.defaultPrevented, false);
+    assert.equal(doc.activeElement, initialIndicators[0]);
+
+    // Appending a slide updates indicator labels in place without detaching the focused indicator
+    initialIndicators[1].focus();
+    const extraSlide = doc.createElement('div');
+    extraSlide.getBoundingClientRect = () => ({ left: 960, right: 1260, top: 0, bottom: 200 });
+    fx.track.appendChild(extraSlide);
+    fx.track.scrollWidth = 1260;
+    ctrl.refresh();
+    assert.equal(doc.activeElement, initialIndicators[1], 'Focused indicator button stays intact when a slide is appended');
+    assert.equal(initialIndicators[1].getAttribute('aria-label'), 'Go to slide 2 of 4');
+
+    // Removing the slide whose indicator is focused moves focus to the new last indicator
+    const fourIndicators = fx.indicatorsEl.querySelectorAll('[data-carousel-indicator]');
+    fourIndicators[3].focus();
+    extraSlide.remove();
+    fx.track.scrollWidth = 940;
+    ctrl.refresh();
+    const threeIndicators = fx.indicatorsEl.querySelectorAll('[data-carousel-indicator]');
+    assert.equal(threeIndicators.length, 3);
+    assert.equal(doc.activeElement, threeIndicators[2], 'Focus moves to new last indicator when focused indicator is removed');
+
+    // Hiding a slide before destroy() still gets cleaned up on teardown
+    fx.slides[2].hidden = true;
+    ctrl.destroy();
+    assert.equal(fx.slides[2].hasAttribute('data-carousel-slide'), false);
+    assert.equal(fx.slides[2].hasAttribute('data-carousel-index'), false);
   });
 });
 

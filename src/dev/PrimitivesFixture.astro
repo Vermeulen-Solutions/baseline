@@ -504,6 +504,61 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
                 <p>Only slide: controls stay hidden.</p>
               </article>
             </Carousel>
+
+            <div class="carousel-fixture-center-host">
+              <Carousel
+                id="fixture-carousel-center"
+                align="center"
+                showIndicators={true}
+                label="Centered uneven-width reel"
+                announcerId="site-announcer"
+              >
+                <article class="carousel-fixture-slide carousel-fixture-slide--sm" id="center-slide-1">
+                  <h3>Center 1</h3>
+                  <p>Narrow centered card.</p>
+                </article>
+                <article class="carousel-fixture-slide carousel-fixture-slide--md" id="center-slide-2">
+                  <h3>Center 2</h3>
+                  <p>Medium centered card.</p>
+                </article>
+                <article class="carousel-fixture-slide carousel-fixture-slide--lg" id="center-slide-3">
+                  <h3>Center 3</h3>
+                  <p>Wide centered card.</p>
+                </article>
+                <article class="carousel-fixture-slide carousel-fixture-slide--sm" id="center-slide-4">
+                  <h3>Center 4</h3>
+                  <p>Fourth uneven centered card.</p>
+                </article>
+                <article class="carousel-fixture-slide carousel-fixture-slide--md" id="center-slide-5">
+                  <h3>Center 5</h3>
+                  <p>Fifth centered card at end boundary.</p>
+                </article>
+              </Carousel>
+            </div>
+
+            <details id="fixture-carousel-details">
+              <summary id="fixture-carousel-details-summary">Reveal carousel inside details</summary>
+              <Carousel
+                id="fixture-carousel-in-details"
+                layout="single"
+                showIndicators={true}
+                label="Deferred details carousel"
+                announcerId="site-announcer"
+              >
+                <article class="carousel-fixture-slide" id="details-slide-1">
+                  <h3>Deferred 1</h3>
+                  <p>Mounted while parent details was closed.</p>
+                </article>
+                <article class="carousel-fixture-slide" id="details-slide-2">
+                  <h3>Deferred 2</h3>
+                  <p>Becomes scrollable once revealed.</p>
+                </article>
+                <article class="carousel-fixture-slide" id="details-slide-3">
+                  <h3>Deferred 3</h3>
+                  <p>Final deferred slide.</p>
+                </article>
+              </Carousel>
+            </details>
           </section>
 
           <section class="wayfinding-fixture flow" aria-label="Wayfinding fixtures">
@@ -633,6 +688,27 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
     .carousel-fixture-slide h3,
     .carousel-fixture-slide p {
       margin: 0;
+    }
+
+    .carousel-fixture-center-host {
+      min-inline-size: 0;
+    }
+
+    .carousel-fixture-center-host :global(.carousel) {
+      --carousel-scroll-padding: 1.5rem;
+      --carousel-slide-size: max-content;
+    }
+
+    .carousel-fixture-slide--sm {
+      inline-size: min(80vi, 18rem);
+    }
+
+    .carousel-fixture-slide--md {
+      inline-size: min(80vi, 24rem);
+    }
+
+    .carousel-fixture-slide--lg {
+      inline-size: min(80vi, 30rem);
     }
   }
 </style>
