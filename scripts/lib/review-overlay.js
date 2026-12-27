@@ -421,6 +421,11 @@
       this._variantOriginals = new Map();
       this._remixHoverEl = null;
       this._remixComposerEl = null;
+      this._focalPickMode = false;
+      this._focalTarget = null;
+      this._focalOverlayEl = null;
+      this._focalOriginals = new Map();
+      this._focalContrastTimer = 0;
       this._paneName = 'single';
       this._guidesEl = null;
       this._suppressScrollEcho = false;
@@ -436,6 +441,7 @@
           if (data.pane === 'desktop' || data.pane === 'phone' || data.pane === 'single') {
             this._paneName = data.pane;
           }
+          if (data.hidePins && this.els.pins) this.els.pins.hidden = true;
           this.els.toolbar.hidden = true;
           this.els.collapsedPill.hidden = true;
           this.style.setProperty('--br-toolbar-h', '0px');
@@ -447,7 +453,10 @@
         const act = data.action;
         if (act === 'pick') this._setPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.pickMode);
         else if (act === 'remix') this._setRemixMode(typeof data.enabled === 'boolean' ? data.enabled : !this._remixMode);
-        else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null);
+        else if (act === 'focal-pick') this._setFocalPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this._focalPickMode);
+        else if (act === 'apply-focal') this._applyFocalCommand(data);
+        else if (act === 'clear-focal') this._clearFocalOverlay(Boolean(data.reset));
+        else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null, { focusSection: Boolean(data.focusSection) });
         else if (act === 'set-variant-targets') {
           this._variantTargets = Array.isArray(data.targets) ? data.targets : [];
           this._postVariantRects();
@@ -563,10 +572,14 @@
           });
           return;
         }
-        if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) return;
+        if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) {
+          this._layoutFocalOverlay();
+          return;
+        }
         scrollRaf = window.requestAnimationFrame(() => {
           scrollRaf = 0;
           this._postVariantRects();
+          this._layoutFocalOverlay();
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const ratio = max > 0 ? window.scrollY / max : 0;
           try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
@@ -585,12 +598,14 @@
         if (this._lastMood) this._applyMood(this._lastMood);
         if (this._guidesOn) this._renderGuides();
         this._postVariantRects();
+        this._layoutFocalOverlay();
         clearTimeout(diagTimer);
         diagTimer = window.setTimeout(() => {
           this._runDiagnostics(true);
           if (this._shellHosted) {
             this._postMoodBaseline();
             this._postTunerData();
+            if (this._focalTarget?.imgEl?.isConnected) this._scheduleFocalContrastSample();
           }
         }, 220);
       };
@@ -603,8 +618,11 @@
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
         clearTimeout(diagTimer);
+        clearTimeout(this._focalContrastTimer);
         this._setGuides(false);
         this._setRemixMode(false);
+        this._setFocalPickMode(false);
+        this._clearFocalOverlay(false);
       };
 
       try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
@@ -1085,8 +1103,9 @@
       return result;
     }
 
-    async _applyVariant(remixId, key) {
+    async _applyVariant(remixId, key, opts = null) {
       if (!remixId) return;
+      const focusSection = Boolean(opts && opts.focusSection);
       const styleId = `__br-variant-${remixId}`;
       const existingStyle = document.getElementById(styleId);
       const record = this._variantOriginals.get(remixId);
@@ -1174,7 +1193,8 @@
         }
         try {
           const hr = mountedHost.getBoundingClientRect();
-          this._scrollToY(Math.max(0, Math.round(hr.top + window.scrollY - window.innerHeight / 3)), { immediate: false });
+          const offset = focusSection ? 0 : window.innerHeight / 3;
+          this._scrollToY(Math.max(0, Math.round(hr.top + window.scrollY - offset)), { immediate: focusSection });
         } catch {}
         try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
         if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
@@ -1226,6 +1246,13 @@
       if (missingTarget) {
         try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
         return;
+      }
+
+      if (focusSection && mountedHost) {
+        try {
+          const hr = mountedHost.getBoundingClientRect();
+          this._scrollToY(Math.max(0, Math.round(hr.top + window.scrollY)), { immediate: true });
+        } catch {}
       }
 
       try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
@@ -1916,6 +1943,793 @@
           ...(extra && typeof extra === 'object' ? extra : {}),
         }, window.location.origin);
       } catch {}
+    }
+
+    _cssColorToRgba(raw) {
+      const val = String(raw || '').trim();
+      if (!val || val === 'transparent') return [0, 0, 0, 0];
+      const simpleRgba = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(val);
+      if (simpleRgba) {
+        const aRaw = simpleRgba[4];
+        const a = aRaw === undefined ? 1 : (aRaw.endsWith('%') ? parseFloat(aRaw) / 100 : parseFloat(aRaw));
+        return [
+          Math.max(0, Math.min(255, Math.round(Number(simpleRgba[1])))),
+          Math.max(0, Math.min(255, Math.round(Number(simpleRgba[2])))),
+          Math.max(0, Math.min(255, Math.round(Number(simpleRgba[3])))),
+          Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1,
+        ];
+      }
+      try {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;color:' + val;
+        document.body.appendChild(probe);
+        const computed = window.getComputedStyle(probe).color;
+        probe.remove();
+        const canvas = this._colorCanvas || (this._colorCanvas = document.createElement('canvas'));
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = computed || val;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0], d[1], d[2], Math.round((d[3] / 255) * 1000) / 1000];
+      } catch {
+        return null;
+      }
+    }
+
+    _parseObjectPosition(imgEl, hostEl = null) {
+      const parseToken = (tok, axisSize) => {
+        const s = String(tok || '').trim().toLowerCase();
+        if (!s || s === 'center') return 50;
+        if (s === 'left' || s === 'top') return 0;
+        if (s === 'right' || s === 'bottom') return 100;
+        if (s.endsWith('%')) {
+          const n = parseFloat(s);
+          return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 50;
+        }
+        if (s.endsWith('px') && axisSize > 0) {
+          const n = parseFloat(s);
+          if (Number.isFinite(n)) return Math.max(0, Math.min(100, Math.round((n / axisSize) * 100)));
+        }
+        return 50;
+      };
+      const r = imgEl.getBoundingClientRect();
+      let raw = '';
+      if (hostEl) {
+        const hcs = window.getComputedStyle(hostEl);
+        raw = hcs.getPropertyValue('--stage-focus').trim() || hcs.getPropertyValue('--photo-focus').trim();
+      }
+      if (!raw) raw = window.getComputedStyle(imgEl).objectPosition || '50% 50%';
+      const parts = raw.split(/\s+/).filter(Boolean);
+      const x = parseToken(parts[0], r.width);
+      const y = parseToken(parts[1] ?? parts[0], r.height);
+      return { x, y, raw: `${x}% ${y}%` };
+    }
+
+    _resolveImageTarget(rawEl, clientX = NaN, clientY = NaN, { strictClick = false } = {}) {
+      const isValidImg = (node) => {
+        if (!node || node.tagName !== 'IMG' || node.closest?.('baseline-review-overlay')) return false;
+        const r = node.getBoundingClientRect();
+        return r.width >= 24 && r.height >= 24;
+      };
+      let imgEl = null;
+      if (rawEl && rawEl.nodeType === 1 && !rawEl.closest?.('baseline-review-overlay')) {
+        if (isValidImg(rawEl)) imgEl = rawEl;
+        else {
+          const directWrap = rawEl.closest?.('picture, .photo-set__frame, .image-fallback, .media-stage__picture');
+          if (directWrap) {
+            const found = directWrap.querySelector('img');
+            if (isValidImg(found)) imgEl = found;
+          }
+          if (!imgEl) {
+            const ms = rawEl.closest?.('.media-stage');
+            if (ms) {
+              const found = ms.querySelector('.media-stage__picture img, img');
+              if (isValidImg(found)) imgEl = found;
+            }
+          }
+          if (!imgEl && !strictClick) {
+            const fig = rawEl.closest?.('figure, [data-photo-set], .photo-set__item');
+            if (fig) {
+              const found = fig.querySelector('img');
+              if (isValidImg(found)) imgEl = found;
+            }
+          }
+        }
+      }
+      if (!imgEl && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+        try {
+          const stack = document.elementsFromPoint(clientX, clientY) || [];
+          for (const node of stack) {
+            if (isValidImg(node)) { imgEl = node; break; }
+            if (!strictClick && node?.matches?.('.media-stage, .photo-set__frame, picture, .image-fallback')) {
+              const found = node.querySelector('img');
+              if (isValidImg(found)) { imgEl = found; break; }
+            }
+          }
+        } catch {}
+      }
+      if (!imgEl) return null;
+      const mediaStage = imgEl.closest?.('.media-stage');
+      const photoFrame = imgEl.closest?.('.photo-set__frame');
+      const fallbackWrap = imgEl.closest?.('.image-fallback');
+      let component = 'img';
+      let hostEl = imgEl;
+      if (mediaStage) { component = 'MediaStage'; hostEl = mediaStage; }
+      else if (photoFrame) { component = 'PhotoSet'; hostEl = photoFrame; }
+      else if (imgEl.hasAttribute('data-original-src') || fallbackWrap) { component = 'ResponsiveImage'; hostEl = fallbackWrap || imgEl; }
+
+      const pos = this._parseObjectPosition(imgEl, hostEl !== imgEl ? hostEl : null);
+      const r = imgEl.getBoundingClientRect();
+      const cs = window.getComputedStyle(imgEl);
+      const rawSrc = imgEl.getAttribute('data-original-src') || imgEl.getAttribute('src') || imgEl.currentSrc || '';
+      return {
+        imgEl,
+        hostEl,
+        component,
+        selector: selectorFor(imgEl),
+        hostSelector: hostEl !== imgEl ? selectorFor(hostEl) : '',
+        label: labelFor(hostEl || imgEl),
+        src: rawSrc.slice(0, 320),
+        objectFit: cs.objectFit || 'fill',
+        naturalWidth: imgEl.naturalWidth || 0,
+        naturalHeight: imgEl.naturalHeight || 0,
+        x: pos.x,
+        y: pos.y,
+        beforeFocus: pos.raw,
+        box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        source: sourceFor(hostEl || imgEl),
+        ...sectionContextFor(hostEl || imgEl),
+      };
+    }
+
+    _findMatchingImage({ selector = '', hostSelector = '', src = '' } = {}) {
+      const resolveImg = (node) => {
+        if (!node || node.closest?.('baseline-review-overlay')) return null;
+        if (node.tagName === 'IMG') return node;
+        return node.querySelector?.('img') || null;
+      };
+      if (selector) {
+        try {
+          const hit = resolveImg(document.querySelector(selector));
+          if (hit) return hit;
+        } catch {}
+      }
+      if (hostSelector) {
+        try {
+          const hit = resolveImg(document.querySelector(hostSelector));
+          if (hit) return hit;
+        } catch {}
+      }
+      if (src) {
+        const cleanSrc = String(src).trim();
+        for (const img of document.querySelectorAll('img')) {
+          if (img.closest?.('baseline-review-overlay')) continue;
+          const candidates = [img.getAttribute('data-original-src'), img.getAttribute('src'), img.currentSrc].filter(Boolean);
+          if (candidates.some((c) => c === cleanSrc || c.endsWith(cleanSrc))) return img;
+        }
+      }
+      return null;
+    }
+
+    _applyFocalPosition(imgEl, hostEl, x, y) {
+      if (!imgEl || !imgEl.isConnected) return;
+      const cx = Math.max(0, Math.min(100, Math.round(Number(x))));
+      const cy = Math.max(0, Math.min(100, Math.round(Number(y))));
+      if (!this._focalOriginals.has(imgEl)) {
+        this._focalOriginals.set(imgEl, {
+          hostEl: hostEl && hostEl !== imgEl ? hostEl : null,
+          imgPos: imgEl.style.objectPosition || '',
+          stageFocus: hostEl?.classList?.contains('media-stage') ? hostEl.style.getPropertyValue('--stage-focus') : '',
+          photoFocus: hostEl?.classList?.contains('photo-set__frame') ? hostEl.style.getPropertyValue('--photo-focus') : '',
+        });
+      }
+      const focusVal = `${cx}% ${cy}%`;
+      imgEl.style.objectPosition = focusVal;
+      if (hostEl?.classList?.contains('media-stage')) {
+        hostEl.style.setProperty('--stage-focus', focusVal);
+      } else if (hostEl?.classList?.contains('photo-set__frame')) {
+        hostEl.style.setProperty('--photo-focus', focusVal);
+      }
+    }
+
+    _restoreFocalOriginals() {
+      for (const [imgEl, orig] of this._focalOriginals.entries()) {
+        if (imgEl?.isConnected) imgEl.style.objectPosition = orig.imgPos || '';
+        if (orig.hostEl?.isConnected) {
+          if (orig.hostEl.classList.contains('media-stage')) {
+            if (orig.stageFocus) orig.hostEl.style.setProperty('--stage-focus', orig.stageFocus);
+            else orig.hostEl.style.removeProperty('--stage-focus');
+          } else if (orig.hostEl.classList.contains('photo-set__frame')) {
+            if (orig.photoFocus) orig.hostEl.style.setProperty('--photo-focus', orig.photoFocus);
+            else orig.hostEl.style.removeProperty('--photo-focus');
+          }
+        }
+      }
+      this._focalOriginals.clear();
+    }
+
+    _splitTopLevelComma(str) {
+      const out = [];
+      let cur = '';
+      let depth = 0;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '(') depth += 1;
+        else if (ch === ')') depth = Math.max(0, depth - 1);
+        if (ch === ',' && depth === 0) {
+          out.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur.trim()) out.push(cur.trim());
+      return out;
+    }
+
+    _sampleLinearGradientAt(bgImage, relY) {
+      const m = /linear-gradient\((.+)\)/i.exec(String(bgImage || ''));
+      if (!m) return null;
+      // Extract inner balanced content of the first linear-gradient(...)
+      const start = String(bgImage).toLowerCase().indexOf('linear-gradient(');
+      if (start < 0) return null;
+      let depth = 0;
+      let end = -1;
+      for (let i = start + 'linear-gradient('.length; i < bgImage.length; i++) {
+        if (bgImage[i] === '(') depth += 1;
+        else if (bgImage[i] === ')') {
+          if (depth === 0) { end = i; break; }
+          depth -= 1;
+        }
+      }
+      if (end < 0) return null;
+      const args = this._splitTopLevelComma(bgImage.slice(start + 'linear-gradient('.length, end));
+      if (!args.length) return null;
+      let angleDeg = 180; // default: to bottom
+      let stopStartIdx = 0;
+      const first = args[0].toLowerCase().trim();
+      if (first.startsWith('to ') || /^-?[\d.]+(?:deg|rad|turn|grad)$/.test(first)) {
+        stopStartIdx = 1;
+        if (first === 'to top' || first === '0deg') angleDeg = 0;
+        else if (first === 'to bottom' || first === '180deg') angleDeg = 180;
+        else if (first.endsWith('deg')) angleDeg = ((parseFloat(first) % 360) + 360) % 360;
+      }
+      const rawStops = args.slice(stopStartIdx);
+      if (!rawStops.length) return null;
+      const parsed = [];
+      for (let i = 0; i < rawStops.length; i++) {
+        const s = rawStops[i].trim();
+        const posMatch = /(-?[\d.]+)%$/.exec(s);
+        const pos = posMatch ? Math.max(0, Math.min(1, parseFloat(posMatch[1]) / 100)) : null;
+        const colorStr = posMatch ? s.slice(0, posMatch.index).trim() : s;
+        const rgba = this._cssColorToRgba(colorStr);
+        if (rgba) parsed.push({ rgba, pos });
+      }
+      if (!parsed.length) return null;
+      if (parsed.length === 1) return parsed[0].rgba;
+      if (parsed[0].pos === null) parsed[0].pos = 0;
+      if (parsed[parsed.length - 1].pos === null) parsed[parsed.length - 1].pos = 1;
+      for (let i = 1; i < parsed.length - 1; i++) {
+        if (parsed[i].pos === null) {
+          let nextIdx = i + 1;
+          while (nextIdx < parsed.length && parsed[nextIdx].pos === null) nextIdx += 1;
+          const prevPos = parsed[i - 1].pos;
+          const nextPos = parsed[nextIdx]?.pos ?? 1;
+          parsed[i].pos = prevPos + ((nextPos - prevPos) * 1) / (nextIdx - (i - 1));
+        }
+      }
+      const t = angleDeg <= 45 || angleDeg >= 315 ? (1 - relY) : relY;
+      if (t <= parsed[0].pos) return parsed[0].rgba;
+      if (t >= parsed[parsed.length - 1].pos) return parsed[parsed.length - 1].rgba;
+      for (let i = 0; i < parsed.length - 1; i++) {
+        const a = parsed[i];
+        const b = parsed[i + 1];
+        if (t >= a.pos && t <= b.pos) {
+          const span = Math.max(0.0001, b.pos - a.pos);
+          const f = (t - a.pos) / span;
+          return [
+            Math.round(a.rgba[0] + (b.rgba[0] - a.rgba[0]) * f),
+            Math.round(a.rgba[1] + (b.rgba[1] - a.rgba[1]) * f),
+            Math.round(a.rgba[2] + (b.rgba[2] - a.rgba[2]) * f),
+            a.rgba[3] + (b.rgba[3] - a.rgba[3]) * f,
+          ];
+        }
+      }
+      return parsed[parsed.length - 1].rgba;
+    }
+
+    _scrimLayersForText(textEl, imgEl, textRect) {
+      const layers = [];
+      const seen = new Set();
+      const collectLayer = (el) => {
+        if (!el || el.nodeType !== 1 || seen.has(el) || el === imgEl || el.contains(imgEl) && el === document.body) return;
+        if (el.closest?.('baseline-review-overlay')) return;
+        seen.add(el);
+        const cs = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const bg = this._cssColorToRgba(cs.backgroundColor);
+        if (bg && bg[3] > 0.02) layers.push(bg);
+        if (cs.backgroundImage && cs.backgroundImage !== 'none' && /linear-gradient\(/i.test(cs.backgroundImage) && r.height > 4) {
+          const relY = Math.max(0, Math.min(1, ((textRect.top + textRect.height / 2) - r.top) / r.height));
+          const gradRgba = this._sampleLinearGradientAt(cs.backgroundImage, relY);
+          if (gradRgba && gradRgba[3] > 0.02) layers.push(gradRgba);
+        }
+      };
+      // Walk ancestors from textEl up to (but not including) the common ancestor with imgEl.
+      const chain = [];
+      let cur = textEl;
+      while (cur && cur.nodeType === 1 && cur !== document.body && !cur.contains(imgEl)) {
+        chain.push(cur);
+        cur = cur.parentElement;
+      }
+      for (let i = chain.length - 1; i >= 0; i--) collectLayer(chain[i]);
+      // Also inspect elementsFromPoint between textEl and imgEl for sibling scrim layers.
+      try {
+        const cx = Math.min(Math.max(0, textRect.left + textRect.width / 2), window.innerWidth - 1);
+        const cy = Math.min(Math.max(0, textRect.top + textRect.height / 2), window.innerHeight - 1);
+        const stack = document.elementsFromPoint(cx, cy) || [];
+        const imgIdx = stack.indexOf(imgEl);
+        if (imgIdx > 0) {
+          for (let i = imgIdx - 1; i >= 0; i--) {
+            const node = stack[i];
+            if (node && !node.contains(imgEl) && !seen.has(node)) collectLayer(node);
+          }
+        }
+      } catch {}
+      return layers;
+    }
+
+    _sampleImageOverlayContrast(imgEl, hostEl, posX, posY) {
+      if (!imgEl || !imgEl.isConnected) {
+        return { status: 'no-overlay', tainted: false, needsScrim: false, items: [] };
+      }
+      const imgRect = imgEl.getBoundingClientRect();
+      if (imgRect.width < 16 || imgRect.height < 16) {
+        return { status: 'no-overlay', tainted: false, needsScrim: false, items: [] };
+      }
+
+      // 1. Discover visible overlay text elements whose bounding box intersects imgRect and paints above imgEl.
+      const searchRoot = (hostEl && hostEl !== imgEl ? hostEl : imgEl.closest('section, header, main, article, figure')) || document.body;
+      const candidates = Array.from(searchRoot.querySelectorAll('h1, h2, h3, h4, h5, h6, p, a, button, li, span, figcaption, blockquote, dt, dd, label, strong, em, small'));
+      const overlayTexts = [];
+      const hasDirectText = (el) => Array.from(el.childNodes || []).some((n) => n.nodeType === 3 && n.textContent?.trim());
+      for (const el of candidates) {
+        if (el.closest?.('baseline-review-overlay') || el === imgEl || el.contains(imgEl)) continue;
+        if (!hasDirectText(el) && !isSplitTextHost(el)) continue;
+        const txt = textFor(el);
+        if (!txt) continue;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
+        const tr = el.getBoundingClientRect();
+        if (tr.width < 8 || tr.height < 8) continue;
+        const ix1 = Math.max(imgRect.left, tr.left);
+        const iy1 = Math.max(imgRect.top, tr.top);
+        const ix2 = Math.min(imgRect.right, tr.right);
+        const iy2 = Math.min(imgRect.bottom, tr.bottom);
+        if (ix2 - ix1 < 6 || iy2 - iy1 < 6) continue;
+        // Confirm text is painted above imgEl (or inside .media-stage__words over .media-stage__picture).
+        let isAbove = Boolean(el.closest?.('.media-stage__words') && imgEl.closest?.('.media-stage') === el.closest?.('.media-stage'));
+        if (!isAbove) {
+          try {
+            const cx = Math.max(0, Math.min(window.innerWidth - 1, (ix1 + ix2) / 2));
+            const cy = Math.max(0, Math.min(window.innerHeight - 1, (iy1 + iy2) / 2));
+            const stack = document.elementsFromPoint(cx, cy) || [];
+            const tIdx = stack.findIndex((n) => n === el || el.contains(n));
+            const iIdx = stack.indexOf(imgEl);
+            if (tIdx >= 0 && (iIdx < 0 || tIdx < iIdx)) isAbove = true;
+          } catch {}
+        }
+        if (!isAbove) continue;
+        overlayTexts.push({ el, txt, cs, rect: { left: ix1, top: iy1, right: ix2, bottom: iy2, width: ix2 - ix1, height: iy2 - iy1 } });
+      }
+      // Deduplicate nested spans inside headings/paragraphs.
+      const filteredTexts = overlayTexts.filter((item) => !overlayTexts.some((other) => other !== item && other.el.contains(item.el) && other.el.tagName !== 'DIV'));
+      if (!filteredTexts.length) {
+        return { status: 'no-overlay', tainted: false, needsScrim: false, items: [] };
+      }
+
+      // 2. Render the image onto an offscreen canvas using exact object-fit + object-position geometry.
+      if (!imgEl.complete || imgEl.naturalWidth === 0 || imgEl.naturalHeight === 0) {
+        return { status: 'tainted', tainted: true, needsScrim: false, reason: 'Image has not finished decoding yet.', items: [] };
+      }
+      const maxEdge = 640;
+      const scale = Math.min(1, maxEdge / Math.max(imgRect.width, imgRect.height));
+      const destW = Math.max(4, Math.round(imgRect.width * scale));
+      const destH = Math.max(4, Math.round(imgRect.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = destW;
+      canvas.height = destH;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return { status: 'tainted', tainted: true, needsScrim: false, items: [] };
+
+      // Fill container ground behind transparent or letterboxed images.
+      const parentBg = this._cssColorToRgba(window.getComputedStyle(imgEl.parentElement || document.body).backgroundColor) || [24, 24, 27, 1];
+      ctx.fillStyle = `rgb(${parentBg[0]}, ${parentBg[1]}, ${parentBg[2]})`;
+      ctx.fillRect(0, 0, destW, destH);
+
+      const csImg = window.getComputedStyle(imgEl);
+      const fit = csImg.objectFit || 'fill';
+      const natW = imgEl.naturalWidth;
+      const natH = imgEl.naturalHeight;
+      let drawW = destW;
+      let drawH = destH;
+      let offX = 0;
+      let offY = 0;
+      const pxRatio = Math.max(0, Math.min(1, (Number(posX) || 0) / 100));
+      const pyRatio = Math.max(0, Math.min(1, (Number(posY) || 0) / 100));
+      if (fit === 'cover') {
+        const s = Math.max(destW / natW, destH / natH);
+        drawW = natW * s;
+        drawH = natH * s;
+        offX = (destW - drawW) * pxRatio;
+        offY = (destH - drawH) * pyRatio;
+      } else if (fit === 'contain') {
+        const s = Math.min(destW / natW, destH / natH);
+        drawW = natW * s;
+        drawH = natH * s;
+        offX = (destW - drawW) * pxRatio;
+        offY = (destH - drawH) * pyRatio;
+      } else if (fit === 'none' || fit === 'scale-down') {
+        const naturalScaledW = natW * scale;
+        const naturalScaledH = natH * scale;
+        if (fit === 'scale-down' && (naturalScaledW > destW || naturalScaledH > destH)) {
+          const s = Math.min(destW / natW, destH / natH);
+          drawW = natW * s;
+          drawH = natH * s;
+        } else {
+          drawW = naturalScaledW;
+          drawH = naturalScaledH;
+        }
+        offX = (destW - drawW) * pxRatio;
+        offY = (destH - drawH) * pyRatio;
+      }
+
+      try {
+        const imgOpacity = parseFloat(csImg.opacity);
+        if (Number.isFinite(imgOpacity) && imgOpacity < 1) ctx.globalAlpha = Math.max(0, imgOpacity);
+        if (csImg.filter && csImg.filter !== 'none') ctx.filter = csImg.filter;
+        ctx.drawImage(imgEl, offX, offY, drawW, drawH);
+        // Probe 1 pixel first to detect CORS canvas taint cleanly.
+        ctx.getImageData(0, 0, 1, 1);
+      } catch {
+        return {
+          status: 'tainted',
+          tainted: true,
+          needsScrim: false,
+          reason: 'Cross-origin image blocked pixel sampling (CORS). Focal-point positioning still works live.',
+          items: [],
+        };
+      }
+
+      const relLum = (r, g, b) => {
+        const f = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const contrastBetween = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      const rgbToHex = (r, g, b) => '#' + [r, g, b].map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')).join('');
+
+      const items = [];
+      for (const entry of filteredTexts.slice(0, 6)) {
+        const r = entry.rect;
+        const sx = Math.max(0, Math.min(destW - 1, Math.floor((r.left - imgRect.left) * scale)));
+        const sy = Math.max(0, Math.min(destH - 1, Math.floor((r.top - imgRect.top) * scale)));
+        const sw = Math.max(1, Math.min(destW - sx, Math.ceil(r.width * scale)));
+        const sh = Math.max(1, Math.min(destH - sy, Math.ceil(r.height * scale)));
+        let data;
+        try {
+          data = ctx.getImageData(sx, sy, sw, sh).data;
+        } catch {
+          return {
+            status: 'tainted',
+            tainted: true,
+            needsScrim: false,
+            reason: 'Cross-origin image blocked pixel sampling (CORS).',
+            items: [],
+          };
+        }
+        const fgRgba = this._cssColorToRgba(entry.cs.color) || [255, 255, 255, 1];
+        const scrims = this._scrimLayersForText(entry.el, imgEl, r);
+        const fgLum = relLum(fgRgba[0], fgRgba[1], fgRgba[2]);
+
+        const stepX = Math.max(1, Math.floor(sw / 12));
+        const stepY = Math.max(1, Math.floor(sh / 6));
+        const samples = [];
+        for (let py = 0; py < sh; py += stepY) {
+          for (let px = 0; px < sw; px += stepX) {
+            const idx = (py * sw + px) * 4;
+            let br = data[idx];
+            let bg = data[idx + 1];
+            let bb = data[idx + 2];
+            for (const sc of scrims) {
+              const a = sc[3];
+              br = br * (1 - a) + sc[0] * a;
+              bg = bg * (1 - a) + sc[1] * a;
+              bb = bb * (1 - a) + sc[2] * a;
+            }
+            const lum = relLum(br, bg, bb);
+            const ratio = contrastBetween(fgLum, lum);
+            samples.push({ ratio, r: br, g: bg, b: bb });
+          }
+        }
+        if (!samples.length) continue;
+        samples.sort((a, b) => a.ratio - b.ratio);
+        const p10Idx = Math.min(samples.length - 1, Math.floor(samples.length * 0.1));
+        const worstSample = samples[p10Idx];
+        const minRatio = Math.round(worstSample.ratio * 100) / 100;
+        const avgRatio = Math.round((samples.reduce((sum, s) => sum + s.ratio, 0) / samples.length) * 100) / 100;
+        const fs = parseFloat(entry.cs.fontSize) || 16;
+        const fw = parseInt(entry.cs.fontWeight, 10) || 400;
+        const isLarge = fs >= 24 || (fs >= 18.66 && fw >= 700);
+        const threshold = isLarge ? 3 : 4.5;
+        const level = minRatio >= 7 ? 'AAA' : (minRatio >= 4.5 ? 'AA' : (isLarge && minRatio >= 3 ? 'AA Lg' : 'FAIL'));
+        items.push({
+          label: entry.el.tagName.toLowerCase(),
+          text: entry.txt.slice(0, 48),
+          minRatio,
+          avgRatio,
+          threshold,
+          level,
+          needsScrim: minRatio < threshold,
+          scrimDetected: scrims.length > 0,
+          textHex: rgbToHex(fgRgba[0], fgRgba[1], fgRgba[2]),
+          sampleHex: rgbToHex(worstSample.r, worstSample.g, worstSample.b),
+          pane: this._paneName || 'single',
+        });
+      }
+      if (!items.length) {
+        return { status: 'no-overlay', tainted: false, needsScrim: false, items: [] };
+      }
+      const worstRatio = Math.round(Math.min(...items.map((it) => it.minRatio)) * 100) / 100;
+      const needsScrim = items.some((it) => it.needsScrim);
+      return {
+        status: needsScrim ? 'warn' : 'ok',
+        tainted: false,
+        needsScrim,
+        worstRatio,
+        items,
+      };
+    }
+
+    _scheduleFocalContrastSample() {
+      clearTimeout(this._focalContrastTimer);
+      this._focalContrastTimer = window.setTimeout(() => {
+        if (!this._focalTarget?.imgEl?.isConnected) return;
+        const t = this._focalTarget;
+        const contrast = this._sampleImageOverlayContrast(t.imgEl, t.hostEl, t.x, t.y);
+        try {
+          window.parent.postMessage({
+            type: 'baseline-review:focal-contrast',
+            pane: this._paneName || 'single',
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+            selector: t.selector,
+            x: t.x,
+            y: t.y,
+            focus: `${t.x}% ${t.y}%`,
+            contrast,
+          }, window.location.origin);
+        } catch {}
+      }, 45);
+    }
+
+    _renderFocalOverlay() {
+      if (!this.shadowRoot || !this._focalTarget?.imgEl?.isConnected) return;
+      if (!this._focalOverlayEl) {
+        const box = document.createElement('div');
+        box.className = 'focal-overlay';
+        box.setAttribute('data-br-focal-overlay', 'true');
+        const reticle = document.createElement('div');
+        reticle.className = 'focal-reticle';
+        const badge = document.createElement('div');
+        badge.className = 'focal-badge';
+        box.append(reticle, badge);
+
+        let dragging = false;
+        const updateFromEvent = (e) => {
+          if (!this._focalTarget?.imgEl?.isConnected) return;
+          const r = this._focalTarget.imgEl.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return;
+          const nx = Math.max(0, Math.min(100, Math.round(((e.clientX - r.left) / r.width) * 100)));
+          const ny = Math.max(0, Math.min(100, Math.round(((e.clientY - r.top) / r.height) * 100)));
+          this._focalTarget.x = nx;
+          this._focalTarget.y = ny;
+          this._applyFocalPosition(this._focalTarget.imgEl, this._focalTarget.hostEl, nx, ny);
+          this._layoutFocalOverlay();
+          this._scheduleFocalContrastSample();
+          try {
+            window.parent.postMessage({
+              type: 'baseline-review:focal-move',
+              pane: this._paneName || 'single',
+              selector: this._focalTarget.selector,
+              hostSelector: this._focalTarget.hostSelector,
+              src: this._focalTarget.src,
+              x: nx,
+              y: ny,
+              focus: `${nx}% ${ny}%`,
+            }, window.location.origin);
+          } catch {}
+        };
+        box.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragging = true;
+          try { box.setPointerCapture(e.pointerId); } catch {}
+          updateFromEvent(e);
+        });
+        box.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          updateFromEvent(e);
+        });
+        const stopDrag = (e) => {
+          if (!dragging) return;
+          dragging = false;
+          try { box.releasePointerCapture(e.pointerId); } catch {}
+        };
+        box.addEventListener('pointerup', stopDrag);
+        box.addEventListener('pointercancel', stopDrag);
+        this.shadowRoot.appendChild(box);
+        this._focalOverlayEl = box;
+      }
+      this._layoutFocalOverlay();
+    }
+
+    _layoutFocalOverlay() {
+      if (!this._focalOverlayEl) return;
+      const t = this._focalTarget;
+      if (!t || !t.imgEl?.isConnected) {
+        this._focalOverlayEl.hidden = true;
+        return;
+      }
+      const r = t.imgEl.getBoundingClientRect();
+      if (r.width < 12 || r.height < 12 || r.bottom < 0 || r.top > window.innerHeight) {
+        this._focalOverlayEl.hidden = true;
+        return;
+      }
+      this._focalOverlayEl.hidden = false;
+      this._focalOverlayEl.style.left = `${Math.round(r.left)}px`;
+      this._focalOverlayEl.style.top = `${Math.round(r.top)}px`;
+      this._focalOverlayEl.style.width = `${Math.round(r.width)}px`;
+      this._focalOverlayEl.style.height = `${Math.round(r.height)}px`;
+      const reticle = this._focalOverlayEl.querySelector('.focal-reticle');
+      const badge = this._focalOverlayEl.querySelector('.focal-badge');
+      if (reticle) {
+        reticle.style.left = `${t.x}%`;
+        reticle.style.top = `${t.y}%`;
+      }
+      if (badge) badge.textContent = `focus ${t.x}% ${t.y}%`;
+    }
+
+    _activateFocalTarget(target, { notifyShell = true } = {}) {
+      if (!target || !target.imgEl?.isConnected) return;
+      this._focalTarget = target;
+      this._renderFocalOverlay();
+      const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
+      if (notifyShell && this._shellHosted) {
+        try {
+          window.parent.postMessage({
+            type: 'baseline-review:focal-data',
+            pane: this._paneName || 'single',
+            route: currentRoute(),
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+            selector: target.selector,
+            hostSelector: target.hostSelector,
+            label: target.label,
+            component: target.component,
+            src: target.src,
+            objectFit: target.objectFit,
+            naturalWidth: target.naturalWidth,
+            naturalHeight: target.naturalHeight,
+            x: target.x,
+            y: target.y,
+            focus: `${target.x}% ${target.y}%`,
+            beforeFocus: target.beforeFocus,
+            box: target.box,
+            source: target.source,
+            sectionSelector: target.sectionSelector,
+            sectionLabel: target.sectionLabel,
+            contrast,
+          }, window.location.origin);
+        } catch {}
+      }
+    }
+
+    _applyFocalCommand(data) {
+      if (!data) return;
+      const imgEl = this._findMatchingImage({
+        selector: data.selector || '',
+        hostSelector: data.hostSelector || '',
+        src: data.src || '',
+      });
+      if (!imgEl) return;
+      const target = this._focalTarget?.imgEl === imgEl
+        ? this._focalTarget
+        : this._resolveImageTarget(imgEl);
+      if (!target) return;
+      if (Number.isFinite(Number(data.x))) target.x = Math.max(0, Math.min(100, Math.round(Number(data.x))));
+      if (Number.isFinite(Number(data.y))) target.y = Math.max(0, Math.min(100, Math.round(Number(data.y))));
+      this._focalTarget = target;
+      this._applyFocalPosition(target.imgEl, target.hostEl, target.x, target.y);
+      this._renderFocalOverlay();
+      const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
+      if (this._shellHosted) {
+        try {
+          window.parent.postMessage({
+            type: 'baseline-review:focal-contrast',
+            pane: this._paneName || 'single',
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+            selector: target.selector,
+            x: target.x,
+            y: target.y,
+            focus: `${target.x}% ${target.y}%`,
+            contrast,
+          }, window.location.origin);
+        } catch {}
+      }
+    }
+
+    _clearFocalOverlay(resetStyles = false) {
+      clearTimeout(this._focalContrastTimer);
+      if (resetStyles) this._restoreFocalOriginals();
+      if (this._focalOverlayEl) {
+        this._focalOverlayEl.remove();
+        this._focalOverlayEl = null;
+      }
+      this._focalTarget = null;
+    }
+
+    _setFocalPickMode(on) {
+      this._focalPickMode = Boolean(on);
+      if (this._focalPickMode) {
+        if (this.state.pickMode) this._setPickMode(false);
+        if (this.state.copyMode) this._setCopyMode(false);
+        if (this._remixMode) this._setRemixMode(false);
+        if (this.state.tunePickMode) this._setTunePickMode(false);
+        this._setPickStylesheet(true);
+        if (!this._focalMoveHandler) {
+          this._focalMoveHandler = (e) => {
+            if (!this._focalPickMode) return;
+            const raw = document.elementFromPoint(e.clientX, e.clientY);
+            const target = this._resolveImageTarget(raw, e.clientX, e.clientY);
+            if (!target) {
+              this.els.hoverBox.hidden = true;
+              this.els.hoverTip.hidden = true;
+              return;
+            }
+            const r = target.imgEl.getBoundingClientRect();
+            this.els.hoverBox.hidden = false;
+            this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #38bdf8;background:rgba(56,189,248,0.1);`;
+            this.els.hoverTip.textContent = `Focal point: ${target.component} (${target.beforeFocus})`;
+            this._positionHoverTip(r);
+          };
+          this._focalClickHandler = (e) => {
+            if (!this._focalPickMode) return;
+            if (e.composedPath().some((n) => n?.tagName?.toLowerCase?.() === 'baseline-review-overlay')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            const raw = document.elementFromPoint(e.clientX, e.clientY);
+            const target = this._resolveImageTarget(raw, e.clientX, e.clientY);
+            if (!target) return;
+            this._setFocalPickMode(false);
+            this._activateFocalTarget(target, { notifyShell: true });
+          };
+        }
+        window.addEventListener('pointermove', this._focalMoveHandler, true);
+        window.addEventListener('click', this._focalClickHandler, true);
+      } else {
+        if (this._focalMoveHandler) window.removeEventListener('pointermove', this._focalMoveHandler, true);
+        if (this._focalClickHandler) window.removeEventListener('click', this._focalClickHandler, true);
+        if (!this.state.pickMode && !this.state.tunePickMode) this._setPickStylesheet(false);
+        this.els.hoverBox.hidden = true;
+        this.els.hoverBox.style.cssText = '';
+        this.els.hoverTip.hidden = true;
+      }
+      this._postShellState();
     }
 
     _applyShellTunerEdit(edit) {
@@ -2646,8 +3460,13 @@
           if (!el) return;
           this.state.tuneTargetEl = el;
           this._setTunePickMode(false);
-          if (this._shellHosted) this._postTunerData({ picked: true });
-          else this._renderTuner();
+          const imgTarget = this._resolveImageTarget(el, event.clientX, event.clientY, { strictClick: true });
+          if (this._shellHosted) {
+            this._postTunerData({ picked: true });
+            if (imgTarget) this._activateFocalTarget(imgTarget, { notifyShell: true });
+          } else {
+            this._renderTuner();
+          }
           return;
         }
         if (this.state.copyMode) {
@@ -2730,6 +3549,12 @@
           if (this.state.tunePickMode) {
             event.preventDefault();
             this._setTunePickMode(false);
+          } else if (this._focalPickMode) {
+            event.preventDefault();
+            this._setFocalPickMode(false);
+          } else if (this._focalTarget) {
+            event.preventDefault();
+            this._clearFocalOverlay(false);
           } else if (this._remixMode) {
             event.preventDefault();
             this._setRemixMode(false);
@@ -3585,6 +4410,7 @@
       if (this.state.tunePickMode && this.state.pickMode) this._setPickMode(false);
       if (this.state.tunePickMode && this.state.copyMode) this._setCopyMode(false);
       if (this.state.tunePickMode && this._remixMode) this._setRemixMode(false);
+      if (this.state.tunePickMode && this._focalPickMode) this._setFocalPickMode(false);
       this.els.tunerPickBtn.setAttribute('aria-pressed', String(this.state.tunePickMode));
       this.els.pickHint.hidden = this._shellHosted || !(this.state.pickMode || this.state.tunePickMode || this.state.copyMode);
       if (this.state.tunePickMode && this.els.pickHintText) {

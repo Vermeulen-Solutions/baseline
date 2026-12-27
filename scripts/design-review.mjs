@@ -22,6 +22,7 @@ import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop
 import {
   REMIX_INTENT_TAGS,
   cleanVariants,
+  dealVariantGrammars,
   isValidRemixId,
   isValidVariantKey,
   listVariantManifests,
@@ -50,8 +51,9 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
+export { dealVariantGrammars } from './lib/review-variants.mjs';
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
 export {
@@ -72,7 +74,7 @@ export {
 } from './lib/review-learnings.mjs';
 export { STRESS_PRESETS, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -161,6 +163,8 @@ export function parseArgs(argv) {
     else if (flag === '--key') out.key = value();
     else if (flag === '--label') out.label = value();
     else if (flag === '--summary') out.summary = value();
+    else if (flag === '--grammar') out.grammar = value();
+    else if (flag === '--blind') out.blind = true;
     else if (flag === '--route') out.route = value();
     else if (flag === '--section') out.section = value();
     else if (flag === '--section-label') out.sectionLabel = value();
@@ -911,6 +915,32 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if (clean.error) return sendJson(res, 400, { error: clean.error });
       const isVariantKind = clean.kind === 'insert' || clean.kind === 'remix';
       const sendNow = isVariantKind && body.sendNow === true;
+      let dealtGrammars = clean.layoutGrammars;
+      if (isVariantKind && !clean.variantDecision && (!Array.isArray(dealtGrammars) || !dealtGrammars.length)) {
+        const recentSameTarget = (store.comments || [])
+          .filter((c) => (c.kind === 'remix' || c.kind === 'insert') && c.page === clean.page && (c.sectionSelector || c.selector) === (clean.sectionSelector || clean.selector))
+          .slice(-2);
+        const avoid = [];
+        for (const prev of recentSameTarget) {
+          for (const g of Array.isArray(prev.layoutGrammars) ? prev.layoutGrammars : []) {
+            if (g?.id) avoid.push(g.id);
+          }
+        }
+        try {
+          dealtGrammars = dealVariantGrammars({
+            count: clean.variantCount || 3,
+            kind: clean.kind,
+            sectionType: clean.insertSpec?.sectionType || '',
+            sectionSelector: clean.sectionSelector || clean.selector,
+            sectionLabel: clean.sectionLabel || clean.label,
+            intentTags: clean.intentTags || [],
+            avoid,
+            cwd: projectRoot,
+          });
+        } catch {
+          dealtGrammars = undefined;
+        }
+      }
       const now = nextStoreTimestamp(store);
       const comment = {
         id: `c-${store.nextId}`,
@@ -920,6 +950,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         ...(sendNow ? { sentAt: now } : {}),
         replies: [],
         ...clean,
+        ...(Array.isArray(dealtGrammars) && dealtGrammars.length ? { layoutGrammars: dealtGrammars } : {}),
       };
       store.nextId += 1;
       if (sendNow) store.lastVariantRequestAt = now;
@@ -1568,8 +1599,9 @@ async function main() {
       for (const m of list) {
         const chosen = m.chosen ? ` chosen=${m.chosen}` : '';
         const cms = m.promoteToBlock === true ? ' [cms-block]' : '';
-        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}${cms}`);
-        for (const v of m.variants || []) console.log(`  ${v.key}: ${v.label}${v.summary ? ` - ${v.summary}` : ''}`);
+        const blindTag = m.blind === true ? ' [blind]' : '';
+        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}${cms}${blindTag}`);
+        for (const v of m.variants || []) console.log(`  ${v.key}: ${v.label}${v.grammar ? ` [grammar: ${v.grammar}]` : ''}${v.summary ? ` - ${v.summary}` : ''}`);
       }
     }
     return;
@@ -1584,6 +1616,8 @@ async function main() {
       key: options.key,
       label: options.label,
       summary: options.summary,
+      grammar: options.grammar || '',
+      blind: options.blind ? true : undefined,
       route: options.route || '/',
       sectionSelector: options.section || '',
       sectionLabel: options.sectionLabel || '',

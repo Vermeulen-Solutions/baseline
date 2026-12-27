@@ -32,6 +32,9 @@ import {
   sanitizeSendInput,
   sanitizeDna,
   sanitizeSettledInput,
+  sanitizeLayoutGrammars,
+  sanitizeFocalSpec,
+  dealVariantGrammars,
   formatDnaLine,
   sanitizeRoundHtml,
   writeRoundSnapshot,
@@ -3697,6 +3700,169 @@ test('Settle & Carry Across and Round Time Machine: DNA store CRUD, carry/revert
   }
 });
 
+test('Feature #5: dealVariantGrammars deals divergent blueprints, server auto-deals onto remix/insert requests, formatText prints grammars, and variant-publish stores grammar/blind', async () => {
+  // Hero/opening remix gets 3 distinct opening grammars (distinct IDs and families).
+  const heroGrammars = dealVariantGrammars({
+    count: 3,
+    kind: 'remix',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    seed: 42,
+  });
+  assert.equal(heroGrammars.length, 3);
+  assert.deepEqual(heroGrammars.map((g) => g.key), ['a', 'b', 'c']);
+  assert.equal(new Set(heroGrammars.map((g) => g.id)).size, 3);
+  assert.equal(new Set(heroGrammars.map((g) => g.part)).size, 3, 'Opening grammars should span 3 distinct families');
+  assert.ok(heroGrammars.every((g) => g.source === 'opening' && g.desktopAreas && g.phoneAreas));
+
+  // Middle/insert section gets 3 distinct structural section parts (never two from the same part).
+  const pricingGrammars = dealVariantGrammars({
+    count: 3,
+    kind: 'insert',
+    sectionType: 'Pricing',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    seed: 7,
+  });
+  assert.equal(pricingGrammars.length, 3);
+  assert.equal(new Set(pricingGrammars.map((g) => g.id)).size, 3);
+  assert.equal(new Set(pricingGrammars.map((g) => g.part)).size, 3, 'Section grammars must come from 3 distinct structural parts');
+  assert.ok(pricingGrammars.every((g) => g.source === 'section' && g.desktopAreas && g.phoneAreas));
+
+  // Respects count: 2 and avoid rotation.
+  const twoGrammars = dealVariantGrammars({
+    count: 2,
+    kind: 'insert',
+    sectionType: 'Pricing',
+    avoid: pricingGrammars.map((g) => g.id),
+    seed: 7,
+  });
+  assert.equal(twoGrammars.length, 2);
+  assert.deepEqual(twoGrammars.map((g) => g.key), ['a', 'b']);
+  assert.ok(twoGrammars.every((g) => !pricingGrammars.some((p) => p.id === g.id)), 'Avoid list should rotate away from prior grammar IDs');
+
+  // Server auto-deals grammars onto BOTH Generate now (sendNow: true) and queued (sendNow: false) remix/insert requests.
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-f5-unit-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><section id="hero"><h1>Hero</h1></section><section id="work"><h2>Work</h2></section></body></html>');
+  const server = createReviewServer({ dir, projectRoot: dir, port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const post = async (body) => fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const r1 = await post({
+      kind: 'remix',
+      sendNow: true,
+      page: '/',
+      selector: '#work',
+      sectionSelector: '#work',
+      sectionLabel: 'Work',
+      variantCount: 3,
+      intentTags: ['Asymmetric'],
+      text: 'Remix Work',
+    });
+    assert.equal(r1.status, 201);
+    const { comment: c1 } = await r1.json();
+    assert.equal(c1.layoutGrammars?.length, 3);
+    assert.equal(new Set(c1.layoutGrammars.map((g) => g.part)).size, 3);
+
+    const r2 = await post({
+      kind: 'insert',
+      sendNow: false,
+      page: '/',
+      selector: '#work',
+      sectionSelector: '#work',
+      sectionLabel: 'Work',
+      variantCount: 2,
+      insertSpec: { position: 'after', anchorSelector: '#work', anchorLabel: 'Work', sectionType: 'FAQ' },
+      text: 'Add FAQ after Work',
+    });
+    assert.equal(r2.status, 201);
+    const { comment: c2 } = await r2.json();
+    assert.equal(c2.layoutGrammars?.length, 2);
+
+    const listOut = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(listOut, /grammars: build each variant from its dealt design:layout blueprint \(3 structurally divergent grammars\):/);
+    assert.match(listOut, /A: \[[^\]]+\] [a-z0-9-]+ .*\| desktop: .*\| phone:/i);
+    assert.match(listOut, /B: \[[^\]]+\] [a-z0-9-]+/i);
+    assert.match(listOut, /C: \[[^\]]+\] [a-z0-9-]+/i);
+
+    // CLI variant-publish supports --grammar and --blind
+    const htmlFile = path.join(dir, 'a.html');
+    writeFileSync(htmlFile, '<section class="rmx-a"><h2>Alt A</h2></section>');
+    execFileSync(process.execPath, [
+      SCRIPT, 'variant-publish', '--id', 'r-work', '--key', 'a', '--html', htmlFile,
+      '--label', 'Split ledger', '--grammar', c1.layoutGrammars[0].id, '--blind',
+      '--route', '/', '--section', '#work', '--store', storePath,
+    ], { encoding: 'utf8' });
+    const varsJson = JSON.parse(execFileSync(process.execPath, [SCRIPT, 'variants', '--store', storePath, '--json'], { encoding: 'utf8' }));
+    assert.equal(varsJson.variants[0].blind, true);
+    assert.equal(varsJson.variants[0].variants[0].grammar, c1.layoutGrammars[0].id);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Feature #7: kind:focal sanitization, bounds clamping, contrast states, and formatText output', () => {
+  const clean = sanitizeCommentInput({
+    kind: 'focal',
+    page: '/',
+    selector: '#hero img',
+    label: 'MediaStage hero',
+    focalSpec: {
+      x: 38.4,
+      y: 23.7,
+      beforeFocus: '50% 50%',
+      component: 'MediaStage',
+      src: '/images/hero.jpg',
+      hostSelector: '#hero .media-stage',
+      contrast: {
+        status: 'warn',
+        needsScrim: true,
+        worstRatio: 2.14,
+        items: [
+          { label: 'h1', text: 'Bright Alpine Sky', minRatio: 2.14, avgRatio: 2.45, threshold: 3, level: 'FAIL', needsScrim: true, textHex: '#ffffff', sampleHex: '#cbd5e1', pane: 'desktop' },
+        ],
+      },
+    },
+    text: 'Reframe peak and add scrim',
+  });
+  assert.equal(clean.kind, 'focal');
+  assert.equal(clean.focalSpec.focus, '38% 24%');
+  assert.equal(clean.focalSpec.x, 38);
+  assert.equal(clean.focalSpec.y, 24);
+  assert.equal(clean.focalSpec.component, 'MediaStage');
+  assert.equal(clean.focalSpec.contrast.needsScrim, true);
+
+  const formatted = formatText([{ id: 'c-9', status: 'open', ...clean }]);
+  assert.match(formatted, /focal:\s+focus="38% 24%" \(was 50% 50%\) \[MediaStage\]/);
+  assert.match(formatted, /image:\s+\/images\/hero\.jpg/);
+  assert.match(formatted, /contrast:\s+FAIL \(2\.14:1 min, scrim needed\)/);
+  assert.match(formatted, /set focus="38% 24%" on this MediaStage; add or darken scrim/);
+
+  // Tainted canvas and out-of-bounds clamping
+  const clamped = sanitizeFocalSpec({
+    x: 150,
+    y: -12,
+    component: 'PhotoSet',
+    src: 'javascript:alert(1)',
+    contrast: { status: 'tainted', tainted: true, items: [] },
+  });
+  assert.equal(clamped.focus, '100% 0%');
+  assert.equal(clamped.src, undefined, 'Non-http/relative image src must be rejected');
+  assert.equal(clamped.contrast.tainted, true);
+  const taintedText = formatText([{ id: 'c-10', status: 'open', kind: 'focal', page: '/', selector: 'img', focalSpec: clamped, text: '' }]);
+  assert.match(taintedText, /contrast:\s+unavailable \(cross-origin image blocked canvas pixel sampling\)/);
+  assert.match(taintedText, /set focus: "100% 0%" on this PhotoSet item/);
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -6472,6 +6638,431 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #5 — Blind Multi-Grammar A/B/C Remixing (auto-dealt grammars, unlabeled Blind pills/strips, 3-up live section comparison at 1440/390, Reveal labels, and Keep from 3-up)', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-f5-browser-'));
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+        body{margin:0;font-family:system-ui,sans-serif;background:#fafaf9;color:#18181b}
+        section{padding:64px 32px}
+        #hero{background:#18181b;color:#f4f4f5;min-height:300px}
+        #services{background:#f5f5f4;min-height:320px}
+      </style></head><body><main>
+        <section id="hero" aria-label="Hero"><h1>Atelier North</h1><p>Architectural woodwork.</p></section>
+        <section id="services" aria-label="Services"><h2>Services</h2><p>Custom staircases and joinery.</p></section>
+      </main></body></html>`,
+    );
+
+    const server = createReviewServer({ dir, projectRoot: dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('services')));
+
+      // 1. Trigger + Add section -> Generate now and verify 3 divergent design:layout grammars are auto-dealt
+      await page.click('#tab-layers');
+      await page.waitForSelector('#add-section-btn');
+      await page.click('#add-section-btn');
+      await page.waitForSelector('#insert-composer:not([hidden])');
+      await page.click('#insert-submit');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="insert"]').length === 1);
+      const afterInsertStore = readStore(storePath);
+      const insComment = afterInsertStore.comments.find((c) => c.kind === 'insert');
+      assert.equal(insComment.layoutGrammars?.length, 3, 'Generate now in + Add section must deal 3 divergent grammars');
+      assert.equal(new Set(insComment.layoutGrammars.map((g) => g.part)).size, 3);
+
+      // 2. Publish 3 variants (A/B/C) with grammar tags for #services
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-services',
+        key: 'a',
+        label: 'Secret Split A',
+        summary: 'Editorial split ledger rationale',
+        grammar: 'offset',
+        route: '/',
+        sectionSelector: '#services',
+        sectionLabel: 'Services',
+        html: '<section class="rmx-svc-a" style="background:#0f172a;color:#f8fafc;padding:48px"><h2>Services Option Alpha</h2></section>',
+        css: '.rmx-svc-a { min-height: 220px; }',
+      });
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-services',
+        key: 'b',
+        label: 'Secret Asymmetric B',
+        summary: 'Cantilevered proof rationale',
+        grammar: 'inlay',
+        route: '/',
+        sectionSelector: '#services',
+        sectionLabel: 'Services',
+        html: '<section class="rmx-svc-b" style="background:#14532d;color:#f0fdf4;padding:48px"><h2>Services Option Beta</h2></section>',
+        css: '.rmx-svc-b { min-height: 220px; }',
+      });
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-services',
+        key: 'c',
+        label: 'Secret Cardless C',
+        summary: 'Ruled typographic rows rationale',
+        grammar: 'ledger',
+        route: '/',
+        sectionSelector: '#services',
+        sectionLabel: 'Services',
+        html: '<section class="rmx-svc-c" style="background:#4c1d95;color:#f5f3ff;padding:48px"><h2>Services Option Gamma</h2></section>',
+        css: '.rmx-svc-c { min-height: 220px; }',
+      });
+
+      // Open Remix tab -> Blind mode must default ON for 3-variant remix, hiding all secret labels & summaries
+      await page.click('#tab-remix');
+      await page.waitForSelector('#variant-bar:not([hidden])');
+      await page.waitForSelector('#variant-tools:not([hidden])');
+      assert.equal(await page.locator('#variant-blind-toggle').getAttribute('aria-pressed'), 'true');
+      const blindPills = await page.locator('#variant-pills button').allTextContents();
+      assert.deepEqual(blindPills, ['Current', 'A', 'B', 'C'], 'Blind mode must show only Current | A | B | C');
+      const blindPillTitles = await page.locator('#variant-pills button[data-variant-key]').evaluateAll((els) => els.map((e) => e.title));
+      assert.deepEqual(blindPillTitles, ['Candidate A', 'Candidate B', 'Candidate C'], 'Blind mode tooltips must not leak variant labels');
+      const blindSummary = await page.locator('#variant-summary').innerText();
+      assert.doesNotMatch(blindSummary, /Secret|ledger|Cantilevered|Cardless/i);
+
+      // Click A in Blind mode -> swaps live DOM across Dual panes without leaking label
+      await page.click('#variant-pills button[data-variant-key="a"]');
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('[data-br-variant="r-services:a"]')));
+      assert.doesNotMatch(await page.locator('#variant-summary').innerText(), /Secret|Editorial split/i);
+
+      // 3. Open 3-up Live Section Comparison Stage
+      await page.click('#variant-compare-btn');
+      await page.waitForSelector('#remix-compare-stage:not([hidden])');
+      await page.waitForFunction(() => document.querySelectorAll('#remix-compare-grid .remix-compare-col').length === 3);
+
+      // Verify all 3 live iframes mount their distinct A/B/C variants side by side
+      await page.waitForFunction(() => {
+        const cols = Array.from(document.querySelectorAll('#remix-compare-grid .remix-compare-col'));
+        if (cols.length !== 3) return false;
+        return cols.every((col) => {
+          const k = col.dataset.variantKey;
+          return Boolean(col.querySelector('iframe')?.contentDocument?.querySelector(`[data-br-variant="r-services:${k}"]`));
+        });
+      });
+
+      // Confirm Blind mode hides labels, grammar badges, and footers in 3-up view
+      const blind3UpText = await page.locator('#remix-compare-grid').innerText();
+      assert.doesNotMatch(blind3UpText, /Secret Split|Secret Asymmetric|Secret Cardless|offset|inlay|ledger|rationale/i);
+
+      // Switch 3-up width toggle to 390px and back to 1440px cleanly
+      await page.click('#remix-compare-w390');
+      assert.equal(await page.locator('#remix-compare-w390').getAttribute('aria-pressed'), 'true');
+      const w390 = await page.locator('#remix-compare-grid iframe').first().evaluate((el) => el.style.width);
+      assert.equal(w390, '390px');
+      await page.click('#remix-compare-w1440');
+      const w1440 = await page.locator('#remix-compare-grid iframe').first().evaluate((el) => el.style.width);
+      assert.equal(w1440, '1440px');
+
+      // Verify 3-up Include Current adds Current column alongside A/B/C, then toggle back off
+      await page.click('#remix-compare-current');
+      await page.waitForFunction(() => document.querySelectorAll('#remix-compare-grid .remix-compare-col').length === 4);
+      assert.equal(await page.locator('.remix-compare-col[data-variant-key="current"]').count(), 1);
+      await page.click('#remix-compare-current');
+      await page.waitForFunction(() => document.querySelectorAll('#remix-compare-grid .remix-compare-col').length === 3);
+
+      // Reveal labels in 3-up view -> labels, summaries, and grammar tags appear without reloading iframes
+      await page.evaluate(() => { document.querySelector('#remix-compare-grid iframe').dataset.alive = 'yes'; });
+      await page.click('#remix-compare-blind');
+      assert.equal(await page.locator('#remix-compare-blind').getAttribute('aria-pressed'), 'false');
+      const revealedText = await page.locator('#remix-compare-grid').innerText();
+      assert.match(revealedText, /Secret Split A/);
+      assert.match(revealedText, /Secret Asymmetric B/);
+      assert.match(revealedText, /Secret Cardless C/);
+      assert.match(revealedText, /inlay/);
+      assert.match(revealedText, /Cantilevered proof rationale/);
+      const aliveAfterReveal = await page.evaluate(() => document.querySelector('#remix-compare-grid iframe')?.dataset?.alive);
+      assert.equal(aliveAfterReveal, 'yes', 'Toggling Blind/Reveal must not destroy or reload live 3-up iframes');
+
+      // Test "On page" exits 3-up and activates candidate C on live Dual panes, then re-enter 3-up from canvas staging strip
+      await page.click('.remix-compare-col[data-variant-key="c"] [data-compare-preview="c"]');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('[data-br-variant="r-services:c"]')));
+      await page.waitForSelector('.remix-strip[data-remix-id="r-services"] button:has-text("3-up")');
+      await page.click('.remix-strip[data-remix-id="r-services"] button:has-text("3-up")');
+      await page.waitForSelector('#remix-compare-stage:not([hidden])');
+
+      // Zero horizontal overflow in Remix rail with Blind + Compare tools visible
+      const remixOverflow = await page.locator('#pane-remix .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(remixOverflow, 0, `Expected 0px horizontal overflow in #pane-remix, got ${remixOverflow}px`);
+
+      // Click Keep B directly from 3-up comparison -> records Keep B, creates Round checkpoint, exits 3-up
+      await page.click('.remix-compare-col[data-variant-key="b"] [data-compare-keep="b"]');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      const finalStore = readStore(storePath);
+      const keepComment = finalStore.comments.find((c) => c.variantDecision?.action === 'keep' && c.variantDecision?.remixId === 'r-services');
+      assert.ok(keepComment, 'Keep B from 3-up must record a structured keep decision');
+      assert.equal(keepComment.variantDecision.key, 'b');
+      assert.equal(finalStore.rounds.length, 1, 'Keep from 3-up must also save a Round checkpoint');
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #7 — Live Photography Focal-Point & Real-Pixel Contrast Inspector (Dual 1440+390 sync, real-pixel FAIL->AAA contrast flip, scrim compositing, CORS taint safety, and Save focal note)', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const { deflateSync } = await import('node:zlib');
+
+    // Build a genuine 200x100 PNG in pure Node: left half bright white (#ffffff), right half dark charcoal (#111111).
+    const makeSplitPng = (w, h, leftRgb, rightRgb) => {
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[n] = c >>> 0;
+      }
+      const crc32 = (buf) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const chunk = (type, data) => {
+        const typeBuf = Buffer.from(type, 'ascii');
+        const lenBuf = Buffer.alloc(4);
+        lenBuf.writeUInt32BE(data.length, 0);
+        const crcBuf = Buffer.alloc(4);
+        crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+        return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+      };
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(w, 0);
+      ihdr.writeUInt32BE(h, 4);
+      ihdr[8] = 8; // 8-bit
+      ihdr[9] = 2; // RGB
+      const raw = Buffer.alloc((w * 3 + 1) * h);
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * (w * 3 + 1);
+        raw[rowOff] = 0;
+        for (let x = 0; x < w; x++) {
+          const rgb = x < w / 2 ? leftRgb : rightRgb;
+          const off = rowOff + 1 + x * 3;
+          raw[off] = rgb[0];
+          raw[off + 1] = rgb[1];
+          raw[off + 2] = rgb[2];
+        }
+      }
+      const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+      return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+    };
+
+    const splitPng = makeSplitPng(240, 100, [250, 250, 250], [16, 18, 22]);
+    const corsPng = makeSplitPng(40, 40, [220, 220, 220], [220, 220, 220]);
+
+    // Second loopback server on a distinct port (distinct browser origin, NO CORS headers) to test real tainted canvas!
+    const corsServer = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      res.end(corsPng);
+    });
+    const corsPort = await listenLoopback(corsServer);
+
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-f7-browser-'));
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    writeFileSync(path.join(dir, 'split-hero.png'), splitPng);
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+        body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #fff; }
+        .media-stage { position: relative; --stage-focus: 0% 50%; margin-bottom: 32px; }
+        .media-stage__picture { width: 320px; height: 260px; overflow: hidden; }
+        .media-stage__picture img { width: 100%; height: 100%; object-fit: cover; object-position: var(--stage-focus, 50% 50%); display: block; }
+        .media-stage__words { position: absolute; left: 16px; bottom: 16px; z-index: 2; }
+        .media-stage__words h1 { margin: 0; font-size: 32px; color: #ffffff; }
+        #scrim-stage .media-stage__words { inset: 0; left: 0; bottom: 0; display: flex; align-items: flex-end; padding: 16px; background-image: linear-gradient(to top, rgba(10, 12, 16, 0.88) 0%, rgba(10, 12, 16, 0.72) 100%); }
+        #cors-box { position: relative; width: 220px; height: 160px; margin-top: 24px; }
+        #cors-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        #cors-box p { position: absolute; left: 12px; bottom: 12px; margin: 0; color: #ffffff; font-size: 18px; }
+        .photo-set__frame { display: block; width: 220px; height: 160px; margin-top: 24px; overflow: hidden; }
+        .photo-set__frame img { width: 100%; height: 100%; object-fit: cover; object-position: var(--photo-focus, 50% 50%); display: block; }
+      </style></head><body><main>
+        <section id="hero" aria-label="Hero">
+          <div class="media-stage" id="bright-stage" data-scrim="none">
+            <div class="media-stage__picture"><img id="hero-img" src="/split-hero.png" data-original-src="/split-hero.png" alt="Split sky and shadow"></div>
+            <div class="media-stage__words"><h1>Alpine Ridge</h1></div>
+          </div>
+        </section>
+        <section id="scrimmed" aria-label="Scrimmed">
+          <div class="media-stage" id="scrim-stage" data-scrim="bottom">
+            <div class="media-stage__picture"><img id="scrim-img" src="/split-hero.png" alt="Scrimmed photo"></div>
+            <div class="media-stage__words"><h1>Readable Scrim</h1></div>
+          </div>
+        </section>
+        <section id="external" aria-label="External">
+          <div id="cors-box">
+            <img id="cors-img" src="http://127.0.0.1:${corsPort}/remote.png" alt="Cross origin photo">
+            <p>Remote overlay</p>
+          </div>
+          <span class="photo-set__frame" id="pset-frame"><img id="pset-img" src="/split-hero.png" alt="PhotoSet sample"></span>
+        </section>
+      </main></body></html>`,
+    );
+
+    const server = createReviewServer({ dir, projectRoot: dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => {
+        const dImg = document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-img');
+        const pImg = document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('hero-img');
+        return Boolean(dImg?.complete && dImg.naturalWidth > 0 && pImg?.complete && pImg.naturalWidth > 0);
+      });
+
+      // Contextual check: focal card stays hidden before picking a photo and no extra permanent top-bar button was added
+      assert.equal(await page.locator('#focal-card').isHidden(), true);
+
+      // 1. Trigger via Inspect -> Focal point & contrast and click the bright MediaStage hero photo in 1440px pane
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      const deskImgBox = await page.frameLocator('#dual-frame-desktop').locator('#hero-img').boundingBox();
+      await page.mouse.click(deskImgBox.x + deskImgBox.width / 2, deskImgBox.y + deskImgBox.height / 2);
+
+      // Contextual focal card opens in Tune with MediaStage badge and real-pixel FAIL + scrim warning (white text over #fafafa left half!)
+      await page.waitForSelector('#focal-card:not([hidden])');
+      assert.equal(await page.locator('#focal-comp-badge').innerText(), 'MediaStage');
+      await page.waitForSelector('#focal-scrim-warn:not([hidden])');
+      assert.equal(await page.locator('#focal-contrast-status').getAttribute('data-level'), 'warn');
+      assert.match(await page.locator('#focal-scrim-warn').innerText(), /Scrim needed/i);
+
+      // 2. Slide focal point X to 100% (dark charcoal right half) and Y to 24% -> BOTH 1440px and 390px update LIVE and contrast flips to PASS!
+      await page.evaluate(() => {
+        const fx = document.getElementById('focal-x');
+        const fy = document.getElementById('focal-y');
+        fx.value = '100';
+        fx.dispatchEvent(new Event('input', { bubbles: true }));
+        fy.value = '24';
+        fy.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForFunction(() => document.getElementById('focal-contrast-status')?.dataset?.level === 'ok');
+      assert.equal(await page.locator('#focal-coord').innerText(), 'focus="100% 24%"');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), true, 'Moving dark pixels behind white text must clear the scrim warning');
+
+      const bothPositions = await page.evaluate(() => {
+        const dImg = document.getElementById('dual-frame-desktop').contentDocument.getElementById('hero-img');
+        const pImg = document.getElementById('dual-frame-phone').contentDocument.getElementById('hero-img');
+        const dHost = document.getElementById('dual-frame-desktop').contentDocument.getElementById('bright-stage');
+        const pHost = document.getElementById('dual-frame-phone').contentDocument.getElementById('bright-stage');
+        return {
+          deskPos: dImg.style.objectPosition,
+          phonePos: pImg.style.objectPosition,
+          deskVar: dHost.style.getPropertyValue('--stage-focus').trim(),
+          phoneVar: pHost.style.getPropertyValue('--stage-focus').trim(),
+        };
+      });
+      assert.equal(bothPositions.deskPos, '100% 24%');
+      assert.equal(bothPositions.phonePos, '100% 24%', 'Phone 390px pane must update object-position simultaneously');
+      assert.equal(bothPositions.deskVar, '100% 24%');
+      assert.equal(bothPositions.phoneVar, '100% 24%');
+
+      // 3. Set exact 38% 24% and click Save focal note -> structured kind:"focal" note persisted and formatted for agent
+      await page.evaluate(() => {
+        const fx = document.getElementById('focal-x');
+        fx.value = '38';
+        fx.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      assert.equal(await page.locator('#focal-coord').innerText(), 'focus="38% 24%"');
+      await page.click('#focal-save');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="focal"]').length === 1);
+      const listOut = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+      assert.match(listOut, /focal:\s+focus="38% 24%" \(was 0% 50%\) \[MediaStage\]/);
+
+      // 4. Test Tune -> Pick element on scrimmed MediaStage (left white half, but WITH dark linear-gradient scrim!) -> PASS (no false scrim alarm!)
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state?.tunePickMode === true);
+      const scrimBox = await page.frameLocator('#dual-frame-desktop').locator('#scrim-img').boundingBox();
+      await page.mouse.click(scrimBox.x + scrimBox.width / 2, scrimBox.y + scrimBox.height / 2);
+      await page.waitForFunction(() => document.getElementById('focal-card-title')?.textContent?.includes('scrim-stage'));
+      await page.waitForFunction(() => document.getElementById('focal-contrast-status')?.dataset?.level === 'ok');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), true, 'CSS linear-gradient scrim must be composited so dark scrim does not trigger false warning');
+
+      // 5. Test real cross-origin tainted image -> graceful CORS message, zero pageerror/console.error, focal positioning still works!
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      const corsBox = await page.frameLocator('#dual-frame-desktop').locator('#cors-img').boundingBox();
+      await page.mouse.click(corsBox.x + corsBox.width / 2, corsBox.y + corsBox.height / 2);
+      await page.waitForFunction(() => document.getElementById('focal-contrast-status')?.dataset?.level === 'tainted');
+      assert.match(await page.locator('#focal-contrast-list').innerText(), /Cross-origin/i);
+      await page.evaluate(() => {
+        const fx = document.getElementById('focal-x');
+        fx.value = '65';
+        fx.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const corsPos = await page.evaluate(() => document.getElementById('dual-frame-desktop').contentDocument.getElementById('cors-img').style.objectPosition);
+      assert.equal(corsPos, '65% 50%', 'Focal point positioning must still work live on cross-origin images');
+
+      // 6. Test PhotoSet (--photo-focus) + rail focal pad drag + Reset + Escape cleanup + zero rail overflow
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      const psetBox = await page.frameLocator('#dual-frame-desktop').locator('#pset-img').boundingBox();
+      await page.mouse.click(psetBox.x + psetBox.width / 2, psetBox.y + psetBox.height / 2);
+      await page.waitForFunction(() => document.getElementById('focal-comp-badge')?.textContent === 'PhotoSet');
+      const padBox = await page.locator('#focal-pad').boundingBox();
+      await page.mouse.move(padBox.x + padBox.width * 0.25, padBox.y + padBox.height * 0.75);
+      await page.mouse.down();
+      await page.mouse.move(padBox.x + padBox.width * 0.2, padBox.y + padBox.height * 0.8, { steps: 2 });
+      await page.mouse.up();
+      const psetVars = await page.evaluate(() => ({
+        desk: document.getElementById('dual-frame-desktop').contentDocument.getElementById('pset-frame').style.getPropertyValue('--photo-focus').trim(),
+        phone: document.getElementById('dual-frame-phone').contentDocument.getElementById('pset-frame').style.getPropertyValue('--photo-focus').trim(),
+      }));
+      assert.equal(psetVars.desk, psetVars.phone, 'PhotoSet --photo-focus must sync across 1440px and 390px on pad drag');
+      assert.notEqual(psetVars.desk, '50% 50%');
+
+      await page.click('#focal-reset');
+      assert.equal(await page.locator('#focal-coord').innerText(), 'focus="50% 50%"');
+      const tuneOverflow = await page.locator('#pane-design .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(tuneOverflow, 0, `Expected 0px horizontal overflow in #pane-design with focal card open, got ${tuneOverflow}px`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#focal-card', { state: 'hidden' });
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      corsServer.closeAllConnections?.();
+      corsServer.close();
       server.closeAllConnections?.();
       server.close();
       rmSync(dir, { recursive: true, force: true });

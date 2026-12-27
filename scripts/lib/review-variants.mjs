@@ -1,5 +1,8 @@
+import { randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { detectMotionTier, selectLayouts } from '../design-layout.mjs';
+import { patterns as SECTION_PATTERNS } from './layout-grammars/story-sequence.mjs';
 
 export const VARIANTS_DIR_NAME = 'review-variants';
 export const MAX_VARIANT_HTML_BYTES = 64 * 1024;
@@ -17,7 +20,173 @@ export const REMIX_INTENT_TAGS = Object.freeze([
 
 const REMIX_ID_RE = /^[a-zA-Z0-9-]{1,64}$/;
 const VARIANT_KEY_RE = /^[a-z]$/;
+const GRAMMAR_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
 const ALLOWED_DECISIONS = new Set(['keep', 'discard', 'iterate']);
+
+const HERO_SIGNAL_RE = /(?:^|[\s.#_/:,-])(hero|opening|masthead|banner|above-fold|intro-stage)(?:$|[\s.#_/:,-])/i;
+
+function fnvSeed(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i += 1) {
+    h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function matrixToAreas(matrix) {
+  return String(matrix || '')
+    .split('/')
+    .map((row) => `"${row.split('').join(' ')}"`)
+    .join(' ');
+}
+
+function preferredSectionParts({ sectionType = '', sectionLabel = '', sectionSelector = '', intentTags = [], tier = null }) {
+  const probe = `${sectionType} ${sectionLabel} ${sectionSelector} ${intentTags.join(' ')}`.toLowerCase();
+  const list = [];
+  const push = (...parts) => {
+    for (const p of parts) {
+      if (!list.includes(p)) list.push(p);
+    }
+  };
+  if (tier === 'impression') {
+    if (/(cta|call to action|contact|closing|footer|curtain|newsletter)/i.test(probe)) {
+      push('curtain', 'finish', 'stage', 'aside', 'wide');
+    } else if (/(faq|index|list|schedule|pricing|comparison|ledger|roster)/i.test(probe)) {
+      push('index', 'rows', 'shelf', 'diptych', 'spread');
+    } else {
+      push('stage', 'diptych', 'spread', 'index', 'wide', 'edge', 'detail');
+    }
+  } else if (/(cta|call to action|contact|closing|footer|newsletter)/i.test(probe)) {
+    push('finish', 'curtain', 'aside', 'wide', 'edge');
+  } else if (/(faq|index|list|schedule|pricing|comparison|table|ledger)/i.test(probe)) {
+    push('rows', 'index', 'shelf', 'pair', 'spread', 'aside');
+  } else if (/(gallery|photo|reviews|proof|testimonial|team|portfolio|work)/i.test(probe)) {
+    push('pair', 'diptych', 'spread', 'detail', 'wide', 'edge');
+  } else if (/(feature|split|process|metrics|facts|asymmetric|service)/i.test(probe)) {
+    push('edge', 'spread', 'work', 'diptych', 'detail', 'pair');
+  } else if (/(cardless|editorial|calmer)/i.test(probe)) {
+    push('wide', 'aside', 'rows', 'spread', 'detail', 'edge');
+  } else {
+    push('wide', 'edge', 'spread', 'pair', 'detail', 'aside', 'diptych', 'work');
+  }
+  // Ensure every valid section part is reachable as a fallback.
+  for (const [, [part]] of Object.entries(SECTION_PATTERNS)) push(part);
+  return list;
+}
+
+/**
+ * Deals `count` (2 or 3) structurally divergent `design:layout` blueprints onto a remix or insert request.
+ * Guarantees distinct layout families/parts whenever the catalogue provides enough candidates.
+ */
+export function dealVariantGrammars({
+  count = 3,
+  kind = 'remix',
+  sectionType = '',
+  sectionSelector = '',
+  sectionLabel = '',
+  intentTags = [],
+  avoid = [],
+  tier = undefined,
+  seed = undefined,
+  cwd = process.cwd(),
+} = {}) {
+  const clampedCount = Math.max(1, Math.min(4, Number(count) || 3));
+  const resolvedSeed = Number.isInteger(Number(seed)) && Number(seed) >= 0
+    ? Number(seed)
+    : randomInt(2 ** 31);
+  const avoidSet = new Set((Array.isArray(avoid) ? avoid : []).map((s) => String(s ?? '').trim()).filter(Boolean));
+  const resolvedTier = tier === undefined
+    ? detectMotionTier(path.join(cwd, 'AGENTS.md'))
+    : (tier === null ? null : String(tier).trim().toLowerCase());
+
+  const targetText = `${sectionSelector} ${sectionLabel}`;
+  const isHeroOpening = kind === 'remix'
+    && (HERO_SIGNAL_RE.test(targetText) || (/first-of-type\b/i.test(sectionSelector) && !/(footer|contact|faq|pricing|cta)/i.test(targetText)));
+
+  const keys = ['a', 'b', 'c', 'd'];
+
+  if (isHeroOpening) {
+    let layoutRes = selectLayouts({ kind: 'site', tier: resolvedTier, count: 6, avoid: [...avoidSet], seed: resolvedSeed, cwd });
+    if (layoutRes.openings.length < clampedCount && avoidSet.size > 0) {
+      layoutRes = selectLayouts({ kind: 'site', tier: resolvedTier, count: 6, avoid: [], seed: resolvedSeed, cwd });
+    }
+    const picked = [];
+    const seenFamily = new Set();
+    const seenIds = new Set();
+    // First pass: maximize structural divergence by picking distinct opening families.
+    for (const op of layoutRes.openings) {
+      if (picked.length >= clampedCount) break;
+      if (seenFamily.has(op.family) || seenIds.has(op.id)) continue;
+      seenFamily.add(op.family);
+      seenIds.add(op.id);
+      picked.push(op);
+    }
+    // Second pass: fill remaining slots with distinct opening IDs if needed.
+    for (const op of layoutRes.openings) {
+      if (picked.length >= clampedCount) break;
+      if (seenIds.has(op.id)) continue;
+      seenIds.add(op.id);
+      picked.push(op);
+    }
+    return picked.map((op, idx) => ({
+      key: keys[idx],
+      id: op.id,
+      source: 'opening',
+      part: op.family,
+      note: String(op.hint || op.opening || '').trim().slice(0, 140),
+      desktopAreas: String(op.desktop?.areas || '').trim().slice(0, 120),
+      phoneAreas: String(op.phone?.areas || '').trim().slice(0, 120),
+      ...(op.desktop?.columns ? { desktopColumns: String(op.desktop.columns).trim().slice(0, 80) } : {}),
+    }));
+  }
+
+  // Group section patterns by structural `part` so every variant gets a different architecture.
+  const byPart = new Map();
+  for (const [id, [part, note, wide, narrow]] of Object.entries(SECTION_PATTERNS)) {
+    if (!byPart.has(part)) byPart.set(part, []);
+    byPart.get(part).push({ id, part, note, wide, narrow });
+  }
+
+  const orderedParts = preferredSectionParts({ sectionType, sectionLabel, sectionSelector, intentTags, tier: resolvedTier })
+    .filter((p) => byPart.has(p));
+
+  // Take a top contextual slice (at least clampedCount + 2 parts) and rotate deterministically by seed
+  // so repeated runs explore genuinely different structural combinations while staying context-relevant.
+  const poolSize = Math.min(orderedParts.length, Math.max(clampedCount + 3, 6));
+  const pool = orderedParts.slice(0, poolSize);
+  let prng = fnvSeed(`${kind}|${sectionType}|${sectionSelector}|${resolvedTier ?? 'default'}|${resolvedSeed}`);
+  const nextRand = () => {
+    prng = (Math.imul(prng, 1664525) + 1013904223) >>> 0;
+    return prng / 4294967296;
+  };
+  const rankedParts = pool
+    .map((part, idx) => ({ part, score: nextRand() + (idx < clampedCount ? 0.15 : 0) }))
+    .sort((a, b) => b.score - a.score)
+    .map((row) => row.part);
+  for (const part of orderedParts.slice(poolSize)) rankedParts.push(part);
+
+  const dealt = [];
+  const usedIds = new Set();
+  for (const part of rankedParts) {
+    if (dealt.length >= clampedCount) break;
+    const allInPart = byPart.get(part) || [];
+    const fresh = allInPart.filter((item) => !avoidSet.has(item.id) && !usedIds.has(item.id));
+    const candidates = fresh.length ? fresh : allInPart.filter((item) => !usedIds.has(item.id));
+    if (!candidates.length) continue;
+    const chosen = candidates[Math.floor(nextRand() * candidates.length)];
+    usedIds.add(chosen.id);
+    dealt.push({
+      key: keys[dealt.length],
+      id: chosen.id,
+      source: 'section',
+      part: chosen.part,
+      note: String(chosen.note || '').trim().slice(0, 140),
+      desktopAreas: matrixToAreas(chosen.wide).slice(0, 120),
+      phoneAreas: matrixToAreas(chosen.narrow).slice(0, 120),
+    });
+  }
+  return dealt;
+}
 
 export function isValidRemixId(id) {
   return typeof id === 'string' && REMIX_ID_RE.test(id);
@@ -373,6 +542,8 @@ export function publishVariant({
   key,
   label,
   summary = '',
+  grammar = '',
+  blind = undefined,
   html,
   css = '',
   route = '/',
@@ -385,6 +556,7 @@ export function publishVariant({
   if (!isValidVariantKey(key)) throw Error('Invalid variant --key (use a single lowercase letter a-z).');
   const cleanMode = mode === 'insert' ? 'insert' : 'replace';
   const cleanPos = insertPosition === 'before' ? 'before' : 'after';
+  const cleanGrammar = typeof grammar === 'string' && GRAMMAR_ID_RE.test(grammar.trim()) ? grammar.trim() : '';
   const cleanHtml = sanitizeVariantHtml(html);
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
@@ -403,6 +575,7 @@ export function publishVariant({
     route: route || '/',
     mode: cleanMode,
     ...(cleanMode === 'insert' ? { insertPosition: cleanPos } : {}),
+    ...(blind === true ? { blind: true } : {}),
     sectionSelector: String(sectionSelector || '').trim().slice(0, 260),
     sectionLabel: String(sectionLabel || '').trim().slice(0, 80),
     status: 'ready',
@@ -416,18 +589,21 @@ export function publishVariant({
     try {
       const existing = JSON.parse(readFileSync(mp, 'utf8'));
       if (existing && typeof existing === 'object') {
+        const resolvedBlind = blind === true ? true : (blind === false ? false : existing.blind === true);
         manifest = {
           ...manifest,
           ...existing,
           route: route || existing.route || '/',
           mode: mode === 'insert' || existing.mode === 'insert' ? 'insert' : 'replace',
           ...((mode === 'insert' || existing.mode === 'insert') ? { insertPosition: insertPosition === 'before' ? 'before' : (existing.insertPosition === 'before' ? 'before' : 'after') } : {}),
+          ...(resolvedBlind ? { blind: true } : {}),
           sectionSelector: sectionSelector ? String(sectionSelector).trim().slice(0, 260) : (existing.sectionSelector || ''),
           sectionLabel: sectionLabel ? String(sectionLabel).trim().slice(0, 80) : (existing.sectionLabel || ''),
           status: 'ready',
           updatedAt: now,
           variants: Array.isArray(existing.variants) ? [...existing.variants] : [],
         };
+        if (!resolvedBlind) delete manifest.blind;
       }
     } catch {}
   }
@@ -436,6 +612,7 @@ export function publishVariant({
     key,
     label: String(label || `Variant ${key.toUpperCase()}`).trim().slice(0, 60),
     summary: String(summary || '').trim().slice(0, 200),
+    ...(cleanGrammar ? { grammar: cleanGrammar } : {}),
     ...(warnings.length ? { warnings } : {}),
     updatedAt: now,
   };
