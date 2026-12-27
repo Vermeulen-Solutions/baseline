@@ -68,7 +68,7 @@ ${SHELL_CSS}
       <span class="size" id="size-label" ${initView !== 'site' && isDual ? 'hidden' : ''}>${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
     </div>
     <div class="bar-right">
-      <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Working…</span></span>
+      <button type="button" class="remix-pending" id="remix-pending" data-state="queued" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Queued</span></button>
       <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
       <button type="button" class="tbtn" id="tune-toggle" aria-pressed="false" aria-controls="pane-design" title="Live token, motion, and element tune sliders (t)">Tune</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
@@ -222,18 +222,21 @@ ${SHELL_CSS}
           <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><button type="button" class="btn btn--sm btn--ghost" id="tune-close" title="Return to inspector tabs">Done</button></div>
           <div class="sec">
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
-            <label class="dial">
-              <span class="dial-top"><span>Display scale</span><span class="dial-val" id="mood-display-val" aria-hidden="true">1.00×</span></span>
-              <input type="range" id="mood-display" aria-label="Display scale" aria-valuetext="1.00×" min="0.8" max="1.25" step="0.02" value="1">
-            </label>
-            <label class="dial">
-              <span class="dial-top"><span>Vertical airiness</span><span class="dial-val" id="mood-rhythm-val" aria-hidden="true">1.00×</span></span>
-              <input type="range" id="mood-rhythm" aria-label="Vertical airiness" aria-valuetext="1.00×" min="0.7" max="1.35" step="0.05" value="1">
-            </label>
-            <label class="dial">
-              <span class="dial-top"><span>Card radius</span><span class="dial-val" id="mood-radius-val" aria-hidden="true">default</span></span>
-              <input type="range" id="mood-radius" aria-label="Card radius" aria-valuetext="default" min="0" max="36" step="2" value="16">
-            </label>
+            <div class="dial">
+              <label class="dial-top" for="mood-display"><span>Display scale</span><span class="dial-val" id="mood-display-val" aria-hidden="true">1.00×</span></label>
+              <input type="range" id="mood-display" aria-label="Display scale" aria-valuetext="1.00×" min="0.8" max="1.25" step="0.01" value="1">
+              <div class="dial-snap" id="mood-display-snap" hidden></div>
+            </div>
+            <div class="dial">
+              <label class="dial-top" for="mood-rhythm"><span>Vertical airiness</span><span class="dial-val" id="mood-rhythm-val" aria-hidden="true">1.00×</span></label>
+              <input type="range" id="mood-rhythm" aria-label="Vertical airiness" aria-valuetext="1.00×" min="0.7" max="1.35" step="0.01" value="1">
+              <div class="dial-snap" id="mood-rhythm-snap" hidden></div>
+            </div>
+            <div class="dial">
+              <label class="dial-top" for="mood-radius"><span>Card radius</span><span class="dial-val" id="mood-radius-val" aria-hidden="true">default</span></label>
+              <input type="range" id="mood-radius" aria-label="Card radius" aria-valuetext="default" min="0" max="36" step="1" value="16">
+              <div class="dial-snap" id="mood-radius-snap" hidden></div>
+            </div>
           </div>
           <div class="sec">
             <h3 class="sec-title">Type candidates</h3>
@@ -290,14 +293,25 @@ ${SHELL_CSS}
               </div>
             </div>
             <div class="pill-grid" id="insert-types"></div>
+            <div class="insert-field">
+              <span class="insert-field__label">Target ground</span>
+              <div class="pill-grid" id="insert-grounds" role="group" aria-label="Target ground"></div>
+            </div>
             <textarea class="input" id="insert-note" rows="2" placeholder="Optional direction (e.g. 3-column quotes, cardless)…"></textarea>
+            <label class="cms-toggle" id="insert-cms-toggle" hidden>
+              <input type="checkbox" id="insert-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row-between">
               <div class="row">
                 <span class="size">Variants:</span>
                 <button type="button" class="vbtn" id="insert-n2" aria-pressed="false">2</button>
                 <button type="button" class="vbtn" id="insert-n3" aria-pressed="true">3</button>
               </div>
-              <button type="button" class="btn btn--remix btn--sm" id="insert-submit">Request section</button>
+            </div>
+            <div class="composer-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="insert-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
+              <button type="button" class="btn btn--remix btn--sm" id="insert-submit" title="Dispatch this section request immediately without sending other draft notes">Generate now</button>
             </div>
           </div>
         </div>
@@ -318,6 +332,10 @@ ${SHELL_CSS}
             <div class="pill-grid" id="variant-pills"></div>
             <div class="variant-summary" id="variant-summary"></div>
             <div class="variant-warn" id="variant-warn" hidden>Selector missing on this route</div>
+            <label class="cms-toggle" id="variant-cms-toggle" hidden>
+              <input type="checkbox" id="variant-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row">
               <button type="button" class="btn btn--sm btn--keep" id="variant-keep" disabled style="flex:1;justify-content:center;">Keep</button>
               <button type="button" class="btn btn--sm" id="variant-iterate" style="flex:1;justify-content:center;">Iterate</button>
@@ -348,7 +366,10 @@ ${SHELL_CSS}
                 <button type="button" class="vbtn" id="remix-n2" aria-pressed="false">2</button>
                 <button type="button" class="vbtn" id="remix-n3" aria-pressed="true">3</button>
               </div>
-              <button type="button" class="btn btn--remix btn--sm" id="remix-submit">Request variants</button>
+            </div>
+            <div class="composer-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="remix-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
+              <button type="button" class="btn btn--remix btn--sm" id="remix-submit" title="Dispatch this remix request immediately without sending other draft notes">Generate now</button>
             </div>
           </div>
 
@@ -367,6 +388,10 @@ ${SHELL_CSS}
             <div class="size" id="comment-target" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
             <div class="pill-grid" id="comment-tags"></div>
             <textarea class="input" id="comment-text" rows="3" placeholder="What should change here?"></textarea>
+            <label class="cms-toggle" id="comment-cms-toggle" hidden>
+              <input type="checkbox" id="comment-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row-between">
               <button type="button" class="btn btn--sm btn--keep" id="comment-keep">Mark Keep</button>
               <button type="button" class="btn btn--sm btn--primary" id="comment-save">Save note</button>

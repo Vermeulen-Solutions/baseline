@@ -53,7 +53,7 @@ import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList
 import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
-export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
+export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
 export {
   ASSUMPTION_ACTIONS,
   ASSUMPTION_STATUSES,
@@ -740,19 +740,41 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     const store = readStore(resolvedStore);
 
+    const nextStoreTimestamp = (currentStore) => {
+      let maxMs = 0;
+      for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt]) {
+        const ms = raw ? Date.parse(raw) : 0;
+        if (ms > maxMs) maxMs = ms;
+      }
+      const lastComment = Array.isArray(currentStore.comments) && currentStore.comments.length
+        ? currentStore.comments[currentStore.comments.length - 1]
+        : null;
+      if (lastComment) {
+        for (const raw of [lastComment.createdAt, lastComment.updatedAt, lastComment.sentAt]) {
+          const ms = raw ? Date.parse(raw) : 0;
+          if (ms > maxMs) maxMs = ms;
+        }
+      }
+      return new Date(Math.max(Date.now(), maxMs + 1)).toISOString();
+    };
+
     if (req.method === 'POST' && pathname === '/__review/comments') {
       const clean = sanitizeCommentInput(body);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
-      const now = new Date().toISOString();
+      const isVariantKind = clean.kind === 'insert' || clean.kind === 'remix';
+      const sendNow = isVariantKind && body.sendNow === true;
+      const now = nextStoreTimestamp(store);
       const comment = {
         id: `c-${store.nextId}`,
         status: 'open',
         createdAt: now,
         updatedAt: now,
+        ...(sendNow ? { sentAt: now } : {}),
         replies: [],
         ...clean,
       };
       store.nextId += 1;
+      if (sendNow) store.lastVariantRequestAt = now;
       store.revision += 1;
       store.comments.push(comment);
       writeStore(resolvedStore, store);
@@ -767,7 +789,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if ('direction' in body) store.direction = sendClean.direction;
       if ('mark' in body) store.mark = sendClean.mark;
       if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
-      store.lastSentAt = new Date().toISOString();
+      store.lastSentAt = nextStoreTimestamp(store);
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
@@ -778,13 +800,14 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'POST' && decMatch) {
       const id = safeDecodeURIComponent(decMatch[1]);
       if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const promoteToBlock = body.action === 'keep' && body.promoteToBlock === true;
       let manifest;
       try {
-        manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '' });
+        manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '', promoteToBlock });
       } catch (error) {
         return sendJson(res, 400, { error: error.message });
       }
-      const now = new Date().toISOString();
+      const now = nextStoreTimestamp(store);
       const summary = body.action === 'keep'
         ? `Keep variant ${String(body.key || '').toUpperCase()} for remix ${id} (${manifest.sectionLabel || manifest.sectionSelector || 'section'})`
         : body.action === 'iterate'
@@ -801,6 +824,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         selector: manifest.sectionSelector || 'body',
         sectionSelector: manifest.sectionSelector || undefined,
         sectionLabel: manifest.sectionLabel || undefined,
+        ...(promoteToBlock ? { promoteToBlock: true } : {}),
         text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
       });
       store.nextId += 1;
@@ -1164,14 +1188,48 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 async function waitCommand(options) {
   const start = readStore(options.store);
   const startSent = start.lastSentAt;
+  let startVariantReq = start.lastVariantRequestAt;
   const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
 
   while (Date.now() <= deadline) {
     const current = readStore(options.store);
     const hasNewSend = current.lastSentAt !== startSent;
+    const hasNewVariantRequest = current.lastVariantRequestAt !== startVariantReq;
     if (hasNewSend) {
       const open = current.comments.filter((c) => isActiveStatus(c.status));
-      console.log(formatText(open, options.store, current));
+      if (options.json) {
+        console.log(JSON.stringify({ reason: 'send', store: current, comments: open }, null, 2));
+      } else {
+        console.log(formatText(open, options.store, current));
+      }
+      return;
+    }
+    if (hasNewVariantRequest) {
+      const startVariantMs = startVariantReq ? Date.parse(startVariantReq) : 0;
+      const dispatched = current.comments.filter((c) => {
+        if (!isActiveStatus(c.status)) return false;
+        if (c.kind !== 'insert' && c.kind !== 'remix') return false;
+        if (!c.sentAt) return false;
+        const sentMs = Date.parse(c.sentAt) || 0;
+        return !startVariantMs || sentMs > startVariantMs;
+      });
+      if (!dispatched.length) {
+        startVariantReq = current.lastVariantRequestAt;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
+      const ids = dispatched.map((c) => c.id);
+      if (options.json) {
+        console.log(JSON.stringify({
+          reason: 'variant-request',
+          ids,
+          lastVariantRequestAt: current.lastVariantRequestAt,
+          comments: dispatched,
+        }, null, 2));
+      } else {
+        const header = `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
+        console.log(`${header}\n\n${formatText(dispatched, options.store, null)}`);
+      }
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1197,7 +1255,7 @@ async function main() {
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
-      '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
+      '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>] [--json]',
     ].join('\n'));
     return;
   }
@@ -1301,7 +1359,8 @@ async function main() {
     } else {
       for (const m of list) {
         const chosen = m.chosen ? ` chosen=${m.chosen}` : '';
-        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}`);
+        const cms = m.promoteToBlock === true ? ' [cms-block]' : '';
+        console.log(`${m.id} [${m.status}] ${m.route} ${m.sectionLabel || m.sectionSelector}${chosen}${cms}`);
         for (const v of m.variants || []) console.log(`  ${v.key}: ${v.label}${v.summary ? ` - ${v.summary}` : ''}`);
       }
     }

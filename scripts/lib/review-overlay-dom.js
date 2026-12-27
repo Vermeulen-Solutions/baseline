@@ -382,6 +382,86 @@
     return Array.from(found.values()).filter((t) => t.property !== '--radius-card').slice(0, 16);
   }
 
+  const SCALE_TOKEN_SPECS = {
+    spacing: [
+      '--spacing-3xs',
+      '--spacing-2xs',
+      '--spacing-xs',
+      '--spacing-s',
+      '--spacing-m',
+      '--spacing-l',
+      '--spacing-xl',
+      '--spacing-2xl',
+      '--spacing-3xl',
+      '--spacing-content',
+      '--spacing-grid',
+      '--spacing-section',
+    ],
+    text: [
+      '--text-step--1',
+      '--text-step-0',
+      '--text-step-1',
+      '--text-step-2',
+      '--text-step-3',
+      '--text-step-4',
+      '--text-step-5',
+    ],
+    radius: [
+      '--radius-control',
+      '--radius-card',
+      '--radius-pill',
+    ],
+  };
+
+  function measureScaleTokens() {
+    const out = { spacing: [], text: [], radius: [] };
+    if (typeof window.getComputedStyle !== 'function' || !document.documentElement || !document.body) return out;
+    const moodStyle = document.getElementById('__br-mood');
+    const prevDisabled = moodStyle ? moodStyle.disabled : false;
+    if (moodStyle) moodStyle.disabled = true;
+    const rootCs = window.getComputedStyle(document.documentElement);
+    const probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:0;height:0;visibility:hidden;pointer-events:none;box-sizing:content-box;';
+    document.body.appendChild(probe);
+    try {
+      for (const name of SCALE_TOKEN_SPECS.spacing) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.paddingTop = '';
+        probe.style.paddingTop = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).paddingTop);
+        if (Number.isFinite(px) && px >= 0) {
+          out.spacing.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+      for (const name of SCALE_TOKEN_SPECS.text) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.fontSize = '';
+        probe.style.fontSize = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).fontSize);
+        if (Number.isFinite(px) && px > 0) {
+          out.text.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+      for (const name of SCALE_TOKEN_SPECS.radius) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.borderTopLeftRadius = '';
+        probe.style.borderTopLeftRadius = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).borderTopLeftRadius);
+        if (Number.isFinite(px) && px >= 0) {
+          out.radius.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+    } finally {
+      probe.remove();
+      if (moodStyle) moodStyle.disabled = prevDisabled;
+    }
+    return out;
+  }
+
   function elementControlsFor(el) {
     if (!el || !el.isConnected) return [];
     const cs = window.getComputedStyle(el);
@@ -400,12 +480,24 @@
     const gapRaw = cs.gap === 'normal' ? 0 : (parseFloat(cs.gap) || 0);
     const gap = Math.round(gapRaw);
     const radius = Math.round(parseFloat(cs.borderTopLeftRadius || cs.borderRadius) || 0);
+    const fsMax = Math.min(240, Math.max(120, Math.ceil(fs * 1.5)));
+    const padMax = Math.min(240, Math.max(160, Math.ceil(pad * 1.5)));
+    const gapMax = Math.min(240, Math.max(120, Math.ceil(gap * 1.5)));
+    const inlineTokenFor = (prop) => {
+      const raw = el.style?.getPropertyValue?.(prop)?.trim() || '';
+      const m = /^var\((--[a-zA-Z0-9_-]{1,64})\)$/.exec(raw);
+      return m ? m[1] : null;
+    };
+    const fsTok = inlineTokenFor('font-size');
+    const padTok = inlineTokenFor('padding');
+    const gapTok = inlineTokenFor('gap');
+    const radTok = inlineTokenFor('border-radius');
     return [
-      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px` },
+      { targetEl: el, targetSelector, property: 'font-size', label: 'font-size', min: 10, max: fsMax, step: 1, unit: 'px', value: Math.min(fsMax, Math.max(10, fs)), initialDisplay: cs.fontSize || `${fs}px`, ...(fsTok ? { inlineToken: fsTok } : {}) },
       { targetEl: el, targetSelector, property: 'line-height', label: 'line-height', min: 0.9, max: 2.2, step: 0.05, unit: '', value: Math.min(2.2, Math.max(0.9, lh)), initialDisplay: cs.lineHeight || String(lh) },
-      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px` },
-      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: 96, step: 1, unit: 'px', value: Math.min(96, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px` },
-      { targetEl: el, targetSelector, property: 'border-radius', label: 'border-radius', min: 0, max: 48, step: 1, unit: 'px', value: Math.min(48, Math.max(0, radius)), initialDisplay: cs.borderRadius || `${radius}px` },
+      { targetEl: el, targetSelector, property: 'padding', label: 'padding', min: 0, max: padMax, step: 1, unit: 'px', value: Math.min(padMax, Math.max(0, pad)), initialDisplay: cs.padding || `${pad}px`, ...(padTok ? { inlineToken: padTok } : {}) },
+      { targetEl: el, targetSelector, property: 'gap', label: 'gap', min: 0, max: gapMax, step: 1, unit: 'px', value: Math.min(gapMax, Math.max(0, gap)), initialDisplay: cs.gap || `${gap}px`, ...(gapTok ? { inlineToken: gapTok } : {}) },
+      { targetEl: el, targetSelector, property: 'border-radius', label: 'border-radius', min: 0, max: 48, step: 1, unit: 'px', value: Math.min(48, Math.max(0, radius)), initialDisplay: cs.borderRadius || `${radius}px`, ...(radTok ? { inlineToken: radTok } : {}) },
     ];
   }
 
