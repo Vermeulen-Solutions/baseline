@@ -218,7 +218,7 @@ try {
   const collect = node => { fixtureNodes.push(node); for (const child of node.childNodes ?? []) collect(child); };
   collect(parse(fixtureHTML));
   const attr = (node, name) => node.attrs?.find(a => a.name === name)?.value;
-  const disclosures = fixtureNodes.filter(node => node.tagName === 'details');
+  const disclosures = fixtureNodes.filter(node => node.tagName === 'details' && attr(node, 'data-disclosure') !== undefined);
   assert.equal(disclosures.length, 4, 'Native disclosure specimens rendered');
   for (const disclosure of disclosures) {
     const children = disclosure.childNodes.filter(node => node.tagName);
@@ -229,6 +229,13 @@ try {
     assert.ok(attr(children[1], 'class').split(/\s+/).includes('flow'));
   }
   assert.equal(disclosures.filter(node => attr(node, 'name') === 'specimen-composition-group').length, 2);
+  const megaMenuNode = fixtureNodes.find(node => attr(node, 'id') === 'specimen-mega-menu');
+  assert.ok(megaMenuNode, 'MegaMenu specimen rendered on static styleguide');
+  assert.equal(
+    fixtureNodes.filter(node => node.tagName === 'details' && attr(node, 'name') === 'specimen-mega-menu-group').length,
+    2,
+    'MegaMenu zero-JS disclosure group rendered',
+  );
   assert.ok(fixtureHTML.includes('native Markdown'), 'Static native Markdown body fallback rendered');
   for (const id of ['specimen-cluster', 'specimen-sidebar-wide', 'specimen-sidebar-narrow', 'specimen-sidebar-single']) {
     assert.equal(fixtureNodes.filter(node => attr(node, 'id') === id).length, 1, id);

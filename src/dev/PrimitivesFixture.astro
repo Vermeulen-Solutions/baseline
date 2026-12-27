@@ -8,6 +8,7 @@ import Heading from '../components/Heading.astro';
 import TableOfContents from '../components/TableOfContents.astro';
 import Callout from '../components/Callout.astro';
 import Steps from '../components/Steps.astro';
+import MegaMenu from '../components/MegaMenu.astro';
 import { ClientRouter } from 'astro:transitions';
 
 if (!import.meta.env.DEV && !import.meta.env.STARTER_TEST_FIXTURES) {
@@ -53,6 +54,44 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
 
     {!isPageB ? (
       <div id="fixture-content-a" class="flow">
+        <MegaMenu
+          id="fixture-mega-menu"
+          label="Fixture mega navigation"
+          labels={{
+            nav: 'Fixture mega navigation',
+            menuToggle: 'Navigation menu',
+            closeMenu: 'Close navigation menu',
+            expandSubmenu: 'Toggle {label} submenu',
+          }}
+          items={[
+            { value: 'products', label: 'Products', panelLabel: 'Products overview' },
+            { value: 'resources', label: 'Resources', align: 'trigger' },
+            { value: 'company', label: 'Company', href: '#section-architecture' },
+            { value: 'contact', label: 'Contact', href: '#section-execution', current: true },
+          ]}
+        >
+          <div slot="products" class="mega-fixture-grid">
+            <div class="mega-fixture-col">
+              <p class="mega-fixture-heading">Core</p>
+              <a id="mm-link-widgets" href="#section-architecture">Widgets</a>
+              <a id="mm-link-templates" href="#section-primitives">Templates</a>
+            </div>
+            <div class="mega-fixture-col">
+              <p class="mega-fixture-heading">Tools</p>
+              <a id="mm-link-cli" href="#section-execution">Command line</a>
+              <a id="mm-link-docs" href="#100%25">Documentation</a>
+            </div>
+          </div>
+          <div slot="resources" class="mega-fixture-col">
+            <a id="mm-link-guides" href="#section-architecture">Guides</a>
+            <a id="mm-link-changelog" href="#section-execution">Changelog</a>
+          </div>
+          <div slot="company" class="mega-fixture-col">
+            <a id="mm-link-about" href="#section-architecture">About</a>
+            <a id="mm-link-team" href="#section-primitives">Team</a>
+          </div>
+        </MegaMenu>
+
         <div data-print-content>
           <Tabs
             id="tabset-1"
@@ -181,3 +220,26 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
     )}
   </div>
 </SiteShell>
+
+<style>
+  @layer components {
+    .mega-fixture-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+      gap: var(--spacing-content);
+    }
+
+    .mega-fixture-col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-2xs);
+      min-inline-size: 0;
+    }
+
+    .mega-fixture-heading {
+      margin: 0;
+      font-size: var(--text-step--1);
+      color: var(--color-muted);
+    }
+  }
+</style>
