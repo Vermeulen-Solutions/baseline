@@ -197,9 +197,12 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const orderLine = Array.isArray(comment.sectionOrder) && comment.sectionOrder.length
       ? `  order:   ${comment.sectionOrder.map((s, i) => `${i + 1}. ${s.label || s.selector}`).join(' -> ')}`
       : null;
+    const insertGround = comment.targetGround || comment.insertSpec?.targetGround || '';
     const insertLine = comment.kind === 'insert' && comment.insertSpec
       ? `  insert:  ${comment.insertSpec.sectionType} (${comment.variantCount || 3} variants) ${comment.insertSpec.position} ${comment.insertSpec.anchorSelector}${comment.insertSpec.anchorLabel ? ` (${comment.insertSpec.anchorLabel})` : ''}\n  guide:   publish previews with variant-publish --mode insert --position ${comment.insertSpec.position} --section "${comment.insertSpec.anchorSelector}" --id <id> --key a|b|c; check in Dual (1440 + 390)`
       : null;
+    const groundLine = insertGround ? `  ground:  ${insertGround}` : null;
+    const cmsLine = comment.promoteToBlock === true ? '  cms:     Editable as CMS block' : null;
     const sourceLine = (() => {
       const s = comment.source;
       if (!s || typeof s !== 'object') return null;
@@ -228,7 +231,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       ? `  errors:  ${rt.recentErrors.join(' | ')}`
       : null;
     const tunerLines = Array.isArray(comment.tunerChanges) && comment.tunerChanges.length
-      ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after} }`)
+      ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after}${item.token ? ` [token: ${item.token}]` : ''} }`)
       : [];
     const copyLines = Array.isArray(comment.copyChanges) && comment.copyChanges.length
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
@@ -263,6 +266,8 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       mediaLine,
       orderLine,
       insertLine,
+      groundLine,
+      cmsLine,
       ...doubtLines,
       ...tunerLines,
       ...copyLines,
@@ -285,7 +290,8 @@ export function normalizeRoute(page) {
 const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
-  'Editorial band', 'Feature split', 'Index / List', 'Gallery', 'Proof',
+  'Editorial band', 'Feature split', 'Index / List', 'Gallery',
+  'Pricing', 'Reviews / Proof', 'FAQ', 'Call to action', 'Comparison', 'Metrics / Facts',
   'Schedule / Facts', 'Process', 'Team', 'Contact', 'Custom',
 ]);
 const ALLOWED_INTENT_TAGS = new Set(REMIX_INTENT_TAGS);
@@ -464,6 +470,11 @@ export function sanitizeCommentInput(body) {
       label: String(s?.label ?? '').trim().slice(0, 80),
     })).filter((s) => s.selector)
     : undefined;
+  const rawTargetGround = String(body.targetGround ?? body.insertSpec?.targetGround ?? '').trim().toLowerCase();
+  const targetGround = rawTargetGround && rawTargetGround !== 'default' && /^[a-z0-9][a-z0-9_-]{0,59}$/.test(rawTargetGround)
+    ? rawTargetGround
+    : undefined;
+  const promoteToBlock = body.promoteToBlock === true ? true : undefined;
   const insertSpec = body.insertSpec && typeof body.insertSpec === 'object'
     ? (() => {
       const anchorSelector = String(body.insertSpec.anchorSelector ?? '').trim().slice(0, 260);
@@ -472,7 +483,13 @@ export function sanitizeCommentInput(body) {
       const anchorLabel = String(body.insertSpec.anchorLabel ?? '').trim().slice(0, 80);
       const rawType = String(body.insertSpec.sectionType ?? '').replace(/[\r\n\t\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
       const sectionType = rawType || 'Custom';
-      return { position, anchorSelector, anchorLabel, sectionType };
+      return {
+        position,
+        anchorSelector,
+        anchorLabel,
+        sectionType,
+        ...(targetGround ? { targetGround } : {}),
+      };
     })()
     : undefined;
   const group = Array.isArray(body.group) && body.group.length > 1
@@ -488,12 +505,17 @@ export function sanitizeCommentInput(body) {
     }).filter((item) => item.selector)
     : undefined;
   const tunerChanges = Array.isArray(body.tunerChanges)
-    ? body.tunerChanges.slice(0, 40).map((item) => ({
-      target: String(item?.target ?? '').trim().slice(0, 200),
-      property: String(item?.property ?? '').trim().slice(0, 120),
-      before: String(item?.before ?? '').trim().slice(0, 120),
-      after: String(item?.after ?? '').trim().slice(0, 120),
-    })).filter((item) => item.target && item.property)
+    ? body.tunerChanges.slice(0, 40).map((item) => {
+      const rawToken = typeof item?.token === 'string' ? item.token.trim() : '';
+      const token = /^--[a-zA-Z0-9_-]{1,64}$/.test(rawToken) ? rawToken : undefined;
+      return {
+        target: String(item?.target ?? '').trim().slice(0, 200),
+        property: String(item?.property ?? '').trim().slice(0, 120),
+        before: String(item?.before ?? '').trim().slice(0, 120),
+        after: String(item?.after ?? '').trim().slice(0, 120),
+        ...(token ? { token } : {}),
+      };
+    }).filter((item) => item.target && item.property)
     : undefined;
   const question = body.question !== undefined ? String(body.question ?? '').trim().slice(0, 320) : '';
   const options = Array.isArray(body.options)
@@ -537,6 +559,8 @@ export function sanitizeCommentInput(body) {
     ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(insertSpec ? { insertSpec } : {}),
+    ...(targetGround ? { targetGround } : {}),
+    ...(promoteToBlock ? { promoteToBlock } : {}),
     ...(region ? { region } : {}),
     ...(nearby?.length ? { nearby } : {}),
     ...(group?.length > 1 ? { group } : {}),

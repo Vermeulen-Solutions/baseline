@@ -382,6 +382,82 @@
     return Array.from(found.values()).filter((t) => t.property !== '--radius-card').slice(0, 16);
   }
 
+  const SCALE_TOKEN_SPECS = {
+    spacing: [
+      '--spacing-3xs',
+      '--spacing-2xs',
+      '--spacing-xs',
+      '--spacing-s',
+      '--spacing-m',
+      '--spacing-l',
+      '--spacing-xl',
+      '--spacing-2xl',
+      '--spacing-3xl',
+      '--spacing-content',
+      '--spacing-grid',
+      '--spacing-section',
+    ],
+    text: [
+      '--text-step--1',
+      '--text-step-0',
+      '--text-step-1',
+      '--text-step-2',
+      '--text-step-3',
+      '--text-step-4',
+      '--text-step-5',
+    ],
+    radius: [
+      '--radius-control',
+      '--radius-card',
+      '--radius-pill',
+    ],
+  };
+
+  function measureScaleTokens() {
+    const out = { spacing: [], text: [], radius: [] };
+    if (typeof window.getComputedStyle !== 'function' || !document.documentElement || !document.body) return out;
+    const rootCs = window.getComputedStyle(document.documentElement);
+    const probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:0;height:0;visibility:hidden;pointer-events:none;box-sizing:content-box;';
+    document.body.appendChild(probe);
+    try {
+      for (const name of SCALE_TOKEN_SPECS.spacing) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.paddingTop = '';
+        probe.style.paddingTop = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).paddingTop);
+        if (Number.isFinite(px) && px >= 0) {
+          out.spacing.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+      for (const name of SCALE_TOKEN_SPECS.text) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.fontSize = '';
+        probe.style.fontSize = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).fontSize);
+        if (Number.isFinite(px) && px > 0) {
+          out.text.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+      for (const name of SCALE_TOKEN_SPECS.radius) {
+        const raw = rootCs.getPropertyValue(name).trim();
+        if (!raw) continue;
+        probe.style.borderTopLeftRadius = '';
+        probe.style.borderTopLeftRadius = `var(${name})`;
+        const px = parseFloat(window.getComputedStyle(probe).borderTopLeftRadius);
+        if (Number.isFinite(px) && px >= 0) {
+          out.radius.push({ name, px: Math.round(px * 100) / 100, raw });
+        }
+      }
+    } finally {
+      probe.remove();
+    }
+    return out;
+  }
+
   function elementControlsFor(el) {
     if (!el || !el.isConnected) return [];
     const cs = window.getComputedStyle(el);

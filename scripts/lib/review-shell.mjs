@@ -222,18 +222,21 @@ ${SHELL_CSS}
           <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><button type="button" class="btn btn--sm btn--ghost" id="tune-close" title="Return to inspector tabs">Done</button></div>
           <div class="sec">
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
-            <label class="dial">
-              <span class="dial-top"><span>Display scale</span><span class="dial-val" id="mood-display-val" aria-hidden="true">1.00×</span></span>
+            <div class="dial">
+              <label class="dial-top" for="mood-display"><span>Display scale</span><span class="dial-val" id="mood-display-val" aria-hidden="true">1.00×</span></label>
               <input type="range" id="mood-display" aria-label="Display scale" aria-valuetext="1.00×" min="0.8" max="1.25" step="0.02" value="1">
-            </label>
-            <label class="dial">
-              <span class="dial-top"><span>Vertical airiness</span><span class="dial-val" id="mood-rhythm-val" aria-hidden="true">1.00×</span></span>
+              <div class="dial-snap" id="mood-display-snap" hidden></div>
+            </div>
+            <div class="dial">
+              <label class="dial-top" for="mood-rhythm"><span>Vertical airiness</span><span class="dial-val" id="mood-rhythm-val" aria-hidden="true">1.00×</span></label>
               <input type="range" id="mood-rhythm" aria-label="Vertical airiness" aria-valuetext="1.00×" min="0.7" max="1.35" step="0.05" value="1">
-            </label>
-            <label class="dial">
-              <span class="dial-top"><span>Card radius</span><span class="dial-val" id="mood-radius-val" aria-hidden="true">default</span></span>
+              <div class="dial-snap" id="mood-rhythm-snap" hidden></div>
+            </div>
+            <div class="dial">
+              <label class="dial-top" for="mood-radius"><span>Card radius</span><span class="dial-val" id="mood-radius-val" aria-hidden="true">default</span></label>
               <input type="range" id="mood-radius" aria-label="Card radius" aria-valuetext="default" min="0" max="36" step="2" value="16">
-            </label>
+              <div class="dial-snap" id="mood-radius-snap" hidden></div>
+            </div>
           </div>
           <div class="sec">
             <h3 class="sec-title">Type candidates</h3>
@@ -290,7 +293,15 @@ ${SHELL_CSS}
               </div>
             </div>
             <div class="pill-grid" id="insert-types"></div>
+            <div class="insert-field">
+              <span class="insert-field__label">Target ground</span>
+              <div class="pill-grid" id="insert-grounds" role="group" aria-label="Target ground"></div>
+            </div>
             <textarea class="input" id="insert-note" rows="2" placeholder="Optional direction (e.g. 3-column quotes, cardless)…"></textarea>
+            <label class="cms-toggle" id="insert-cms-toggle" hidden>
+              <input type="checkbox" id="insert-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row-between">
               <div class="row">
                 <span class="size">Variants:</span>
@@ -318,6 +329,10 @@ ${SHELL_CSS}
             <div class="pill-grid" id="variant-pills"></div>
             <div class="variant-summary" id="variant-summary"></div>
             <div class="variant-warn" id="variant-warn" hidden>Selector missing on this route</div>
+            <label class="cms-toggle" id="variant-cms-toggle" hidden>
+              <input type="checkbox" id="variant-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row">
               <button type="button" class="btn btn--sm btn--keep" id="variant-keep" disabled style="flex:1;justify-content:center;">Keep</button>
               <button type="button" class="btn btn--sm" id="variant-iterate" style="flex:1;justify-content:center;">Iterate</button>
@@ -367,6 +382,10 @@ ${SHELL_CSS}
             <div class="size" id="comment-target" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
             <div class="pill-grid" id="comment-tags"></div>
             <textarea class="input" id="comment-text" rows="3" placeholder="What should change here?"></textarea>
+            <label class="cms-toggle" id="comment-cms-toggle" hidden>
+              <input type="checkbox" id="comment-promote-block">
+              <span>Editable as CMS block</span>
+            </label>
             <div class="row-between">
               <button type="button" class="btn btn--sm btn--keep" id="comment-keep">Mark Keep</button>
               <button type="button" class="btn btn--sm btn--primary" id="comment-save">Save note</button>

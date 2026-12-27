@@ -40,6 +40,11 @@ import {
   createReviewServer,
   readReviewContext,
   resolveContextAsset,
+  parseDeclaredGrounds,
+  detectPlatformProfile,
+  findNearestToken,
+  SCALE_TOKEN_NAMES,
+  DEFAULT_SECTION_SUGGESTIONS,
   applyApprovedLearning,
   applyAssumptionDecision,
   applyRuleRetirement,
@@ -2808,6 +2813,257 @@ test('brief & assumptions edge cases: bold labels, negated evidence, >12 priorit
   }
 });
 
+test('review-context expands section suggestions with anti-pattern filtering, extracts declared grounds, and detects platformProfile', async () => {
+  for (const expected of ['Pricing', 'Reviews / Proof', 'FAQ', 'Call to action', 'Comparison', 'Metrics / Facts']) {
+    assert.ok(DEFAULT_SECTION_SUGGESTIONS.includes(expected), `Expected ${expected} in DEFAULT_SECTION_SUGGESTIONS`);
+  }
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-handover-ctx-'));
+  const staticDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-static-prof-'));
+  const sveltiaDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-sveltia-prof-'));
+  const brokenCssDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-badcss-'));
+  try {
+    mkdirSync(path.join(dir, 'src', 'styles'), { recursive: true });
+    mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+    writeFileSync(path.join(dir, 'concepts', 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Home</h1></section></main></body></html>');
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'site-emdash', dependencies: { emdash: '1.8.0' } }));
+    writeFileSync(
+      path.join(dir, 'src', 'styles', 'global.css'),
+      [
+        '@theme static {',
+        '  --color-kraft: oklch(91% 0.03 75);',
+        '  --color-ink: #1a1a1c;',
+        '}',
+        '[data-ground="kraft"] {',
+        '  --ground-bg: var(--color-kraft);',
+        '  --ground-text: var(--color-ink);',
+        '  --ground-scheme: light;',
+        '}',
+        '[data-ground="warm-slate"] {',
+        '  --ground-bg: oklch(26% 0.02 250);',
+        '  --ground-text: oklch(96% 0.006 250);',
+        '  --ground-scheme: dark;',
+        '}',
+      ].join('\n'),
+    );
+    writeFileSync(
+      path.join(dir, 'AGENTS.md'),
+      [
+        '## Art Direction Record',
+        '- **Aesthetic Lane:** Atelier & Craft',
+        '- **Narrative Metaphor:** Workshop ledger',
+        '- **Governing Idea:** Real craft work without SaaS clichés',
+        '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+        '- **Token Physics:**',
+        '  - Canvas: Warm paper',
+        '  - Action/Accent: Cobalt',
+        '  - Borders: 1px hairline',
+        '  - Spatial Density: Standard',
+        '- **Site Anti-Patterns:** No pricing tables; No FAQ accordion; No comparison matrix; No metrics bar; No testimonials; No CTA banners',
+        '- **World:**',
+        '  - Source object: Press sheet',
+        '  - Inventory: Folio index; Studio bench',
+        '  - Objects: Ledger strip',
+      ].join('\n'),
+    );
+
+    const ctx = readReviewContext(dir);
+    assert.equal(ctx.platformProfile, 'emdash');
+    assert.equal(ctx.grounds.length, 2);
+    assert.deepEqual(ctx.grounds[0], {
+      name: 'kraft',
+      label: 'Kraft',
+      bg: 'oklch(91% 0.03 75)',
+      text: '#1a1a1c',
+    });
+    assert.deepEqual(ctx.grounds[1], {
+      name: 'warm-slate',
+      label: 'Warm slate',
+      bg: 'oklch(26% 0.02 250)',
+      text: 'oklch(96% 0.006 250)',
+    });
+
+    // World items come first; every banned archetype is excluded cleanly
+    const labels = ctx.sectionSuggestions.map((s) => s.label);
+    assert.equal(labels[0], 'Folio index');
+    assert.equal(ctx.sectionSuggestions[0].source, 'world');
+    for (const banned of ['Pricing', 'FAQ', 'Comparison', 'Metrics / Facts', 'Reviews / Proof', 'Call to action']) {
+      assert.ok(!labels.includes(banned), `Expected banned "${banned}" to be excluded`);
+    }
+    assert.ok(labels.includes('Editorial band'));
+    assert.ok(labels.includes('Contact'));
+
+    // Static and static-sveltia profile detection via baseline.config.json and package.json
+    writeFileSync(path.join(staticDir, 'baseline.config.json'), JSON.stringify({ schemaVersion: 1, platformProfile: 'static' }));
+    assert.equal(detectPlatformProfile(staticDir), 'static');
+    assert.deepEqual(parseDeclaredGrounds(staticDir), []);
+
+    writeFileSync(path.join(sveltiaDir, 'baseline.config.json'), JSON.stringify({ schemaVersion: 1, platformProfile: 'static-sveltia' }));
+    assert.equal(detectPlatformProfile(sveltiaDir), 'static-sveltia');
+
+    // Malformed CSS fails closed to empty grounds list without throwing
+    mkdirSync(path.join(brokenCssDir, 'src', 'styles'), { recursive: true });
+    writeFileSync(path.join(brokenCssDir, 'src', 'styles', 'global.css'), '[data-ground="broken" { --ground-bg: ');
+    assert.deepEqual(parseDeclaredGrounds(brokenCssDir), []);
+
+    // /__review/context serves grounds and platformProfile over HTTP
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    const server = createReviewServer({ dir: path.join(dir, 'concepts'), port: 0, store: storePath, noCapture: true, projectRoot: dir });
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const res = await fetch(`${base}/__review/context`);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.platformProfile, 'emdash');
+      assert.equal(body.grounds.length, 2);
+      assert.equal(body.grounds[0].name, 'kraft');
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(staticDir, { recursive: true, force: true });
+    rmSync(sveltiaDir, { recursive: true, force: true });
+    rmSync(brokenCssDir, { recursive: true, force: true });
+  }
+});
+
+test('findNearestToken snaps accurately with deterministic tie-breaking and ignores invalid inputs', () => {
+  assert.ok(SCALE_TOKEN_NAMES.spacing.includes('--spacing-s'));
+  assert.ok(SCALE_TOKEN_NAMES.text.includes('--text-step-2'));
+  assert.ok(SCALE_TOKEN_NAMES.radius.includes('--radius-card'));
+
+  const spacing = [
+    { name: '--spacing-xs', px: 18 },
+    { name: '--spacing-s', px: 24 },
+    { name: '--spacing-m', px: 36 },
+    { name: '--spacing-content', px: 24 },
+  ];
+  assert.deepEqual(findNearestToken(22, spacing), { name: '--spacing-s', px: 24, delta: -2, exact: false });
+  assert.deepEqual(findNearestToken(24, spacing), { name: '--spacing-s', px: 24, delta: 0, exact: true });
+  assert.deepEqual(findNearestToken(38, spacing), { name: '--spacing-m', px: 36, delta: 2, exact: false });
+
+  const radii = [
+    { name: '--radius-control', px: 6 },
+    { name: '--radius-card', px: 12 },
+    { name: '--radius-pill', px: 9999 },
+  ];
+  assert.deepEqual(findNearestToken(18, radii), { name: '--radius-card', px: 12, delta: 6, exact: false });
+  assert.deepEqual(findNearestToken(8, radii), { name: '--radius-control', px: 6, delta: 2, exact: false });
+
+  // Boundary & invalid cases
+  assert.equal(findNearestToken(NaN, spacing), null);
+  assert.equal(findNearestToken(-4, spacing), null);
+  assert.equal(findNearestToken(16, []), null);
+  assert.equal(findNearestToken(16, [{ name: 'not-a-var', px: 16 }]), null);
+});
+
+test('review-store and review-variants persist targetGround, promoteToBlock, and snapped token in tunerChanges', async () => {
+  const cleanInsert = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    selector: '#hero',
+    targetGround: 'Kraft',
+    promoteToBlock: true,
+    insertSpec: {
+      position: 'after',
+      anchorSelector: '#hero',
+      anchorLabel: 'Hero',
+      sectionType: 'Pricing',
+      targetGround: 'Kraft',
+    },
+    text: 'Add Pricing band on kraft ground',
+  });
+  assert.equal(cleanInsert.targetGround, 'kraft');
+  assert.equal(cleanInsert.insertSpec.targetGround, 'kraft');
+  assert.equal(cleanInsert.promoteToBlock, true);
+
+  // Default or unsafe targetGround is stripped; non-boolean promoteToBlock is stripped
+  const stripped = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    selector: '#hero',
+    targetGround: 'default',
+    promoteToBlock: 'yes',
+    insertSpec: { position: 'after', anchorSelector: '#hero', sectionType: 'FAQ', targetGround: '../evil' },
+    text: 'Add FAQ',
+  });
+  assert.equal(stripped.targetGround, undefined);
+  assert.equal(stripped.insertSpec.targetGround, undefined);
+  assert.equal(stripped.promoteToBlock, undefined);
+
+  // tunerChanges preserves valid CSS custom property token and strips malformed token names
+  const cleanTune = sanitizeCommentInput({
+    kind: 'tune',
+    page: '/',
+    selector: '.hero',
+    tunerChanges: [
+      { target: '.hero', property: 'padding', before: '20px', after: 'var(--spacing-s)', token: '--spacing-s' },
+      { target: '.hero', property: 'gap', before: '10px', after: '16px', token: 'invalid;token' },
+    ],
+    text: 'Snapped hero padding',
+  });
+  assert.equal(cleanTune.tunerChanges[0].token, '--spacing-s');
+  assert.equal(cleanTune.tunerChanges[1].token, undefined);
+
+  const formatted = formatText([
+    { id: 'c-1', status: 'open', ...cleanInsert },
+    { id: 'c-2', status: 'open', ...cleanTune },
+  ]);
+  assert.match(formatted, /ground:\s+kraft/);
+  assert.match(formatted, /cms:\s+Editable as CMS block/);
+  assert.match(formatted, /\[token: --spacing-s\]/);
+
+  // Variant Keep decision with promoteToBlock persists on manifest, store comment, and CLI list --json
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-promote-'));
+  const siteDir = path.join(dir, 'site');
+  const storePath = path.join(dir, 'audit', 'review-comments.json');
+  mkdirSync(siteDir, { recursive: true });
+  writeFileSync(path.join(siteDir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Hero</h1></section></main></body></html>');
+  publishVariant({
+    storeDir: path.dirname(storePath),
+    id: 'r-cms',
+    key: 'a',
+    label: 'Editorial A',
+    summary: 'Wide split',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    html: '<section class="r-cms-a"><h1>Editorial A</h1></section>',
+    css: '.r-cms-a { padding: 2rem; }',
+  });
+
+  const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const decRes = await fetch(`${base}/__review/variants/r-cms/decision`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'keep', key: 'a', promoteToBlock: true }),
+    });
+    assert.equal(decRes.status, 200);
+    const decData = await decRes.json();
+    assert.equal(decData.manifest.promoteToBlock, true);
+    assert.equal(decData.store.comments[0].promoteToBlock, true);
+
+    const cliJson = JSON.parse(execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath, '--json'], { encoding: 'utf8' }));
+    assert.equal(cliJson.comments[0].promoteToBlock, true);
+    const cliText = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(cliText, /cms:\s+Editable as CMS block/);
+
+    // Discarding clears promoteToBlock on manifest
+    const discarded = recordVariantDecision({ storeDir: path.dirname(storePath), id: 'r-cms', action: 'discard', promoteToBlock: true });
+    assert.equal(discarded.promoteToBlock, undefined);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -3702,6 +3958,246 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       emptyServer.close();
       rmSync(dir, { recursive: true, force: true });
       rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Studio Shell ground-aware Add section, Harden nearest-token snap vs Explore freeform, and EmDash CMS block toggle work with zero rail overflow', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const emdashDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-handover-em-'));
+    const staticDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-handover-st-'));
+    const emSiteDir = path.join(emdashDir, 'concepts');
+    const stSiteDir = path.join(staticDir, 'concepts');
+    const emStore = path.join(emdashDir, 'audit', 'review-comments.json');
+    const stStore = path.join(staticDir, 'audit', 'review-comments.json');
+    mkdirSync(emSiteDir, { recursive: true });
+    mkdirSync(path.join(emdashDir, 'src', 'styles'), { recursive: true });
+    mkdirSync(stSiteDir, { recursive: true });
+
+    const pageHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+      :root {
+        --color-page: #f8f6f2;
+        --color-surface: #ffffff;
+        --color-text: #18181b;
+        --color-muted: #52525b;
+        --color-action: #1d4ed8;
+        --color-on-action: #ffffff;
+        --spacing-3xs: 4px;
+        --spacing-2xs: 8px;
+        --spacing-xs: 12px;
+        --spacing-s: 24px;
+        --spacing-m: 36px;
+        --spacing-l: 48px;
+        --spacing-xl: 72px;
+        --spacing-2xl: 96px;
+        --spacing-3xl: 144px;
+        --spacing-content: 24px;
+        --spacing-grid: 32px;
+        --spacing-section: 96px;
+        --text-step--1: 14px;
+        --text-step-0: 16px;
+        --text-step-1: 24px;
+        --text-step-2: 36px;
+        --text-step-3: 48px;
+        --text-step-4: 64px;
+        --text-step-5: 80px;
+        --radius-control: 6px;
+        --radius-card: 12px;
+        --radius-pill: 9999px;
+      }
+      body { margin: 0; font-family: system-ui, sans-serif; background: var(--color-page); color: var(--color-text); }
+      main > section { padding: 80px 24px; }
+      #hero { padding: 20px; display: grid; gap: 18px; border-radius: 10px; }
+      h1 { font-size: 46px; margin: 0; }
+    </style></head><body><main><section id="hero"><h1>Atelier Ledger</h1><p>Workshop notes.</p></section><section id="work"><h2>Work</h2></section></main></body></html>`;
+
+    writeFileSync(path.join(emSiteDir, 'index.html'), pageHtml);
+    writeFileSync(path.join(stSiteDir, 'index.html'), pageHtml);
+    writeFileSync(path.join(emdashDir, 'package.json'), JSON.stringify({ name: 'emdash-site', dependencies: { emdash: '1.8.0' } }));
+    writeFileSync(path.join(staticDir, 'baseline.config.json'), JSON.stringify({ schemaVersion: 1, platformProfile: 'static' }));
+    writeFileSync(
+      path.join(emdashDir, 'src', 'styles', 'global.css'),
+      [
+        '@theme static { --color-kraft: oklch(91% 0.03 75); --color-slate: oklch(25% 0.02 250); }',
+        '[data-ground="kraft"] { --ground-bg: var(--color-kraft); --ground-text: #18181b; --ground-scheme: light; }',
+        '[data-ground="slate"] { --ground-bg: var(--color-slate); --ground-text: #f4f4f5; --ground-scheme: dark; }',
+      ].join('\n'),
+    );
+    writeFileSync(
+      path.join(emdashDir, 'AGENTS.md'),
+      [
+        '## Art Direction Record',
+        '- **Aesthetic Lane:** Atelier & Craft',
+        '- **Narrative Metaphor:** Workshop ledger',
+        '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+        '- **Token Physics:**',
+        '  - Canvas: Warm stock',
+        '  - Action/Accent: Cobalt',
+        '  - Borders: 1px hairline',
+        '  - Spatial Density: Standard',
+        '- **Site Anti-Patterns:** No FAQ accordion; No 50/50 split hero',
+        '- **World:**',
+        '  - Source object: Press sheet',
+        '  - Inventory: Firing log; Bench index',
+      ].join('\n'),
+    );
+
+    const emServer = createReviewServer({ dir: emSiteDir, port: 0, store: emStore, noCapture: true, projectRoot: emdashDir, reviewMode: 'harden' });
+    const stServer = createReviewServer({ dir: stSiteDir, port: 0, store: stStore, noCapture: true, projectRoot: staticDir, reviewMode: 'harden' });
+    let browser;
+    try {
+      await Promise.all([
+        new Promise((resolve) => emServer.on('listening', resolve)),
+        new Promise((resolve) => stServer.on('listening', resolve)),
+      ]);
+      const emBase = `http://127.0.0.1:${emServer.address().port}`;
+      const stBase = `http://127.0.0.1:${stServer.address().port}`;
+
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${emBase}/__review/shell?path=%2F&w=1440&mode=harden`, { waitUntil: 'networkidle' });
+
+      // 1. Layers -> + Add section: World first, expanded chips, banned FAQ omitted, Target ground picker, EmDash CMS toggle
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      await page.waitForSelector('#insert-grounds .chip--ground');
+      const chips = await page.locator('#insert-types .chip').allTextContents();
+      assert.equal(chips[0], 'Firing log');
+      assert.ok(chips.includes('Pricing'));
+      assert.ok(chips.includes('Reviews / Proof'));
+      assert.ok(chips.includes('Call to action'));
+      assert.ok(chips.includes('Comparison'));
+      assert.ok(chips.includes('Metrics / Facts'));
+      assert.ok(!chips.includes('FAQ'));
+
+      const groundLabels = await page.locator('#insert-grounds .ground-label').allTextContents();
+      assert.deepEqual(groundLabels, ['Default', 'Dark surface', 'Kraft', 'Slate']);
+      assert.equal(await page.locator('#insert-cms-toggle').isVisible(), true);
+
+      // Zero horizontal clipping inside the 320px inspector rail on Layers composer
+      const layersOverflow = await page.locator('#pane-layers .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(layersOverflow, 0, `Expected 0px overflow in Layers rail, got ${layersOverflow}px`);
+
+      await page.click('#insert-types .chip:has-text("Pricing")');
+      await page.click('#insert-grounds .chip--ground[data-ground="kraft"]');
+      await page.check('#insert-promote-block');
+      await page.click('#insert-submit');
+
+      await page.click('#tab-notes');
+      await page.waitForSelector('.note-pill--cms');
+      await page.waitForSelector('.note-pill--ground');
+      const noteText = await page.locator('#notes-list').innerText();
+      assert.match(noteText, /CMS block/);
+      assert.match(noteText, /Ground: Kraft/);
+      const notesOverflow = await page.locator('#pane-notes .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(notesOverflow, 0, `Expected 0px overflow in Notes rail, got ${notesOverflow}px`);
+
+      const savedAfterInsert = readStore(emStore);
+      assert.equal(savedAfterInsert.comments[0].targetGround, 'kraft');
+      assert.equal(savedAfterInsert.comments[0].promoteToBlock, true);
+
+      // 2. Harden mode Tune: Macro dials & Element tune show nearest-token snap hints + Snap buttons with zero overflow
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#mood-radius-snap:not([hidden])');
+      await page.waitForSelector('#mood-display-snap:not([hidden])');
+      await page.waitForSelector('#mood-rhythm-snap:not([hidden])');
+
+      const radiusHint = await page.locator('#mood-radius-snap .dial-snap__label').innerText();
+      assert.match(radiusHint, /var\(--radius-card\)/);
+      await page.click('#mood-radius-snap .dial-snap__btn');
+      await page.waitForSelector('#mood-radius-snap[data-snapped="true"]');
+
+      // Pick #hero element inside iframe and verify Element tune snap hints + Snap action
+      await page.click('#tune-pick-btn');
+      const heroBox = await page.frameLocator('#review-frame').locator('#hero').boundingBox();
+      assert.ok(heroBox, 'Expected #hero bounding box inside review iframe');
+      await page.mouse.click(heroBox.x + heroBox.width / 2, heroBox.y + 10);
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"]:not([hidden])');
+      assert.equal(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="line-height"]').count(), 0);
+
+      const padHint = await page.locator('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__label').innerText();
+      assert.match(padHint, /var\(--spacing-s\)/);
+      const tuneOverflow = await page.locator('#pane-design .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(tuneOverflow, 0, `Expected 0px overflow in Tune rail, got ${tuneOverflow}px`);
+
+      await page.click('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__btn');
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
+      const reviewFrame = page.frame({ url: `${emBase}/` });
+      assert.ok(reviewFrame, 'Expected review iframe');
+      await reviewFrame.waitForFunction(() => document.getElementById('hero')?.style.padding === 'var(--spacing-s)');
+      const inlinePad = await reviewFrame.evaluate(() => document.getElementById('hero')?.style.padding);
+      assert.equal(inlinePad, 'var(--spacing-s)');
+
+      // Send Tune changes and confirm token is recorded cleanly
+      await page.click('#mood-send');
+      await page.waitForFunction(() => document.getElementById('mood-send')?.textContent === 'Sent!');
+      const storeAfterTune = readStore(emStore);
+      const tuneComment = storeAfterTune.comments.find((c) => c.kind === 'tune');
+      assert.ok(tuneComment, 'Expected tune comment in store');
+      assert.ok(tuneComment.tunerChanges.some((ch) => ch.property === 'padding' && ch.token === '--spacing-s'));
+      assert.ok(tuneComment.tunerChanges.some((ch) => ch.property === '--radius-card' && ch.token === '--radius-card'));
+
+      // Reset clears snap state cleanly; switching to Explore hides ALL snap hints
+      await page.click('#mood-reset');
+      await page.waitForSelector('#mood-radius-snap[data-snapped="false"]');
+      await page.click('#mode-badge');
+      assert.equal(await page.locator('#mode-badge').getAttribute('data-mode'), 'explore');
+      assert.equal(await page.locator('#mood-radius-snap').isVisible(), false);
+      assert.equal(await page.locator('#mood-display-snap').isVisible(), false);
+      assert.equal(await page.locator('#mood-rhythm-snap').isVisible(), false);
+      assert.equal(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="padding"]').isVisible(), false);
+      await page.click('#tune-close');
+
+      // 3. Remix variant Keep with "Editable as CMS block" on EmDash site
+      publishVariant({
+        storeDir: path.dirname(emStore),
+        id: 'r-browser',
+        key: 'a',
+        label: 'Split A',
+        summary: 'Editorial split',
+        route: '/',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        html: '<section class="r-browser-a"><h1>Split A</h1></section>',
+        css: '.r-browser-a { padding: 2rem; }',
+      });
+      await page.click('#tab-remix');
+      await page.waitForSelector('#variant-bar:not([hidden])');
+      assert.equal(await page.locator('#variant-cms-toggle').isVisible(), true);
+      await page.click('#variant-pills button:has-text("Split A")');
+      await page.check('#variant-promote-block');
+      await page.click('#variant-keep');
+      await page.waitForFunction(() => document.getElementById('variant-bar')?.hidden === true);
+      const storeAfterKeep = readStore(emStore);
+      const keepComment = storeAfterKeep.comments.find((c) => c.kind === 'remix');
+      assert.equal(keepComment?.promoteToBlock, true);
+
+      // 4. Static profile hides all EmDash "Editable as CMS block" toggles cleanly
+      await page.goto(`${stBase}/__review/shell?path=%2F&w=1440&mode=harden`, { waitUntil: 'networkidle' });
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      assert.equal(await page.locator('#insert-cms-toggle').isVisible(), false);
+      assert.equal(await page.locator('#variant-cms-toggle').isVisible(), false);
+      assert.equal(await page.locator('#comment-cms-toggle').isVisible(), false);
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      emServer.closeAllConnections?.();
+      stServer.closeAllConnections?.();
+      emServer.close();
+      stServer.close();
+      rmSync(emdashDir, { recursive: true, force: true });
+      rmSync(staticDir, { recursive: true, force: true });
     }
   });
 }

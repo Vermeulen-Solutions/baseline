@@ -447,7 +447,7 @@ export function publishVariant({
   return manifest;
 }
 
-export function recordVariantDecision({ storeDir, id, action, key = null, note = '' }) {
+export function recordVariantDecision({ storeDir, id, action, key = null, note = '', promoteToBlock = false }) {
   if (!isValidRemixId(id)) throw Error('Invalid remix id.');
   if (!ALLOWED_DECISIONS.has(action)) throw Error('Invalid decision action (use keep, discard, or iterate).');
   const mp = manifestPathFor(storeDir, id);
@@ -462,6 +462,8 @@ export function recordVariantDecision({ storeDir, id, action, key = null, note =
   manifest.status = action === 'keep' ? 'accepted' : (action === 'discard' ? 'dismissed' : 'iterate');
   manifest.chosen = action === 'discard' ? null : (key || null);
   manifest.decisionNote = String(note || '').trim().slice(0, 600);
+  if (action === 'keep' && promoteToBlock === true) manifest.promoteToBlock = true;
+  else delete manifest.promoteToBlock;
   manifest.updatedAt = now;
   writeAtomic(mp, JSON.stringify(manifest, null, 2));
   return manifest;

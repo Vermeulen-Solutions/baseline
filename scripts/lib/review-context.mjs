@@ -1,18 +1,83 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import postcss from 'postcss';
+import { groundScopes, resolveColorVar } from './design-system-color.mjs';
 
 export const DEFAULT_SECTION_SUGGESTIONS = Object.freeze([
   'Editorial band',
   'Feature split',
   'Index / List',
   'Gallery',
-  'Proof',
+  'Pricing',
+  'Reviews / Proof',
+  'FAQ',
+  'Call to action',
+  'Comparison',
+  'Metrics / Facts',
   'Schedule / Facts',
   'Process',
   'Team',
   'Contact',
   'Custom',
 ]);
+
+export const SCALE_TOKEN_NAMES = Object.freeze({
+  spacing: Object.freeze([
+    '--spacing-3xs',
+    '--spacing-2xs',
+    '--spacing-xs',
+    '--spacing-s',
+    '--spacing-m',
+    '--spacing-l',
+    '--spacing-xl',
+    '--spacing-2xl',
+    '--spacing-3xl',
+    '--spacing-content',
+    '--spacing-grid',
+    '--spacing-section',
+  ]),
+  text: Object.freeze([
+    '--text-step--1',
+    '--text-step-0',
+    '--text-step-1',
+    '--text-step-2',
+    '--text-step-3',
+    '--text-step-4',
+    '--text-step-5',
+  ]),
+  radius: Object.freeze([
+    '--radius-control',
+    '--radius-card',
+    '--radius-pill',
+  ]),
+});
+
+/**
+ * Finds the nearest measured CSS token (by rendered px) from a candidate list.
+ * Ties break deterministically in candidate order. Returns null on empty/invalid input.
+ */
+export function findNearestToken(valuePx, candidates) {
+  const num = Number(valuePx);
+  if (!Number.isFinite(num) || num < 0 || !Array.isArray(candidates) || !candidates.length) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const item of candidates) {
+    if (!item || typeof item.name !== 'string' || !/^--[a-zA-Z0-9_-]{1,64}$/.test(item.name)) continue;
+    const px = Number(item.px);
+    if (!Number.isFinite(px) || px < 0) continue;
+    const dist = Math.abs(px - num);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = {
+        name: item.name,
+        px: Math.round(px * 100) / 100,
+        delta: Math.round((num - px) * 100) / 100,
+        exact: dist < 0.5,
+      };
+    }
+  }
+  return best;
+}
 
 const ASSET_CONTENT_TYPES = Object.freeze({
   '.png': 'image/png',
@@ -564,11 +629,110 @@ function isBannedByRecord(label, antiPatterns, governingIdea) {
   const hay = `${antiPatterns.join(' ')} ${governingIdea}`.toLowerCase();
   const l = label.toLowerCase();
   if (/faq/i.test(l) && /\bno\s+faq|\bforbids?[^.;]*faq|\banti[^.;]*faq/i.test(hay)) return true;
-  if (/pricing/i.test(l) && /\bno\s+pricing|\bforbids?[^.;]*pricing/i.test(hay)) return true;
-  if (/testimonial/i.test(l) && /\bno\s+testimonial|\bforbids?[^.;]*testimonial/i.test(hay)) return true;
-  if (/gallery/i.test(l) && /\bno\s+gallery|\bforbids?[^.;]*gallery/i.test(hay)) return true;
+  if (/pricing/i.test(l) && /\bno\s+pricing|\bforbids?[^.;]*pricing|\banti[^.;]*pricing/i.test(hay)) return true;
+  if (/(?:testimonial|reviews)/i.test(l) && /\bno\s+(?:testimonial|review|quote|social\s+proof)|\bforbids?[^.;]*(?:testimonial|review|quote|social\s+proof)|\banti[^.;]*(?:testimonial|review|quote)/i.test(hay)) return true;
+  if (/gallery/i.test(l) && /\bno\s+gallery|\bforbids?[^.;]*gallery|\banti[^.;]*gallery/i.test(hay)) return true;
   if (/feature split/i.test(l) && /\bno\s+50\/50|\bforbids?[^.;]*split/i.test(hay)) return true;
+  if (/comparison/i.test(l) && /\bno\s+comparison|\bforbids?[^.;]*comparison|\banti[^.;]*comparison/i.test(hay)) return true;
+  if (/metrics/i.test(l) && /\bno\s+(?:metrics?|stats?|kpis?|numbers?\s+bar)|\bforbids?[^.;]*(?:metrics?|stats?|kpis?)|\banti[^.;]*(?:metrics?|stats?|kpis?)/i.test(hay)) return true;
+  if (/call to action|\bcta\b/i.test(l) && /\bno\s+(?:ctas?|call[- ]to[- ]action)|\bforbids?[^.;]*(?:ctas?|call[- ]to[- ]action)|\banti[^.;]*(?:ctas?|call[- ]to[- ]action)/i.test(hay)) return true;
   return false;
+}
+
+function sanitizeGroundColor(raw) {
+  const val = String(raw ?? '').trim();
+  if (!val || val.length > 120 || /[;{}<>]/.test(val)) return '';
+  return val;
+}
+
+function formatGroundLabel(slug) {
+  const clean = String(slug ?? '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+/**
+ * Extracts site-declared `[data-ground="<name>"]` grounds and resolved preview
+ * `--ground-bg` / `--ground-text` swatch colors from `src/styles/global.css`.
+ */
+export function parseDeclaredGrounds(projectRoot) {
+  const cssPath = path.join(path.resolve(projectRoot), 'src', 'styles', 'global.css');
+  const css = readTextIfExists(cssPath);
+  if (!css) return [];
+  try {
+    const rootTokens = {};
+    const ast = postcss.parse(css);
+    ast.walkAtRules(/^theme$/i, (atRule) => {
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--')) rootTokens[decl.prop] = decl.value.trim();
+      });
+    });
+    ast.walkRules((rule) => {
+      const sels = rule.selector.split(',').map((s) => s.trim());
+      if (!sels.some((s) => /^(:root|html|:where\(:root\))$/i.test(s))) return;
+      for (const node of rule.nodes || []) {
+        if (node.type === 'decl' && node.prop.startsWith('--')) {
+          rootTokens[node.prop] = node.value.trim();
+        }
+      }
+    });
+    const scopes = groundScopes(css);
+    const out = [];
+    for (const [name, values] of Object.entries(scopes)) {
+      if (!/^[a-z0-9][a-z0-9_-]{0,59}$/i.test(name)) continue;
+      const bg = sanitizeGroundColor(resolveColorVar(values['--ground-bg'] ?? '', values, rootTokens));
+      const text = sanitizeGroundColor(resolveColorVar(values['--ground-text'] ?? '', values, rootTokens));
+      out.push({
+        name,
+        label: formatGroundLabel(name),
+        bg,
+        text,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+const VALID_PLATFORM_PROFILES = new Set(['emdash', 'static', 'static-sveltia']);
+
+/**
+ * Detects the active Baseline platform profile (`emdash`, `static`, or `static-sveltia`)
+ * from `baseline.config.json` or `package.json`.
+ */
+export function detectPlatformProfile(projectRoot) {
+  const root = path.resolve(projectRoot);
+  const configRaw = readTextIfExists(path.join(root, 'baseline.config.json'));
+  if (configRaw) {
+    try {
+      const parsed = JSON.parse(configRaw);
+      const declared = String(parsed?.platformProfile ?? parsed?.profile ?? '').trim().toLowerCase();
+      if (VALID_PLATFORM_PROFILES.has(declared)) return declared;
+    } catch {}
+  }
+  const pkgRaw = readTextIfExists(path.join(root, 'package.json'));
+  if (pkgRaw) {
+    try {
+      const pkg = JSON.parse(pkgRaw);
+      const depKeys = [
+        ...Object.keys(pkg?.dependencies ?? {}),
+        ...Object.keys(pkg?.devDependencies ?? {}),
+      ];
+      if (depKeys.some((k) => k === 'emdash' || k.startsWith('@emdash-cms/'))) return 'emdash';
+      if (depKeys.some((k) => /sveltia/i.test(k)) || existsSync(path.join(root, 'public', 'admin', 'config.yml'))) {
+        return 'static-sveltia';
+      }
+      return 'static';
+    } catch {}
+  }
+  if (existsSync(path.join(root, 'src', 'live.config.ts')) || existsSync(path.join(root, 'seed', 'seed.json'))) {
+    return 'emdash';
+  }
+  if (existsSync(path.join(root, 'public', 'admin', 'config.yml'))) {
+    return 'static-sveltia';
+  }
+  return 'static';
 }
 
 function buildSectionSuggestions(world, antiPatterns, governingIdea) {
@@ -699,10 +863,14 @@ export function readReviewContext(projectRoot = process.cwd()) {
   const references = parseReferences(referencesMd, root);
   const sectionSuggestions = buildSectionSuggestions(world, antiPatterns, governingIdea);
   const fontOptions = buildFontOptions(typography, faces);
+  const grounds = parseDeclaredGrounds(root);
+  const platformProfile = detectPlatformProfile(root);
 
   return {
     present,
     isLaneStub,
+    platformProfile,
+    grounds,
     record: {
       lane: scalarField(lines, 'Aesthetic Lane'),
       metaphor: scalarField(lines, 'Narrative Metaphor'),

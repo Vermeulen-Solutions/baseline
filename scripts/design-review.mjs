@@ -53,7 +53,7 @@ import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList
 import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
-export { readReviewContext, resolveContextAsset } from './lib/review-context.mjs';
+export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
 export {
   ASSUMPTION_ACTIONS,
   ASSUMPTION_STATUSES,
@@ -778,9 +778,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'POST' && decMatch) {
       const id = safeDecodeURIComponent(decMatch[1]);
       if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const promoteToBlock = body.action === 'keep' && body.promoteToBlock === true;
       let manifest;
       try {
-        manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '' });
+        manifest = recordVariantDecision({ storeDir, id, action: body.action, key: body.key ?? null, note: body.note ?? '', promoteToBlock });
       } catch (error) {
         return sendJson(res, 400, { error: error.message });
       }
@@ -801,6 +802,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         selector: manifest.sectionSelector || 'body',
         sectionSelector: manifest.sectionSelector || undefined,
         sectionLabel: manifest.sectionLabel || undefined,
+        ...(promoteToBlock ? { promoteToBlock: true } : {}),
         text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
       });
       store.nextId += 1;

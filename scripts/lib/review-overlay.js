@@ -1336,8 +1336,28 @@
         probe.remove();
         if (Number.isFinite(parsed)) radiusPx = Math.round(parsed);
       }
+      let displayBasePx = null;
+      for (const h of document.querySelectorAll('h1, h2')) {
+        if (h.closest('baseline-review-overlay')) continue;
+        const base = this._moodHeadBaselines?.get(h) || parseFloat(window.getComputedStyle(h).fontSize);
+        if (Number.isFinite(base) && base > 0) {
+          displayBasePx = Math.round(base * 100) / 100;
+          break;
+        }
+      }
+      let rhythmBasePx = null;
+      for (const s of document.querySelectorAll('main > section, section')) {
+        if (s.closest('baseline-review-overlay')) continue;
+        const cached = this._moodSecBaselines?.get(s);
+        const top = cached ? cached.top : (parseFloat(window.getComputedStyle(s).paddingTop) || 0);
+        if (Number.isFinite(top) && top > 8) {
+          rhythmBasePx = Math.round(top * 100) / 100;
+          break;
+        }
+      }
+      const scaleTokens = measureScaleTokens();
       try {
-        window.parent.postMessage({ type: 'baseline-review:mood-data', colors, radiusPx }, window.location.origin);
+        window.parent.postMessage({ type: 'baseline-review:mood-data', colors, radiusPx, displayBasePx, rhythmBasePx, scaleTokens }, window.location.origin);
       } catch {}
     }
 
@@ -1350,7 +1370,12 @@
           }
         }
       }
-      if (typeof mood.radiusPx === 'number' && Number.isFinite(mood.radiusPx)) {
+      const safeRadiusToken = typeof mood.radiusToken === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(mood.radiusToken)
+        ? mood.radiusToken
+        : '';
+      if (safeRadiusToken && safeRadiusToken !== '--radius-card') {
+        rootVars.push(`--radius-card: var(${safeRadiusToken}) !important;`);
+      } else if (typeof mood.radiusPx === 'number' && Number.isFinite(mood.radiusPx)) {
         rootVars.push(`--radius-card: ${Math.max(0, Math.min(48, Math.round(mood.radiusPx)))}px !important;`);
       }
 
@@ -1619,7 +1644,9 @@
         property: e.property,
         before: e.before,
         after: e.after,
+        ...(e.token ? { token: e.token } : {}),
       }));
+      const scaleTokens = measureScaleTokens();
       try {
         window.parent.postMessage({
           type: 'baseline-review:tuner-data',
@@ -1627,6 +1654,7 @@
           rootTokens,
           element,
           changes,
+          scaleTokens,
           tunePickMode: Boolean(this.state.tunePickMode),
         }, window.location.origin);
       } catch {}
@@ -1648,7 +1676,10 @@
         property: edit.property,
         unit: edit.unit || '',
         initialDisplay: edit.initialDisplay || '',
-      }, edit.value);
+      }, edit.value, {
+        token: typeof edit.token === 'string' ? edit.token : '',
+        cssValue: typeof edit.cssValue === 'string' ? edit.cssValue : '',
+      });
       this._postTunerData();
     }
 
@@ -3306,8 +3337,14 @@
       }
     }
 
-    _applyTunerEdit(ctrl, rawNum) {
-      const valueStr = `${rawNum}${ctrl.unit || ''}`;
+    _applyTunerEdit(ctrl, rawNum, opts = {}) {
+      const safeToken = typeof opts.token === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(opts.token.trim())
+        ? opts.token.trim()
+        : '';
+      const rawCssValue = typeof opts.cssValue === 'string' && !/[;{}]/.test(opts.cssValue) ? opts.cssValue.trim() : '';
+      const valueStr = safeToken && safeToken !== ctrl.property
+        ? (rawCssValue || `var(${safeToken})`)
+        : `${rawNum}${ctrl.unit || ''}`;
       const key = `${ctrl.targetSelector}\0${ctrl.property}`;
       let entry = this._tunerEdits.get(key);
       if (!entry) {
@@ -3320,6 +3357,7 @@
           property: ctrl.property,
           before,
           after: valueStr,
+          ...(safeToken ? { token: safeToken } : {}),
           restore: () => {
             if (hadInline) ctrl.targetEl.style.setProperty(ctrl.property, inlineBefore, inlinePriority);
             else ctrl.targetEl.style.removeProperty(ctrl.property);
@@ -3328,6 +3366,8 @@
         this._tunerEdits.set(key, entry);
       } else {
         entry.after = valueStr;
+        if (safeToken) entry.token = safeToken;
+        else delete entry.token;
       }
       ctrl.targetEl.style.setProperty(ctrl.property, valueStr);
       if (ctrl.property === '--lenis-lerp' && window.smoothScroll?.options) {
@@ -3480,11 +3520,12 @@
 
     async _saveTunerComment() {
       if (!this._tunerEdits.size) return this._notify('No changes');
-      const tunerChanges = Array.from(this._tunerEdits.values()).map(({ target, property, before, after }) => ({
+      const tunerChanges = Array.from(this._tunerEdits.values()).map(({ target, property, before, after, token }) => ({
         target,
         property,
         before,
         after,
+        ...(token ? { token } : {}),
       }));
       const summary = tunerChanges.map((c) => `${c.target} ${c.property}: ${c.before} -> ${c.after}`).join('; ');
       const note = this.els.tunerNote.value.trim();
