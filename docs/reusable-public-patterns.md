@@ -16,7 +16,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `EmDashImage`, `EditorialImage`, `PhotoGallery`, `RichText` | EmDash (static has its own `RichText`) | CMS images, Portable Text, justified galleries | [Responsive media](#responsive-media), [PhotoGallery](#justified-photogallery-css-flexbox-engine) |
 | `PartnersPanel`, `LogoTicker` | All | Partner/logo grids and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
 | `Form`, `FormError` | All | Progressively enhanced forms, error summaries | [Forms](#progressively-enhanced-forms), [Form recovery](#form-recovery-and-error-summaries) |
-| `Tabs`, `MegaMenu`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
+| `Tabs`, `MegaMenu`, `Modal`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
 | `Analytics`, `ConsentBanner`, `VideoEmbed`, `MapEmbed` | All | Consent-aware analytics, click-to-load embeds | [Analytics, consent and embeds](#analytics-consent-and-embeds) |
 | `Heading`, `TableOfContents`, `Callout`, `Steps` | All | Content navigation and structure | [Content navigation](#content-navigation-and-structured-primitives) |
@@ -493,6 +493,35 @@ import MegaMenu from '../components/MegaMenu.astro';
 - **Keyboard, hover, and touch:** `Enter` and `Space` toggle panels; `Tab` enters the open panel directly and focus-leave dismisses it when tabbing past the last link; `Escape` closes the active panel and returns focus to its trigger (or on mobile, closes an open nested disclosure before closing the mobile drawer); `ArrowLeft`/`ArrowRight` (RTL-aware), `Home`, `End`, and `ArrowDown` assist top-level navigation without altering the Tab sequence. Hover opening (`openOnHover`, default `true`) runs only for fine mouse pointers (`pointerType === 'mouse'`), ignores touch and pen input, uses an intent delay (`hoverOpenDelay`, default `100ms`), and protects diagonal cursor movement toward an open panel with a safe-triangle bridge (`hoverCloseDelay`, default `220ms`).
 - **Localization and styling:** Pass localized `labels` (`nav`, `menuToggle`, `closeMenu`, `expandSubmenu`) on non-English or multilingual sites. Default CSS lives in `@layer components` with zero-specificity `:where()` rules and overridable `--mega-menu-*` hooks (`--mega-menu-surface`, `--mega-menu-text`, `--mega-menu-border`, `--mega-menu-radius`, `--mega-menu-control-radius`, `--mega-menu-shadow`, `--mega-menu-gap`, `--mega-menu-panel-padding`, `--mega-menu-panel-width`) bound to Baseline tokens.
 - **Lifecycle:** Controllers tear down with `AbortSignal` across Astro View Transitions (`astro:before-swap` / `astro:after-swap` / `astro:page-load`), DOM removal, and BFCache `pageshow` restoration. Even when a header persists with `data-astro-transition-persist`, open panels close before the swap.
+
+### Accessible Modal and Drawer (`Modal.astro`)
+
+```astro
+---
+import Modal from '../components/Modal.astro';
+---
+
+<Modal
+  id="filters-drawer"
+  variant="drawer-end"
+  title="Filter catalogue"
+  description="Narrow the list by category or availability."
+  triggerLabel="Filter"
+  labels={{ close: 'Close filters' }}
+>
+  <p>Place forms, navigation, or contextual details in the default slot.</p>
+  <div slot="footer">
+    <button type="button" class="btn btn--secondary" data-modal-close="cancel">Cancel</button>
+    <button type="button" class="btn" data-modal-close="apply">Apply</button>
+  </div>
+</Modal>
+```
+
+- **Native `<dialog>` and variants:** Renders a native `<dialog>` opened through `showModal()` in the Top Layer, trapping keyboard focus and marking background content inert automatically. Set `variant` to `'modal'` (default centered dialog), `'drawer-start'` (logical inline-start slide-over), `'drawer-end'` (logical inline-end slide-over), or `'sheet-bottom'` (block-end sheet with mobile safe-area inset support). Drawer alignment, borders, radii, and slide directions mirror automatically in RTL (`dir="rtl"`).
+- **Accessible naming and open slots:** Pass `title` (rendered with `headingLevel` `2`, `3`, or `4` and wired to `aria-labelledby`), an explicit `labelledBy` ID pointing to a heading inside `slot="header"` or the default slot, or `labels.dialog` for an `aria-label`. Optional `description` or `describedBy` wires `aria-describedby`. Open `trigger`, `header`, default, and `footer` slots let each site own layout, typography, and actions.
+- **Triggers, dismissal, and backdrop-drag guard:** Open via the built-in `triggerLabel` button, a custom `slot="trigger"`, any external element carrying `data-modal-open="<id>"`, native HTML Invoker Commands (`commandfor="<id>" command="show-modal"`), or `openModal(id)` from `src/lib/modal.ts`. Inside the dialog, any element with `data-modal-close` (optional return value) closes the dialog; navigational `<a href data-modal-close>` links close without pulling focus back from the link target. `closedBy` accepts `'any'` (default: backdrop click + Escape + close button), `'closerequest'` (Escape + close button only), or `'none'` (explicit close only). When native `HTMLDialogElement.prototype.closedBy` is unavailable, a pointerdown/pointerup backdrop-drag guard prevents text-selection drags onto the backdrop from dismissing the dialog.
+- **Zero-JS fallback, scroll lock, and lifecycle:** Without JavaScript, `fallbackHref` displays an ordinary link while hiding the enhanced trigger button until JavaScript mounts; without `fallbackHref`, the built-in trigger and close buttons carry native `commandfor` / `command` attributes for Invoker-Command browsers, and pure CSS `:has(dialog.modal[open])` locks page scroll. With JavaScript, reference-counted scroll lock handles stacked dialogs with scrollbar-width compensation, restores focus to the invoker (`preventScroll: true`), synchronizes `aria-expanded` on triggers, and tears down cleanly with `AbortSignal` across Astro View Transitions, DOM removal, and BFCache `pagehide`/`pageshow` restoration.
+- **Localization and styling:** Pass localized `labels` (`close`, optional `dialog`) or `closeLabel` on non-English or multilingual sites. Component rules live in `@layer components` using `dialog:where(.modal)` (0,0,1) so they override starter `:where(dialog)` defaults regardless of chunk order while single-class `.modal` rules in a site stylesheet override them directly. Override `--modal-surface`, `--modal-text`, `--modal-muted`, `--modal-border`, `--modal-divider`, `--modal-radius`, `--modal-padding`, `--modal-width`, `--modal-drawer-width`, `--modal-sheet-width`, `--modal-sheet-max-height`, and `--modal-backdrop` with Baseline tokens.
 
 ### Copy button and live announcer (`CopyButton.astro`, `Announcer.astro`)
 

@@ -9,6 +9,7 @@ import TableOfContents from '../components/TableOfContents.astro';
 import Callout from '../components/Callout.astro';
 import Steps from '../components/Steps.astro';
 import MegaMenu from '../components/MegaMenu.astro';
+import Modal from '../components/Modal.astro';
 import { ClientRouter } from 'astro:transitions';
 
 if (!import.meta.env.DEV && !import.meta.env.STARTER_TEST_FIXTURES) {
@@ -91,6 +92,193 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
             <a id="mm-link-team" href="#section-primitives">Team</a>
           </div>
         </MegaMenu>
+
+        <section class="modal-fixture-bar" aria-label="Modal and drawer fixtures">
+          <Modal
+            id="fixture-modal-center"
+            title="Fixture Modal Dialog"
+            description="Centered native dialog with selectable copy, form input, and custom footer actions."
+            triggerLabel="Open center modal"
+            labels={{ close: 'Close modal' }}
+          >
+            <div class="flow">
+              <p id="modal-selectable-text">Select this sentence and drag onto the backdrop to verify the backdrop-drag guard keeps the dialog open.</p>
+              <label for="modal-sample-input">Quick note</label>
+              <input id="modal-sample-input" type="text" placeholder="Type a note" />
+              <p><a id="modal-anchor-close" href="#section-execution" data-modal-close>Jump to execution section</a></p>
+            </div>
+            <div slot="footer" class="modal-fixture-footer">
+              <button type="button" id="modal-cancel-btn" class="btn btn--secondary" data-modal-close="cancelled">Cancel</button>
+              <button type="button" id="modal-confirm-btn" class="btn" data-modal-close="confirmed">Confirm</button>
+            </div>
+          </Modal>
+
+          <button
+            type="button"
+            id="fixture-native-invoker"
+            class="btn btn--secondary"
+            commandfor="fixture-modal-center"
+            command="show-modal"
+            aria-haspopup="dialog"
+            aria-controls="fixture-modal-center"
+            aria-expanded="false"
+          >
+            Native command trigger
+          </button>
+
+          <Modal
+            id="fixture-drawer-start"
+            variant="drawer-start"
+            title="Fixture Start Drawer"
+            description="Slides from the logical inline-start edge."
+            triggerLabel="Open start drawer"
+            labels={{ close: 'Close start drawer' }}
+          >
+            <p>Start drawer navigation and contextual links.</p>
+            <a id="drawer-start-link" href="#section-architecture">Go to architecture</a>
+          </Modal>
+
+          <button
+            type="button"
+            id="fixture-drawer-end-trigger"
+            class="btn btn--secondary"
+            data-modal-open="fixture-drawer-end"
+            aria-haspopup="dialog"
+            aria-controls="fixture-drawer-end"
+            aria-expanded="false"
+          >
+            Open end drawer
+          </button>
+          <Modal
+            id="fixture-drawer-end"
+            variant="drawer-end"
+            title="Fixture End Drawer"
+            description="Slides from the logical inline-end edge and can open a stacked confirmation dialog."
+            labels={{ close: 'Close end drawer' }}
+          >
+            <div class="flow">
+              <p>End drawer body content with an action that launches a nested modal.</p>
+              <button
+                type="button"
+                id="open-nested-modal-btn"
+                class="btn"
+                data-modal-open="fixture-modal-nested"
+                aria-haspopup="dialog"
+                aria-controls="fixture-modal-nested"
+                aria-expanded="false"
+              >
+                Open nested dialog
+              </button>
+            </div>
+          </Modal>
+
+          <Modal
+            id="fixture-modal-nested"
+            variant="modal"
+            title="Nested Confirmation"
+            description="Stacked above the end drawer while preserving scroll lock until both close."
+            labels={{ close: 'Close nested' }}
+          >
+            <p>Closing this dialog keeps the parent drawer open and restores focus to its button.</p>
+          </Modal>
+
+          <Modal
+            id="fixture-sheet-bottom"
+            variant="sheet-bottom"
+            title="Fixture Bottom Sheet"
+            description="Anchors to the block-end edge with internal scrolling for long content."
+            triggerLabel="Open bottom sheet"
+            labels={{ close: 'Close sheet' }}
+          >
+            <div class="flow">
+              <p>First paragraph of the bottom sheet with long unbroken-token-for-320px-reflow-testing-verification.</p>
+              <p>Second paragraph providing vertical volume for scroll container checks.</p>
+              <p>Third paragraph ensuring the header and close button stay reachable while the body scrolls.</p>
+              <p>Fourth paragraph inside the bottom sheet body.</p>
+              <p>Fifth paragraph inside the bottom sheet body.</p>
+              <p>Sixth paragraph inside the bottom sheet body.</p>
+            </div>
+            <div slot="footer" class="modal-fixture-footer">
+              <button type="button" class="btn" data-modal-close="done">Done</button>
+            </div>
+          </Modal>
+
+          <Modal
+            id="fixture-modal-closerequest"
+            variant="modal"
+            closedBy="closerequest"
+            title="Close Request Only"
+            triggerLabel="Open closerequest modal"
+            labels={{ close: 'Close' }}
+          >
+            <p>Backdrop clicks do not dismiss this dialog; Escape and Close still work.</p>
+          </Modal>
+
+          <Modal
+            id="fixture-modal-none"
+            variant="modal"
+            closedBy="none"
+            title="Explicit Choice Required"
+            triggerLabel="Open locked modal"
+            initialFocus="#modal-none-confirm"
+            showClose={false}
+          >
+            <p>Neither Escape nor backdrop clicks close this dialog.</p>
+            <div slot="footer" class="modal-fixture-footer">
+              <button type="button" id="modal-none-confirm" class="btn" data-modal-close="acknowledged">Acknowledge</button>
+            </div>
+          </Modal>
+
+          <Modal
+            id="fixture-modal-fallback"
+            variant="modal"
+            title="Progressive Fallback Modal"
+            triggerLabel="Open fallback modal"
+            fallbackHref="#section-architecture"
+            labels={{ close: 'Close fallback' }}
+          >
+            <p>With JavaScript disabled, visitors follow the fallback link instead of seeing an inert button.</p>
+          </Modal>
+
+          <Modal
+            id="fixture-modal-form"
+            variant="modal"
+            title="Dialog Form Confirmation"
+            description="Validates required fields via native form method=dialog from a footer submit button."
+            triggerLabel="Open form modal"
+            labels={{ close: 'Close form' }}
+          >
+            <form id="fixture-dialog-form" method="dialog" class="flow">
+              <label for="fixture-dialog-form-input">Confirmation code</label>
+              <input id="fixture-dialog-form-input" name="code" type="text" required />
+            </form>
+            <div slot="footer" class="modal-fixture-footer">
+              <button type="button" class="btn btn--secondary" data-modal-close="cancel">Cancel</button>
+              <button type="submit" id="fixture-dialog-form-submit" form="fixture-dialog-form" value="submitted" class="btn" data-modal-close="wrong-bypass">Submit</button>
+            </div>
+          </Modal>
+
+          <div dir="rtl" lang="ar" id="fixture-modal-rtl-host">
+            <Modal
+              id="fixture-drawer-rtl"
+              variant="drawer-start"
+              title="درج البداية"
+              triggerLabel="فتح الدرج"
+              labels={{ close: 'إغلاق' }}
+            >
+              <p>محتوى الدرج في اتجاه من اليمين إلى اليسار.</p>
+            </Modal>
+            <Modal
+              id="fixture-drawer-rtl-end"
+              variant="drawer-end"
+              title="درج النهاية"
+              triggerLabel="فتح درج النهاية"
+              labels={{ close: 'إغلاق' }}
+            >
+              <p>درج النهاية يظهر على الحافة اليسرى في اتجاه من اليمين إلى اليسار.</p>
+            </Modal>
+          </div>
+        </section>
 
         <div data-print-content>
           <Tabs
@@ -240,6 +428,19 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
       margin: 0;
       font-size: var(--text-step--1);
       color: var(--color-muted);
+    }
+
+    .modal-fixture-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--spacing-xs);
+    }
+
+    .modal-fixture-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-xs);
     }
   }
 </style>

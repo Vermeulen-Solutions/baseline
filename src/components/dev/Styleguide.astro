@@ -22,6 +22,7 @@ import TableOfContents from '../TableOfContents.astro';
 import Callout from '../Callout.astro';
 import Steps from '../Steps.astro';
 import MegaMenu from '../MegaMenu.astro';
+import Modal from '../Modal.astro';
 import type { HeadingRecord } from '../../lib/headings';
 import { fixtureVersion, smallImage, portraitImage, fixtureImage as image, specimenTokens, componentCoverage } from '../../dev/styleguide-fixtures';
 interface Props {
@@ -233,6 +234,45 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
               <a href="#composition">Native composition</a>
             </div>
           </MegaMenu>
+
+          <h5>Modal dialog, slide-over drawers, and bottom sheet</h5>
+          <p>Native <code>&lt;dialog&gt;</code> primitive with backdrop-drag guard, scroll lock, localized close label, Escape focus return, and logical RTL-aware variants.</p>
+          <Cluster>
+            <Modal
+              id="specimen-modal"
+              title="Specimen modal dialog"
+              description="Centered modal with open body and footer slots, scroll lock, and backdrop-drag protection."
+              triggerLabel="Open modal"
+              labels={{ close: 'Close dialog' }}
+            >
+              <p>Dialog body content stays inside the site's token system and scrolls internally when taller than the viewport.</p>
+              <div slot="footer" class="modal-specimen-actions">
+                <button type="button" class="btn btn--secondary" data-modal-close="cancel">Cancel</button>
+                <button type="button" class="btn" data-modal-close="confirm">Confirm</button>
+              </div>
+            </Modal>
+
+            <Modal
+              id="specimen-drawer-end"
+              variant="drawer-end"
+              title="Specimen slide-over drawer"
+              description="Inline-end drawer pinned to the logical end edge."
+              triggerLabel="Open drawer"
+              labels={{ close: 'Close drawer' }}
+            >
+              <p>Use <code>drawer-start</code> or <code>drawer-end</code> for filter panels, shopping bags, or contextual details.</p>
+            </Modal>
+
+            <Modal
+              id="specimen-sheet-bottom"
+              variant="sheet-bottom"
+              title="Specimen bottom sheet"
+              triggerLabel="Open bottom sheet"
+              labels={{ close: 'Dismiss' }}
+            >
+              <p>Bottom sheets anchor to the block-end edge and respect mobile safe-area insets.</p>
+            </Modal>
+          </Cluster>
         </div></Section>
         <Section labelledBy="coverage"><div class="flow"><h2 id="coverage">Coverage and limits</h2><ul>{coverage.rendered.map(name => <li><code>{name}</code></li>)}</ul><dl>{Object.entries(coverage.variants).map(([name, variants]) => <><dt>{name}</dt><dd>{variants.join('; ')}</dd></>)}</dl><p>{coverage.stress.join('; ')}.</p>{Object.values(coverage.deferred).map(note => <p>{note}</p>)}<slot name="platform-notes" /><p>Code blocks and tables intentionally scroll internally where needed. External embeds remain outside this verification scope.</p><ul>{coverage.unsupported.map(item => <li>{item}</li>)}</ul></div></Section>
       </Container>
@@ -269,5 +309,6 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
   .mega-specimen-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:var(--spacing-content); }
   .mega-specimen-col { display:flex; flex-direction:column; gap:var(--spacing-2xs); min-inline-size:0; }
   .mega-specimen-title { margin:0; font-size:var(--text-step--1); color:var(--color-muted); }
+  .modal-specimen-actions { display:flex; flex-wrap:wrap; gap:var(--spacing-xs); }
 }
 </style>
