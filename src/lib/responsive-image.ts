@@ -11,6 +11,8 @@ export interface ResponsiveImageProps {
   loading?: 'lazy' | 'eager';
   fetchpriority?: 'high' | 'low' | 'auto';
   optimize?: boolean;
+  /** CSS object-position focal point, such as `50% 30%`. */
+  focus?: string;
   /** Original download/fallback URL when a platform resolves src to metadata. */
   originalSrc?: string;
 }

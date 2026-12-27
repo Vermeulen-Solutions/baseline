@@ -18,7 +18,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop, captureMotionFilmstrip, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCapturePath, sanitizeRoundHtml, writeRoundSnapshot } from './lib/review-capture.mjs';
+import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, buildCaptureMoodCss, captureCommentCrop, captureMotionFilmstrip, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCaptureMood, sanitizeCapturePath, sanitizeRoundHtml, writeRoundSnapshot } from './lib/review-capture.mjs';
 import {
   REMIX_INTENT_TAGS,
   cleanVariants,
@@ -51,7 +51,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, sanitizeMotionSpec, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { dealVariantGrammars } from './lib/review-variants.mjs';
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
@@ -72,9 +72,9 @@ export {
   suggestLearnings,
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
-export { STRESS_PRESETS, captureMotionFilmstrip, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
+export { STRESS_PRESETS, buildCaptureMoodCss, captureMotionFilmstrip, sanitizeCaptureMood, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, sanitizeMotionSpec, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -141,15 +141,35 @@ function safeDecodeURIComponent(value) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'progress', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, progress, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
   }
+  const KNOWN_VALUE_FLAGS = new Set(['--dir', '--proxy', '--routes', '--compare-url', '--port', '--id', '--key', '--label', '--summary', '--grammar', '--route', '--section', '--section-label', '--mode', '--position', '--html', '--css', '--url', '--store', '--var', '--value', '--file', '--rule', '--why', '--scope', '--slug', '--source', '--evidence', '--target', '--match', '--reason', '--craft-instincts', '--selector', '--question', '--options', '--rule-ref', '--note', '--timeout']);
+  const KNOWN_BOOL_FLAGS = new Set(['--strict-port', '--no-capture', '--blind', '--write', '--open', '--all', '--json', '--verify', '--strict', '--clear']);
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
-    const flag = rest[i];
-    const value = () => {
+    const rawToken = rest[i];
+    let flag = rawToken;
+    let inlineVal;
+    if (rawToken.startsWith('--')) {
+      const eqIdx = rawToken.indexOf('=');
+      if (eqIdx > 2) {
+        flag = rawToken.slice(0, eqIdx);
+        inlineVal = rawToken.slice(eqIdx + 1);
+      }
+    }
+    const value = ({ allowCssCustomProp = false } = {}) => {
+      if (inlineVal !== undefined) {
+        if (inlineVal === '') throw Error(`Missing value for ${flag}`);
+        return inlineVal;
+      }
       const next = rest[++i];
-      if (next === undefined || next.startsWith('--')) throw Error(`Missing value for ${flag}`);
+      if (next === undefined) throw Error(`Missing value for ${flag}`);
+      if (allowCssCustomProp) {
+        if (KNOWN_VALUE_FLAGS.has(next) || KNOWN_BOOL_FLAGS.has(next)) throw Error(`Missing value for ${flag}`);
+        return next;
+      }
+      if (next.startsWith('--')) throw Error(`Missing value for ${flag}`);
       return next;
     };
     if (flag === '--dir') out.dir = value();
@@ -174,8 +194,8 @@ export function parseArgs(argv) {
     else if (flag === '--css') out.css = value();
     else if (flag === '--url') out.url = value();
     else if (flag === '--store') out.store = value();
-    else if (flag === '--var') out.varName = value();
-    else if (flag === '--value') out.value = value();
+    else if (flag === '--var') out.varName = value({ allowCssCustomProp: true });
+    else if (flag === '--value') out.value = value({ allowCssCustomProp: true });
     else if (flag === '--file') out.file = value();
     else if (flag === '--rule') out.rule = value();
     else if (flag === '--why') out.why = value();
@@ -192,6 +212,7 @@ export function parseArgs(argv) {
     else if (flag === '--options') out.options = value().split('|').map((s) => s.trim()).filter(Boolean);
     else if (flag === '--rule-ref') out.ruleRef = value();
     else if (flag === '--write') out.write = true;
+    else if (flag === '--clear') out.clear = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
     else if (flag === '--open') out.open = true;
@@ -199,8 +220,8 @@ export function parseArgs(argv) {
     else if (flag === '--json') out.json = true;
     else if (flag === '--verify') out.verify = true;
     else if (flag === '--strict') out.strict = true;
-    else if (!flag.startsWith('--')) out.positional.push(flag);
-    else throw Error(`Unknown option "${flag}" for ${command}.` + (command === 'reply' ? ' Usage: reply <id> "<text>" (or --note "<text>").' : ''));
+    else if (!rawToken.startsWith('--')) out.positional.push(rawToken);
+    else throw Error(`Unknown option "${rawToken}" for ${command}.` + (command === 'reply' ? ' Usage: reply <id> "<text>" (or --note "<text>").' : ''));
   }
   if (out.open && command !== 'serve') throw Error('--open is only supported with serve.');
   if (out.strictPort && command !== 'serve') throw Error('--strict-port is only supported with serve.');
@@ -230,6 +251,12 @@ export function parseArgs(argv) {
       throw Error('reply requires <id> and <text> (or --note "<text>").');
     }
     if (!out.text) throw Error('reply text cannot be empty.');
+  }
+  if (command === 'progress') {
+    out.text = (out.note || out.positional.join(' ')).replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!out.clear && !out.text) {
+      throw Error('progress requires a step message (e.g. progress "Editing Hero.astro") or --clear.');
+    }
   }
   if (command === 'snapshot') {
     if (!out.id && out.positional.length > 0) out.id = out.positional[0];
@@ -474,12 +501,12 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   let pageCache = { at: 0, pages: [] };
   let captureQueue = Promise.resolve();
   let thumbQueue = Promise.resolve();
-  const scheduleCapture = (comment, boundPort) => {
+  const scheduleCapture = (comment, boundPort, captureMood = null) => {
     if (noCapture || !comment) return;
     const baseUrl = `http://127.0.0.1:${boundPort}`;
     if (comment.kind === 'motion' && comment.motionSpec) {
       captureQueue = captureQueue.then(async () => {
-        const result = await captureMotionFilmstrip({ baseUrl, comment, storeDir });
+        const result = await captureMotionFilmstrip({ baseUrl, comment, storeDir, mood: captureMood });
         if (!result?.ok || !Array.isArray(result.frames) || !result.frames.length) return;
         const latest = readStore(resolvedStore);
         const target = latest.comments.find((item) => item.id === comment.id);
@@ -495,7 +522,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
     if (!['element', 'group', 'region'].includes(comment.kind)) return;
     captureQueue = captureQueue.then(async () => {
-      const result = await captureCommentCrop({ baseUrl, comment, storeDir });
+      const result = await captureCommentCrop({ baseUrl, comment, storeDir, mood: captureMood });
       if (!result?.ok || !result.capture) return;
       const latest = readStore(resolvedStore);
       const target = latest.comments.find((item) => item.id === comment.id);
@@ -507,7 +534,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       broadcastStore(latest);
     }).catch(() => {});
   };
-  const scheduleSettledCapture = (settled, boundPort) => {
+  const scheduleSettledCapture = (settled, boundPort, captureMood = null) => {
     if (noCapture || !settled || !settled.id) return;
     const baseUrl = `http://127.0.0.1:${boundPort}`;
     captureQueue = captureQueue.then(async () => {
@@ -522,12 +549,24 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
           box: settled.box,
         },
         storeDir,
+        mood: captureMood,
       });
-      if (!result?.ok || !result.capture) return;
       const latest = readStore(resolvedStore);
       const target = (latest.settledSections || []).find((item) => item.id === settled.id);
       if (!target) return;
-      target.capture = result.capture;
+      if (result?.ok && result.capture) {
+        target.capture = result.capture;
+        target.captureStatus = 'ready';
+        for (const c of latest.comments || []) {
+          if (c.kind === 'carry' && c.carrySpec && !c.carrySpec.fromCapture) {
+            if (c.carrySpec.fromSettledId === target.id || (c.carrySpec.fromRoute === target.route && c.carrySpec.fromSelector === target.selector)) {
+              c.carrySpec.fromCapture = result.capture;
+            }
+          }
+        }
+      } else {
+        target.captureStatus = 'failed';
+      }
       target.updatedAt = new Date().toISOString();
       latest.revision += 1;
       writeStore(resolvedStore, latest);
@@ -592,9 +631,16 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     return round;
   };
   let lastBroadcastRevision = readStore(resolvedStore).revision;
+  let lastBroadcastActivity = JSON.stringify(readStore(resolvedStore).agentActivity || null);
   const broadcastStore = (store) => {
     lastBroadcastRevision = store.revision;
-    const payload = `event: store\ndata: ${JSON.stringify(store)}\n\n`;
+    const activityJson = JSON.stringify(store.agentActivity || null);
+    const activityChanged = activityJson !== lastBroadcastActivity;
+    lastBroadcastActivity = activityJson;
+    let payload = `event: store\ndata: ${JSON.stringify(store)}\n\n`;
+    if (activityChanged) {
+      payload += `event: progress\ndata: ${JSON.stringify({ agentActivity: store.agentActivity || null, revision: store.revision })}\n\n`;
+    }
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
         sseClients.delete(client);
@@ -671,7 +717,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         connection: 'keep-alive',
         ...REVIEW_SECURITY_HEADERS,
       });
-      res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(readStore(resolvedStore))}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
+      const initialStore = readStore(resolvedStore);
+      res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
       sseClients.add(res);
       req.on('close', () => sseClients.delete(res));
       res.on('close', () => sseClients.delete(res));
@@ -876,6 +923,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'POST' && pathname === '/__review/settled') {
       const clean = sanitizeSettledInput(body);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const captureMood = sanitizeCaptureMood(body.captureMood);
       const now = nextStoreTimestamp(store);
       store.settledSections = Array.isArray(store.settledSections) ? store.settledSections : [];
       const existing = store.settledSections.find(
@@ -883,7 +931,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       );
       let settled;
       if (existing) {
-        Object.assign(existing, clean, { updatedAt: now });
+        Object.assign(existing, clean, { updatedAt: now, captureStatus: noCapture ? 'skipped' : 'pending' });
+        if (!clean.capture && !noCapture) delete existing.capture;
         settled = existing;
       } else {
         const nextId = Number.isInteger(store.nextSettledId) && store.nextSettledId > 0 ? store.nextSettledId : 1;
@@ -891,6 +940,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
           id: `st-${nextId}`,
           createdAt: now,
           updatedAt: now,
+          captureStatus: noCapture ? 'skipped' : 'pending',
           ...clean,
         };
         store.nextSettledId = nextId + 1;
@@ -899,7 +949,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      scheduleSettledCapture(settled, boundPort);
+      scheduleSettledCapture(settled, boundPort, captureMood);
       return sendJson(res, existing ? 200 : 201, { settled, store });
     }
 
@@ -969,13 +1019,14 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         ...clean,
         ...(Array.isArray(dealtGrammars) && dealtGrammars.length ? { layoutGrammars: dealtGrammars } : {}),
       };
+      const captureMood = sanitizeCaptureMood(body.captureMood);
       store.nextId += 1;
       if (sendNow) store.lastVariantRequestAt = now;
       store.revision += 1;
       store.comments.push(comment);
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      scheduleCapture(comment, boundPort);
+      scheduleCapture(comment, boundPort, captureMood);
       return sendJson(res, 201, { comment, store });
     }
 
@@ -987,6 +1038,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
       const now = nextStoreTimestamp(store);
       store.lastSentAt = now;
+      store.agentActivity = null;
       const activeCount = (store.comments || []).filter((c) => c.kind !== 'doubt' && c.variantDecision?.action !== 'discard' && isActiveStatus(c.status)).length;
       const round = recordRoundCheckpoint({
         store,
@@ -1061,7 +1113,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.nextId += 1;
       let round = null;
       if (body.action !== 'discard') {
-        store.lastSentAt = now;
+        store.lastVariantRequestAt = now;
       }
       if (body.action === 'keep') {
         round = recordRoundCheckpoint({
@@ -1479,7 +1531,10 @@ async function waitCommand(options) {
           comments: dispatched,
         }, null, 2));
       } else {
-        const header = `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
+        const hasDecision = dispatched.some((c) => Boolean(c.variantDecision));
+        const header = hasDecision
+          ? `Scoped realtime variant decision (${ids.join(', ')}): apply this variant decision immediately without acting on other unsent draft notes.`
+          : `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
         console.log(`${header}\n\n${formatText(dispatched, options.store, null)}`);
       }
       return;
@@ -1502,6 +1557,7 @@ async function main() {
       '  npm run design:review -- dismiss <id...> [--store <file> | --dir <folder>] [--note "<text>"]',
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
+      '  npm run design:review -- progress "<step>" [--clear] [--store <file> | --dir <folder>]',
       '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--grammar "<id>"] [--blind] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
@@ -1570,9 +1626,34 @@ async function main() {
         }
         updated.push(`${id}: ${prev} -> ${nextStatus}`);
       }
+      if (nextStatus === 'resolved' || nextStatus === 'dismissed') {
+        const lastSentMs = store.lastSentAt ? Date.parse(store.lastSentAt) : 0;
+        const remainingDispatched = (store.comments || []).some((c) => {
+          if (c.kind === 'doubt' || !isActiveStatus(c.status)) return false;
+          if (c.status === 'acknowledged' || c.sentAt) return true;
+          if (!lastSentMs) return false;
+          const eff = Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0);
+          return eff > 0 && eff <= lastSentMs;
+        });
+        if (!remainingDispatched) store.agentActivity = null;
+      }
       return updated;
     });
     for (const line of changes) console.log(line);
+    return;
+  }
+
+  if (options.command === 'progress') {
+    const result = updateComments(options.store, (store) => {
+      if (options.clear) {
+        store.agentActivity = null;
+        return null;
+      }
+      const now = nextStoreTimestamp(store);
+      store.agentActivity = sanitizeAgentActivity({ message: options.text, updatedAt: now });
+      return store.agentActivity;
+    });
+    console.log(result ? `progress: ${result.message}` : 'progress: cleared');
     return;
   }
 

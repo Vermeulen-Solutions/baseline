@@ -153,7 +153,162 @@ export function thumbKeyFor(routePath = '/', width = 1440, stressPreset = 'real'
   return `t-${cleanWidth}-${cleanStress}-${hash}.png`;
 }
 
-export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVariant = null }) {
+export function sanitizeCaptureMood(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const colors = {};
+  if (raw.colors && typeof raw.colors === 'object' && !Array.isArray(raw.colors)) {
+    let n = 0;
+    for (const [k, v] of Object.entries(raw.colors)) {
+      if (n >= 16) break;
+      if (/^--[a-z0-9-]+$/i.test(k) && /^#[0-9a-f]{6}$/i.test(String(v ?? ''))) {
+        colors[k] = String(v);
+        n += 1;
+      }
+    }
+  }
+  const safeFont = (val) => {
+    const s = String(val ?? '').trim();
+    return s && !/[{};<>]/.test(s) && s.length <= 160 ? s : '';
+  };
+  let fontSpec = null;
+  if (raw.fontSpec && typeof raw.fontSpec === 'object' && !Array.isArray(raw.fontSpec)) {
+    const display = safeFont(raw.fontSpec.display);
+    const body = safeFont(raw.fontSpec.body);
+    if (display || body) fontSpec = { ...(display ? { display } : {}), ...(body ? { body } : {}) };
+  }
+  const radiusToken = typeof raw.radiusToken === 'string' && /^--[a-zA-Z0-9_-]{1,64}$/.test(raw.radiusToken) ? raw.radiusToken : '';
+  const radiusPx = typeof raw.radiusPx === 'number' && Number.isFinite(raw.radiusPx) ? Math.max(0, Math.min(48, Math.round(raw.radiusPx))) : null;
+  const ds = Number(raw.displayScale);
+  const displayScale = Number.isFinite(ds) ? Math.max(0.7, Math.min(1.5, Math.round(ds * 100) / 100)) : 1;
+  const rs = Number(raw.rhythmScale);
+  const rhythmScale = Number.isFinite(rs) ? Math.max(0.6, Math.min(1.6, Math.round(rs * 100) / 100)) : 1;
+  const dw = Number(raw.displayWeight);
+  const displayWeight = Number.isFinite(dw) && dw >= 300 && dw <= 900 ? Math.round(dw / 100) * 100 : null;
+  const dtRaw = typeof raw.displayTracking === 'string' ? raw.displayTracking.trim() : '';
+  const displayTracking = /^-?\d+(?:\.\d+)?(?:em|px)$/.test(dtRaw) ? dtRaw : '';
+  const compass = raw.compass === true;
+  if (!Object.keys(colors).length && !fontSpec && !radiusToken && radiusPx === null && Math.abs(displayScale - 1) <= 0.005 && Math.abs(rhythmScale - 1) <= 0.005 && displayWeight === null && !displayTracking) {
+    return null;
+  }
+  return {
+    compass,
+    colors,
+    ...(fontSpec ? { fontSpec } : {}),
+    ...(radiusToken ? { radiusToken } : {}),
+    ...(radiusPx !== null ? { radiusPx } : {}),
+    displayScale,
+    rhythmScale,
+    ...(displayWeight !== null ? { displayWeight } : {}),
+    ...(displayTracking ? { displayTracking } : {}),
+  };
+}
+
+export function buildCaptureMoodCss(rawMood) {
+  const mood = sanitizeCaptureMood(rawMood);
+  if (!mood) return '';
+  const rootVars = [];
+  for (const [k, v] of Object.entries(mood.colors || {})) {
+    rootVars.push(`${k}: ${v} !important;`);
+  }
+  if (mood.radiusToken && mood.radiusToken !== '--radius-card') {
+    rootVars.push(`--radius-card: var(${mood.radiusToken}) !important;`);
+  } else if (typeof mood.radiusPx === 'number') {
+    rootVars.push(`--radius-card: ${mood.radiusPx}px !important;`);
+  }
+  if (mood.fontSpec?.display) rootVars.push(`--font-display: ${mood.fontSpec.display} !important;`);
+  if (mood.fontSpec?.body) rootVars.push(`--font-body: ${mood.fontSpec.body} !important;`);
+
+  const cssLines = [];
+  if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
+  if (mood.compass && mood.colors && Object.keys(mood.colors).length) {
+    const c = mood.colors;
+    const pageBg = c['--color-page'] || '';
+    const textCol = c['--color-text'] || '';
+    const mutedCol = c['--color-muted'] || '';
+    const surfaceBg = c['--color-surface'] || '';
+    const borderCol = c['--color-border'] || '';
+    const actBg = c['--color-action'] || '';
+    const onAct = c['--color-on-action'] || '';
+    const linkCol = c['--color-link'] || '';
+    if (rootVars.length) cssLines.push(`html[data-surface], html[data-palette] { ${rootVars.join(' ')} }`);
+    const bodyProps = [];
+    if (pageBg) bodyProps.push(`background-color: ${pageBg} !important;`);
+    if (textCol) bodyProps.push(`color: ${textCol} !important;`);
+    if (bodyProps.length) cssLines.push(`html, body { ${bodyProps.join(' ')} }`);
+    const heroVars = [];
+    if (pageBg) heroVars.push(`--ground-bg: ${pageBg} !important;`, `--color-surface: ${pageBg} !important;`, `background-color: ${pageBg} !important;`);
+    if (textCol) heroVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+    if (mutedCol) heroVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+    if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+    if (linkCol) heroVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
+    if (heroVars.length) {
+      cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+    }
+    const bandVars = [];
+    if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
+    if (textCol) bandVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+    if (mutedCol) bandVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+    if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+    if (linkCol) bandVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
+    if (bandVars.length) {
+      cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+    }
+    if (surfaceBg || borderCol) {
+      const surfProps = [];
+      if (surfaceBg) surfProps.push(`background-color: ${surfaceBg} !important;`);
+      if (borderCol) surfProps.push(`border-color: ${borderCol} !important;`);
+      cssLines.push(`:where(article, .card, [data-surface="elevated"], [data-surface="card"]) { ${surfProps.join(' ')} }`);
+    }
+    if (actBg) {
+      cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]):not(.btn--secondary):not(.btn--ghost):not([data-action="secondary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
+    }
+    if (borderCol || textCol) {
+      cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
+    }
+    if (linkCol || textCol) {
+      cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
+    }
+  }
+  if (mood.fontSpec?.body) cssLines.push(`body { font-family: ${mood.fontSpec.body} !important; }`);
+  if (mood.fontSpec?.display) cssLines.push(`h1, h2, h3 { font-family: ${mood.fontSpec.display} !important; }`);
+  if (mood.displayWeight || mood.displayTracking) {
+    const headProps = [];
+    if (mood.displayWeight) headProps.push(`font-weight: ${mood.displayWeight} !important;`);
+    if (mood.displayTracking) headProps.push(`letter-spacing: ${mood.displayTracking} !important;`);
+    cssLines.push(`h1, h2 { ${headProps.join(' ')} }`);
+  }
+  return cssLines.join('\n');
+}
+
+async function injectCaptureMood(page, rawMood) {
+  const mood = sanitizeCaptureMood(rawMood);
+  if (!mood) return;
+  const css = buildCaptureMoodCss(mood);
+  if (css) await page.addStyleTag({ content: css });
+  if (Math.abs(mood.displayScale - 1) > 0.005 || Math.abs(mood.rhythmScale - 1) > 0.005) {
+    await page.evaluate(({ ds, rs }) => {
+      if (Math.abs(ds - 1) > 0.005) {
+        for (const h of document.querySelectorAll('h1, h2')) {
+          const base = parseFloat(window.getComputedStyle(h).fontSize);
+          if (Number.isFinite(base) && base > 0) h.style.setProperty('font-size', `${(base * ds).toFixed(1)}px`, 'important');
+        }
+      }
+      if (Math.abs(rs - 1) > 0.005) {
+        for (const s of document.querySelectorAll('main > section, section')) {
+          const cs = window.getComputedStyle(s);
+          const pt = parseFloat(cs.paddingTop) || 0;
+          const pb = parseFloat(cs.paddingBottom) || 0;
+          if (pt > 8 || pb > 8) {
+            s.style.setProperty('padding-top', `${(pt * rs).toFixed(1)}px`, 'important');
+            s.style.setProperty('padding-bottom', `${(pb * rs).toFixed(1)}px`, 'important');
+          }
+        }
+      }
+    }, { ds: mood.displayScale, rs: mood.rhythmScale });
+  }
+}
+
+export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVariant = null, mood = null }) {
   if (!comment || !VALID_ID_RE.test(String(comment.id || ''))) {
     return { ok: false, reason: 'invalid-id' };
   }
@@ -186,6 +341,7 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
     });
     await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
+    if (mood) await injectCaptureMood(page, mood);
     if (stressPreset !== 'real') {
       try {
         await page.waitForFunction((p) => document.documentElement.dataset.brStress === p, stressPreset, { timeout: 3000 });
@@ -347,7 +503,7 @@ export async function captureRouteThumbnail({ baseUrl, routePath = '/', width = 
   }
 }
 
-export async function captureMotionFilmstrip({ baseUrl, comment, storeDir }) {
+export async function captureMotionFilmstrip({ baseUrl, comment, storeDir, mood = null }) {
   if (!comment || !VALID_ID_RE.test(String(comment.id || ''))) {
     return { ok: false, reason: 'invalid-id' };
   }
@@ -384,6 +540,7 @@ export async function captureMotionFilmstrip({ baseUrl, comment, storeDir }) {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
     });
     await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
+    if (mood) await injectCaptureMood(page, mood);
     if (stressPreset !== 'real') {
       try {
         await page.waitForFunction((p) => document.documentElement.dataset.brStress === p, stressPreset, { timeout: 3000 });

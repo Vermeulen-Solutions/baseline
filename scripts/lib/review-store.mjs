@@ -22,10 +22,18 @@ export function isActiveStatus(status) {
   return status !== 'resolved' && status !== 'dismissed';
 }
 
+export function sanitizeAgentActivity(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const message = String(raw.message ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt.trim().slice(0, 40) : '';
+  if (!message || !updatedAt) return null;
+  return { message, updatedAt };
+}
+
 export function nextStoreTimestamp(currentStore) {
   let maxMs = 0;
   if (currentStore && typeof currentStore === 'object') {
-    for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt]) {
+    for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt, currentStore.agentActivity?.updatedAt]) {
       const ms = raw ? Date.parse(raw) : 0;
       if (ms > maxMs) maxMs = ms;
     }
@@ -60,6 +68,7 @@ export function emptyStore() {
     revision: 0,
     lastSentAt: null,
     lastVariantRequestAt: null,
+    agentActivity: null,
     direction: null,
     mark: null,
     sendNote: '',
@@ -105,6 +114,7 @@ export function readStore(storePath) {
         revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
         lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
         lastVariantRequestAt: typeof parsed.lastVariantRequestAt === 'string' ? parsed.lastVariantRequestAt : null,
+        agentActivity: sanitizeAgentActivity(parsed.agentActivity),
         direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
         mark: normalizeMarkValue(parsed.mark),
         sendNote: typeof parsed.sendNote === 'string' ? parsed.sendNote : '',
@@ -291,7 +301,11 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
           ? `set focus="${fs.focus}" on this MediaStage`
           : fs.component === 'PhotoSet'
             ? `set focus: "${fs.focus}" on this PhotoSet item`
-            : `set object-position: ${fs.focus} (or focus="${fs.focus}") on this image`;
+            : fs.component === 'Card'
+              ? `set imageFocus="${fs.focus}" on this Card`
+              : fs.component === 'ResponsiveImage'
+                ? `set focus="${fs.focus}" on this ResponsiveImage`
+                : `set object-position: ${fs.focus} on this image`;
         const scrimHint = c?.needsScrim ? '; add or darken scrim behind failing overlay text' : '';
         return [
           `  focal:   focus="${fs.focus}"${beforeTag}${compTag}`,
@@ -306,10 +320,24 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
         const cs = comment.carrySpec;
         const dnaStr = formatDnaLine(cs.dna);
         const layoutNote = cs.dna?.layoutHint ? ` (do not repeat ${cs.dna.layoutHint})` : '';
+        const settledMatch = Array.isArray(storeMeta?.settledSections)
+          ? storeMeta.settledSections.find((item) => (cs.fromSettledId && item.id === cs.fromSettledId) || (item.route === cs.fromRoute && item.selector === cs.fromSelector))
+          : null;
+        const sourceCapture = cs.fromCapture || settledMatch?.capture || '';
+        const storeDirHint = (() => {
+          if (typeof label !== 'string' || !/\.json$/i.test(label.trim())) return '';
+          const rawDir = path.dirname(label.trim()).replace(/\\/g, '/');
+          if (!rawDir || rawDir === '.') return '';
+          const relFromCwd = path.relative(process.cwd(), path.resolve(rawDir)).replace(/\\/g, '/');
+          return relFromCwd && !relFromCwd.startsWith('..') && !path.isAbsolute(relFromCwd) ? relFromCwd : rawDir;
+        })();
+        const sourceCaptureLine = sourceCapture
+          ? `  source-capture: ${sourceCapture}${storeDirHint ? ` (path: ${storeDirHint}/${sourceCapture})` : ' (relative to store directory)'}`
+          : null;
         return [
           `  carry:   from ${cs.fromLabel || cs.fromSelector} (${cs.fromRoute || '/'} ${cs.fromSelector}) -> ${cs.targetLabel || cs.targetSelector} (${cs.targetRoute || comment.page || '/'} ${cs.targetSelector})`,
           dnaStr ? `  dna:     ${dnaStr}` : null,
-          !comment.capture && cs.fromCapture ? `  source-capture: ${cs.fromCapture}` : null,
+          sourceCaptureLine,
           `  guide:   match this settled section's surface, type, border/radius, and rhythm physics while diverging layout geometry${layoutNote}; keep audit/settled/ exemplar in sync`,
         ].filter(Boolean);
       })()
@@ -389,7 +417,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
           tokenBits.length ? `  tokens:  ${tokenBits.join(', ')}` : null,
           fontBits.length ? `  fonts:   ${fontBits.join(' | ')}` : null,
           cs.contrast ? `  contrast: min text/page ${cs.contrast}:1` : null,
-          '  guide:   update src/styles/global.css tokens and the Art Direction Record in AGENTS.md to match this chosen Taste Compass direction, then verify contrast and typography across 1440px and 390px',
+          '  guide:   update src/styles/global.css tokens and the Art Direction Record in AGENTS.md (keep --color-link >= 4.5:1 on dark grounds and pick a valid check:art-direction Aesthetic Lane: Technical Systems, Product-Led Minimalism, Editorial Paper, Luminous Futurism, Atelier & Craft, Civic & Community, Club & Fixture, or Custom / existing brand — <rationale>); when switching default light/dark ground, align Base.astro default surface prop (surface="dark" or surface="light") and verify with npm run design:tokens, npm run check:art-direction, and 1440px/390px review',
         ].filter(Boolean);
       })()
       : [];
@@ -1132,7 +1160,7 @@ export function sanitizeLayoutGrammars(raw) {
   return out.length ? out : undefined;
 }
 
-const ALLOWED_FOCAL_COMPONENTS = new Set(['MediaStage', 'PhotoSet', 'ResponsiveImage', 'img']);
+const ALLOWED_FOCAL_COMPONENTS = new Set(['MediaStage', 'PhotoSet', 'Card', 'ResponsiveImage', 'img']);
 const ALLOWED_CONTRAST_STATUSES = new Set(['ok', 'warn', 'tainted', 'no-overlay']);
 const ALLOWED_CONTRAST_LEVELS = new Set(['AAA', 'AA', 'AA Lg', 'FAIL']);
 
@@ -1349,6 +1377,11 @@ export function computeMotionFilmstripStops(rawProgressPct, count = 5, stepPct =
   }));
 }
 
+export function parseMotionTierKeyword(raw) {
+  const m = /^\s*`?(task|editorial|impression|custom)\b/i.exec(String(raw ?? ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
 export function sanitizeMotionSpec(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const pNum = Number(raw.progressPct);
@@ -1357,7 +1390,7 @@ export function sanitizeMotionSpec(raw) {
   const sNum = Number(raw.speed);
   const speed = Number.isFinite(sNum) && sNum >= 0.1 && sNum <= 4 ? Math.round(sNum * 100) / 100 : 1;
   const paused = raw.paused === true;
-  const motionTier = cleanDnaStr(raw.motionTier, 24);
+  const motionTier = parseMotionTierKeyword(raw.motionTier);
   const sectionSelector = cleanDnaStr(raw.sectionSelector, 260);
   const sectionLabel = cleanDnaStr(raw.sectionLabel, 80);
   const rawFrames = Array.isArray(raw.frames) && raw.frames.length

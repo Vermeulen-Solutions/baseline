@@ -11,7 +11,7 @@ interface Props extends Omit<HTMLAttributes<'article'>, 'title'> {
   image?: ImageMetadata | string; imageAlt?: string;
   imageWidth?: number; imageHeight?: number;
   headingLevel?: 2 | 3 | 4; layout?: 'stacked' | 'horizontal';
-  imageFit?: 'cover' | 'contain'; imageAspect?: string; sizes?: string;
+  imageFit?: 'cover' | 'contain'; imageAspect?: string; imageFocus?: string; sizes?: string;
   titleEdit?: FieldAttributes;
   descriptionEdit?: FieldAttributes;
   actionEdit?: FieldAttributes;
@@ -20,14 +20,15 @@ interface Props extends Omit<HTMLAttributes<'article'>, 'title'> {
   class?: string;
 }
 const { title: rawTitle, href: rawHref, action: rawAction, description: rawDescription, image, imageAlt = '', imageWidth, imageHeight, headingLevel = 3,
-  layout = 'stacked', imageFit: rawFit, imageAspect: rawAspect, sizes,
+  layout = 'stacked', imageFit: rawFit, imageAspect: rawAspect, imageFocus: rawFocus, sizes,
   titleEdit: rawTitleEdit, descriptionEdit: rawDescriptionEdit, actionEdit: rawActionEdit, transitionName: rawTransitionName, class: className, ...rest } = Astro.props;
 const fieldAttributes = (value: unknown): FieldAttributes => value && typeof value === 'object' && !Array.isArray(value) ? value as FieldAttributes : {};
 const titleEdit = fieldAttributes(rawTitleEdit), descriptionEdit = fieldAttributes(rawDescriptionEdit), actionEdit = fieldAttributes(rawActionEdit);
 const imageFit = rawFit === 'contain' ? 'contain' : 'cover';
 const imageAspect = typeof rawAspect === 'string' && rawAspect.trim() ? rawAspect : '3 / 2';
+const imageFocus = typeof rawFocus === 'string' && /^[\w\s%.-]{1,40}$/.test(rawFocus.trim()) ? rawFocus.trim() : undefined;
 const transitionPrefix = typeof rawTransitionName === 'string' ? transitionName(rawTransitionName) : '';
-const mediaStyle = [`--card-aspect: ${imageAspect}`, `--card-fit: ${imageFit}`, transitionPrefix && mediaTransition(rawTransitionName, 'media')].filter(Boolean).join('; ');
+const mediaStyle = [`--card-aspect: ${imageAspect}`, `--card-fit: ${imageFit}`, imageFocus && `--card-focus: ${imageFocus}`, transitionPrefix && mediaTransition(rawTransitionName, 'media')].filter(Boolean).join('; ');
 const titleAttrs = transitionPrefix ? { ...titleEdit, style: [titleEdit.style, `view-transition-name: ${transitionName(rawTransitionName, 'title')}`].filter(Boolean).join('; ') } : titleEdit;
 const title = typeof rawTitle === 'string' ? rawTitle : '';
 const description = typeof rawDescription === 'string' ? rawDescription : '';
@@ -40,7 +41,7 @@ const hasDescription = Boolean(description || Astro.slots.has('default') || Obje
 ---
 <article data-editorial-island class:list={['card', { 'card--horizontal': layout === 'horizontal' && hasMedia, 'card--clickable': Boolean(href), 'focus-parent': Boolean(href) }, className]} {...rest}>
   <div class="card-layout">
-  {hasMedia && <div class="card-media" style={mediaStyle}><slot name="media">{image && <ResponsiveImage src={image} alt={imageAlt} width={imageWidth} height={imageHeight} sizes={sizes} />}</slot></div>}
+  {hasMedia && <div class="card-media" style={mediaStyle}><slot name="media">{image && <ResponsiveImage src={image} alt={imageAlt} width={imageWidth} height={imageHeight} focus={imageFocus} sizes={sizes} />}</slot></div>}
   <div class="card-body">
     {hasTitleExtra ? <div class="card-title-row"><Heading class="card-title" {...(titleAttrs || {})}>{href ? <a href={href} class="card-link clickable-parent">{title}</a> : title}</Heading><slot name="title-extra" /></div> : <Heading class="card-title" {...(titleAttrs || {})}>{href ? <a href={href} class="card-link clickable-parent">{title}</a> : title}</Heading>}
     {Astro.slots.has('metadata') && <div class="card-metadata"><slot name="metadata" /></div>}
@@ -88,7 +89,7 @@ const hasDescription = Boolean(description || Astro.slots.has('default') || Obje
 /* The layout wrapper adds no box for a stacked card: media and body stay flex children of the card. */
 :where(.card-layout) { display: contents; }
 :where(.card-media) { aspect-ratio: var(--card-aspect); border-radius: var(--card-media-radius); overflow: hidden; }
-:where(.card-media) :where(img, picture) { width: 100%; height: 100%; object-fit: var(--card-fit); display: block; }
+:where(.card-media) :where(img, picture) { width: 100%; height: 100%; object-fit: var(--card-fit); object-position: var(--card-focus, center); display: block; }
 :where(.card-body) { display: flex; flex: 1; flex-direction: column; gap: var(--card-gap); padding: var(--card-padding); min-width: 0; }
 :where(.card-title-row) { display: flex; justify-content: space-between; align-items: center; gap: var(--card-gap); }
 :where(.card) :where(h2, h3, h4) { font-size: var(--text-step-0); overflow-wrap: anywhere; }

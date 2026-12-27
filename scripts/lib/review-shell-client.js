@@ -25,8 +25,12 @@
   const dualPhoneFrame = document.getElementById('dual-frame-phone');
   const roundStatusEl = document.getElementById('round-status');
   const roundStatusText = document.getElementById('round-status-text');
+  const roundStatusElapsed = document.getElementById('round-status-elapsed');
   const sendStatusEl = document.getElementById('send-status');
   const sendStatusText = document.getElementById('send-status-text');
+  const sendStatusElapsed = document.getElementById('send-status-elapsed');
+  const sendStatusStep = document.getElementById('send-status-step');
+  const sendStatusHint = document.getElementById('send-status-hint');
   const resolvedRoundSection = document.getElementById('resolved-round-section');
   const resolvedRoundTitle = document.getElementById('resolved-round-title');
   const resolvedRoundCount = document.getElementById('resolved-round-count');
@@ -594,6 +598,43 @@
     syncUrl();
   };
 
+  const createRafResizeObserver = (onTarget) => {
+    if (typeof ResizeObserver === 'undefined') return null;
+    const pending = new Set();
+    let rafId = 0;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) pending.add(entry.target);
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const batch = Array.from(pending);
+        pending.clear();
+        for (const target of batch) {
+          if (target && target.isConnected) onTarget(target);
+        }
+      });
+    });
+    const origDisconnect = ro.disconnect.bind(ro);
+    ro.disconnect = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      pending.clear();
+      origDisconnect();
+    };
+    return ro;
+  };
+
+  const teardownRemixCompareGrid = () => {
+    remixCompareMode = false;
+    remixCompareSignature = '';
+    if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
+    remixCompareFrames.clear();
+    if (remixCompareGrid) remixCompareGrid.innerHTML = '';
+    if (remixCompareStage) remixCompareStage.hidden = true;
+  };
+
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
     const p = pathOverride || currentPath();
     const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || compassMode || Boolean(pathOverride);
@@ -604,11 +645,7 @@
     lastPath = p;
     viewMode = 'page';
     roundCompareMode = false;
-    remixCompareMode = false;
-    remixCompareSignature = '';
-    if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
-    remixCompareFrames.clear();
-    if (remixCompareStage) remixCompareStage.hidden = true;
+    teardownRemixCompareGrid();
     if (compassMode) teardownCompassGrid();
     dualMode = Boolean(nextDual);
     compareMode = Boolean(nextCompare && compareUrl);
@@ -683,11 +720,7 @@
       disarmTunePick();
       disarmFocalPick();
       roundCompareMode = false;
-      remixCompareMode = false;
-      remixCompareSignature = '';
-      if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
-      remixCompareFrames.clear();
-      if (remixCompareStage) remixCompareStage.hidden = true;
+      teardownRemixCompareGrid();
       if (compassMode) teardownCompassGrid();
       if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
       stageFit.hidden = true;
@@ -876,11 +909,7 @@
       }, { root: stage, rootMargin: '180px' });
     }
 
-    if (typeof ResizeObserver !== 'undefined') {
-      siteResizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) scaleSitePreview(entry.target);
-      });
-    }
+    siteResizeObserver = createRafResizeObserver((target) => scaleSitePreview(target));
 
     const widths = siteDensity === 'both' ? [1440, 390] : [Number(siteDensity) === 390 ? 390 : 1440];
     for (const item of shown) {
@@ -1411,12 +1440,13 @@
     const l1 = relLum(ra); const l2 = relLum(rb);
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
-  const curHex = (name) => moodState.colors[name] || moodBaseline.colors[name] || '';
+  const curHex = (name) => moodState.colors[name] || promotedCompassMood?.colors?.[name] || moodBaseline.colors[name] || '';
   const renderMoodContrast = () => {
     const pairs = [
       ['text / page', '--color-text', '--color-page'],
       ['text / surface', '--color-text', '--color-surface'],
       ['muted / page', '--color-muted', '--color-page'],
+      ['link / page', '--color-link', '--color-page'],
       ['on-action / action', '--color-on-action', '--color-action'],
       ['action / page', '--color-action', '--color-page'],
     ];
@@ -1450,7 +1480,16 @@
     renderSendManifest();
   };
   const renderMoodColors = () => {
+    const seen = new Set(Object.keys(moodBaseline.colors));
     const names = Object.keys(moodBaseline.colors);
+    if (promotedCompassMood?.colors) {
+      for (const k of Object.keys(promotedCompassMood.colors)) {
+        if (!seen.has(k)) {
+          seen.add(k);
+          names.push(k);
+        }
+      }
+    }
     moodColorsEl.innerHTML = '';
     if (!names.length) {
       moodColorsEl.innerHTML = '<span class="size">No :root palette tokens detected.</span>';
@@ -3171,18 +3210,35 @@
         return bar;
       };
       if (s.capture) {
+        const wrap = document.createElement('div');
+        wrap.className = 'dna-card__thumb-wrap';
+        wrap.dataset.loading = 'true';
         const img = document.createElement('img');
         img.className = 'dna-card__thumb';
         const capFile = s.capture.split('/').pop();
         img.src = '/__review/captures/' + encodeURIComponent(capFile) + (s.updatedAt ? ('?v=' + encodeURIComponent(s.updatedAt)) : '');
         img.alt = 'Settled preview of ' + (s.label || s.selector);
         img.loading = 'lazy';
+        img.addEventListener('load', () => {
+          wrap.dataset.loading = 'false';
+        }, { once: true });
         img.addEventListener('error', () => {
           const fallback = makeSwatchBar();
-          if (fallback) img.replaceWith(fallback);
-          else img.remove();
+          if (fallback) wrap.replaceWith(fallback);
+          else wrap.remove();
         }, { once: true });
-        card.appendChild(img);
+        wrap.appendChild(img);
+        if (img.complete && img.naturalWidth > 0) wrap.dataset.loading = 'false';
+        card.appendChild(wrap);
+      } else if (s.captureStatus === 'pending') {
+        const wrap = document.createElement('div');
+        wrap.className = 'dna-card__thumb-wrap';
+        wrap.dataset.loading = 'true';
+        const ph = document.createElement('span');
+        ph.className = 'dna-card__thumb-placeholder';
+        ph.textContent = 'Capturing preview…';
+        wrap.appendChild(ph);
+        card.appendChild(wrap);
       } else {
         const bar = makeSwatchBar();
         if (bar) card.appendChild(bar);
@@ -3407,11 +3463,7 @@
     disarmTunePick();
     disarmFocalPick();
     closePops();
-    remixCompareMode = false;
-    remixCompareSignature = '';
-    if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
-    remixCompareFrames.clear();
-    if (remixCompareStage) remixCompareStage.hidden = true;
+    teardownRemixCompareGrid();
     if (compassMode) teardownCompassGrid();
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     if (roundIdOverride) selectedRoundId = roundIdOverride;
@@ -3456,7 +3508,7 @@
     const setRoundSplit = (pct) => {
       const clamped = Math.max(0, Math.min(100, pct));
       rPct = clamped;
-      roundTop.style.clipPath = 'inset(0 ' + (100 - clamped).toFixed(2) + '% 0 0)';
+      roundTop.style.setProperty('--wipe', clamped.toFixed(2) + '%');
       roundDivider.style.left = clamped.toFixed(2) + '%';
       roundDivider.setAttribute('aria-valuenow', String(Math.round(clamped)));
     };
@@ -4319,11 +4371,7 @@
     }
     for (const v of m.variants) cols.push({ key: v.key, variant: v });
 
-    if (typeof ResizeObserver !== 'undefined') {
-      remixCompareResizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) scaleRemixComparePreview(entry.target);
-      });
-    }
+    remixCompareResizeObserver = createRafResizeObserver((target) => scaleRemixComparePreview(target));
 
     const baseRoute = m.route || lastPath || '/';
     const frameSrc = baseRoute;
@@ -4429,11 +4477,7 @@
     const enable = Boolean(on) && Boolean(m && Array.isArray(m.variants) && m.variants.length >= 2);
     if (!enable) {
       if (!remixCompareMode) return;
-      remixCompareMode = false;
-      remixCompareSignature = '';
-      if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
-      remixCompareFrames.clear();
-      if (remixCompareStage) remixCompareStage.hidden = true;
+      teardownRemixCompareGrid();
       setMode({ dual: dualMode, compare: compareMode, full: fullMode });
       renderVariantBar();
       return;
@@ -4639,6 +4683,7 @@
     const payload = {
       ...currentDraft,
       ...(stressPreset !== 'real' && !currentDraft.stressPreset ? { stressPreset } : {}),
+      ...(hasAnyLiveMood() ? { captureMood: effectiveMoodPayload() } : {}),
       ...(promoteToBlock ? { promoteToBlock: true } : {}),
       tags: mergedTags,
       text: commentText.value.trim(),
@@ -5102,11 +5147,56 @@
     return picked.slice().sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.updatedAt || a.createdAt || '') || 0));
   };
 
+  let roundStatusTimer = 0;
+  let roundStatusMeta = { state: 'idle', startMs: 0, lastActivityMs: 0 };
+
+  const formatElapsedMmSs = (ms) => {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return mins + ':' + String(secs).padStart(2, '0');
+  };
+
+  const syncRoundElapsedTick = () => {
+    const { state, startMs, lastActivityMs } = roundStatusMeta;
+    const isActive = state === 'working' || state === 'waiting';
+    if (!isActive || !startMs) {
+      if (sendStatusElapsed) { sendStatusElapsed.hidden = true; sendStatusElapsed.textContent = ''; }
+      if (roundStatusElapsed) { roundStatusElapsed.hidden = true; roundStatusElapsed.textContent = ''; }
+      if (sendStatusHint) { sendStatusHint.hidden = true; sendStatusHint.textContent = ''; }
+      return;
+    }
+    const now = Date.now();
+    const elapsedText = '· ' + formatElapsedMmSs(now - startMs);
+    if (sendStatusElapsed) {
+      sendStatusElapsed.textContent = elapsedText;
+      sendStatusElapsed.hidden = false;
+    }
+    if (roundStatusElapsed) {
+      roundStatusElapsed.textContent = elapsedText;
+      roundStatusElapsed.hidden = false;
+    }
+    if (sendStatusHint) {
+      const quietMs = Math.max(0, now - (lastActivityMs || startMs));
+      if (quietMs > 60_000) {
+        const quietMins = Math.max(1, Math.floor(quietMs / 60_000));
+        sendStatusHint.textContent = state === 'working'
+          ? ('Quiet for ' + quietMins + 'm+ — agent may still be editing files or running checks; check terminal if stuck.')
+          : ('Quiet for ' + quietMins + 'm+ — waiting for agent pickup; verify design:review -- wait is running.');
+        sendStatusHint.hidden = false;
+      } else {
+        sendStatusHint.hidden = true;
+        sendStatusHint.textContent = '';
+      }
+    }
+  };
+
   const renderRoundStatus = (store) => {
     const s = store || lastStore;
     if (!sendStatusEl && !roundStatusEl) return;
     const all = Array.isArray(s?.comments) ? s.comments : [];
     const lastSentMs = s?.lastSentAt ? Date.parse(s.lastSentAt) : 0;
+    const lastVarMs = s?.lastVariantRequestAt ? Date.parse(s.lastVariantRequestAt) : 0;
     const regularOpen = all.filter((c) => c.kind !== 'doubt' && c.status !== 'resolved' && c.status !== 'dismissed');
     const sentOpen = regularOpen.filter((c) => isCommentDispatched(c, lastSentMs));
     const ackedCount = sentOpen.filter((c) => c.status === 'acknowledged').length;
@@ -5174,6 +5264,38 @@
       titleText = 'Review verdict sent to agent.';
     }
 
+    const activeDispatchedStarts = sentOpen
+      .map((c) => Date.parse(c.sentAt || c.createdAt || '') || 0)
+      .filter((n) => n > 0);
+    const roundStartMs = lastSentMs || lastVarMs || (activeDispatchedStarts.length ? Math.min(...activeDispatchedStarts) : 0);
+    const activityObj = s?.agentActivity && typeof s.agentActivity === 'object' ? s.agentActivity : null;
+    const activityMs = activityObj?.updatedAt ? (Date.parse(activityObj.updatedAt) || 0) : 0;
+    const activityMsg = activityObj?.message && (!roundStartMs || activityMs >= roundStartMs) ? String(activityObj.message) : '';
+    const noteUpdateMsList = [...sentOpen, ...resolvedSinceSend]
+      .map((c) => Date.parse(c.updatedAt || c.sentAt || c.createdAt || '') || 0)
+      .filter((n) => n > 0);
+    const lastActivityMs = Math.max(roundStartMs, activityMs, ...(noteUpdateMsList.length ? noteUpdateMsList : [0]));
+
+    if (sendStatusStep) {
+      if ((state === 'working' || state === 'waiting') && activityMsg) {
+        sendStatusStep.textContent = activityMsg;
+        sendStatusStep.title = activityMsg;
+        sendStatusStep.hidden = false;
+      } else {
+        sendStatusStep.textContent = '';
+        sendStatusStep.hidden = true;
+      }
+    }
+
+    roundStatusMeta = { state, startMs: roundStartMs, lastActivityMs };
+    if (roundStatusTimer) {
+      window.clearInterval(roundStatusTimer);
+      roundStatusTimer = 0;
+    }
+    if ((state === 'working' || state === 'waiting') && roundStartMs > 0) {
+      roundStatusTimer = window.setInterval(syncRoundElapsedTick, 1000);
+    }
+
     if (sendStatusEl && sendStatusText) {
       if (state === 'idle') {
         sendStatusEl.hidden = true;
@@ -5196,6 +5318,7 @@
         roundStatusEl.hidden = false;
       }
     }
+    syncRoundElapsedTick();
   };
 
   const renderResolvedLastRound = (store, regularOpen, openDoubts) => {
@@ -5631,6 +5754,15 @@
   try {
     const es = new EventSource('/__review/events');
     es.addEventListener('variants', () => loadVariants());
+    es.addEventListener('progress', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (lastStore && (!Number.isInteger(data.revision) || !Number.isInteger(lastStore.revision) || data.revision >= lastStore.revision)) {
+          lastStore = { ...lastStore, agentActivity: data.agentActivity || null };
+          renderRoundStatus(lastStore);
+        }
+      } catch {}
+    });
     es.addEventListener('store', (ev) => {
       try {
         const store = JSON.parse(ev.data);
@@ -6135,13 +6267,28 @@
     const editorialOpt = opts.find((o) => o?.display && /serif|garamond|newsreader|fraunces|playfair|instrument|lora|merriweather|baskerville|crimson/i.test(o.display));
     const archOpt = opts.find((o) => o?.display && /grotesk|sans|inter|space|mono|helvetica|syne|manrope|plus jakarta|dm sans|archivo|geist/i.test(o.display));
     if (isArch) {
+      // Only swap to a sans display face when the site/faces already declare one; never replace
+      // an editorial serif display face with a heavy generic system sans fallback.
       return archOpt?.display
         ? { display: archOpt.display, body: archOpt.body || archOpt.display }
-        : { display: 'system-ui, "Helvetica Neue", Arial, sans-serif', body: 'system-ui, "Helvetica Neue", Arial, sans-serif' };
+        : { display: '', body: '' };
     }
     return editorialOpt?.display
       ? { display: editorialOpt.display, body: editorialOpt.body || 'system-ui, -apple-system, sans-serif' }
       : { display: 'Georgia, "Iowan Old Style", "Times New Roman", serif', body: 'system-ui, -apple-system, sans-serif' };
+  };
+  const ensureMinContrastHex = (hue, sat, startL, bgHexes, minRatio, lighter, fallbackHex) => {
+    const bgs = bgHexes.filter(Boolean);
+    const passesAll = (hex) => bgs.every((bg) => (contrastRatio(hex, bg) || 0) >= minRatio);
+    let l = Math.round(startL);
+    for (let step = 0; step < 30; step++) {
+      const clampedL = Math.max(8, Math.min(96, l));
+      const cand = hslToHex(hue, sat, clampedL);
+      if (passesAll(cand)) return cand;
+      if ((lighter && clampedL >= 96) || (!lighter && clampedL <= 8)) break;
+      l += lighter ? 3 : -3;
+    }
+    return fallbackHex;
   };
   const buildCompassCandidate = (px, py, nudges, slotIdx) => {
     const x = Math.max(0, Math.min(100, Math.round(px)));
@@ -6170,6 +6317,7 @@
     let mutedHex;
     let actionHex;
     let onActionHex;
+    let linkHex;
     let toneWord = '';
 
     if (isDarkGround) {
@@ -6181,9 +6329,11 @@
       textHex = contrastBoost < 0 ? '#e7e5e4' : '#f8f6f1';
       mutedHex = '#b4b2ac';
       const actHue = ((baseActionHue ?? (isWarmEditorial ? 24 : 38)) + warmShift + slotHueShift + Math.round((x - 50) * 0.4) + 360) % 360;
+      const actS = Math.min(88, 74 + Math.round(Math.max(0, energy) * 12));
       const actL = Math.max(48, Math.min(64, Math.round(55 + slotLShift * 0.9)));
-      actionHex = hslToHex(actHue, Math.min(88, 74 + Math.round(Math.max(0, energy) * 12)), actL);
+      actionHex = hslToHex(actHue, actS, actL);
       onActionHex = contrastRatio('#111114', actionHex) >= contrastRatio('#ffffff', actionHex) ? '#111114' : '#ffffff';
+      linkHex = ensureMinContrastHex(actHue, Math.min(90, actS), Math.max(66, actL + 12), [pageHex, surfaceHex], 4.8, true, '#f8f6f1');
       toneWord = baseDarkL <= 8 ? 'obsidian ink' : (baseDarkL <= 11 ? 'darkroom ink' : (baseDarkL <= 14 ? 'charcoal slate' : 'graphite dusk'));
     } else if (isWarmEditorial && x >= 52) {
       // Expressive Editorial: rich warm parchment / stone tonal ground varying smoothly with (x, y)
@@ -6197,6 +6347,7 @@
       const actHue = ((baseActionHue ?? 12) + warmShift + slotHueShift * 1.2 + Math.round((y - 25) * 0.5) + 360) % 360;
       actionHex = hslToHex(actHue, 68, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
       onActionHex = '#fffdf9';
+      linkHex = ensureMinContrastHex(actHue, 68, 34, [pageHex, surfaceHex], 4.8, false, '#1c1917');
       toneWord = toneL <= 87 ? 'ochre parchment' : (toneL >= 93 ? 'bright linen' : 'warm parchment');
     } else if (!isWarmEditorial) {
       // Quiet Architectural: crisp gallery alabaster to cool stone ground varying smoothly with (x, y)
@@ -6208,8 +6359,10 @@
       textHex = contrastBoost > 0 ? '#09090b' : '#18181b';
       mutedHex = '#52525b';
       const actHue = ((baseActionHue ?? 220) + warmShift + slotHueShift * 1.2 + Math.round((x - 25) * 0.5) + 360) % 360;
-      actionHex = hslToHex(actHue, Math.min(82, 64 + Math.round(Math.max(0, arch) * 14)), Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
+      const actS = Math.min(82, 64 + Math.round(Math.max(0, arch) * 14));
+      actionHex = hslToHex(actHue, actS, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
       onActionHex = '#ffffff';
+      linkHex = ensureMinContrastHex(actHue, actS, 36, [pageHex, surfaceHex], 4.8, false, '#18181b');
       toneWord = lightL <= 92 ? 'cool stone' : (lightL >= 97 ? 'crisp alabaster' : 'gallery light');
     } else {
       // Quiet Editorial: calm warm paper varying smoothly from ivory to cream/oatmeal
@@ -6223,6 +6376,7 @@
       const actHue = ((baseActionHue ?? 162) + warmShift + slotHueShift * 1.3 + Math.round((y - 25) * 0.6) + 360) % 360;
       actionHex = hslToHex(actHue, 46, Math.max(28, Math.min(40, Math.round(33 + slotLShift))));
       onActionHex = '#fafaf9';
+      linkHex = ensureMinContrastHex(actHue, 50, 32, [pageHex, surfaceHex], 4.8, false, '#23201c');
       toneWord = paperL <= 92 ? 'oatmeal paper' : (paperL >= 97 ? 'ivory paper' : 'warm paper');
     }
 
@@ -6251,15 +6405,20 @@
     if (nudges.has('softer-corners')) radiusPx = Math.max(radiusPx, 18);
     radiusPx = Math.max(0, Math.min(28, radiusPx));
 
-    let displayWeight = isWarmEditorial ? (x >= 55 ? 700 : 500) : (x >= 55 ? 800 : 600);
-    if (nudges.has('bolder-type')) displayWeight = Math.min(900, displayWeight + 100);
-    if (nudges.has('quieter-type')) displayWeight = Math.max(400, displayWeight - 100);
-    const displayTracking = !isWarmEditorial ? (x >= 55 ? '-0.035em' : '-0.02em') : (x >= 55 ? '-0.015em' : '0em');
-
     const fontSpec = pickCompassFonts(!isWarmEditorial);
+    const hasExplicitSansFace = Boolean(!isWarmEditorial && fontSpec?.display);
+    // Keep display weights refined (500–700 max) instead of crushing headlines into 800-weight bricks.
+    let displayWeight = isWarmEditorial
+      ? (x >= 55 ? 600 : 500)
+      : (hasExplicitSansFace ? (x >= 55 ? 700 : 600) : (x >= 55 ? 600 : 500));
+    if (nudges.has('bolder-type')) displayWeight = Math.min(700, displayWeight + 100);
+    if (nudges.has('quieter-type')) displayWeight = Math.max(400, displayWeight - 100);
+    const displayTracking = !isWarmEditorial ? (x >= 55 ? '-0.02em' : '-0.015em') : (x >= 55 ? '-0.01em' : '0em');
+
     const quadrant = (x >= 50 ? 'Expressive' : 'Quiet') + ' ' + (y >= 50 ? 'Architectural' : 'Editorial');
     const edgeWord = radiusPx <= 2 ? 'sharp edges' : (radiusPx >= 12 ? 'soft corners' : 'tailored corners');
-    const summary = toneWord + ' · ' + (isWarmEditorial ? 'editorial serif' : 'crisp sans') + ' · ' + edgeWord;
+    const typeWord = isWarmEditorial ? 'editorial serif' : (hasExplicitSansFace ? 'crisp sans' : 'refined display');
+    const summary = toneWord + ' · ' + typeWord + ' · ' + edgeWord;
     const tokens = {
       '--color-page': pageHex,
       '--color-surface': surfaceHex,
@@ -6268,7 +6427,9 @@
       '--color-muted': mutedHex,
       '--color-action': actionHex,
       '--color-on-action': onActionHex,
+      '--color-link': linkHex,
     };
+    const cleanFontSpec = fontSpec && (fontSpec.display || fontSpec.body) ? fontSpec : undefined;
     const moodPayload = {
       compass: true,
       colors: tokens,
@@ -6277,7 +6438,7 @@
       radiusPx,
       displayWeight,
       displayTracking,
-      fontSpec,
+      ...(cleanFontSpec ? { fontSpec: cleanFontSpec } : {}),
     };
     return {
       slotIdx,
@@ -6293,7 +6454,7 @@
       radiusPx,
       displayWeight,
       displayTracking,
-      fontSpec,
+      fontSpec: cleanFontSpec,
       contrast: Math.round(ratio * 100) / 100,
       moodPayload,
     };
@@ -6471,11 +6632,7 @@
     compassFrames.clear();
     compassGrid.innerHTML = '';
     computeCompassCandidates();
-    if (typeof ResizeObserver !== 'undefined') {
-      compassResizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) scaleCompassPreview(entry.target);
-      });
-    }
+    compassResizeObserver = createRafResizeObserver((target) => scaleCompassPreview(target));
     const routeSrc = lastPath || '/';
     for (let idx = 0; idx < 4; idx++) {
       const cand = compassState.candidates[idx];
@@ -6595,14 +6752,11 @@
     disarmTunePick();
     disarmFocalPick();
     closePops();
+    if (activeTab === 'design') selectTab(lastMainTab || 'notes');
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     viewMode = 'page';
     roundCompareMode = false;
-    remixCompareMode = false;
-    remixCompareSignature = '';
-    if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
-    remixCompareFrames.clear();
-    if (remixCompareStage) remixCompareStage.hidden = true;
+    teardownRemixCompareGrid();
     stageFit.hidden = true;
     dualStage.hidden = true;
     if (compareStage) compareStage.hidden = true;
@@ -6731,7 +6885,9 @@
           }),
         });
         if (res.ok) {
-          // Supersede any stale unsent Tune overrides so Send review never emits a conflicting kind:"tune" note alongside kind:"compass".
+          // Apply the promoted direction live on the main preview stage without queuing duplicate kind:"tune" diffs,
+          // and sync Tune swatches & WCAG contrast immediately to the promoted direction.
+          promotedCompassMood = chosen.moodPayload;
           moodState.colors = {};
           moodState.displayScale = 1;
           moodState.rhythmScale = 1;
@@ -6743,15 +6899,14 @@
           moodState.fontSpec = null;
           moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
           moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
-          moodRadius.value = String(moodBaseline.radiusPx ?? 16);
-          const radTxt = moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default';
+          const effRad = typeof chosen.radiusPx === 'number' ? chosen.radiusPx : moodBaseline.radiusPx;
+          moodRadius.value = String(effRad ?? 16);
+          const radTxt = effRad !== null && effRad !== undefined ? effRad + 'px' : 'default';
           moodRadiusVal.textContent = radTxt; moodRadius.setAttribute('aria-valuetext', radTxt);
           moodFont.value = '';
           renderMoodColors();
           renderMoodContrast();
           updateAllSnapHints();
-          // Apply the promoted direction live on the main preview stage without queuing duplicate kind:"tune" diffs.
-          promotedCompassMood = chosen.moodPayload;
           setCompassMode(false);
           for (const f of allPreviewFrames()) {
             postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
@@ -6771,8 +6926,12 @@
   }
 
   // Feature #4: Motion & Scroll-Choreography Scrubber (Mini Video Timeline + 0.25x/0.5x slow-mo + 5-frame filmstrip)
+  const parseMotionTierKeyword = (raw) => {
+    const m = /^\s*`?(task|editorial|impression|custom)\b/i.exec(String(raw || ''));
+    return m ? m[1].toLowerCase() : '';
+  };
   const isMotionTierAutoEligible = () => {
-    const tier = String(reviewContext?.record?.motionTier || '').trim().toLowerCase();
+    const tier = parseMotionTierKeyword(reviewContext?.record?.motionTier);
     return tier === 'impression' || tier === 'custom';
   };
   const isMotionAutoEligible = () => isMotionTierAutoEligible() || frameMotionDetected;
@@ -6972,7 +7131,7 @@
       const stops = computeFilmstripStopsClient(pct);
       const approxScrollY = Math.round((pct / 100) * Math.max(0, scrubberMaxScrollY || 0));
       const paneName = dualMode ? activePane : 'single';
-      const tier = String(reviewContext?.record?.motionTier || '').trim();
+      const tier = parseMotionTierKeyword(reviewContext?.record?.motionTier);
       currentDraft = {
         kind: 'motion',
         page: lastPath || '/',
@@ -7222,6 +7381,9 @@
       focalContrastByPane.set(data.pane || frameName, { contrast: data.contrast, viewport: data.viewport });
       selectTab('design');
       renderFocalInspector();
+      window.requestAnimationFrame(() => {
+        try { focalCard?.scrollIntoView({ block: 'start' }); } catch {}
+      });
       // Immediately sync live focal reticle & real-pixel contrast across sibling Dual pane too.
       if (dualMode) {
         broadcastFocalUpdate(focalState.x, focalState.y, { excludeFrame: srcFrame });
@@ -7297,7 +7459,10 @@
       fetch('/__review/settled', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(data.payload),
+        body: JSON.stringify({
+          ...data.payload,
+          ...(hasAnyLiveMood() ? { captureMood: effectiveMoodPayload() } : {}),
+        }),
       }).then(async (res) => {
         if (!res.ok) return;
         const result = await res.json();
