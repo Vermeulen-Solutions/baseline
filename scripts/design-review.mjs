@@ -740,12 +740,30 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     const store = readStore(resolvedStore);
 
+    const nextStoreTimestamp = (currentStore) => {
+      let maxMs = 0;
+      for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt]) {
+        const ms = raw ? Date.parse(raw) : 0;
+        if (ms > maxMs) maxMs = ms;
+      }
+      const lastComment = Array.isArray(currentStore.comments) && currentStore.comments.length
+        ? currentStore.comments[currentStore.comments.length - 1]
+        : null;
+      if (lastComment) {
+        for (const raw of [lastComment.createdAt, lastComment.updatedAt, lastComment.sentAt]) {
+          const ms = raw ? Date.parse(raw) : 0;
+          if (ms > maxMs) maxMs = ms;
+        }
+      }
+      return new Date(Math.max(Date.now(), maxMs + 1)).toISOString();
+    };
+
     if (req.method === 'POST' && pathname === '/__review/comments') {
       const clean = sanitizeCommentInput(body);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
       const isVariantKind = clean.kind === 'insert' || clean.kind === 'remix';
       const sendNow = isVariantKind && body.sendNow === true;
-      const now = new Date().toISOString();
+      const now = nextStoreTimestamp(store);
       const comment = {
         id: `c-${store.nextId}`,
         status: 'open',
@@ -771,7 +789,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if ('direction' in body) store.direction = sendClean.direction;
       if ('mark' in body) store.mark = sendClean.mark;
       if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
-      store.lastSentAt = new Date().toISOString();
+      store.lastSentAt = nextStoreTimestamp(store);
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
@@ -789,7 +807,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       } catch (error) {
         return sendJson(res, 400, { error: error.message });
       }
-      const now = new Date().toISOString();
+      const now = nextStoreTimestamp(store);
       const summary = body.action === 'keep'
         ? `Keep variant ${String(body.key || '').toUpperCase()} for remix ${id} (${manifest.sectionLabel || manifest.sectionSelector || 'section'})`
         : body.action === 'iterate'
@@ -1170,7 +1188,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 async function waitCommand(options) {
   const start = readStore(options.store);
   const startSent = start.lastSentAt;
-  const startVariantReq = start.lastVariantRequestAt;
+  let startVariantReq = start.lastVariantRequestAt;
   const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
 
   while (Date.now() <= deadline) {
@@ -1195,20 +1213,22 @@ async function waitCommand(options) {
         const sentMs = Date.parse(c.sentAt) || 0;
         return !startVariantMs || sentMs > startVariantMs;
       });
-      const scoped = dispatched.length
-        ? dispatched
-        : current.comments.filter((c) => isActiveStatus(c.status) && (c.kind === 'insert' || c.kind === 'remix') && Boolean(c.sentAt));
-      const ids = scoped.map((c) => c.id);
+      if (!dispatched.length) {
+        startVariantReq = current.lastVariantRequestAt;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
+      const ids = dispatched.map((c) => c.id);
       if (options.json) {
         console.log(JSON.stringify({
           reason: 'variant-request',
           ids,
           lastVariantRequestAt: current.lastVariantRequestAt,
-          comments: scoped,
+          comments: dispatched,
         }, null, 2));
       } else {
-        const header = `Scoped realtime variant request (${ids.join(', ') || 'variant'}): generate these variants immediately without acting on other unsent draft notes.`;
-        console.log(`${header}\n\n${formatText(scoped, options.store, null)}`);
+        const header = `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
+        console.log(`${header}\n\n${formatText(dispatched, options.store, null)}`);
       }
       return;
     }
@@ -1235,7 +1255,7 @@ async function main() {
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
-      '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>]',
+      '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>] [--json]',
     ].join('\n'));
     return;
   }

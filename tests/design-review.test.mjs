@@ -3236,6 +3236,78 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     assert.match(textOut, new RegExp(`Scoped realtime variant request \\(${remixComment.id}\\)`));
     assert.match(textOut, /Remix Hero now/);
     assert.doesNotMatch(textOut, /Draft note stays unsent/);
+
+    // 5. Monotonic timestamps: rapid Send -> Queue with review ALWAYS keeps createdAt > lastSentAt,
+    // and rapid back-to-back Generate now strictly advances lastVariantRequestAt.
+    const rapidSendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rapidSendRes.status, 200);
+    const afterRapidSend = (await rapidSendRes.json()).store;
+    const rapidQueueRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'insert',
+        sendNow: false,
+        page: '/',
+        selector: '#hero',
+        label: 'New Comparison section',
+        insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'Comparison' },
+        text: 'Queued right after send',
+      }),
+    });
+    assert.equal(rapidQueueRes.status, 201);
+    const { comment: rapidQueued } = await rapidQueueRes.json();
+    assert.ok(Date.parse(rapidQueued.createdAt) > Date.parse(afterRapidSend.lastSentAt), 'Queue with review created immediately after Send must have createdAt > lastSentAt');
+
+    const prevVarTs = readStore(storePath).lastVariantRequestAt;
+    const rapidGenRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'insert',
+        sendNow: true,
+        page: '/',
+        selector: '#hero',
+        label: 'New CTA section',
+        insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'Call to action' },
+        text: 'Immediate CTA',
+      }),
+    });
+    assert.equal(rapidGenRes.status, 201);
+    const { comment: rapidGen } = await rapidGenRes.json();
+    assert.ok(Date.parse(rapidGen.sentAt) > Date.parse(prevVarTs), 'Back-to-back Generate now must strictly advance lastVariantRequestAt');
+
+    // 6. If a newly dispatched Generate now is dismissed before wait polls, wait must NOT re-dispatch older pre-wait variant requests.
+    let transientWaitExited = false;
+    const transientWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '3'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    transientWaiter.on('exit', () => { transientWaitExited = true; });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const transientRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'insert',
+        sendNow: true,
+        page: '/',
+        selector: '#hero',
+        label: 'Transient section',
+        insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'FAQ' },
+        text: 'Dismissed immediately',
+      }),
+    });
+    const { comment: transientComment } = await transientRes.json();
+    await fetch(`${base}/__review/comments/${encodeURIComponent(transientComment.id)}`, {
+      method: 'PATCH',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'dismissed' }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(transientWaitExited, false, 'wait must not wake with stale pre-wait variant requests when a transient Generate now was already dismissed');
+    transientWaiter.kill();
   } finally {
     server.closeAllConnections?.();
     server.close();
@@ -4639,13 +4711,14 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     const storePath = path.join(dir, 'audit', 'review-comments.json');
     mkdirSync(path.join(dir, 'public'), { recursive: true });
     mkdirSync(path.join(dir, 'src', 'styles'), { recursive: true });
-    writeFileSync(path.join(dir, 'src', 'styles', 'global.css'), ':root { --spacing-2xs: 12px; --spacing-s: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; }\n[data-ground="kraft"] { background: #dfd5c4; color: #1b1917; }\n');
+    writeFileSync(path.join(dir, 'src', 'styles', 'global.css'), ':root { --spacing-2xs: 12px; --spacing-s: 24px; --spacing-grid: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; --radius-pill: 9999px; }\n[data-ground="kraft"] { background: #dfd5c4; color: #1b1917; }\n');
     writeFileSync(path.join(dir, 'public', 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><style>
-      :root { --color-page: #f5f2eb; --color-surface: #fff; --color-text: #18181b; --color-muted: #52525b; --color-action: #1d4ed8; --color-on-action: #fff; --spacing-2xs: 12px; --spacing-s: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; }
+      :root { --color-page: #f5f2eb; --color-surface: #fff; --color-text: #18181b; --color-muted: #52525b; --color-action: #1d4ed8; --color-on-action: #fff; --spacing-2xs: 12px; --spacing-s: 24px; --spacing-grid: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; --radius-pill: 9999px; }
       body { margin: 0; font-family: system-ui, sans-serif; background: var(--color-page); color: var(--color-text); }
       section { padding: var(--spacing-section) 24px; }
       h1 { font-size: var(--text-step-3); padding: 14px; margin: 0 0 12px; }
     </style></head><body><main><section id="hero" aria-label="Hero"><h1 id="hero-heading">Studio Hero</h1><p id="lead">Short intro copy.</p></section><section id="work" aria-label="Selected Work"><h2>Selected Work</h2><p>Case studies.</p></section></main></body></html>`);
+    writeFileSync(path.join(dir, 'public', 'about.html'), '<!doctype html><html><body><main><section id="about" aria-label="About"><h1>About</h1></section></main></body></html>');
 
     const server = createReviewServer({ dir: path.join(dir, 'public'), root: dir, port: 0, store: storePath, reviewMode: 'harden' });
     let browser;
@@ -4733,6 +4806,64 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.mouse.click(h1Box2.x + h1Box2.width / 2, h1Box2.y + h1Box2.height / 2);
       await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
       assert.match(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__label').innerText(), /= var\(--spacing-2xs\)/);
+
+      // Tying inline token (--spacing-grid tying --spacing-s at 24px) and clamped radius token (--radius-pill at 9999px) still report snapped accurately
+      await page.evaluate(() => {
+        const h1 = document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-heading');
+        if (h1) {
+          h1.style.setProperty('padding', 'var(--spacing-grid)');
+          h1.style.setProperty('border-radius', 'var(--radius-pill)');
+        }
+      });
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.mouse.click(h1Box2.x + h1Box2.width / 2, h1Box2.y + h1Box2.height / 2);
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"][data-nearest-token="--spacing-grid"]');
+      assert.match(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__label').innerText(), /= var\(--spacing-grid\)/);
+      assert.equal(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="border-radius"]').getAttribute('data-snapped'), 'true');
+      assert.match(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="border-radius"] .dial-snap__label').innerText(), /= var\(--radius-pill\)/);
+
+      // Inspect -> Replay while Pick element is armed disarms both Dual iframes, aria-pressed, and mode-hint
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.click('#inspect-btn');
+      await page.click('#replay-btn');
+      await page.waitForFunction(() => document.getElementById('tune-pick-btn')?.getAttribute('aria-pressed') === 'false');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true);
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        const p = document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(d && p && !d.state.tunePickMode && !p.state.tunePickMode);
+      });
+
+      // Route navigation while Pick element is armed disarms Pick element cleanly
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.click('#route-label');
+      await page.fill('#route-input', '/about.html');
+      await page.press('#route-input', 'Enter');
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true);
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('about'));
+      await page.click('#route-label');
+      await page.fill('#route-input', '/');
+      await page.press('#route-input', 'Enter');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-heading'));
+
+      // Switching viewport Dual -> 1440 while Pick element is armed also disarms Pick element cleanly
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.click('button[data-w="1440"]');
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true);
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        const p = document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(d && p && !d.state.tunePickMode && !p.state.tunePickMode);
+      });
+      await page.click('#dual-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay'));
+
       await page.click('#tune-close');
       const statesAfterClose = await getDualOverlayStates();
       assert.equal(statesAfterClose.desktop?.tunePickMode, false);
@@ -4835,6 +4966,26 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForSelector('#remix-pending[data-state="queued"]:not([hidden])');
       assert.match(await page.locator('#remix-pending-text').innerText(), /^Queued: Remix .* \(Send\)$/);
       await page.waitForFunction(() => document.getElementById('dock-unsent')?.textContent === '2');
+
+      // Labels already starting with "Remix" must never duplicate "Remix Remix ..."
+      const dupLabelRes = await fetch(`${base}/__review/comments`, {
+        method: 'POST',
+        headers: { Origin: base, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'remix',
+          sendNow: false,
+          page: '/',
+          selector: '#work',
+          label: 'Remix Hero',
+          sectionLabel: 'Remix Hero',
+          text: 'Check deduplicated prefix',
+        }),
+      });
+      assert.equal(dupLabelRes.status, 201);
+      await page.waitForFunction(() => document.getElementById('remix-pending-text')?.textContent === 'Queued: Remix Hero (Send)');
+      const dupId = (await dupLabelRes.json()).comment.id;
+      execFileSync(process.execPath, [SCRIPT, 'ack', dupId, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => document.getElementById('remix-pending-text')?.textContent === 'Remixing Hero...');
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(errors, []);

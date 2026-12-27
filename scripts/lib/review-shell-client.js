@@ -404,6 +404,8 @@
 
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
     const p = pathOverride || currentPath();
+    const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || Boolean(pathOverride);
+    if (layoutChanged) disarmTunePick();
     lastPath = p;
     viewMode = 'page';
     dualMode = Boolean(nextDual);
@@ -831,6 +833,7 @@
   const navigateRoute = (raw) => {
     let p = String(raw || '/').trim();
     if (!p.startsWith('/')) p = '/' + p;
+    disarmTunePick();
     lastPath = p;
     label.textContent = p;
     closePops();
@@ -986,14 +989,19 @@
       delete snapEl.dataset.snapped;
       return;
     }
-    const nearest = findNearestToken(valuePx, candidates);
+    const matchedSnapped = snappedToken && Array.isArray(candidates)
+      ? candidates.find((item) => item && item.name === snappedToken && Number.isFinite(Number(item.px)))
+      : null;
+    const nearest = matchedSnapped
+      ? { name: matchedSnapped.name, px: Math.round(Number(matchedSnapped.px) * 100) / 100, delta: 0, exact: true }
+      : findNearestToken(valuePx, candidates);
     if (!nearest) {
       snapEl.hidden = true;
       snapEl.innerHTML = '';
       delete snapEl.dataset.snapped;
       return;
     }
-    const isSnapped = snappedToken === nearest.name;
+    const isSnapped = Boolean(matchedSnapped) || snappedToken === nearest.name;
     snapEl.hidden = false;
     snapEl.dataset.snapped = String(isSnapped);
     snapEl.dataset.nearestToken = nearest.name;
@@ -3460,7 +3468,7 @@
       if (!res.ok) return;
       const store = await res.json();
       renderNotes(store);
-      updatePendingIndicator(store);
+      updatePendingIndicator(lastStore || store);
     } catch {}
   };
 
@@ -3489,8 +3497,9 @@
     const isInsert = pending.kind === 'insert';
     const rawLabel = isInsert
       ? (pending.insertSpec?.sectionType || 'section')
-      : (pending.sectionLabel || pending.label || '');
-    const remixSubject = rawLabel && !/^remix$/i.test(rawLabel) ? ('Remix ' + rawLabel) : 'Remix';
+      : String(pending.sectionLabel || pending.label || '').trim();
+    const remixCleanLabel = rawLabel.replace(/^remix\s+/i, '').trim();
+    const remixSubject = rawLabel ? (/^remix\b/i.test(rawLabel) ? rawLabel : ('Remix ' + rawLabel)) : 'Remix';
     const subject = isInsert ? rawLabel : remixSubject;
 
     remixPendingEl.dataset.state = state;
@@ -3509,7 +3518,7 @@
       remixPendingEl.hidden = false;
       return;
     }
-    const activePrefix = isInsert ? ('Adding ' + rawLabel + '...') : ('Remixing ' + (rawLabel || 'section') + '...');
+    const activePrefix = isInsert ? ('Adding ' + rawLabel + '...') : ('Remixing ' + (remixCleanLabel || 'section') + '...');
     const started = Date.parse(pending.updatedAt || pending.createdAt || '') || Date.now();
     const tick = () => {
       const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -3544,7 +3553,7 @@
       if (!res.ok) return;
       const store = await res.json();
       renderNotes(store);
-      updatePendingIndicator(store);
+      updatePendingIndicator(lastStore || store);
     } catch {}
   };
 
@@ -3555,7 +3564,7 @@
       try {
         const store = JSON.parse(ev.data);
         renderNotes(store);
-        updatePendingIndicator(store);
+        updatePendingIndicator(lastStore || store);
         for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-store', store });
         if (viewMode === 'site' && siteRoutes.length) {
           const active = (store.comments || []).filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
@@ -3889,8 +3898,7 @@
       if (ob) ob.setAttribute('aria-pressed', 'false');
       for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: cmd, enabled: false });
     }
-    if (tunePickBtn) tunePickBtn.setAttribute('aria-pressed', 'false');
-    for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+    disarmTunePick();
     setModeHint('');
     syncRemixEmpty();
   };
@@ -4110,8 +4118,7 @@
               if (ob) ob.setAttribute('aria-pressed', 'false');
             }
           }
-          if (tunePickBtn) tunePickBtn.setAttribute('aria-pressed', 'false');
-          for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+          disarmTunePick({ clearHint: false });
           if (cmd === 'remix') { selectTab('remix'); setModeHint('Click a section or block · Esc exits'); }
           else if (cmd === 'pick') { selectTab('notes'); setModeHint('Click any element or drag · Esc exits'); }
           else if (cmd === 'copy-edit') { setModeHint('Click heading/text · Enter saves · Esc cancels'); }
@@ -4140,6 +4147,7 @@
       const b = document.querySelector('[data-cmd="' + cmd + '"]');
       if (b) b.setAttribute('aria-pressed', 'false');
     }
+    disarmTunePick();
     setModeHint('');
     const f = activeFrame();
     try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
