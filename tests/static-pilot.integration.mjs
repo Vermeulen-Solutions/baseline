@@ -242,6 +242,12 @@ try {
   const drawerNode = fixtureNodes.find(node => node.tagName === 'dialog' && attr(node, 'id') === 'specimen-drawer-end');
   assert.ok(drawerNode, 'Drawer specimen rendered on static styleguide');
   assert.equal(attr(drawerNode, 'data-modal-variant'), 'drawer-end');
+  const carouselNode = fixtureNodes.find(node => node.tagName === 'section' && attr(node, 'id') === 'specimen-carousel');
+  assert.ok(carouselNode, 'Carousel specimen rendered on static styleguide');
+  assert.equal(attr(carouselNode, 'data-carousel-layout'), 'reel');
+  assert.equal(attr(carouselNode, 'data-carousel-indicators'), 'true');
+  const carouselRtlNode = fixtureNodes.find(node => node.tagName === 'section' && attr(node, 'id') === 'specimen-carousel-rtl');
+  assert.ok(carouselRtlNode, 'RTL Carousel specimen rendered on static styleguide');
   const breadcrumbsNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-breadcrumbs');
   assert.ok(breadcrumbsNode, 'Breadcrumbs specimen rendered on static styleguide');
   const paginationNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-pagination');

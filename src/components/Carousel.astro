@@ -1,0 +1,547 @@
+---
+/**
+ * Opt-in accessible Carousel primitive upgrading `.reel-snap`.
+ *
+ * - Builds on native CSS `scroll-snap` so slides remain horizontally scrollable
+ *   and keyboard-accessible (`tabindex="0"`) with 0 KB of client JavaScript.
+ * - Progressively reveals WCAG 2.5.1 / 2.5.7 single-press previous/next
+ *   buttons with `aria-disabled` boundary states (preserving keyboard focus at
+ *   both ends), track and indicator keyboard navigation, RTL-safe horizontal
+ *   scrolling across Chromium/Firefox/WebKit, optional slide counter and
+ *   indicators announced via `Announcer` (with an internal polite live-region
+ *   fallback), `prefers-reduced-motion` instant scroll, and `AbortSignal`
+ *   teardown across Astro View Transitions and BFCache restoration.
+ * - Open default and `header` slots let each site own slides, typography,
+ *   surfaces, and layout density.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import {
+  normalizeCarouselAlign,
+  normalizeCarouselControlsPosition,
+  normalizeCarouselLayout,
+  resolveCarouselLabels,
+  sanitizeCarouselId,
+  type CarouselAlign,
+  type CarouselControlsPosition,
+  type CarouselLabels,
+  type CarouselLayout,
+} from '../lib/carousel';
+
+export interface Props extends Omit<HTMLAttributes<'section'>, 'children'> {
+  /** Required unique ID for the carousel region (`aria-controls`, controller lookup). */
+  id: string;
+  /** Convenience shorthand for `labels.carousel` (`aria-label`). */
+  label?: string;
+  /** Element ID of a visible heading naming the carousel (`aria-labelledby`). */
+  labelledBy?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<CarouselLabels>;
+  /** Root element tag (`'section'` default; `'div'` emits `role="region"`). */
+  as?: 'section' | 'div';
+  /** Track sizing preset: `'reel'` (multi-item snap reel) or `'single'` (100%-width slides). */
+  layout?: CarouselLayout;
+  /** Snap alignment for slides (`'start'` default or `'center'`). */
+  align?: CarouselAlign;
+  /** Render single-press previous/next buttons when JS enhances the carousel (default `true`). */
+  showControls?: boolean;
+  /** Render the visual slide counter (`1 / N`) in the controls bar (default `true`). */
+  showCounter?: boolean;
+  /** Render clickable slide indicator buttons when JS enhances the carousel (default `false`). */
+  showIndicators?: boolean;
+  /** Place the controls bar below (`'bottom'`, default) or above (`'top'`) the track. */
+  controlsPosition?: CarouselControlsPosition;
+  /** ID of the page's shared `Announcer` component (default `'site-announcer'`). */
+  announcerId?: string;
+  class?: string;
+}
+
+const {
+  id,
+  label,
+  labelledBy,
+  labels: labelOverrides,
+  as = 'section',
+  layout = 'reel',
+  align = 'start',
+  showControls = true,
+  showCounter = true,
+  showIndicators = false,
+  controlsPosition = 'bottom',
+  announcerId = 'site-announcer',
+  'aria-label': ariaLabelAttr,
+  'aria-labelledby': ariaLabelledByAttr,
+  class: className,
+  ...rest
+} = Astro.props as Props;
+
+if (!id || !id.trim()) {
+  throw new Error('Carousel component requires an explicit "id" prop.');
+}
+
+const safeId = sanitizeCarouselId(id);
+const trackId = `${safeId}-track`;
+const resolvedLayout = normalizeCarouselLayout(layout);
+const resolvedAlign = normalizeCarouselAlign(align);
+const resolvedControlsPosition = normalizeCarouselControlsPosition(controlsPosition);
+const resolvedLabels = resolveCarouselLabels(
+  labelOverrides,
+  label ?? (typeof ariaLabelAttr === 'string' ? ariaLabelAttr : undefined),
+);
+
+const trimmedLabelledBy =
+  (typeof labelledBy === 'string' ? labelledBy.trim() : '') ||
+  (typeof ariaLabelledByAttr === 'string' ? ariaLabelledByAttr.trim() : '');
+const ariaLabelledBy = trimmedLabelledBy || undefined;
+const ariaLabel = !ariaLabelledBy ? resolvedLabels.carousel : undefined;
+
+if (!ariaLabelledBy && !ariaLabel) {
+  throw new Error(
+    `Carousel "${safeId}" requires an accessible name via "label", "labelledBy", or "labels.carousel".`,
+  );
+}
+
+const RootTag = as === 'div' ? 'div' : 'section';
+const rootRole = as === 'div' ? 'region' : undefined;
+const hasHeaderSlot = Astro.slots.has('header');
+const hasControlsBar = Boolean(showControls || showCounter || showIndicators);
+const trimmedAnnouncerId = typeof announcerId === 'string' ? announcerId.trim() : '';
+---
+
+<RootTag
+  id={safeId}
+  class:list={['carousel', className]}
+  role={rootRole}
+  aria-roledescription={resolvedLabels.roleDescription}
+  aria-labelledby={ariaLabelledBy}
+  aria-label={ariaLabel}
+  data-carousel-root
+  data-carousel-id={safeId}
+  data-carousel-layout={resolvedLayout}
+  data-carousel-align={resolvedAlign}
+  data-carousel-controls-position={resolvedControlsPosition}
+  data-carousel-indicators={showIndicators ? 'true' : 'false'}
+  data-carousel-announcer={trimmedAnnouncerId}
+  data-carousel-label-slide-role={resolvedLabels.slideRoleDescription}
+  data-carousel-label-go-to={resolvedLabels.goToSlide}
+  data-carousel-label-status={resolvedLabels.status}
+  data-carousel-label-counter={resolvedLabels.counter}
+  {...rest}
+>
+  {(hasHeaderSlot || (hasControlsBar && resolvedControlsPosition === 'top')) && (
+    <div class="carousel__header">
+      {hasHeaderSlot && (
+        <div class="carousel__header-content">
+          <slot name="header" />
+        </div>
+      )}
+      {hasControlsBar && resolvedControlsPosition === 'top' && (
+        <div class="carousel__controls" data-carousel-controls hidden>
+          {showControls && (
+            <div class="carousel__actions">
+              <button
+                type="button"
+                class="carousel__button carousel__button--prev"
+                aria-label={resolvedLabels.previous}
+                aria-controls={trackId}
+                aria-disabled="true"
+                data-carousel-prev
+              >
+                <svg
+                  class="carousel__icon"
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M10 3.5L5.5 8L10 12.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="carousel__button carousel__button--next"
+                aria-label={resolvedLabels.next}
+                aria-controls={trackId}
+                data-carousel-next
+              >
+                <svg
+                  class="carousel__icon"
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M6 3.5L10.5 8L6 12.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          )}
+          {showIndicators && (
+            <div
+              class="carousel__indicators"
+              role="group"
+              aria-label={resolvedLabels.indicators}
+              data-carousel-indicators-list
+              hidden
+            ></div>
+          )}
+          {showCounter && (
+            <p class="carousel__counter" aria-hidden="true" data-carousel-counter></p>
+          )}
+        </div>
+      )}
+    </div>
+  )}
+
+  {/* eslint-disable-next-line astro/jsx-a11y/no-noninteractive-tabindex -- Scrollable track must remain keyboard-focusable for WCAG 2.1.1 and axe scrollable-region-focusable, including with JS disabled. */}
+  <div id={trackId} class="carousel__track" tabindex="0" data-carousel-track>
+    <slot />
+  </div>
+
+  {hasControlsBar && resolvedControlsPosition === 'bottom' && (
+    <div class="carousel__controls" data-carousel-controls hidden>
+      {showControls && (
+        <div class="carousel__actions">
+          <button
+            type="button"
+            class="carousel__button carousel__button--prev"
+            aria-label={resolvedLabels.previous}
+            aria-controls={trackId}
+            aria-disabled="true"
+            data-carousel-prev
+          >
+            <svg
+              class="carousel__icon"
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M10 3.5L5.5 8L10 12.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="carousel__button carousel__button--next"
+            aria-label={resolvedLabels.next}
+            aria-controls={trackId}
+            data-carousel-next
+          >
+            <svg
+              class="carousel__icon"
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M6 3.5L10.5 8L6 12.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      )}
+      {showIndicators && (
+        <div
+          class="carousel__indicators"
+          role="group"
+          aria-label={resolvedLabels.indicators}
+          data-carousel-indicators-list
+          hidden
+        ></div>
+      )}
+      {showCounter && (
+        <p class="carousel__counter" aria-hidden="true" data-carousel-counter></p>
+      )}
+    </div>
+  )}
+
+  <div class="carousel__live" aria-live="polite" aria-atomic="true" data-carousel-live></div>
+</RootTag>
+
+<script>
+  import { bindCarouselLifecycle, initCarousels } from '../lib/carousel';
+
+  if (typeof document !== 'undefined') {
+    bindCarouselLifecycle();
+    initCarousels(document);
+  }
+</script>
+
+<style is:global>
+  @layer components {
+    :where(.carousel) {
+      --carousel-gap: var(--grid-gap, var(--layout-grid-gap, var(--spacing-grid)));
+      --carousel-item-width: 20rem;
+      --carousel-slide-size: minmax(min(100%, var(--carousel-item-width)), 1fr);
+      --carousel-scroll-padding: 0px;
+      --carousel-surface: var(--color-surface);
+      --carousel-text: var(--color-text);
+      --carousel-muted: var(--color-muted);
+      --carousel-border: var(--color-border);
+      --carousel-border-strong: var(--color-border-strong);
+      --carousel-action: var(--color-action);
+      --carousel-on-action: var(--color-on-action);
+      --carousel-focus: var(--color-focus);
+      --carousel-control-radius: var(--radius-control);
+      --carousel-pill-radius: var(--radius-pill, 9999px);
+      --carousel-control-size: 2.75rem;
+      --carousel-indicator-size: 2.25rem;
+
+      display: grid;
+      gap: var(--spacing-xs);
+      margin: 0;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    @media (pointer: coarse) {
+      :where(.carousel) {
+        --carousel-indicator-size: 2.75rem;
+      }
+    }
+
+    :where(.carousel__header) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      min-inline-size: 0;
+    }
+
+    :where(.carousel__header-content) {
+      min-inline-size: 0;
+    }
+
+    :where(.carousel__track) {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: var(--carousel-slide-size);
+      gap: var(--carousel-gap);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: var(--carousel-scroll-padding);
+      padding-block: var(--spacing-2xs);
+      scrollbar-width: thin;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.carousel[data-carousel-layout="single"] .carousel__track) {
+      grid-auto-columns: 100%;
+    }
+
+    :where(.carousel__track > *) {
+      scroll-snap-align: start;
+      min-inline-size: 0;
+    }
+
+    :where(.carousel[data-carousel-align="center"] .carousel__track > *) {
+      scroll-snap-align: center;
+    }
+
+    :where(.carousel__track:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--carousel-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    :where(.carousel__controls) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      min-inline-size: 0;
+    }
+
+    :where(.carousel__controls[hidden]),
+    :where(.carousel__indicators[hidden]) {
+      display: none;
+    }
+
+    :where(.carousel__actions) {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--spacing-2xs);
+    }
+
+    :where(.carousel__button) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: var(--carousel-control-size);
+      min-block-size: var(--carousel-control-size);
+      padding: var(--spacing-3xs);
+      font: inherit;
+      color: var(--carousel-text);
+      background-color: var(--carousel-surface);
+      border: 1px solid var(--carousel-border-strong);
+      border-radius: var(--carousel-control-radius);
+      cursor: pointer;
+    }
+
+    :where(.carousel__button[aria-disabled="true"]),
+    :where(.carousel__button:disabled) {
+      color: var(--carousel-muted);
+      border-color: var(--carousel-border);
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    :where(.carousel__icon) {
+      flex: none;
+      inline-size: 1em;
+      block-size: 1em;
+    }
+
+    :where(.carousel__icon:dir(rtl)),
+    :where([dir="rtl"] .carousel__icon) {
+      transform: scaleX(-1);
+    }
+
+    :where(.carousel__indicators) {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0;
+      min-inline-size: 0;
+    }
+
+    :where(.carousel__indicator) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: var(--carousel-indicator-size);
+      min-block-size: var(--carousel-control-size);
+      padding: 0;
+      background: transparent;
+      border: 0;
+      border-radius: var(--carousel-control-radius);
+      cursor: pointer;
+    }
+
+    :where(.carousel__indicator-dot) {
+      display: block;
+      inline-size: 0.5rem;
+      block-size: 0.5rem;
+      border-radius: var(--carousel-pill-radius);
+      background-color: var(--carousel-border-strong);
+    }
+
+    :where(.carousel__indicator[aria-current="true"] .carousel__indicator-dot) {
+      inline-size: 1.25rem;
+      background-color: var(--carousel-action);
+    }
+
+    :where(.carousel__counter) {
+      margin: 0;
+      font-size: var(--text-step--1);
+      font-variant-numeric: tabular-nums;
+      color: var(--carousel-muted);
+    }
+
+    :where(.carousel__button:focus-visible),
+    :where(.carousel__indicator:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--carousel-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    :where(.carousel__live) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (hover: hover) {
+      :where(.carousel__button:not(:disabled, [aria-disabled="true"]):hover) {
+        color: var(--carousel-action);
+        border-color: var(--carousel-action);
+        background-color: color-mix(
+          in oklch,
+          var(--carousel-action) 8%,
+          var(--carousel-surface)
+        );
+      }
+
+      :where(.carousel__indicator:not([aria-current="true"]):hover .carousel__indicator-dot) {
+        background-color: var(--carousel-muted);
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.carousel__track) {
+        scroll-behavior: smooth;
+      }
+
+      :where(.carousel__button) {
+        transition:
+          color var(--duration-fast) var(--ease-smooth),
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth);
+      }
+
+      :where(.carousel__indicator-dot) {
+        transition:
+          inline-size var(--duration-fast) var(--ease-smooth),
+          background-color var(--duration-fast) var(--ease-smooth);
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.carousel__button[aria-disabled="true"]),
+      :where(.carousel__button:disabled) {
+        color: GrayText;
+        border-color: GrayText;
+      }
+
+      :where(.carousel__indicator-dot) {
+        border: 1px solid ButtonText;
+        background-color: transparent;
+      }
+
+      :where(.carousel__indicator[aria-current="true"] .carousel__indicator-dot) {
+        background-color: Highlight;
+        border-color: Highlight;
+        forced-color-adjust: none;
+      }
+    }
+  }
+</style>

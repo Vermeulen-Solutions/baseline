@@ -30,6 +30,11 @@
     "sha256": "41696470c4c875036096582778b8bf604cac3510f45f27e72364773277491528"
   },
   {
+    "path": "src/lib/carousel.ts",
+    "reason": "Functional interaction primitive: client controller and pure helpers for accessible CSS scroll-snap Carousel primitive (WCAG 2.5.1/2.5.7 single-press prev/next controls with focus-preserving aria-disabled boundaries, track and indicator keyboard navigation, cross-browser RTL scrollLeft normalization, rapid smooth-scroll chaining, Announcer live announcements with polite fallback, reduced-motion instant scroll, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
+    "sha256": "bbd6a981fffceaab94a4d8a693f10546ec03671e267a2daa833e5047cc03c325"
+  },
+  {
     "path": "src/lib/pagination.ts",
     "reason": "Non-visual wayfinding utility: pure range windowing with single-gap ellipsis suppression, URL resolution and sanitization, and localized label formatting for zero-JS Pagination. Exact LF-normalized source hash.",
     "sha256": "f8ddf8b670fa35e420053ebf18aec8b51b10a92de255a036c71253b2ddf53737"
@@ -68,6 +73,11 @@
     "path": "src/components/Modal.astro",
     "reason": "Functional interaction primitive: opt-in native <dialog> Modal/Drawer primitive supporting modal, drawer-start, drawer-end, and sheet-bottom variants, open trigger/header/body/footer slots, localized labels, native Invoker Commands and optional fallbackHref zero-JS fallback, and low-specificity token-bound styles in @layer components. Exact LF-normalized source hash.",
     "sha256": "425e3d2cde5458d6dded440e76e5d51b98511244c28fe77181437cd4a4311524"
+  },
+  {
+    "path": "src/components/Carousel.astro",
+    "reason": "Functional interaction primitive: opt-in accessible CSS scroll-snap Carousel upgrading .reel-snap with zero-JS keyboard-scrollable track fallback, hidden-until-enhanced WCAG 2.5.1/2.5.7 prev/next buttons, optional counter and indicators, localized labels, RTL-aware chevrons, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
+    "sha256": "2688dee605fb341f189a46c3df85cf021c233b450f7cb0003d09a01d16808959"
   },
   {
     "path": "src/components/Pagination.astro",
@@ -131,8 +141,8 @@
   },
   {
     "path": "src/dev/PrimitivesFixture.astro",
-    "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "6a22867b9a4e86cbc5dd0b574f81dfe9c66b6cea85428fccdf778f3c192be5a7"
+    "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Carousel, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
+    "sha256": "3687ab0d3a4a22cbfb1de6e915c24ff2563c3fa8831b5afa1bc072bfdbfe182c"
   },
   {
     "path": "src/lib/form-transport.ts",
@@ -337,8 +347,8 @@
   },
   {
     "path": "src/dev/styleguide-fixtures.ts",
-    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, Pagination, Breadcrumbs, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "a3d4d51b91cebe447c18edbf18482a9ae2bfbb4bdef6417ac01dc344026dbd12"
+    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, Carousel, Pagination, Breadcrumbs, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "0844bb3bb5c8ef4e393a8720dbd2fbf9c1b314b4f81c6c02d0afb5260bc665e6"
   },
   {
     "path": "src/pages/_styleguide.astro",
@@ -347,8 +357,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "307baf81d2b13774fa707d32191e021661f2b1fe0932939c9c0fbce73c668806"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, the opt-in Carousel scroll-snap reel specimen (LTR and RTL), and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "fab6945eb38cd0431b46f120e80ff3eba2e16b0edc5eaf9de0888dc4392503aa"
   },
   {
     "path": "src/utils/grid-guide.ts",

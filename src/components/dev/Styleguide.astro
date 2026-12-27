@@ -23,6 +23,7 @@ import Callout from '../Callout.astro';
 import Steps from '../Steps.astro';
 import MegaMenu from '../MegaMenu.astro';
 import Modal from '../Modal.astro';
+import Carousel from '../Carousel.astro';
 import Pagination from '../Pagination.astro';
 import Breadcrumbs from '../Breadcrumbs.astro';
 import type { HeadingRecord } from '../../lib/headings';
@@ -276,6 +277,73 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
             </Modal>
           </Cluster>
 
+          <h5>Accessible carousel (scroll-snap reel upgrade)</h5>
+          <p>Native CSS <code>scroll-snap</code> track with 0 KB JS scrollable fallback, progressively enhanced with single-press prev/next controls, <code>aria-disabled</code> boundary states, track keyboard navigation, RTL-safe scrolling, indicators, and <code>Announcer</code> updates.</p>
+          <Carousel
+            id="specimen-carousel"
+            label="Specimen featured highlights"
+            showIndicators={true}
+            announcerId="specimen-announcer"
+            labels={{
+              roleDescription: 'carousel',
+              slideRoleDescription: 'slide',
+              previous: 'Previous slide',
+              next: 'Next slide',
+              indicators: 'Choose a slide',
+              goToSlide: 'Go to slide {current} of {total}',
+              status: 'Slide {current} of {total}',
+              counter: '{current} / {total}',
+            }}
+          >
+            <article class="carousel-specimen-card">
+              <h6>Specimen slide one</h6>
+              <p>Zero-specificity token-bound track upgraded from <code>.reel-snap</code>.</p>
+            </article>
+            <article class="carousel-specimen-card">
+              <h6>Specimen slide two</h6>
+              <p>Single-press buttons satisfy WCAG 2.5.1 and 2.5.7 without requiring swipe gestures.</p>
+            </article>
+            <article class="carousel-specimen-card">
+              <h6>Specimen slide three</h6>
+              <p>Instant scroll honors <code>prefers-reduced-motion: reduce</code> automatically.</p>
+            </article>
+            <article class="carousel-specimen-card">
+              <h6>Specimen slide four</h6>
+              <p>Controllers clean up with <code>AbortSignal</code> across View Transitions swaps.</p>
+            </article>
+          </Carousel>
+          <div dir="rtl" lang="ar">
+            <Carousel
+              id="specimen-carousel-rtl"
+              label="شرائح مميزة"
+              showIndicators={true}
+              announcerId="specimen-announcer"
+              labels={{
+                roleDescription: 'عرض شرائح',
+                slideRoleDescription: 'شريحة',
+                previous: 'الشريحة السابقة',
+                next: 'الشريحة التالية',
+                indicators: 'اختر شريحة',
+                goToSlide: 'الانتقال إلى الشريحة {current} من {total}',
+                status: 'الشريحة {current} من {total}',
+                counter: '{current} / {total}',
+              }}
+            >
+              <article class="carousel-specimen-card">
+                <h6>الشريحة الأولى</h6>
+                <p>التمرير الآمن من اليمين إلى اليسار عبر المتصفحات.</p>
+              </article>
+              <article class="carousel-specimen-card">
+                <h6>الشريحة الثانية</h6>
+                <p>تنقل بلوحة المفاتيح وأزرار سابقة وتالية.</p>
+              </article>
+              <article class="carousel-specimen-card">
+                <h6>الشريحة الثالثة</h6>
+                <p>تحديثات حية عبر المعلن دون تشويش.</p>
+              </article>
+            </Carousel>
+          </div>
+
           <h5>Zero-JS wayfinding (breadcrumbs and pagination)</h5>
           <p>Server-rendered <code>&lt;nav aria-label&gt;</code> and <code>&lt;ol role="list"&gt;</code> trails with 0 KB client JavaScript, localized labels, RTL-aware chevrons, and token-bound zero-specificity styles.</p>
           <Breadcrumbs
@@ -366,5 +434,7 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
   .mega-specimen-col { display:flex; flex-direction:column; gap:var(--spacing-2xs); min-inline-size:0; }
   .mega-specimen-title { margin:0; font-size:var(--text-step--1); color:var(--color-muted); }
   .modal-specimen-actions { display:flex; flex-wrap:wrap; gap:var(--spacing-xs); }
+  .carousel-specimen-card { display:grid; gap:var(--spacing-2xs); padding:var(--spacing-content); border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-surface); }
+  .carousel-specimen-card h6, .carousel-specimen-card p { margin:0; }
 }
 </style>

@@ -16,7 +16,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `EmDashImage`, `EditorialImage`, `PhotoGallery`, `RichText` | EmDash (static has its own `RichText`) | CMS images, Portable Text, justified galleries | [Responsive media](#responsive-media), [PhotoGallery](#justified-photogallery-css-flexbox-engine) |
 | `PartnersPanel`, `LogoTicker` | All | Partner/logo grids and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
 | `Form`, `FormError` | All | Progressively enhanced forms, error summaries | [Forms](#progressively-enhanced-forms), [Form recovery](#form-recovery-and-error-summaries) |
-| `Tabs`, `MegaMenu`, `Modal`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
+| `Tabs`, `MegaMenu`, `Modal`, `Carousel`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
 | `Analytics`, `ConsentBanner`, `VideoEmbed`, `MapEmbed` | All | Consent-aware analytics, click-to-load embeds | [Analytics, consent and embeds](#analytics-consent-and-embeds) |
 | `Heading`, `TableOfContents`, `Pagination`, `Breadcrumbs`, `Callout`, `Steps` | All | Content navigation, wayfinding, and structure | [Content navigation](#content-navigation-and-structured-primitives) |
@@ -522,6 +522,41 @@ import Modal from '../components/Modal.astro';
 - **Triggers, dismissal, and backdrop-drag guard:** Open via the built-in `triggerLabel` button, a custom `slot="trigger"`, any external element carrying `data-modal-open="<id>"`, native HTML Invoker Commands (`commandfor="<id>" command="show-modal"`), or `openModal(id)` from `src/lib/modal.ts`. Inside the dialog, any element with `data-modal-close` (optional return value) closes the dialog; navigational `<a href data-modal-close>` links close without pulling focus back from the link target. `closedBy` accepts `'any'` (default: backdrop click + Escape + close button), `'closerequest'` (Escape + close button only), or `'none'` (explicit close only). When native `HTMLDialogElement.prototype.closedBy` is unavailable, a pointerdown/pointerup backdrop-drag guard prevents text-selection drags onto the backdrop from dismissing the dialog.
 - **Zero-JS fallback, scroll lock, and lifecycle:** Without JavaScript, `fallbackHref` displays an ordinary link while hiding the enhanced trigger button until JavaScript mounts; without `fallbackHref`, the built-in trigger and close buttons carry native `commandfor` / `command` attributes for Invoker-Command browsers, and pure CSS `:has(dialog.modal[open])` locks page scroll. With JavaScript, reference-counted scroll lock handles stacked dialogs with scrollbar-width compensation, restores focus to the invoker (`preventScroll: true`), synchronizes `aria-expanded` on triggers, and tears down cleanly with `AbortSignal` across Astro View Transitions, DOM removal, and BFCache `pagehide`/`pageshow` restoration.
 - **Localization and styling:** Pass localized `labels` (`close`, optional `dialog`) or `closeLabel` on non-English or multilingual sites. Component rules live in `@layer components` using `dialog:where(.modal)` (0,0,1) so they override starter `:where(dialog)` defaults regardless of chunk order while single-class `.modal` rules in a site stylesheet override them directly. Override `--modal-surface`, `--modal-text`, `--modal-muted`, `--modal-border`, `--modal-divider`, `--modal-radius`, `--modal-padding`, `--modal-width`, `--modal-drawer-width`, `--modal-sheet-width`, `--modal-sheet-max-height`, and `--modal-backdrop` with Baseline tokens.
+
+### Accessible Carousel (`Carousel.astro`)
+
+```astro
+---
+import Carousel from '../components/Carousel.astro';
+import Card from '../components/Card.astro';
+---
+
+<Carousel
+  id="featured-works"
+  label="Featured works"
+  showIndicators={true}
+  announcerId="site-announcer"
+  labels={{
+    roleDescription: 'carousel',
+    slideRoleDescription: 'slide',
+    previous: 'Previous slide',
+    next: 'Next slide',
+    indicators: 'Choose a slide',
+    goToSlide: 'Go to slide {current} of {total}',
+    status: 'Slide {current} of {total}',
+    counter: '{current} / {total}',
+  }}
+>
+  <Card title="Oak table" href="/works/oak-table/" />
+  <Card title="Cedar bench" href="/works/cedar-bench/" />
+  <Card title="Ash cabinet" href="/works/ash-cabinet/" />
+</Carousel>
+```
+
+- **Accessible upgrade over `.reel-snap`:** Renders a semantic `<section>` (or `as="div"` with `role="region"`) with localized `aria-roledescription`, required accessible name (`label`, `labelledBy`, or `labels.carousel`), an optional `header` slot, and an open default slot inside a native CSS `scroll-snap` track (`layout="reel"` default for multi-item horizontal reels, or `layout="single"` for full-width single slides; `align="start"` default or `"center"`).
+- **Zero-JS fallback and WCAG 2.5.1 / 2.5.7 controls:** Without JavaScript, the track stays horizontally scrollable with native CSS `scroll-snap` and `tabindex="0"` for keyboard scrolling while the JS-powered controls toolbar remains `hidden` so no inert buttons appear. When JavaScript enhances a multi-slide carousel, the controls bar reveals single-press previous/next buttons (`showControls`, default `true`) that mark boundaries with `aria-disabled="true"` rather than native `disabled` so keyboard focus never drops to `document.body` at the first or last slide. Optional slide counter (`showCounter`, default `true`) and clickable slide indicator buttons (`showIndicators`, default `false`) place controls below (`controlsPosition="bottom"`, default) or above (`"top"`) the track in matching DOM and Tab order.
+- **Keyboard, RTL, reduced motion, and `Announcer`:** When focus is on the track, `ArrowLeft`/`ArrowRight` (mirrored automatically in RTL), `Home`, `End`, `PageUp`, and `PageDown` navigate slides without hijacking keys inside form fields; indicator groups also support RTL-aware arrow, `Home`, and `End` focus movement. The controller normalizes RTL `scrollLeft` across Chromium, Firefox, and WebKit (`negative`, `reverse`, and `default` scroll models), mirrors chevron icons in RTL, chains rapid smooth-scroll button presses without double-targeting, switches to instant scrolling when `prefers-reduced-motion: reduce` is active, and announces user-driven slide changes politely through `Announcer` (`announcerId`, default `'site-announcer'`, falling back to an internal polite live region only when no `Announcer` is mounted).
+- **Localization, tokens, and lifecycle:** Pass localized `labels` on non-English or multilingual sites. Zero-specificity `:where()` rules in `@layer components` keep `margin: 0`, enforce 44px button targets, and expose `--carousel-gap`, `--carousel-item-width`, `--carousel-slide-size`, `--carousel-scroll-padding`, `--carousel-surface`, `--carousel-text`, `--carousel-muted`, `--carousel-border`, `--carousel-border-strong`, `--carousel-action`, `--carousel-on-action`, `--carousel-focus`, `--carousel-control-radius`, and `--carousel-control-size`. Controllers disconnect observers and tear down with `AbortSignal` across Astro View Transitions (`astro:before-swap` / `astro:after-swap` / `astro:page-load`), DOM removal, and BFCache `pageshow` restoration.
 
 ### Copy button and live announcer (`CopyButton.astro`, `Announcer.astro`)
 

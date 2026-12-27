@@ -45,6 +45,7 @@ let containerMod;
 let disclosureMod;
 let paginationMod;
 let breadcrumbsMod;
+let carouselMod;
 
 test.before(async () => {
   // Use a minimal CMS-free configuration (configFile: false) so primitive rendering tests retain isolation
@@ -62,6 +63,7 @@ test.before(async () => {
   disclosureMod = await server.ssrLoadModule('./src/components/Disclosure.astro');
   paginationMod = await server.ssrLoadModule('./src/components/Pagination.astro');
   breadcrumbsMod = await server.ssrLoadModule('./src/components/Breadcrumbs.astro');
+  carouselMod = await server.ssrLoadModule('./src/components/Carousel.astro');
 });
 
 test.after(async () => {
@@ -372,4 +374,80 @@ test('Breadcrumbs renders zero-JS nav/ol, plain-text current item, aria-hidden s
   const currentLink = queryOne(linkedDoc, n => n.tagName === 'a' && getAttr(n, 'aria-current') === 'page');
   assert.ok(currentLink, 'linkCurrent=true renders current crumb as an anchor with aria-current="page"');
   assert.equal(getAttr(currentLink, 'href'), '/docs/');
+});
+
+test('Carousel renders accessible region, zero-JS scrollable track, hidden progressive controls, and validates required props', async () => {
+  const html = await container.renderToString(carouselMod.default, {
+    props: {
+      id: 'works-carousel',
+      label: 'Travaux récents',
+      layout: 'single',
+      align: 'center',
+      controlsPosition: 'top',
+      showIndicators: true,
+      announcerId: 'site-announcer',
+      labels: {
+        roleDescription: 'carrousel',
+        slideRoleDescription: 'diapositive',
+        previous: 'Diapositive précédente',
+        next: 'Diapositive suivante',
+        indicators: 'Choisir une diapositive',
+        goToSlide: 'Aller à la diapositive {current} sur {total}',
+        status: 'Diapositive {current} sur {total}',
+        counter: '{current} / {total}',
+      },
+    },
+    slots: {
+      header: '<h2>Travaux</h2>',
+      default: '<article><p>Un</p></article><article><p>Deux</p></article>',
+    },
+  });
+
+  const doc = parse(html);
+  const root = queryOne(doc, n => n.tagName === 'section' && getAttr(n, 'id') === 'works-carousel');
+  assert.ok(root, 'Carousel renders a semantic <section> by default');
+  assert.equal(getAttr(root, 'aria-label'), 'Travaux récents');
+  assert.equal(getAttr(root, 'aria-roledescription'), 'carrousel');
+  assert.equal(getAttr(root, 'data-carousel-layout'), 'single');
+  assert.equal(getAttr(root, 'data-carousel-align'), 'center');
+  assert.equal(getAttr(root, 'data-carousel-controls-position'), 'top');
+  assert.equal(getAttr(root, 'data-carousel-indicators'), 'true');
+
+  const track = queryOne(root, n => getAttr(n, 'data-carousel-track') !== undefined);
+  assert.ok(track, 'Scrollable track must render');
+  assert.equal(getAttr(track, 'id'), 'works-carousel-track');
+  assert.equal(getAttr(track, 'tabindex'), '0', 'Track must be keyboard-focusable without JS');
+
+  const controls = queryOne(root, n => getAttr(n, 'data-carousel-controls') !== undefined);
+  assert.ok(controls, 'Controls toolbar renders');
+  assert.equal(getAttr(controls, 'hidden'), '', 'JS-powered controls stay hidden until JS mounts');
+
+  const prevBtn = queryOne(controls, n => getAttr(n, 'data-carousel-prev') !== undefined);
+  const nextBtn = queryOne(controls, n => getAttr(n, 'data-carousel-next') !== undefined);
+  assert.equal(getAttr(prevBtn, 'aria-label'), 'Diapositive précédente');
+  assert.equal(getAttr(prevBtn, 'aria-controls'), 'works-carousel-track');
+  assert.equal(getAttr(prevBtn, 'aria-disabled'), 'true');
+  assert.equal(getAttr(nextBtn, 'aria-label'), 'Diapositive suivante');
+  assert.equal(getAttr(nextBtn, 'aria-controls'), 'works-carousel-track');
+
+  // as="div" emits explicit role="region" and labelledBy suppresses aria-label
+  const divHtml = await container.renderToString(carouselMod.default, {
+    props: { id: 'div-carousel', as: 'div', labelledBy: 'external-heading' },
+    slots: { default: '<div>Slide</div>' },
+  });
+  const divRoot = queryOne(parse(divHtml), n => n.tagName === 'div' && getAttr(n, 'id') === 'div-carousel');
+  assert.ok(divRoot);
+  assert.equal(getAttr(divRoot, 'role'), 'region');
+  assert.equal(getAttr(divRoot, 'aria-labelledby'), 'external-heading');
+  assert.equal(getAttr(divRoot, 'aria-label'), undefined);
+
+  // Missing id or accessible name fails loudly
+  await assert.rejects(
+    () => container.renderToString(carouselMod.default, { props: { id: '', label: 'Test' } }),
+    /explicit "id"/,
+  );
+  await assert.rejects(
+    () => container.renderToString(carouselMod.default, { props: { id: 'unnamed' } }),
+    /accessible name/,
+  );
 });

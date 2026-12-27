@@ -10,6 +10,7 @@ import Callout from '../components/Callout.astro';
 import Steps from '../components/Steps.astro';
 import MegaMenu from '../components/MegaMenu.astro';
 import Modal from '../components/Modal.astro';
+import Carousel from '../components/Carousel.astro';
 import Pagination from '../components/Pagination.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import { ClientRouter } from 'astro:transitions';
@@ -398,6 +399,113 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
             Target coverage verified for double-encoded literal percent strings.
           </p>
 
+          <section class="carousel-fixture flow" aria-label="Carousel fixtures">
+            <Carousel
+              id="fixture-carousel-reel"
+              label="Fixture card reel carousel"
+              showIndicators={true}
+              announcerId="site-announcer"
+              labels={{
+                roleDescription: 'carousel',
+                slideRoleDescription: 'slide',
+                previous: 'Previous slide',
+                next: 'Next slide',
+                indicators: 'Choose a slide',
+                goToSlide: 'Go to slide {current} of {total}',
+                status: 'Slide {current} of {total}',
+                counter: '{current} / {total}',
+              }}
+            >
+              <article class="carousel-fixture-slide" id="reel-slide-1">
+                <h3>Slide One</h3>
+                <p>First card in the accessible scroll-snap reel with long-unbroken-token-for-320px-reflow-verification.</p>
+                <a href="#section-architecture">Read slide one</a>
+              </article>
+              <article class="carousel-fixture-slide" id="reel-slide-2">
+                <h3>Slide Two</h3>
+                <p>Second card demonstrating single-press prev/next controls and keyboard track navigation.</p>
+                <a href="#section-primitives">Read slide two</a>
+              </article>
+              <article class="carousel-fixture-slide" id="reel-slide-3">
+                <h3>Slide Three</h3>
+                <p>Third card proving rapid click chaining and boundary state synchronization.</p>
+                <a href="#section-execution">Read slide three</a>
+              </article>
+              <article class="carousel-fixture-slide" id="reel-slide-4">
+                <h3>Slide Four</h3>
+                <p>Fourth card testing indicator selection and live Announcer updates.</p>
+                <a href="#section-architecture">Read slide four</a>
+              </article>
+              <article class="carousel-fixture-slide" id="reel-slide-5">
+                <h3>Slide Five</h3>
+                <p>Fifth and final card verifying end-boundary aria-disabled focus preservation.</p>
+                <a href="#section-execution">Read slide five</a>
+              </article>
+            </Carousel>
+
+            <Carousel
+              id="fixture-carousel-single"
+              layout="single"
+              controlsPosition="top"
+              showIndicators={true}
+              labelledBy="fixture-single-carousel-heading"
+              announcerId="site-announcer"
+            >
+              <h2 id="fixture-single-carousel-heading" slot="header">Single-slide showcase</h2>
+              <div class="carousel-fixture-slide" id="single-slide-1">
+                <p>Full-width slide 1 of 4 for exact 1:1 slide stepping.</p>
+              </div>
+              <div class="carousel-fixture-slide" id="single-slide-2">
+                <p>Full-width slide 2 of 4 for reduced-motion instant scrolling.</p>
+              </div>
+              <div class="carousel-fixture-slide" id="single-slide-3">
+                <p>Full-width slide 3 of 4 for Home/End keyboard jumps.</p>
+              </div>
+              <div class="carousel-fixture-slide" id="single-slide-4">
+                <p>Full-width slide 4 of 4 at the end boundary.</p>
+              </div>
+            </Carousel>
+
+            <div dir="rtl" lang="ar" id="fixture-carousel-rtl-host">
+              <Carousel
+                id="fixture-carousel-rtl"
+                layout="single"
+                showIndicators={true}
+                announcerId="site-announcer"
+                labels={{
+                  carousel: 'عرض شرائح من اليمين إلى اليسار',
+                  roleDescription: 'عرض شرائح',
+                  slideRoleDescription: 'شريحة',
+                  previous: 'الشريحة السابقة',
+                  next: 'الشريحة التالية',
+                  indicators: 'اختر شريحة',
+                  goToSlide: 'الانتقال إلى الشريحة {current} من {total}',
+                  status: 'الشريحة {current} من {total}',
+                  counter: '{current} / {total}',
+                }}
+              >
+                <article class="carousel-fixture-slide" id="rtl-slide-1">
+                  <h3>الشريحة الأولى</h3>
+                  <p>محتوى الشريحة الأولى للتحقق من التمرير الآمن.</p>
+                </article>
+                <article class="carousel-fixture-slide" id="rtl-slide-2">
+                  <h3>الشريحة الثانية</h3>
+                  <p>محتوى الشريحة الثانية مع عكس الأسهم والأزرار.</p>
+                </article>
+                <article class="carousel-fixture-slide" id="rtl-slide-3">
+                  <h3>الشريحة الثالثة</h3>
+                  <p>محتوى الشريحة الثالثة عند نهاية المسار.</p>
+                </article>
+              </Carousel>
+            </div>
+
+            <Carousel id="fixture-carousel-one" label="Single item carousel" showIndicators={true}>
+              <article class="carousel-fixture-slide" id="one-slide-1">
+                <p>Only slide: controls stay hidden.</p>
+              </article>
+            </Carousel>
+          </section>
+
           <section class="wayfinding-fixture flow" aria-label="Wayfinding fixtures">
             <Breadcrumbs
               id="fixture-breadcrumbs"
@@ -510,6 +618,21 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
       display: flex;
       flex-wrap: wrap;
       gap: var(--spacing-xs);
+    }
+
+    .carousel-fixture-slide {
+      display: grid;
+      gap: var(--spacing-2xs);
+      padding: var(--spacing-content);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      background: var(--color-surface);
+      overflow-wrap: anywhere;
+    }
+
+    .carousel-fixture-slide h3,
+    .carousel-fixture-slide p {
+      margin: 0;
     }
   }
 </style>
