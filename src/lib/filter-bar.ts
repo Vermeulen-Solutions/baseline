@@ -651,6 +651,30 @@ export function isFilterStateActive(
 }
 
 /**
+ * Returns `true` when two normalized `FilterBarState` objects have identical
+ * active filter selections and (when sorting is enabled) identical sort values.
+ */
+export function areFilterStatesEqual(
+  a: FilterBarState,
+  b: FilterBarState,
+  facets: readonly NormalizedFacetConfig[],
+  hasSort = false,
+): boolean {
+  if (hasSort && nonEmpty(a.sort) !== nonEmpty(b.sort)) {
+    return false;
+  }
+  for (const facet of facets) {
+    const listA = a.filters[facet.param] ?? [];
+    const listB = b.filters[facet.param] ?? [];
+    if (listA.length !== listB.length) return false;
+    for (let i = 0; i < listA.length; i += 1) {
+      if (listA[i] !== listB[i]) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Evaluates whether an item (with per-facet token arrays) matches all active
  * facets in `state`. Different facets combine with AND; within a multi-select
  * facet, `matchMode === 'all'` requires every selected token while `'any'`
@@ -856,7 +880,13 @@ function discoverExtraFacets(
   const known = new Set(existing.map((f) => f.param));
   const discovered = new Map<string, NormalizedFacetConfig>();
 
-  const register = (paramRaw: string | null, valueRaw: string | null, isCheckbox: boolean) => {
+  const register = (
+    paramRaw: string | null,
+    valueRaw: string | null,
+    isCheckbox: boolean,
+    matchModeRaw?: string | null,
+    allValueRaw?: string | null,
+  ) => {
     const param = sanitizeFilterParam(paramRaw || '');
     if (!param || known.has(param)) return;
     let entry = discovered.get(param);
@@ -864,13 +894,18 @@ function discoverExtraFacets(
       entry = {
         param,
         multiple: isCheckbox,
-        matchMode: 'any',
-        allValue: 'all',
+        matchMode: normalizeFilterBarMatchMode(matchModeRaw),
+        allValue: normalizeOptionValue(allValueRaw || 'all') || 'all',
         optionValues: [],
       };
       discovered.set(param, entry);
     }
     if (isCheckbox) entry.multiple = true;
+    if (matchModeRaw) entry.matchMode = normalizeFilterBarMatchMode(matchModeRaw);
+    if (allValueRaw) {
+      const normalizedAll = normalizeOptionValue(allValueRaw);
+      if (normalizedAll) entry.allValue = normalizedAll;
+    }
     const val = normalizeOptionValue(valueRaw);
     if (val && !entry.optionValues.includes(val)) {
       entry.optionValues.push(val);
@@ -882,25 +917,29 @@ function discoverExtraFacets(
       el.getAttribute('data-filter-facet'),
       el.getAttribute('data-filter-value') ?? (el as HTMLButtonElement).value,
       el.getAttribute('data-filter-multiple') === 'true',
+      el.getAttribute('data-filter-match-mode'),
+      el.getAttribute('data-filter-all-value'),
     );
   });
 
   root.querySelectorAll<HTMLElement>('[data-filter-bar-input][data-filter-facet]').forEach((el) => {
     const tag = el.tagName?.toLowerCase();
     const param = el.getAttribute('data-filter-facet');
+    const matchMode = el.getAttribute('data-filter-match-mode');
+    const allValue = el.getAttribute('data-filter-all-value');
     if (tag === 'select') {
       const select = el as HTMLSelectElement;
       const opts = Array.from(select.options ?? []);
       if (opts.length === 0) {
-        register(param, select.value, Boolean(select.multiple));
+        register(param, select.value, Boolean(select.multiple), matchMode, allValue);
       } else {
         for (const opt of opts) {
-          register(param, opt.value, Boolean(select.multiple));
+          register(param, opt.value, Boolean(select.multiple), matchMode, allValue);
         }
       }
     } else {
       const input = el as HTMLInputElement;
-      register(param, input.value, input.type === 'checkbox');
+      register(param, input.value, input.type === 'checkbox', matchMode, allValue);
     }
   });
 
@@ -930,6 +969,8 @@ export class FilterBarController {
   private readonly lifetime = new AbortController();
   private readonly initialItemOrder = new WeakMap<HTMLElement, number>();
   private nextOrderIndex = 0;
+  private boundExternalEmptyEl: HTMLElement | null = null;
+  private singleButtonFacetParam = '';
 
   private formEl: HTMLFormElement | null = null;
   private sortFormEl: HTMLFormElement | null = null;
@@ -948,7 +989,9 @@ export class FilterBarController {
     this.id = nonEmpty(root.getAttribute('data-filter-bar-id')) || nonEmpty(root.id) || 'filter-bar';
     this.mode = normalizeFilterBarMode(root.getAttribute('data-filter-bar-mode'));
     this.targetId = nonEmpty(root.getAttribute('data-filter-bar-target'));
-    this.emptyId = nonEmpty(root.getAttribute('data-filter-bar-empty'));
+    this.emptyId =
+      nonEmpty(root.getAttribute('data-filter-bar-empty-id')) ||
+      nonEmpty(root.getAttribute('data-filter-bar-empty'));
     this.announcerId = nonEmpty(root.getAttribute('data-filter-bar-announcer'));
     this.syncUrl = root.getAttribute('data-filter-bar-sync-url') !== 'false';
     this.historyMode = normalizeFilterBarHistoryMode(
@@ -956,6 +999,9 @@ export class FilterBarController {
     );
     this.autoApply = root.getAttribute('data-filter-bar-auto-apply') !== 'false';
     this.baseAction = nonEmpty(root.getAttribute('data-filter-bar-action'));
+    this.singleButtonFacetParam = sanitizeFilterParam(
+      root.getAttribute('data-filter-bar-single-button-facet') || '',
+    );
 
     const parsed = parseSerializedConfig(root);
     this.facets = discoverExtraFacets(root, parsed.facets);
@@ -1174,7 +1220,7 @@ export class FilterBarController {
             (optionEl as HTMLButtonElement).value ??
             '';
           if (param) {
-            this.toggleFacet(param, value);
+            this.activateOptionControl(optionEl, param, value);
           }
         }
       },
@@ -1182,24 +1228,7 @@ export class FilterBarController {
     );
 
     // Also handle reset clicks when an external emptyId element is used
-    if (this.emptyEl && !this.root.contains(this.emptyEl)) {
-      this.emptyEl.addEventListener(
-        'click',
-        (event) => {
-          if (!this.hasClientItems) return;
-          const target = event.target as HTMLElement | null;
-          if (!target || typeof target.closest !== 'function') return;
-          const resetEl = target.closest<HTMLElement>('[data-filter-bar-reset]');
-          if (!resetEl) return;
-          const anchor =
-            resetEl.tagName?.toLowerCase() === 'a' ? (resetEl as HTMLAnchorElement) : null;
-          if (anchor && isModifiedOrExternalClick(event as MouseEvent, anchor)) return;
-          event.preventDefault();
-          this.reset({ preserveFocus: true, fromEmptyState: true });
-        },
-        { signal },
-      );
-    }
+    this.bindExternalEmptyListener();
 
     // Change handler for native radios, checkboxes, facet selects, and sort select
     this.root.addEventListener(
@@ -1236,7 +1265,7 @@ export class FilterBarController {
           (submitter as HTMLButtonElement).value ??
           '';
         if (param) {
-          this.toggleFacet(param, value);
+          this.activateOptionControl(submitter, param, value);
           return;
         }
       }
@@ -1265,9 +1294,52 @@ export class FilterBarController {
     }
   }
 
+  private bindExternalEmptyListener(): void {
+    if (!this.emptyEl || this.root.contains(this.emptyEl) || this.boundExternalEmptyEl === this.emptyEl) {
+      return;
+    }
+    this.boundExternalEmptyEl = this.emptyEl;
+    const { signal } = this.lifetime;
+    this.emptyEl.addEventListener(
+      'click',
+      (event) => {
+        if (!this.hasClientItems) return;
+        const target = event.target as HTMLElement | null;
+        if (!target || typeof target.closest !== 'function') return;
+        const resetEl = target.closest<HTMLElement>('[data-filter-bar-reset]');
+        if (!resetEl) return;
+        const anchor =
+          resetEl.tagName?.toLowerCase() === 'a' ? (resetEl as HTMLAnchorElement) : null;
+        if (anchor && isModifiedOrExternalClick(event as MouseEvent, anchor)) return;
+        event.preventDefault();
+        this.reset({ preserveFocus: true, fromEmptyState: true });
+      },
+      { signal },
+    );
+  }
+
+  private activateOptionControl(optionEl: HTMLElement, param: string, value: string): void {
+    const facet = this.facets.find((f) => f.param === param);
+    if (!facet) return;
+    // Submit-type button options inside a GET form mirror native form submission by
+    // preserving any pending sort or input edits (essential when autoApply={false}).
+    const isFormSubmitButton =
+      optionEl.tagName?.toLowerCase() === 'button' && Boolean(this.formEl?.contains(optionEl));
+    const baseState = isFormSubmitButton ? this.readStateFromDom() : this._state;
+    const nextState = buildToggleFacetState(baseState, facet, value);
+    const sortChanged = this.hasSort && nextState.sort !== this._state.sort;
+    this.applyState(nextState, {
+      updateUrl: true,
+      announce: true,
+      reason: sortChanged ? 'sort' : 'filter',
+    });
+  }
+
   /**
    * Re-reads `window.location.search` and synchronizes controls, items, count,
-   * and empty state without mutating history.
+   * and empty state without mutating history. When the bar's managed state did
+   * not change (e.g. another FilterBar on the page caused the popstate), skips
+   * redundant announcements and change events while refreshing dynamic links.
    */
   syncFromUrl(reason: FilterBarChangeReason = 'popstate', shouldAnnounce = false): void {
     if (this.isDestroyed || typeof window === 'undefined') return;
@@ -1279,6 +1351,10 @@ export class FilterBarController {
       this.defaultSort,
       this.sortParam,
     );
+    if (areFilterStatesEqual(this._state, nextState, this.facets, this.hasSort)) {
+      this.syncLinkHrefs();
+      return;
+    }
     this.applyState(nextState, { updateUrl: false, announce: shouldAnnounce, reason });
   }
 
@@ -1374,12 +1450,13 @@ export class FilterBarController {
       reason: 'reset',
     });
 
+    const activeResetTrigger = activeBefore?.closest?.('[data-filter-bar-reset]') as HTMLElement | null;
     const shouldRestoreFocus =
       options?.preserveFocus &&
       (options?.fromEmptyState ||
         (activeBefore &&
           (this.emptyEl?.contains(activeBefore) ||
-            (activeBefore.hasAttribute?.('data-filter-bar-reset') && activeBefore.hidden))));
+            Boolean(activeResetTrigger?.hidden))));
     if (shouldRestoreFocus) {
       this.focusFirstControl();
     }
@@ -1389,12 +1466,23 @@ export class FilterBarController {
    * Refreshes item filtering, sorting, and controls after dynamic DOM updates
    * or persisted View Transitions swaps.
    */
-  refresh(): void {
+  refresh(options?: { syncFromUrl?: boolean }): void {
     if (this.isDestroyed) return;
     this.emptyEl = this.resolveEmptyElement();
+    this.bindExternalEmptyListener();
     this.recordInitialItemOrder();
     this.enhanceMarkup();
-    this.applyState(this._state, { updateUrl: false, announce: false, reason: 'init' });
+    const nextState =
+      options?.syncFromUrl && this.syncUrl && typeof window !== 'undefined'
+        ? parseFilterStateFromSearch(
+            window.location?.search ?? '',
+            this.facets,
+            this.sortOptions,
+            this.defaultSort,
+            this.sortParam,
+          )
+        : this._state;
+    this.applyState(nextState, { updateUrl: false, announce: false, reason: 'init' });
   }
 
   private focusFirstControl(): void {
@@ -1571,12 +1659,24 @@ export class FilterBarController {
 
         if (tag === 'select') {
           const select = el as HTMLSelectElement;
+          const options = Array.from(select.options ?? []);
           if (select.multiple) {
-            for (const opt of Array.from(select.options ?? [])) {
+            for (const opt of options) {
               opt.selected = activeList.includes(normalizeOptionValue(opt.value));
             }
           } else {
-            select.value = activeList[0] ?? allToken;
+            const targetVal = activeList[0] ?? '';
+            const matched = targetVal
+              ? options.find((opt) => normalizeOptionValue(opt.value) === targetVal)
+              : options.find((opt) => {
+                  const norm = normalizeOptionValue(opt.value);
+                  return !norm || norm === allToken;
+                });
+            if (matched) {
+              select.value = matched.value;
+            } else if (options.length === 0) {
+              select.value = activeList[0] ?? allToken;
+            }
           }
         } else {
           const input = el as HTMLInputElement;
@@ -1593,6 +1693,21 @@ export class FilterBarController {
     // Update sort <select>
     if (this.sortSelectEl) {
       this.sortSelectEl.value = this._state.sort;
+    }
+
+    // Keep the GET Apply button aligned with the active value of a single button facet
+    if (this.formEl && this.singleButtonFacetParam) {
+      const submitBtn = this.formEl.querySelector<HTMLButtonElement>('[data-filter-bar-submit]');
+      if (submitBtn) {
+        const activeVal = this._state.filters[this.singleButtonFacetParam]?.[0];
+        if (activeVal) {
+          submitBtn.setAttribute('name', this.singleButtonFacetParam);
+          submitBtn.setAttribute('value', activeVal);
+        } else {
+          submitBtn.removeAttribute('name');
+          submitBtn.removeAttribute('value');
+        }
+      }
     }
 
     // Sync hidden facet inputs inside links-mode sort form so zero-JS submit stays aligned
@@ -1621,8 +1736,7 @@ export class FilterBarController {
       this._hasActiveFilters ? 'true' : 'false',
     );
 
-    const hasServerCount = this.root.hasAttribute('data-filter-bar-initial-total');
-    if (totalCount === 0 && hasServerCount) {
+    if (totalCount === 0) {
       // Server-filtered mode with no client-tagged items: preserve SSR count & empty state
       return;
     }
@@ -1634,7 +1748,7 @@ export class FilterBarController {
     }
 
     if (this.emptyEl) {
-      this.emptyEl.hidden = visibleCount > 0 || totalCount === 0;
+      this.emptyEl.hidden = visibleCount > 0;
     }
 
     // Status-bar reset controls hide when no filter/sort is active; reset buttons inside
@@ -1646,6 +1760,11 @@ export class FilterBarController {
         el.hidden = !this._hasActiveFilters;
       }
     });
+    if (this.emptyEl && !this.root.contains(this.emptyEl)) {
+      this.emptyEl.querySelectorAll<HTMLElement>('[data-filter-bar-reset]').forEach((el) => {
+        el.hidden = false;
+      });
+    }
   }
 
   private syncLinkHrefs(): void {
@@ -1730,6 +1849,12 @@ export class FilterBarController {
         // filter Back/Forward traversals as local popstate updates instead of
         // fetching a full page swap.
         window.history.pushState(null, '', nextRelative);
+      }
+      // Keep sibling URL-synced FilterBar link hrefs aligned with the updated query string
+      for (const other of liveControllers) {
+        if (other !== this && other.syncUrl && !other.isDestroyed) {
+          other.syncLinkHrefs();
+        }
       }
     } catch {
       // History API restricted (e.g. opaque origin in sandboxed frames)
@@ -1836,20 +1961,23 @@ export function teardownFilterBars(isSwap = false, newDocument?: Document): void
           `[data-astro-transition-persist="${escapeSelectorValue(persistKey!)}"]`,
         ),
       );
-    if (survives) {
-      controller.refresh();
-    } else {
+    if (!survives) {
       controller.destroy();
     }
   }
 }
 
-export function initFilterBars(container: Document | HTMLElement = document): void {
+export function initFilterBars(
+  container: Document | HTMLElement = document,
+  options?: { isSwap?: boolean },
+): void {
   purgeDisconnectedFilterBars();
   container.querySelectorAll<HTMLElement>('[data-filter-bar]').forEach((root) => {
     const existing = activeControllers.get(root);
     if (existing && !existing.isDestroyed) {
-      existing.refresh();
+      if (options?.isSwap) {
+        existing.refresh({ syncFromUrl: true });
+      }
       return;
     }
     activeControllers.set(root, new FilterBarController(root));
@@ -1858,6 +1986,27 @@ export function initFilterBars(container: Document | HTMLElement = document): vo
 
 let lifecycleBound = false;
 let disconnectObserver: MutationObserver | null = null;
+
+function setupDisconnectObserver(): void {
+  try {
+    if (disconnectObserver) {
+      disconnectObserver.disconnect();
+    }
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      disconnectObserver = new MutationObserver(() => {
+        for (const controller of liveControllers) {
+          if (!controller.root.isConnected) {
+            purgeDisconnectedFilterBars();
+            break;
+          }
+        }
+      });
+      disconnectObserver.observe(document.documentElement, { childList: true, subtree: true });
+    }
+  } catch {
+    // MutationObserver unavailable: ClientRouter hooks still own teardown.
+  }
+}
 
 /**
  * Binds Astro View Transitions, BFCache, and DOM-disconnect teardown hooks once
@@ -1872,11 +2021,13 @@ export function bindFilterBarLifecycle(): void {
   });
 
   document.addEventListener('astro:after-swap', () => {
-    initFilterBars(document);
+    initFilterBars(document, { isSwap: true });
+    setupDisconnectObserver();
   });
 
   document.addEventListener('astro:page-load', () => {
     initFilterBars(document);
+    setupDisconnectObserver();
   });
 
   if (typeof window !== 'undefined') {
@@ -1892,19 +2043,5 @@ export function bindFilterBarLifecycle(): void {
     });
   }
 
-  try {
-    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
-      disconnectObserver = new MutationObserver(() => {
-        for (const controller of liveControllers) {
-          if (!controller.root.isConnected) {
-            purgeDisconnectedFilterBars();
-            break;
-          }
-        }
-      });
-      disconnectObserver.observe(document.documentElement, { childList: true, subtree: true });
-    }
-  } catch {
-    // MutationObserver unavailable: ClientRouter hooks still own teardown.
-  }
+  setupDisconnectObserver();
 }

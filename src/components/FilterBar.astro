@@ -321,18 +321,38 @@ const hasNativeFormInputs =
   hasSort ||
   hasControlsSlot;
 
-// When mode="form" has a single button facet plus a sort select, attaching the active
-// facet value to the Apply submit button preserves it in zero-JS GET submission without
-// duplicating query parameters when a facet button itself is clicked.
+// When mode="form" has a single button facet alongside sort or other inputs, attaching
+// its active value to the Apply submit button preserves it in zero-JS GET submission
+// without duplicating query parameters when a facet button itself is clicked.
+const buttonFacets = preparedFacets.filter((f) => f.control === 'buttons');
 const singleButtonFacet =
-  resolvedMode === 'form' &&
-  preparedFacets.length === 1 &&
-  preparedFacets[0].control === 'buttons'
-    ? preparedFacets[0]
-    : undefined;
+  resolvedMode === 'form' && buttonFacets.length === 1 ? buttonFacets[0] : undefined;
 const singleButtonActiveValue = singleButtonFacet
   ? initialState.filters[singleButtonFacet.param]?.[0]
   : undefined;
+
+// HTML <form method="get"> strips query strings from its action URL on submit.
+// Split unrelated query parameters into hidden inputs so zero-JS GET submission
+// preserves them (e.g. action="/search?q=astro").
+const managedParamNames = new Set(normalizedFacetConfigs.map((f) => f.param));
+if (hasSort) managedParamNames.add(resolvedSortParam);
+
+let formAction = resolvedAction;
+const preservedActionParams: Array<[string, string]> = [];
+const actionHashIdx = formAction.indexOf('#');
+const formActionHash = actionHashIdx !== -1 ? formAction.slice(actionHashIdx) : '';
+const actionWithoutHash = actionHashIdx !== -1 ? formAction.slice(0, actionHashIdx) : formAction;
+const actionQueryIdx = actionWithoutHash.indexOf('?');
+if (actionQueryIdx !== -1) {
+  const pathOnly = actionWithoutHash.slice(0, actionQueryIdx) || './';
+  const actionParams = new URLSearchParams(actionWithoutHash.slice(actionQueryIdx + 1));
+  for (const [key, val] of actionParams.entries()) {
+    if (!managedParamNames.has(key)) {
+      preservedActionParams.push([key, val]);
+    }
+  }
+  formAction = `${pathOnly}${formActionHash}`;
+}
 
 const sortSelectId = `${safeId}-sort`;
 const RootTag = as === 'div' ? 'div' : as === 'nav' ? 'nav' : 'section';
@@ -372,7 +392,8 @@ function linkHrefForOption(facet: PreparedFacet, opt: PreparedOption): string {
   data-filter-bar-id={safeId}
   data-filter-bar-mode={resolvedMode}
   data-filter-bar-target={resolvedTargetId}
-  data-filter-bar-empty={trimmedEmptyId || undefined}
+  data-filter-bar-empty-id={trimmedEmptyId || undefined}
+  data-filter-bar-single-button-facet={singleButtonFacet?.param}
   data-filter-bar-announcer={trimmedAnnouncerId}
   data-filter-bar-sync-url={syncUrl ? 'true' : 'false'}
   data-filter-bar-history-mode={resolvedHistoryMode}
@@ -388,10 +409,13 @@ function linkHrefForOption(facet: PreparedFacet, opt: PreparedOption): string {
   {resolvedMode === 'form' ? (
     <form
       method="get"
-      action={resolvedAction}
+      action={formAction}
       class="filter-bar__form"
       data-filter-bar-form
     >
+      {preservedActionParams.map(([paramKey, paramVal]) => (
+        <input type="hidden" name={paramKey} value={paramVal} data-filter-bar-preserved-param />
+      ))}
       <div class="filter-bar__controls">
         {preparedFacets.map((facet) => {
           const groupLabelId = `${safeId}-facet-${facet.param}-label`;
@@ -445,7 +469,8 @@ function linkHrefForOption(facet: PreparedFacet, opt: PreparedOption): string {
                   {facet.options.map((opt) => {
                     const active =
                       opt.normalizedValue === selectedVal ||
-                      (opt.normalizedValue === facet.allValue && selectedVal === facet.allValue);
+                      ((!opt.normalizedValue || opt.normalizedValue === facet.allValue) &&
+                        selectedVal === facet.allValue);
                     return (
                       <option value={opt.value} selected={active}>
                         {opt.count !== undefined ? `${opt.label} (${opt.count})` : opt.label}
@@ -575,10 +600,13 @@ function linkHrefForOption(facet: PreparedFacet, opt: PreparedOption): string {
       {hasSort && (
         <form
           method="get"
-          action={resolvedAction}
+          action={formAction}
           class="filter-bar__sort-form"
           data-filter-bar-sort-form
         >
+          {preservedActionParams.map(([paramKey, paramVal]) => (
+            <input type="hidden" name={paramKey} value={paramVal} data-filter-bar-preserved-param />
+          ))}
           {normalizedFacetConfigs.flatMap((facet) =>
             (initialState.filters[facet.param] ?? []).map((val) => (
               <input

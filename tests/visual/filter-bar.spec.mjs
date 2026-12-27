@@ -22,6 +22,15 @@ test('behavior: FilterBar desktop form/links/multi-facet/sort/URL sync/popstate/
   });
 
   const origin = process.env.VISUAL_ORIGIN;
+  await page.addInitScript(() => {
+    window.__filterBarInitCounts = {};
+    document.addEventListener('baseline:filter-bar-change', (ev) => {
+      if (ev.detail?.reason === 'init') {
+        window.__filterBarInitCounts[ev.detail.id] =
+          (window.__filterBarInitCounts[ev.detail.id] || 0) + 1;
+      }
+    });
+  });
   const response = await page.goto(`${origin}/_primitives-fixture?ref=promo`);
   expect(response.status()).toBe(200);
 
@@ -30,6 +39,8 @@ test('behavior: FilterBar desktop form/links/multi-facet/sort/URL sync/popstate/
   const politeAnnouncer = page.locator('#site-announcer [data-announcer-polite]');
 
   await expect(formRoot).toHaveAttribute('data-filter-bar-enhanced', 'true');
+  const formInitCount = await page.evaluate(() => window.__filterBarInitCounts['fixture-filter-form'] || 0);
+  expect(formInitCount).toBe(1);
   await expect(formRoot.locator('[data-filter-bar-submit]')).toBeHidden();
   await expect(formRoot.locator('[data-filter-bar-count]')).toHaveText('Showing 4 of 4 items');
   await expect(formRoot.locator('[data-filter-bar-empty]')).toBeHidden();
@@ -53,6 +64,12 @@ test('behavior: FilterBar desktop form/links/multi-facet/sort/URL sync/popstate/
   await expect(politeAnnouncer).toHaveText('Showing 2 of 4 items');
   expect(new URL(page.url()).search).toBe('?ref=promo&fcat=guides');
   await expect(formRoot.locator('.filter-bar__status [data-filter-bar-reset]')).toBeVisible();
+  // Sibling URL-synced FilterBar immediately refreshes its link hrefs with fcat=guides
+  const siblingNotesHref = await page
+    .locator('#fixture-filter-links a[data-filter-value="notes"]')
+    .getAttribute('href');
+  expect(siblingNotesHref).toContain('fcat=guides');
+  expect(siblingNotesHref).toContain('ref=promo');
 
   // Sort by price ascending -> reorders DOM items and announces sortedStatus
   const sortSelect = formRoot.locator('[data-filter-bar-sort]');
@@ -67,10 +84,11 @@ test('behavior: FilterBar desktop form/links/multi-facet/sort/URL sync/popstate/
   await expect(workshopsBtn).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).search).toBe('?ref=promo&fcat=workshops&fsort=price-asc');
 
-  // Browser Back steps back to guides + price-asc via popstate
+  // Browser Back steps back to guides + price-asc via popstate WITHOUT sibling bars overwriting Announcer
   await page.goBack();
   await expect(guidesBtn).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).search).toBe('?ref=promo&fcat=guides&fsort=price-asc');
+  await expect(politeAnnouncer).toHaveText('Showing 2 of 4 items');
 
   // Browser Back again steps back to guides + default order
   await page.goBack();
@@ -80,10 +98,31 @@ test('behavior: FilterBar desktop form/links/multi-facet/sort/URL sync/popstate/
   const restoredOrder = await formList.locator('[data-filter-bar-item]').evaluateAll((els) => els.map((e) => e.id));
   expect(restoredOrder).toEqual(['ff-item-1', 'ff-item-2', 'ff-item-3', 'ff-item-4']);
 
-  // Browser Forward steps forward again
+  // Browser Back all the way onto the initial ClientRouter entry (?ref=promo), then Forward back onto FilterBar entry
+  await page.goBack();
+  expect(new URL(page.url()).search).toBe('?ref=promo');
+  await expect(formRoot).toHaveAttribute('data-filter-bar-enhanced', 'true');
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(formList.locator('[data-filter-bar-item]:visible')).toHaveCount(4);
+
+  await page.goForward();
+  expect(new URL(page.url()).search).toBe('?ref=promo&fcat=guides');
+  await expect(guidesBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(formList.locator('[data-filter-bar-item]:visible')).toHaveCount(2);
+
+  // Browser Forward steps forward again to guides + price-asc
   await page.goForward();
   await expect(sortSelect).toHaveValue('price-asc');
   expect(new URL(page.url()).search).toBe('?ref=promo&fcat=guides&fsort=price-asc');
+
+  // Keyboard Enter on status-bar Reset link hides the link and returns focus to first filter control
+  const statusReset = formRoot.locator('.filter-bar__status [data-filter-bar-reset]');
+  await statusReset.focus();
+  await page.keyboard.press('Enter');
+  await expect(statusReset).toBeHidden();
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(allBtn).toBeFocused();
+  expect(new URL(page.url()).search).toBe('?ref=promo');
 
   // Explicit empty state when choosing Archives (0 matches) + Reset returns focus to first control
   await archivesBtn.click();

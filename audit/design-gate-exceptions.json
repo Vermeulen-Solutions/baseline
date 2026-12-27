@@ -42,7 +42,7 @@
   {
     "path": "src/lib/filter-bar.ts",
     "reason": "Functional interaction primitive: client controller and pure helpers for progressive collection FilterBar primitive (zero-JS <form method=\"get\"> and real-link baselines, URL query synchronization preserving unrelated parameters and Back/Forward popstate history, single- and multi-facet AND/OR matching, locale- and type-aware stable sorting, aria-pressed/aria-current state, Announcer live counts with internal polite fallback, empty state and reset focus return, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
-    "sha256": "547ce5b38c3a4e64a10329a91e4de15316f36e2924dc366d57ae6f72504df1e6"
+    "sha256": "78e801cc69791985fc94f43839ae8f2d2e93029d31d1bc96eef4c7a162e197a6"
   },
   {
     "path": "src/lib/pagination.ts",
@@ -97,7 +97,7 @@
   {
     "path": "src/components/FilterBar.astro",
     "reason": "Functional interaction primitive: opt-in progressive collection FilterBar primitive supporting zero-JS <form method=\"get\"> and real-link modes, aria-pressed buttons, aria-current links, multi-facet inputs, optional sort select, open controls/empty/default slots, localized labels, Announcer live counts, explicit empty state and reset control, RTL-aware logical CSS, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
-    "sha256": "b93c3a36508fb10af7c5692018cc83cfab72d3e7b41fe7656704dfddc87466c4"
+    "sha256": "7f6db736a886b7904f304d3948cea26b2f2002a8fdd97bd3c6de274aab5e2f44"
   },
   {
     "path": "src/components/Pagination.astro",

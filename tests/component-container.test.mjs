@@ -642,6 +642,60 @@ test('FilterBar renders zero-JS form and links modes, multi-facet controls, cust
   assert.equal(getAttr(emptyWrap, 'hidden'), undefined, 'Empty state renders unhidden when initialVisible is 0');
   assert.match(getTextContent(emptyWrap), /Custom empty state/);
 
+  // Zero-JS action query preservation, empty-value select All option, single button + checkbox facet Apply preservation, and non-colliding emptyId attribute
+  const edgeHtml = await container.renderToString(filterBarMod.default, {
+    props: {
+      id: 'edge-filter',
+      mode: 'form',
+      action: '/search?q=astro&category=stale',
+      emptyId: 'external-empty',
+      initialFilters: { category: 'guides' },
+      facets: [
+        {
+          param: 'category',
+          label: 'Category',
+          control: 'buttons',
+          options: [
+            { value: 'all', label: 'All' },
+            { value: 'guides', label: 'Guides' },
+          ],
+        },
+        {
+          param: 'day',
+          label: 'Day',
+          control: 'select',
+          options: [
+            { value: '', label: 'Any day' },
+            { value: 'Mon', label: 'Monday' },
+          ],
+        },
+        {
+          param: 'tag',
+          label: 'Tags',
+          multiple: true,
+          options: [{ value: 'a11y', label: 'A11y' }],
+        },
+      ],
+    },
+  });
+  const edgeDoc = parse(edgeHtml);
+  const edgeRoot = queryOne(edgeDoc, n => n.tagName === 'section' && getAttr(n, 'id') === 'edge-filter');
+  assert.equal(getAttr(edgeRoot, 'data-filter-bar-empty-id'), 'external-empty');
+  assert.equal(getAttr(edgeRoot, 'data-filter-bar-empty'), undefined, 'Root must not collide with internal data-filter-bar-empty');
+  assert.equal(getAttr(edgeRoot, 'data-filter-bar-single-button-facet'), 'category');
+  const edgeForm = queryOne(edgeRoot, n => n.tagName === 'form');
+  assert.equal(getAttr(edgeForm, 'action'), '/search', 'Query string split from GET form action');
+  const preservedQ = queryOne(edgeForm, n => n.tagName === 'input' && getAttr(n, 'type') === 'hidden' && getAttr(n, 'name') === 'q');
+  assert.ok(preservedQ, 'Unrelated action query parameter emitted as hidden input');
+  assert.equal(getAttr(preservedQ, 'value'), 'astro');
+  const staleHidden = queryOne(edgeForm, n => n.tagName === 'input' && getAttr(n, 'type') === 'hidden' && getAttr(n, 'name') === 'category');
+  assert.equal(staleHidden, null, 'Managed facet param from action is not duplicated as hidden input');
+  const emptyValOpt = queryOne(edgeForm, n => n.tagName === 'option' && getAttr(n, 'value') === '');
+  assert.ok(emptyValOpt && getAttr(emptyValOpt, 'selected') !== undefined, 'Empty-value All select option receives selected attribute');
+  const applyBtn = queryOne(edgeForm, n => n.tagName === 'button' && getAttr(n, 'data-filter-bar-submit') !== undefined);
+  assert.equal(getAttr(applyBtn, 'name'), 'category');
+  assert.equal(getAttr(applyBtn, 'value'), 'guides');
+
   // Prop validation errors
   await assert.rejects(
     () => container.renderToString(filterBarMod.default, { props: { id: '' } }),

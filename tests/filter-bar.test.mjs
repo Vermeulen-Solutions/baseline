@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   DEFAULT_FILTER_BAR_LABELS,
   FilterBarController,
+  areFilterStatesEqual,
   bindFilterBarLifecycle,
   buildFilterSearchParams,
   buildFilterUrl,
@@ -937,20 +938,33 @@ test('FilterBarController: View Transitions teardown (persisted vs transient), B
     const tCtrl = getFilterBarController(transient.root);
     assert.ok(pCtrl && tCtrl);
 
-    // Simulate astro:before-swap where shared-filters persists
+    // Simulate astro:before-swap where shared-filters persists (does not refresh pre-swap)
+    persisted.root.dispatchedEvents.length = 0;
     const fakeNewDoc = {
       querySelector: (sel) => (sel.includes('shared-filters') ? {} : null),
     };
     teardownFilterBars(true, fakeNewDoc);
     assert.equal(pCtrl.isDestroyed, false, 'Persisted FilterBar stays alive');
+    assert.equal(persisted.root.dispatchedEvents.length, 0, 'Persisted bar waits for after-swap before refreshing');
     assert.equal(tCtrl.isDestroyed, true, 'Transient FilterBar destroys cleanly');
     assert.equal(tCtrl.abortSignal.aborted, true);
     assert.equal(transient.submitBtn.hidden, false, 'Destroy restores submit button visibility');
+
+    // Non-swap initFilterBars is idempotent (no duplicate init events on astro:page-load)
+    initFilterBars(env.documentMock);
+    assert.equal(persisted.root.dispatchedEvents.length, 0, 'Idempotent initFilterBars skips duplicate init');
+
+    // Swap initFilterBars({ isSwap: true }) refreshes persisted bar and syncs new URL query
+    env.windowMock.history.replaceState(null, '', '/directory/?category=workshops');
+    initFilterBars(env.documentMock, { isSwap: true });
+    assert.equal(pCtrl.visibleCount, 2);
+    assert.deepEqual(pCtrl.state.filters.category, ['workshops']);
 
     // BFCache pageshow(persisted: true) syncs URL state cleanly
     env.windowMock.history.replaceState(null, '', '/directory/?category=guides');
     pCtrl.syncFromUrl('bfcache', false);
     assert.equal(pCtrl.visibleCount, 2);
+    assert.deepEqual(pCtrl.state.filters.category, ['guides']);
 
     // Disconnected root purges cleanly
     persisted.root.isConnected = false;
@@ -961,6 +975,152 @@ test('FilterBarController: View Transitions teardown (persisted vs transient), B
     // Lifecycle binding is idempotent
     bindFilterBarLifecycle();
     bindFilterBarLifecycle();
+  } finally {
+    env.restore();
+  }
+});
+
+test('FilterBarController: multi-instance popstate announcer isolation, sibling href sync, select case/empty matching, autoApply=false buttons, and external emptyId', async () => {
+  const env = createFakeEnvironment({ initialUrl: '/directory/?ref=promo', withAnnouncer: true });
+  try {
+    // Bar A (form, 4 items) and Bar B (links, 4 items) share syncUrl=true on the same page
+    const barA = buildFilterBarFixture(env, {
+      id: 'multi-a',
+      mode: 'form',
+      syncUrl: true,
+      facets: [{ param: 'acat', multiple: false, matchMode: 'any', allValue: 'all', optionValues: ['guides', 'workshops'] }],
+      sortOptions: [],
+    });
+    for (const item of barA.items) {
+      item.setAttribute('data-facet-acat', item.getAttribute('data-facet-category'));
+    }
+
+    const barB = buildFilterBarFixture(env, {
+      id: 'multi-b',
+      mode: 'links',
+      syncUrl: true,
+      facets: [{ param: 'bcat', multiple: false, matchMode: 'any', allValue: 'all', optionValues: ['guides', 'workshops'] }],
+      sortOptions: [],
+    });
+    for (const item of barB.items) {
+      item.setAttribute('data-facet-bcat', item.getAttribute('data-facet-category'));
+    }
+
+    initFilterBars(env.documentMock);
+    await flushMicrotasks();
+
+    assert.equal(
+      areFilterStatesEqual(
+        { filters: { acat: ['guides'] }, sort: 'default' },
+        { filters: { acat: ['guides'] }, sort: 'default' },
+        [{ param: 'acat', multiple: false, matchMode: 'any', allValue: 'all', optionValues: ['guides'] }],
+        false,
+      ),
+      true,
+    );
+
+    // Filtering Bar A updates Bar B's dynamic hrefs immediately
+    barA.controls.acat.guides.dispatchEvent({ type: 'click', button: 0, bubbles: true });
+    await flushMicrotasks();
+    assert.equal(
+      barB.controls.bcat.workshops.getAttribute('href'),
+      '/directory/?ref=promo&acat=guides&bcat=workshops',
+      'Sibling syncUrl FilterBar refreshes link hrefs after peer URL update',
+    );
+
+    // Filter Bar A again then step Back -> ONLY Bar A should announce & dispatch change
+    barA.controls.acat.workshops.dispatchEvent({ type: 'click', button: 0, bubbles: true });
+    await flushMicrotasks();
+    barA.root.dispatchedEvents.length = 0;
+    barB.root.dispatchedEvents.length = 0;
+    env.announcerPolite.textContent = '';
+
+    env.windowMock.history.back();
+    await flushMicrotasks();
+    assert.equal(env.announcerPolite.textContent, 'Showing 2 of 4 items', 'Unchanged sibling does not overwrite Announcer on popstate');
+    assert.equal(barA.root.dispatchedEvents.length, 1, 'Changed bar dispatches popstate change event');
+    assert.equal(barB.root.dispatchedEvents.length, 0, 'Unchanged sibling skips spurious popstate change event');
+
+    // Select facet with empty "" All option and mixed-case "Guides" option value
+    const selRoot = new FakeElement('section', {
+      id: 'sel-bar',
+      'data-filter-bar': '',
+      'data-filter-bar-id': 'sel-bar',
+      'data-filter-bar-mode': 'form',
+      'data-filter-bar-target': 'sel-bar-list',
+      'data-filter-bar-sync-url': 'false',
+      'data-filter-bar-config': JSON.stringify({
+        facets: [{ param: 'day', multiple: false, matchMode: 'any', allValue: 'all', optionValues: ['mon', 'tue'] }],
+        sortOptions: [],
+        sortParam: 'sort',
+        defaultSort: 'default',
+        labels: {
+          count: DEFAULT_FILTER_BAR_LABELS.count,
+          countOne: DEFAULT_FILTER_BAR_LABELS.countOne,
+          countZero: DEFAULT_FILTER_BAR_LABELS.countZero,
+          sortedStatus: DEFAULT_FILTER_BAR_LABELS.sortedStatus,
+        },
+      }),
+    });
+    const selForm = new FakeElement('form', { 'data-filter-bar-form': '' });
+    const selectEl = new FakeElement('select', { name: 'day', 'data-filter-bar-input': '', 'data-filter-facet': 'day' });
+    const optAll = new FakeElement('option', { value: '' });
+    const optMon = new FakeElement('option', { value: 'Mon' });
+    const optTue = new FakeElement('option', { value: 'Tue' });
+    selectEl.appendChild(optAll);
+    selectEl.appendChild(optMon);
+    selectEl.appendChild(optTue);
+    selectEl.value = '';
+    selForm.appendChild(selectEl);
+    selRoot.appendChild(selForm);
+    env.body.appendChild(selRoot);
+    const selList = new FakeElement('ul', { id: 'sel-bar-list' });
+    selList.appendChild(new FakeElement('li', { 'data-filter-bar-item': '', 'data-facet-day': 'mon' }));
+    selList.appendChild(new FakeElement('li', { 'data-filter-bar-item': '', 'data-facet-day': 'tue' }));
+    env.body.appendChild(selList);
+
+    // autoApply=false form with button facet + sort select preserves pending sort on button click
+    const manualBar = buildFilterBarFixture(env, {
+      id: 'manual-bar',
+      mode: 'form',
+      syncUrl: false,
+      autoApply: false,
+      facets: [{ param: 'category', multiple: false, matchMode: 'any', allValue: 'all', optionValues: ['guides', 'workshops'] }],
+    });
+    manualBar.root.setAttribute('data-filter-bar-single-button-facet', 'category');
+
+    // External emptyId using data-filter-bar-empty-id
+    const extEmpty = new FakeElement('div', { id: 'ext-empty-box' });
+    extEmpty.hidden = true;
+    const extReset = new FakeElement('button', { type: 'button', 'data-filter-bar-reset': '' });
+    extReset.hidden = true;
+    extEmpty.appendChild(extReset);
+    env.body.appendChild(extEmpty);
+    manualBar.root.setAttribute('data-filter-bar-empty-id', 'ext-empty-box');
+
+    initFilterBars(env.documentMock);
+    const selCtrl = getFilterBarController(selRoot);
+    assert.equal(selectEl.value, '', 'Empty-string All option stays selected on init');
+    selCtrl.setState({ filters: { day: 'mon' } }, { updateUrl: false, announce: false });
+    assert.equal(selectEl.value, 'Mon', 'Mixed-case option value matched case-insensitively');
+    selCtrl.reset({ updateUrl: false, announce: false });
+    assert.equal(selectEl.value, '', 'Reset restores empty-string All option');
+
+    const manualCtrl = getFilterBarController(manualBar.root);
+    manualBar.sortSelect.value = 'price-asc';
+    manualBar.controls.category.guides.dispatchEvent({ type: 'click', button: 0, bubbles: true });
+    assert.equal(manualCtrl.state.sort, 'price-asc', 'Button submit inside autoApply=false form preserves pending sort selection');
+    assert.equal(manualBar.sortSelect.value, 'price-asc');
+    assert.equal(manualBar.submitBtn.getAttribute('name'), 'category', 'Apply button keeps active button facet name synced');
+    assert.equal(manualBar.submitBtn.getAttribute('value'), 'guides', 'Apply button keeps active button facet value synced');
+
+    // External emptyId shows & unhides reset button when 0 match, and resets on click
+    manualCtrl.setState({ filters: { category: 'ghost' } }, { updateUrl: false, announce: false });
+    assert.equal(extEmpty.hidden, false, 'External emptyId unhides on zero matches');
+    assert.equal(extReset.hidden, false, 'Reset control inside external emptyId unhides');
+    extReset.dispatchEvent({ type: 'click', button: 0, bubbles: true });
+    assert.equal(extEmpty.hidden, true, 'Clicking external emptyId reset restores items and hides empty state');
+    assert.equal(manualCtrl.visibleCount, 4);
   } finally {
     env.restore();
   }
