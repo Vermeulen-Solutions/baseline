@@ -65,6 +65,7 @@ ${SHELL_CSS}
         <button type="button" class="wbtn" data-density="both" aria-pressed="${initDensity === 'both'}" title="Desktop and phone side by side">Both</button>
       </div>
       ${safeCompare ? `<button type="button" class="wbtn" id="compare-btn" aria-pressed="false" title="Compare local branch against ${escHtml(safeCompare)}">Compare</button>` : ''}
+      <button type="button" class="wbtn" id="rounds-btn" aria-pressed="false" hidden title="Before/after wipe curtain across saved Round checkpoints">Rounds <span class="badge" id="rounds-count">0</span></button>
       <span class="size" id="size-label" ${initView !== 'site' && isDual ? 'hidden' : ''}>${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
     </div>
     <div class="bar-right">
@@ -186,6 +187,41 @@ ${SHELL_CSS}
           </div>
           <div class="compare-divider" id="compare-divider" role="separator" aria-orientation="vertical" aria-label="Drag to compare" aria-controls="compare-top" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
         </div>` : ''}
+
+        <section class="round-stage" id="round-stage" aria-label="Round time machine curtain" hidden>
+          <div class="round-bar">
+            <div class="round-bar__left">
+              <span class="round-pill">Time Machine</span>
+              <select class="select round-select" id="round-select" aria-label="Select saved round checkpoint"></select>
+              <span class="size" id="round-vs-label">| Current</span>
+              <span class="size" id="round-meta"></span>
+            </div>
+            <div class="round-bar__right">
+              <button type="button" class="btn btn--sm btn--ghost" id="round-diff-toggle" aria-expanded="true">Resolved &amp; Revert <span class="badge" id="round-resolved-count">0</span></button>
+              <button type="button" class="btn btn--sm btn--ghost" id="round-exit-btn">Exit curtain</button>
+            </div>
+          </div>
+          <div class="round-curtain" id="round-curtain">
+            <span class="compare-badge compare-badge--left" id="round-badge-before">Round 1</span>
+            <span class="compare-badge compare-badge--right">Current</span>
+            <iframe id="round-frame-after" title="Current live route" src="about:blank"></iframe>
+            <div class="round-top" id="round-top">
+              <iframe id="round-frame-before" title="Saved round snapshot" sandbox="allow-same-origin" src="about:blank"></iframe>
+            </div>
+            <div class="compare-divider" id="round-divider" role="separator" aria-orientation="vertical" aria-label="Drag to wipe between saved Round and Current" aria-controls="round-top" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
+            <div class="round-empty-snap" id="round-empty-snap" hidden>No visual snapshot saved for this round.</div>
+          </div>
+          <div class="round-diff-tray" id="round-diff-tray">
+            <div class="round-diff-col">
+              <div class="round-diff-head"><h3 class="sec-title" id="round-diff-title">Resolved since Round 1</h3></div>
+              <div class="round-diff-notes" id="round-diff-notes"></div>
+            </div>
+            <div class="round-diff-col">
+              <div class="round-diff-head"><h3 class="sec-title">Revert single section</h3></div>
+              <div class="pill-grid" id="round-revert-sections"></div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <div class="remix-strip-layer" id="remix-strip-layer" hidden></div>
@@ -273,10 +309,17 @@ ${SHELL_CSS}
         </div>
       </section>
 
-      <!-- LAYERS TAB: Section Order + Add section -->
+      <!-- LAYERS TAB: Settled DNA + Section Order + Add section -->
       <section class="rail-pane" id="pane-layers" role="tabpanel" aria-labelledby="tab-layers" hidden>
         <div class="rail-scroll">
           <div class="scope-pill"><span id="layers-scope-label">Route: ${escHtml(targetPath)}</span><span class="kbd">Page</span></div>
+          <div class="sec" id="settled-dna-section" hidden>
+            <div class="sec-head">
+              <h3 class="sec-title" id="settled-dna-title">Settled DNA</h3>
+              <span class="size" id="settled-dna-hint">Source for Carry</span>
+            </div>
+            <div class="dna-list" id="settled-dna-list"></div>
+          </div>
           <div class="sec">
             <div class="sec-head">
               <h3 class="sec-title">Section order</h3>
@@ -427,6 +470,7 @@ ${SHELL_CSS}
               <span class="sec-title" id="resolved-round-title">Resolved last round</span>
               <span class="badge" id="resolved-round-count">0</span>
             </summary>
+            <button type="button" class="btn btn--sm btn--ghost" id="resolved-compare-btn" hidden style="margin-top:8px;width:100%;justify-content:center;">Compare Round curtain</button>
             <div class="note-list resolved-round__list" id="resolved-round-list"></div>
           </details>
         </div>

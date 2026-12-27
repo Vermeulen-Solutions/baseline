@@ -1,13 +1,17 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 export const CAPTURE_DIR_NAME = 'review-captures';
 export const THUMB_DIR_NAME = 'thumbs';
+export const ROUNDS_DIR_NAME = 'review-rounds';
+export const MAX_ROUND_SNAPSHOT_BYTES = 1_500_000;
 export const STRESS_PRESETS = Object.freeze(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
 const ALLOWED_STRESS = new Set(STRESS_PRESETS);
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const VALID_CAPTURE_PATH_RE = /^review-captures\/[a-zA-Z0-9_-]{1,64}\.png$/;
+export const VALID_ROUND_ID_RE = /^round-\d{1,6}$/;
+const VALID_ROUND_SNAPSHOT_PATH_RE = /^review-rounds\/round-\d{1,6}\.html$/;
 
 export function normalizeStressPreset(raw) {
   const val = String(raw ?? '').trim().toLowerCase();
@@ -18,6 +22,84 @@ export function sanitizeCapturePath(raw) {
   if (typeof raw !== 'string') return undefined;
   const normalized = raw.trim().replace(/\\/g, '/');
   return VALID_CAPTURE_PATH_RE.test(normalized) ? normalized : undefined;
+}
+
+export function sanitizeRoundSnapshotPath(raw) {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().replace(/\\/g, '/');
+  return VALID_ROUND_SNAPSHOT_PATH_RE.test(normalized) ? normalized : undefined;
+}
+
+export function sanitizeRoundHtml(rawHtml, baseHref = '/') {
+  if (typeof rawHtml !== 'string' || !rawHtml.trim()) return '';
+  let html = rawHtml;
+  if (Buffer.byteLength(html, 'utf8') > MAX_ROUND_SNAPSHOT_BYTES) {
+    html = html.slice(0, MAX_ROUND_SNAPSHOT_BYTES);
+  }
+  html = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, '')
+    .replace(/<iframe\b[^>]*\/?>/gi, '')
+    .replace(/<object\b[^>]*>[\s\S]*?<\/object\s*>/gi, '')
+    .replace(/<embed\b[^>]*\/?>/gi, '')
+    .replace(/<baseline-review-overlay\b[^>]*>[\s\S]*?<\/baseline-review-overlay\s*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*(?:"refresh"|'refresh'|refresh)[^>]*>/gi, '')
+    .replace(/\s+on[a-z]{2,32}\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(\b(?:href|src|action|xlink:href)\s*=\s*["'])\s*(?:javascript|vbscript):[^"']*/gi, '$1#');
+
+  const safeBase = typeof baseHref === 'string' && baseHref.startsWith('/') && !baseHref.startsWith('//')
+    ? baseHref.replace(/["'<>]/g, '')
+    : '/';
+  if (!/<base\b/i.test(html)) {
+    const baseTag = `<base href="${safeBase}">`;
+    if (/<head\b[^>]*>/i.test(html)) {
+      html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${baseTag}`);
+    } else if (/<html\b[^>]*>/i.test(html)) {
+      html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${baseTag}</head>`);
+    } else {
+      html = `<!doctype html><html><head>${baseTag}</head><body>${html}</body></html>`;
+    }
+  }
+  return html;
+}
+
+export function writeRoundSnapshot({ storeDir, roundId, html, baseHref = '/' }) {
+  if (!VALID_ROUND_ID_RE.test(String(roundId || ''))) {
+    return { ok: false, reason: 'invalid-round-id' };
+  }
+  const clean = sanitizeRoundHtml(html, baseHref);
+  if (!clean) return { ok: false, reason: 'empty-html' };
+  const dir = path.join(path.resolve(storeDir), ROUNDS_DIR_NAME);
+  mkdirSync(dir, { recursive: true });
+  const filename = `${roundId}.html`;
+  const dest = path.join(dir, filename);
+  const tmp = path.join(dir, `.${filename}.${process.pid}.${Date.now()}.tmp`);
+  writeFileSync(tmp, clean, 'utf8');
+  renameSync(tmp, dest);
+  return { ok: true, snapshotFile: `${ROUNDS_DIR_NAME}/${filename}`, file: dest };
+}
+
+export function resolveRoundSnapshotPath(storeDir, roundId) {
+  if (!VALID_ROUND_ID_RE.test(String(roundId || ''))) return null;
+  const dir = path.join(path.resolve(storeDir), ROUNDS_DIR_NAME);
+  const full = path.resolve(dir, `${roundId}.html`);
+  if (!full.startsWith(dir + path.sep)) return null;
+  return existsSync(full) ? full : null;
+}
+
+export function pruneRoundSnapshots(storeDir, keepIds = []) {
+  const dir = path.join(path.resolve(storeDir), ROUNDS_DIR_NAME);
+  if (!existsSync(dir)) return;
+  const keepSet = new Set(keepIds.map((id) => `${id}.html`));
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!/^round-\d{1,6}\.html$/.test(name)) continue;
+      if (!keepSet.has(name)) {
+        try { unlinkSync(path.join(dir, name)); } catch {}
+      }
+    }
+  } catch {}
 }
 
 export function computeCropRect({ viewport, scrollY = 0, box = null, region = null, padding = 24 }) {

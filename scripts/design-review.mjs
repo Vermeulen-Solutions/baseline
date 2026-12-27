@@ -18,7 +18,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CAPTURE_DIR_NAME, STRESS_PRESETS, captureCommentCrop, captureRouteThumbnail, normalizeStressPreset, sanitizeCapturePath } from './lib/review-capture.mjs';
+import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCapturePath, sanitizeRoundHtml, writeRoundSnapshot } from './lib/review-capture.mjs';
 import {
   REMIX_INTENT_TAGS,
   cleanVariants,
@@ -50,7 +50,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
@@ -70,9 +70,9 @@ export {
   suggestLearnings,
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
-export { STRESS_PRESETS } from './lib/review-capture.mjs';
+export { STRESS_PRESETS, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -90,6 +90,8 @@ export function loadOverlayBundle() {
     .replace('/*__BR_OVERLAY_STRESS__*/', () => stress);
 }
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_ROUND_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_STORED_ROUNDS = 20;
 export const TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -328,7 +330,7 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -336,7 +338,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         settled = true;
         req.resume();
         const err = Error('Payload too large');
@@ -483,6 +485,90 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, latest);
       broadcastStore(latest);
     }).catch(() => {});
+  };
+  const scheduleSettledCapture = (settled, boundPort) => {
+    if (noCapture || !settled || !settled.id) return;
+    const baseUrl = `http://127.0.0.1:${boundPort}`;
+    captureQueue = captureQueue.then(async () => {
+      const result = await captureCommentCrop({
+        baseUrl,
+        comment: {
+          id: settled.id,
+          page: settled.route || '/',
+          selector: settled.selector,
+          viewport: settled.viewport,
+          scrollY: settled.scrollY,
+          box: settled.box,
+        },
+        storeDir,
+      });
+      if (!result?.ok || !result.capture) return;
+      const latest = readStore(resolvedStore);
+      const target = (latest.settledSections || []).find((item) => item.id === settled.id);
+      if (!target) return;
+      target.capture = result.capture;
+      target.updatedAt = new Date().toISOString();
+      latest.revision += 1;
+      writeStore(resolvedStore, latest);
+      broadcastStore(latest);
+    }).catch(() => {});
+  };
+  const readStaticFallbackHtml = (routePath) => {
+    if (!root) return '';
+    try {
+      let file = resolveRequest(root, routePath || '/');
+      if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
+      if (!file || !existsSync(file) || !statSync(file).isFile()) return '';
+      const ext = path.extname(file).toLowerCase();
+      if (ext !== '.html' && ext !== '.htm') return '';
+      return readFileSync(file, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const recordRoundCheckpoint = ({ store, trigger, body = {}, fallbackRoute = '/', fallbackSummary = '', now }) => {
+    const clean = sanitizeRoundInput({
+      trigger,
+      route: body.route ?? body.page ?? fallbackRoute,
+      viewport: body.viewport,
+      sections: body.sections,
+      summary: body.summary || fallbackSummary,
+    });
+    const number = Number.isInteger(store.nextRoundNumber) && store.nextRoundNumber > 0 ? store.nextRoundNumber : 1;
+    const id = `round-${number}`;
+    store.nextRoundNumber = number + 1;
+    const rawHtml = typeof body.snapshotHtml === 'string' && body.snapshotHtml.trim()
+      ? body.snapshotHtml
+      : readStaticFallbackHtml(clean.route);
+    let snapshotFile;
+    if (rawHtml) {
+      const written = writeRoundSnapshot({ storeDir, roundId: id, html: rawHtml, baseHref: clean.route || '/' });
+      if (written.ok) snapshotFile = written.snapshotFile;
+    }
+    const sentNoteIds = (store.comments || [])
+      .filter((c) => c.kind !== 'doubt' && c.variantDecision?.action !== 'discard' && isActiveStatus(c.status))
+      .map((c) => c.id);
+    const round = {
+      id,
+      number,
+      label: `Round ${number}`,
+      trigger: clean.trigger,
+      route: clean.route,
+      createdAt: now,
+      revision: store.revision + 1,
+      ...(clean.viewport ? { viewport: clean.viewport } : {}),
+      ...(snapshotFile ? { snapshotFile } : {}),
+      sections: clean.sections,
+      sentNoteIds,
+      ...(clean.summary ? { summary: clean.summary } : {}),
+    };
+    store.rounds = Array.isArray(store.rounds) ? store.rounds : [];
+    store.rounds.push(round);
+    if (store.rounds.length > MAX_STORED_ROUNDS) {
+      store.rounds = store.rounds.slice(-MAX_STORED_ROUNDS);
+      pruneRoundSnapshots(storeDir, store.rounds.map((r) => r.id));
+    }
+    return round;
   };
   let lastBroadcastRevision = readStore(resolvedStore).revision;
   const broadcastStore = (store) => {
@@ -726,6 +812,29 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'GET' && pathname === '/__review/diagnostics') {
       return sendJson(res, 200, readDiagnostics(storeDir));
     }
+    if (req.method === 'GET' && pathname === '/__review/settled') {
+      const s = readStore(resolvedStore);
+      return sendJson(res, 200, { settledSections: s.settledSections });
+    }
+    if (req.method === 'GET' && pathname === '/__review/rounds') {
+      const s = readStore(resolvedStore);
+      return sendJson(res, 200, { rounds: s.rounds });
+    }
+    const roundPageMatch = /^\/__review\/rounds\/([^/]+)\/page$/.exec(pathname);
+    if (req.method === 'GET' && roundPageMatch) {
+      const id = safeDecodeURIComponent(roundPageMatch[1]);
+      if (id === null || !VALID_ROUND_ID_RE.test(id)) return sendJson(res, 400, { error: 'Invalid round id' });
+      const filePath = resolveRoundSnapshotPath(storeDir, id);
+      if (!filePath) return sendJson(res, 404, { error: 'Round snapshot not found' });
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; script-src 'none'; object-src 'none'; frame-ancestors 'self'",
+        ...REVIEW_SECURITY_HEADERS,
+      });
+      createReadStream(filePath).pipe(res);
+      return;
+    }
 
     if (!['POST', 'PATCH', 'DELETE'].includes(req.method ?? '')) return sendJson(res, 405, { error: 'Method not allowed' });
     if (!isLoopbackOrigin(req.headers.origin, boundPort)) return sendJson(res, 403, { error: 'Forbidden origin' });
@@ -733,12 +842,59 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return sendJson(res, 403, { error: 'Content-Type must be application/json' });
     }
 
+    const bodyLimit = (pathname === '/__review/send' || /^\/__review\/variants\/[^/]+\/decision$/.test(pathname))
+      ? MAX_ROUND_BODY_BYTES
+      : MAX_BODY_BYTES;
     let body = {};
-    try { body = await readJsonBody(req); } catch (error) {
+    try { body = await readJsonBody(req, bodyLimit); } catch (error) {
       return sendJson(res, error.status || 400, { error: error.message });
     }
 
     const store = readStore(resolvedStore);
+
+    if (req.method === 'POST' && pathname === '/__review/settled') {
+      const clean = sanitizeSettledInput(body);
+      if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const now = nextStoreTimestamp(store);
+      store.settledSections = Array.isArray(store.settledSections) ? store.settledSections : [];
+      const existing = store.settledSections.find(
+        (item) => item.route === clean.route && item.selector === clean.selector,
+      );
+      let settled;
+      if (existing) {
+        Object.assign(existing, clean, { updatedAt: now });
+        settled = existing;
+      } else {
+        const nextId = Number.isInteger(store.nextSettledId) && store.nextSettledId > 0 ? store.nextSettledId : 1;
+        settled = {
+          id: `st-${nextId}`,
+          createdAt: now,
+          updatedAt: now,
+          ...clean,
+        };
+        store.nextSettledId = nextId + 1;
+        store.settledSections.push(settled);
+      }
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      scheduleSettledCapture(settled, boundPort);
+      return sendJson(res, existing ? 200 : 201, { settled, store });
+    }
+
+    const settledDelMatch = /^\/__review\/settled\/([^/]+)$/.exec(pathname);
+    if (req.method === 'DELETE' && settledDelMatch) {
+      const id = safeDecodeURIComponent(settledDelMatch[1]);
+      if (id === null) return sendJson(res, 400, { error: 'Invalid percent-encoding' });
+      const list = Array.isArray(store.settledSections) ? store.settledSections : [];
+      const idx = list.findIndex((item) => item.id === id);
+      if (idx === -1) return sendJson(res, 404, { error: `Unknown settled section ${id}` });
+      list.splice(idx, 1);
+      store.revision += 1;
+      writeStore(resolvedStore, store);
+      broadcastStore(store);
+      return sendJson(res, 200, { deleted: id, store });
+    }
 
     if (req.method === 'POST' && pathname === '/__review/comments') {
       const clean = sanitizeCommentInput(body);
@@ -771,11 +927,23 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if ('direction' in body) store.direction = sendClean.direction;
       if ('mark' in body) store.mark = sendClean.mark;
       if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
-      store.lastSentAt = nextStoreTimestamp(store);
+      const now = nextStoreTimestamp(store);
+      store.lastSentAt = now;
+      const activeCount = (store.comments || []).filter((c) => c.kind !== 'doubt' && c.variantDecision?.action !== 'discard' && isActiveStatus(c.status)).length;
+      const round = recordRoundCheckpoint({
+        store,
+        trigger: 'send',
+        body,
+        fallbackRoute: '/',
+        fallbackSummary: activeCount > 0
+          ? `${activeCount} ${activeCount === 1 ? 'note' : 'notes'} sent`
+          : (sendClean.direction ? `Verdict: ${sendClean.direction}` : 'Review sent'),
+        now,
+      });
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { ok: true, store });
+      return sendJson(res, 200, { ok: true, round, store });
     }
 
     const decMatch = /^\/__review\/variants\/([^/]+)\/decision$/.exec(pathname);
@@ -832,14 +1000,27 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
       });
       store.nextId += 1;
+      let round = null;
       if (body.action !== 'discard') {
         store.lastSentAt = now;
+      }
+      if (body.action === 'keep') {
+        round = recordRoundCheckpoint({
+          store,
+          trigger: 'keep',
+          body,
+          fallbackRoute: manifest.route || '/',
+          fallbackSummary: isInsert
+            ? `Kept insert ${keyUpper} (${targetLabel})`
+            : `Kept variant ${keyUpper} (${targetLabel})`,
+          now,
+        });
       }
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
       broadcastVariants();
-      return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), store });
+      return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), ...(round ? { round } : {}), store });
     }
 
     if (req.method === 'POST' && pathname === '/__review/learnings') {

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { STRESS_PRESETS, normalizeStressPreset, sanitizeCapturePath } from './review-capture.mjs';
+import { STRESS_PRESETS, VALID_ROUND_ID_RE, normalizeStressPreset, sanitizeCapturePath, sanitizeRoundSnapshotPath } from './review-capture.mjs';
 import { REMIX_INTENT_TAGS } from './review-variants.mjs';
 
 export const QUICK_TAGS = Object.freeze([
@@ -38,6 +38,12 @@ export function nextStoreTimestamp(currentStore) {
         if (ms > maxMs) maxMs = ms;
       }
     }
+    const rounds = Array.isArray(currentStore.rounds) ? currentStore.rounds : [];
+    const lastRound = rounds.length ? rounds[rounds.length - 1] : null;
+    if (lastRound?.createdAt) {
+      const ms = Date.parse(lastRound.createdAt) || 0;
+      if (ms > maxMs) maxMs = ms;
+    }
   }
   return new Date(Math.max(Date.now(), maxMs + 1)).toISOString();
 }
@@ -49,6 +55,8 @@ export function emptyStore() {
     nextLearningId: 1,
     nextRetirementId: 1,
     nextAssumptionId: 1,
+    nextSettledId: 1,
+    nextRoundNumber: 1,
     revision: 0,
     lastSentAt: null,
     lastVariantRequestAt: null,
@@ -59,6 +67,8 @@ export function emptyStore() {
     learnings: [],
     retirements: [],
     assumptionDecisions: [],
+    settledSections: [],
+    rounds: [],
   };
 }
 
@@ -90,6 +100,8 @@ export function readStore(storePath) {
         nextLearningId: Number.isInteger(parsed.nextLearningId) && parsed.nextLearningId > 0 ? parsed.nextLearningId : 1,
         nextRetirementId: Number.isInteger(parsed.nextRetirementId) && parsed.nextRetirementId > 0 ? parsed.nextRetirementId : 1,
         nextAssumptionId: Number.isInteger(parsed.nextAssumptionId) && parsed.nextAssumptionId > 0 ? parsed.nextAssumptionId : 1,
+        nextSettledId: Number.isInteger(parsed.nextSettledId) && parsed.nextSettledId > 0 ? parsed.nextSettledId : 1,
+        nextRoundNumber: Number.isInteger(parsed.nextRoundNumber) && parsed.nextRoundNumber > 0 ? parsed.nextRoundNumber : 1,
         revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
         lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
         lastVariantRequestAt: typeof parsed.lastVariantRequestAt === 'string' ? parsed.lastVariantRequestAt : null,
@@ -100,6 +112,8 @@ export function readStore(storePath) {
         learnings: Array.isArray(parsed.learnings) ? parsed.learnings : [],
         retirements: Array.isArray(parsed.retirements) ? parsed.retirements : [],
         assumptionDecisions: Array.isArray(parsed.assumptionDecisions) ? parsed.assumptionDecisions : [],
+        settledSections: Array.isArray(parsed.settledSections) ? parsed.settledSections : [],
+        rounds: Array.isArray(parsed.rounds) ? parsed.rounds : [],
       };
     } catch (error) {
       if (error?.code === 'ENOENT') return emptyStore();
@@ -239,6 +253,29 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const insertLine = comment.kind === 'insert' && comment.insertSpec
       ? `  insert:  ${comment.insertSpec.sectionType} (${comment.variantCount || 3} variants) ${comment.insertSpec.position} ${comment.insertSpec.anchorSelector}${comment.insertSpec.anchorLabel ? ` (${comment.insertSpec.anchorLabel})` : ''}\n  guide:   publish previews with variant-publish --mode insert --position ${comment.insertSpec.position} --section "${comment.insertSpec.anchorSelector}" --id <id> --key a|b|c; check in Dual (1440 + 390)`
       : null;
+    const carryLines = comment.kind === 'carry' && comment.carrySpec
+      ? (() => {
+        const cs = comment.carrySpec;
+        const dnaStr = formatDnaLine(cs.dna);
+        const layoutNote = cs.dna?.layoutHint ? ` (do not repeat ${cs.dna.layoutHint})` : '';
+        return [
+          `  carry:   from ${cs.fromLabel || cs.fromSelector} (${cs.fromRoute || '/'} ${cs.fromSelector}) -> ${cs.targetLabel || cs.targetSelector} (${cs.targetRoute || comment.page || '/'} ${cs.targetSelector})`,
+          dnaStr ? `  dna:     ${dnaStr}` : null,
+          !comment.capture && cs.fromCapture ? `  source-capture: ${cs.fromCapture}` : null,
+          `  guide:   match this settled section's surface, type, border/radius, and rhythm physics while diverging layout geometry${layoutNote}; keep audit/settled/ exemplar in sync`,
+        ].filter(Boolean);
+      })()
+      : [];
+    const revertLines = comment.kind === 'revert' && comment.revertSpec
+      ? (() => {
+        const rs = comment.revertSpec;
+        return [
+          `  revert:  section ${rs.sectionLabel || rs.sectionSelector} (${rs.sectionSelector}) -> ${rs.roundLabel || rs.roundId} (${rs.roundId}${rs.snapshotFile ? `, snapshot: ${rs.snapshotFile}` : ''})`,
+          Array.isArray(rs.resolvedNoteIds) && rs.resolvedNoteIds.length ? `  reverses: ${rs.resolvedNoteIds.join(', ')}` : null,
+          `  guide:   restore only this section's markup and styles to match ${rs.roundLabel || rs.roundId} without rolling back other sections${rs.snapshotFile ? `; inspect ${rs.snapshotFile} for exact prior structure/styles` : ''}`,
+        ].filter(Boolean);
+      })()
+      : [];
     const groundLine = insertGround ? `  ground:  ${insertGround}` : null;
     const cmsLine = comment.promoteToBlock === true ? '  cms:     Editable as CMS block' : null;
     const sourceLine = (() => {
@@ -305,6 +342,8 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       mediaLine,
       orderLine,
       insertLine,
+      ...carryLines,
+      ...revertLines,
       groundLine,
       cmsLine,
       ...doubtLines,
@@ -326,7 +365,7 @@ export function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt', 'carry', 'revert']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
   'Editorial band', 'Feature split', 'Index / List', 'Gallery',
@@ -583,18 +622,78 @@ export function sanitizeCommentInput(body) {
       };
     })()
     : undefined;
+  const cleanStr = (v, max = 80) => String(v ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const carrySpec = body.carrySpec && typeof body.carrySpec === 'object'
+    ? (() => {
+      const fromSelector = cleanStr(body.carrySpec.fromSelector, 260);
+      const targetSelector = cleanStr(body.carrySpec.targetSelector || selector, 260);
+      if (!fromSelector || !targetSelector) return undefined;
+      const fromSettledId = typeof body.carrySpec.fromSettledId === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(body.carrySpec.fromSettledId.trim())
+        ? body.carrySpec.fromSettledId.trim()
+        : undefined;
+      const fromRoute = normalizeRoute(body.carrySpec.fromRoute ?? '/');
+      const fromLabel = cleanStr(body.carrySpec.fromLabel, 80) || fromSelector;
+      const fromCapture = sanitizeCapturePath(body.carrySpec.fromCapture);
+      const targetRoute = normalizeRoute(body.carrySpec.targetRoute ?? page);
+      const targetLabel = cleanStr(body.carrySpec.targetLabel, 80) || targetSelector;
+      const dna = sanitizeDna(body.carrySpec.dna);
+      return {
+        ...(fromSettledId ? { fromSettledId } : {}),
+        fromRoute,
+        fromSelector,
+        fromLabel,
+        ...(fromCapture ? { fromCapture } : {}),
+        ...(dna ? { dna } : {}),
+        targetRoute,
+        targetSelector,
+        targetLabel,
+        divergeLayout: true,
+      };
+    })()
+    : undefined;
+  const revertSpec = body.revertSpec && typeof body.revertSpec === 'object'
+    ? (() => {
+      const roundId = typeof body.revertSpec.roundId === 'string' && VALID_ROUND_ID_RE.test(body.revertSpec.roundId.trim())
+        ? body.revertSpec.roundId.trim()
+        : '';
+      const secSel = cleanStr(body.revertSpec.sectionSelector || selector, 260);
+      if (!roundId || !secSel) return undefined;
+      const roundNumber = Number.isInteger(Number(body.revertSpec.roundNumber)) && Number(body.revertSpec.roundNumber) > 0
+        ? Number(body.revertSpec.roundNumber)
+        : Number(roundId.replace(/^round-/, '')) || 1;
+      const roundLabel = cleanStr(body.revertSpec.roundLabel, 40) || `Round ${roundNumber}`;
+      const roundCreatedAt = typeof body.revertSpec.roundCreatedAt === 'string' && body.revertSpec.roundCreatedAt.trim()
+        ? body.revertSpec.roundCreatedAt.trim().slice(0, 40)
+        : undefined;
+      const snapshotFile = sanitizeRoundSnapshotPath(body.revertSpec.snapshotFile);
+      const secLbl = cleanStr(body.revertSpec.sectionLabel, 80) || secSel;
+      const resolvedNoteIds = Array.isArray(body.revertSpec.resolvedNoteIds)
+        ? Array.from(new Set(body.revertSpec.resolvedNoteIds.map((id) => String(id ?? '').trim()).filter((id) => /^c-\d+$/.test(id)))).slice(0, 20)
+        : undefined;
+      return {
+        roundId,
+        roundNumber,
+        roundLabel,
+        ...(roundCreatedAt ? { roundCreatedAt } : {}),
+        ...(snapshotFile ? { snapshotFile } : {}),
+        sectionSelector: secSel,
+        sectionLabel: secLbl,
+        ...(resolvedNoteIds?.length ? { resolvedNoteIds } : {}),
+      };
+    })()
+    : undefined;
   const question = body.question !== undefined ? String(body.question ?? '').trim().slice(0, 320) : '';
   const options = Array.isArray(body.options)
     ? Array.from(new Set(body.options.map((o) => String(o ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80)).filter(Boolean))).slice(0, 4)
     : undefined;
   const ruleRef = body.ruleRef !== undefined ? String(body.ruleRef ?? '').trim().slice(0, 140) : '';
   const author = body.author === 'reviewer' ? 'reviewer' : undefined;
-  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec) {
+  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
     ? body.kind
-    : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')))));
+    : (carrySpec ? 'carry' : (revertSpec ? 'revert' : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element')))))));
   if (kind === 'doubt' && !question && !text) {
     return { error: 'Doubt question is required.' };
   }
@@ -625,6 +724,8 @@ export function sanitizeCommentInput(body) {
     ...(mediaAssets?.length ? { mediaAssets } : {}),
     ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(insertSpec ? { insertSpec } : {}),
+    ...(carrySpec ? { carrySpec } : {}),
+    ...(revertSpec ? { revertSpec } : {}),
     ...(variantDecision ? { variantDecision } : {}),
     ...(targetGround ? { targetGround } : {}),
     ...(promoteToBlock ? { promoteToBlock } : {}),
@@ -740,4 +841,156 @@ export function applyTokenToCssFile({ filePath, varName, value, write = false })
     writeFileSync(abs, next, 'utf8');
   }
   return { file: abs, varName, before, after: cleanVal, changed: next !== source, wrote: Boolean(write && next !== source) };
+}
+
+function cleanDnaStr(raw, max = 64) {
+  return String(raw ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export function sanitizeDna(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = {};
+  if (raw.ground && typeof raw.ground === 'object') {
+    const attr = cleanDnaStr(raw.ground.attr, 40);
+    const bg = cleanDnaStr(raw.ground.bg, 40);
+    const text = cleanDnaStr(raw.ground.text, 40);
+    const accent = cleanDnaStr(raw.ground.accent, 40);
+    if (attr || bg || text || accent) {
+      out.ground = { ...(attr ? { attr } : {}), ...(bg ? { bg } : {}), ...(text ? { text } : {}), ...(accent ? { accent } : {}) };
+    }
+  }
+  if (raw.rhythm && typeof raw.rhythm === 'object') {
+    const paddingTop = cleanDnaStr(raw.rhythm.paddingTop, 24);
+    const paddingBottom = cleanDnaStr(raw.rhythm.paddingBottom, 24);
+    const paddingInline = cleanDnaStr(raw.rhythm.paddingInline, 24);
+    const gap = cleanDnaStr(raw.rhythm.gap, 24);
+    if (paddingTop || paddingBottom || paddingInline || gap) {
+      out.rhythm = {
+        ...(paddingTop ? { paddingTop } : {}),
+        ...(paddingBottom ? { paddingBottom } : {}),
+        ...(paddingInline ? { paddingInline } : {}),
+        ...(gap ? { gap } : {}),
+      };
+    }
+  }
+  if (raw.typeScale && typeof raw.typeScale === 'object') {
+    const displayFamily = cleanDnaStr(raw.typeScale.displayFamily, 48);
+    const displaySize = cleanDnaStr(raw.typeScale.displaySize, 24);
+    const displayWeight = cleanDnaStr(raw.typeScale.displayWeight, 16);
+    const displayLineHeight = cleanDnaStr(raw.typeScale.displayLineHeight, 24);
+    const bodyFamily = cleanDnaStr(raw.typeScale.bodyFamily, 48);
+    const bodySize = cleanDnaStr(raw.typeScale.bodySize, 24);
+    const bodyLineHeight = cleanDnaStr(raw.typeScale.bodyLineHeight, 24);
+    const ratio = cleanDnaStr(raw.typeScale.ratio, 16);
+    if (displayFamily || displaySize || bodyFamily || bodySize || ratio) {
+      out.typeScale = {
+        ...(displayFamily ? { displayFamily } : {}),
+        ...(displaySize ? { displaySize } : {}),
+        ...(displayWeight ? { displayWeight } : {}),
+        ...(displayLineHeight ? { displayLineHeight } : {}),
+        ...(bodyFamily ? { bodyFamily } : {}),
+        ...(bodySize ? { bodySize } : {}),
+        ...(bodyLineHeight ? { bodyLineHeight } : {}),
+        ...(ratio ? { ratio } : {}),
+      };
+    }
+  }
+  if (raw.surface && typeof raw.surface === 'object') {
+    const border = cleanDnaStr(raw.surface.border, 64);
+    const radius = cleanDnaStr(raw.surface.radius, 32);
+    const shadow = cleanDnaStr(raw.surface.shadow, 32);
+    if (border || radius || shadow) {
+      out.surface = { ...(border ? { border } : {}), ...(radius ? { radius } : {}), ...(shadow ? { shadow } : {}) };
+    }
+  }
+  if (raw.media && typeof raw.media === 'object') {
+    const count = Number.isInteger(Number(raw.media.count)) && Number(raw.media.count) >= 0 ? Math.min(99, Number(raw.media.count)) : 0;
+    const aspect = cleanDnaStr(raw.media.aspect, 24);
+    const radius = cleanDnaStr(raw.media.radius, 24);
+    const fit = cleanDnaStr(raw.media.fit, 24);
+    const treatment = cleanDnaStr(raw.media.treatment, 64);
+    if (count > 0 || aspect || radius || fit || treatment) {
+      out.media = { count, ...(aspect ? { aspect } : {}), ...(radius ? { radius } : {}), ...(fit ? { fit } : {}), ...(treatment ? { treatment } : {}) };
+    }
+  }
+  const layoutHint = cleanDnaStr(raw.layoutHint, 60);
+  if (layoutHint) out.layoutHint = layoutHint;
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function formatDnaLine(dna) {
+  if (!dna || typeof dna !== 'object') return '';
+  const parts = [];
+  if (dna.ground) {
+    const gBits = [dna.ground.attr ? `[${dna.ground.attr}]` : '', dna.ground.bg, dna.ground.text ? `on/text ${dna.ground.text}` : ''].filter(Boolean);
+    if (gBits.length) parts.push(`ground=${gBits.join(' ')}`);
+  }
+  if (dna.rhythm) {
+    const pad = dna.rhythm.paddingTop && dna.rhythm.paddingBottom
+      ? (dna.rhythm.paddingTop === dna.rhythm.paddingBottom ? dna.rhythm.paddingTop : `${dna.rhythm.paddingTop}/${dna.rhythm.paddingBottom}`)
+      : (dna.rhythm.paddingTop || dna.rhythm.paddingBottom || '');
+    const rBits = [pad ? `pad-y ${pad}` : '', dna.rhythm.gap ? `gap ${dna.rhythm.gap}` : ''].filter(Boolean);
+    if (rBits.length) parts.push(`rhythm=${rBits.join(', ')}`);
+  }
+  if (dna.typeScale) {
+    const disp = [dna.typeScale.displayFamily, dna.typeScale.displaySize].filter(Boolean).join(' ');
+    const body = [dna.typeScale.bodyFamily, dna.typeScale.bodySize].filter(Boolean).join(' ');
+    const tBits = [disp, body ? `/ ${body}` : '', dna.typeScale.ratio ? `(${dna.typeScale.ratio})` : ''].filter(Boolean);
+    if (tBits.length) parts.push(`type=${tBits.join(' ')}`);
+  }
+  if (dna.surface) {
+    const sBits = [dna.surface.border ? `border ${dna.surface.border}` : '', dna.surface.radius ? `radius ${dna.surface.radius}` : '', dna.surface.shadow && dna.surface.shadow !== 'none' ? `shadow ${dna.surface.shadow}` : ''].filter(Boolean);
+    if (sBits.length) parts.push(`surface=${sBits.join(', ')}`);
+  }
+  if (dna.media) {
+    const mStr = dna.media.treatment || (dna.media.count > 0 ? [dna.media.aspect, dna.media.fit, dna.media.radius ? `r ${dna.media.radius}` : ''].filter(Boolean).join(' ') : 'none');
+    if (mStr) parts.push(`media=${mStr}`);
+  }
+  return parts.join(' | ');
+}
+
+export function sanitizeSettledInput(body = {}) {
+  const selector = cleanDnaStr(body.selector, 260);
+  if (!selector) return { error: 'Section selector is required.' };
+  const route = normalizeRoute(body.route ?? body.page ?? '/');
+  const label = cleanDnaStr(body.label, 80) || selector;
+  const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
+    ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
+    : undefined;
+  const scrollY = body.scrollY !== undefined && Number.isFinite(Number(body.scrollY)) && Number(body.scrollY) >= 0
+    ? Math.min(200000, Math.round(Number(body.scrollY)))
+    : undefined;
+  const box = sanitizeBox(body.box);
+  const source = sanitizeSource(body.source);
+  const capture = sanitizeCapturePath(body.capture);
+  const dna = sanitizeDna(body.dna);
+  const note = cleanDnaStr(body.note, 280);
+  return {
+    route,
+    selector,
+    label,
+    ...(viewport ? { viewport } : {}),
+    ...(scrollY !== undefined ? { scrollY } : {}),
+    ...(box ? { box } : {}),
+    ...(source ? { source } : {}),
+    ...(capture ? { capture } : {}),
+    ...(dna ? { dna } : {}),
+    ...(note ? { note } : {}),
+  };
+}
+
+export function sanitizeRoundInput(body = {}) {
+  const trigger = body.trigger === 'keep' ? 'keep' : 'send';
+  const route = normalizeRoute(body.route ?? body.page ?? '/');
+  const viewport = body.viewport && Number.isFinite(Number(body.viewport.width)) && Number.isFinite(Number(body.viewport.height))
+    ? { width: Math.round(Number(body.viewport.width)), height: Math.round(Number(body.viewport.height)) }
+    : undefined;
+  const sections = Array.isArray(body.sections)
+    ? body.sections.slice(0, 40).map((s) => ({
+      selector: cleanDnaStr(s?.selector, 260),
+      label: cleanDnaStr(s?.label, 80),
+    })).filter((s) => s.selector)
+    : [];
+  const summary = cleanDnaStr(body.summary, 160);
+  return { trigger, route, ...(viewport ? { viewport } : {}), sections, ...(summary ? { summary } : {}) };
 }
