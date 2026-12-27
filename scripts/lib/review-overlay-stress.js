@@ -130,6 +130,33 @@
     return /[a-zA-ZÀ-ÖØ-öø-ÿ]/.test(trimmed);
   }
 
+  function isHeaderBrandWordmark(el) {
+    if (!el || el.nodeType !== 1) return false;
+    // Keep site brand wordmark links intact so narrow phone headers do not break mid-word.
+    if (el.closest?.('.brand, .site-brand, .wordmark, .site-title, .site-logo, [class*="brand"], [class*="wordmark"], [class*="site-title"], [class*="site-name"]')) {
+      return true;
+    }
+    const header = el.closest?.('header, [role="banner"]');
+    if (!header) return false;
+    const link = el.closest?.('a[href]');
+    if (link && header.contains(link)) {
+      if (link.closest?.('ul, ol, menu')) return false;
+      const href = String(link.getAttribute('href') || '').trim();
+      const cls = String(link.className || '');
+      if (/^#(?:main|content|main-content)/i.test(href) || /\bskip\b/i.test(cls)) return false;
+      if (/^(?:\/(?:#(?:top)?)?|\.\/(?:#(?:top)?)?|\/?index\.html?(?:#(?:top)?)?|\/[a-z]{2}(?:-[a-z]{2})?\/?(?:#(?:top)?)?|#top|#)$/i.test(href)) return true;
+      if (/\b(?:logo|brand|wordmark|home|site-title|site-name)\b/i.test(cls)) return true;
+      if (/\bhome\b/i.test(String(link.getAttribute('aria-label') || ''))) return true;
+      return false;
+    }
+    const container = el.closest?.('span, strong, p, div');
+    if (container && header.contains(container) && !container.closest?.('ul, ol, menu')) {
+      const cls = String(container.className || '');
+      if (/\b(?:logo|brand|wordmark|site-title|site-name)\b/i.test(cls)) return true;
+    }
+    return false;
+  }
+
   function expandTextRealistic(raw, el, idx, lang) {
     const bank = STRESS_COPY[lang] || STRESS_COPY.en;
     const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
@@ -137,9 +164,7 @@
     const trimmed = match ? match[2] : raw.trim();
     const trail = match ? match[3] : '';
     if (!shouldExpandText(trimmed)) return raw;
-    // Keep site brand wordmark links intact so narrow phone headers do not break mid-word.
-    if (el?.closest?.('.brand, .site-brand, [class*="brand-name"]')) return raw;
-    if (!el?.closest?.('nav') && el?.closest?.('header a[href="/"], header a[href="./"], header a[href="index.html"], [role="banner"] a[href="/"], [role="banner"] a[href="./"], [role="banner"] a[href="index.html"]')) return raw;
+    if (isHeaderBrandWordmark(el)) return raw;
     const tag = (el?.tagName || '').toUpperCase();
     const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, header, [role="banner"], button'));
     const isHeading = /^H[1-6]$/.test(tag) || Boolean(el?.closest?.('h1,h2,h3,h4,h5,h6'));
@@ -177,6 +202,7 @@
     const trimmed = match ? match[2] : raw.trim();
     const trail = match ? match[3] : '';
     if (!shouldExpandText(trimmed)) return raw;
+    if (isHeaderBrandWordmark(el)) return raw;
     const words = trimmed.split(/\s+/).filter(Boolean);
     const tag = (el?.tagName || '').toUpperCase();
     const inNavOrBtn = tag === 'A' || tag === 'BUTTON' || Boolean(el?.closest?.('nav, button'));

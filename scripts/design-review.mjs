@@ -50,7 +50,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
@@ -740,24 +740,6 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     const store = readStore(resolvedStore);
 
-    const nextStoreTimestamp = (currentStore) => {
-      let maxMs = 0;
-      for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt]) {
-        const ms = raw ? Date.parse(raw) : 0;
-        if (ms > maxMs) maxMs = ms;
-      }
-      const lastComment = Array.isArray(currentStore.comments) && currentStore.comments.length
-        ? currentStore.comments[currentStore.comments.length - 1]
-        : null;
-      if (lastComment) {
-        for (const raw of [lastComment.createdAt, lastComment.updatedAt, lastComment.sentAt]) {
-          const ms = raw ? Date.parse(raw) : 0;
-          if (ms > maxMs) maxMs = ms;
-        }
-      }
-      return new Date(Math.max(Date.now(), maxMs + 1)).toISOString();
-    };
-
     if (req.method === 'POST' && pathname === '/__review/comments') {
       const clean = sanitizeCommentInput(body);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
@@ -808,27 +790,51 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         return sendJson(res, 400, { error: error.message });
       }
       const now = nextStoreTimestamp(store);
+      const isInsert = manifest.mode === 'insert';
+      const insertPos = manifest.insertPosition === 'before' ? 'before' : 'after';
+      const chosenKey = body.key ? String(body.key).trim().toLowerCase() : '';
+      const keyUpper = chosenKey.toUpperCase();
+      const chosenVariant = chosenKey ? (manifest.variants || []).find((v) => v.key === chosenKey) : null;
+      const targetLabel = manifest.sectionLabel || manifest.sectionSelector || 'section';
       const summary = body.action === 'keep'
-        ? `Keep variant ${String(body.key || '').toUpperCase()} for remix ${id} (${manifest.sectionLabel || manifest.sectionSelector || 'section'})`
+        ? (isInsert
+          ? `Keep variant ${keyUpper} for inserted section ${id} (${insertPos} ${targetLabel})`
+          : `Keep variant ${keyUpper} for remix ${id} (${targetLabel})`)
         : body.action === 'iterate'
-          ? `Iterate on remix ${id}${body.key ? ` from ${String(body.key).toUpperCase()}` : ''}`
-          : `Discard remix ${id}`;
+          ? (isInsert
+            ? `Iterate on inserted section ${id}${chosenKey ? ` from ${keyUpper}` : ''} (${insertPos} ${targetLabel})`
+            : `Iterate on remix ${id}${chosenKey ? ` from ${keyUpper}` : ''}`)
+          : (isInsert
+            ? `Discard inserted section ${id} (${insertPos} ${targetLabel})`
+            : `Discard remix ${id}`);
+      const variantDecision = {
+        action: body.action,
+        remixId: id,
+        mode: isInsert ? 'insert' : 'replace',
+        ...(chosenKey ? { key: chosenKey } : {}),
+        ...(chosenVariant?.label ? { variantLabel: chosenVariant.label } : {}),
+        ...(isInsert ? { insertPosition: insertPos } : {}),
+      };
       store.comments.push({
         id: `c-${store.nextId}`,
-        kind: 'remix',
+        kind: isInsert ? 'insert' : 'remix',
         status: body.action === 'discard' ? 'dismissed' : 'open',
         createdAt: now,
         updatedAt: now,
+        ...(body.action !== 'discard' ? { sentAt: now } : {}),
         replies: [],
         page: manifest.route || '/',
         selector: manifest.sectionSelector || 'body',
         sectionSelector: manifest.sectionSelector || undefined,
         sectionLabel: manifest.sectionLabel || undefined,
+        variantDecision,
         ...(promoteToBlock ? { promoteToBlock: true } : {}),
         text: body.note ? `${summary}: ${String(body.note).trim()}` : summary,
       });
       store.nextId += 1;
-      store.lastSentAt = now;
+      if (body.action !== 'discard') {
+        store.lastSentAt = now;
+      }
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
@@ -996,9 +1002,15 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 
     if (req.method === 'PATCH') {
       const target = store.comments[index];
+      const now = nextStoreTimestamp(store);
       if (body.status !== undefined) {
         if (!ALLOWED_STATUSES.has(body.status)) return sendJson(res, 400, { error: 'Invalid status' });
+        const wasClosed = target.status === 'resolved' || target.status === 'dismissed';
         target.status = body.status;
+        if (wasClosed && body.status === 'open') {
+          target.reopenedAt = now;
+          delete target.sentAt;
+        }
       }
       if (body.text !== undefined) {
         const text = String(body.text).trim();
@@ -1011,9 +1023,9 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         const replyText = String(body.reply).trim();
         if (!replyText) return sendJson(res, 400, { error: 'Reply text cannot be empty' });
         target.replies = Array.isArray(target.replies) ? target.replies : [];
-        target.replies.push({ author: 'owner', text: replyText, createdAt: new Date().toISOString() });
+        target.replies.push({ author: 'owner', text: replyText, createdAt: now });
       }
-      target.updatedAt = new Date().toISOString();
+      target.updatedAt = now;
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
@@ -1305,11 +1317,16 @@ async function main() {
         const comment = store.comments.find((item) => item.id === id);
         if (!comment) throw Error(`No comment ${id} in ${options.store}`);
         const prev = comment.status;
+        const now = nextStoreTimestamp(store);
         comment.status = nextStatus;
-        comment.updatedAt = new Date().toISOString();
+        comment.updatedAt = now;
+        if ((prev === 'resolved' || prev === 'dismissed') && nextStatus === 'open') {
+          comment.reopenedAt = now;
+          delete comment.sentAt;
+        }
         if (options.note) {
           comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
-          comment.replies.push({ author: 'agent', text: options.note, createdAt: comment.updatedAt });
+          comment.replies.push({ author: 'agent', text: options.note, createdAt: now });
         }
         updated.push(`${id}: ${prev} -> ${nextStatus}`);
       }
@@ -1324,7 +1341,7 @@ async function main() {
       const comment = store.comments.find((item) => item.id === options.id);
       if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
       comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
-      const now = new Date().toISOString();
+      const now = nextStoreTimestamp(store);
       comment.replies.push({ author: 'agent', text: options.text, createdAt: now });
       comment.updatedAt = now;
     });

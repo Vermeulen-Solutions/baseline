@@ -463,9 +463,11 @@
             try {
               const target = document.querySelector(data.selector);
               const isContainer = target && /^(SECTION|MAIN|HEADER|FOOTER|BODY|HTML|ARTICLE|NAV|ASIDE)$/.test(target.tagName);
-              const hasBlockKids = target && Boolean(target.querySelector?.('section, article, div, p, ul, ol, h1, h2, h3, h4, h5, h6, figure, table, form'));
+              const isSplit = Boolean(target && isSplitTextHost(target));
+              const hasBlockKids = target && !isSplit && Boolean(target.querySelector?.('section, article, div, p, ul, ol, h1, h2, h3, h4, h5, h6, figure, table, form'));
               if (target && !isContainer && !hasBlockKids && !target.closest('baseline-review-overlay')) {
                 target.textContent = data.text;
+                if (isSplit && target.hasAttribute('aria-label')) target.setAttribute('aria-label', data.text);
               }
             } catch {}
           }
@@ -483,7 +485,11 @@
         else if (act === 'read-tuner') this._postTunerData();
         else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
         else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
-        else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
+        else if (act === 'reset-tuner') {
+          this._setTunePickMode(false);
+          this._resetTuner();
+          this._postTunerData();
+        }
         else if (act === 'clear-tuner-changes') {
           this._tunerEdits.clear();
           this.state.tuneTargetEl = null;
@@ -492,7 +498,14 @@
           this._postTunerData();
         }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
-        else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
+        else if (act === 'clear-highlight') {
+          this.state.hoverEl = null;
+          this.els.hoverBox.hidden = true;
+          this.els.hoverBox.style.cssText = '';
+          this.els.hoverTip.hidden = true;
+          this.els.flashBox.hidden = true;
+          try { window.getSelection()?.removeAllRanges?.(); } catch {}
+        }
         else if (act === 'jump-section' && (data.selector || data.commentId)) {
           if (data.commentId) {
             this._jumpTo(data.commentId);
@@ -1130,9 +1143,7 @@
         suppressClsForSwap();
         this._withMotionAndBehaviourRefresh(() => {
           let anchor = record?.origNode?.isConnected ? record.origNode : null;
-          if (!anchor && sel) {
-            try { anchor = document.querySelector(sel); } catch { anchor = null; }
-          }
+          if (!anchor && sel) anchor = this._resolveAnchorBySelector(sel);
           if (!anchor || !anchor.parentElement) {
             missingAnchor = true;
             return null;
@@ -1227,6 +1238,22 @@
       }
     }
 
+    _resolveAnchorBySelector(sel) {
+      if (!sel) return null;
+      try {
+        const direct = document.querySelector(sel);
+        if (direct && direct.isConnected) return direct;
+      } catch {}
+      if (this._variantOriginals) {
+        for (const rec of this._variantOriginals.values()) {
+          if (rec && rec.mode !== 'insert' && rec.selector === sel && rec.hostNode?.isConnected) {
+            return rec.hostNode;
+          }
+        }
+      }
+      return null;
+    }
+
     _postVariantRects() {
       if (!this._shellHosted || !Array.isArray(this._variantTargets) || !this._variantTargets.length) return;
       const vh = window.innerHeight || 0;
@@ -1246,7 +1273,7 @@
         const record = this._variantOriginals?.get?.(t.id);
         let el = record?.hostNode?.isConnected ? record.hostNode : (record?.origNode?.isConnected ? record.origNode : null);
         if (!el && t.selector) {
-          try { el = document.querySelector(t.selector); } catch { el = null; }
+          el = this._resolveAnchorBySelector(t.selector);
         }
         if (!el || !el.isConnected) {
           rects.push({ remixId: t.id, missing: true, visible: false, rect: null, stickyHeaderBottom });
@@ -1254,11 +1281,30 @@
         }
         const r = el.getBoundingClientRect();
         const visible = r.height > 8 && r.width > 8 && r.bottom > 16 && r.top < vh - 16;
+        let headingRect = null;
+        try {
+          const hEl = el.querySelector?.('h1, h2, h3');
+          if (hEl && !hEl.closest('baseline-review-overlay')) {
+            const hr = hEl.getBoundingClientRect();
+            if (hr.width > 4 && hr.height > 4) {
+              headingRect = {
+                left: Math.round(hr.left),
+                top: Math.round(hr.top),
+                width: Math.round(hr.width),
+                height: Math.round(hr.height),
+              };
+            }
+          }
+        } catch {}
         rects.push({
           remixId: t.id,
           missing: false,
           visible,
           stickyHeaderBottom,
+          mode: t.mode === 'insert' ? 'insert' : 'replace',
+          insertPosition: t.insertPosition === 'before' ? 'before' : 'after',
+          insertActive: Boolean(record?.hostNode?.isConnected),
+          ...(headingRect ? { headingRect } : {}),
           rect: {
             left: Math.round(r.left),
             top: Math.round(r.top),
@@ -2697,6 +2743,7 @@
           if (isPinSpacer(raw) || this._isTransparentZPlaneShell(raw, stack, i)) continue;
           const node = resolveSemanticTarget(raw) || raw;
           if (isEditableCandidate(node)) { el = node; break; }
+          if (node !== raw && isEditableCandidate(raw)) { el = raw; break; }
         }
       } catch {}
       if (!el) {
@@ -2744,7 +2791,12 @@
         this._notify('Switch Stress back to Real before editing copy');
         return;
       }
-      const el = resolveSemanticTarget(rawEl) || rawEl;
+      const resolved = resolveSemanticTarget(rawEl);
+      const isSafeResolved = resolved
+        && !/^(SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|BODY|HTML|FORM|UL|OL|TABLE)$/.test(resolved.tagName)
+        && (isSplitTextHost(resolved) || !resolved.querySelector?.('section,main,article,header,footer,nav,aside,div,ul,ol,li,table,form,blockquote,h1,h2,h3,h4,h5,h6,p'));
+      const el = isSafeResolved ? resolved : rawEl;
+      if (!el || /^(SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|BODY|HTML|FORM|UL|OL|TABLE)$/.test(el.tagName)) return;
       this._cancelActiveCopyEdit(true);
       const isSplit = isSplitTextHost(el);
       const before = (isSplit ? (el.getAttribute('aria-label')?.trim() || rawCopyText(el)) : rawCopyText(el)).replace(/\s+/g, ' ').trim();
@@ -3372,11 +3424,18 @@
       this._setPickStylesheet(this.state.pickMode || this.state.tunePickMode);
       if (!this.state.tunePickMode) {
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
+        window.requestAnimationFrame(() => {
+          if (!this.state.tunePickMode && !this._activeCopyEdit) {
+            try { window.getSelection()?.removeAllRanges?.(); } catch {}
+          }
+        });
       }
       if (!this.state.tunePickMode && !this.state.copyMode && !this.state.pickMode) {
         this.state.hoverEl = null;
         this.els.hoverBox.hidden = true;
+        this.els.hoverBox.style.cssText = '';
         this.els.hoverTip.hidden = true;
+        this.els.flashBox.hidden = true;
       }
     }
 

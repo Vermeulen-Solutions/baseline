@@ -17,8 +17,13 @@
     return Boolean(el && el.nodeType === 1 && el.classList && el.classList.contains('pin-spacer'));
   }
 
+  const SPLIT_CONTAINER_TAGS = new Set(['SECTION', 'MAIN', 'ARTICLE', 'HEADER', 'FOOTER', 'NAV', 'ASIDE', 'BODY', 'HTML', 'FORM', 'UL', 'OL', 'TABLE']);
+  const SPLIT_BLOCK_CHILD_SEL = 'section, main, article, header, footer, nav, aside, ul, ol, table, form, h1, h2, h3, h4, h5, h6, p';
+
   function isSplitTextHost(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (SPLIT_CONTAINER_TAGS.has(el.tagName)) return false;
+    if (el.querySelector && el.querySelector(SPLIT_BLOCK_CHILD_SEL)) return false;
     if (el.hasAttribute && (el.hasAttribute('data-split-heading') || el.hasAttribute('data-section-split'))) return true;
     if (!/^(H[1-6]|P)$/.test(el.tagName)) return false;
     if (el.querySelector && el.querySelector('.split-line-mask, .split-line, .split-word, .split-char')) return true;
@@ -33,7 +38,7 @@
       if (inner && inner.nodeType === 1) return resolveSemanticTarget(inner);
     }
     const splitHost = el.closest && el.closest('[data-split-heading], [data-section-split]');
-    if (splitHost) return splitHost;
+    if (splitHost && isSplitTextHost(splitHost)) return splitHost;
     const heading = el.closest && el.closest('h1, h2, h3, h4, h5, h6, p');
     if (heading && heading !== el && isSplitTextHost(heading)) return heading;
     return el;

@@ -3315,6 +3315,178 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
   }
 });
 
+test('Studio Shell v3 polish: insert vs remix Keep decisions, variantDecision formatting, and baseline-review-loop full scripts/lib sync docs', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-polish-unit-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Hero</h1></section></main></body></html>');
+
+  publishVariant({
+    storeDir: dir,
+    id: 'c-1',
+    key: 'a',
+    label: 'Pricing A',
+    summary: 'Clean 3-tier pricing',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    mode: 'insert',
+    insertPosition: 'after',
+    html: '<section class="ins-pricing-a"><h2>Pricing A</h2></section>',
+    css: '.ins-pricing-a { padding: 2rem; }',
+  });
+  publishVariant({
+    storeDir: dir,
+    id: 'c-1',
+    key: 'b',
+    label: 'Pricing B',
+    summary: 'Compact comparison table',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    mode: 'insert',
+    insertPosition: 'after',
+    html: '<section class="ins-pricing-b"><h2>Pricing B</h2></section>',
+    css: '.ins-pricing-b { padding: 2rem; }',
+  });
+  publishVariant({
+    storeDir: dir,
+    id: 'r-2',
+    key: 'b',
+    label: 'Editorial B',
+    summary: 'Asymmetric hero split',
+    route: '/',
+    sectionSelector: '#hero',
+    sectionLabel: 'Hero',
+    mode: 'replace',
+    html: '<section class="rmx-hero-b"><h1>Hero B</h1></section>',
+    css: '.rmx-hero-b { padding: 2rem; }',
+  });
+
+  const srv = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => srv.on('listening', resolve));
+    const base = `http://127.0.0.1:${srv.address().port}`;
+
+    // Keep on mode:'insert' writes kind:'insert', variantDecision.mode:'insert', sentAt, and distinct insert label.
+    const insDecRes = await fetch(`${base}/__review/variants/c-1/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'keep', key: 'b' }),
+    });
+    assert.equal(insDecRes.status, 200);
+    const insDec = await insDecRes.json();
+    const insComment = insDec.store.comments.at(-1);
+    assert.equal(insComment.kind, 'insert');
+    assert.equal(insComment.variantDecision?.action, 'keep');
+    assert.equal(insComment.variantDecision?.mode, 'insert');
+    assert.equal(insComment.variantDecision?.key, 'b');
+    assert.equal(insComment.variantDecision?.insertPosition, 'after');
+    assert.ok(insComment.sentAt);
+    assert.match(insComment.text, /Keep variant B for inserted section c-1 \(after Hero\)/);
+    assert.doesNotMatch(insComment.text, /for remix c-1/);
+    const insFormatted = formatText([insComment]);
+    assert.match(insFormatted, /decision: keep variant B \(Pricing B\) \[insert after Hero\]/);
+    assert.doesNotMatch(insFormatted, /3 variants/);
+
+    // Keep on mode:'replace' preserves kind:'remix' and records variantDecision.mode:'replace'.
+    const rmxDecRes = await fetch(`${base}/__review/variants/r-2/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'keep', key: 'b' }),
+    });
+    assert.equal(rmxDecRes.status, 200);
+    const rmxDec = await rmxDecRes.json();
+    const rmxComment = rmxDec.store.comments.at(-1);
+    assert.equal(rmxComment.kind, 'remix');
+    assert.equal(rmxComment.variantDecision?.action, 'keep');
+    assert.equal(rmxComment.variantDecision?.mode, 'replace');
+    assert.equal(rmxComment.variantDecision?.key, 'b');
+    assert.ok(rmxComment.sentAt);
+    const rmxFormatted = formatText([rmxComment]);
+    assert.match(rmxFormatted, /decision: keep variant B \(Editorial B\) \[remix\]/);
+    assert.doesNotMatch(rmxFormatted, /3 variants/);
+
+    // sanitizeCommentInput preserves valid variantDecision and ignores malformed ones.
+    const cleanDecision = sanitizeCommentInput({
+      kind: 'insert',
+      page: '/',
+      selector: '#hero',
+      variantDecision: { action: 'keep', remixId: 'c-1', mode: 'insert', key: 'B', insertPosition: 'before', variantLabel: 'Pricing B' },
+      text: 'Keep B',
+    });
+    assert.deepEqual(cleanDecision.variantDecision, {
+      action: 'keep',
+      remixId: 'c-1',
+      mode: 'insert',
+      key: 'b',
+      variantLabel: 'Pricing B',
+      insertPosition: 'before',
+    });
+    const badDecision = sanitizeCommentInput({
+      kind: 'remix',
+      page: '/',
+      selector: '#hero',
+      variantDecision: { action: 'bogus', remixId: '../evil' },
+      text: 'Still valid text',
+    });
+    assert.equal(badDecision.variantDecision, undefined);
+
+    // Discard variant decision must NOT bump lastSentAt (must not flush Draft notes).
+    publishVariant({
+      storeDir: dir,
+      id: 'r-discard',
+      key: 'a',
+      label: 'Discard A',
+      route: '/',
+      sectionSelector: '#hero',
+      sectionLabel: 'Hero',
+      mode: 'replace',
+      html: '<section class="rmx-dis-a"><h1>Discard A</h1></section>',
+      css: '',
+    });
+    const sentBeforeDiscard = readStore(storePath).lastSentAt;
+    const disRes = await fetch(`${base}/__review/variants/r-discard/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'discard' }),
+    });
+    assert.equal(disRes.status, 200);
+    const disJson = await disRes.json();
+    assert.equal(disJson.store.lastSentAt, sentBeforeDiscard, 'Discard decision must not advance lastSentAt');
+
+    // Reopening a resolved comment via PATCH clears sentAt and records reopenedAt > lastSentAt.
+    execFileSync(process.execPath, [SCRIPT, 'resolve', rmxComment.id, '--store', storePath], { encoding: 'utf8' });
+    const afterResolve = readStore(storePath);
+    const resolvedItem = afterResolve.comments.find((c) => c.id === rmxComment.id);
+    assert.ok(Date.parse(resolvedItem.updatedAt) >= Date.parse(afterResolve.lastSentAt), 'CLI resolve must keep updatedAt >= lastSentAt');
+    const reopenRes = await fetch(`${base}/__review/comments/${rmxComment.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ status: 'open' }),
+    });
+    assert.equal(reopenRes.status, 200);
+    const reopened = (await reopenRes.json()).comment;
+    assert.equal(reopened.status, 'open');
+    assert.equal(reopened.sentAt, undefined);
+    assert.ok(Date.parse(reopened.reopenedAt) > Date.parse(afterResolve.lastSentAt));
+
+    // Verify baseline-review-loop sync guidance covers the full scripts/lib/ dependency tree.
+    const skillMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/SKILL.md', import.meta.url)), 'utf8');
+    const phaseAMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/references/phase-a-workflow-script.md', import.meta.url)), 'utf8');
+    for (const doc of [skillMd, phaseAMd]) {
+      assert.match(doc, /scripts\/lib\//);
+      assert.match(doc, /review-context\.mjs/);
+      assert.match(doc, /review-shell-client\.js/);
+      assert.match(doc, /design-system-color\.mjs/);
+      assert.match(doc, /design-system-fluid\.mjs/);
+    }
+  } finally {
+    srv.closeAllConnections?.();
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -4986,6 +5158,564 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const dupId = (await dupLabelRes.json()).comment.id;
       execFileSync(process.execPath, [SCRIPT, 'ack', dupId, '--store', storePath], { encoding: 'utf8' });
       await page.waitForFunction(() => document.getElementById('remix-pending-text')?.textContent === 'Remixing Hero...');
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Studio Shell v3 Session 1 polish — persistent Send status, replies, lifecycle badges, Resolved changelog, Keep pill, Dual responsive scaling, anchor selector, strip collision avoidance, Tune cleanup, Mark Keep text, Edit text Full+Dual, and Long copy brand guard', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-session1-'));
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.join(dir, 'public'), { recursive: true });
+    writeFileSync(path.join(dir, 'public', 'index.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      --color-page: #f7f5f0;
+      --color-surface: #ffffff;
+      --color-text: #18181b;
+      --color-muted: #52525b;
+      --color-action: #1d4ed8;
+      --color-on-action: #ffffff;
+      --radius-card: 12px;
+      --spacing-section: 72px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--color-page); color: var(--color-text); }
+    header { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #e4e4e7; padding: 12px 20px; }
+    header nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    header nav ul { display: flex; list-style: none; margin: 0; padding: 0; gap: 14px; }
+    header a { color: inherit; text-decoration: none; font-weight: 600; }
+    main > section { padding: 72px 24px; min-height: 260px; border-bottom: 1px solid #e4e4e7; }
+    h1 { margin: 0 0 12px; font-size: 40px; }
+    h2 { margin: 0 0 10px; font-size: 28px; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Primary">
+      <a href="/">Atelier Nord</a>
+      <ul>
+        <li><a href="/work">Work</a></li>
+        <li><a href="/contact">Contact</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <section id="hero" aria-label="Hero">
+      <h1 id="hero-heading">Quiet Workshop Tools</h1>
+      <p id="lead">Crafted layouts for independent teams.</p>
+    </section>
+    <section id="work" aria-label="Selected Work">
+      <h2 id="work-heading">Selected Work</h2>
+      <p>Recent projects across print and web.</p>
+    </section>
+    <section id="notes-band" aria-label="Studio Notes">
+      <h2>Studio Notes</h2>
+      <p>Weekly essays on typography and pacing.</p>
+    </section>
+  </main>
+</body>
+</html>`);
+
+    const server = createReviewServer({ dir: path.join(dir, 'public'), projectRoot: dir, port: 0, store: storePath, noCapture: true, reviewMode: 'harden' });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1024, height: 860 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      // 1. Item 5: Dual responsive scaling at 1024px, 960px, 820px, 1440px + Dual -> 1440 -> Dual recalculation
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-heading')
+        && document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('hero-heading')
+      ));
+      const readDualMetrics = () => page.evaluate(() => ({
+        barHeight: Math.round(document.querySelector('header.bar').getBoundingClientRect().height),
+        deskScale: parseInt(document.getElementById('dual-desk-scale')?.textContent || '0', 10),
+        phoneScale: document.getElementById('dual-phone-scale')?.textContent || '100%',
+        stageOverflow: Math.max(0, document.getElementById('stage').scrollWidth - document.getElementById('stage').clientWidth),
+        layout: document.getElementById('dual-stage')?.dataset.layout || 'side-by-side',
+      }));
+
+      const at1024 = await readDualMetrics();
+      assert.ok(at1024.barHeight <= 48, `Top bar must stay <= 48px at 1024px, got ${at1024.barHeight}px`);
+      assert.ok(at1024.deskScale >= 28, `Desktop scale at 1024px must stay readable (>= 28%), got ${at1024.deskScale}%`);
+      assert.equal(at1024.stageOverflow, 0, 'Dual stage at 1024px must have 0px horizontal overflow');
+
+      // Dual -> 1440 -> Dual must recalculate cleanly and NEVER get stuck at 17%
+      await page.click('button[data-w="1440"]');
+      await page.waitForTimeout(220);
+      await page.click('#dual-btn');
+      await page.waitForTimeout(250);
+      const afterToggle1024 = await readDualMetrics();
+      assert.equal(afterToggle1024.deskScale, at1024.deskScale, 'Dual -> 1440 -> Dual must restore identical Desktop scale');
+      assert.ok(afterToggle1024.deskScale >= 28);
+
+      await page.setViewportSize({ width: 960, height: 860 });
+      await page.waitForTimeout(180);
+      const at960 = await readDualMetrics();
+      assert.ok(at960.deskScale >= 28, `Desktop scale at 960px must avoid 17% trap (>= 28%), got ${at960.deskScale}%`);
+
+      await page.setViewportSize({ width: 820, height: 860 });
+      await page.waitForTimeout(180);
+      const at820 = await readDualMetrics();
+      assert.equal(at820.layout, 'stacked', 'Ultra-narrow Dual stage should stack cleanly');
+      assert.ok(at820.deskScale >= 30, `Stacked Desktop scale at 820px should stay readable (>= 30%), got ${at820.deskScale}%`);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(200);
+      const at1440 = await readDualMetrics();
+      assert.ok(at1440.barHeight <= 48);
+      assert.ok(at1440.deskScale >= 45, `Desktop scale at 1440px should be >= 45%, got ${at1440.deskScale}%`);
+      assert.equal(at1440.layout, 'side-by-side');
+
+      // 2. Item 9a: Mark Keep preserves typed text in New note
+      await page.click('button[data-cmd="pick"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.pickMode === true);
+      const leadBox = await page.frameLocator('#dual-frame-desktop').locator('#lead').boundingBox();
+      assert.ok(leadBox);
+      await page.mouse.click(leadBox.x + 20, leadBox.y + 6);
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      await page.fill('#comment-text', 'Preserve this warm stone pacing');
+      await page.click('#comment-keep');
+      await page.waitForSelector('#comment-composer', { state: 'hidden' });
+      const keepNote = readStore(storePath).comments.find((c) => Array.isArray(c.tags) && c.tags.includes('keep'));
+      assert.equal(keepNote?.text, 'Preserve this warm stone pacing', 'Mark Keep must preserve typed text');
+
+      // 3. Item 9b: Edit text inline copy editing works in BOTH Full and Dual modes
+      await page.click('button[data-full="1"]');
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('hero-heading')));
+      await page.click('button[data-cmd="copy-edit"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay')?.state.copyMode === true);
+      const fullH1 = page.frameLocator('#review-frame').locator('#hero-heading');
+      await fullH1.click();
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.getElementById('hero-heading')?.isContentEditable === true);
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('Refined Workshop Tools');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="copy"]').length === 1);
+
+      // Switch to Dual while Edit text is active -> must sync copyMode into Dual frames cleanly!
+      await page.click('#dual-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.copyMode === true);
+      const dualWorkH2 = page.frameLocator('#dual-frame-desktop').locator('#work-heading');
+      await dualWorkH2.click();
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('work-heading')?.isContentEditable === true);
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('Featured Projects');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="copy"]').length === 2);
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('work-heading')?.textContent === 'Featured Projects');
+      // Disarm Edit text before next checks
+      await page.click('button[data-cmd="copy-edit"]');
+
+      // 4. Items 1, 2, 3: Explicit kind + Draft/Sent/Working badges, persistent Send status, agent replies, and Resolved last round changelog
+      const copyCard = page.locator('#notes-list .note-card[data-kind="copy"]').first();
+      assert.equal(await copyCard.locator('.note-kind').innerText(), 'copy');
+      assert.equal(await copyCard.locator('.note-status').innerText(), 'Draft');
+
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('send-submit')?.textContent === 'Sent!');
+      // Wait past the 1.4s button flash to prove persistent post-send status remains visible!
+      await page.waitForTimeout(1600);
+      assert.equal(await page.locator('#send-submit').innerText(), 'Send review');
+      assert.equal(await page.locator('#send-status').isVisible(), true);
+      assert.equal(await page.locator('#send-status').getAttribute('data-state'), 'waiting');
+      assert.match(await page.locator('#send-status-text').innerText(), /Sent · waiting for agent \(3 notes\)/);
+      assert.equal(await page.locator('#round-status').isVisible(), true);
+      assert.equal(await page.locator('#round-status-text').innerText(), 'Sent · waiting for agent');
+      assert.equal(await copyCard.locator('.note-status').innerText(), 'Sent');
+
+      // Agent acks with a progress note -> Working badge + replies visible + Agent working (0/3)
+      const allIds = readStore(storePath).comments.map((c) => c.id);
+      assert.equal(allIds.length, 3);
+      execFileSync(process.execPath, [SCRIPT, 'ack', allIds[0], '--note', 'Checking stone spacing tokens', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => document.getElementById('send-status')?.getAttribute('data-state') === 'working');
+      assert.equal(await page.locator('#send-status-text').innerText(), 'Agent working (0/3)');
+      assert.equal(await page.locator('#round-status-text').innerText(), 'Agent working (0/3)');
+      const ackedCard = page.locator(`#notes-list .note-card[data-comment-id="${allIds[0]}"]`);
+      assert.equal(await ackedCard.locator('.note-status').innerText(), 'Working');
+      assert.match(await ackedCard.locator('.note-replies').innerText(), /Checking stone spacing tokens/);
+
+      // Agent replies and resolves all 3 notes -> Agent working (1/3) -> Round complete + auto-opened Resolved last round changelog
+      execFileSync(process.execPath, [SCRIPT, 'resolve', allIds[0], '--note', 'Kept warm stone spacing untouched', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => document.getElementById('send-status-text')?.textContent === 'Agent working (1/3)');
+      execFileSync(process.execPath, [SCRIPT, 'resolve', allIds[1], '--note', 'Updated hero heading copy', '--store', storePath], { encoding: 'utf8' });
+      execFileSync(process.execPath, [SCRIPT, 'resolve', allIds[2], '--note', 'Updated work heading copy', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => document.getElementById('send-status')?.getAttribute('data-state') === 'done');
+      assert.equal(await page.locator('#send-status-text').innerText(), 'Round complete · 3 resolved');
+      await page.waitForSelector('#resolved-round-section[open]:not([hidden])');
+      assert.equal(await page.locator('#resolved-round-count').innerText(), '3');
+      const changelogText = await page.locator('#resolved-round-list').innerText();
+      assert.match(changelogText, /Kept warm stone spacing untouched/);
+      assert.match(changelogText, /Updated hero heading copy/);
+      assert.match(changelogText, /Updated work heading copy/);
+      assert.equal(await page.locator('#pane-notes .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth)), 0);
+
+      // 5. Item 6: + Add section explicit anchor selector
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      await page.waitForSelector('#insert-anchor-select');
+      const anchorOpts = await page.locator('#insert-anchor-select option').allTextContents();
+      assert.equal(anchorOpts.length, 3);
+      assert.match(anchorOpts[1], /2\. Selected Work/);
+      await page.selectOption('#insert-anchor-select', '#work');
+      assert.equal(await page.locator('#insert-slot-label').innerText(), 'After: Selected Work');
+      await page.click('#insert-types button:has-text("Pricing")');
+      await page.click('#insert-queue');
+      await page.waitForSelector('#insert-composer', { state: 'hidden' });
+      const addedInsert = readStore(storePath).comments.find((c) => c.kind === 'insert');
+      assert.equal(addedInsert?.insertSpec?.anchorSelector, '#work');
+      assert.equal(addedInsert?.insertSpec?.anchorLabel, 'Selected Work');
+      // Resolve the queued insert so remix-pending clears cleanly before step 6
+      execFileSync(process.execPath, [SCRIPT, 'resolve', addedInsert.id, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending', { state: 'hidden' });
+
+      // 6. Items 4, 6b, 7: Distinct insert labels in #variant-select, non-overlapping staging strips, and Keep pill for insert
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-hero',
+        key: 'a',
+        label: 'Hero A',
+        route: '/',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        mode: 'replace',
+        html: '<section class="r-hero-a"><h1>Hero A</h1></section>',
+        css: '.r-hero-a { padding: 48px 24px; }',
+      });
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-ins',
+        key: 'a',
+        label: 'Proof A',
+        route: '/',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        mode: 'insert',
+        insertPosition: 'after',
+        html: '<section class="r-ins-a"><h2>Proof A</h2></section>',
+        css: '.r-ins-a { padding: 48px 24px; }',
+      });
+      publishVariant({
+        storeDir: path.dirname(storePath),
+        id: 'r-ins',
+        key: 'b',
+        label: 'Proof B',
+        route: '/',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        mode: 'insert',
+        insertPosition: 'after',
+        html: '<section class="r-ins-b"><h2>Proof B</h2></section>',
+        css: '.r-ins-b { padding: 48px 24px; }',
+      });
+      await page.click('#tab-remix');
+      await page.waitForSelector('#variant-select:not([hidden])');
+      const varOpts = await page.locator('#variant-select option').allTextContents();
+      assert.ok(varOpts.some((t) => /^Hero \(1\)$/.test(t)), `Expected replace label, got ${JSON.stringify(varOpts)}`);
+      assert.ok(varOpts.some((t) => /^Add after Hero/.test(t)), `Expected distinct insert label, got ${JSON.stringify(varOpts)}`);
+
+      // Verify rendered staging strips have zero pairwise overlap and stay inside Desktop iframe bounds
+      await page.waitForSelector('.remix-strip');
+      const stripCheck = await page.evaluate(() => {
+        const ifrRect = document.getElementById('dual-frame-desktop').getBoundingClientRect();
+        const strips = Array.from(document.querySelectorAll('.remix-strip')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { id: el.dataset.remixId, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+        let overlaps = 0;
+        for (let i = 0; i < strips.length; i++) {
+          for (let j = i + 1; j < strips.length; j++) {
+            const a = strips[i]; const b = strips[j];
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps += 1;
+          }
+        }
+        const outsideDesktop = strips.some((s) => s.right > ifrRect.right + 2 || s.left < ifrRect.left - 2);
+        return { count: strips.length, overlaps, outsideDesktop };
+      });
+      assert.ok(stripCheck.count >= 1);
+      assert.equal(stripCheck.overlaps, 0, 'Multiple active staging strips must never overlap each other');
+      assert.equal(stripCheck.outsideDesktop, false, 'Staging strips must stay within Desktop iframe bounds');
+
+      // Keep variant B on the insert preview -> top pill reflects Keep insert B, NOT Waiting: Remix Hero
+      await page.selectOption('#variant-select', 'r-ins');
+      await page.click('#variant-pills button:has-text("Proof B")');
+      await page.click('#variant-keep');
+      await page.waitForSelector('#remix-pending[data-state="waiting"]:not([hidden])');
+      assert.equal(await page.locator('#remix-pending-text').innerText(), 'Waiting: Keep insert B (Hero)');
+      const keepInsId = readStore(storePath).comments.at(-1).id;
+      execFileSync(process.execPath, [SCRIPT, 'ack', keepInsId, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending[data-state="active"]:not([hidden])');
+      assert.equal(await page.locator('#remix-pending-text').innerText(), 'Promoting insert B...');
+      execFileSync(process.execPath, [SCRIPT, 'resolve', keepInsId, '--store', storePath], { encoding: 'utf8' });
+
+      // 7. Item 8: Tune -> Pick element -> Done / Reset clears hoverBox AND any text selection in all iframes
+      await page.click('#tune-toggle');
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.evaluate(() => {
+        const doc = document.getElementById('dual-frame-desktop').contentDocument;
+        const h1 = doc.getElementById('hero-heading');
+        const range = doc.createRange();
+        range.selectNodeContents(h1);
+        const sel = doc.defaultView.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      });
+      await page.click('#tune-close');
+      await page.waitForFunction(() => {
+        const dDoc = document.getElementById('dual-frame-desktop')?.contentDocument;
+        const pDoc = document.getElementById('dual-frame-phone')?.contentDocument;
+        const dOv = dDoc?.querySelector('baseline-review-overlay');
+        const pOv = pDoc?.querySelector('baseline-review-overlay');
+        return Boolean(
+          dOv && pOv
+          && !dOv.state.tunePickMode && !pOv.state.tunePickMode
+          && dOv.els.hoverBox.hidden && pOv.els.hoverBox.hidden
+          && dOv.els.hoverBox.style.cssText === ''
+          && String(dDoc.defaultView.getSelection()?.toString() || '') === ''
+        );
+      });
+
+      await page.click('#tune-toggle');
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.click('#mood-reset');
+      await page.waitForFunction(() => {
+        const dOv = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(dOv && !dOv.state.tunePickMode && dOv.els.hoverBox.hidden);
+      });
+      await page.click('#tune-close');
+
+      // 8. Item 9c: Long copy stress test keeps header brand wordmark inside <header><nav><a href="/"> intact at 390px
+      await page.click('#inspect-btn');
+      await page.click('button[data-stress="long-copy"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
+      const stressCheck = await page.evaluate(() => {
+        const pDoc = document.getElementById('dual-frame-phone').contentDocument;
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        return {
+          phoneBrand: pDoc.querySelector('header nav > a')?.textContent?.trim(),
+          desktopBrand: dDoc.querySelector('header nav > a')?.textContent?.trim(),
+          phoneNavWork: pDoc.querySelector('header nav ul a')?.textContent?.trim(),
+        };
+      });
+      assert.equal(stressCheck.phoneBrand, 'Atelier Nord', 'Header brand wordmark inside <nav> must stay intact at 390px under Long copy');
+      assert.equal(stressCheck.desktopBrand, 'Atelier Nord', 'Header brand wordmark inside <nav> must stay intact at 1440px under Long copy');
+      assert.notEqual(stressCheck.phoneNavWork, 'Work', 'Regular nav list items should still expand under Long copy');
+      await page.click('button[data-stress="real"]');
+      await page.waitForFunction(() => !document.getElementById('dual-frame-phone')?.contentDocument?.documentElement?.hasAttribute('data-br-stress'));
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Studio Shell v3 polish edge cases — scaled Phone Edit text, data-section-split leaf guard, strip heading avoidance, coexisting replace+insert on same anchor, Reopen->Draft, Discard draft isolation, doubt-only Send, and /#top brand guard', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-polish-edge-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  header { position: sticky; top: 0; height: 64px; background: #fff; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 24px; z-index: 20; }
+  header nav { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+  header nav ul { display: flex; gap: 16px; list-style: none; margin: 0; padding: 0; }
+  main section { padding: 48px 40px; min-height: 260px; border-bottom: 1px solid #eee; }
+  h1, h2 { margin: 0 0 12px; font-size: 36px; line-height: 1.15; }
+  p { margin: 0; font-size: 16px; line-height: 1.5; }
+</style></head>
+<body>
+  <header>
+    <nav>
+      <a href="/#top"><span>Atelier</span> <span>Nord</span></a>
+      <ul><li><a href="/">Home</a></li><li><a href="/work">Work</a></li></ul>
+    </nav>
+  </header>
+  <main>
+    <section id="hero" aria-label="Hero">
+      <h1 id="hero-h1">Crafted alpine timber</h1>
+      <p id="hero-p">Lead intro paragraph.</p>
+    </section>
+    <section id="split-sec" data-section-split aria-label="Split Section">
+      <h2 id="split-h2">Split container heading</h2>
+      <p id="split-p">Split container body text that must survive heading edits.</p>
+    </section>
+    <section id="services" aria-label="Services">
+      <h2 id="svc-h2">Our services</h2>
+      <p id="svc-p">Workshop details.</p>
+    </section>
+  </main>
+</body></html>`,
+    );
+
+    publishVariant({
+      storeDir: dir, id: 'r-hero', key: 'a', label: 'Hero A', summary: 'Alt hero',
+      route: '/', sectionSelector: '#hero', sectionLabel: 'Hero', mode: 'replace',
+      html: '<section class="rmx-hero-a" style="padding:48px 40px;min-height:260px"><h1>Hero Variant A</h1><p>Replaced hero</p></section>',
+      css: '',
+    });
+    publishVariant({
+      storeDir: dir, id: 'r-ins', key: 'a', label: 'Proof A', summary: 'Inserted proof',
+      route: '/', sectionSelector: '#hero', sectionLabel: 'Hero', mode: 'insert', insertPosition: 'after',
+      html: '<section class="ins-proof-a" style="padding:48px 40px;min-height:180px"><h2>Inserted Proof A</h2><p>Trust metrics</p></section>',
+      css: '',
+    });
+    publishVariant({
+      storeDir: dir, id: 'r-svc', key: 'a', label: 'Services A', summary: 'Alt services',
+      route: '/', sectionSelector: '#services', sectionLabel: 'Services', mode: 'replace',
+      html: '<section class="rmx-svc-a" style="padding:48px 40px;min-height:260px"><h2>Services Variant A</h2></section>',
+      css: '',
+    });
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay') && document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay'));
+
+      // 1. Scaled Dual Phone inline Edit text saves and syncs to Desktop
+      await page.click('[data-cmd="copy-edit"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay')?.state.copyMode === true);
+      const phoneBox = await page.frameLocator('#dual-frame-phone').locator('#hero-h1').boundingBox();
+      await page.mouse.click(phoneBox.x + phoneBox.width / 2, phoneBox.y + phoneBox.height / 2);
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('hero-h1')?.isContentEditable === true);
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('Phone edited headline');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero-h1')?.textContent?.includes('Phone edited headline'));
+
+      // 2. Edit text inside <section data-section-split> edits only <h2> without clobbering sibling <p>
+      const splitBox = await page.frameLocator('#dual-frame-desktop').locator('#split-h2').boundingBox();
+      await page.mouse.click(splitBox.x + splitBox.width / 2, splitBox.y + splitBox.height / 2);
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('split-h2')?.isContentEditable === true);
+      const splitGuard = await page.evaluate(() => {
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        return {
+          sectionEditable: dDoc.getElementById('split-sec')?.isContentEditable,
+          h2Exists: Boolean(dDoc.getElementById('split-h2')),
+          pExists: Boolean(dDoc.getElementById('split-p')),
+        };
+      });
+      assert.deepEqual(splitGuard, { sectionEditable: false, h2Exists: true, pExists: true });
+      await page.keyboard.press('Escape');
+      await page.click('[data-cmd="copy-edit"]');
+
+      // 3. Floating staging strips avoid both pairwise collisions and section headings on 1024px Dual
+      await page.click('#tab-remix');
+      await page.waitForSelector('.remix-strip');
+      const stripGeom = await page.evaluate(() => {
+        const ifrRect = document.getElementById('dual-frame-desktop').getBoundingClientRect();
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        const sx = ifrRect.width / dDoc.defaultView.innerWidth;
+        const sy = ifrRect.height / dDoc.defaultView.innerHeight;
+        const h1 = dDoc.getElementById('hero-h1').getBoundingClientRect();
+        const h1Screen = { left: ifrRect.left + h1.left * sx, right: ifrRect.left + h1.right * sx, top: ifrRect.top + h1.top * sy, bottom: ifrRect.top + h1.bottom * sy };
+        const strips = Array.from(document.querySelectorAll('.remix-strip')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { id: el.dataset.remixId, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        let pairOverlaps = 0;
+        for (let i = 0; i < strips.length; i++) {
+          for (let j = i + 1; j < strips.length; j++) {
+            const a = strips[i]; const b = strips[j];
+            if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) pairOverlaps += 1;
+          }
+        }
+        const h1Overlaps = strips.some((s) => s.left < h1Screen.right && s.right > h1Screen.left && s.top < h1Screen.bottom && s.bottom > h1Screen.top);
+        return { count: strips.length, pairOverlaps, h1Overlaps };
+      });
+      assert.ok(stripGeom.count >= 2);
+      assert.equal(stripGeom.pairOverlaps, 0);
+      assert.equal(stripGeom.h1Overlaps, false, 'Staging strip must not overlap Hero H1 heading');
+
+      // 4. Coexisting replace remix + insert preview anchored to same #hero both mount cleanly
+      await page.selectOption('#variant-select', 'r-hero');
+      await page.click('#variant-pills button:has-text("Hero A")');
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('[data-br-variant="r-hero:a"]')));
+      await page.selectOption('#variant-select', 'r-ins');
+      await page.click('#variant-pills button:has-text("Proof A")');
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('[data-br-variant="r-ins:a"]')));
+      assert.equal(await page.locator('#variant-warn').isHidden(), true);
+
+      // 5. Reopen from Resolved last round returns note as Draft (1 unsent), not Sent
+      await page.click('#tab-notes');
+      await page.click('#send-submit');
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])');
+      const copyId = readStore(storePath).comments[0].id;
+      execFileSync(process.execPath, [SCRIPT, 'resolve', copyId, '--note', 'Updated copy', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#resolved-round-section[open]');
+      await page.click('#resolved-round-list button:has-text("Reopen")');
+      await page.waitForSelector('#notes-list .note-card[data-lifecycle="draft"]');
+      assert.equal(await page.locator('#notes-list .note-card .note-status').first().innerText(), 'Draft');
+      assert.equal(await page.locator('#send-meta').innerText(), '1 unsent');
+      assert.equal(await page.locator('#send-status').isHidden(), true);
+
+      // 6. Discard variant keeps unrelated Draft note unsent and does not fake Agent working
+      await page.click('#tab-remix');
+      await page.selectOption('#variant-select', 'r-svc');
+      await page.click('#variant-discard');
+      await page.click('#tab-notes');
+      await page.waitForSelector('#notes-list .note-card[data-lifecycle="draft"]');
+      assert.equal(await page.locator('#notes-list .note-card .note-status').first().innerText(), 'Draft');
+      assert.equal(await page.locator('#send-meta').innerText(), '1 unsent');
+      assert.equal(await page.locator('#send-status').isHidden(), true);
+
+      // 7. Send review with only an answered reviewer doubt shows persistent Sent status
+      execFileSync(process.execPath, [SCRIPT, 'resolve', copyId, '--store', storePath], { encoding: 'utf8' });
+      execFileSync(process.execPath, [SCRIPT, 'raise-doubt', '--route', '/', '--section', '#hero', '--question', 'Keep serif?', '--options', 'Yes,No', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#doubts-list .doubt-card');
+      await page.click('#doubts-list .doubt-opt:has-text("Yes")');
+      await page.waitForSelector('#doubts-list .doubt-card[data-answered="true"]');
+      await page.click('#send-submit');
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])');
+      assert.match(await page.locator('#send-status-text').innerText(), /Sent · waiting for agent \(1 decision\)/);
+      assert.equal(await page.locator('#round-status').isVisible(), true);
+
+      // 8. Long copy preserves /#top multi-span header brand wordmark at 390px
+      await page.click('#inspect-btn');
+      await page.click('button[data-stress="long-copy"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-phone')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
+      const phoneBrand = await page.evaluate(() => document.getElementById('dual-frame-phone').contentDocument.querySelector('header nav > a')?.textContent?.trim());
+      assert.equal(phoneBrand, 'Atelier Nord');
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(errors, []);
