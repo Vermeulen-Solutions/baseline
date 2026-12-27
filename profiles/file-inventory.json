@@ -2558,6 +2558,19 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Astro Container SSR, section-block builder, seed-to-CSS ground parity, and palette WCAG test suite runs centrally in Baseline."
+    },
+    "scripts/sync-patterns.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "docs/pattern-packs.md": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/sync-patterns.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     }
   }
 }

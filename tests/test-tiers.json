@@ -590,5 +590,9 @@
   "section-blocks.test.mjs": {
     "tier": "rehearsal",
     "reason": "Boots Vite and Astro Container to SSR-render SectionBlock normalization and sanitization alongside pure section-block schema builders, editor-ui/handover-policy integration helpers, seed-to-CSS data-ground parity, curated brand palette WCAG auditing, and strict CSS guardrails"
+  },
+  "sync-patterns.test.mjs": {
+    "tier": "unit",
+    "reason": "Git-backed agency pattern packs CLI: manifest validation, path/symlink/forbidden-target refusal, synced vs detached ownership, LF-normalized hashing, local-edit protection, client offboarding detach, removal safety, and JSON CLI execution on temporary folders"
   }
 }
