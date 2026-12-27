@@ -35,6 +35,19 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 | --- | --- | --- | --- |
 | `...` | ... | ... | ... |
 
+## 5.5 Phase A Studio UX & Ergonomics, Cross-Feature Journey, Shell Chrome, Handoff, and Footprint Telemetry
+- **Studio UX & Ergonomics Rubric (1–5):** Canvas craft & chrome `<n>/5` · Live activity & wait clarity `<n>/5` · Cross-feature isolation `<n>/5` · Spatial fit (`1440`/`1024`) `<n>/5` · Direct manipulation `<n>/5`
+- **Cross-Feature Journey (`#1`, `#2`, `#3`, `#4`, `#5`, `#7`):**
+  - `#1` Taste Compass: `<pass/findings>`
+  - `#2` Settle & Carry DNA: `<pass/findings>`
+  - `#3` Round Time Machine: `<pass/findings>`
+  - `#4` Motion Scrubber: `<pass/findings>`
+  - `#5` Blind Multi-Grammar 3-up Remix: `<pass/findings>`
+  - `#7` Focal Point & Real-Pixel Contrast: `<pass/findings>`
+- **Shell Chrome Screenshots (`<run>/shell-chrome/`):** `dual-default.png`, `compass-4up.png`, `round-curtain.png`, `remix-3up.png`, `motion-scrubber-1024.png`, `focal-inspector.png` — `<visual defects observed or clean>`
+- **Agent Handoff Clarity Audit (`design:review -- list` / `wait` / CLI):** `<clarity findings across compass, carry source-capture, focal props, motion tier, progress, apply-token --var, variant-publish UTF-8>`
+- **Footprint Telemetry:** iframes after exiting Compass `<n>`, after exiting 3-up Remix `<n>`, `pageerror` `<n>`, `ResizeObserver loop` console errors `<n>`, HTTP `>= 400` `<n>`, store size `<bytes>`
+
 ## 6. Proposed PR fix plan (awaiting owner merge before Iteration <N+1>)
 - Worktree branch: `fix/<slug>` (tests updated: ..., standards note: `standards/changes/<slug>.md`)
 

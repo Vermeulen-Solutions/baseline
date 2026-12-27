@@ -1462,7 +1462,9 @@ test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher ba
     const decJson = await decRes.json();
     assert.equal(decJson.manifest.status, 'accepted');
     assert.equal(decJson.manifest.chosen, 'b');
-    assert.ok(decJson.store.lastSentAt);
+    assert.ok(decJson.store.lastVariantRequestAt, 'Keep must stamp scoped lastVariantRequestAt');
+    assert.ok(decJson.store.comments.at(-1).sentAt, 'Keep decision comment must carry sentAt');
+    assert.equal(decJson.store.lastSentAt, null, 'Keep must not advance global lastSentAt or flush unrelated drafts');
     assert.match(decJson.store.comments.at(-1).text, /Keep variant B/);
 
     assert.equal(recordVariantDecision({ storeDir: dir, id: 'r-services', action: 'discard' }).status, 'dismissed');
@@ -3467,11 +3469,13 @@ test('Studio Shell v3 polish: insert vs remix Keep decisions, variantDecision fo
     const disJson = await disRes.json();
     assert.equal(disJson.store.lastSentAt, sentBeforeDiscard, 'Discard decision must not advance lastSentAt');
 
-    // Reopening a resolved comment via PATCH clears sentAt and records reopenedAt > lastSentAt.
+    // Reopening a resolved comment via PATCH clears sentAt and records reopenedAt > lastVariantRequestAt.
     execFileSync(process.execPath, [SCRIPT, 'resolve', rmxComment.id, '--store', storePath], { encoding: 'utf8' });
     const afterResolve = readStore(storePath);
     const resolvedItem = afterResolve.comments.find((c) => c.id === rmxComment.id);
-    assert.ok(Date.parse(resolvedItem.updatedAt) >= Date.parse(afterResolve.lastSentAt), 'CLI resolve must keep updatedAt >= lastSentAt');
+    assert.ok(afterResolve.lastVariantRequestAt, 'Keep decisions must stamp lastVariantRequestAt');
+    assert.equal(afterResolve.lastSentAt, null, 'Keep decisions must leave global lastSentAt untouched');
+    assert.ok(Date.parse(resolvedItem.updatedAt) >= Date.parse(afterResolve.lastVariantRequestAt), 'CLI resolve must keep updatedAt >= lastVariantRequestAt');
     const reopenRes = await fetch(`${base}/__review/comments/${rmxComment.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', origin: base },
@@ -3481,7 +3485,7 @@ test('Studio Shell v3 polish: insert vs remix Keep decisions, variantDecision fo
     const reopened = (await reopenRes.json()).comment;
     assert.equal(reopened.status, 'open');
     assert.equal(reopened.sentAt, undefined);
-    assert.ok(Date.parse(reopened.reopenedAt) > Date.parse(afterResolve.lastSentAt));
+    assert.ok(Date.parse(reopened.reopenedAt) > Date.parse(afterResolve.lastVariantRequestAt));
 
     // Verify baseline-review-loop sync guidance covers the full scripts/lib/ dependency tree.
     const skillMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/SKILL.md', import.meta.url)), 'utf8');
@@ -4015,6 +4019,216 @@ test('Feature #4: computeMotionFilmstripStops boundaries, kind:motion sanitizati
 });
 
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
+test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTier keyword, focal Card/ResponsiveImage, carry source-capture, Keep isolation, and upgraded baseline-review-loop skill', async () => {
+  // 1. parseArgs accepts --var --color-page, --var=--color-page, and progress CLI
+  const tokSpace = parseArgs(['apply-token', '--var', '--color-page', '--value', '#18181b', '--file', 'src/styles/global.css', '--write']);
+  assert.equal(tokSpace.varName, '--color-page');
+  assert.equal(tokSpace.value, '#18181b');
+  assert.equal(tokSpace.write, true);
+  const tokEq = parseArgs(['apply-token', '--var=--color-link', '--value=#93c5fd', '--file=src/styles/global.css']);
+  assert.equal(tokEq.varName, '--color-link');
+  assert.equal(tokEq.value, '#93c5fd');
+  assert.equal(tokEq.file, 'src/styles/global.css');
+  assert.throws(() => parseArgs(['apply-token', '--var', '--value', '#fff', '--file', 'a.css']), /Missing value for --var/);
+  assert.throws(() => parseArgs(['apply-token', '--var', '--file=src/styles/global.css', '--value', '#fff']), /Missing value for --var/);
+
+  const cssDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-apply-token-'));
+  try {
+    const cssFile = path.join(cssDir, 'global.css');
+    writeFileSync(cssFile, ':root { --color-page: #f6f2ea; --color-link: #1f5c4a; }\n', 'utf8');
+    const outSpace = execFileSync(process.execPath, [SCRIPT, 'apply-token', '--var', '--color-page', '--value', '#18181b', '--file', cssFile, '--write'], { encoding: 'utf8' });
+    assert.match(outSpace, /\[UPDATED\].*--color-page: #f6f2ea -> #18181b/);
+    const outEq = execFileSync(process.execPath, [SCRIPT, 'apply-token', '--var=--color-link', '--value=#93c5fd', `--file=${cssFile}`, '--write'], { encoding: 'utf8' });
+    assert.match(outEq, /\[UPDATED\].*--color-link: #1f5c4a -> #93c5fd/);
+    const updatedCss = readFileSync(cssFile, 'utf8');
+    assert.match(updatedCss, /--color-page: #18181b;/);
+    assert.match(updatedCss, /--color-link: #93c5fd;/);
+  } finally {
+    rmSync(cssDir, { recursive: true, force: true });
+  }
+
+  const prog = parseArgs(['progress', 'Editing Hero.astro', '--store', 'audit/review-comments.json']);
+  assert.equal(prog.command, 'progress');
+  assert.equal(prog.text, 'Editing Hero.astro');
+  const progClear = parseArgs(['progress', '--clear']);
+  assert.equal(progClear.clear, true);
+  assert.throws(() => parseArgs(['progress']), /requires a step message/);
+
+  // 2. variant-publish rejects U+FFFD replacement characters loudly & warns on double-encoded mojibake
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-master-polish-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  try {
+    assert.throws(() => publishVariant({
+      storeDir: dir,
+      id: 'r-moji',
+      key: 'a',
+      label: 'Bad',
+      html: '<section><h2>Caf\uFFFD &mdash; Craft</h2></section>',
+      css: '',
+    }), /U\+FFFD/);
+    assert.throws(() => publishVariant({
+      storeDir: dir,
+      id: 'r-moji',
+      key: 'a',
+      label: 'Bad CSS',
+      html: '<section><h2>Valid</h2></section>',
+      css: '/* broken \uFFFD comment */ .x { padding: 1rem; }',
+    }), /U\+FFFD/);
+    assert.throws(() => publishVariant({
+      storeDir: dir,
+      id: 'r-moji',
+      key: 'a',
+      label: 'Bad Section Label',
+      sectionLabel: 'Work \uFFFD Showcase',
+      html: '<section><h2>Valid</h2></section>',
+      css: '',
+    }), /U\+FFFD/);
+    const mojiWarnings = checkVariantQuality('', '<section><p>CafÃ© â€” craft</p></section>');
+    assert.ok(mojiWarnings.some((w) => /mojibake/i.test(w)), 'checkVariantQuality must warn on double-encoded mojibake');
+
+    // 3. motionTier keyword extraction (never truncates prose mid-quote)
+    const mClean = sanitizeMotionSpec({ progressPct: 44, speed: 0.5, motionTier: 'impression — "choreographed hero and scroll reveals with GSAP"' });
+    assert.equal(mClean.motionTier, 'impression');
+    assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: '`custom` bespoke WebGL stage' }).motionTier, 'custom');
+    assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: '**editorial** — subtle transitions' }).motionTier, 'editorial');
+    assert.equal(sanitizeMotionSpec({ progressPct: 10, motionTier: 'unknown-prose' }).motionTier, undefined);
+
+    // 4. focal Card & ResponsiveImage component guides + compass CLI guide with valid lanes & Base.astro surface
+    const cardFocal = sanitizeCommentInput({
+      kind: 'focal',
+      page: '/',
+      selector: '.card-media img',
+      focalSpec: { x: 40, y: 20, beforeFocus: '50% 50%', component: 'Card', src: '/img/a.jpg' },
+    });
+    assert.equal(cardFocal.focalSpec.component, 'Card');
+    assert.match(formatText([{ id: 'c-1', status: 'open', ...cardFocal }]), /set imageFocus="40% 20%" on this Card/);
+    const riFocal = sanitizeCommentInput({
+      kind: 'focal',
+      page: '/',
+      selector: 'img[data-original-src]',
+      focalSpec: { x: 60, y: 30, beforeFocus: '50% 50%', component: 'ResponsiveImage', src: '/img/b.jpg' },
+    });
+    assert.match(formatText([{ id: 'c-2', status: 'open', ...riFocal }]), /set focus="60% 30%" on this ResponsiveImage/);
+
+    const compassFormatted = formatText([{
+      id: 'c-3',
+      status: 'open',
+      kind: 'compass',
+      page: '/',
+      selector: ':root',
+      compassSpec: {
+        x: 75,
+        y: 72,
+        quadrant: 'Expressive Architectural',
+        tokens: { '--color-page': '#14171d', '--color-text': '#f8f6f1', '--color-link': '#93c5fd' },
+      },
+    }]);
+    assert.match(compassFormatted, /--color-link >= 4\.5:1/);
+    assert.match(compassFormatted, /Atelier & Craft/);
+    assert.match(compassFormatted, /Base\.astro default surface prop/);
+
+    // 5. carry note ALWAYS includes source-capture (even when comment.capture exists or resolved via storeMeta.settledSections) with clear store-relative path
+    const carryFormatted = formatText([{
+      id: 'c-4',
+      status: 'open',
+      kind: 'carry',
+      page: '/about',
+      selector: '#story',
+      capture: 'review-captures/c-4.png',
+      carrySpec: {
+        fromSettledId: 'st-1',
+        fromRoute: '/',
+        fromSelector: '#hero',
+        fromLabel: 'Hero',
+        targetRoute: '/about',
+        targetSelector: '#story',
+        targetLabel: 'Story',
+      },
+    }], 'audit/review-comments.json', {
+      settledSections: [{ id: 'st-1', route: '/', selector: '#hero', capture: 'review-captures/st-1.png' }],
+    });
+    assert.match(carryFormatted, /source-capture:\s+review-captures\/st-1\.png \(path: audit\/review-captures\/st-1\.png\)/);
+
+    // 6. progress CLI updates agentActivity and Keep wakes wait strictly for Keep without flushing unrelated Draft notes
+    writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><main><section id="hero"><h1>Hero</h1></section></main></body></html>');
+    publishVariant({
+      storeDir: dir,
+      id: 'r-keep-iso',
+      key: 'a',
+      label: 'Alt A',
+      route: '/',
+      sectionSelector: '#hero',
+      sectionLabel: 'Hero',
+      html: '<section class="alt-a"><h1>Alt A</h1></section>',
+      css: '.alt-a { padding: 2rem; }',
+    });
+    const srv = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+    try {
+      await new Promise((resolve) => srv.on('listening', resolve));
+      const base = `http://127.0.0.1:${srv.address().port}`;
+      // Create an unrelated Draft note first
+      const draftRes = await fetch(`${base}/__review/comments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: base },
+        body: JSON.stringify({ page: '/', selector: 'h1', text: 'Unrelated draft note' }),
+      });
+      assert.equal(draftRes.status, 201);
+      const draftId = (await draftRes.json()).comment.id;
+
+      // Run progress CLI and verify store.agentActivity
+      execFileSync(process.execPath, [SCRIPT, 'progress', 'Verifying Hero contrast', '--store', storePath], { encoding: 'utf8' });
+      assert.equal(readStore(storePath).agentActivity?.message, 'Verifying Hero contrast');
+
+      // Start wait in background, then POST Keep decision (give child Node process room to boot under heavy parallel test load)
+      const { spawn } = await import('node:child_process');
+      const waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '12', '--json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let waitOut = '';
+      let waitErr = '';
+      waitProc.stdout.on('data', (d) => { waitOut += String(d); });
+      waitProc.stderr.on('data', (d) => { waitErr += String(d); });
+      await new Promise((r) => setTimeout(r, 1200));
+      const keepRes = await fetch(`${base}/__review/variants/r-keep-iso/decision`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: base },
+        body: JSON.stringify({ action: 'keep', key: 'a' }),
+      });
+      assert.equal(keepRes.status, 200);
+      const keepExit = await new Promise((resolve) => waitProc.on('close', resolve));
+      assert.equal(keepExit, 0, `wait must exit 0 on Keep decision (stderr: ${waitErr})`);
+      const waitJson = JSON.parse(waitOut);
+      assert.equal(waitJson.reason, 'variant-request');
+      assert.equal(waitJson.comments.length, 1, 'wait must wake ONLY with the Keep decision, not unrelated Draft notes');
+      assert.equal(waitJson.comments[0].variantDecision?.action, 'keep');
+      const afterKeep = readStore(storePath);
+      assert.equal(afterKeep.lastSentAt, null, 'Keep must not advance lastSentAt');
+      assert.equal(afterKeep.comments.find((c) => c.id === draftId)?.sentAt, undefined, 'Unrelated draft note must stay unsent');
+    } finally {
+      srv.closeAllConnections?.();
+      srv.close();
+    }
+
+    // 7. baseline-review-loop skill includes design-layout.mjs, layout-grammars/, UX rubric, cross-feature journey, chrome screenshots, handoff audit, and footprint telemetry
+    const skillMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/SKILL.md', import.meta.url)), 'utf8');
+    const phaseAMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/references/phase-a-workflow-script.md', import.meta.url)), 'utf8');
+    const reportMd = readFileSync(fileURLToPath(new URL('../.agents/skills/baseline-review-loop/references/report-template.md', import.meta.url)), 'utf8');
+    for (const doc of [skillMd, phaseAMd]) {
+      assert.match(doc, /scripts\/design-layout\.mjs/);
+      assert.match(doc, /scripts\/lib\/layout-grammars\//);
+      assert.match(doc, /Studio UX & Ergonomics Rubric/);
+      assert.match(doc, /Cross-Feature Real Designer Journey/);
+      assert.match(doc, /Shell Chrome Screenshots/);
+      assert.match(doc, /Agent Handoff Clarity Audit/);
+      assert.match(doc, /Footprint Telemetry/);
+    }
+    assert.match(reportMd, /Studio UX & Ergonomics Rubric/);
+    assert.match(reportMd, /Footprint Telemetry/);
+    assert.match(reportMd, /Shell Chrome Screenshots/);
+    assert.match(reportMd, /Agent Handoff Clarity Audit/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   test('browser: review shell splitters and overlay IME/drag interactions behave reliably', { timeout: 60000 }, async () => {
@@ -8211,6 +8425,484 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'false', 'Play must not run fake sweep on non-scrollable 0px page');
 
       assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Master Polish (dark scrollbars, live activity timer + progress SSE + >60s hint, Compass dark-link & secondary btn & serif & Tune sync, Round curtain full-width clip + bottom badges, 3-up teardown + Draft isolation, Focal clickable-parent + auto-scroll, Settled shimmer + Compass capture, 1024px scrubber + Remix scroll outline + zero ResizeObserver errors)', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-master-browser-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '# Test Site',
+      '',
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial Paper',
+      '- **Narrative Metaphor:** Printed field journal',
+      '- **Typography Pairing:** Display: Georgia; Body: system-ui',
+      '- **Motion Tier:** impression — "choreographed hero and scroll reveals with GSAP"',
+      '- **Token Physics:**',
+      '  - Canvas: warm cream #f6f2ea',
+      '  - Action/Accent: deep pine #1f5c4a',
+      '  - Borders: warm stone #d8d0c3',
+      '  - Spatial Density: balanced',
+      '- **Site Anti-Patterns:** Generic SaaS gradients; Neon glow cards',
+    ].join('\n'));
+    mkdirSync(path.join(dir, 'audit', 'world'), { recursive: true });
+    writeFileSync(path.join(dir, 'audit', 'world', 'faces.md'), [
+      '# Display face shortlist',
+      '',
+      '## Fraunces',
+      '- Slug: `fraunces`',
+      '- Source: serif field journal candidate',
+    ].join('\n'));
+    const svgPhoto = 'data:image/svg+xml,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#1e293b"/><circle cx="300" cy="180" r="90" fill="#f59e0b"/></svg>',
+    );
+    writeFileSync(path.join(dir, 'index.html'), `<!doctype html>
+<html lang="en" data-surface="light">
+<head><meta charset="utf-8"><title>Master Polish Fixture</title>
+<style>
+  :root {
+    --color-page: #f6f2ea;
+    --color-surface: #ece6da;
+    --color-border: #d8d0c3;
+    --color-text: #1c1917;
+    --color-muted: #57534e;
+    --color-action: #1f5c4a;
+    --color-on-action: #ffffff;
+    --color-link: #1f5c4a;
+    --radius-card: 12px;
+    --font-display: Georgia, serif;
+    --font-body: system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: var(--font-body); }
+  header.site-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; background: var(--color-page); border-bottom: 1px solid var(--color-border); }
+  header.site-header a { color: var(--color-link); text-decoration: none; font-weight: 600; }
+  main > section { padding: 56px 32px; min-height: 460px; }
+  h1, h2 { font-family: var(--font-display); font-weight: 500; margin: 0 0 16px; }
+  .actions { display: flex; gap: 12px; margin-top: 20px; }
+  .btn { display: inline-flex; padding: 10px 18px; border-radius: 8px; background: var(--color-action); color: var(--color-on-action); border: 1px solid var(--color-action); text-decoration: none; }
+  .btn--secondary { background: transparent; color: var(--color-text); border: 1px solid var(--color-border); }
+  .card { position: relative; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); overflow: hidden; max-width: 420px; }
+  .card-media { aspect-ratio: 3 / 2; overflow: hidden; }
+  .card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card-body { padding: 16px; }
+  .card-link { color: inherit; text-decoration: none; }
+  .clickable-parent::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+</style>
+</head>
+<body>
+  <header class="site-header" data-ground="paper">
+    <a class="site-brand" href="/">Journal</a>
+    <nav><a id="nav-work" href="#work">Work</a></nav>
+  </header>
+  <main>
+    <section id="hero" data-ground="paper">
+      <h1 id="hero-title">Printed Field Journal</h1>
+      <p>Editorial typography and tactile photography.</p>
+      <div class="actions">
+        <a id="cta-primary" class="btn" href="#work">Read Journal</a>
+        <a id="cta-secondary" class="btn btn--secondary" href="#cards">Archive</a>
+      </div>
+    </section>
+    <section id="cards" data-ground="stone">
+      <h2>Featured Dispatch</h2>
+      <article class="card card--clickable">
+        <div class="card-media"><img id="card-photo" src="${svgPhoto}" alt="Amber disc"></div>
+        <div class="card-body">
+          <h3><a id="card-stretched-link" class="card-link clickable-parent" href="#detail">Field Note 01</a></h3>
+          <p>Stretched card link covers the image via ::after.</p>
+        </div>
+      </article>
+    </section>
+    <section id="work" data-ground="paper">
+      <h2>Selected Work</h2>
+      <p>Lower section for Remix scroll alignment and Motion Scrubber checkpoints.</p>
+    </section>
+    <section id="closing" data-ground="stone">
+      <h2>Closing Notes</h2>
+      <p>Scroll runway to verify 0%..100% scrubber range cleanly.</p>
+    </section>
+  </main>
+</body>
+</html>`);
+
+    publishVariant({
+      storeDir: dir,
+      id: 'r-work',
+      key: 'a',
+      label: 'Split A',
+      route: '/',
+      sectionSelector: '#work',
+      sectionLabel: 'Selected Work',
+      blind: true,
+      html: '<section class="rmx-a"><h2>Selected Work A</h2><p>Candidate A</p></section>',
+      css: '.rmx-a { padding: 40px 32px; }',
+    });
+    publishVariant({
+      storeDir: dir,
+      id: 'r-work',
+      key: 'b',
+      label: 'Split B',
+      route: '/',
+      sectionSelector: '#work',
+      sectionLabel: 'Selected Work',
+      blind: true,
+      html: '<section class="rmx-b"><h2>Selected Work B</h2><p>Candidate B</p></section>',
+      css: '.rmx-b { padding: 40px 32px; }',
+    });
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir });
+    const { chromium } = await import('@playwright/test');
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const pageErrors = [];
+      const consoleErrors = [];
+      page.on('pageerror', (e) => pageErrors.push(String(e)));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+
+      await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'load' });
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('hero')));
+
+      // 1. Dark custom scrollbar styling is active on shell
+      const scrollbarStyle = await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth);
+      assert.equal(scrollbarStyle, 'thin');
+
+      // 2. Motion Scrubber auto-opened from prose Motion Tier ("impression — \"...\""), zero marker clipping at 1024px, clean keyword motionTier on Pin
+      await page.waitForSelector('#motion-scrubber:not([hidden])');
+      await page.setViewportSize({ width: 1024, height: 860 });
+      await page.waitForTimeout(160);
+      const scrub1024 = await page.evaluate(() => {
+        const scrubber = document.getElementById('motion-scrubber');
+        const markers = Array.from(document.querySelectorAll('#scrubber-markers .scrubber-mark'));
+        const sr = scrubber.getBoundingClientRect();
+        const clipped = markers.filter((m) => {
+          const mr = m.getBoundingClientRect();
+          return mr.right > sr.right + 1 || mr.left < sr.left - 1;
+        }).length;
+        const pillRect = document.getElementById('mode-pill').getBoundingClientRect();
+        return { count: markers.length, clipped, pillOverlapsScrubber: pillRect.bottom > sr.top + 2 };
+      });
+      assert.ok(scrub1024.count >= 4);
+      assert.equal(scrub1024.clipped, 0, 'Motion Scrubber markers must not clip horizontally at 1024px');
+      assert.equal(scrub1024.pillOverlapsScrubber, false, 'Mode pill must sit clear above Motion Scrubber at 1024px');
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 3. Taste Compass: Tune auto-collapses, dark card has WCAG >= 4.5:1 --color-link, .btn--secondary != .btn, displayWeight <= 700, editorial serif kept, Promote syncs Tune swatches
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#pane-design:not([hidden])');
+      await page.click('#compass-open-btn');
+      await page.waitForSelector('#compass-stage:not([hidden])');
+      assert.equal(await page.locator('#pane-design').isHidden(), true, 'Opening Taste Compass must auto-collapse Tune drawer');
+      assert.equal(await page.locator('#tune-toggle').getAttribute('aria-pressed'), 'false');
+
+      // Wait for all 4 compass iframes to apply mood and inspect slot 3 (dark Expressive Architectural card)
+      await page.waitForFunction(() => {
+        const frames = Array.from(document.querySelectorAll('#compass-grid .compass-card iframe'));
+        return frames.length === 4 && frames.every((f) => Boolean(f.contentDocument?.getElementById('__br-mood')));
+      }, { timeout: 8000 });
+
+      const compassQuality = await page.evaluate(() => {
+        const parseRgb = (str) => {
+          const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(str || '');
+          return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+        };
+        const lum = ([r, g, b]) => {
+          const f = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+        const f3 = document.querySelectorAll('#compass-grid .compass-card iframe')[3];
+        const doc = f3.contentDocument;
+        const win = f3.contentWindow;
+        const headerBg = parseRgb(win.getComputedStyle(doc.querySelector('header')).backgroundColor);
+        const linkCol = parseRgb(win.getComputedStyle(doc.getElementById('nav-work')).color);
+        const priBg = win.getComputedStyle(doc.getElementById('cta-primary')).backgroundColor;
+        const secBg = win.getComputedStyle(doc.getElementById('cta-secondary')).backgroundColor;
+        const h1Style = win.getComputedStyle(doc.getElementById('hero-title'));
+        return {
+          linkContrast: headerBg && linkCol ? ratio(linkCol, headerBg) : 0,
+          priBg,
+          secBg,
+          h1Font: h1Style.fontFamily,
+          h1Weight: Number(h1Style.fontWeight),
+        };
+      });
+      assert.ok(compassQuality.linkContrast >= 4.5, `Dark Compass card header link contrast must be >= 4.5:1, got ${compassQuality.linkContrast.toFixed(2)}`);
+      assert.notEqual(compassQuality.secBg, compassQuality.priBg, '.btn--secondary must keep distinct transparent/outlined hierarchy separate from primary CTA');
+      assert.ok(compassQuality.h1Weight <= 700, `Compass display weight must stay refined (<= 700), got ${compassQuality.h1Weight}`);
+      assert.match(compassQuality.h1Font, /Georgia/i, 'Compass must not replace site editorial serif display face with generic system sans even when faces.md lists serif candidates');
+      const card3Meta = await page.locator('.compass-card[data-compass-idx="3"]').innerText();
+      assert.doesNotMatch(card3Meta, /crisp sans/i, 'Serif-only faces.md must not falsely trigger sans-face classification');
+
+      // Select dark card (index 3) and Promote -> Tune swatches sync to promoted dark palette
+      await page.click('.compass-card[data-compass-idx="3"] [data-compass-select="3"]');
+      await page.click('#compass-promote-btn');
+      await page.waitForSelector('#compass-stage', { state: 'hidden' });
+      const promotedComment = readStore(storePath).comments.find((c) => c.kind === 'compass');
+      assert.ok(promotedComment?.compassSpec?.tokens?.['--color-link'], 'Promoted compass spec must include --color-link');
+      // Verify all design:tokens contrast pairs pass on the promoted Compass palette
+      const promotedContrast = await page.evaluate((tok) => {
+        const hexToRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+        const lum = ([r, g, b]) => {
+          const f = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const cr = (a, b) => { const l1 = lum(hexToRgb(a)); const l2 = lum(hexToRgb(b)); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+        return {
+          textPage: cr(tok['--color-text'], tok['--color-page']),
+          mutedSurface: cr(tok['--color-muted'], tok['--color-surface']),
+          onActionAction: cr(tok['--color-on-action'], tok['--color-action']),
+          actionPage: cr(tok['--color-action'], tok['--color-page']),
+          linkPage: cr(tok['--color-link'], tok['--color-page']),
+          linkSurface: cr(tok['--color-link'], tok['--color-surface']),
+        };
+      }, promotedComment.compassSpec.tokens);
+      assert.ok(promotedContrast.textPage >= 4.5 && promotedContrast.mutedSurface >= 4.5 && promotedContrast.onActionAction >= 4.5 && promotedContrast.actionPage >= 3.0 && promotedContrast.linkPage >= 4.5 && promotedContrast.linkSurface >= 4.5, `All promoted Compass token pairs must satisfy design:tokens contrast: ${JSON.stringify(promotedContrast)}`);
+
+      await page.click('#tune-toggle');
+      const tunePageHex = await page.locator('#mood-colors input[aria-label="--color-page"]').inputValue();
+      assert.equal(tunePageHex.toLowerCase(), promotedComment.compassSpec.tokens['--color-page'].toLowerCase(), 'Tune swatches must sync to promoted Compass palette');
+      await page.click('#tune-close');
+
+      // 4. Settled DNA async capture preserves promoted dark Compass mood + refreshes over SSE with shimmer
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#hero"] button[data-settle-selector="#hero"]');
+      await page.click('.order-item[data-selector="#hero"] button[data-settle-selector="#hero"]');
+      await page.waitForFunction(() => {
+        const img = document.querySelector('#settled-dna-list .dna-card__thumb');
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      }, { timeout: 15000 });
+      const settledCardStore = readStore(storePath).settledSections.find((s) => s.selector === '#hero');
+      assert.ok(settledCardStore?.capture, 'Settled DNA capture must complete and broadcast via SSE');
+      assert.equal(settledCardStore?.captureStatus, 'ready');
+      // Verify shimmer ::after paints above .dna-card__thumb when data-loading="true"
+      const shimmerLayering = await page.evaluate(() => {
+        const wrap = document.querySelector('#settled-dna-list .dna-card__thumb-wrap');
+        const img = wrap?.querySelector('.dna-card__thumb');
+        wrap.dataset.loading = 'true';
+        const afterZ = Number(getComputedStyle(wrap, '::after').zIndex);
+        const imgZ = Number(getComputedStyle(img).zIndex);
+        wrap.dataset.loading = 'false';
+        return { afterZ, imgZ };
+      });
+      assert.ok(shimmerLayering.afterZ > shimmerLayering.imgZ, `Settled DNA loading shimmer ::after z-index (${shimmerLayering.afterZ}) must be above .dna-card__thumb (${shimmerLayering.imgZ})`);
+      // Verify st-1.png actually preserved the promoted dark Taste Compass mood (dark background pixels, not original light #f6f2ea!)
+      const stDarkAvg = await page.evaluate(() => {
+        const img = document.querySelector('#settled-dna-list .dna-card__thumb');
+        const c = document.createElement('canvas');
+        c.width = 40;
+        c.height = 20;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 40, 20);
+        const px = ctx.getImageData(2, 2, 1, 1).data;
+        return Math.round((px[0] + px[1] + px[2]) / 3);
+      });
+      assert.ok(stDarkAvg < 90, `Settled DNA thumbnail must preserve active dark Taste Compass mood (avg rgb < 90), got ${stDarkAvg}`);
+
+      // Pin a motion frame while promoted dark Compass mood is active -> clean keyword motionTier ("impression") + dark filmstrip capture
+      await page.click('#scrubber-pin-btn');
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      await page.click('#comment-save');
+      await page.waitForFunction(() => {
+        const imgs = Array.from(document.querySelectorAll('.note-card[data-kind="motion"] .motion-filmstrip img'));
+        return imgs.length === 5 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      }, { timeout: 25000 });
+      const motionNote = readStore(storePath).comments.find((c) => c.kind === 'motion');
+      assert.equal(motionNote?.motionSpec?.motionTier, 'impression', 'Motion pin must save clean keyword motionTier, not truncated prose');
+      const filmstripDarkAvg = await page.evaluate(() => {
+        const img = document.querySelector('.note-card[data-kind="motion"] .motion-filmstrip img');
+        const c = document.createElement('canvas');
+        c.width = 40;
+        c.height = 20;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 40, 20);
+        const px = ctx.getImageData(2, 2, 1, 1).data;
+        return Math.round((px[0] + px[1] + px[2]) / 3);
+      });
+      assert.ok(filmstripDarkAvg < 90, `Motion filmstrip capture must preserve active dark Taste Compass mood (avg rgb < 90), got ${filmstripDarkAvg}`);
+
+      // 5. Focal Inspector clicks behind .clickable-parent::after on Card photo & auto-scrolls #focal-card into view
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('card-photo').scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(100);
+      const cardPhotoBox = await page.frameLocator('#dual-frame-desktop').locator('#card-photo').boundingBox();
+      await page.mouse.click(cardPhotoBox.x + cardPhotoBox.width / 2, cardPhotoBox.y + cardPhotoBox.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+      assert.equal(await page.locator('#focal-comp-badge').innerText(), 'Card', 'Clicking card photo behind .clickable-parent::after must resolve Card');
+      const focalVisibleInRail = await page.evaluate(() => {
+        const rail = document.querySelector('#pane-design .rail-scroll');
+        const card = document.getElementById('focal-card');
+        const rr = rail.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        return cr.top >= rr.top - 4 && cr.top < rr.bottom;
+      });
+      assert.equal(focalVisibleInRail, true, '#focal-card must auto-scroll into view inside Tune rail');
+      await page.click('#focal-close');
+
+      // Also verify Tune -> Pick element (strictClick: true) clicks right through .clickable-parent::after onto the Card photo!
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state?.tunePickMode === true);
+      const cardPhotoBox2 = await page.frameLocator('#dual-frame-desktop').locator('#card-photo').boundingBox();
+      await page.mouse.click(cardPhotoBox2.x + cardPhotoBox2.width / 2, cardPhotoBox2.y + cardPhotoBox2.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+      assert.equal(await page.locator('#focal-comp-badge').innerText(), 'Card', 'Tune Pick element over card photo behind .clickable-parent::after must open Card focal inspector');
+      await page.click('#focal-close');
+      await page.click('#tune-close');
+
+      // 6. Remix outline stays aligned when scrolled, 3-up Compare Keep tears down all iframes AND keeps unrelated Draft unsent
+      await page.click('[data-cmd="remix"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._remixMode === true);
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('work').scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(100);
+      const workBox = await page.frameLocator('#dual-frame-desktop').locator('#work').boundingBox();
+      await page.mouse.click(workBox.x + 60, workBox.y + 40);
+      await page.waitForSelector('#remix-composer:not([hidden])');
+      // Scroll the iframe by 180px and confirm hoverBox tracks the section top within 4px
+      const remixAligned = await page.evaluate(async () => {
+        const ifr = document.getElementById('dual-frame-desktop');
+        const win = ifr.contentWindow;
+        const sec = ifr.contentDocument.getElementById('work');
+        win.scrollBy(0, 180);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const sr = sec.getBoundingClientRect();
+        const hb = ifr.contentDocument.querySelector('baseline-review-overlay').shadowRoot.querySelector('.hover-box');
+        const hr = hb.getBoundingClientRect();
+        return Math.abs(hr.top - sr.top) <= 4;
+      });
+      assert.equal(remixAligned, true, 'Remix purple outline must track section alignment when scrolled');
+
+      // Keep variant A from 3-up Compare while earlier Compass comment is still an unsent Draft
+      await page.click('#variant-compare-btn');
+      await page.waitForSelector('#remix-compare-stage:not([hidden])');
+      assert.equal(await page.locator('#remix-compare-grid iframe').count(), 2);
+      await page.click('#remix-compare-exit');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      assert.equal(await page.locator('#remix-compare-grid iframe').count(), 0, 'Exit 3-up must tear down all compare iframes');
+
+      await page.click('#variant-compare-btn');
+      await page.waitForSelector('#remix-compare-grid iframe');
+      await page.click('#remix-compare-grid [data-compare-keep="a"]');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      assert.equal(await page.locator('#remix-compare-grid iframe').count(), 0, 'Keep from 3-up must tear down all compare iframes');
+      await page.click('#tab-notes');
+      const compassDraftBadge = await page.locator('#notes-list .note-card[data-kind="compass"] .note-status').innerText();
+      assert.equal(compassDraftBadge, 'Draft', 'Keep must NOT flush unrelated Draft notes into Sent');
+
+      // 7. Round Wipe Curtain: #round-frame-before has full curtain width identical to #round-frame-after, and badges sit at bottom corners clear of header
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      const curtainGeom = await page.evaluate(() => {
+        const cur = document.getElementById('round-curtain').getBoundingClientRect();
+        const before = document.getElementById('round-frame-before').getBoundingClientRect();
+        const after = document.getElementById('round-frame-after').getBoundingClientRect();
+        const b1 = document.getElementById('round-badge-before').getBoundingClientRect();
+        const b2 = document.querySelector('#round-curtain .compare-badge--right').getBoundingClientRect();
+        const clip = getComputedStyle(document.getElementById('round-top')).clipPath;
+        return {
+          beforeWidth: Math.round(before.width),
+          afterWidth: Math.round(after.width),
+          badgesAtBottom: b1.top > cur.top + cur.height / 2 && b2.top > cur.top + cur.height / 2,
+          clip,
+        };
+      });
+      assert.equal(curtainGeom.beforeWidth, curtainGeom.afterWidth, '#round-frame-before must match full curtain width of #round-frame-after');
+      assert.equal(curtainGeom.badgesAtBottom, true, 'Round N and Current badges must sit at bottom corners clear of site header');
+      assert.match(curtainGeom.clip, /inset\(/);
+      await page.click('#round-exit-btn');
+
+      // 8. Live activity feedback: Send -> ack -> elapsed timer + progress SSE ticker + pulsing Working card + >60s quiet hint
+      await page.click('#send-submit');
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])');
+      const openCompassId = readStore(storePath).comments.find((c) => c.kind === 'compass').id;
+      execFileSync(process.execPath, [SCRIPT, 'ack', openCompassId, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#send-status[data-state="working"]:not([hidden])');
+      assert.match(await page.locator('#send-status-elapsed').innerText(), /· \d+:\d{2}/);
+      assert.equal(await page.locator(`#notes-list .note-card[data-comment-id="${openCompassId}"]`).getAttribute('data-lifecycle'), 'working');
+
+      execFileSync(process.execPath, [SCRIPT, 'progress', 'Updating global.css dark-ground tokens', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => document.getElementById('send-status-step')?.textContent?.includes('Updating global.css dark-ground tokens'));
+
+      // Simulate quiet > 60s by backdating store timestamps and pushing revision -> honest heartbeat hint appears
+      const quietStore = readStore(storePath);
+      const oldTs = new Date(Date.now() - 95_000).toISOString();
+      quietStore.lastSentAt = oldTs;
+      quietStore.agentActivity = { message: 'Updating global.css dark-ground tokens', updatedAt: oldTs };
+      for (const c of quietStore.comments) {
+        c.createdAt = oldTs;
+        c.updatedAt = oldTs;
+        if (c.sentAt) c.sentAt = oldTs;
+      }
+      quietStore.revision += 1;
+      writeStore(storePath, quietStore);
+      await page.waitForSelector('#send-status-hint:not([hidden])', { timeout: 6000 });
+      assert.match(await page.locator('#send-status-hint').innerText(), /Quiet for 1m\+/);
+
+      // Verify a newer scoped Keep / Generate now after an older completed Send round resets the elapsed timer to 0:0x,
+      // stays in "waiting" (not falsely "working" from the prior round's resolved notes), and clears stale agentActivity!
+      const allOpenIds = readStore(storePath).comments.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed').map((c) => c.id);
+      if (allOpenIds.length) {
+        execFileSync(process.execPath, [SCRIPT, 'resolve', ...allOpenIds, '--store', storePath], { encoding: 'utf8' });
+      }
+      const postRoundStore = readStore(storePath);
+      const twentyMinsAgo = new Date(Date.now() - 20 * 60_000).toISOString();
+      postRoundStore.lastSentAt = twentyMinsAgo;
+      postRoundStore.agentActivity = { message: 'Stale prior step', updatedAt: twentyMinsAgo };
+      for (const c of postRoundStore.comments) {
+        c.createdAt = twentyMinsAgo;
+        c.updatedAt = twentyMinsAgo;
+        if (c.sentAt) c.sentAt = twentyMinsAgo;
+      }
+      postRoundStore.revision += 1;
+      writeStore(storePath, postRoundStore);
+      await page.waitForSelector('#send-status[data-state="done"]:not([hidden])', { timeout: 6000 });
+
+      const scopedRes = await page.evaluate(async () => {
+        const res = await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'remix',
+            sendNow: true,
+            page: '/',
+            selector: '#work',
+            sectionSelector: '#work',
+            sectionLabel: 'Selected Work',
+            label: 'Selected Work',
+            variantCount: 3,
+            text: 'Fresh scoped remix',
+          }),
+        });
+        return res.ok;
+      });
+      assert.equal(scopedRes, true);
+      await page.waitForSelector('#send-status[data-state="waiting"]:not([hidden])', { timeout: 6000 });
+      const scopedElapsed = await page.locator('#send-status-elapsed').innerText();
+      assert.match(scopedElapsed, /^· 0:0\d$/, `Scoped Generate now after an old Send round must start elapsed timer at 0:0x, got "${scopedElapsed}"`);
+      assert.equal(await page.locator('#send-status-step').isHidden(), true, 'Scoped Generate now must clear stale agentActivity step text');
+      assert.equal(await page.locator('#send-status-hint').isHidden(), true, 'Scoped Generate now must clear stale >60s quiet hint');
+
+      // Zero page errors and zero ResizeObserver loop console errors!
+      assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
+      const roErrors = consoleErrors.filter((msg) => /ResizeObserver loop/i.test(msg));
+      assert.deepEqual(roErrors, [], `Unexpected ResizeObserver console error: ${roErrors.join('; ')}`);
     } finally {
       await browser?.close();
       server.closeAllConnections?.();

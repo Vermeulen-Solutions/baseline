@@ -373,10 +373,37 @@ export function readVariantBundle(storeDir, id, key) {
   return { manifest, entry, key, html, css, scopedCss };
 }
 
+const COMMON_MOJIBAKE_RE = /(?:Ã[\x80-\xBF]|â€[™“”–—•…]|Â[·\u00A0°©®])/;
+
+export function detectMojibake(raw, label = 'input') {
+  const str = String(raw ?? '');
+  const replacementMatches = str.match(/\uFFFD/g);
+  if (replacementMatches?.length) {
+    return {
+      fatal: true,
+      count: replacementMatches.length,
+      message: `${label} contains ${replacementMatches.length} UTF-8 replacement character(s) (U+FFFD / "\\uFFFD"). Write variant files as UTF-8 (for example Node fs.writeFileSync(file, text, "utf8") or PowerShell [IO.File]::WriteAllText(file, text, [Text.UTF8Encoding]::new($false))), not Windows PowerShell Set-Content default ANSI encoding.`,
+    };
+  }
+  const mojibakeMatch = COMMON_MOJIBAKE_RE.exec(str);
+  if (mojibakeMatch) {
+    return {
+      fatal: false,
+      count: 1,
+      message: `${label} contains likely UTF-8/Windows-1252 mojibake ("${mojibakeMatch[0]}"); write variant files with explicit UTF-8 encoding.`,
+    };
+  }
+  return null;
+}
+
 export function checkVariantQuality(rawCss, rawHtml = '') {
   const warnings = [];
   const cleaned = stripCssComments(String(rawCss ?? ''));
   const html = String(rawHtml ?? '');
+  const htmlMojibake = detectMojibake(html, 'Variant HTML');
+  if (htmlMojibake) warnings.push(htmlMojibake.message);
+  const cssMojibake = detectMojibake(rawCss, 'Variant CSS');
+  if (cssMojibake) warnings.push(cssMojibake.message);
   const hasResponsiveRule = /@(?:media|container)\s*\(/i.test(cleaned) || /\bauto-(?:fit|fill)\b/i.test(cleaned);
 
   if (cleaned.trim()) {
@@ -557,9 +584,14 @@ export function publishVariant({
   const cleanMode = mode === 'insert' ? 'insert' : 'replace';
   const cleanPos = insertPosition === 'before' ? 'before' : 'after';
   const cleanGrammar = typeof grammar === 'string' && GRAMMAR_ID_RE.test(grammar.trim()) ? grammar.trim() : '';
-  const cleanHtml = sanitizeVariantHtml(html);
+  const rawHtmlStr = String(html ?? '');
+  const cleanHtml = sanitizeVariantHtml(rawHtmlStr);
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
+  for (const [fieldName, text] of [['Variant HTML', rawHtmlStr], ['Variant CSS', cleanCss], ['Variant label', label], ['Variant summary', summary], ['Variant section label', sectionLabel]]) {
+    const issue = detectMojibake(text, fieldName);
+    if (issue?.fatal) throw Error(issue.message);
+  }
   scopeVariantCss(cleanCss, id, key);
   const warnings = checkVariantQuality(cleanCss, cleanHtml);
 

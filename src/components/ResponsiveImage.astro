@@ -2,8 +2,9 @@
 import { getImage } from 'astro:assets';
 import { responsiveImageInput, type ResponsiveImageProps } from '../lib/responsive-image';
 interface Props extends ResponsiveImageProps {}
-const { src, alt: rawAlt, sizes: rawSizes, loading: rawLoading, fetchpriority: rawPriority, class: rawClass, width, height, optimize = true, originalSrc } = Astro.props;
+const { src, alt: rawAlt, sizes: rawSizes, loading: rawLoading, fetchpriority: rawPriority, class: rawClass, width, height, optimize = true, focus, originalSrc } = Astro.props;
 const className = typeof rawClass === 'string' ? rawClass : undefined;
+const focusStyle = typeof focus === 'string' && /^[\w\s%.-]{1,40}$/.test(focus.trim()) ? `object-position: ${focus.trim()}` : undefined;
 const alt = typeof rawAlt === 'string' ? rawAlt : '';
 const loading = rawLoading === 'eager' ? 'eager' : 'lazy';
 const fallbackSizes = typeof rawSizes === 'string' && rawSizes.trim() ? rawSizes : '(max-width: 60rem) calc(100vw - 4rem), 800px';
@@ -27,10 +28,11 @@ if (optimize === true && nativeWidth && nativeHeight && image.widths.length) {
     if (optimized.src === image.original) optimized = undefined;
   } catch { /* Keep the original when its source cannot be processed. */ }
 }
+const imgStyle = [image.nativeWidth ? `--image-native-width: ${image.nativeWidth}px` : undefined, focusStyle].filter(Boolean).join('; ') || undefined;
 ---
 {!original ? <span class:list={['image-fallback', className]} style={`aspect-ratio: ${image.aspectRatio}`} role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true} /> : image.width && image.height ?
-  <img class={className} style={image.nativeWidth ? `--image-native-width: ${image.nativeWidth}px` : undefined} src={optimized?.src || original} data-original-src={original} srcset={optimized?.srcSet.attribute} sizes={optimized ? sizes : undefined} alt={alt} width={image.width} height={image.height} loading={loading} fetchpriority={fetchpriority} decoding="async" /> :
-  <span class:list={['image-fallback', className]} style={`aspect-ratio: ${image.aspectRatio}`}><img src={original} data-original-src={original} alt={alt} loading={loading} fetchpriority={fetchpriority} decoding="async" /></span>}
+  <img class={className} style={imgStyle} src={optimized?.src || original} data-original-src={original} srcset={optimized?.srcSet.attribute} sizes={optimized ? sizes : undefined} alt={alt} width={image.width} height={image.height} loading={loading} fetchpriority={fetchpriority} decoding="async" /> :
+  <span class:list={['image-fallback', className]} style={`aspect-ratio: ${image.aspectRatio}`}><img src={original} style={focusStyle} data-original-src={original} alt={alt} loading={loading} fetchpriority={fetchpriority} decoding="async" /></span>}
 <style>
 @layer components {
   .image-fallback { display: block; position: relative; inline-size: 100%; overflow: hidden; }

@@ -70,7 +70,7 @@ ${SHELL_CSS}
     </div>
     <div class="bar-right">
       <button type="button" class="remix-pending" id="remix-pending" data-state="queued" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Queued</span></button>
-      <button type="button" class="round-status" id="round-status" data-state="waiting" hidden><span class="round-status__dot" aria-hidden="true"></span><span id="round-status-text">Sent · waiting for agent</span></button>
+      <button type="button" class="round-status" id="round-status" data-state="waiting" hidden><span class="round-status__dot" aria-hidden="true"></span><span id="round-status-text">Sent · waiting for agent</span><span class="round-status__elapsed" id="round-status-elapsed" hidden></span></button>
       <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
       <button type="button" class="tbtn" id="tune-toggle" aria-pressed="false" aria-controls="pane-design" title="Live token, motion, and element tune sliders (t)">Tune</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
@@ -643,8 +643,14 @@ ${SHELL_CSS}
             <span class="size" id="send-meta"></span>
           </div>
           <div class="send-status" id="send-status" data-state="idle" role="status" aria-live="polite" hidden>
-            <span class="send-status__dot" aria-hidden="true"></span>
-            <span class="send-status__text" id="send-status-text"></span>
+            <div class="send-status__row">
+              <span class="send-status__dot" aria-hidden="true"></span>
+              <span class="send-status__text" id="send-status-text"></span>
+              <span class="send-status__elapsed" id="send-status-elapsed" hidden></span>
+            </div>
+            <div class="send-status__step" id="send-status-step" hidden></div>
+            <div class="send-status__hint" id="send-status-hint" hidden></div>
+            <span class="send-status__bar" aria-hidden="true"></span>
           </div>
           <div class="manifest-box" id="send-manifest" hidden></div>
           <div class="pill-grid" id="send-directions">

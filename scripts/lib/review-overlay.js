@@ -573,6 +573,8 @@
             scrollRaf = 0;
             this._renderGuides();
             this._postVariantRects();
+            this._layoutFocalOverlay();
+            this._layoutRemixHighlight();
             if (this._shellHosted && !this._suppressScrollEcho) {
               const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
               const ratio = max > 0 ? window.scrollY / max : 0;
@@ -583,12 +585,14 @@
         }
         if (!this._shellHosted || this._suppressScrollEcho || scrollRaf) {
           this._layoutFocalOverlay();
+          this._layoutRemixHighlight();
           return;
         }
         scrollRaf = window.requestAnimationFrame(() => {
           scrollRaf = 0;
           this._postVariantRects();
           this._layoutFocalOverlay();
+          this._layoutRemixHighlight();
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const ratio = max > 0 ? window.scrollY / max : 0;
           try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
@@ -608,6 +612,7 @@
         if (this._guidesOn) this._renderGuides();
         this._postVariantRects();
         this._layoutFocalOverlay();
+        this._layoutRemixHighlight();
         clearTimeout(diagTimer);
         diagTimer = window.setTimeout(() => {
           this._runDiagnostics(true);
@@ -746,15 +751,28 @@
       return { selector: sel, label: `${tag}${el.id ? '#' + el.id : firstCls}${suffix}`, tag };
     }
 
+    _layoutRemixHighlight() {
+      const st = this._remixTargetState;
+      if (!st || !st.targetEl?.isConnected) return;
+      const r = st.targetEl.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > window.innerHeight) {
+        this.els.hoverBox.hidden = true;
+        this.els.hoverTip.hidden = true;
+        return;
+      }
+      const info = this._describeRemixTarget(st.targetEl);
+      this.els.hoverBox.hidden = false;
+      this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
+      this.els.hoverTip.textContent = `Remix ${st.scopeMode}: ${info.label}`;
+      this._positionHoverTip(r);
+    }
+
     _postRemixTargetState() {
       const st = this._remixTargetState;
       if (!st || !st.targetEl?.isConnected) return;
       const info = this._describeRemixTarget(st.targetEl);
       const r = st.targetEl.getBoundingClientRect();
-      this.els.hoverBox.hidden = false;
-      this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #a78bfa;background:rgba(167,139,250,0.08);`;
-      this.els.hoverTip.textContent = `Remix ${st.scopeMode}: ${info.label}`;
-      this._positionHoverTip(r);
+      this._layoutRemixHighlight();
       try {
         window.parent.postMessage({
           type: 'baseline-review:remix-target',
@@ -1539,6 +1557,7 @@
         const borderCol = safeHex(mood.colors['--color-border']);
         const actBg = safeHex(mood.colors['--color-action']);
         const onAct = safeHex(mood.colors['--color-on-action']);
+        const linkCol = safeHex(mood.colors['--color-link']);
         if (rootVars.length) {
           cssLines.push(`html[data-surface], html[data-palette] { ${rootVars.join(' ')} }`);
         }
@@ -1552,16 +1571,18 @@
         if (textCol) heroVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
         if (mutedCol) heroVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
         if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (linkCol) heroVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
         if (heroVars.length) {
-          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, header)[data-surface] { ${heroVars.join(' ')} }`);
         }
         const bandVars = [];
         if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
         if (textCol) bandVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
         if (mutedCol) bandVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
         if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (linkCol) bandVars.push(`--ground-link: ${linkCol} !important;`, `--color-link: ${linkCol} !important;`);
         if (bandVars.length) {
-          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child), footer)[data-surface] { ${bandVars.join(' ')} }`);
         }
         if (surfaceBg || borderCol) {
           const surfProps = [];
@@ -1570,7 +1591,13 @@
           cssLines.push(`:where(article, .card, [data-surface="elevated"], [data-surface="card"]) { ${surfProps.join(' ')} }`);
         }
         if (actBg) {
-          cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
+          cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]):not(.btn--secondary):not(.btn--ghost):not([data-action="secondary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
+        }
+        if (borderCol || textCol) {
+          cssLines.push(`:where(a.btn.btn--secondary, button.btn.btn--secondary, .btn--secondary, [data-action="secondary"]) { background-color: transparent !important;${borderCol ? ` border-color: ${borderCol} !important;` : ''}${textCol ? ` color: ${textCol} !important;` : ''} }`);
+        }
+        if (linkCol || textCol) {
+          cssLines.push(`:where(a.btn.btn--ghost, button.btn.btn--ghost, .btn--ghost) { background-color: transparent !important; border-color: transparent !important; color: ${linkCol || textCol} !important; }`);
         }
       }
       if (fontSpec) {
@@ -2143,7 +2170,7 @@
       let raw = '';
       if (hostEl) {
         const hcs = window.getComputedStyle(hostEl);
-        raw = hcs.getPropertyValue('--stage-focus').trim() || hcs.getPropertyValue('--photo-focus').trim();
+        raw = hcs.getPropertyValue('--stage-focus').trim() || hcs.getPropertyValue('--photo-focus').trim() || hcs.getPropertyValue('--card-focus').trim();
       }
       if (!raw) raw = window.getComputedStyle(imgEl).objectPosition || '50% 50%';
       const parts = raw.split(/\s+/).filter(Boolean);
@@ -2159,18 +2186,28 @@
         return r.width >= 24 && r.height >= 24;
       };
       const isTextLeaf = (node) => Boolean(node?.matches?.('h1, h2, h3, h4, h5, h6, p, a, button, li, span, strong, em, small, label, blockquote, figcaption'));
+      const isDirectTextHit = (node) => {
+        if (!isTextLeaf(node)) return false;
+        // Stretched card links (.clickable-parent::after / .card-link::after) cover the card image outside the <a> text box;
+        // clicking over the photo must pass through to the underlying <img>.
+        if (node.matches?.('a, .clickable-parent, .card-link') && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+          const nr = node.getBoundingClientRect();
+          if (clientX < nr.left || clientX > nr.right || clientY < nr.top || clientY > nr.bottom) return false;
+        }
+        return true;
+      };
       let imgEl = null;
       if (rawEl && rawEl.nodeType === 1 && !rawEl.closest?.('baseline-review-overlay')) {
         if (isValidImg(rawEl)) imgEl = rawEl;
         else {
-          const directWrap = rawEl.closest?.('picture, .photo-set__frame, .image-fallback, .media-stage__picture');
+          const directWrap = rawEl.closest?.('picture, .photo-set__frame, .image-fallback, .media-stage__picture, .card-media');
           if (directWrap) {
             const found = directWrap.querySelector('img');
             if (isValidImg(found)) imgEl = found;
           }
           if (!imgEl) {
             const ms = rawEl.closest?.('.media-stage');
-            const insideStageWordsText = strictClick && Boolean(rawEl.closest?.('.media-stage__words')) && isTextLeaf(rawEl);
+            const insideStageWordsText = strictClick && Boolean(rawEl.closest?.('.media-stage__words')) && isDirectTextHit(rawEl);
             if (ms && !insideStageWordsText) {
               const found = ms.querySelector('.media-stage__picture img, img');
               if (isValidImg(found)) imgEl = found;
@@ -2185,12 +2222,12 @@
           }
         }
       }
-      if (!imgEl && (!strictClick || !isTextLeaf(rawEl)) && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      if (!imgEl && (!strictClick || !isDirectTextHit(rawEl)) && Number.isFinite(clientX) && Number.isFinite(clientY)) {
         try {
           const stack = document.elementsFromPoint(clientX, clientY) || [];
           for (const node of stack) {
             if (isValidImg(node)) { imgEl = node; break; }
-            if (!strictClick && node?.matches?.('.media-stage, .photo-set__frame, picture, .image-fallback')) {
+            if (node?.matches?.('.card-media, picture, .photo-set__frame, .image-fallback') || (!strictClick && node?.matches?.('.media-stage'))) {
               const found = node.querySelector('img');
               if (isValidImg(found)) { imgEl = found; break; }
             }
@@ -2200,11 +2237,14 @@
       if (!imgEl) return null;
       const mediaStage = imgEl.closest?.('.media-stage');
       const photoFrame = imgEl.closest?.('.photo-set__frame');
+      const cardMedia = imgEl.closest?.('.card-media');
+      const cardHost = cardMedia ? imgEl.closest?.('.card') : null;
       const fallbackWrap = imgEl.closest?.('.image-fallback');
       let component = 'img';
       let hostEl = imgEl;
       if (mediaStage) { component = 'MediaStage'; hostEl = mediaStage; }
       else if (photoFrame) { component = 'PhotoSet'; hostEl = photoFrame; }
+      else if (cardMedia && cardHost) { component = 'Card'; hostEl = cardMedia; }
       else if (imgEl.hasAttribute('data-original-src') || fallbackWrap) { component = 'ResponsiveImage'; hostEl = fallbackWrap || imgEl; }
 
       const pos = this._parseObjectPosition(imgEl, hostEl !== imgEl ? hostEl : null);
@@ -2272,6 +2312,7 @@
           imgPos: imgEl.style.objectPosition || '',
           stageFocus: hostEl?.classList?.contains('media-stage') ? hostEl.style.getPropertyValue('--stage-focus') : '',
           photoFocus: hostEl?.classList?.contains('photo-set__frame') ? hostEl.style.getPropertyValue('--photo-focus') : '',
+          cardFocus: hostEl?.classList?.contains('card-media') ? hostEl.style.getPropertyValue('--card-focus') : '',
         });
       }
       const focusVal = `${cx}% ${cy}%`;
@@ -2280,6 +2321,8 @@
         hostEl.style.setProperty('--stage-focus', focusVal);
       } else if (hostEl?.classList?.contains('photo-set__frame')) {
         hostEl.style.setProperty('--photo-focus', focusVal);
+      } else if (hostEl?.classList?.contains('card-media')) {
+        hostEl.style.setProperty('--card-focus', focusVal);
       }
     }
 
@@ -2293,6 +2336,9 @@
           } else if (orig.hostEl.classList.contains('photo-set__frame')) {
             if (orig.photoFocus) orig.hostEl.style.setProperty('--photo-focus', orig.photoFocus);
             else orig.hostEl.style.removeProperty('--photo-focus');
+          } else if (orig.hostEl.classList.contains('card-media')) {
+            if (orig.cardFocus) orig.hostEl.style.setProperty('--card-focus', orig.cardFocus);
+            else orig.hostEl.style.removeProperty('--card-focus');
           }
         }
       }
@@ -3071,6 +3117,13 @@
         if (this._remixMode) this._setRemixMode(false);
         if (this.state.tunePickMode) this._setTunePickMode(false);
         this._setPickStylesheet(true);
+        if (!this._focalPickStyleEl && document.head) {
+          const st = document.createElement('style');
+          st.setAttribute('data-baseline-review-focal-pick', '');
+          st.textContent = '.clickable-parent::after, .card-link::after { pointer-events: none !important; }';
+          document.head.appendChild(st);
+          this._focalPickStyleEl = st;
+        }
         if (!this._focalMoveHandler) {
           this._focalMoveHandler = (e) => {
             if (!this._focalPickMode) return;
@@ -3087,6 +3140,12 @@
             this.els.hoverTip.textContent = `Focal point: ${target.component} (${target.beforeFocus})`;
             this._positionHoverTip(r);
           };
+          this._focalPointerDownHandler = (e) => {
+            if (!this._focalPickMode) return;
+            if (e.composedPath().some((n) => n?.tagName?.toLowerCase?.() === 'baseline-review-overlay')) return;
+            e.preventDefault();
+            e.stopPropagation();
+          };
           this._focalClickHandler = (e) => {
             if (!this._focalPickMode) return;
             if (e.composedPath().some((n) => n?.tagName?.toLowerCase?.() === 'baseline-review-overlay')) return;
@@ -3101,10 +3160,16 @@
           };
         }
         window.addEventListener('pointermove', this._focalMoveHandler, true);
+        window.addEventListener('pointerdown', this._focalPointerDownHandler, true);
         window.addEventListener('click', this._focalClickHandler, true);
       } else {
         if (this._focalMoveHandler) window.removeEventListener('pointermove', this._focalMoveHandler, true);
+        if (this._focalPointerDownHandler) window.removeEventListener('pointerdown', this._focalPointerDownHandler, true);
         if (this._focalClickHandler) window.removeEventListener('click', this._focalClickHandler, true);
+        if (this._focalPickStyleEl) {
+          this._focalPickStyleEl.remove();
+          this._focalPickStyleEl = null;
+        }
         if (!this.state.pickMode && !this.state.tunePickMode) this._setPickStylesheet(false);
         this.els.hoverBox.hidden = true;
         this.els.hoverBox.style.cssText = '';
@@ -3839,9 +3904,15 @@
           try { window.getSelection()?.removeAllRanges?.(); } catch {}
           const el = this._pickTargetAt(event.clientX, event.clientY, event.target);
           if (!el) return;
-          this.state.tuneTargetEl = el;
-          this._setTunePickMode(false);
           const imgTarget = this._resolveImageTarget(el, event.clientX, event.clientY, { strictClick: true });
+          const clickedThroughStretchedLink = Boolean(
+            imgTarget && el.matches?.('a, .clickable-parent, .card-link') && (() => {
+              const nr = el.getBoundingClientRect();
+              return event.clientX < nr.left || event.clientX > nr.right || event.clientY < nr.top || event.clientY > nr.bottom;
+            })(),
+          );
+          this.state.tuneTargetEl = clickedThroughStretchedLink ? imgTarget.imgEl : el;
+          this._setTunePickMode(false);
           if (this._shellHosted) {
             this._postTunerData({ picked: true, hasFocalImage: Boolean(imgTarget) });
             if (imgTarget) this._activateFocalTarget(imgTarget, { notifyShell: true });

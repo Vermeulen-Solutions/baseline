@@ -300,8 +300,8 @@
   },
   {
     "path": "src/components/ResponsiveImage.astro",
-    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Any source edit invalidates this exact LF-normalized exception.",
-    "sha256": "923e08723a22287cd51e2cec1743d4b89d140905024338ccc13aa6e5ba81e432"
+    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; no client theme or page implementation. Adds optional sanitized focus prop (CSS object-position) aligned with MediaStage/PhotoSet and Studio Shell Focal Inspector handoffs. Any source edit invalidates this exact LF-normalized exception.",
+    "sha256": "92bb3aad4fb3b77f99c357934492549a0b5b82312294f23b807d3e456d4ec4d2"
   },
   {
     "path": "src/components/EditorialImage.astro",
@@ -315,8 +315,8 @@
   },
   {
     "path": "src/components/Card.astro",
-    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; layout=\"horizontal\" rules reordered narrow-first (stacked default, side by side from a 32rem card container query inside a display: contents layout wrapper) with zero-specificity global :where() rules in @layer components so site card overrides never lose to [data-astro-cid-*]; no client theme or page implementation. transitionName resolves through the shared ident-safe view-transition helper and adds the vt-media class to the media. Clickable cards zoom their media by --card-media-hover-scale on pointer hover and keyboard focus, off by default (1), eased by --ease-world, gated on reduced motion. Exact LF-normalized source hash.",
-    "sha256": "9b2c870a14fa5fe31fc9656b0fa8b3ffc1c5491493dbfa9f0b073a2d63cb3822"
+    "reason": "Functional starter resilience: normalize malformed editor props, reserve missing-image geometry and synchronize native disclosure accessibility. Existing token system and valid-input presentation preserved; layout=\"horizontal\" rules reordered narrow-first (stacked default, side by side from a 32rem card container query inside a display: contents layout wrapper) with zero-specificity global :where() rules in @layer components so site card overrides never lose to [data-astro-cid-*]; no client theme or page implementation. transitionName resolves through the shared ident-safe view-transition helper and adds the vt-media class to the media. Clickable cards zoom their media by --card-media-hover-scale on pointer hover and keyboard focus, off by default (1), eased by --ease-world, gated on reduced motion. Adds optional sanitized imageFocus prop forwarding --card-focus and ResponsiveImage focus for Studio Shell Focal Inspector parity. Exact LF-normalized source hash.",
+    "sha256": "9f33e6ec8ac1c1c32e54c633ab1bd483e76122ecea6f490d6c30147775916673"
   },
   {
     "path": "src/components/PartnersPanel.astro",
@@ -457,8 +457,8 @@
   },
   {
     "path": "src/lib/responsive-image.ts",
-    "reason": "Responsive candidates up to 2800px within the file width (including small 160-799px raster logo/badge widths while keeping SVGs unrasterized and accepting Vite-inlined data:image/svg+xml URIs), so wide photographs and crisp small marks are not stretched or dropped; no layout change. Exact LF-normalized source hash.",
-    "sha256": "5db384707c57f1ea2dcf52c086b7bfa94e657a14482b263558d9bd3805865093"
+    "reason": "Responsive candidates up to 2800px within the file width (including small 160-799px raster logo/badge widths while keeping SVGs unrasterized and accepting Vite-inlined data:image/svg+xml URIs), so wide photographs and crisp small marks are not stretched or dropped; no layout change. Types optional focus prop on ResponsiveImageProps. Exact LF-normalized source hash.",
+    "sha256": "f4d95547ef015b18712d7fd880fcb847ce0d1c3c40835f7728176333163e842c"
   },
   {
     "path": "src/components/dev/EmDashStyleguide.astro",
