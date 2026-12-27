@@ -12,6 +12,7 @@ Use a primitive only for a visitor need from the brief or page briefs. Record ea
 | Orient within a long article and jump to sections | `TableOfContents` + `Heading` | Guides, docs, long posts, policies | Stable heading IDs; `--header-height` for sticky headers |
 | Share or bookmark a specific section | `Heading` with `anchor` | Docs, FAQs, long-form reference | Explicit `id`s (`slugifyHeading`, `deduplicateHeadingId` in `src/lib/headings.ts`) |
 | See the same content in parallel variants (OS, plan, language of a code sample) | `Tabs` | Docs, pricing details, install instructions | Unique `id`; `syncKey` + `persist` to keep a choice across tabsets |
+| Navigate a large multi-section site through grouped header panels | `MegaMenu` | Site header on multi-section catalogues, institutions, or docs | Unique `id`; localized `labels` (`nav`, `menuToggle`, `closeMenu`, `expandSubmenu`); open named slots per panel |
 | Copy a command, code, coupon or address exactly | `CopyButton` + `Announcer` | Docs, developer pages, contact details | One `Announcer` per announcer id on the page |
 | Notice a warning, tip or important condition inside prose | `Callout` (`note`, `tip`, `caution`, `danger`) | Articles, guides, policies | Calibrate `--color-callout-*` against the site's light and dark surfaces |
 | Follow a numbered procedure | `Steps` | How-to pages, onboarding, booking process | None |
@@ -49,7 +50,7 @@ Disclosure, Cluster, Sidebar, LogoTicker, PhotoGallery, PartnersPanel and Form h
 
 ## Contracts to keep
 
-- **Localize every visible label.** `SearchDialog` takes `labels`, `ThemeSelect` takes `labels`, `CopyButton` takes `label`/`copiedLabel`/`copiedMessage`/`errorMessage`, `Heading` takes `anchorLabel`, and `TableOfContents` takes `label`. English defaults are not acceptable on a French-first or multilingual site.
+- **Localize every visible label.** `SearchDialog` takes `labels`, `MegaMenu` takes `labels`, `ThemeSelect` takes `labels`, `CopyButton` takes `label`/`copiedLabel`/`copiedMessage`/`errorMessage`, `Heading` takes `anchorLabel`, and `TableOfContents` takes `label`. English defaults are not acceptable on a French-first or multilingual site.
 - **Progressive enhancement.** Tab panels stay readable without JavaScript, the table of contents is native links, and Steps and Callout are server-rendered. CopyButton, ThemeSelect and the search dialog need JavaScript; search shows only its optional `fallbackHref` link without it.
 - **Headings and TOC share IDs.** For Markdown, map each Astro heading's `slug` to the record's `id`. For EmDash Portable Text, use `headingsFromPortableBlocks()` from `src/lib/emdash-headings.ts` with the same `RichText` scope.
 - **Spacing belongs to the parent.** Callout, Steps and TableOfContents have no outer margin; use the surrounding Container/Section gap.

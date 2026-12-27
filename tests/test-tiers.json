@@ -558,5 +558,9 @@
   "showcase-mediums.test.mjs": {
     "tier": "unit",
     "reason": "AmbientVideo, ShaderSurface WebGL2/WebGL1 shader runtime, token color conversion, and IndexList floating preview contracts with mocked GL; no browser"
+  },
+  "mega-menu.test.mjs": {
+    "tier": "unit",
+    "reason": "MegaMenu WAI-ARIA Disclosure Navigation labels, safe-triangle geometry, viewport-clamped panel positioning, controller state machine, View Transitions teardown, and strict CSS guardrails; no browser"
   }
 }

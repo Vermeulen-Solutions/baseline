@@ -21,6 +21,7 @@ import Heading from '../Heading.astro';
 import TableOfContents from '../TableOfContents.astro';
 import Callout from '../Callout.astro';
 import Steps from '../Steps.astro';
+import MegaMenu from '../MegaMenu.astro';
 import type { HeadingRecord } from '../../lib/headings';
 import { fixtureVersion, smallImage, portraitImage, fixtureImage as image, specimenTokens, componentCoverage } from '../../dev/styleguide-fixtures';
 interface Props {
@@ -197,6 +198,41 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
               <p slot="step2">بناء ملفات التعريف الثابتة والتحقق من التوافق</p>
             </Steps>
           </div>
+
+          <h5>Disclosure mega menu (desktop popover, mobile disclosures)</h5>
+          <p>WAI-ARIA Disclosure Navigation with open panel slots, mutual exclusivity, Escape focus return, and zero-JS <code>&lt;details name&gt;</code> fallback.</p>
+          <MegaMenu
+            id="specimen-mega-menu"
+            label="Specimen mega navigation"
+            labels={{
+              nav: 'Specimen mega navigation',
+              menuToggle: 'Specimen menu',
+              closeMenu: 'Close specimen menu',
+              expandSubmenu: 'Toggle {label} submenu',
+            }}
+            items={[
+              { value: 'catalog', label: 'Catalogue', panelLabel: 'Catalogue sections' },
+              { value: 'guides', label: 'Guides', align: 'trigger' },
+              { value: 'about', label: 'About', href: '#coverage' },
+            ]}
+          >
+            <div slot="catalog" class="mega-specimen-grid">
+              <div class="mega-specimen-col">
+                <p class="mega-specimen-title">Foundations</p>
+                <a href="#typography">Typography</a>
+                <a href="#palette">Semantic palette</a>
+              </div>
+              <div class="mega-specimen-col">
+                <p class="mega-specimen-title">Components</p>
+                <a href="#layout">Containers and cards</a>
+                <a href="#primitives">Interactive primitives</a>
+              </div>
+            </div>
+            <div slot="guides" class="mega-specimen-col">
+              <a href="#editorial">Editorial prose</a>
+              <a href="#composition">Native composition</a>
+            </div>
+          </MegaMenu>
         </div></Section>
         <Section labelledBy="coverage"><div class="flow"><h2 id="coverage">Coverage and limits</h2><ul>{coverage.rendered.map(name => <li><code>{name}</code></li>)}</ul><dl>{Object.entries(coverage.variants).map(([name, variants]) => <><dt>{name}</dt><dd>{variants.join('; ')}</dd></>)}</dl><p>{coverage.stress.join('; ')}.</p>{Object.values(coverage.deferred).map(note => <p>{note}</p>)}<slot name="platform-notes" /><p>Code blocks and tables intentionally scroll internally where needed. External embeds remain outside this verification scope.</p><ul>{coverage.unsupported.map(item => <li>{item}</li>)}</ul></div></Section>
       </Container>
@@ -230,5 +266,8 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
   .space-scale code { flex:0 0 10rem; max-inline-size:100%; overflow-wrap:anywhere; }
   .space-scale__bar { display:block; block-size:.75rem; background:var(--color-action); }
   .breakout-specimen { padding:var(--spacing-content); border:1px dashed var(--color-border); border-radius:var(--radius-control); background:var(--color-surface); }
+  .mega-specimen-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:var(--spacing-content); }
+  .mega-specimen-col { display:flex; flex-direction:column; gap:var(--spacing-2xs); min-inline-size:0; }
+  .mega-specimen-title { margin:0; font-size:var(--text-step--1); color:var(--color-muted); }
 }
 </style>

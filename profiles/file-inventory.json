@@ -749,6 +749,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "src/lib/mega-menu.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "src/lib/headings.ts": {
       "disposition": "shared",
       "static": "copy"
@@ -846,6 +850,10 @@
       "static": "omit-until-explicitly-allowlisted"
     },
     "tests/components-primitives.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/mega-menu.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1290,6 +1298,10 @@
       "static": "copy"
     },
     "src/components/Tabs.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/components/MegaMenu.astro": {
       "disposition": "shared",
       "static": "copy"
     },

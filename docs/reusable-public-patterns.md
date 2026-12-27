@@ -16,7 +16,7 @@ Every reusable component Baseline ships, where it is documented, and which profi
 | `EmDashImage`, `EditorialImage`, `PhotoGallery`, `RichText` | EmDash (static has its own `RichText`) | CMS images, Portable Text, justified galleries | [Responsive media](#responsive-media), [PhotoGallery](#justified-photogallery-css-flexbox-engine) |
 | `PartnersPanel`, `LogoTicker` | All | Partner/logo grids and marquee | [CMS-owned partners](#cms-owned-partners), [LogoTicker](#logoticker-0-kb-client-javascript) |
 | `Form`, `FormError` | All | Progressively enhanced forms, error summaries | [Forms](#progressively-enhanced-forms), [Form recovery](#form-recovery-and-error-summaries) |
-| `Tabs`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
+| `Tabs`, `MegaMenu`, `CopyButton`, `Announcer`, `ThemeSelect` | All | Accessible interactive controls | [Accessible interactive primitives](#accessible-interactive-primitives) |
 | `BeforeAfter`, `Stars`, `Hours` | All | Comparison slider, star rating, opening hours | [Before/after](#beforeafter-comparison-beforeafterastro), [Ratings and quotes](#ratings-and-quotes-starsastro-srclibquotests), [Opening hours](#opening-hours-hoursastro) |
 | `Analytics`, `ConsentBanner`, `VideoEmbed`, `MapEmbed` | All | Consent-aware analytics, click-to-load embeds | [Analytics, consent and embeds](#analytics-consent-and-embeds) |
 | `Heading`, `TableOfContents`, `Callout`, `Steps` | All | Content navigation and structure | [Content navigation](#content-navigation-and-structured-primitives) |
@@ -452,6 +452,47 @@ import Tabs from '../components/Tabs.astro';
 - **Keyboard behavior:** Horizontal arrows (or vertical Up/Down), Home, and End move between tabs. Automatic activation is the default; manual activation uses Enter or Space to select the focused tab.
 - **Peer synchronization:** Selecting an item updates peers with the same `syncKey` and matching item `value`, without stealing focus. Persistence requires both `persist` and `syncKey` and uses `localStorage` under `baseline:tabs:<syncKey>`. Storage failures leave current-page selection usable.
 - **Lifecycle and printing:** Controllers clean up during ClientRouter swaps and DOM removal. Wrap the tabset in `[data-print-content]` to reveal inactive panels when printing. Tab buttons are not automatically hidden in print.
+
+### Accessible MegaMenu (`MegaMenu.astro`)
+
+```astro
+---
+import MegaMenu from '../components/MegaMenu.astro';
+---
+
+<MegaMenu
+  id="primary-mega-menu"
+  labels={{
+    nav: 'Primary navigation',
+    menuToggle: 'Menu',
+    closeMenu: 'Close menu',
+    expandSubmenu: 'Toggle {label} submenu',
+  }}
+  items={[
+    { value: 'products', label: 'Products' },
+    { value: 'resources', label: 'Resources', align: 'trigger' },
+    { value: 'company', label: 'Company', href: '/company/' },
+    { value: 'contact', label: 'Contact', href: '/contact/' },
+  ]}
+>
+  <div slot="products" class="mega-columns">
+    <a href="/products/overview/">Overview</a>
+    <a href="/products/pricing/">Pricing</a>
+  </div>
+  <div slot="resources" class="mega-links">
+    <a href="/guides/">Guides</a>
+  </div>
+  <div slot="company" class="mega-links">
+    <a href="/company/team/">Team</a>
+  </div>
+</MegaMenu>
+```
+
+- **WAI-ARIA Disclosure Navigation:** Renders `<nav aria-label>` (or `as="div"` when already wrapped in `<nav>`), `<ul role="list">`, `<button aria-expanded aria-controls>` triggers, and ordinary `<a>` links inside open named slots (`slot={item.value}`). Never emits `role="menu"` or `role="menuitem"`. Items with `href` alone render direct links; items with a named slot alone render disclosure buttons; items with both `href` and a named slot render a hybrid top-level link paired with a separate submenu disclosure button.
+- **Native `popover="auto"` and `<details name>` fallback:** Without JavaScript, and below `--breakpoint-md` (`48rem`), the component uses a native `<details>` mobile drawer containing nested `<details name>` disclosures that stay mutually exclusive in supporting browsers. On desktop (`>= 48rem`) with JavaScript, panels upgrade in place to native `popover="auto"` in the Top Layer (with an attribute-managed positioned fallback when Popover API is unavailable), clamping viewport coordinates in both LTR and RTL without duplicating slot markup.
+- **Keyboard, hover, and touch:** `Enter` and `Space` toggle panels; `Tab` enters the open panel directly and focus-leave dismisses it when tabbing past the last link; `Escape` closes the active panel and returns focus to its trigger (or on mobile, closes an open nested disclosure before closing the mobile drawer); `ArrowLeft`/`ArrowRight` (RTL-aware), `Home`, `End`, and `ArrowDown` assist top-level navigation without altering the Tab sequence. Hover opening (`openOnHover`, default `true`) runs only for fine mouse pointers (`pointerType === 'mouse'`), ignores touch and pen input, uses an intent delay (`hoverOpenDelay`, default `100ms`), and protects diagonal cursor movement toward an open panel with a safe-triangle bridge (`hoverCloseDelay`, default `220ms`).
+- **Localization and styling:** Pass localized `labels` (`nav`, `menuToggle`, `closeMenu`, `expandSubmenu`) on non-English or multilingual sites. Default CSS lives in `@layer components` with zero-specificity `:where()` rules and overridable `--mega-menu-*` hooks (`--mega-menu-surface`, `--mega-menu-text`, `--mega-menu-border`, `--mega-menu-radius`, `--mega-menu-control-radius`, `--mega-menu-shadow`, `--mega-menu-gap`, `--mega-menu-panel-padding`, `--mega-menu-panel-width`) bound to Baseline tokens.
+- **Lifecycle:** Controllers tear down with `AbortSignal` across Astro View Transitions (`astro:before-swap` / `astro:after-swap` / `astro:page-load`), DOM removal, and BFCache `pageshow` restoration. Even when a header persists with `data-astro-transition-persist`, open panels close before the swap.
 
 ### Copy button and live announcer (`CopyButton.astro`, `Announcer.astro`)
 

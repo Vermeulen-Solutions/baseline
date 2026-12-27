@@ -1,0 +1,775 @@
+---
+/* eslint-disable astro/jsx-a11y/no-redundant-roles */
+/**
+ * Opt-in accessible multi-level header navigation primitive.
+ *
+ * Follows the WAI-ARIA Disclosure Navigation pattern (never `role="menu"`):
+ * - Zero-JS and mobile (`< 48rem` / `--breakpoint-md`): native `<details name>` disclosures.
+ * - Enhanced desktop (`>= 48rem`): `<button aria-expanded aria-controls>` + native
+ *   `popover="auto"` (with a positioned fallback when Popover API is unavailable).
+ * - Open named slots (`slot={item.value}`) let each site own panel columns, headings,
+ *   typography, and surfaces.
+ */
+import {
+  formatExpandLabel,
+  resolveMegaMenuLabels,
+  sanitizeMegaMenuId,
+  type MegaMenuAlign,
+  type MegaMenuItem,
+  type MegaMenuLabels,
+} from '../lib/mega-menu';
+
+export interface Props {
+  id: string;
+  items: readonly MegaMenuItem[];
+  /** Convenience shorthand for `labels.nav`. */
+  label?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<MegaMenuLabels>;
+  /** Root element tag (`'nav'` default; use `'div'` only when already inside a `<nav>`). */
+  as?: 'nav' | 'div';
+  /** Default desktop panel horizontal alignment (`'container'` or `'trigger'`). */
+  align?: MegaMenuAlign;
+  /** Open desktop panels on fine mouse hover (`false` for click-only). */
+  openOnHover?: boolean;
+  /** Delay in milliseconds before hover opens a panel (default `100`). */
+  hoverOpenDelay?: number;
+  /** Delay in milliseconds before hover closes a panel after pointer leaves (default `220`). */
+  hoverCloseDelay?: number;
+  class?: string;
+}
+
+const {
+  id,
+  items = [],
+  label,
+  labels: labelOverrides,
+  as = 'nav',
+  align = 'container',
+  openOnHover = true,
+  hoverOpenDelay = 100,
+  hoverCloseDelay = 220,
+  class: className,
+} = Astro.props as Props;
+
+if (!id || !id.trim()) {
+  throw new Error('MegaMenu component requires an explicit "id" prop.');
+}
+
+if (!items || items.length === 0) {
+  throw new Error('MegaMenu component requires a non-empty "items" array.');
+}
+
+const safeId = sanitizeMegaMenuId(id);
+const resolvedLabels = resolveMegaMenuLabels(labelOverrides, label);
+const disclosureGroup = `${safeId}-group`;
+
+const seenValues = new Set<string>();
+const seenSafeValues = new Set<string>();
+const normalizedItems = items.map((item) => {
+  if (!item.value || !item.value.trim()) {
+    throw new Error(`Each MegaMenu item in "${safeId}" must specify a non-empty "value".`);
+  }
+  if (!item.label || !item.label.trim()) {
+    throw new Error(`MegaMenu item "${item.value}" in "${safeId}" must have a non-empty "label".`);
+  }
+  if (seenValues.has(item.value)) {
+    throw new Error(`Duplicate MegaMenu item value "${item.value}" detected in "${safeId}".`);
+  }
+  seenValues.add(item.value);
+
+  const hasPanel = Astro.slots.has(item.value);
+  const hasHref = typeof item.href === 'string' && item.href.trim().length > 0;
+  if (!hasPanel && !hasHref) {
+    throw new Error(
+      `MegaMenu item "${item.value}" in "${safeId}" must provide an "href" or a matching named slot.`,
+    );
+  }
+
+  const safeValue = sanitizeMegaMenuId(item.value, 'item');
+  if (seenSafeValues.has(safeValue)) {
+    throw new Error(
+      `MegaMenu item "${item.value}" in "${safeId}" collides with another item's sanitized ID "${safeValue}".`,
+    );
+  }
+  seenSafeValues.add(safeValue);
+  const trimmedPanelLabel = typeof item.panelLabel === 'string' ? item.panelLabel.trim() : '';
+
+  return {
+    ...item,
+    hasPanel,
+    hasHref,
+    isHybrid: hasPanel && hasHref,
+    triggerId: `${safeId}-trigger-${safeValue}`,
+    panelId: `${safeId}-panel-${safeValue}`,
+    itemAlign: item.align ?? align,
+    expandLabel: formatExpandLabel(resolvedLabels.expandSubmenu, item.label),
+    trimmedPanelLabel,
+  };
+});
+
+const RootTag = as === 'div' ? 'div' : 'nav';
+const rootAriaLabel = as === 'nav' ? resolvedLabels.nav : undefined;
+---
+
+<RootTag
+  id={safeId}
+  class:list={['mega-menu', className]}
+  aria-label={rootAriaLabel}
+  data-mega-menu={safeId}
+  data-align={align}
+  data-open-on-hover={String(openOnHover)}
+  data-hover-open-delay={String(hoverOpenDelay)}
+  data-hover-close-delay={String(hoverCloseDelay)}
+>
+  <details class="mega-menu__drawer" data-mega-drawer>
+    <summary class="mega-menu__mobile-toggle" data-mega-mobile-toggle>
+      <span class="mega-menu__mobile-toggle-label">{resolvedLabels.menuToggle}</span>
+      <svg
+        class="mega-menu__chevron"
+        viewBox="0 0 16 16"
+        width="16"
+        height="16"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d="M3.5 6L8 10.5L12.5 6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </summary>
+
+    <div class="mega-menu__drawer-body" data-mega-drawer-body>
+      <button
+        type="button"
+        class="mega-menu__mobile-close"
+        data-mega-mobile-close
+        hidden
+      >
+        {resolvedLabels.closeMenu}
+      </button>
+
+      <ul class="mega-menu__list" role="list" data-mega-list>
+        {normalizedItems.map((item) => (
+          <li
+            class:list={[
+              'mega-menu__item',
+              item.hasPanel && 'mega-menu__item--has-panel',
+              item.isHybrid && 'mega-menu__item--hybrid',
+            ]}
+            data-mega-item={item.value}
+            data-mega-align={item.hasPanel ? item.itemAlign : undefined}
+          >
+            {item.hasHref && !item.hasPanel ? (
+              <a
+                class="mega-menu__link"
+                href={item.href}
+                aria-current={item.current ? 'page' : undefined}
+              >
+                {item.label}
+              </a>
+            ) : (
+              <>
+                {item.isHybrid ? (
+                  <div class="mega-menu__hybrid-bar">
+                    <a
+                      class="mega-menu__link"
+                      href={item.href}
+                      aria-current={item.current ? 'page' : undefined}
+                    >
+                      {item.label}
+                    </a>
+                    <button
+                      type="button"
+                      id={item.triggerId}
+                      class="mega-menu__trigger mega-menu__trigger--icon"
+                      aria-expanded="false"
+                      aria-controls={item.panelId}
+                      aria-label={item.expandLabel}
+                      data-mega-trigger={item.value}
+                      hidden
+                    >
+                      <svg
+                        class="mega-menu__chevron"
+                        viewBox="0 0 16 16"
+                        width="16"
+                        height="16"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path
+                          d="M3.5 6L8 10.5L12.5 6"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    id={item.triggerId}
+                    class="mega-menu__trigger"
+                    aria-expanded="false"
+                    aria-controls={item.panelId}
+                    data-mega-trigger={item.value}
+                    hidden
+                  >
+                    <span class="mega-menu__label">{item.label}</span>
+                    <svg
+                      class="mega-menu__chevron"
+                      viewBox="0 0 16 16"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path
+                        d="M3.5 6L8 10.5L12.5 6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                )}
+
+                <details
+                  class="mega-menu__disclosure"
+                  name={disclosureGroup}
+                  data-mega-disclosure={item.value}
+                >
+                  <summary
+                    class:list={[
+                      'mega-menu__summary',
+                      item.isHybrid && 'mega-menu__summary--hybrid',
+                    ]}
+                    aria-controls={item.panelId}
+                    aria-label={item.isHybrid ? item.expandLabel : undefined}
+                    data-mega-summary={item.value}
+                  >
+                    <span
+                      class:list={[
+                        'mega-menu__label',
+                        item.isHybrid && 'mega-menu__summary-mobile-label',
+                      ]}
+                    >
+                      {item.isHybrid ? item.expandLabel : item.label}
+                    </span>
+                    <svg
+                      class="mega-menu__chevron"
+                      viewBox="0 0 16 16"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path
+                        d="M3.5 6L8 10.5L12.5 6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </summary>
+                  <div
+                    id={item.panelId}
+                    class="mega-menu__panel"
+                    data-mega-panel={item.value}
+                    role={item.trimmedPanelLabel ? 'group' : undefined}
+                    aria-label={item.trimmedPanelLabel || undefined}
+                  >
+                    <div class="mega-menu__panel-inner">
+                      <slot name={item.value} />
+                    </div>
+                  </div>
+                </details>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  </details>
+</RootTag>
+
+<script>
+  import { bindMegaMenuLifecycle, initMegaMenus } from '../lib/mega-menu';
+
+  if (typeof document !== 'undefined') {
+    bindMegaMenuLifecycle();
+    initMegaMenus(document);
+  }
+</script>
+
+<style is:global>
+  /* Zero-specificity default rules in @layer components so site stylesheets restyle
+     .mega-menu, .mega-menu__trigger, .mega-menu__link, and .mega-menu__panel with plain
+     single-class selectors without fighting scoped Astro attribute specificity. */
+  @layer components {
+    :where(.mega-menu) {
+      --mega-menu-surface: var(--color-surface);
+      --mega-menu-text: var(--color-text);
+      --mega-menu-muted: var(--color-muted);
+      --mega-menu-border: var(--color-border);
+      --mega-menu-radius: var(--radius-card);
+      --mega-menu-control-radius: var(--radius-control);
+      --mega-menu-shadow: var(--shadow-md);
+      --mega-menu-gap: var(--spacing-3xs);
+      --mega-menu-panel-padding: var(--spacing-content);
+      --mega-menu-panel-width: var(--measure-wide);
+      position: relative;
+      min-inline-size: 0;
+      color: var(--mega-menu-text);
+    }
+
+    :where(.mega-menu__drawer) {
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__mobile-toggle) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacing-2xs);
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid var(--mega-menu-border);
+      border-radius: var(--mega-menu-control-radius);
+      background: var(--mega-menu-surface);
+      color: inherit;
+      font: inherit;
+      list-style: none;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.mega-menu__mobile-toggle)::-webkit-details-marker {
+      display: none;
+    }
+
+    :where(.mega-menu__drawer:not([open])) > :where(.mega-menu__drawer-body) {
+      display: none;
+    }
+
+    :where(.mega-menu__drawer-body) {
+      margin-block-start: var(--spacing-2xs);
+      padding: var(--spacing-xs);
+      border: 1px solid var(--mega-menu-border);
+      border-radius: var(--mega-menu-radius);
+      background: var(--mega-menu-surface);
+      box-shadow: var(--mega-menu-shadow);
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__mobile-close) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 2.75rem;
+      margin-block-end: var(--spacing-2xs);
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid var(--mega-menu-border);
+      border-radius: var(--mega-menu-control-radius);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    :where(.mega-menu__list) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-3xs);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__item) {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+
+    :where(.mega-menu__hybrid-bar) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--spacing-3xs);
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__link),
+    :where(.mega-menu__trigger),
+    :where(.mega-menu__summary) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-2xs);
+      min-block-size: 2.75rem;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid transparent;
+      border-radius: var(--mega-menu-control-radius);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-decoration: none;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.mega-menu__link),
+    :where(.mega-menu__summary) {
+      inline-size: 100%;
+    }
+
+    :where(.mega-menu__link[aria-current="page"]) {
+      text-decoration: underline;
+      text-underline-offset: 0.25em;
+    }
+
+    :where(.mega-menu__trigger--icon) {
+      inline-size: auto;
+      min-inline-size: 2.75rem;
+      justify-content: center;
+      padding-inline: var(--spacing-2xs);
+    }
+
+    :where(.mega-menu__summary) {
+      list-style: none;
+    }
+
+    :where(.mega-menu__summary)::-webkit-details-marker {
+      display: none;
+    }
+
+    :where(.mega-menu__disclosure) {
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__chevron) {
+      flex: none;
+      inline-size: 1rem;
+      block-size: 1rem;
+    }
+
+    :where(.mega-menu__drawer[open]) > :where(.mega-menu__mobile-toggle) :where(.mega-menu__chevron),
+    :where(.mega-menu__disclosure[open]) > :where(.mega-menu__summary) :where(.mega-menu__chevron),
+    :where(.mega-menu__trigger[aria-expanded="true"]) :where(.mega-menu__chevron) {
+      transform: rotate(180deg);
+    }
+
+    :where(.mega-menu__panel) {
+      min-inline-size: 0;
+      color: var(--mega-menu-text);
+      overflow-wrap: anywhere;
+    }
+
+    :where(.mega-menu__disclosure) > :where(.mega-menu__panel) {
+      margin-block-start: var(--spacing-3xs);
+      padding-block: var(--spacing-2xs);
+      padding-inline-start: var(--spacing-s);
+      border-inline-start: 2px solid var(--mega-menu-border);
+    }
+
+    :where(.mega-menu__panel-inner) {
+      min-inline-size: 0;
+    }
+
+    :where(.mega-menu__mobile-toggle):focus-visible,
+    :where(.mega-menu__mobile-close):focus-visible,
+    :where(.mega-menu__link):focus-visible,
+    :where(.mega-menu__trigger):focus-visible,
+    :where(.mega-menu__summary):focus-visible {
+      outline: var(--focus-ring-width) solid var(--color-focus);
+      outline-offset: var(--focus-ring-offset);
+    }
+
+    @media (hover: hover) {
+      :where(.mega-menu__mobile-toggle:hover),
+      :where(.mega-menu__mobile-close:hover),
+      :where(.mega-menu__link:hover),
+      :where(.mega-menu__trigger:hover),
+      :where(.mega-menu__summary:hover) {
+        background: color-mix(in oklch, currentColor 8%, transparent);
+      }
+    }
+
+    :where(.mega-menu__trigger[aria-expanded="true"]),
+    :where(.mega-menu__disclosure[open]) > :where(.mega-menu__summary) {
+      background: color-mix(in oklch, currentColor 6%, transparent);
+      border-color: var(--mega-menu-border);
+    }
+
+    /* Desktop (>= --breakpoint-md, 48rem): horizontal bar + top-layer popover (or zero-JS absolute panel).
+       Zero-JS inline expansion is gated on @supports selector(::details-content) so browsers without
+       ::details-content keep the working native Menu disclosure instead of hiding the navigation.
+       When JS enhances desktop mode ([data-mega-menu-mode="desktop"]), drawer.open = true unlocks the
+       inline horizontal bar regardless of ::details-content support. */
+    @media (min-width: 48rem) {
+      @supports selector(::details-content) {
+        :where(.mega-menu__mobile-toggle),
+        :where(.mega-menu__mobile-close) {
+          display: none;
+        }
+
+        :where(.mega-menu__drawer)::details-content {
+          content-visibility: visible;
+        }
+
+        :where(.mega-menu__drawer:not([open])) > :where(.mega-menu__drawer-body) {
+          display: block;
+        }
+
+        :where(.mega-menu__drawer-body) {
+          margin-block-start: 0;
+          padding: 0;
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+          box-shadow: none;
+        }
+
+        :where(.mega-menu__list) {
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: var(--mega-menu-gap);
+        }
+
+        :where(.mega-menu__item--hybrid) {
+          display: inline-flex;
+          align-items: center;
+          gap: 0;
+        }
+
+        :where(.mega-menu__link),
+        :where(.mega-menu__trigger),
+        :where(.mega-menu__summary) {
+          inline-size: auto;
+          justify-content: center;
+        }
+
+        :where(.mega-menu__summary--hybrid) {
+          min-inline-size: 2.75rem;
+          padding-inline: var(--spacing-2xs);
+        }
+
+        :where(.mega-menu__summary-mobile-label) {
+          position: absolute;
+          inline-size: 1px;
+          block-size: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+
+        /* Zero-JS desktop fallback panel inside <details name> */
+        :where(.mega-menu__disclosure) > :where(.mega-menu__panel) {
+          position: absolute;
+          inset-inline-start: 0;
+          inset-block-start: calc(100% + var(--spacing-2xs));
+          z-index: var(--z-sticky);
+          inline-size: max-content;
+          max-inline-size: min(var(--mega-menu-panel-width), calc(100vi - 2 * var(--spacing-container)));
+          max-block-size: min(75dvb, calc(100dvb - var(--spacing-xl)));
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          margin-block-start: 0;
+          padding: var(--mega-menu-panel-padding);
+          border: 1px solid var(--mega-menu-border);
+          border-radius: var(--mega-menu-radius);
+          background: var(--mega-menu-surface);
+          box-shadow: var(--mega-menu-shadow);
+        }
+      }
+
+      /* JS-enhanced desktop mode (works even in browsers without ::details-content because drawer.open = true) */
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__mobile-toggle),
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__mobile-close) {
+        display: none;
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__drawer-body) {
+        margin-block-start: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__list) {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--mega-menu-gap);
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__item--hybrid) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0;
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__link),
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__trigger) {
+        inline-size: auto;
+        justify-content: center;
+      }
+
+      /* Enhanced desktop panel using native popover="auto" in the Top Layer */
+      :where(.mega-menu__panel[popover]) {
+        position: fixed;
+        inset: auto;
+        top: var(--mega-menu-panel-top, 0px);
+        left: var(--mega-menu-panel-left, 0px);
+        margin: 0;
+        inline-size: var(--mega-menu-panel-inline-size, auto);
+        max-inline-size: var(
+          --mega-menu-panel-max-width,
+          min(var(--mega-menu-panel-width), calc(100vi - 2 * var(--spacing-container)))
+        );
+        max-block-size: var(--mega-menu-panel-max-height, 75dvb);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: var(--mega-menu-panel-padding);
+        border: 1px solid var(--mega-menu-border);
+        border-radius: var(--mega-menu-radius);
+        background: var(--mega-menu-surface);
+        color: var(--mega-menu-text);
+        box-shadow: var(--mega-menu-shadow);
+        transform-origin: top center;
+      }
+
+      :where(.mega-menu__panel[popover][data-placement="top"]) {
+        transform-origin: bottom center;
+      }
+
+      /* Non-popover JS fallback panel on desktop */
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__panel:not([popover])) {
+        position: fixed;
+        inset: auto;
+        top: var(--mega-menu-panel-top, 0px);
+        left: var(--mega-menu-panel-left, 0px);
+        z-index: var(--z-overlay);
+        inline-size: var(--mega-menu-panel-inline-size, auto);
+        max-inline-size: var(
+          --mega-menu-panel-max-width,
+          min(var(--mega-menu-panel-width), calc(100vi - 2 * var(--spacing-container)))
+        );
+        max-block-size: var(--mega-menu-panel-max-height, 75dvb);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: var(--mega-menu-panel-padding);
+        border: 1px solid var(--mega-menu-border);
+        border-radius: var(--mega-menu-radius);
+        background: var(--mega-menu-surface);
+        color: var(--mega-menu-text);
+        box-shadow: var(--mega-menu-shadow);
+        transform-origin: top center;
+      }
+
+      :where(.mega-menu[data-mega-menu-mode="desktop"]) :where(.mega-menu__panel:not([popover])[data-placement="top"]) {
+        transform-origin: bottom center;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.mega-menu__link),
+      :where(.mega-menu__trigger),
+      :where(.mega-menu__summary),
+      :where(.mega-menu__mobile-toggle),
+      :where(.mega-menu__mobile-close) {
+        transition:
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth);
+      }
+
+      :where(.mega-menu__chevron) {
+        transition: transform var(--duration-fast) var(--ease-smooth);
+      }
+
+      @media (min-width: 48rem) {
+        :where(.mega-menu__panel[popover]) {
+          opacity: 0;
+          transform: translateY(-0.375rem) scale(0.98);
+          transition:
+            opacity var(--duration-fast) var(--ease-exit),
+            transform var(--duration-fast) var(--ease-exit),
+            display var(--duration-fast) allow-discrete,
+            overlay var(--duration-fast) allow-discrete;
+        }
+
+        :where(.mega-menu__panel[popover][data-placement="top"]) {
+          transform: translateY(0.375rem) scale(0.98);
+        }
+
+        :where(.mega-menu__panel[popover]:popover-open) {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          transition:
+            opacity var(--duration-base) var(--ease-smooth),
+            transform var(--duration-base) var(--ease-smooth),
+            display var(--duration-base) allow-discrete,
+            overlay var(--duration-base) allow-discrete;
+        }
+
+        @starting-style {
+          :where(.mega-menu__panel[popover]:popover-open) {
+            opacity: 0;
+            transform: translateY(-0.375rem) scale(0.98);
+          }
+
+          :where(.mega-menu__panel[popover][data-placement="top"]:popover-open) {
+            opacity: 0;
+            transform: translateY(0.375rem) scale(0.98);
+          }
+        }
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.mega-menu__panel),
+      :where(.mega-menu__drawer-body),
+      :where(.mega-menu__mobile-toggle),
+      :where(.mega-menu__mobile-close) {
+        border: 1px solid CanvasText;
+        box-shadow: none;
+      }
+
+      :where(.mega-menu__trigger[aria-expanded="true"]),
+      :where(.mega-menu__disclosure[open]) > :where(.mega-menu__summary) {
+        border-color: Highlight;
+      }
+    }
+
+    @media print {
+      :where(.mega-menu__panel[popover]),
+      :where(.mega-menu__mobile-toggle),
+      :where(.mega-menu__mobile-close) {
+        display: none !important;
+      }
+    }
+  }
+</style>
