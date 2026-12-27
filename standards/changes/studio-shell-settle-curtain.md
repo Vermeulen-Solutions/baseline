@@ -17,4 +17,4 @@ Studio Shell (`npm run design:review`) adds two art-direction workflows plus two
 
 ## For sites
 
-Sync the updated `scripts/design-review.mjs`, `scripts/lib/review-*`, and `.agents/skills/site-art-direction/references/design-iteration.md` files with `npm run sync:baseline` (or on the next standards update). No site routes, styles, or database schemas change.
+Sync the updated `scripts/design-review.mjs`, `scripts/lib/review-*`, `.gitignore` (`audit/review-rounds/`), `docs/design-canvas.md`, and `.agents/skills/site-art-direction/references/design-iteration.md` files with `npm run sync:baseline` (or on the next standards update). No site routes, styles, or database schemas change.

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3501,8 +3501,8 @@ test('Settle & Carry Across and Round Time Machine: DNA store CRUD, carry/revert
     '<!doctype html><html><head><style>body{background:#f8f6f2;}</style></head><body><main><section id="hero"><h1>Timber</h1></section></main></body></html>',
   );
 
-  // 1. sanitizeRoundHtml strips active content & injects <base>
-  const dirtyHtml = '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example"><script>alert(1)</script></head><body onclick="evil()"><iframe src="https://evil.example"></iframe><a href="javascript:alert(2)">Link</a><baseline-review-overlay></baseline-review-overlay><section id="hero"><h1>Clean</h1></section></body></html>';
+  // 1. sanitizeRoundHtml strips active content, rejects oversized HTML, preserves body text, & injects <base>
+  const dirtyHtml = '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example"><script>alert(1)</script></head><body onclick="evil()"><iframe src="https://evil.example"></iframe><a href="javascript:alert(2)">Link</a><a href=javascript:alert(3)>Unquoted</a><baseline-review-overlay></baseline-review-overlay><section id="hero"><h1>Clean only=1</h1></section></body></html>';
   const cleanHtml = sanitizeRoundHtml(dirtyHtml, '/work');
   assert.doesNotMatch(cleanHtml, /<script/i);
   assert.doesNotMatch(cleanHtml, /<iframe/i);
@@ -3511,7 +3511,8 @@ test('Settle & Carry Across and Round Time Machine: DNA store CRUD, carry/revert
   assert.doesNotMatch(cleanHtml, /http-equiv="refresh"/i);
   assert.doesNotMatch(cleanHtml, /<baseline-review-overlay/i);
   assert.match(cleanHtml, /<base href="\/work">/i);
-  assert.match(cleanHtml, /<h1>Clean<\/h1>/);
+  assert.match(cleanHtml, /<h1>Clean only=1<\/h1>/);
+  assert.equal(sanitizeRoundHtml('<html><body>' + 'x'.repeat(1_600_000) + '</body></html>', '/'), '', 'Oversized HTML must fail closed instead of slicing mid-tag');
 
   // 2. DNA + carrySpec + revertSpec sanitization and formatText output
   const dna = sanitizeDna({
@@ -6235,6 +6236,237 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('.dna-card__unpin');
       await page.waitForSelector('#settled-dna-section', { state: 'hidden' });
       assert.equal(readStore(storePath).settledSections.length, 0);
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Settle & Carry + Round Time Machine edge cases — real noCapture:false below-fold crop, @import CSS freeze, ?view=site Send, cross-route diff isolation, Site Carry iframe survival, multi-route DNA switch, pointer drag + Esc + scroll sync, and BEM/short-copy menu toggle guard', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-boost-edge-'));
+    const siteDir = path.join(dir, 'public');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    mkdirSync(path.dirname(storePath), { recursive: true });
+
+    writeFileSync(path.join(siteDir, 'tokens.css'), ':root { --hero-bg: #cc2222; --pricing-bg: #1144bb; }');
+    writeFileSync(
+      path.join(siteDir, 'styles.css'),
+      [
+        '@import "./tokens.css";',
+        'body { margin: 0; font-family: system-ui, sans-serif; }',
+        'header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #fff; }',
+        '#hero { background: var(--hero-bg); color: #fff; height: 950px; padding: 48px; }',
+        '#pricing { background: var(--pricing-bg); color: #fff; height: 700px; padding: 48px; }',
+      ].join('\n'),
+    );
+    writeFileSync(
+      path.join(siteDir, 'index.html'),
+      `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>header a.brand { font-weight: 700; text-decoration: none; color: #111; }</style>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Nord</a>
+    <button type="button" class="site-header__nav-btn">Open</button>
+    <button type="button" aria-expanded="false">Open navigation menu</button>
+    <a href="#mobile-nav">Nav</a>
+  </header>
+  <main>
+    <section id="hero" aria-label="Hero"><h1>Hero Top</h1><p>Red hero band.</p></section>
+    <section id="pricing" aria-label="Pricing"><h2>Pricing Below Fold</h2><p>Blue pricing band.</p></section>
+  </main>
+</body>
+</html>`,
+    );
+    mkdirSync(path.join(siteDir, 'about'), { recursive: true });
+    writeFileSync(
+      path.join(siteDir, 'about', 'index.html'),
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}#story{background:#225533;color:#fff;padding:64px;height:600px}</style></head><body><main><section id="story" aria-label="Story"><h1>Studio Story</h1><p>Founded in 2018.</p></section></main></body></html>',
+    );
+
+    const server = createReviewServer({ dir: siteDir, projectRoot: dir, port: 0, store: storePath, noCapture: false, reviewMode: 'harden', routes: ['/', '/about'] });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      page.on('response', (res) => { if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      // 1. Send from ?view=site (when #review-frame is about:blank) must NOT save an empty blank page
+      await page.goto(`${base}/__review/shell?view=site`, { waitUntil: 'networkidle' });
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('rounds-count')?.textContent === '1');
+      const r1File = path.join(dir, 'audit', 'review-rounds', 'round-1.html');
+      const r1Text = readFileSync(r1File, 'utf8');
+      assert.match(r1Text, /Hero Top/, 'Send from ?view=site must fall back to real route HTML instead of empty about:blank');
+
+      // 2. Real noCapture:false Playwright crop on a BELOW-THE-FOLD settled section (#pricing) captures #pricing (blue), NOT #hero (red)
+      await page.goto(`${base}/__review/shell?path=%2F`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('pricing')));
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#pricing"] button[data-settle-selector="#pricing"]');
+      await page.click('.order-item[data-selector="#pricing"] button[data-settle-selector="#pricing"]');
+      await page.waitForFunction(() => {
+        const img = document.querySelector('.dna-card__thumb');
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      }, { timeout: 25000 });
+      const cropInfo = await page.evaluate(() => {
+        const img = document.querySelector('.dna-card__thumb');
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data;
+        return { rgba: Array.from(px), src: img.src };
+      });
+      assert.ok(cropInfo.rgba[2] > 140 && cropInfo.rgba[0] < 60, `Expected blue #pricing crop, got rgba(${cropInfo.rgba.join(',')})`);
+      assert.match(cropInfo.src, /\?v=/, 'DNA thumbnail URL must include cache-buster query for re-captures');
+
+      // 3. Cross-route resolved note isolation + @import external CSS freezing + CSP https: allowance
+      await page.evaluate(async () => {
+        await fetch('/__review/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: '/', selector: '#hero', sectionSelector: '#hero', sectionLabel: 'Hero', text: 'Home hero note' }) });
+        await fetch('/__review/comments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: '/about', selector: '#story', sectionSelector: '#story', sectionLabel: 'Story', text: 'About story note' }) });
+      });
+      await page.click('#tab-notes');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2);
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('rounds-count')?.textContent === '2');
+
+      // Edit imported tokens.css AFTER Round 2 snapshot!
+      writeFileSync(path.join(siteDir, 'tokens.css'), ':root { --hero-bg: #118833; --pricing-bg: #118833; }');
+
+      // Resolve both / and /about notes
+      for (const c of readStore(storePath).comments) {
+        execFileSync(process.execPath, [SCRIPT, 'resolve', c.id, '--note', 'Fixed', '--store', storePath], { encoding: 'utf8' });
+      }
+
+      // Verify CSP allows https: styles/fonts/images while blocking scripts
+      const roundResp = await fetch(`${base}/__review/rounds/round-2/page`);
+      const csp = roundResp.headers.get('content-security-policy') || '';
+      assert.match(csp, /script-src 'none'/);
+      assert.match(csp, /style-src[^;]*https:/);
+      assert.match(csp, /font-src[^;]*https:/);
+      assert.match(csp, /img-src[^;]*https:/);
+
+      // Open Rounds curtain on Round 2 (/)
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      await page.selectOption('#round-select', 'round-2');
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('round-frame-before')?.contentDocument?.getElementById('hero')
+        && document.getElementById('round-frame-after')?.contentDocument?.getElementById('hero')
+      ));
+      const importFreeze = await page.evaluate(() => {
+        const b = document.getElementById('round-frame-before').contentDocument;
+        const a = document.getElementById('round-frame-after').contentDocument;
+        return {
+          beforeBg: b.defaultView.getComputedStyle(b.getElementById('hero')).backgroundColor,
+          afterBg: a.defaultView.getComputedStyle(a.getElementById('hero')).backgroundColor,
+          diffTexts: Array.from(document.querySelectorAll('#round-diff-notes .round-diff-item')).map((el) => el.innerText),
+        };
+      });
+      assert.equal(importFreeze.beforeBg, 'rgb(204, 34, 34)', 'Round 2 must recursively freeze @import tokens.css (red)');
+      assert.equal(importFreeze.afterBg, 'rgb(17, 136, 51)', 'Current side must reflect updated tokens.css (green)');
+      assert.equal(importFreeze.diffTexts.length, 1, 'Cross-route /about resolved note must not leak into / Round 2 diff tray');
+      assert.match(importFreeze.diffTexts[0], /Home hero note/);
+
+      // 4. Pointer-dragging #round-divider + mid-drag Escape cancel + committed drag + scroll sync
+      const divBox = await page.locator('#round-divider').boundingBox();
+      const curBox = await page.locator('#round-curtain').boundingBox();
+      await page.mouse.move(divBox.x + divBox.width / 2, divBox.y + divBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(curBox.x + curBox.width * 0.78, divBox.y + divBox.height / 2, { steps: 4 });
+      assert.ok(Number(await page.locator('#round-divider').getAttribute('aria-valuenow')) >= 70);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#round-divider').getAttribute('aria-valuenow'), '50', 'Escape mid-drag must restore starting split');
+      assert.equal(await page.locator('#round-stage').isVisible(), true, 'Escape mid-drag must NOT exit Round curtain');
+      await page.mouse.up();
+
+      const divBox2 = await page.locator('#round-divider').boundingBox();
+      await page.mouse.move(divBox2.x + divBox2.width / 2, divBox2.y + divBox2.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(curBox.x + curBox.width * 0.25, divBox2.y + divBox2.height / 2, { steps: 4 });
+      await page.mouse.up();
+      assert.ok(Number(await page.locator('#round-divider').getAttribute('aria-valuenow')) <= 30);
+
+      await page.evaluate(() => { document.getElementById('round-frame-after').contentWindow.scrollTo(0, 620); });
+      await page.waitForFunction(() => Math.abs((document.getElementById('round-frame-before')?.contentWindow?.scrollY || 0) - 620) <= 5);
+      await page.click('#round-exit-btn');
+
+      // 5. Multi-route settled DNA switching + Site view live iframe survival on Carry
+      await page.click('#route-label');
+      await page.click('#route-list button:has-text("/about")');
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('story')));
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item[data-selector="#story"] button[data-settle-selector="#story"]');
+      await page.click('.order-item[data-selector="#story"] button[data-settle-selector="#story"]');
+      await page.waitForFunction(() => document.querySelectorAll('#settled-dna-list .dna-card').length === 2);
+
+      // Switch to Site view: active settled is Story (/about), so / card has Carry from Story, /about card has none
+      await page.click('#view-site-btn');
+      await page.waitForSelector('.site-card[data-route="/"] iframe');
+      await page.waitForSelector('.site-card[data-route="/"] .site-card__carry');
+      assert.equal(await page.locator('.site-card[data-route="/about"] .site-card__carry').count(), 0);
+      assert.match(await page.locator('.site-card[data-route="/"] .site-card__carry').innerText(), /Carry from Story/);
+
+      // Mark live iframe with sentinel; switch active DNA card to Pricing (/) and click Carry on /about -> iframe MUST survive!
+      await page.evaluate(() => { document.querySelector('.site-card[data-route="/about"] iframe').dataset.sentinel = 'alive'; });
+      await page.locator('#settled-dna-list .dna-card', { hasText: 'Pricing' }).click();
+      await page.waitForSelector('.site-card[data-route="/about"] .site-card__carry');
+      assert.equal(await page.locator('.site-card[data-route="/"] .site-card__carry').count(), 0);
+      await page.click('.site-card[data-route="/about"] .site-card__carry');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card[data-kind="carry"]').length === 1);
+      const sentinel = await page.evaluate(() => document.querySelector('.site-card[data-route="/about"] iframe')?.dataset?.sentinel);
+      assert.equal(sentinel, 'alive', 'Site view live iframes must NOT be destroyed/reloaded on Carry or DNA switch');
+
+      // 6. BEM header menu toggle (site-header__nav-btn) & anchor #mobile-nav intact under Long copy, and aria-expanded intact under Short copy
+      await page.click('#view-page-btn');
+      await page.click('#route-label');
+      await page.click('#route-list button:has-text("/")');
+      await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.querySelector('.site-header__nav-btn')));
+      await page.click('#inspect-btn');
+      await page.click('button[data-stress="long-copy"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'long-copy');
+      const longStress = await page.evaluate(() => {
+        const d = document.getElementById('review-frame').contentDocument;
+        return {
+          bemBtn: d.querySelector('.site-header__nav-btn')?.textContent?.trim(),
+          anchorToggle: d.querySelector('a[href="#mobile-nav"]')?.textContent?.trim(),
+        };
+      });
+      assert.equal(longStress.bemBtn, 'Open', 'BEM site-header__nav-btn must stay intact under Long copy');
+      assert.equal(longStress.anchorToggle, 'Nav', 'Hash anchor #mobile-nav menu toggle must stay intact under Long copy');
+
+      await page.click('button[data-stress="short-copy"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentDocument?.documentElement?.getAttribute('data-br-stress') === 'short-copy');
+      const shortToggle = await page.evaluate(() => document.getElementById('review-frame').contentDocument.querySelector('[aria-expanded]')?.textContent?.trim());
+      assert.equal(shortToggle, 'Open navigation menu', 'Compact aria-expanded menu toggle must stay intact under Short copy');
+      await page.click('button[data-stress="real"]');
+      await page.click('#inspect-btn');
+
+      // Unpinning st-1 removes its captured PNG file from disk too
+      const capBefore = readStore(storePath).settledSections.find((s) => s.selector === '#pricing')?.capture;
+      assert.ok(capBefore && existsSync(path.join(dir, 'audit', capBefore)));
+      await page.locator('#settled-dna-list .dna-card', { hasText: 'Pricing' }).locator('.dna-card__unpin').click();
+      await page.waitForFunction(() => document.querySelectorAll('#settled-dna-list .dna-card').length === 1);
+      assert.equal(existsSync(path.join(dir, 'audit', capBefore)), false, 'Unpinning settled section should clean up its capture PNG');
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(errors, []);

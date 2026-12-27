@@ -32,11 +32,8 @@ export function sanitizeRoundSnapshotPath(raw) {
 
 export function sanitizeRoundHtml(rawHtml, baseHref = '/') {
   if (typeof rawHtml !== 'string' || !rawHtml.trim()) return '';
-  let html = rawHtml;
-  if (Buffer.byteLength(html, 'utf8') > MAX_ROUND_SNAPSHOT_BYTES) {
-    html = html.slice(0, MAX_ROUND_SNAPSHOT_BYTES);
-  }
-  html = html
+  if (Buffer.byteLength(rawHtml, 'utf8') > MAX_ROUND_SNAPSHOT_BYTES) return '';
+  let html = rawHtml
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
     .replace(/<script\b[^>]*\/?>/gi, '')
     .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, '')
@@ -45,8 +42,9 @@ export function sanitizeRoundHtml(rawHtml, baseHref = '/') {
     .replace(/<embed\b[^>]*\/?>/gi, '')
     .replace(/<baseline-review-overlay\b[^>]*>[\s\S]*?<\/baseline-review-overlay\s*>/gi, '')
     .replace(/<meta\b[^>]*http-equiv\s*=\s*(?:"refresh"|'refresh'|refresh)[^>]*>/gi, '')
-    .replace(/\s+on[a-z]{2,32}\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(\b(?:href|src|action|xlink:href)\s*=\s*["'])\s*(?:javascript|vbscript):[^"']*/gi, '$1#');
+    .replace(/<[a-zA-Z][^>]*>/g, (tag) => tag
+      .replace(/\s+on[a-z]{2,32}\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/(\b(?:href|src|action|xlink:href)\s*=\s*)(?:(["'])\s*(?:javascript|vbscript):[^"']*\2|(?:javascript|vbscript):[^\s>]+)/gi, '$1"#"'));
 
   const safeBase = typeof baseHref === 'string' && baseHref.startsWith('/') && !baseHref.startsWith('//')
     ? baseHref.replace(/["'<>]/g, '')
@@ -222,12 +220,20 @@ export async function captureCommentCrop({ baseUrl, comment, storeDir, activeVar
 
     let liveBox = comment.box || null;
     if (!comment.region && comment.selector && comment.selector !== 'body' && comment.selector !== 'region') {
-      const measured = await page.evaluate((sel) => {
+      const measured = await page.evaluate(async (sel) => {
         try {
           const el = document.querySelector(sel);
           if (!el) return null;
-          const r = el.getBoundingClientRect();
+          let r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) return null;
+          if (r.bottom <= 16 || r.top >= window.innerHeight - 16) {
+            const targetTop = Math.max(0, Math.round(r.top + window.scrollY - 24));
+            try { window.smoothScroll?.scrollTo?.(targetTop, { immediate: true, force: true }); } catch {}
+            window.scrollTo({ top: targetTop, behavior: 'instant' });
+            try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            r = el.getBoundingClientRect();
+          }
           return { x: r.left, y: r.top, width: r.width, height: r.height };
         } catch {
           return null;

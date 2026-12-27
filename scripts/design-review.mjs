@@ -829,7 +829,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
-        'content-security-policy': "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; script-src 'none'; object-src 'none'; frame-ancestors 'self'",
+        'content-security-policy': "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https: data:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; script-src 'none'; object-src 'none'; frame-ancestors 'self'",
         ...REVIEW_SECURITY_HEADERS,
       });
       createReadStream(filePath).pipe(res);
@@ -889,7 +889,17 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       const list = Array.isArray(store.settledSections) ? store.settledSections : [];
       const idx = list.findIndex((item) => item.id === id);
       if (idx === -1) return sendJson(res, 404, { error: `Unknown settled section ${id}` });
-      list.splice(idx, 1);
+      const [removed] = list.splice(idx, 1);
+      if (removed?.capture) {
+        const safeCap = sanitizeCapturePath(removed.capture);
+        if (safeCap) {
+          const capFile = path.resolve(storeDir, safeCap);
+          const capDir = path.resolve(storeDir, CAPTURE_DIR_NAME);
+          if (capFile.startsWith(capDir + path.sep) && existsSync(capFile)) {
+            try { unlinkSync(capFile); } catch {}
+          }
+        }
+      }
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);

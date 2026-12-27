@@ -1773,13 +1773,21 @@
         media = { count: mediaNodes.length, aspect, radius: `${mRad}px`, fit, treatment: parts.join(' · ') };
       }
 
+      const isOffscreen = r.bottom <= 16 || r.top >= window.innerHeight - 16;
+      const targetScrollY = isOffscreen
+        ? Math.max(0, Math.round(r.top + window.scrollY - 24))
+        : Math.round(window.scrollY);
+      const boxTop = isOffscreen
+        ? Math.round((r.top + window.scrollY) - targetScrollY)
+        : Math.round(r.top);
+
       return {
         route: currentRoute(),
         selector: ctx.sectionSelector || selector,
         label: fallbackLabel || ctx.sectionLabel || selector,
         viewport: { width: window.innerWidth, height: window.innerHeight },
-        scrollY: Math.round(window.scrollY),
-        box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        scrollY: targetScrollY,
+        box: { x: Math.round(r.left), y: boxTop, width: Math.round(r.width), height: Math.round(r.height) },
         source: sourceFor(el),
         dna: {
           ground: {

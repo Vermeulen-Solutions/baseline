@@ -850,24 +850,8 @@
       stressSpan.textContent = stressPreset !== 'real' ? (STRESS_LABELS[stressPreset] || stressPreset) : '';
       foot.append(titleSpan, stressSpan);
       const activeSettled = activeSettledSection();
-      if (activeSettled && activeSettled.route !== item.path) {
-        const carryBtn = document.createElement('button');
-        carryBtn.type = 'button';
-        carryBtn.className = 'site-card__carry';
-        carryBtn.dataset.carryRoute = item.path;
-        carryBtn.textContent = 'Carry from ' + activeSettled.label;
-        carryBtn.title = 'Queue request to carry ' + activeSettled.label + ' treatment onto ' + item.path + ' while diverging layout geometry';
-        carryBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          queueCarryTreatment({
-            fromSettled: activeSettled,
-            targetRoute: item.path,
-            targetSelector: 'main',
-            targetLabel: item.path,
-            btnEl: carryBtn,
-          });
-        });
-        foot.appendChild(carryBtn);
+      if (activeSettled && normalizeRoutePath(activeSettled.route) !== normalizeRoutePath(item.path)) {
+        foot.appendChild(buildSiteCarryButton(item.path, activeSettled));
       }
 
       card.append(head, body, foot);
@@ -878,6 +862,53 @@
       for (const p of pendingPreviews.slice(0, MAX_CONCURRENT_SITE_FRAMES)) {
         hydrateSiteLiveFrame(p.preview, p.item, p.vw, false);
       }
+    }
+  };
+
+  const buildSiteCarryButton = (routePath, settled) => {
+    const carryBtn = document.createElement('button');
+    carryBtn.type = 'button';
+    carryBtn.className = 'site-card__carry';
+    carryBtn.dataset.carryRoute = routePath;
+    carryBtn.dataset.settledId = settled.id;
+    carryBtn.textContent = 'Carry from ' + settled.label;
+    carryBtn.title = 'Queue request to carry ' + settled.label + ' treatment onto ' + routePath + ' while diverging layout geometry';
+    carryBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      queueCarryTreatment({
+        fromSettled: settled,
+        targetRoute: routePath,
+        targetSelector: 'main',
+        targetLabel: routePath,
+        btnEl: carryBtn,
+      });
+    });
+    return carryBtn;
+  };
+
+  const updateSiteCarryButtons = () => {
+    if (!siteGrid) return;
+    const activeSettled = activeSettledSection();
+    const activeRoute = activeSettled ? normalizeRoutePath(activeSettled.route) : '';
+    for (const card of Array.from(siteGrid.querySelectorAll('.site-card'))) {
+      const foot = card.querySelector('.site-card__foot');
+      if (!foot) continue;
+      const routePath = card.dataset.route || '/';
+      const existing = foot.querySelector('.site-card__carry');
+      const shouldShow = Boolean(activeSettled && activeRoute !== normalizeRoutePath(routePath));
+      if (!shouldShow) {
+        if (existing) existing.remove();
+        continue;
+      }
+      if (existing && existing.dataset.settledId === activeSettled.id) {
+        if (!existing.disabled) {
+          existing.textContent = 'Carry from ' + activeSettled.label;
+          existing.title = 'Queue request to carry ' + activeSettled.label + ' treatment onto ' + routePath + ' while diverging layout geometry';
+        }
+        continue;
+      }
+      if (existing) existing.remove();
+      foot.appendChild(buildSiteCarryButton(routePath, activeSettled));
     }
   };
 
@@ -2651,6 +2682,13 @@
   };
 
   // Feature #2 (Settle & Carry Across) + Feature #3 (Round Time Machine & Section Revert)
+  const normalizeRoutePath = (raw) => {
+    const clean = String(raw ?? '/').split('?')[0].split('#')[0].trim() || '/';
+    if (clean === '*') return '*';
+    const withSlash = clean.startsWith('/') ? clean : ('/' + clean);
+    return /^\/(?:index\.html?)?$/i.test(withSlash) ? '/' : withSlash;
+  };
+
   const activeSettledSection = () => {
     if (!Array.isArray(settledSections) || !settledSections.length) return null;
     return settledSections.find((s) => s.id === activeSettledId) || settledSections[settledSections.length - 1];
@@ -2666,6 +2704,10 @@
     try {
       const doc = f.contentDocument;
       const win = f.contentWindow;
+      const href = String(win.location?.href || '');
+      if (!href || href === 'about:blank' || !doc.body || !doc.body.children.length) {
+        return { route, sections: fallbackSections };
+      }
       const vw = Math.round(win.innerWidth || curWidth || 1440);
       const vh = Math.round(win.innerHeight || 900);
       const rewriteCssUrls = (cssText, sheetHref) => {
@@ -2682,26 +2724,59 @@
           return match;
         });
       };
+      const hoistedImports = [];
       const inlinedRules = [];
       const inlinedHrefs = new Set();
+      const inlinedStyleNodes = new Set();
+      const seenSheets = new WeakSet();
+      const collectSheetCss = (sheet, fallbackHref, depth = 0) => {
+        if (!sheet || sheet.disabled || depth > 6 || seenSheets.has(sheet)) return false;
+        seenSheets.add(sheet);
+        let rules;
+        try { rules = sheet.cssRules; } catch { return false; }
+        if (!rules) return false;
+        const baseHref = sheet.href || fallbackHref;
+        const parts = [];
+        for (const rule of Array.from(rules)) {
+          if (rule.type === 3 && rule.styleSheet) {
+            const mediaText = rule.media && rule.media.mediaText ? rule.media.mediaText.trim() : '';
+            const beforeLen = inlinedRules.length;
+            const nestedOk = collectSheetCss(rule.styleSheet, baseHref, depth + 1);
+            if (nestedOk) {
+              if (mediaText && inlinedRules.length > beforeLen) {
+                const nested = inlinedRules.splice(beforeLen).join('\n');
+                inlinedRules.push('@media ' + mediaText + ' {\n' + nested + '\n}');
+              }
+              continue;
+            }
+            hoistedImports.push(rewriteCssUrls(rule.cssText, baseHref));
+            continue;
+          }
+          if (rule.type === 3) {
+            hoistedImports.push(rewriteCssUrls(rule.cssText, baseHref));
+            continue;
+          }
+          parts.push(rule.cssText);
+        }
+        if (parts.length) {
+          inlinedRules.push(rewriteCssUrls(parts.join('\n'), baseHref));
+        }
+        return true;
+      };
       for (const sheet of Array.from(doc.styleSheets || [])) {
         if (sheet.disabled) continue;
         const owner = sheet.ownerNode;
-        if (owner && owner.closest && owner.closest('baseline-review-overlay')) continue;
-        try {
-          const rules = sheet.cssRules;
-          if (!rules) continue;
-          const parts = [];
-          for (const rule of Array.from(rules)) parts.push(rule.cssText);
-          if (parts.length) {
-            inlinedRules.push(rewriteCssUrls(parts.join('\n'), sheet.href || win.location.href));
-            if (sheet.href) inlinedHrefs.add(sheet.href);
-          }
-        } catch {}
+        if (owner && owner.closest && (owner.closest('baseline-review-overlay') || owner.closest('svg'))) continue;
+        if (owner && owner.id === '__br-focus-preview') continue;
+        const ok = collectSheetCss(sheet, win.location.href, 0);
+        if (ok) {
+          if (sheet.href) inlinedHrefs.add(sheet.href);
+          if (owner && owner.tagName === 'STYLE') inlinedStyleNodes.add(owner);
+        }
       }
 
       const clone = doc.documentElement.cloneNode(true);
-      for (const node of Array.from(clone.querySelectorAll('script, iframe, object, embed, baseline-review-overlay, [data-baseline-review]'))) {
+      for (const node of Array.from(clone.querySelectorAll('script, iframe, object, embed, baseline-review-overlay, [data-baseline-review], #__br-focus-preview'))) {
         node.remove();
       }
       if (inlinedHrefs.size) {
@@ -2724,18 +2799,21 @@
         head = doc.createElement('head');
         clone.insertBefore(head, clone.firstChild);
       }
-      for (const st of Array.from(head.querySelectorAll('style'))) {
-        if (inlinedRules.length) st.remove();
+      if (inlinedStyleNodes.size) {
+        for (const st of Array.from(head.querySelectorAll('style'))) {
+          if (!st.closest('svg')) st.remove();
+        }
       }
       if (!head.querySelector('base')) {
         const baseEl = doc.createElement('base');
         baseEl.setAttribute('href', route);
         head.insertBefore(baseEl, head.firstChild);
       }
-      if (inlinedRules.length) {
+      const combinedCss = [...hoistedImports, ...inlinedRules].filter(Boolean).join('\n');
+      if (combinedCss) {
         const styleEl = doc.createElement('style');
         styleEl.setAttribute('data-br-round-css', '1');
-        styleEl.textContent = inlinedRules.join('\n');
+        styleEl.textContent = combinedCss;
         head.appendChild(styleEl);
       }
       let sections = fallbackSections;
@@ -2762,8 +2840,9 @@
 
   const latestRoundForRoute = (routePath = lastPath || '/') => {
     const list = Array.isArray(storedRounds) ? storedRounds : [];
+    const target = normalizeRoutePath(routePath);
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].route === routePath) return list[i];
+      if (normalizeRoutePath(list[i].route) === target) return list[i];
     }
     return list.length ? list[list.length - 1] : null;
   };
@@ -2772,10 +2851,13 @@
     if (!round) return [];
     const all = Array.isArray(store?.comments) ? store.comments : [];
     const roundMs = round.createdAt ? Date.parse(round.createdAt) : 0;
+    const roundRoute = normalizeRoutePath(round.route || '/');
     const sentSet = new Set(Array.isArray(round.sentNoteIds) ? round.sentNoteIds : []);
     return all.filter((c) => {
       if (c.status !== 'resolved' && c.status !== 'dismissed') return false;
       if (c.variantDecision?.action === 'discard') return false;
+      const isShared = c.page === '*' || c.scope === 'shared' || c.kind === 'site';
+      if (!isShared && normalizeRoutePath(c.page || '/') !== roundRoute) return false;
       if (sentSet.has(c.id)) return true;
       const updMs = Date.parse(c.updatedAt || c.createdAt || '') || 0;
       return roundMs > 0 && updMs >= roundMs;
@@ -2914,7 +2996,7 @@
         activeSettledId = s.id;
         renderSettledDna();
         renderOrderList();
-        if (viewMode === 'site') renderSiteGrid();
+        if (viewMode === 'site') updateSiteCarryButtons();
       });
 
       const head = document.createElement('div');
@@ -2940,14 +3022,8 @@
       card.appendChild(head);
 
       const dna = s.dna || {};
-      if (s.capture) {
-        const img = document.createElement('img');
-        img.className = 'dna-card__thumb';
-        img.src = '/__review/captures/' + encodeURIComponent(s.capture.split('/').pop());
-        img.alt = 'Settled preview of ' + (s.label || s.selector);
-        img.loading = 'lazy';
-        card.appendChild(img);
-      } else if (dna.ground?.bg) {
+      const makeSwatchBar = () => {
+        if (!dna.ground?.bg) return null;
         const bar = document.createElement('div');
         bar.className = 'dna-card__swatch-bar';
         bar.style.background = dna.ground.bg;
@@ -2957,7 +3033,24 @@
         const right = document.createElement('span');
         right.textContent = dna.typeScale?.displayFamily || dna.surface?.radius || '';
         bar.append(left, right);
-        card.appendChild(bar);
+        return bar;
+      };
+      if (s.capture) {
+        const img = document.createElement('img');
+        img.className = 'dna-card__thumb';
+        const capFile = s.capture.split('/').pop();
+        img.src = '/__review/captures/' + encodeURIComponent(capFile) + (s.updatedAt ? ('?v=' + encodeURIComponent(s.updatedAt)) : '');
+        img.alt = 'Settled preview of ' + (s.label || s.selector);
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          const fallback = makeSwatchBar();
+          if (fallback) img.replaceWith(fallback);
+          else img.remove();
+        }, { once: true });
+        card.appendChild(img);
+      } else {
+        const bar = makeSwatchBar();
+        if (bar) card.appendChild(bar);
       }
 
       const grid = document.createElement('div');
@@ -3005,6 +3098,7 @@
     roundScrollSyncing = true;
     try {
       const y = fromFrame.contentWindow.scrollY || 0;
+      try { toFrame.contentWindow.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
       toFrame.contentWindow.scrollTo(0, y);
     } catch {}
     window.requestAnimationFrame(() => { roundScrollSyncing = false; });
@@ -4664,7 +4758,7 @@
     renderSettledDna();
     if (orderCurrent.length) renderOrderList();
     syncRoundsUi();
-    if (viewMode === 'site' && siteRoutes.length) renderSiteGrid();
+    if (viewMode === 'site' && siteRoutes.length) updateSiteCarryButtons();
     const all = Array.isArray(store?.comments) ? store.comments : [];
     cachedComments = all;
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
