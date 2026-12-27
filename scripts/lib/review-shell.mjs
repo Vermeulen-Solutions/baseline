@@ -99,6 +99,7 @@ ${SHELL_CSS}
     <h3>Overlays &amp; emulation</h3>
     <button type="button" class="inspect-item" id="sync-btn" aria-pressed="true" ${isDual ? '' : 'hidden'}><span>Sync scroll (Dual)</span><span class="size">ON</span></button>
     <button type="button" class="inspect-item" id="inspect-focal-btn" aria-pressed="false"><span>Focal point &amp; contrast</span><span class="size">Photo</span></button>
+    <button type="button" class="inspect-item" id="inspect-scrubber-btn" aria-pressed="false"><span>Motion scrubber</span><span class="size">Timeline</span></button>
     <button type="button" class="inspect-item" data-cmd="guides" aria-pressed="false"><span>Layout guides</span><span class="size">G</span></button>
     <button type="button" class="inspect-item" id="state-focus" aria-pressed="false"><span>Focus rings</span><span class="size">:focus</span></button>
     <button type="button" class="inspect-item" data-cmd="pause-motion" aria-pressed="false"><span>Pause motion</span><span class="size">P</span></button>
@@ -124,7 +125,7 @@ ${SHELL_CSS}
   </div>
 
   <div class="workspace">
-    <div class="stage-col">
+    <div class="stage-col" id="stage-col" data-scrubber="closed">
       <main class="stage" id="stage">
         <div class="stage-fit" id="stage-fit" ${isDual || initView === 'site' ? 'hidden' : ''}>
           <div class="frame-wrap" id="frame-wrap">
@@ -242,9 +243,88 @@ ${SHELL_CSS}
           </div>
           <div class="remix-compare-grid" id="remix-compare-grid"></div>
         </section>
+
+        <section class="compass-stage" id="compass-stage" aria-label="Visual Taste Compass 4-up explorer" hidden>
+          <div class="compass-bar">
+            <div class="compass-bar__left">
+              <span class="compass-pill">Taste Compass</span>
+              <span class="size" id="compass-step-label">Step 1 · 4 live directions</span>
+              <div class="seg" role="group" aria-label="Taste Compass preview width">
+                <button type="button" class="wbtn" id="compass-w1440" data-compass-w="1440" aria-pressed="true">1440</button>
+                <button type="button" class="wbtn" id="compass-w390" data-compass-w="390" aria-pressed="false">390</button>
+              </div>
+            </div>
+            <div class="compass-bar__right">
+              <button type="button" class="btn btn--sm btn--ghost" id="compass-reset-btn">Reset</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="compass-exit-btn">Exit compass</button>
+            </div>
+          </div>
+          <div class="compass-workspace">
+            <aside class="compass-controls" aria-label="Taste steering pad and plain gestures">
+              <div class="compass-pad-wrap">
+                <div class="compass-axis compass-axis--top">Editorial</div>
+                <div class="compass-pad-mid">
+                  <span class="compass-axis compass-axis--left">Quiet</span>
+                  <div class="compass-pad" id="compass-pad" role="application" tabindex="0" aria-label="2D taste pad: Quiet to Expressive horizontally, Editorial to Architectural vertically">
+                    <div class="compass-pad__cross" aria-hidden="true"></div>
+                    <div class="compass-pad__ring" id="compass-pad-ring" aria-hidden="true"></div>
+                    <div class="compass-pad__puck" id="compass-puck" aria-hidden="true"></div>
+                  </div>
+                  <span class="compass-axis compass-axis--right">Expressive</span>
+                </div>
+                <div class="compass-axis compass-axis--bottom">Architectural</div>
+              </div>
+              <div class="compass-meta">
+                <span class="size" id="compass-coord-readout">Energy 50% · Structure 50%</span>
+                <span class="size" id="compass-lineage">Click "Closer to that one" on any preview to converge.</span>
+              </div>
+              <div class="compass-nudge-sec">
+                <div class="row-between">
+                  <span class="sec-title">Gentle nudges</span>
+                  <button type="button" class="btn btn--sm btn--ghost" id="compass-clear-nudges" hidden>Clear</button>
+                </div>
+                <div class="pill-grid" id="compass-nudges" role="group" aria-label="Plain-language visual nudges"></div>
+              </div>
+              <div class="compass-winner" id="compass-winner">
+                <div class="row-between">
+                  <strong class="compass-winner__name" id="compass-winner-name">Pick a direction</strong>
+                  <span class="wcag-badge wcag-aaa" id="compass-winner-wcag" hidden>AAA</span>
+                </div>
+                <div class="compass-winner__swatches" id="compass-winner-swatches"></div>
+                <div class="size" id="compass-winner-desc">Select a card or click Closer to that one to narrow toward your taste.</div>
+                <button type="button" class="btn btn--primary btn--sm" id="compass-promote-btn" style="width:100%;justify-content:center;">Promote direction</button>
+              </div>
+            </aside>
+            <div class="compass-grid" id="compass-grid" role="group" aria-label="Four live style variations"></div>
+          </div>
+        </section>
       </main>
 
       <div class="remix-strip-layer" id="remix-strip-layer" hidden></div>
+
+      <div class="motion-scrubber" id="motion-scrubber" role="region" aria-label="Motion and scroll choreography scrubber" hidden>
+        <div class="scrubber-left">
+          <button type="button" class="btn btn--sm btn--ghost" id="scrubber-play-btn" aria-pressed="false" title="Sweep scroll timeline automatically">Play</button>
+          <div class="seg scrubber-speed" role="group" aria-label="Motion playback speed">
+            <button type="button" class="wbtn" data-motion-speed="1" aria-pressed="true" title="Normal speed (1x)">1×</button>
+            <button type="button" class="wbtn" data-motion-speed="0.5" aria-pressed="false" title="Half speed slow-motion (0.5x)">0.5×</button>
+            <button type="button" class="wbtn" data-motion-speed="0.25" aria-pressed="false" title="Quarter speed slow-motion (0.25x)">0.25×</button>
+          </div>
+        </div>
+        <div class="scrubber-center">
+          <div class="scrubber-readout">
+            <span class="scrubber-pct" id="scrubber-pct">0%</span>
+            <span class="scrubber-sec" id="scrubber-sec-label">load</span>
+          </div>
+          <div class="scrubber-track">
+            <input type="range" id="scrubber-range" min="0" max="100" step="0.5" value="0" aria-label="Scroll choreography progress" aria-valuetext="0%">
+            <div class="scrubber-markers" id="scrubber-markers" role="group" aria-label="Scroll checkpoints and section seams"></div>
+          </div>
+        </div>
+        <div class="scrubber-right">
+          <button type="button" class="btn btn--sm btn--primary" id="scrubber-pin-btn" title="Pin this scroll frame and attach a 5-frame motion filmstrip to a review note">Pin this frame</button>
+        </div>
+      </div>
 
       <div class="mode-pill" id="mode-pill" role="toolbar" aria-label="Canvas tools" ${initView === 'site' ? 'hidden' : ''}>
         <button type="button" class="mbtn" data-cmd="pick" aria-pressed="false" title="Click element or drag region (c)">Comment</button>
@@ -270,7 +350,10 @@ ${SHELL_CSS}
         <div class="rail-scroll" id="harness-body">
           <div class="sec-head">
             <h3 class="sec-title">Design Harness</h3>
-            <button type="button" class="btn btn--sm btn--ghost" id="harness-refresh" title="Reload context from AGENTS.md and audit/">Refresh</button>
+            <div class="row">
+              <button type="button" class="btn btn--sm btn--ghost" id="harness-compass-btn" title="Explore 4 live visual directions without CSS vocabulary">Compass</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="harness-refresh" title="Reload context from AGENTS.md and audit/">Refresh</button>
+            </div>
           </div>
           <div id="harness-learnings" hidden></div>
           <div id="harness-content"><div class="empty-hint">Loading site context…</div></div>
@@ -281,6 +364,13 @@ ${SHELL_CSS}
       <section class="rail-pane" id="pane-design" role="region" aria-label="Token and element tune sliders" hidden>
         <div class="rail-scroll">
           <div class="scope-pill" title="Design tokens and palette apply globally across every route"><span>Scope: Site-wide tokens</span><button type="button" class="btn btn--sm btn--ghost" id="tune-close" title="Return to inspector tabs">Done</button></div>
+          <div class="compass-launch">
+            <div class="compass-launch__copy">
+              <strong>Taste Compass · 4-up</strong>
+              <span class="size">Compare 4 live token &amp; ground combinations by eye — no CSS sliders.</span>
+            </div>
+            <button type="button" class="btn btn--sm btn--primary" id="compass-open-btn" style="width:100%;justify-content:center;">Open Taste Compass</button>
+          </div>
           <div class="sec">
             <div class="sec-head"><h3 class="sec-title">Macro dials</h3></div>
             <div class="dial">

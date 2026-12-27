@@ -34,6 +34,10 @@ import {
   sanitizeSettledInput,
   sanitizeLayoutGrammars,
   sanitizeFocalSpec,
+  sanitizeCompassSpec,
+  computeMotionFilmstripStops,
+  sanitizeMotionSpec,
+  COMPASS_NUDGES,
   dealVariantGrammars,
   formatDnaLine,
   sanitizeRoundHtml,
@@ -3876,6 +3880,140 @@ test('Feature #7: kind:focal sanitization, bounds clamping, contrast states, and
   assert.match(taintedText, /set focus: "100% 0%" on this PhotoSet item/);
 });
 
+test('Feature #1: kind:compass sanitization, CSS/XSS guardrails, bounds clamping, and formatText output', () => {
+  const clean = sanitizeCommentInput({
+    kind: 'compass',
+    page: '/',
+    selector: ':root',
+    label: 'Taste Compass',
+    compassSpec: {
+      x: 78.6,
+      y: 72.2,
+      quadrant: 'Expressive Architectural',
+      label: 'Expressive Architectural',
+      step: 3,
+      nudges: ['warmer', 'bolder-type', 'invalid-nudge', 'warmer'],
+      tokens: {
+        '--color-page': '#16181d',
+        '--color-text': '#f4f1ea',
+        '--color-action': '#e07a3f',
+        'bad-prop': 'red',
+        '--evil': 'red; background:url(javascript:alert(1))',
+      },
+      displayScale: 1.18,
+      rhythmScale: 0.92,
+      radiusPx: 2,
+      displayWeight: 800,
+      displayTracking: '-0.035em',
+      fontSpec: { display: 'Instrument Serif, serif', body: 'Inter, sans-serif' },
+      contrast: 15.2,
+    },
+    text: '',
+  });
+  assert.equal(clean.kind, 'compass');
+  assert.equal(clean.compassSpec.x, 79);
+  assert.equal(clean.compassSpec.y, 72);
+  assert.equal(clean.compassSpec.step, 3);
+  assert.deepEqual(clean.compassSpec.nudges, ['warmer', 'bolder-type']);
+  assert.equal(clean.compassSpec.tokens['--color-page'], '#16181d');
+  assert.equal(clean.compassSpec.tokens['bad-prop'], undefined, 'Non-custom-property keys must be dropped');
+  assert.doesNotMatch(clean.compassSpec.tokens['--evil'] || '', /[;{}<>]/, 'CSS injection punctuation must be stripped');
+  assert.equal(clean.compassSpec.radiusPx, 2);
+  assert.equal(clean.compassSpec.displayWeight, 800);
+  assert.equal(clean.compassSpec.displayTracking, '-0.035em');
+  assert.equal(clean.compassSpec.contrast, 15.2);
+
+  const formatted = formatText([{ id: 'c-11', status: 'open', ...clean }]);
+  assert.match(formatted, /compass:\s+Expressive Architectural \(Quiet↔Expressive 79%, Editorial↔Architectural 72%\) · step 3 · nudges: warmer, bolder-type/);
+  assert.match(formatted, /tokens:\s+.*--color-page=#16181d.*displayScale=1\.18×.*rhythmScale=0\.92×.*--radius-card=2px/);
+  assert.match(formatted, /fonts:\s+display=Instrument Serif, serif \| body=Inter, sans-serif/);
+  assert.match(formatted, /update src\/styles\/global\.css tokens and the Art Direction Record in AGENTS\.md/);
+
+  // Bounds clamping and invalid tracking rejection
+  const clamped = sanitizeCompassSpec({
+    x: -10,
+    y: 140,
+    step: 99,
+    displayScale: 4,
+    rhythmScale: 0.1,
+    radiusPx: -5,
+    displayTracking: '1em; color:red',
+  });
+  assert.equal(clamped.x, 0);
+  assert.equal(clamped.y, 100);
+  assert.equal(clamped.step, 1);
+  assert.equal(clamped.displayScale, 1.5);
+  assert.equal(clamped.rhythmScale, 0.6);
+  assert.equal(clamped.radiusPx, 0);
+  assert.equal(clamped.displayTracking, undefined);
+  assert.equal(sanitizeCompassSpec({ x: 'NaN', y: 50 }), undefined);
+  assert.ok(COMPASS_NUDGES.includes('warmer') && COMPASS_NUDGES.includes('tighter') && COMPASS_NUDGES.includes('bolder-type'));
+});
+
+test('Feature #4: computeMotionFilmstripStops boundaries, kind:motion sanitization, path traversal guard, and formatText output', () => {
+  // Mid-scroll 48% -> 5 monotonic stops centered on 48%
+  const mid = computeMotionFilmstripStops(48, 5, 3);
+  assert.equal(mid.length, 5);
+  assert.deepEqual(mid.map((f) => f.progressPct), [42, 45, 48, 51, 54]);
+  assert.equal(mid[2].pinned, true);
+  assert.equal(mid.filter((f) => f.pinned).length, 1);
+
+  // Near-top boundary 0% and 2%
+  const atZero = computeMotionFilmstripStops(0, 5, 3);
+  assert.deepEqual(atZero.map((f) => f.progressPct), [0, 3, 6, 9, 12]);
+  assert.equal(atZero[0].pinned, true);
+  const atTwo = computeMotionFilmstripStops(2, 5, 3);
+  assert.equal(atTwo.length, 5);
+  assert.ok(atTwo.some((f) => f.pinned && f.progressPct === 2));
+  for (let i = 1; i < atTwo.length; i++) assert.ok(atTwo[i].progressPct >= atTwo[i - 1].progressPct);
+
+  // Near-bottom boundary 100% and 98%
+  const atEnd = computeMotionFilmstripStops(100, 5, 3);
+  assert.deepEqual(atEnd.map((f) => f.progressPct), [88, 91, 94, 97, 100]);
+  assert.equal(atEnd[4].pinned, true);
+  const atNinetyEight = computeMotionFilmstripStops(98, 5, 3);
+  assert.ok(atNinetyEight.some((f) => f.pinned && f.progressPct === 98));
+
+  // kind:motion sanitization + capture path traversal guard
+  const clean = sanitizeCommentInput({
+    kind: 'motion',
+    page: '/',
+    selector: '#sandwich-stage',
+    sectionSelector: '#sandwich-stage',
+    sectionLabel: 'Counter Glide Title',
+    motionSpec: {
+      progressPct: 48,
+      speed: 0.5,
+      paused: false,
+      motionTier: 'impression',
+      frames: [
+        { progressPct: 42, capture: 'review-captures/c-4-f1.png' },
+        { progressPct: 45, capture: '../etc/passwd' },
+        { progressPct: 48, pinned: true, capture: 'review-captures/c-4-f3.png' },
+        { progressPct: 51, capture: 'review-captures/c-4-f4.png' },
+        { progressPct: 54, capture: 'review-captures/c-4-f5.png' },
+      ],
+    },
+    text: 'Headline overlaps curtain mid-scrub',
+  });
+  assert.equal(clean.kind, 'motion');
+  assert.equal(clean.motionSpec.progressPct, 48);
+  assert.equal(clean.motionSpec.speed, 0.5);
+  assert.equal(clean.motionSpec.frames[1].capture, undefined, 'Traversal capture path must be stripped');
+  assert.equal(clean.motionSpec.frames[2].capture, 'review-captures/c-4-f3.png');
+
+  const formatted = formatText([{ id: 'c-12', status: 'open', capture: 'review-captures/c-4-f3.png', ...clean }]);
+  assert.match(formatted, /motion:\s+48% scroll \(0\.5x slow-mo\) \[tier: impression\] \[5-frame filmstrip\]/);
+  assert.match(formatted, /frames:\s+42% -> review-captures\/c-4-f1\.png \| 45% \| \*48% -> review-captures\/c-4-f3\.png/);
+  assert.match(formatted, /inspect the 5-frame motion filmstrip around 48% scroll/);
+
+  // Auto-generates 5 stops when frames array omitted
+  const autoSpec = sanitizeMotionSpec({ progressPct: 25, speed: 0.25 });
+  assert.equal(autoSpec.frames.length, 5);
+  assert.equal(autoSpec.frames[2].progressPct, 25);
+  assert.equal(autoSpec.frames[2].pinned, true);
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -7354,6 +7492,491 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const plainBox = await page.frameLocator('#dual-frame-desktop').locator('#plain-heading').boundingBox();
       await page.mouse.click(plainBox.x + plainBox.width / 2, plainBox.y + plainBox.height / 2);
       await page.waitForSelector('#focal-card', { state: 'hidden' });
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #1 — Visual Taste Compass (4-up live matrix, 2D taste pad, Closer to that one, plain nudges, Promote direction, Escape, zero top-bar clutter)', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-compass-'));
+    const siteDir = path.join(dir, 'site');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial & Publication',
+      '- **Narrative Metaphor:** Print broadsheet',
+      '- **Typography Pairing:** Display: Newsreader, Body: Inter',
+      '- **Motion Tier:** editorial',
+    ].join('\n'));
+    writeFileSync(path.join(siteDir, 'index.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      --color-page: #f7f5f0;
+      --color-surface: #ece8df;
+      --color-border: #d6d0c4;
+      --color-text: #18181b;
+      --color-muted: #52525b;
+      --color-action: #1d4ed8;
+      --color-on-action: #ffffff;
+      --radius-card: 12px;
+    }
+    body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: system-ui, sans-serif; }
+    section { padding: 64px 48px; }
+    h1 { font-size: 56px; margin: 0 0 16px; line-height: 1.05; }
+    .card { padding: 24px; border-radius: var(--radius-card); background: var(--color-surface); border: 1px solid var(--color-border); }
+    .btn { display: inline-block; padding: 12px 20px; border-radius: var(--radius-card); background: var(--color-action); color: var(--color-on-action); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="hero">
+      <h1 id="hero-h1">North Sea Press</h1>
+      <div class="card"><p>Independent monograph house.</p><a class="btn" href="#catalog">Browse issues</a></div>
+    </section>
+  </main>
+</body>
+</html>`);
+
+    const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir, reviewMode: 'explore' });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+
+      // 1. No permanent top-bar clutter (single row <= 48px, 0px overflow even at 1024px)
+      await page.setViewportSize({ width: 1024, height: 800 });
+      const barMetrics = await page.locator('header.bar').evaluate((el) => ({
+        h: el.getBoundingClientRect().height,
+        overflow: Math.max(0, el.scrollWidth - el.clientWidth),
+      }));
+      assert.ok(barMetrics.h <= 48, `Expected top bar <= 48px, got ${barMetrics.h}`);
+      assert.equal(barMetrics.overflow, 0);
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // 2. Open Taste Compass cleanly from Tune drawer (#compass-open-btn)
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#compass-open-btn', { state: 'visible' });
+      await page.click('#compass-open-btn');
+      await page.waitForSelector('#compass-stage', { state: 'visible' });
+      assert.equal(await page.locator('#compass-grid .compass-card').count(), 4, 'Must render 4 live preview cards');
+
+      // Wait for all 4 live iframes to apply distinct compass moods
+      await page.waitForFunction(() => {
+        const cards = Array.from(document.querySelectorAll('#compass-grid .compass-card iframe'));
+        if (cards.length !== 4) return false;
+        const bgs = cards.map((f) => {
+          try { return f.contentWindow.getComputedStyle(f.contentDocument.body).backgroundColor; } catch { return ''; }
+        });
+        return bgs.every(Boolean) && new Set(bgs).size >= 3;
+      }, { timeout: 10000 });
+
+      const initialStyles = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll('#compass-grid .compass-card iframe')).map((f) => {
+          const cs = f.contentWindow.getComputedStyle(f.contentDocument.body);
+          const h1 = f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero-h1'));
+          const rad = f.contentWindow.getComputedStyle(f.contentDocument.documentElement).getPropertyValue('--radius-card').trim();
+          return { bg: cs.backgroundColor, color: cs.color, h1Size: h1.fontSize, h1Font: h1.fontFamily, radius: rad };
+        });
+      });
+      assert.ok(new Set(initialStyles.map((s) => s.bg)).size >= 3, `Expected distinct live grounds across 4-up cards: ${JSON.stringify(initialStyles)}`);
+      assert.ok(new Set(initialStyles.map((s) => s.h1Size)).size >= 2, 'Expected distinct live type scales across 4-up cards');
+      assert.ok(new Set(initialStyles.map((s) => s.radius)).size >= 2, 'Expected distinct corner radii across 4-up cards');
+
+      // 3. Keyboard-steer 2D Taste Pad & click "Closer to that one" on card #4 (Expressive Architectural)
+      await page.locator('#compass-pad').focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      const coordAfterKey = await page.locator('#compass-coord-readout').innerText();
+      assert.match(coordAfterKey, /65%/, 'Shift+ArrowRight must move 2D taste pad X from 50% to 65%');
+
+      await page.click('[data-compass-closer="3"]');
+      const stepAfterCloser = await page.locator('#compass-step-label').innerText();
+      assert.match(stepAfterCloser, /Step 2/, 'Clicking Closer to that one must advance to Step 2');
+      const lineageText = await page.locator('#compass-lineage').innerText();
+      assert.match(lineageText, /Expressive Architectural/);
+
+      // 4. Plain-language nudges (Warmer + Bolder type + Tighter) and 390px width toggle
+      await page.click('[data-compass-nudge="warmer"]');
+      await page.click('[data-compass-nudge="bolder-type"]');
+      await page.click('[data-compass-nudge="tighter"]');
+      assert.equal(await page.locator('[data-compass-nudge="warmer"]').getAttribute('aria-pressed'), 'true');
+      await page.click('#compass-w390');
+      assert.equal(await page.locator('#compass-w390').getAttribute('aria-pressed'), 'true');
+      await page.click('#compass-w1440');
+
+      // 5. Promote direction -> queues structured kind:"compass" note without creating duplicate kind:"tune" diffs on Send!
+      await page.click('#compass-promote-btn');
+      await page.waitForSelector('#compass-stage', { state: 'hidden' });
+      await page.waitForSelector('.note-card[data-kind="compass"]');
+
+      const storeAfterPromote = readStore(storePath);
+      const compassNote = storeAfterPromote.comments.find((c) => c.kind === 'compass');
+      assert.ok(compassNote, 'Promote direction must persist kind:compass note');
+      assert.deepEqual(compassNote.compassSpec.nudges, ['warmer', 'bolder-type', 'tighter']);
+      assert.equal(compassNote.compassSpec.step, 2);
+      assert.ok(compassNote.compassSpec.tokens['--color-page'], 'Promoted compassSpec must carry concrete CSS tokens');
+      const cliText = formatText([compassNote]);
+      assert.match(cliText, /update src\/styles\/global\.css tokens and the Art Direction Record in AGENTS\.md/);
+
+      // Unsent badge should reflect exactly 1 compass note (not duplicated mood overrides)
+      assert.equal(await page.locator('#dock-unsent').innerText(), '1');
+
+      // 6. Reopen from Harness button and close cleanly with Escape
+      await page.click('#tab-harness');
+      await page.click('#harness-compass-btn');
+      await page.waitForSelector('#compass-stage', { state: 'visible' });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#compass-stage', { state: 'hidden' });
+      assert.equal(await page.locator('#dual-stage').isVisible(), true);
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #4 — Motion & Scroll-Choreography Scrubber (auto-gating on impression vs quiet editorial, Inspect toggle, Dual 1440+390 synced scrub + seam markers, 0.25x/0.5x slow-mo, Pin this frame + real 5-frame Playwright filmstrip)', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-scrubber-'));
+    const quietDir = path.join(dir, 'quiet');
+    const motionDir = path.join(dir, 'motion');
+    const quietRoot = path.join(dir, 'quiet-root');
+    const motionRoot = path.join(dir, 'motion-root');
+    mkdirSync(quietDir, { recursive: true });
+    mkdirSync(motionDir, { recursive: true });
+    mkdirSync(quietRoot, { recursive: true });
+    mkdirSync(motionRoot, { recursive: true });
+
+    // Quiet editorial site (no MotionHead, no motion tokens, Motion Tier: editorial)
+    writeFileSync(path.join(quietRoot, 'AGENTS.md'), '## Art Direction Record\n- **Aesthetic Lane:** Editorial & Publication\n- **Motion Tier:** editorial\n');
+    writeFileSync(path.join(quietDir, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:sans-serif}section{min-height:900px;padding:48px}</style></head><body><main><section id="intro"><h1>Quiet Editorial</h1></section><section id="body"><h2>Second Band</h2></section></main></body></html>`);
+
+    // Impression site with MotionHead runtime, --motion-scrub, GSAP globalTimeline + ScrollTrigger, WAAPI animation, and 4 tall sections
+    writeFileSync(path.join(motionRoot, 'AGENTS.md'), '## Art Direction Record\n- **Aesthetic Lane:** Studio Showcase\n- **Motion Tier:** impression\n');
+    writeFileSync(path.join(motionDir, 'index.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --motion-scrub: 1; --motion-parallax: 1; --lenis-lerp: 0.095; --duration-normal: 300ms; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #101014; color: #f4f4f5; }
+    @keyframes drift { from { transform: translateX(0px); } to { transform: translateX(60px); } }
+    .moving-badge { display: inline-block; padding: 6px 12px; background: #f59e0b; color: #111; border-radius: 999px; animation: drift 2s linear infinite; }
+    section { min-height: 920px; padding: 56px 40px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+    #hero { background: #111118; }
+    #stage-two { background: #1e1b2e; }
+    #curtain { background: #f4f1ea; color: #141418; }
+    #closing { background: #141821; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="hero"><h1 data-motion-opening>Opening Stage</h1><span class="moving-badge" id="waapi-badge">Live</span></section>
+    <section id="stage-two"><h2>Kinetic Middle</h2></section>
+    <section id="curtain"><h2>Rising Curtain</h2></section>
+    <section id="closing"><h2>Closing Act</h2></section>
+  </main>
+  <script>
+    window.__scrubberDiag = { timeScale: 1, scrollTriggerUpdates: 0, speedEvents: [] };
+    window.addEventListener('baseline:motion-speed', (e) => window.__scrubberDiag.speedEvents.push(e.detail?.speed));
+    window.__baselineMotion = {
+      gsap: {
+        globalTimeline: {
+          timeScale(v) {
+            if (arguments.length) window.__scrubberDiag.timeScale = v;
+            return window.__scrubberDiag.timeScale;
+          },
+          paused() { return false; },
+        },
+      },
+      ScrollTrigger: {
+        update() { window.__scrubberDiag.scrollTriggerUpdates += 1; },
+        refresh() {},
+      },
+    };
+  </script>
+</body>
+</html>`);
+
+    const quietStore = path.join(quietRoot, 'audit', 'review-comments.json');
+    const motionStore = path.join(motionRoot, 'audit', 'review-comments.json');
+    const quietServer = createReviewServer({ dir: quietDir, port: 0, store: quietStore, noCapture: true, projectRoot: quietRoot });
+    const motionServer = createReviewServer({ dir: motionDir, port: 0, store: motionStore, noCapture: false, projectRoot: motionRoot });
+    let browser;
+    try {
+      await Promise.all([
+        new Promise((resolve) => quietServer.on('listening', resolve)),
+        new Promise((resolve) => motionServer.on('listening', resolve)),
+      ]);
+      const quietBase = `http://127.0.0.1:${quietServer.address().port}`;
+      const motionBase = `http://127.0.0.1:${motionServer.address().port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      // 1. Ordinary editorial site: scrubber stays hidden by default, can be toggled via Inspect
+      await page.goto(`${quietBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(200);
+      assert.equal(await page.locator('#motion-scrubber').isHidden(), true, 'Scrubber must stay hidden by default on ordinary editorial site');
+      await page.click('#inspect-btn');
+      await page.click('#inspect-scrubber-btn');
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+      await page.click('#inspect-btn');
+      await page.click('#inspect-scrubber-btn');
+      await page.waitForSelector('#motion-scrubber', { state: 'hidden' });
+
+      // 2. Motion Tier: impression site: scrubber surfaces automatically!
+      await page.goto(`${motionBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+      assert.equal(await page.locator('#stage-col').getAttribute('data-scrubber'), 'open');
+
+      // Markers include load, 25%, 50%, 95% AND real section seams
+      const markerTexts = await page.locator('#scrubber-markers .scrubber-mark').allTextContents();
+      assert.ok(markerTexts.includes('load'), 'Missing load marker');
+      assert.ok(markerTexts.includes('25%'), 'Missing 25% marker');
+      assert.ok(markerTexts.includes('50%'), 'Missing 50% marker');
+      assert.ok(markerTexts.includes('95%'), 'Missing 95% marker');
+      assert.ok(markerTexts.some((t) => /Kinetic Middle|Rising Curtain/.test(t)), `Expected section seam markers, got ${JSON.stringify(markerTexts)}`);
+
+      // 3. Scrubbing to 50% syncs BOTH Desktop (1440px) and Phone (390px) panes & fires ScrollTrigger.update()
+      await page.click('#scrubber-markers .scrubber-mark:has-text("50%")');
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentWindow;
+        const p = document.getElementById('dual-frame-phone')?.contentWindow;
+        if (!d || !p) return false;
+        const dMax = Math.max(1, d.document.documentElement.scrollHeight - d.innerHeight);
+        const pMax = Math.max(1, p.document.documentElement.scrollHeight - p.innerHeight);
+        return Math.abs(d.scrollY / dMax - 0.5) < 0.05 && Math.abs(p.scrollY / pMax - 0.5) < 0.05;
+      }, { timeout: 5000 });
+      const stUpdates = await page.evaluate(() => ({
+        desk: document.getElementById('dual-frame-desktop').contentWindow.__scrubberDiag.scrollTriggerUpdates,
+        phone: document.getElementById('dual-frame-phone').contentWindow.__scrubberDiag.scrollTriggerUpdates,
+      }));
+      assert.ok(stUpdates.desk > 0 && stUpdates.phone > 0, 'Both Dual panes must update ScrollTrigger on scrub');
+
+      // 4. 0.25x & 0.5x slow-motion toggle slows GSAP, WAAPI, and CSS duration tokens across BOTH Dual panes
+      await page.click('[data-motion-speed="0.25"]');
+      await page.waitForFunction(() => (
+        document.getElementById('dual-frame-desktop')?.contentWindow?.__scrubberDiag?.timeScale === 0.25
+        && document.getElementById('dual-frame-phone')?.contentWindow?.__scrubberDiag?.timeScale === 0.25
+      ));
+      const slowCheck = await page.evaluate(() => {
+        const dw = document.getElementById('dual-frame-desktop').contentWindow;
+        const dd = dw.document;
+        const animRates = dd.getAnimations().map((a) => a.playbackRate);
+        const scaledDur = dw.getComputedStyle(dd.documentElement).getPropertyValue('--duration-normal').trim();
+        return {
+          attr: dd.documentElement.dataset.baselineMotionSpeed,
+          animRates,
+          scaledDur,
+        };
+      });
+      assert.equal(slowCheck.attr, '0.25');
+      assert.ok(slowCheck.animRates.some((r) => Math.abs(r - 0.25) < 0.01), `Expected WAAPI playbackRate 0.25, got ${JSON.stringify(slowCheck.animRates)}`);
+      assert.equal(slowCheck.scaledDur, '1200ms', 'Expected --duration-normal (300ms) scaled 4x to 1200ms at 0.25x');
+
+      // Switch to 0.5x before pinning frame
+      await page.click('[data-motion-speed="0.5"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentWindow?.__scrubberDiag?.timeScale === 0.5);
+
+      // 5. Pin this frame -> saves kind:"motion" note -> real Playwright 5-frame filmstrip captured & streamed via SSE!
+      await page.click('#scrubber-pin-btn');
+      await page.waitForSelector('#comment-composer', { state: 'visible' });
+      assert.match(await page.locator('#comment-target').innerText(), /Motion frame · 50% · 0\.5× · 5-frame filmstrip/);
+      await page.fill('#comment-text', 'Curtain edge clips title mid-transition');
+      await page.click('#comment-save');
+      await page.waitForSelector('.note-card[data-kind="motion"] .motion-filmstrip');
+
+      // Wait for real Playwright 5-frame filmstrip captures to land via SSE and render 5 loaded <img> frames!
+      await page.waitForFunction(() => {
+        const imgs = Array.from(document.querySelectorAll('.note-card[data-kind="motion"] .motion-filmstrip img'));
+        return imgs.length === 5 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      }, { timeout: 25000 });
+
+      const finalStore = readStore(motionStore);
+      const motionNote = finalStore.comments.find((c) => c.kind === 'motion');
+      assert.ok(motionNote, 'Expected persisted kind:motion comment');
+      assert.equal(motionNote.motionSpec.progressPct, 50);
+      assert.equal(motionNote.motionSpec.speed, 0.5);
+      assert.equal(motionNote.motionSpec.frames.length, 5);
+      for (const fr of motionNote.motionSpec.frames) {
+        assert.match(fr.capture || '', /^review-captures\/c-\d+-f[1-5]\.png$/);
+        assert.equal(existsSync(path.join(path.dirname(motionStore), fr.capture)), true, `Missing captured filmstrip file ${fr.capture}`);
+      }
+
+      // Clicking the first filmstrip frame (44%) jumps the live scrubber directly to 44%
+      await page.click('.note-card[data-kind="motion"] .motion-frame-btn[data-frame-pct="44"]');
+      assert.equal(await page.locator('#scrubber-pct').innerText(), '44%');
+
+      // Return slow-mo to 1x cleanly
+      await page.click('[data-motion-speed="1"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentWindow?.__scrubberDiag?.timeScale === 1);
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      quietServer.closeAllConnections?.();
+      quietServer.close();
+      motionServer.closeAllConnections?.();
+      motionServer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #1 & #4 edge cases — Compass pointer drag + Esc restore, opposite nudge flip, bare HTML divergence, Send zero duplicate tune, token-only scrubber auto-gate, Site/Compass hide, Play stop, zero-text Pin, and Clear state reset', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-14-edge-'));
+    const siteDir = path.join(dir, 'site');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    // Intentionally NO AGENTS.md Motion Tier (tests token-only scrubber auto-gating!) and bare body styles without --color-* vars (tests Compass ground override!)
+    writeFileSync(path.join(siteDir, 'index.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --motion-scrub: 1.2; }
+    body { margin: 0; background: #ffffff; color: #111111; font-family: sans-serif; }
+    section { min-height: 850px; padding: 48px; }
+    h1 { font-size: 48px; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="hero"><h1>Bare Concept Hero</h1></section>
+    <section id="details"><h2>Details Band</h2></section>
+  </main>
+</body>
+</html>`);
+
+    const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: true, projectRoot: dir });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+
+      // 1. Token-only (--motion-scrub) auto-surfaces Motion Scrubber even without AGENTS.md!
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+
+      // 2. Scrubber hides cleanly in Site view and reappears on Page view
+      await page.click('#view-site-btn');
+      await page.waitForSelector('#motion-scrubber', { state: 'hidden' });
+      await page.click('#view-page-btn');
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+
+      // 3. Play sweep starts and stops cleanly on manual scrub; zero-text Pin this frame saves cleanly
+      await page.click('#scrubber-play-btn');
+      assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'true');
+      await page.click('#scrubber-markers .scrubber-mark:has-text("25%")');
+      assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'false', 'Clicking marker must stop Play sweep');
+      await page.click('[data-motion-speed="0.25"]');
+      await page.click('#scrubber-pin-btn');
+      await page.waitForSelector('#comment-composer', { state: 'visible' });
+      // Save with zero typed text!
+      await page.click('#comment-save');
+      await page.waitForSelector('.note-card[data-kind="motion"]');
+      assert.equal(await page.locator('#comment-text').getAttribute('placeholder'), 'What should change here?', 'Composer placeholder must restore after closing motion draft');
+
+      // Clear state overrides resets slow-mo back to 1x
+      await page.click('#inspect-btn');
+      await page.click('#state-clear');
+      assert.equal(await page.locator('[data-motion-speed="1"]').getAttribute('aria-pressed'), 'true');
+
+      // 4. Open Taste Compass (hides scrubber), verify bare HTML still diverges live grounds
+      await page.click('#tune-toggle');
+      await page.click('#compass-open-btn');
+      await page.waitForSelector('#compass-stage', { state: 'visible' });
+      assert.equal(await page.locator('#motion-scrubber').isHidden(), true, 'Motion scrubber must hide while Compass stage is open');
+      await page.waitForFunction(() => {
+        const cards = Array.from(document.querySelectorAll('#compass-grid .compass-card iframe'));
+        if (cards.length !== 4) return false;
+        const bgs = cards.map((f) => {
+          try { return f.contentWindow.getComputedStyle(f.contentDocument.body).backgroundColor; } catch { return ''; }
+        });
+        return bgs.every(Boolean) && new Set(bgs).size >= 3;
+      }, { timeout: 10000 });
+
+      // 5. Pointer drag on 2D Taste Pad + mid-drag Escape restores coordinates and cleans userSelect
+      const dragRes = await page.evaluate(() => {
+        const pad = document.getElementById('compass-pad');
+        const r = pad.getBoundingClientRect();
+        pad.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 21, button: 0, pointerType: 'mouse', clientX: r.left + r.width * 0.5, clientY: r.top + r.height * 0.5, bubbles: true }));
+        pad.dispatchEvent(new PointerEvent('pointermove', { pointerId: 21, clientX: r.left + r.width * 0.85, clientY: r.top + r.height * 0.8, bubbles: true }));
+        const movedCoord = document.getElementById('compass-coord-readout').textContent;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        return {
+          movedCoord,
+          afterEscCoord: document.getElementById('compass-coord-readout').textContent,
+          afterEscUserSelect: document.documentElement.style.userSelect,
+          compassStillOpen: !document.getElementById('compass-stage').hidden,
+        };
+      });
+      assert.match(dragRes.movedCoord, /85%/);
+      assert.match(dragRes.afterEscCoord, /50%/, 'Mid-drag Escape must restore prior pad coordinates');
+      assert.equal(dragRes.afterEscUserSelect, '');
+      assert.equal(dragRes.compassStillOpen, true, 'Mid-drag Escape must only cancel drag, not close Compass');
+
+      // 6. Opposite nudges swap cleanly + multi-step Closer + Reset
+      await page.click('[data-compass-nudge="warmer"]');
+      assert.equal(await page.locator('[data-compass-nudge="warmer"]').getAttribute('aria-pressed'), 'true');
+      await page.click('[data-compass-nudge="cooler"]');
+      assert.equal(await page.locator('[data-compass-nudge="cooler"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-compass-nudge="warmer"]').getAttribute('aria-pressed'), 'false', 'Opposite nudge must unpress Warmer');
+
+      await page.click('[data-compass-closer="0"]');
+      await page.click('[data-compass-closer="0"]');
+      assert.match(await page.locator('#compass-step-label').innerText(), /Step 3/);
+      await page.click('#compass-reset-btn');
+      assert.match(await page.locator('#compass-step-label').innerText(), /Step 1/);
+      assert.equal(await page.locator('[data-compass-nudge="cooler"]').getAttribute('aria-pressed'), 'false');
+
+      // 7. Promote direction -> Send review produces zero duplicate kind:"tune" comments!
+      await page.click('#compass-promote-btn');
+      await page.waitForSelector('#compass-stage', { state: 'hidden' });
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('send-submit')?.textContent === 'Sent!');
+
+      const finalStore = readStore(storePath);
+      const compassNotes = finalStore.comments.filter((c) => c.kind === 'compass');
+      const tuneNotes = finalStore.comments.filter((c) => c.kind === 'tune');
+      const motionNotes = finalStore.comments.filter((c) => c.kind === 'motion');
+      assert.equal(compassNotes.length, 1, 'Expected 1 kind:compass note');
+      assert.equal(tuneNotes.length, 0, 'Send review after Promote direction must not create duplicate kind:tune note');
+      assert.equal(motionNotes.length, 1, 'Expected 1 zero-text kind:motion note');
 
       assert.deepEqual(errors, []);
     } finally {

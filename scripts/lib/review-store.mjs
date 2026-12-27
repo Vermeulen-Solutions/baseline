@@ -367,6 +367,49 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
         comment.resolution?.choice ? `  call:    ${comment.resolution.choice}${comment.resolution.note ? ` (${comment.resolution.note})` : ''}` : '  call:    (awaiting owner decision)',
       ].filter(Boolean)
       : [];
+    const compassLines = comment.kind === 'compass' && comment.compassSpec
+      ? (() => {
+        const cs = comment.compassSpec;
+        const stepBit = cs.step > 1 ? ` · step ${cs.step}` : '';
+        const nudgeBit = Array.isArray(cs.nudges) && cs.nudges.length ? ` · nudges: ${cs.nudges.join(', ')}` : '';
+        const tokenBits = [];
+        if (cs.tokens && typeof cs.tokens === 'object') {
+          for (const [k, v] of Object.entries(cs.tokens)) tokenBits.push(`${k}=${v}`);
+        }
+        if (Number.isFinite(cs.displayScale) && Math.abs(cs.displayScale - 1) > 0.005) tokenBits.push(`displayScale=${cs.displayScale}×`);
+        if (Number.isFinite(cs.rhythmScale) && Math.abs(cs.rhythmScale - 1) > 0.005) tokenBits.push(`rhythmScale=${cs.rhythmScale}×`);
+        if (Number.isFinite(cs.radiusPx)) tokenBits.push(`--radius-card=${cs.radiusPx}px`);
+        if (Number.isFinite(cs.displayWeight)) tokenBits.push(`displayWeight=${cs.displayWeight}`);
+        if (cs.displayTracking) tokenBits.push(`displayTracking=${cs.displayTracking}`);
+        const fontBits = [];
+        if (cs.fontSpec?.display) fontBits.push(`display=${cs.fontSpec.display}`);
+        if (cs.fontSpec?.body) fontBits.push(`body=${cs.fontSpec.body}`);
+        return [
+          `  compass: ${cs.label || cs.quadrant} (Quiet↔Expressive ${cs.x}%, Editorial↔Architectural ${cs.y}%)${stepBit}${nudgeBit}`,
+          tokenBits.length ? `  tokens:  ${tokenBits.join(', ')}` : null,
+          fontBits.length ? `  fonts:   ${fontBits.join(' | ')}` : null,
+          cs.contrast ? `  contrast: min text/page ${cs.contrast}:1` : null,
+          '  guide:   update src/styles/global.css tokens and the Art Direction Record in AGENTS.md to match this chosen Taste Compass direction, then verify contrast and typography across 1440px and 390px',
+        ].filter(Boolean);
+      })()
+      : [];
+    const motionLines = comment.kind === 'motion' && comment.motionSpec
+      ? (() => {
+        const ms = comment.motionSpec;
+        const speedBit = Number.isFinite(ms.speed) && Math.abs(ms.speed - 1) > 0.01 ? ` (${ms.speed}x slow-mo)` : '';
+        const pausedBit = ms.paused ? ' (paused)' : '';
+        const tierBit = ms.motionTier ? ` [tier: ${ms.motionTier}]` : '';
+        const frames = Array.isArray(ms.frames) ? ms.frames : [];
+        const frameStr = frames.length
+          ? frames.map((f) => `${f.pinned ? '*' : ''}${f.progressPct}%${f.capture ? ` -> ${f.capture}` : ''}`).join(' | ')
+          : '';
+        return [
+          `  motion:  ${ms.progressPct}% scroll${speedBit}${pausedBit}${tierBit} [${frames.length || 5}-frame filmstrip]`,
+          frameStr ? `  frames:  ${frameStr}` : null,
+          `  guide:   inspect the ${frames.length || 5}-frame motion filmstrip around ${ms.progressPct}% scroll (especially starred frame *${ms.progressPct}%) and adjust choreography timing, easing, or seam overlap in the target section or motion script`,
+        ].filter(Boolean);
+      })()
+      : [];
     const lines = [
       `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scopeTag}${scrollTag}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
@@ -392,6 +435,8 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       orderLine,
       insertLine,
       ...focalLines,
+      ...compassLines,
+      ...motionLines,
       ...carryLines,
       ...revertLines,
       groundLine,
@@ -415,7 +460,7 @@ export function normalizeRoute(page) {
   return /^\/(?:index\.html?)?$/i.test(raw) ? '/' : raw;
 }
 
-const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt', 'carry', 'revert', 'focal']);
+const ALLOWED_KINDS = new Set(['element', 'group', 'region', 'tune', 'copy', 'remix', 'reorder', 'insert', 'site', 'doubt', 'carry', 'revert', 'focal', 'compass', 'motion']);
 const ALLOWED_STRESS_PRESETS = new Set(STRESS_PRESETS);
 export const SECTION_TYPES = Object.freeze([
   'Editorial band', 'Feature split', 'Index / List', 'Gallery',
@@ -679,6 +724,8 @@ export function sanitizeCommentInput(body) {
   const cleanStr = (v, max = 80) => String(v ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   const layoutGrammars = sanitizeLayoutGrammars(body.layoutGrammars);
   const focalSpec = sanitizeFocalSpec(body.focalSpec);
+  const compassSpec = sanitizeCompassSpec(body.compassSpec);
+  const motionSpec = sanitizeMotionSpec(body.motionSpec);
   const carrySpec = body.carrySpec && typeof body.carrySpec === 'object'
     ? (() => {
       const fromSelector = cleanStr(body.carrySpec.fromSelector, 260);
@@ -744,12 +791,12 @@ export function sanitizeCommentInput(body) {
     : undefined;
   const ruleRef = body.ruleRef !== undefined ? String(body.ruleRef ?? '').trim().slice(0, 140) : '';
   const author = body.author === 'reviewer' ? 'reviewer' : undefined;
-  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec && !focalSpec) {
+  if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec && !focalSpec && !compassSpec && !motionSpec) {
     return { error: 'Comment text is required.' };
   }
   const kind = ALLOWED_KINDS.has(body.kind)
     ? body.kind
-    : (focalSpec ? 'focal' : (carrySpec ? 'carry' : (revertSpec ? 'revert' : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))))))));
+    : (compassSpec ? 'compass' : (motionSpec ? 'motion' : (focalSpec ? 'focal' : (carrySpec ? 'carry' : (revertSpec ? 'revert' : (question ? 'doubt' : (copyChanges?.length ? 'copy' : (group?.length > 1 ? 'group' : (region ? 'region' : (tunerChanges?.length ? 'tune' : 'element'))))))))));
   if (kind === 'doubt' && !question && !text) {
     return { error: 'Doubt question is required.' };
   }
@@ -782,6 +829,8 @@ export function sanitizeCommentInput(body) {
     ...(sectionOrder?.length ? { sectionOrder } : {}),
     ...(insertSpec ? { insertSpec } : {}),
     ...(focalSpec ? { focalSpec } : {}),
+    ...(compassSpec ? { compassSpec } : {}),
+    ...(motionSpec ? { motionSpec } : {}),
     ...(carrySpec ? { carrySpec } : {}),
     ...(revertSpec ? { revertSpec } : {}),
     ...(variantDecision ? { variantDecision } : {}),
@@ -1173,5 +1222,183 @@ export function sanitizeFocalSpec(raw) {
     ...(src ? { src } : {}),
     ...(hostSelector ? { hostSelector } : {}),
     ...(contrast ? { contrast } : {}),
+  };
+}
+
+export const COMPASS_NUDGES = Object.freeze([
+  'warmer',
+  'cooler',
+  'tighter',
+  'more-air',
+  'bolder-type',
+  'quieter-type',
+  'higher-contrast',
+  'softer-contrast',
+  'sharper-edges',
+  'softer-corners',
+]);
+const ALLOWED_COMPASS_NUDGES = new Set(COMPASS_NUDGES);
+
+export function sanitizeCompassSpec(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const xNum = Number(raw.x);
+  const yNum = Number(raw.y);
+  if (!Number.isFinite(xNum) || !Number.isFinite(yNum)) return undefined;
+  const x = Math.max(0, Math.min(100, Math.round(xNum)));
+  const y = Math.max(0, Math.min(100, Math.round(yNum)));
+  const defaultQuad = `${x >= 50 ? 'Expressive' : 'Quiet'} ${y >= 50 ? 'Architectural' : 'Editorial'}`;
+  const quadrant = cleanDnaStr(raw.quadrant, 48) || defaultQuad;
+  const label = cleanDnaStr(raw.label, 80) || quadrant;
+  const summary = cleanDnaStr(raw.summary, 180);
+  const stepRaw = Number(raw.step);
+  const step = Number.isInteger(stepRaw) && stepRaw >= 1 && stepRaw <= 20 ? stepRaw : 1;
+  const nudges = Array.isArray(raw.nudges)
+    ? Array.from(new Set(raw.nudges.map((n) => String(n ?? '').trim().toLowerCase()).filter((n) => ALLOWED_COMPASS_NUDGES.has(n)))).slice(0, 8)
+    : [];
+  const tokens = {};
+  if (raw.tokens && typeof raw.tokens === 'object' && !Array.isArray(raw.tokens)) {
+    let count = 0;
+    for (const [k, v] of Object.entries(raw.tokens)) {
+      if (count >= 16) break;
+      if (!/^--[a-z0-9-]+$/i.test(k)) continue;
+      const cleanVal = String(v ?? '').replace(/[\r\n\t\x00-\x1f;{}<>]+/g, '').trim().slice(0, 80);
+      if (!cleanVal) continue;
+      tokens[k] = cleanVal;
+      count += 1;
+    }
+  }
+  const ds = Number(raw.displayScale);
+  const displayScale = Number.isFinite(ds) ? Math.max(0.7, Math.min(1.5, Math.round(ds * 100) / 100)) : undefined;
+  const rs = Number(raw.rhythmScale);
+  const rhythmScale = Number.isFinite(rs) ? Math.max(0.6, Math.min(1.6, Math.round(rs * 100) / 100)) : undefined;
+  const rad = Number(raw.radiusPx);
+  const radiusPx = Number.isFinite(rad) ? Math.max(0, Math.min(48, Math.round(rad))) : undefined;
+  const dw = Number(raw.displayWeight);
+  const displayWeight = Number.isFinite(dw) ? Math.max(300, Math.min(900, Math.round(dw / 100) * 100)) : undefined;
+  const dtRaw = typeof raw.displayTracking === 'string' ? raw.displayTracking.trim() : '';
+  const displayTracking = /^-?\d+(?:\.\d+)?(?:em|px)$/.test(dtRaw) ? dtRaw : undefined;
+  const safeFont = (val) => {
+    const s = String(val ?? '').replace(/[\r\n\t\x00-\x1f;{}<>]+/g, '').trim().slice(0, 120);
+    return s || '';
+  };
+  let fontSpec;
+  if (raw.fontSpec && typeof raw.fontSpec === 'object' && !Array.isArray(raw.fontSpec)) {
+    const display = safeFont(raw.fontSpec.display);
+    const body = safeFont(raw.fontSpec.body);
+    if (display || body) fontSpec = { ...(display ? { display } : {}), ...(body ? { body } : {}) };
+  }
+  const contrastRaw = Number(raw.contrast);
+  const contrast = Number.isFinite(contrastRaw) && contrastRaw >= 1 && contrastRaw <= 21
+    ? Math.round(contrastRaw * 100) / 100
+    : undefined;
+  return {
+    x,
+    y,
+    quadrant,
+    label,
+    ...(summary ? { summary } : {}),
+    step,
+    ...(nudges.length ? { nudges } : {}),
+    ...(Object.keys(tokens).length ? { tokens } : {}),
+    ...(displayScale !== undefined ? { displayScale } : {}),
+    ...(rhythmScale !== undefined ? { rhythmScale } : {}),
+    ...(radiusPx !== undefined ? { radiusPx } : {}),
+    ...(displayWeight !== undefined ? { displayWeight } : {}),
+    ...(displayTracking ? { displayTracking } : {}),
+    ...(fontSpec ? { fontSpec } : {}),
+    ...(contrast !== undefined ? { contrast } : {}),
+  };
+}
+
+export function computeMotionFilmstripStops(rawProgressPct, count = 5, stepPct = 3) {
+  const n = Math.max(3, Math.min(7, Math.round(Number(count) || 5)));
+  const step = Math.max(1, Math.min(10, Number(stepPct) || 3));
+  const clamped = Math.max(0, Math.min(100, Math.round((Number(rawProgressPct) || 0) * 10) / 10));
+  const half = Math.floor(n / 2);
+  let start = clamped - half * step;
+  const span = (n - 1) * step;
+  if (start < 0) start = 0;
+  if (start + span > 100) start = Math.max(0, 100 - span);
+  const rawStops = [];
+  for (let i = 0; i < n; i++) {
+    rawStops.push(Math.round(Math.max(0, Math.min(100, start + i * step)) * 10) / 10);
+  }
+  // Ensure the exact pinned progressPct is represented at the nearest slot so the exact mid-transition frame is captured.
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < rawStops.length; i++) {
+    const d = Math.abs(rawStops[i] - clamped);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  rawStops[bestIdx] = clamped;
+  // Keep strictly non-decreasing order
+  for (let i = bestIdx - 1; i >= 0; i--) {
+    if (rawStops[i] > rawStops[i + 1]) rawStops[i] = rawStops[i + 1];
+  }
+  for (let i = bestIdx + 1; i < rawStops.length; i++) {
+    if (rawStops[i] < rawStops[i - 1]) rawStops[i] = rawStops[i - 1];
+  }
+  return rawStops.map((pct, idx) => ({
+    index: idx,
+    progressPct: pct,
+    label: `${pct}%`,
+    pinned: idx === bestIdx,
+  }));
+}
+
+export function sanitizeMotionSpec(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const pNum = Number(raw.progressPct);
+  if (!Number.isFinite(pNum)) return undefined;
+  const progressPct = Math.max(0, Math.min(100, Math.round(pNum * 10) / 10));
+  const sNum = Number(raw.speed);
+  const speed = Number.isFinite(sNum) && sNum >= 0.1 && sNum <= 4 ? Math.round(sNum * 100) / 100 : 1;
+  const paused = raw.paused === true;
+  const motionTier = cleanDnaStr(raw.motionTier, 24);
+  const sectionSelector = cleanDnaStr(raw.sectionSelector, 260);
+  const sectionLabel = cleanDnaStr(raw.sectionLabel, 80);
+  const rawFrames = Array.isArray(raw.frames) && raw.frames.length
+    ? raw.frames.slice(0, 7)
+    : computeMotionFilmstripStops(progressPct, 5, 3);
+  const frames = [];
+  for (let i = 0; i < rawFrames.length; i++) {
+    const f = rawFrames[i];
+    if (!f || typeof f !== 'object') continue;
+    const fp = Number(f.progressPct);
+    if (!Number.isFinite(fp)) continue;
+    const clampedFp = Math.max(0, Math.min(100, Math.round(fp * 10) / 10));
+    const sy = Number(f.scrollY);
+    const scrollY = Number.isFinite(sy) && sy >= 0 ? Math.min(200000, Math.round(sy)) : undefined;
+    const capture = sanitizeCapturePath(f.capture);
+    frames.push({
+      index: frames.length,
+      progressPct: clampedFp,
+      label: cleanDnaStr(f.label, 32) || `${clampedFp}%`,
+      pinned: f.pinned === true,
+      ...(scrollY !== undefined ? { scrollY } : {}),
+      ...(capture ? { capture } : {}),
+    });
+  }
+  const finalFrames = frames.length ? frames : computeMotionFilmstripStops(progressPct, 5, 3);
+  if (!finalFrames.some((f) => f.pinned)) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < finalFrames.length; i++) {
+      const d = Math.abs(finalFrames[i].progressPct - progressPct);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    finalFrames[bestIdx].pinned = true;
+  }
+  return {
+    progressPct,
+    speed,
+    ...(paused ? { paused: true } : {}),
+    ...(motionTier ? { motionTier } : {}),
+    ...(sectionSelector ? { sectionSelector } : {}),
+    ...(sectionLabel ? { sectionLabel } : {}),
+    frames: finalFrames,
   };
 }

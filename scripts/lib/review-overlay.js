@@ -447,6 +447,7 @@
           this.style.setProperty('--br-toolbar-h', '0px');
           this._postShellState();
           this._runDiagnostics();
+          this._postMotionInfo();
           return;
         }
         if (data.type !== 'baseline-review:cmd') return;
@@ -490,6 +491,7 @@
         else if (act === 'remix-clear') this._clearRemixHover();
         else if (act === 'state-preview') this._setStatePreview(data.state || {});
         else if (act === 'read-sections') this._postSections();
+        else if (act === 'read-motion-info') this._postMotionInfo();
         else if (act === 'capture-section-dna') this._postSectionDna(data.selector, data.label || '');
         else if (act === 'apply-order') this._applySectionOrder(data.order || []);
         else if (act === 'reset-order') this._resetSectionOrder();
@@ -551,9 +553,15 @@
         else if (act === 'highlight-overflow') this._highlightOverflow();
         else if (act === 'scroll-ratio' && typeof data.ratio === 'number') {
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const clampedRatio = Math.max(0, Math.min(1, data.ratio));
           this._suppressScrollEcho = true;
-          this._scrollToY(Math.max(0, Math.min(1, data.ratio)) * max, { immediate: true });
-          window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
+          this._scrollToY(clampedRatio * max, { immediate: true });
+          if (document.querySelector('[data-shader-surface]')) {
+            try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
+          }
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
+          });
         }
         this._postShellState();
       };
@@ -1522,9 +1530,38 @@
 
       const cssLines = [];
       if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
+      if (mood.compass === true && mood.colors && typeof mood.colors === 'object') {
+        const bodyProps = [];
+        if (mood.colors['--color-page']) bodyProps.push(`background-color: ${mood.colors['--color-page']} !important;`);
+        if (mood.colors['--color-text']) bodyProps.push(`color: ${mood.colors['--color-text']} !important;`);
+        if (bodyProps.length) cssLines.push(`body { ${bodyProps.join(' ')} }`);
+        const surfaceBg = mood.colors['--color-surface'];
+        const borderCol = mood.colors['--color-border'];
+        if (surfaceBg || borderCol) {
+          const surfProps = [];
+          if (surfaceBg) surfProps.push(`background-color: ${surfaceBg} !important;`);
+          if (borderCol) surfProps.push(`border-color: ${borderCol} !important;`);
+          cssLines.push(`:where(article, .card, [data-surface="elevated"], [data-surface="card"]) { ${surfProps.join(' ')} }`);
+        }
+        const actBg = mood.colors['--color-action'];
+        const onAct = mood.colors['--color-on-action'];
+        if (actBg) {
+          cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
+        }
+      }
       if (fontSpec) {
         if (fontSpec.body) cssLines.push(`body { font-family: ${fontSpec.body} !important; }`);
         if (fontSpec.display) cssLines.push(`h1, h2, h3 { font-family: ${fontSpec.display} !important; }`);
+      }
+      const dwNum = Number(mood.displayWeight);
+      const dtStr = typeof mood.displayTracking === 'string' && /^-?\d+(?:\.\d+)?(?:em|px)$/.test(mood.displayTracking.trim())
+        ? mood.displayTracking.trim()
+        : '';
+      if ((Number.isFinite(dwNum) && dwNum >= 300 && dwNum <= 900) || dtStr) {
+        const headProps = [];
+        if (Number.isFinite(dwNum) && dwNum >= 300 && dwNum <= 900) headProps.push(`font-weight: ${Math.round(dwNum / 100) * 100} !important;`);
+        if (dtStr) headProps.push(`letter-spacing: ${dtStr} !important;`);
+        if (headProps.length) cssLines.push(`h1, h2 { ${headProps.join(' ')} }`);
       }
 
       // Display scale dial (safe on clamp() values by scaling captured baseline px)
@@ -1686,21 +1723,74 @@
       return this._sectionSnapshot.nodes;
     }
 
-    _postSections() {
+    _collectSectionEntries() {
       const snapshotNodes = this._ensureSectionSnapshot();
       const connected = snapshotNodes.filter((el) => el.isConnected);
       const nodes = connected.length === snapshotNodes.length && connected.length > 0
         ? connected
         : this._pageSectionNodes().filter((el) => el.isConnected);
-      const sections = nodes.map((el, idx) => {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      return nodes.map((el, idx) => {
         const ctx = sectionContextFor(el);
+        const r = el.getBoundingClientRect();
+        const topPx = Math.max(0, Math.round(r.top + window.scrollY));
+        const ratio = Math.max(0, Math.min(1, Math.round((topPx / maxScroll) * 1000) / 1000));
         return {
           selector: ctx.sectionSelector || selectorFor(el),
           label: ctx.sectionLabel || `Section ${idx + 1}`,
+          topPx,
+          ratio,
         };
       });
+    }
+
+    _postSections() {
+      const sections = this._collectSectionEntries();
       try {
         window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
+      } catch {}
+      this._postMotionInfo(sections);
+    }
+
+    _postMotionInfo(precomputedSections = null) {
+      if (!this._shellHosted) return;
+      const rootEl = document.documentElement;
+      const cs = typeof window.getComputedStyle === 'function' && rootEl ? window.getComputedStyle(rootEl) : null;
+      const motionTokens = [];
+      if (cs) {
+        for (const prop of ['--motion-scrub', '--motion-parallax', '--lenis-lerp']) {
+          const val = cs.getPropertyValue(prop).trim();
+          if (val) motionTokens.push(prop);
+        }
+      }
+      const hasMotionRuntime = Boolean(
+        window.__baselineMotion
+        || window.smoothScroll
+        || rootEl?.dataset?.motionReady === 'true'
+        || rootEl?.classList?.contains('lenis')
+        || document.querySelector('[data-motion-opening], [data-z-sandwich], [data-shader-surface], [data-curtain-stack]'),
+      );
+      const hasMotionTokens = motionTokens.length > 0;
+      const maxScrollY = Math.max(0, (rootEl?.scrollHeight || 0) - window.innerHeight);
+      const scrollY = Math.max(0, Math.round(window.scrollY || 0));
+      const ratio = maxScrollY > 0 ? Math.max(0, Math.min(1, scrollY / maxScrollY)) : 0;
+      const sections = Array.isArray(precomputedSections) ? precomputedSections : this._collectSectionEntries();
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:motion-info',
+          route: currentRoute(),
+          pane: this._paneName || 'single',
+          hasMotionRuntime,
+          hasMotionTokens,
+          motionTokens,
+          maxScrollY,
+          scrollY,
+          ratio,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          motionSpeed: this.state?.motionSpeed || 1,
+          motionPaused: Boolean(this.state?.motionPaused),
+          sections,
+        }, window.location.origin);
       } catch {}
     }
 
@@ -4212,17 +4302,74 @@
       const next = Number(speed);
       if (!Number.isFinite(next) || next < 0.1 || next > 16) return;
       this.state.motionSpeed = next;
+      if (next !== 1) {
+        try { document.documentElement.dataset.baselineMotionSpeed = String(next); } catch {}
+      } else {
+        try { delete document.documentElement.dataset.baselineMotionSpeed; } catch {}
+      }
       for (const tl of this._gsapTimelines()) {
         try {
           if (typeof tl.timeScale === 'function') tl.timeScale(next);
         } catch {}
       }
-      try {
-        for (const anim of document.getAnimations?.() || []) {
-          const target = anim.effect?.target;
-          if (target instanceof Element && (target === this || this.contains(target))) continue;
-          try { anim.playbackRate = next; } catch {}
+      const applyAnimRate = () => {
+        try {
+          for (const anim of document.getAnimations?.() || []) {
+            const target = anim.effect?.target;
+            if (target instanceof Element && (target === this || this.contains(target))) continue;
+            try { anim.playbackRate = next; } catch {}
+          }
+        } catch {}
+      };
+      applyAnimRate();
+      // Scale Baseline CSS duration tokens and catch newly-started CSS transitions/animations cleanly.
+      const existingSlowStyle = document.querySelector('style[data-baseline-review-slowmo]');
+      if (Math.abs(next - 1) > 0.005) {
+        if (!this._baseDurationTokens && typeof window.getComputedStyle === 'function') {
+          const cs = window.getComputedStyle(document.documentElement);
+          this._baseDurationTokens = {};
+          for (const tok of ['--duration-fast', '--duration-normal', '--duration-slow', '--duration-stage']) {
+            const raw = cs.getPropertyValue(tok).trim();
+            const m = /^(\d*\.?\d+)(ms|s)$/i.exec(raw);
+            if (m) this._baseDurationTokens[tok] = { num: Number(m[1]), unit: m[2].toLowerCase() };
+          }
         }
+        const scaledDecls = [];
+        for (const [tok, spec] of Object.entries(this._baseDurationTokens || {})) {
+          const scaled = Math.round((spec.num / next) * 100) / 100;
+          scaledDecls.push(`${tok}: ${scaled}${spec.unit} !important;`);
+        }
+        if (scaledDecls.length && document.head) {
+          const styleEl = existingSlowStyle || document.createElement('style');
+          styleEl.setAttribute('data-baseline-review-slowmo', '');
+          styleEl.textContent = `:root { ${scaledDecls.join(' ')} }`;
+          if (!styleEl.isConnected) document.head.appendChild(styleEl);
+        }
+        if (!this._onSlowMoAnimStart) {
+          this._onSlowMoAnimStart = (ev) => {
+            const t = ev.target;
+            if (t instanceof Element && (t === this || this.contains(t))) return;
+            const rate = this.state.motionSpeed;
+            if (!Number.isFinite(rate) || Math.abs(rate - 1) <= 0.005) return;
+            try {
+              for (const anim of t?.getAnimations?.() || []) {
+                try { anim.playbackRate = rate; } catch {}
+              }
+            } catch {}
+          };
+          document.addEventListener('transitionrun', this._onSlowMoAnimStart, true);
+          document.addEventListener('animationstart', this._onSlowMoAnimStart, true);
+        }
+      } else {
+        if (existingSlowStyle) existingSlowStyle.remove();
+        if (this._onSlowMoAnimStart) {
+          document.removeEventListener('transitionrun', this._onSlowMoAnimStart, true);
+          document.removeEventListener('animationstart', this._onSlowMoAnimStart, true);
+          this._onSlowMoAnimStart = null;
+        }
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('baseline:motion-speed', { detail: { speed: next } }));
       } catch {}
       this._postShellState();
     }

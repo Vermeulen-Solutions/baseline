@@ -346,3 +346,122 @@ export async function captureRouteThumbnail({ baseUrl, routePath = '/', width = 
     }
   }
 }
+
+export async function captureMotionFilmstrip({ baseUrl, comment, storeDir }) {
+  if (!comment || !VALID_ID_RE.test(String(comment.id || ''))) {
+    return { ok: false, reason: 'invalid-id' };
+  }
+  if (!baseUrl || !/^http:\/\/(127\.0\.0\.1|localhost|\[\:\:1\])(:\d+)?$/i.test(String(baseUrl).replace(/\/$/, ''))) {
+    return { ok: false, reason: 'invalid-base-url' };
+  }
+  const spec = comment.motionSpec && typeof comment.motionSpec === 'object' ? comment.motionSpec : null;
+  if (!spec || !Array.isArray(spec.frames) || !spec.frames.length) {
+    return { ok: false, reason: 'missing-motion-frames' };
+  }
+
+  let chromium;
+  try {
+    const pw = await import('@playwright/test');
+    chromium = pw.chromium;
+  } catch {
+    return { ok: false, reason: 'playwright-unavailable' };
+  }
+  if (!chromium) return { ok: false, reason: 'playwright-unavailable' };
+
+  const vw = Math.min(2000, Math.max(320, Math.round(Number(comment.viewport?.width) || 1440)));
+  const vh = Math.min(1600, Math.max(320, Math.round(Number(comment.viewport?.height) || 900)));
+  const pagePath = typeof comment.page === 'string' && comment.page.startsWith('/') ? comment.page : '/';
+  const stressPreset = normalizeStressPreset(comment.stressPreset || 'real');
+  const targetUrl = buildNoCaptureUrl(baseUrl, pagePath, { stressPreset });
+  const speed = Number.isFinite(Number(spec.speed)) && Number(spec.speed) >= 0.1 && Number(spec.speed) <= 4 ? Number(spec.speed) : 1;
+
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: vw, height: vh }, reducedMotion: 'no-preference', deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.goto(targetUrl, { waitUntil: 'load', timeout: 10000 }).catch(async () => {
+      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    });
+    await page.addStyleTag({ content: 'baseline-review-overlay,[data-baseline-review]{display:none !important;visibility:hidden !important;}' });
+    if (stressPreset !== 'real') {
+      try {
+        await page.waitForFunction((p) => document.documentElement.dataset.brStress === p, stressPreset, { timeout: 3000 });
+      } catch {}
+    }
+    await page.evaluate(async (spd) => {
+      if (document.fonts?.ready) {
+        try { await document.fonts.ready; } catch {}
+      }
+      const deadline = Date.now() + 2400;
+      while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      if (spd !== 1) {
+        try { document.documentElement.dataset.baselineMotionSpeed = String(spd); } catch {}
+        try { window.__baselineMotion?.gsap?.globalTimeline?.timeScale?.(spd); } catch {}
+        try { window.gsap?.globalTimeline?.timeScale?.(spd); } catch {}
+      }
+      const shaders = Array.from(document.querySelectorAll('[data-shader-surface]'));
+      if (shaders.length) {
+        const shaderDeadline = Date.now() + 1800;
+        while (Date.now() < shaderDeadline) {
+          const allReady = shaders.every((s) => s.dataset.shaderReady === 'true' || s.dataset.shaderHasImage === 'true');
+          if (allReady) break;
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+      }
+    }, speed);
+
+    const dir = path.join(path.resolve(storeDir), CAPTURE_DIR_NAME);
+    mkdirSync(dir, { recursive: true });
+    const capturedFrames = [];
+    let pinnedCapture = null;
+
+    for (let i = 0; i < Math.min(7, spec.frames.length); i++) {
+      const stop = spec.frames[i];
+      const pct = Math.max(0, Math.min(100, Number(stop.progressPct) || 0));
+      const actualScrollY = await page.evaluate(async (ratio) => {
+        const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const targetY = Math.round(max * Math.max(0, Math.min(1, ratio)));
+        try { window.smoothScroll?.scrollTo?.(targetY, { immediate: true, force: true }); } catch {}
+        window.scrollTo({ top: targetY, behavior: 'instant' });
+        try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+        try { window.ScrollTrigger?.update?.(); } catch {}
+        try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60))));
+        return Math.round(window.scrollY);
+      }, pct / 100);
+
+      const filename = `${comment.id}-f${i + 1}.png`;
+      const dest = path.join(dir, filename);
+      const tmp = path.join(dir, `.${filename}.${process.pid}.${Date.now()}.tmp`);
+      const buf = await page.screenshot({ type: 'png', fullPage: false });
+      writeFileSync(tmp, buf);
+      renameSync(tmp, dest);
+      const rel = `${CAPTURE_DIR_NAME}/${filename}`;
+      if (stop.pinned || pinnedCapture === null) pinnedCapture = rel;
+      capturedFrames.push({
+        index: i,
+        progressPct: pct,
+        label: stop.label || `${pct}%`,
+        pinned: Boolean(stop.pinned),
+        scrollY: actualScrollY,
+        capture: rel,
+      });
+    }
+
+    return {
+      ok: true,
+      capture: pinnedCapture,
+      frames: capturedFrames,
+      ...(stressPreset !== 'real' ? { stressPreset } : {}),
+    };
+  } catch (error) {
+    return { ok: false, reason: error?.message || 'filmstrip-capture-failed' };
+  } finally {
+    if (browser) {
+      try { await browser.close(); } catch {}
+    }
+  }
+}
