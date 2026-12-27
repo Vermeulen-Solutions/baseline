@@ -24,6 +24,7 @@ Use a primitive only for a visitor need from the brief or page briefs. Record ea
 | Follow a numbered procedure | `Steps` | How-to pages, onboarding, booking process | None |
 | Choose light, dark or system appearance | `ThemeSelect` or `data-surface-toggle` | Site header or footer | Only when the Art Direction Record supports both surfaces |
 | Hear the result of an in-page action (copy, filter, search) | `Announcer` | Mounted once in the layout | None; it is the shared live region |
+| Render editor-assembled page sections with bounded ground, spacing rhythm, and named variants | `SectionBlock` (`src/components/SectionBlock.astro`, `src/lib/section-blocks.ts`) | Landing pages, modular editorial pages, CMS `blocks` renderers | Declare custom `[data-ground="<name>"]` and `[data-block-variant="<name>"]` rules in `src/styles/global.css`; see `docs/site-section-kit.md` |
 | Judge whether to read an article now | `readingTime()` in `src/lib/reading-time.ts` | Article and post templates, sometimes listings | Pass the page's `locale`; format `minutes` with localized copy, because the returned `text` is English only |
 
 ## Expressive layer: composition and motion that carry a direction

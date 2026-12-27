@@ -2541,6 +2541,23 @@
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Baseline pre-commit static gate script for root development."
+    },
+    "src/components/SectionBlock.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/lib/section-blocks.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "docs/site-section-kit.md": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/section-blocks.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Astro Container SSR, section-block builder, seed-to-CSS ground parity, and palette WCAG test suite runs centrally in Baseline."
     }
   }
 }

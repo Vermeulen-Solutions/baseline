@@ -44,12 +44,13 @@ Decide where each part of a migrated or new site lives before creating schemas:
 
 ### Composable section blocks over block sprawl
 
-When rebuilding a page-builder site with `blocks`, favor two composable block types over 15–20 single-purpose blocks:
+When rebuilding a page-builder site with `blocks`, favor bounded composable block types over 15 to 20 single-purpose blocks. Opt into only the 2 to 6 archetypes the site brief calls for from `src/lib/section-blocks.ts` (`buildEditorialBandBlock`, `buildCollectionListBlock`, `buildTestimonialsProofBlock`, `buildFaqDisclosureBlock`, `buildPricingComparisonBlock`, `buildCtaBandBlock`, and `buildSectionBlocksField`) and render them through `<SectionBlock>` (`src/components/SectionBlock.astro`) so ground, rhythm, and variant choices stay bound to `src/styles/global.css`:
 
-1. **A parameterized collection-list block** (a `source` collection selector, a `layout` select option such as grid, list, or table, plus a heading and optional note) so one block powers multiple listing designs across pages.
-2. **A bounded site-section block** with named layout variants for recurring narrative and callout patterns from the site's design.
+1. **A parameterized collection-list block** (`buildCollectionListBlock` with allowlisted `collections`, `taxonomies` / `filter_term`, `sort_order`, `limit`, and `display_style`) so one block powers multiple listing designs across pages.
+2. **Bounded site-section blocks** (`editorial_band`, `testimonials_proof` paired with `verifyTestimonialItem` and `Stars.astro`, `faq_disclosure` rendered with `Disclosure.astro`, `pricing_comparison`, `cta_band`) with named ground, rhythm, and layout variants from the site's design.
+3. **Plain-language labels and handover locks:** wire `buildSectionChoiceConfig()`, `buildSectionBlockLocks()`, and `buildSectionMapConfig()` into `src/plugins/editor-ui/` and `src/plugins/handover-policy/` so editors see plain ground/rhythm wording and locked structure stays consistent across plugins. Run `npm run design:tokens` to verify every non-default `ground` / `section_ground` seed option matches a WCAG-checked `[data-ground]` block in `src/styles/global.css`. See `docs/site-section-kit.md` ([site section kit](https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/site-section-kit.md)).
 
-Adding a new `layout` option to an existing block type is a compatible non-breaking EmDash schema update; follow [versioned-blocks.md](references/versioned-blocks.md) for any breaking field change.
+Adding a new `layout` or `variant` option to an existing block type is a compatible non-breaking EmDash schema update; follow [versioned-blocks.md](references/versioned-blocks.md) for any breaking field change.
 
 ### Entity Variant & Sub-Category Decomposition (First-Class Records)
 When an organization has multiple distinct variants, sub-teams, or cohorts within a high-level category (e.g. specialized departments within an agency, distinct squad age-cohorts in a sports club, or distinct service packages):

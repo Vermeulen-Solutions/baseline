@@ -150,6 +150,76 @@ export function groundContrastPairs(css, defaults) {
   return pairs;
 }
 
+const PALETTE_BASE_SELECTOR = /^(?:html|:root)?\[data-palette=(["'])([\w-]+)\1\]$/;
+const PALETTE_DARK_SELECTOR = /^(?:html|:root)?\[data-palette=(["'])([\w-]+)\1\](?:\[data-surface=(["'])dark\3\]|\s+\[data-surface=(["'])dark\4\])$/;
+
+function unwrapWhere(selector) {
+  const trimmed = selector.trim();
+  const match = trimmed.match(/^:where\(([\s\S]+)\)$/);
+  return match ? match[1].trim() : trimmed;
+}
+
+/**
+ * Site-declared curated brand palette presets: each `html[data-palette="name"]` or `[data-palette="name"]`
+ * rule (and optional dark-surface pairing) in `global.css` with its custom property overrides.
+ */
+export function paletteScopes(css) {
+  const palettes = {};
+  postcss.parse(css).walkRules(node => {
+    for (const rawPart of node.selector.split(',')) {
+      const part = unwrapWhere(rawPart);
+      const baseMatch = part.match(PALETTE_BASE_SELECTOR);
+      const darkMatch = !baseMatch ? part.match(PALETTE_DARK_SELECTOR) : null;
+      const name = baseMatch?.[2] ?? darkMatch?.[2];
+      if (!name) continue;
+      palettes[name] ??= { base: {}, dark: {} };
+      const target = darkMatch ? palettes[name].dark : palettes[name].base;
+      for (const decl of node.nodes || []) {
+        if (decl.type === 'decl' && decl.prop.startsWith('--')) {
+          target[decl.prop] = decl.value;
+        }
+      }
+    }
+  });
+  return palettes;
+}
+
+/**
+ * WCAG contrast pairs for every site-declared curated brand palette (`html[data-palette="<name>"]`
+ * or `[data-palette="<name>"]`), checking page, surface, muted, action/on-action, link, and focus
+ * tokens (plus dark-surface overrides when declared).
+ */
+export function paletteContrastPairs(css, defaults, darkTokens = {}) {
+  const pairs = [];
+  for (const [name, entry] of Object.entries(paletteScopes(css))) {
+    const scope = { ...defaults, ...entry.base };
+    pairs.push(
+      { id: `palette ${name}:text-on-page`, palette: name, fg: '--color-text', bg: '--color-page', scope, min: 4.5 },
+      { id: `palette ${name}:text-on-surface`, palette: name, fg: '--color-text', bg: '--color-surface', scope, min: 4.5 },
+      { id: `palette ${name}:muted-on-page`, palette: name, fg: '--color-muted', bg: '--color-page', scope, min: 4.5 },
+      { id: `palette ${name}:muted-on-surface`, palette: name, fg: '--color-muted', bg: '--color-surface', scope, min: 4.5 },
+      { id: `palette ${name}:on-action-on-action`, palette: name, fg: '--color-on-action', bg: '--color-action', scope, min: 4.5 },
+      { id: `palette ${name}:action-on-page`, palette: name, fg: '--color-action', bg: '--color-page', scope, min: 3.0 },
+      { id: `palette ${name}:link-on-page`, palette: name, fg: '--color-link', bg: '--color-page', scope, min: 4.5 },
+      { id: `palette ${name}:link-on-surface`, palette: name, fg: '--color-link', bg: '--color-surface', scope, min: 4.5 },
+      { id: `palette ${name}:focus-on-page`, palette: name, fg: '--color-focus', bg: '--color-page', scope, min: 3.0 },
+    );
+
+    const hasDarkOverride = Object.keys(entry.dark).length > 0
+      || Object.keys(entry.base).some(prop => prop.startsWith('--surface-dark-') || prop === '--color-focus-on-dark');
+    if (hasDarkOverride) {
+      const darkScope = { ...defaults, ...entry.base, ...darkTokens, ...entry.dark };
+      pairs.push(
+        { id: `palette ${name} dark:text-on-surface`, palette: name, fg: '--color-text', bg: '--color-surface', scope: darkScope, min: 4.5 },
+        { id: `palette ${name} dark:muted-on-surface`, palette: name, fg: '--color-muted', bg: '--color-surface', scope: darkScope, min: 4.5 },
+        { id: `palette ${name} dark:link-on-surface`, palette: name, fg: '--color-link', bg: '--color-surface', scope: darkScope, min: 4.5 },
+        { id: `palette ${name} dark:focus-on-surface`, palette: name, fg: '--color-focus', bg: '--color-surface', scope: darkScope, min: 3.0 },
+      );
+    }
+  }
+  return pairs;
+}
+
 export function declaredContrastPairs(css, scope) {
   const pairs = [];
   for (const match of String(css).matchAll(/@contrast-pair\s+(--[\w-]+)\s+on\s+(--[\w-]+|#[0-9a-fA-F]{3,8}\b|oklch\([^)]*\)|rgb\([^)]*\))(?:\s+min\s+(\d+(?:\.\d+)?))?/g)) {

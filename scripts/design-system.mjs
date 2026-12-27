@@ -6,11 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { tokenDiagnostics } from './audit-actionability.mjs';
 import { auditFontPreflight } from './font-preflight.mjs';
 import { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, OPT_IN_DISPLAY_TOKENS, isDisplayTextToken, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, OPTIONAL_DARK_SURFACE_TOKENS, DARK_FIRST_LANE_SEEDS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
-import { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, parseToOklchOrNull, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
+import { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, paletteScopes, paletteContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, parseToOklchOrNull, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
 import { round4, parseFluidClamp, evaluateFluidClamp, validateClampToken, diagnoseFluidToken, SPACING_CONTEXTS, resolveSpacing, spacingReport, TYPE_SCALE_RATIOS, buildFluidClamp, generateTypeScale, generateSpacePrimitives, generateSpaceScale } from './lib/design-system-fluid.mjs';
 
 export { REQUIRED_THEME_TOKENS, SPACE_STEP_MULTIPLIERS, SPACE_PAIRS, OPTIONAL_THEME_TOKENS, OPT_IN_DISPLAY_TOKENS, isDisplayTextToken, MAX_TEXT_RATIO, STRICT_THEME_NAMESPACES, REQUIRED_ROOT_TOKENS, REQUIRED_DARK_SURFACE_TOKENS, OPTIONAL_DARK_SURFACE_TOKENS, DARK_FIRST_LANE_SEEDS, AESTHETIC_LANES, CONTRACT_STARTER_VALUES, LANE_DEFAULTS_MARKER } from './lib/design-system-lanes.mjs';
-export { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
+export { colorToSrgb, colorLuminance, groundScopes, groundContrastPairs, paletteScopes, paletteContrastPairs, declaredContrastPairs, contrastRatio, apcaContrast, MIN_SUBTLE_APCA_LC, auditSubtleContrast, checkDarkElevation, resolveColorVar, parseToOklch, solveContrastLightness, checkActionStatusHueCollision, generateSeededPalette } from './lib/design-system-color.mjs';
 export { parseFluidClamp, evaluateFluidClamp, validateClampToken, diagnoseFluidToken, SPACING_CONTEXTS, resolveSpacing, spacingReport, TYPE_SCALE_RATIOS, buildFluidClamp, generateTypeScale, generateSpacePrimitives, generateSpaceScale } from './lib/design-system-fluid.mjs';
 
 const RESIZE_TEXT_EXCEPTION = /resize-text-exception:\s*\S/;
@@ -235,6 +235,10 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     }
     if (scope === 'dark') return ' A section with data-surface="dark" takes its ground from --surface-dark-bg, its text from --surface-dark-text, -muted and -border, and its link from --surface-dark-link (--color-focus-on-dark while unset). Set them in :root in global.css, or with --set "--root:--surface-dark-link=<colour>".';
     if (scope.startsWith('ground ')) return ` A section with data-ground="${scope.slice(7)}" takes its colours from the --ground-* values in its [data-ground="${scope.slice(7)}"] rule in global.css: --ground-bg and --ground-text, and --ground-muted, --ground-link and --ground-focus (the text colour while unset). Change them there; the action colour is --color-action.`;
+    if (scope.startsWith('palette ')) {
+      const paletteName = scope.slice(8).replace(/\s+dark$/, '');
+      return ` A curated brand palette declared in html[data-palette="${paletteName}"] or [data-palette="${paletteName}"] overrides the site tokens inside that rule in global.css; adjust its colour tokens there so every pair meets WCAG AA.`;
+    }
     if (pair.fg === '--color-link') return ' A link takes --color-action unless --color-link is set: it is declared in :root in the base layer of global.css, below the @theme block.';
     return '';
   };
@@ -243,6 +247,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
   // A restored light surface must reset values inherited from its dark ancestor.
   const allLight = { ...allDark, ...tokens.light };
 
+  const declaredPalettes = paletteScopes(css);
   const pairs = [
     { id: 'default:text-on-page', fg: '--color-text', bg: '--color-page', scope: allDefaults, min: 4.5 },
     { id: 'default:text-on-surface', fg: '--color-text', bg: '--color-surface', scope: allDefaults, min: 4.5 },
@@ -260,6 +265,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     { id: 'dark:focus-on-surface', fg: '--color-focus', bg: '--color-surface', scope: allDark, min: 3.0 },
     ...declaredContrastPairs(css, allDefaults),
     ...groundContrastPairs(css, allDefaults),
+    ...paletteContrastPairs(css, allDefaults, tokens.dark),
   ];
 
   // WCAG 1.4.11 non-text control boundaries (>= 3.0:1) when explicit verifiable tokens are declared.
@@ -325,6 +331,17 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     });
   }
 
+  const palettes = Object.entries(declaredPalettes).map(([name, entry]) => {
+    const paletteContrast = contrast.filter(item => item.id.startsWith(`palette ${name}:`) || item.id.startsWith(`palette ${name} dark:`));
+    return {
+      name,
+      tokens: entry.base,
+      ...(Object.keys(entry.dark).length ? { darkTokens: entry.dark } : {}),
+      contrast: paletteContrast,
+      valid: paletteContrast.length > 0 && paletteContrast.every(item => item.status === 'pass'),
+    };
+  });
+
   const advisories = [
     ...checkActionStatusHueCollision(tokens),
     ...checkLongWordZoomAdvisories(tokens, lang),
@@ -336,6 +353,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     warnings,
     advisories,
     tokens,
+    palettes,
     contrast,
     subtleContrast,
     elevation,
@@ -726,6 +744,180 @@ export function auditEditProxies(rootDir = '.') {
   };
 }
 
+const IGNORED_SEED_GROUND_OPTIONS = new Set(['', 'default', 'none', 'surface', 'light', 'dark']);
+const GROUND_FIELD_SLUGS = new Set(['ground', 'section_ground']);
+
+function extractSelectOptionValues(field) {
+  const rawList = Array.isArray(field?.validation?.options)
+    ? field.validation.options
+    : Array.isArray(field?.options)
+      ? field.options
+      : [];
+  const values = [];
+  for (const item of rawList) {
+    if (typeof item === 'string') values.push(item.trim());
+    else if (item && typeof item === 'object' && typeof item.value === 'string') values.push(item.value.trim());
+  }
+  return values;
+}
+
+function collectSeedGroundReferences(seed) {
+  const references = [];
+  if (!seed || typeof seed !== 'object') return references;
+
+  const inspectFields = (fields, owner) => {
+    if (!Array.isArray(fields)) return;
+    for (const field of fields) {
+      if (!field || typeof field !== 'object') continue;
+      const slug = typeof field.slug === 'string' ? field.slug.trim() : '';
+      const lowerSlug = slug.toLowerCase();
+      const type = typeof field.type === 'string' ? field.type : '';
+
+      if ((type === 'select' || type === 'multiSelect') && GROUND_FIELD_SLUGS.has(lowerSlug)) {
+        for (const opt of extractSelectOptionValues(field)) {
+          if (IGNORED_SEED_GROUND_OPTIONS.has(opt.toLowerCase())) continue;
+          references.push({ name: opt, source: `${owner}.${slug}` });
+        }
+      }
+
+      if (type === 'repeater' && Array.isArray(field.validation?.subFields)) {
+        inspectFields(field.validation.subFields, `${owner}.${slug || 'repeater'}`);
+      }
+
+      if (type === 'blocks' && Array.isArray(field.blockTypes)) {
+        inspectBlockTypes(field.blockTypes, `${owner}.${slug || 'blocks'}`);
+      }
+    }
+  };
+
+  const inspectBlockTypes = (blockTypes, prefix) => {
+    if (!Array.isArray(blockTypes)) return;
+    for (const blockType of blockTypes) {
+      if (!blockType || typeof blockType !== 'object') continue;
+      const blockSlug = typeof blockType.slug === 'string' && blockType.slug.trim() ? blockType.slug.trim() : 'block';
+      if (Array.isArray(blockType.versions)) {
+        for (const ver of blockType.versions) {
+          const verLabel = ver && ver.version !== undefined ? `v${ver.version}` : 'v1';
+          inspectFields(ver?.fields, `${prefix}.${blockSlug} (${verLabel})`);
+        }
+      }
+      if (Array.isArray(blockType.fields)) {
+        inspectFields(blockType.fields, `${prefix}.${blockSlug}`);
+      }
+    }
+  };
+
+  inspectBlockTypes(seed.blockTypes, 'blockTypes');
+
+  if (Array.isArray(seed.collections)) {
+    for (const collection of seed.collections) {
+      if (!collection || typeof collection !== 'object') continue;
+      const colSlug = typeof collection.slug === 'string' && collection.slug.trim() ? collection.slug.trim() : 'collection';
+      inspectFields(collection.fields, `collections.${colSlug}`);
+    }
+  }
+
+  return references;
+}
+
+/**
+ * Verifies that every non-default ground select option defined in `seed/seed.json`
+ * (`blockTypes` or `collections` fields named `ground` / `section_ground`) matches a declared
+ * `[data-ground="<name>"]` rule in `src/styles/global.css`.
+ */
+export function auditSeedGroundParity(css, { rootDir = '.', seedPath, seed, cssPath = 'src/styles/global.css' } = {}) {
+  const declaredMap = groundScopes(css);
+  const declaredGrounds = Object.keys(declaredMap);
+
+  let parsedSeed = seed;
+  let resolvedSeedPath = null;
+  let seedLabel = 'seed/seed.json';
+
+  if (parsedSeed === undefined) {
+    if (seedPath) {
+      resolvedSeedPath = resolve(rootDir, seedPath);
+      seedLabel = seedPath;
+      if (!existsSync(resolvedSeedPath)) {
+        return {
+          valid: false,
+          applicability: 'applicable',
+          seedPath: resolvedSeedPath,
+          declaredGrounds,
+          referencedGrounds: [],
+          missingGrounds: [],
+          issues: [`Seed file not found: ${seedLabel}`],
+        };
+      }
+    } else {
+      const profileFile = join(resolve(rootDir), 'baseline.config.json');
+      if (existsSync(profileFile)) {
+        const { foundation } = JSON.parse(readFileSync(profileFile, 'utf8'));
+        if (foundation === 'static') {
+          return {
+            valid: true,
+            applicability: 'not-applicable',
+            seedPath: null,
+            declaredGrounds,
+            referencedGrounds: [],
+            missingGrounds: [],
+            issues: [],
+          };
+        }
+      }
+      const defaultPath = join(resolve(rootDir), 'seed/seed.json');
+      if (!existsSync(defaultPath)) {
+        return {
+          valid: true,
+          applicability: 'not-applicable',
+          seedPath: null,
+          declaredGrounds,
+          referencedGrounds: [],
+          missingGrounds: [],
+          issues: [],
+        };
+      }
+      resolvedSeedPath = defaultPath;
+    }
+
+    try {
+      parsedSeed = JSON.parse(readFileSync(resolvedSeedPath, 'utf8'));
+    } catch (error) {
+      return {
+        valid: false,
+        applicability: 'applicable',
+        seedPath: resolvedSeedPath,
+        declaredGrounds,
+        referencedGrounds: [],
+        missingGrounds: [],
+        issues: [`Could not parse ${seedLabel} as JSON: ${error.message}`],
+      };
+    }
+  }
+
+  const referencedGrounds = collectSeedGroundReferences(parsedSeed);
+  const missingGrounds = [];
+  const issues = [];
+
+  for (const ref of referencedGrounds) {
+    if (!Object.hasOwn(declaredMap, ref.name)) {
+      missingGrounds.push(ref);
+      issues.push(
+        `Seed-to-CSS ground mismatch (${ref.source}): option "${ref.name}" has no declared [data-ground="${ref.name}"] block in ${cssPath}. Declare [data-ground="${ref.name}"] { --ground-bg: ...; --ground-text: ...; --ground-scheme: light; } in ${cssPath} so design:tokens verifies its WCAG contrast, or remove "${ref.name}" from ${seedLabel}.`,
+      );
+    }
+  }
+
+  return {
+    valid: issues.length === 0,
+    applicability: referencedGrounds.length > 0 ? 'applicable' : 'no-ground-enums',
+    seedPath: resolvedSeedPath,
+    declaredGrounds,
+    referencedGrounds,
+    missingGrounds,
+    issues,
+  };
+}
+
 /**
  * Prunes starter-only sample page exceptions and retired `deleted: true` entries from
  * `audit/design-gate-exceptions.json`, retaining only active `/_styleguide` dev infrastructure exceptions.
@@ -888,6 +1080,7 @@ export function exportDtcg(css) {
 const CLI_USAGE = [
   'npm run design:tokens -- [options]',
   '  --css <file>                 Stylesheet to audit (default src/styles/global.css)',
+  '  --seed <file>                EmDash seed file for [data-ground] parity checks (default seed/seed.json when present)',
   '  --lang <code>                Primary site language for long-word zoom advisories (auto-detected from site config)',
   '  --json                       Machine-readable report',
   '  --format dtcg [--out <file>] Export the source tokens as DTCG 2025.10 JSON (stdout, or the file)',
@@ -907,7 +1100,7 @@ const CLI_USAGE = [
   '  --write-calibration [file]   Write the token calibration (default audit/component-calibration.md)',
 ].join('\n');
 const CLI_BOOLEAN_FLAGS = { '--json': 'json', '--list-lanes': 'listLanes', '--dark-first': 'darkFirst', '--add-missing': 'addMissing', '--write': 'write', '--init-client': 'initClient', '--strict-theme': 'strictTheme', '--help': 'help' };
-const CLI_VALUE_FLAGS = { '--format': 'format', '--out': 'out', '--css': 'css', '--lang': 'lang', '--lane': 'lane', '--type-scale': 'typeScale', '--space-scale': 'spaceScale', '--seed-accent': 'seedAccent', '--seed-canvas': 'seedCanvas' };
+const CLI_VALUE_FLAGS = { '--format': 'format', '--out': 'out', '--css': 'css', '--seed': 'seed', '--lang': 'lang', '--lane': 'lane', '--type-scale': 'typeScale', '--space-scale': 'spaceScale', '--seed-accent': 'seedAccent', '--seed-canvas': 'seedCanvas' };
 // The file is optional: `true` selects the default target.
 const CLI_OPTIONAL_VALUE_FLAGS = { '--write-record': 'writeRecord', '--write-calibration': 'writeCalibration' };
 
@@ -1116,8 +1309,15 @@ function main() {
     ...fontAudit.preflight.advisories.map((issue,index) => ({ id: `font-source:${index+1}`, status: 'unverified', actionability: 'verification_required', ...issue })),
   ];
   const proxyAudit = auditEditProxies();
+  const seedGroundAudit = auditSeedGroundParity(css, { rootDir: process.cwd(), seedPath: options.seed, cssPath: cssLabel });
+  const seedGroundDiagnostics = seedGroundAudit.issues.map((message, index) => ({
+    id: `seed-ground:${index + 1}`,
+    status: 'fail',
+    actionability: 'review_required',
+    message,
+  }));
   const saving = Boolean(options.write) || initClient;
-  if (!(report.valid && fontAudit.valid && proxyAudit.valid)) {
+  if (!(report.valid && fontAudit.valid && proxyAudit.valid && seedGroundAudit.valid)) {
     // A candidate on an already-failing stylesheet is still previewed, compared with the
     // source, so older sites can plan a migration. Saving still requires a valid candidate.
     let preview;
@@ -1135,10 +1335,10 @@ function main() {
         },
       };
     }
-    if(json)console.log(JSON.stringify({...report,...preview,diagnostics:[...report.diagnostics,...fontDiagnostics],valid:false,fontLoading:fontAudit,editProxies:proxyAudit,sha256:stylesheetDigest(css)},null,2));
+    if(json)console.log(JSON.stringify({...report,...preview,diagnostics:[...report.diagnostics,...fontDiagnostics,...seedGroundDiagnostics],valid:false,fontLoading:fontAudit,editProxies:proxyAudit,seedGroundParity:seedGroundAudit,sha256:stylesheetDigest(css)},null,2));
     else {
-      console.error(formatTokenDiagnostics(report,cssPath,css));
-      const other=[...fontAudit.warnings,...proxyAudit.issues];if(other.length)console.error(other.join('\n'));
+      if (!report.valid) console.error(formatTokenDiagnostics(report,cssPath,css));
+      const other=[...fontAudit.warnings,...proxyAudit.issues,...seedGroundAudit.issues];if(other.length)console.error(other.join('\n'));
       if (preview) {
         const { comparison } = preview;
         console.error(`${saving ? 'Not saved' : 'Preview (not saved)'}: the candidate still fails. Source errors ${comparison.sourceErrors} -> candidate ${comparison.candidateErrors}; ${comparison.resolved.length} resolved, ${comparison.introduced.length} introduced.`);
@@ -1178,7 +1378,7 @@ function main() {
   }
   if(hasMutationRequest && !saving && !json)console.log(JSON.stringify({mode:css===source?'no-op':'preview',changes:combinedOverrides,added,spacing:report.spacing},null,2));
 
-  const allValid = report.valid && fontAudit.valid && proxyAudit.valid;
+  const allValid = report.valid && fontAudit.valid && proxyAudit.valid && seedGroundAudit.valid;
 
   if (json) {
     console.log(JSON.stringify({
@@ -1187,6 +1387,7 @@ function main() {
         ...report.diagnostics,
         ...fontDiagnostics,
         ...proxyAudit.issues.map((message,index) => ({ id: `edit-proxy:${index+1}`, status: 'fail', actionability: 'review_required', message })),
+        ...seedGroundDiagnostics,
       ],
       mode:hasMutationRequest ? (css===source ? "no-op" : saving ? "saved" : "preview") : "audit",
       changes:hasMutationRequest ? combinedOverrides : undefined,
@@ -1194,6 +1395,7 @@ function main() {
       valid: allValid,
       fontLoading: fontAudit,
       editProxies: proxyAudit,
+      seedGroundParity: seedGroundAudit,
       sha256: stylesheetDigest(css),
     }, null, 2));
   } else {
@@ -1202,11 +1404,19 @@ function main() {
     console.log(`- @theme tokens: ${Object.keys(report.tokens.theme).length}`);
     console.log(`- :root tokens: ${Object.keys(report.tokens.root).length}`);
     console.log(`- [data-surface="dark"] tokens: ${Object.keys(report.tokens.dark).length}`);
+    if (report.palettes?.length) {
+      console.log(`- Curated brand palettes: ${report.palettes.map(p => `${p.name} (${p.valid ? 'PASS' : 'FAIL'})`).join(', ')}`);
+    }
     console.log(`- Font loading: ${fontAudit.valid ? 'PASS' : 'FAIL'} (${fontAudit.checkedFamilies.length ? fontAudit.checkedFamilies.join(', ') : 'system fonts'})`);
     console.log(`- Font source preflight: ${fontAudit.preflight.status.toUpperCase()} (${fontAudit.preflight.errors.length} errors, ${fontAudit.preflight.advisories.length} advisories; static observations, not rendered-font proof)`);
     console.log(proxyAudit.applicability === 'not-applicable'
       ? '- EmDash edit proxies: NOT APPLICABLE (static foundation)'
       : `- EmDash edit proxies: ${proxyAudit.valid ? 'PASS' : 'FAIL'} (${proxyAudit.checkedRoutes.length} single-entry routes, ${proxyAudit.collectionRoutes.length} collection routes)`);
+    if (seedGroundAudit.applicability === 'applicable') {
+      console.log(`- Seed-to-CSS [data-ground] parity: ${seedGroundAudit.valid ? 'PASS' : 'FAIL'} (${seedGroundAudit.referencedGrounds.length} referenced, ${seedGroundAudit.declaredGrounds.length} declared)`);
+    } else if (seedGroundAudit.applicability === 'no-ground-enums') {
+      console.log('- Seed-to-CSS [data-ground] parity: PASS (no block/collection ground enums in seed)');
+    }
     console.log(`- Fluid mathematics: ${report.fluid.tokens.length} bounded affine tokens (vi default; reference root 16px, horizontal writing)`);
     if (report.warnings.length) {
       console.log(`- Resize-text warnings: ${report.warnings.length} (this stylesheet predates the 2.5x rule; it fails once the current type scale is adopted)`);

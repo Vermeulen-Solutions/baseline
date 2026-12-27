@@ -586,5 +586,9 @@
   "handover-policy.test.mjs": {
     "tier": "unit",
     "reason": "Handover policy role/field/block/delete/editedBy/MCP-draft-only evaluation, real EmDash HookPipeline hook contract execution, editor-ui Section Map formatting, and admin CSS contract/guardrail checks; no browser or database"
+  },
+  "section-blocks.test.mjs": {
+    "tier": "rehearsal",
+    "reason": "Boots Vite and Astro Container to SSR-render SectionBlock normalization and sanitization alongside pure section-block schema builders, editor-ui/handover-policy integration helpers, seed-to-CSS data-ground parity, curated brand palette WCAG auditing, and strict CSS guardrails"
   }
 }
