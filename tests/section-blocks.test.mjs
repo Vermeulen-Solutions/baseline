@@ -19,6 +19,7 @@ import {
   normalizeSectionSpacing,
   normalizeSectionVariant,
   normalizeSectionWidth,
+  normalizeSectionGap,
   normalizeSectionId,
   resolveSectionBlockProps,
   parseFeatureLines,
@@ -36,11 +37,13 @@ import {
   sectionMapLocksFromPolicy,
   buildSectionMapConfig,
 } from '../src/lib/section-blocks.ts';
+import { validateSeed } from 'emdash/seed';
 import { summarizeSectionMap } from '../src/plugins/editor-ui/section-map.ts';
 import { evaluateSavePolicy } from '../src/plugins/handover-policy/policy.ts';
 import {
   auditDesignTokens,
   auditSeedGroundParity,
+  groundScopes,
   paletteScopes,
   paletteContrastPairs,
 } from '../scripts/design-system.mjs';
@@ -137,6 +140,7 @@ test('presentation prop normalizers accept bounded tokens and reject raw CSS or 
   assert.deepEqual(normalizeSectionGround('#112233'), {});
   assert.deepEqual(normalizeSectionGround('rgb(10, 20, 30)'), {});
   assert.deepEqual(normalizeSectionGround('warm-paper', ['default', 'slate']), {});
+  assert.deepEqual(normalizeSectionGround('warm-paper', []), {});
   assert.deepEqual(normalizeSectionGround('slate', ['default', 'slate']), { dataGround: 'slate' });
 
   // Spacing normalization
@@ -149,15 +153,22 @@ test('presentation prop normalizers accept bounded tokens and reject raw CSS or 
   assert.deepEqual(normalizeSectionSpacing('tight'), { sectionSpacing: 'section', dataJoin: 'tight' });
   assert.deepEqual(normalizeSectionSpacing('120px'), { sectionSpacing: 'section' });
 
-  // Variant, width, id normalization
+  // Variant, width, gap, id normalization
   assert.equal(normalizeSectionVariant('split'), 'split');
   assert.equal(normalizeSectionVariant('default'), undefined);
   assert.equal(normalizeSectionVariant('none'), undefined);
   assert.equal(normalizeSectionVariant('split;color:red'), undefined);
   assert.equal(normalizeSectionVariant('centered', ['split']), undefined);
+  assert.equal(normalizeSectionVariant('split', []), undefined);
   assert.equal(normalizeSectionWidth('reading'), 'reading');
   assert.equal(normalizeSectionWidth('wide'), 'wide');
   assert.equal(normalizeSectionWidth('full-bleed'), 'content');
+  assert.equal(normalizeSectionGap('m'), 'm');
+  assert.equal(normalizeSectionGap('content'), 'content');
+  assert.equal(normalizeSectionGap('none'), 'none');
+  assert.equal(normalizeSectionGap('s-l'), 's-l');
+  assert.equal(normalizeSectionGap('999px'), undefined);
+  assert.equal(normalizeSectionGap('calc(100vh)'), undefined);
   assert.equal(normalizeSectionId('faq-section'), 'faq-section');
   assert.equal(normalizeSectionId('123-invalid'), undefined);
   assert.equal(normalizeSectionId('bad id'), undefined);
@@ -212,7 +223,7 @@ test('parseFeatureLines and verifyTestimonialItem enforce quotes.ts and Stars.as
   assert.ok(unverified.problems.some(msg => msg.includes('not in the quote word for word')));
   assert.ok(unverified.problems.some(msg => msg.includes('source_url')));
 
-  // Unsafe source URL and out-of-range rating rejected
+  // Unsafe source URL, hostless URL, and out-of-range / near-zero ratings rejected
   const unsafe = verifyTestimonialItem({
     quote: 'Solid work.',
     author: 'Claire Dupont',
@@ -223,6 +234,25 @@ test('parseFeatureLines and verifyTestimonialItem enforce quotes.ts and Stars.as
   assert.equal(unsafe.verifiedRating, undefined);
   assert.ok(unsafe.problems.some(msg => msg.includes('http(s) URL')));
   assert.ok(unsafe.problems.some(msg => msg.includes('0.1 and 5')));
+
+  const hostless = verifyTestimonialItem({
+    quote: 'Solid work.',
+    author: 'Claire Dupont',
+    source_url: 'https://',
+    rating: 5,
+  });
+  assert.equal(hostless.sourceUrl, undefined);
+  assert.equal(hostless.verifiedRating, undefined);
+  assert.ok(hostless.problems.some(msg => msg.includes('http(s) URL')));
+
+  const tinyRating = verifyTestimonialItem({
+    quote: 'Solid work.',
+    author: 'Claire Dupont',
+    source_url: 'https://reviews.example.org/entry/43',
+    rating: 0.01,
+  });
+  assert.equal(tinyRating.verifiedRating, undefined);
+  assert.ok(tinyRating.problems.some(msg => msg.includes('0.1 and 5')));
 });
 
 test('all six semantic EmDash block schema builders emit EmDash 1.8 seed-valid definitions', () => {
@@ -271,17 +301,32 @@ test('all six semantic EmDash block schema builders emit EmDash 1.8 seed-valid d
   // Omitting presentation fields when explicitly empty
   assert.deepEqual(buildPresentationFields({ grounds: [], spacings: [] }), []);
 
-  // Blocks collection field helper
-  const field = buildSectionBlocksField(all, { slug: 'sections', maxItems: 12 });
+  // Blocks collection field helper and real EmDash 1.8 seed validation
+  const field = buildSectionBlocksField(all, { slug: 'sections', minItems: 1, maxItems: 12 });
   assert.equal(field.type, 'blocks');
   assert.deepEqual(field.validation.allowedTypes, [...SECTION_BLOCK_ARCHETYPES]);
+  assert.equal(field.validation.minItems, 1);
   assert.equal(field.validation.maxItems, 12);
 
-  // Invalid slugs and unsafe presentation options fail fast
+  const seedCheck = validateSeed({
+    version: '1',
+    blockTypes: all,
+    collections: [{ slug: 'pages', label: 'Pages', fields: [field] }],
+  });
+  assert.equal(seedCheck.valid, true, seedCheck.errors.join('; '));
+
+  // Invalid slugs, unsafe presentation options, empty select option lists, and invalid bounds fail fast
   assert.throws(() => buildEditorialBandBlock({ slug: 'Bad-Slug' }), /Invalid EmDash block type slug/);
+  assert.throws(() => buildEditorialBandBlock({ label: '   ' }), /Invalid EmDash block type label/);
+  assert.throws(() => buildEditorialBandBlock({ mediaPositions: [] }), /at least one media_position/);
   assert.throws(() => buildCtaBandBlock({ grounds: ['#ff0000'] }), /Invalid ground option/);
   assert.throws(() => buildCollectionListBlock({ collections: [] }), /at least one collection/);
+  assert.throws(() => buildCollectionListBlock({ sortOrders: [] }), /at least one sort_order/);
+  assert.throws(() => buildCollectionListBlock({ displayStyles: [] }), /at least one display_style/);
+  assert.throws(() => buildCollectionListBlock({ maxLimit: Number.NaN }), /Invalid maxLimit/);
+  assert.throws(() => buildTestimonialsProofBlock({ maxItems: Number.POSITIVE_INFINITY }), /Invalid maxItems/);
   assert.throws(() => buildSectionBlocksField([]), /at least one allowed block type/);
+  assert.throws(() => buildSectionBlocksField(['cta_band'], { minItems: 5, maxItems: 2 }), /cannot exceed maxItems/);
 });
 
 test('editor-ui ChoiceConfig, SECTION_MAP, and handover-policy block locks interoperate end-to-end', () => {
@@ -295,6 +340,7 @@ test('editor-ui ChoiceConfig, SECTION_MAP, and handover-policy block locks inter
     grounds: { warm: 'Warm paper band', slate: 'Slate ink band' },
     variants: { split: 'Split media and text' },
   });
+  assert.equal(choicesEn.labels.default, 'Default');
   assert.equal(choicesEn.labels.warm, 'Warm paper band');
   assert.equal(choicesEn.labels.pause, 'Breathing pause before section');
 
@@ -302,19 +348,30 @@ test('editor-ui ChoiceConfig, SECTION_MAP, and handover-policy block locks inter
     locale: 'fr-CH',
     grounds: { warm: 'Bande papier chaud' },
   });
+  assert.equal(choicesFr.labels.default, 'Par défaut');
   assert.equal(choicesFr.labels.warm, 'Bande papier chaud');
-  assert.equal(choicesFr.labels.tight, 'Relie a la section precedente');
+  assert.equal(choicesFr.labels.tight, 'Relié à la section précédente');
 
   const blocksLockPolicy = buildSectionBlockLocks({
     field: 'sections',
     minRole: 'ADMIN',
-    lockPresentationOn: [blocks[0]],
-    rules: [{ type: 'cta_band', lockDelete: true, lockReorder: true, lockPresentation: true }],
+    lockPresentationOn: blocks,
+    rules: [{ type: 'cta_band', lockDelete: true, lockReorder: true }],
   });
 
   const lockBadges = sectionMapLocksFromPolicy(blocksLockPolicy);
-  assert.match(lockBadges.editorial_band, /Layout locked \(Admin\)/);
-  assert.match(lockBadges.cta_band, /Structure locked; Layout locked \(Admin\)/);
+  assert.equal(lockBadges.editorial_band, 'Layout locked (Admin)');
+  assert.equal(lockBadges.cta_band, 'Layout locked; Structure locked (Admin)');
+
+  const containerReorderPolicy = buildSectionBlockLocks({
+    field: 'sections',
+    minRole: 'ADMIN',
+    allowReorderAll: false,
+    lockPresentationOn: [blocks[0]],
+  });
+  const containerSectionMap = buildSectionMapConfig({ blocks, policy: containerReorderPolicy });
+  assert.equal(containerSectionMap.locks?.editorial_band, 'Order locked; Layout locked (Admin)');
+  assert.equal(containerSectionMap.locks?.cta_band, 'Order locked (Admin)');
 
   const sectionMapConfig = buildSectionMapConfig({
     blocks,
@@ -329,7 +386,7 @@ test('editor-ui ChoiceConfig, SECTION_MAP, and handover-policy block locks inter
       data: {
         sections: [
           { _key: 'b1', _type: 'editorial_band', heading: 'Our approach', ground: 'warm', spacing: 'pause' },
-          { _key: 'b2', _type: 'cta_band', heading: 'Book a visit', ground: 'slate', spacing: 'default' },
+          { _key: 'b2', _type: 'cta_band', heading: 'Book a visit', ground: 'default', spacing: 'default' },
         ],
       },
     },
@@ -342,7 +399,9 @@ test('editor-ui ChoiceConfig, SECTION_MAP, and handover-policy block locks inter
   assert.equal(summary.items[0].ground?.label, 'Warm paper band');
   assert.equal(summary.items[0].spacing?.label, 'Breathing pause before section');
   assert.equal(summary.items[0].lock, 'Layout locked (Admin)');
-  assert.equal(summary.items[1].lock, 'Structure locked; Layout locked (Admin)');
+  assert.equal(summary.items[1].ground?.label, 'Default');
+  assert.equal(summary.items[1].spacing?.label, 'Default');
+  assert.equal(summary.items[1].lock, 'Layout locked; Structure locked (Admin)');
 
   // Feed straight into real handover-policy evaluateSavePolicy()
   const handoverConfig = {
@@ -475,31 +534,57 @@ test('SectionBlock.astro SSR maps bounded props onto Baseline contracts and stri
   });
   assert.ok(queryOne(parse(breakoutHtml), n => hasClass(n, 'content-grid')));
 
-  // Sanitization: raw inline style, unsafe ground/variant colors, and smuggled data-* attributes rejected
+  // Sanitization: raw inline style, raw gap lengths, unsafe ground/variant, empty allowlists,
+  // and smuggled data-* / aria-labelledby attributes are rejected
   const hostileHtml = await container.renderToString(sectionBlockMod.default, {
     props: {
       ground: '#ff00aa',
       variant: 'foo; background: red',
+      gap: '999px',
       style: 'background: red; padding: 999px',
+      'aria-labelledby': 'smuggled-heading',
       'data-ground': 'smuggled',
       'data-surface': 'dark',
       'data-spacing': 'none',
       'data-pause': '',
       'data-join': 'tight',
       'data-block-variant': 'smuggled',
+      'data-palette': 'smuggled',
+      'data-layout': 'custom',
       labelledBy: 'bad heading id',
     },
     slots: { default: '<p>Safe content</p>' },
   });
   const hostileSection = queryOne(parse(hostileHtml), n => n.tagName === 'section');
+  const hostileInner = queryOne(hostileSection, n => n.tagName === 'div');
   assert.equal(hasAttr(hostileSection, 'style'), false, 'raw inline style must be stripped');
+  assert.equal(hasAttr(hostileInner, 'style'), false, 'raw non-token gap must not emit inline style');
   assert.equal(hasAttr(hostileSection, 'data-ground'), false, 'unsafe and smuggled data-ground must be omitted');
   assert.equal(hasAttr(hostileSection, 'data-surface'), false, 'smuggled data-surface must be omitted');
   assert.equal(hasAttr(hostileSection, 'data-spacing'), false, 'smuggled data-spacing must be omitted');
   assert.equal(hasAttr(hostileSection, 'data-pause'), false, 'smuggled data-pause must be omitted');
   assert.equal(hasAttr(hostileSection, 'data-join'), false, 'smuggled data-join must be omitted');
   assert.equal(hasAttr(hostileSection, 'data-block-variant'), false, 'unsafe and smuggled variant must be omitted');
-  assert.equal(hasAttr(hostileSection, 'aria-labelledby'), false, 'invalid labelledBy id must be omitted');
+  assert.equal(hasAttr(hostileSection, 'data-palette'), false, 'smuggled data-palette must be omitted');
+  assert.equal(getAttr(hostileSection, 'data-layout'), 'stack', 'smuggled data-layout must not override Section default');
+  assert.equal(hasAttr(hostileSection, 'aria-labelledby'), false, 'invalid and smuggled aria-labelledby must be omitted');
+
+  // Empty allowlists fail closed and valid token gaps pass through cleanly
+  const emptyAllowlistHtml = await container.renderToString(sectionBlockMod.default, {
+    props: {
+      ground: 'warm',
+      allowedGrounds: [],
+      variant: 'split',
+      allowedVariants: [],
+      gap: 'm',
+    },
+    slots: { default: '<p>Restricted</p>' },
+  });
+  const emptyAllowlistSection = queryOne(parse(emptyAllowlistHtml), n => n.tagName === 'section');
+  const emptyAllowlistInner = queryOne(emptyAllowlistSection, n => n.tagName === 'div');
+  assert.equal(hasAttr(emptyAllowlistSection, 'data-ground'), false, 'empty allowedGrounds must fail closed');
+  assert.equal(hasAttr(emptyAllowlistSection, 'data-block-variant'), false, 'empty allowedVariants must fail closed');
+  assert.match(getAttr(emptyAllowlistInner, 'style') || '', /--content-gap:var\(--spacing-m\)/);
 });
 
 test('seed-to-CSS [data-ground] parity passes when declared and fails with exact fix hint when undeclared', () => {
@@ -601,6 +686,33 @@ test('seed-to-CSS [data-ground] parity passes when declared and fails with exact
     const badJson = auditSeedGroundParity(cssWithGrounds, { rootDir: dir });
     assert.equal(badJson.valid, false);
     assert.match(badJson.issues[0], /Could not parse/);
+
+    // :where(), comma-separated, and unquoted [data-ground] rules are recognized; incomplete
+    // [data-ground] rules missing --ground-bg/--ground-text fail parity cleanly
+    const edgeGroundCss = `${starterCss}
+@layer base {
+  :where([data-ground="linen"]), [data-ground=sand] {
+    --ground-bg: oklch(95% 0.02 80);
+    --ground-text: oklch(22% 0.02 60);
+    --ground-scheme: light;
+  }
+  [data-ground="incomplete"] {
+    border-block-start: 1px solid var(--color-border);
+  }
+}
+`;
+    assert.deepEqual(Object.keys(groundScopes(edgeGroundCss)).sort(), ['incomplete', 'linen', 'sand']);
+    const edgeParityPass = auditSeedGroundParity(edgeGroundCss, {
+      seed: { version: '1', blockTypes: [buildEditorialBandBlock({ grounds: ['default', 'linen', 'sand'] })] },
+    });
+    assert.equal(edgeParityPass.valid, true);
+
+    const edgeParityIncomplete = auditSeedGroundParity(edgeGroundCss, {
+      seed: { version: '1', blockTypes: [buildEditorialBandBlock({ grounds: ['default', 'incomplete'] })] },
+    });
+    assert.equal(edgeParityIncomplete.valid, false);
+    assert.equal(edgeParityIncomplete.incompleteGrounds.length, 1);
+    assert.match(edgeParityIncomplete.issues[0], /missing --ground-bg and --ground-text/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -679,6 +791,41 @@ test('curated brand palette presets (html[data-palette]) are detected and WCAG-a
     assert.ok(failRes.json.errors.some(e => e.includes('palette washed:text-on-page')));
     assert.ok(failRes.json.errors.some(e => e.includes('palette washed:on-action-on-action')));
     assert.ok(failRes.json.errors.some(e => e.includes('data-palette="washed"')));
+
+    // Nested CSS (&[data-surface="dark"]), reversed attribute order, unquoted selectors,
+    // :where(...) wrappers, and dark-surface action overrides are all detected and WCAG-checked
+    const advancedPaletteCss = `${starterCss}
+@layer base {
+  html[data-palette="autumn"] {
+    --color-page: oklch(97% 0.015 80);
+    &[data-surface="dark"] {
+      --color-surface: oklch(88% 0.01 80);
+      --color-text: oklch(85% 0.01 80);
+      --color-action: oklch(87% 0.02 80);
+      --color-on-action: oklch(86% 0.02 80);
+    }
+  }
+  html[data-surface=dark][data-palette='reversed'] {
+    --color-surface: oklch(88% 0.01 80);
+    --color-text: oklch(84% 0.01 80);
+  }
+  :where(html[data-palette="wrapped"]) [data-surface="dark"] {
+    --color-surface: oklch(18% 0.02 250);
+    --color-text: oklch(96% 0.005 250);
+  }
+  [data-palette=unquoted] {
+    --color-text: oklch(86% 0.01 80);
+  }
+}
+`;
+    const advancedAudit = auditDesignTokens(advancedPaletteCss);
+    assert.deepEqual(advancedAudit.palettes.map(p => p.name).sort(), ['autumn', 'reversed', 'unquoted', 'wrapped']);
+    assert.equal(advancedAudit.valid, false);
+    assert.ok(advancedAudit.errors.some(e => e.includes('palette autumn dark:text-on-surface')));
+    assert.ok(advancedAudit.errors.some(e => e.includes('palette autumn dark:on-action-on-action')));
+    assert.ok(advancedAudit.errors.some(e => e.includes('palette reversed dark:text-on-surface')));
+    assert.ok(advancedAudit.errors.some(e => e.includes('palette unquoted:text-on-page')));
+    assert.equal(advancedAudit.palettes.find(p => p.name === 'wrapped')?.valid, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

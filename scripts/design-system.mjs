@@ -896,6 +896,7 @@ export function auditSeedGroundParity(css, { rootDir = '.', seedPath, seed, cssP
 
   const referencedGrounds = collectSeedGroundReferences(parsedSeed);
   const missingGrounds = [];
+  const incompleteGrounds = [];
   const issues = [];
 
   for (const ref of referencedGrounds) {
@@ -903,6 +904,15 @@ export function auditSeedGroundParity(css, { rootDir = '.', seedPath, seed, cssP
       missingGrounds.push(ref);
       issues.push(
         `Seed-to-CSS ground mismatch (${ref.source}): option "${ref.name}" has no declared [data-ground="${ref.name}"] block in ${cssPath}. Declare [data-ground="${ref.name}"] { --ground-bg: ...; --ground-text: ...; --ground-scheme: light; } in ${cssPath} so design:tokens verifies its WCAG contrast, or remove "${ref.name}" from ${seedLabel}.`,
+      );
+      continue;
+    }
+    const tokens = declaredMap[ref.name] || {};
+    const missingTokens = ['--ground-bg', '--ground-text'].filter(token => !String(tokens[token] ?? '').trim());
+    if (missingTokens.length > 0) {
+      incompleteGrounds.push({ ...ref, missingTokens });
+      issues.push(
+        `Seed-to-CSS ground incomplete (${ref.source}): [data-ground="${ref.name}"] in ${cssPath} is missing ${missingTokens.join(' and ')}, so design:tokens cannot verify its WCAG contrast. Declare both --ground-bg and --ground-text inside [data-ground="${ref.name}"] in ${cssPath}.`,
       );
     }
   }
@@ -914,6 +924,7 @@ export function auditSeedGroundParity(css, { rootDir = '.', seedPath, seed, cssP
     declaredGrounds,
     referencedGrounds,
     missingGrounds,
+    incompleteGrounds,
     issues,
   };
 }

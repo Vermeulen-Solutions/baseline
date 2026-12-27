@@ -514,7 +514,8 @@
 	}
 
 	/* Derived surface and border tokens recompute per surface context. */
-	:where(html, [data-surface="dark"], [data-surface="light"], [data-ground]) {
+	:where(html, [data-surface="dark"], [data-surface="light"], [data-ground]),
+	:where([data-palette]) {
 		--color-elevated: color-mix(in oklch, var(--color-surface) 93%, var(--color-text) 7%);
 		--color-border-strong: color-mix(in oklch, var(--color-border) 68%, var(--color-text) 32%);
 		--color-action-subtle: color-mix(in oklch, var(--color-action) 12%, var(--color-surface));

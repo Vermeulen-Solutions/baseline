@@ -6,8 +6,16 @@
  * stays bounded to declared CSS tokens, named `[data-ground]` rules, and site-owned variants
  * in `src/styles/global.css`.
  */
+import {
+  SPACE_STEPS,
+  SPACE_PAIRS,
+  SEMANTIC_GAPS,
+  type LayoutGap,
+} from './layout-style.ts';
 import { publicLink } from './public-link.ts';
 import { highlightProblem } from './quotes.ts';
+
+const SAFE_GAP_TOKENS = new Set<string>(['none', ...SEMANTIC_GAPS, ...SPACE_STEPS, ...SPACE_PAIRS]);
 
 export const SECTION_SPACING_VALUES = ['default', 'medium', 'content', 'tight', 'pause', 'none'] as const;
 export type SectionBlockSpacing = (typeof SECTION_SPACING_VALUES)[number];
@@ -63,10 +71,13 @@ export function normalizeSectionGround(
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
 
-  if (allowedGrounds && allowedGrounds.length > 0) {
-    const allowed = allowedGrounds.some(
-      candidate => candidate === trimmed || (RESERVED_NEUTRAL_GROUNDS.has(lower) && candidate.toLowerCase() === lower) || ((lower === 'light' || lower === 'dark') && candidate.toLowerCase() === lower),
-    );
+  if (allowedGrounds !== undefined) {
+    const allowed = allowedGrounds.some(candidate => {
+      const clean = typeof candidate === 'string' ? candidate.trim() : '';
+      return clean === trimmed
+        || (RESERVED_NEUTRAL_GROUNDS.has(lower) && clean.toLowerCase() === lower)
+        || ((lower === 'light' || lower === 'dark') && clean.toLowerCase() === lower);
+    });
     if (!allowed) return {};
   }
 
@@ -113,10 +124,20 @@ export function normalizeSectionVariant(
   if (!isSafeSectionSlug(raw)) return undefined;
   const trimmed = raw.trim();
   if (RESERVED_NEUTRAL_VARIANTS.has(trimmed.toLowerCase())) return undefined;
-  if (allowedVariants && allowedVariants.length > 0 && !allowedVariants.includes(trimmed)) {
+  if (allowedVariants !== undefined && !allowedVariants.some(candidate => typeof candidate === 'string' && candidate.trim() === trimmed)) {
     return undefined;
   }
   return trimmed;
+}
+
+/**
+ * Normalizes a `<SectionBlock gap>` prop to a declared Baseline spacing token (`none`,
+ * semantic gaps, fluid space steps, or fluid pairs), rejecting raw CSS lengths and unsafe strings.
+ */
+export function normalizeSectionGap(raw: unknown): LayoutGap | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return SAFE_GAP_TOKENS.has(trimmed) ? (trimmed as LayoutGap) : undefined;
 }
 
 /** Normalizes a container width prop onto Baseline's three Container measures. */
@@ -241,14 +262,23 @@ export function verifyTestimonialItem(item: TestimonialProofItemLike): VerifiedT
   let sourceUrl: string | undefined;
   if (typeof item.source_url === 'string' && item.source_url.trim()) {
     const safe = publicLink(item.source_url.trim());
-    if (safe && /^https?:\/\//i.test(safe)) sourceUrl = safe;
+    let validHttpUrl = false;
+    if (safe && /^https?:\/\//i.test(safe)) {
+      try {
+        const parsed = new URL(safe);
+        validHttpUrl = (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname.length > 0;
+      } catch {
+        validHttpUrl = false;
+      }
+    }
+    if (validHttpUrl && safe) sourceUrl = safe;
     else problems.push('source_url must be a public http(s) URL');
   }
 
   let verifiedRating: number | undefined;
   if (item.rating !== undefined && item.rating !== null && item.rating !== '') {
     const numeric = Number(item.rating);
-    if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 5) {
+    if (!Number.isFinite(numeric) || numeric < 0.1 || numeric > 5) {
       problems.push('rating must be a number between 0.1 and 5');
     } else if (!sourceUrl) {
       problems.push('rating requires a verifiable public source_url (Stars.astro rule)');
@@ -387,6 +417,7 @@ export interface BaseSectionBlockBuilderOptions extends SectionPresentationOptio
 }
 
 const EMDASH_SLUG_RE = /^[a-z][a-z0-9_]{0,62}$/;
+const MAX_EMDASH_LABEL_LENGTH = 200;
 
 function assertEmDashSlug(slug: string, kind: string): string {
   const trimmed = slug.trim();
@@ -394,6 +425,20 @@ function assertEmDashSlug(slug: string, kind: string): string {
     throw new Error(`Invalid EmDash ${kind} slug "${slug}": expected lowercase letters, digits, and underscores starting with a letter.`);
   }
   return trimmed;
+}
+
+function assertEmDashLabel(label: string, kind: string): string {
+  if (typeof label !== 'string' || label.trim().length === 0 || label.length > MAX_EMDASH_LABEL_LENGTH) {
+    throw new Error(`Invalid EmDash ${kind} label: expected a non-empty string up to ${MAX_EMDASH_LABEL_LENGTH} characters.`);
+  }
+  return label;
+}
+
+function assertFiniteBound(value: number, name: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`Invalid ${name}: expected a finite number between ${min} and ${max}.`);
+  }
+  return Math.max(min, Math.min(max, Math.round(value)));
 }
 
 function dedupeSafeSlugs(values: readonly string[], kind: string): string[] {
@@ -480,9 +525,10 @@ function wrapBlockType(
   options: BaseSectionBlockBuilderOptions = {},
 ): EmDashBlockTypeDefinition {
   const slug = assertEmDashSlug(options.slug ?? defaultSlug, 'block type');
+  const label = assertEmDashLabel(options.label ?? defaultLabel, 'block type');
   const def: EmDashBlockTypeDefinition = {
     slug,
-    label: options.label ?? defaultLabel,
+    label,
     description: options.description ?? defaultDescription,
     category: options.category ?? 'sections',
     currentVersion: 1,
@@ -509,6 +555,9 @@ export function buildEditorialBandBlock(options: EditorialBandBlockOptions = {})
     options.mediaPositions ?? ['none', 'end', 'start', 'above', 'below'],
     'media_position',
   );
+  if (includeMedia && mediaPositions.length === 0) {
+    throw new Error('buildEditorialBandBlock requires at least one media_position option when includeMedia is enabled.');
+  }
 
   const fields: EmDashBlockField[] = [
     { slug: 'eyebrow', label: 'Eyebrow label', type: 'string', validation: { maxLength: 80 } },
@@ -566,11 +615,17 @@ export function buildCollectionListBlock(options: CollectionListBlockOptions = {
     options.sortOrders ?? ['newest', 'oldest', 'title_asc', 'title_desc'],
     'sort_order',
   );
+  if (sortOrders.length === 0) {
+    throw new Error('buildCollectionListBlock requires at least one sort_order option.');
+  }
   const displayStyles = dedupeSafeSlugs(
     options.displayStyles ?? ['grid', 'list', 'index', 'compact'],
     'display_style',
   );
-  const maxLimit = Math.max(1, Math.min(100, Math.round(options.maxLimit ?? 24)));
+  if (displayStyles.length === 0) {
+    throw new Error('buildCollectionListBlock requires at least one display_style option.');
+  }
+  const maxLimit = assertFiniteBound(options.maxLimit ?? 24, 'maxLimit', 1, 100);
 
   const fields: EmDashBlockField[] = [
     { slug: 'heading', label: 'Heading', type: 'string', required: true, validation: { maxLength: 160 } },
@@ -646,7 +701,7 @@ export interface TestimonialsProofBlockOptions extends BaseSectionBlockBuilderOp
  * verifiable public review source + rating fields.
  */
 export function buildTestimonialsProofBlock(options: TestimonialsProofBlockOptions = {}): EmDashBlockTypeDefinition {
-  const maxItems = Math.max(1, Math.min(50, Math.round(options.maxItems ?? 12)));
+  const maxItems = assertFiniteBound(options.maxItems ?? 12, 'maxItems', 1, 50);
   const subFields: EmDashBlockSubField[] = [
     { slug: 'quote', label: 'Quote (exact words, without quote marks)', type: 'text', required: true },
     { slug: 'highlight', label: 'Key phrase copied verbatim from quote', type: 'string' },
@@ -695,7 +750,7 @@ export interface FaqDisclosureBlockOptions extends BaseSectionBlockBuilderOption
  * native `<details name>` group, and optional Schema.org `FAQPage` JSON-LD opt-in flag.
  */
 export function buildFaqDisclosureBlock(options: FaqDisclosureBlockOptions = {}): EmDashBlockTypeDefinition {
-  const maxItems = Math.max(1, Math.min(100, Math.round(options.maxItems ?? 30)));
+  const maxItems = assertFiniteBound(options.maxItems ?? 30, 'maxItems', 1, 100);
   const fields: EmDashBlockField[] = [
     { slug: 'heading', label: 'Heading', type: 'string', required: true, validation: { maxLength: 160 } },
     { slug: 'intro', label: 'Introduction', type: 'text', validation: { maxLength: 400 } },
@@ -738,7 +793,7 @@ export interface PricingComparisonBlockOptions extends BaseSectionBlockBuilderOp
  * billing cadence, newline-separated feature list, and action link.
  */
 export function buildPricingComparisonBlock(options: PricingComparisonBlockOptions = {}): EmDashBlockTypeDefinition {
-  const maxTiers = Math.max(1, Math.min(12, Math.round(options.maxTiers ?? 6)));
+  const maxTiers = assertFiniteBound(options.maxTiers ?? 6, 'maxTiers', 1, 12);
   const fields: EmDashBlockField[] = [
     { slug: 'heading', label: 'Heading', type: 'string', required: true, validation: { maxLength: 160 } },
     { slug: 'intro', label: 'Introduction', type: 'text', validation: { maxLength: 400 } },
@@ -822,12 +877,15 @@ export function buildSectionBlocksField(
     throw new Error('buildSectionBlocksField requires at least one allowed block type.');
   }
   const validation: EmDashBlocksCollectionField['validation'] = { allowedTypes: unique };
-  if (options.minItems !== undefined) validation.minItems = Math.max(0, Math.round(options.minItems));
-  if (options.maxItems !== undefined) validation.maxItems = Math.max(1, Math.min(100, Math.round(options.maxItems)));
+  if (options.minItems !== undefined) validation.minItems = assertFiniteBound(options.minItems, 'minItems', 0, 100);
+  if (options.maxItems !== undefined) validation.maxItems = assertFiniteBound(options.maxItems, 'maxItems', 1, 100);
+  if (validation.minItems !== undefined && validation.maxItems !== undefined && validation.minItems > validation.maxItems) {
+    throw new Error(`Invalid blocks field bounds: minItems (${validation.minItems}) cannot exceed maxItems (${validation.maxItems}).`);
+  }
 
   const field: EmDashBlocksCollectionField = {
     slug: assertEmDashSlug(options.slug ?? 'sections', 'field'),
-    label: options.label ?? 'Page sections',
+    label: assertEmDashLabel(options.label ?? 'Page sections', 'field'),
     type: 'blocks',
     validation,
   };
@@ -862,15 +920,16 @@ export interface SectionChoiceConfigOptions {
   order?: readonly string[];
 }
 
-const DEFAULT_LOCALE_LABELS: Readonly<Record<string, { grounds: Readonly<Record<string, string>>; spacings: Readonly<Record<SectionBlockSpacing, string>> }>> = {
+const DEFAULT_LOCALE_LABELS: Readonly<Record<string, { shared: Readonly<Record<string, string>>; grounds: Readonly<Record<string, string>>; spacings: Readonly<Record<Exclude<SectionBlockSpacing, 'default'>, string>> }>> = {
   en: {
+    shared: {
+      default: 'Default',
+    },
     grounds: {
-      default: 'Page ground (default)',
       light: 'Light band',
       dark: 'Dark band',
     },
     spacings: {
-      default: 'Standard rhythm',
       medium: 'Medium spacing',
       content: 'Compact spacing',
       tight: 'Joined to section above',
@@ -879,16 +938,17 @@ const DEFAULT_LOCALE_LABELS: Readonly<Record<string, { grounds: Readonly<Record<
     },
   },
   fr: {
+    shared: {
+      default: 'Par défaut',
+    },
     grounds: {
-      default: 'Fond de page (par defaut)',
       light: 'Bande claire',
       dark: 'Bande sombre',
     },
     spacings: {
-      default: 'Rythme standard',
       medium: 'Espacement moyen',
       content: 'Espacement compact',
-      tight: 'Relie a la section precedente',
+      tight: 'Relié à la section précédente',
       pause: 'Pause visuelle avant la section',
       none: 'Sans marge externe',
     },
@@ -903,11 +963,13 @@ function baseLocaleCode(locale?: string): string {
 /**
  * Generates an `editor-ui` `ChoiceConfig` mapping ground, spacing, and variant slugs to plain
  * language in the editors' locale, so non-technical editors see "Warm paper band" instead of
- * raw CSS tokens.
+ * raw CSS tokens. Note that `editor-ui`'s `ChoiceConfig.labels` is a flat value-to-label map
+ * shared across fields, so `'default'` stays neutral unless explicitly overridden.
  */
 export function buildSectionChoiceConfig(options: SectionChoiceConfigOptions = {}): SectionChoiceConfig {
   const defaults = DEFAULT_LOCALE_LABELS[baseLocaleCode(options.locale)];
   const labels: Record<string, string> = {
+    ...defaults.shared,
     ...defaults.grounds,
     ...defaults.spacings,
     ...(options.grounds ?? {}),
@@ -1040,10 +1102,34 @@ const DEFAULT_ROLE_NAMES: Readonly<Record<SectionPolicyRole, string>> = {
  */
 export function sectionMapLocksFromPolicy(
   policy: SectionBlocksLockPolicyLike,
-  options: { roleNames?: Partial<Record<SectionPolicyRole, string>> } = {},
+  options: { roleNames?: Partial<Record<SectionPolicyRole, string>>; blockTypes?: readonly string[] } = {},
 ): Record<string, string> {
   const roleNames = { ...DEFAULT_ROLE_NAMES, ...(options.roleNames ?? {}) };
-  const locks: Record<string, string> = {};
+  // Group lock phrases per target and role so combined rules (such as lockPresentationOn +
+  // a structural rule on the same block type) format as one clean badge without repeating "(Admin)".
+  const byTarget = new Map<string, Map<string, Set<string>>>();
+
+  const addParts = (target: string, role: SectionPolicyRole, parts: readonly string[]) => {
+    const roleLabel = roleNames[role] ?? role;
+    let roleMap = byTarget.get(target);
+    if (!roleMap) {
+      roleMap = new Map();
+      byTarget.set(target, roleMap);
+    }
+    let phraseSet = roleMap.get(roleLabel);
+    if (!phraseSet) {
+      phraseSet = new Set();
+      roleMap.set(roleLabel, phraseSet);
+    }
+    for (const part of parts) phraseSet.add(part);
+  };
+
+  if (policy.allowReorderAll === false && options.blockTypes) {
+    const containerRole: SectionPolicyRole = policy.minRole ?? 'ADMIN';
+    for (const blockType of options.blockTypes) {
+      addParts(blockType, containerRole, ['Order locked']);
+    }
+  }
 
   for (const rule of policy.rules) {
     const target = rule.key ?? rule.type;
@@ -1061,8 +1147,18 @@ export function sectionMapLocksFromPolicy(
     }
 
     if (parts.length === 0) parts.push('Protected');
-    const summary = `${parts.join('; ')} (${roleNames[rule.minRole] ?? rule.minRole})`;
-    locks[target] = locks[target] ? `${locks[target]}; ${summary}` : summary;
+    addParts(target, rule.minRole, parts);
+  }
+
+  const locks: Record<string, string> = {};
+  for (const [target, roleMap] of byTarget) {
+    const segments: string[] = [];
+    for (const [roleLabel, phraseSet] of roleMap) {
+      // If "Structure locked" is present, omit redundant "Order locked" or "Cannot delete" for the same role.
+      const phrases = [...phraseSet].filter(p => !(phraseSet.has('Structure locked') && (p === 'Order locked' || p === 'Cannot delete')));
+      segments.push(`${phrases.join('; ')} (${roleLabel})`);
+    }
+    locks[target] = segments.join('; ');
   }
 
   return locks;
@@ -1108,8 +1204,9 @@ export function buildSectionMapConfig(options: SectionMapConfigBuilderOptions = 
   }
   Object.assign(blockLabels, options.blockLabels ?? {});
 
+  const blockSlugs = (options.blocks ?? []).map(b => b.slug);
   const locks: Record<string, string> = {
-    ...(options.policy ? sectionMapLocksFromPolicy(options.policy, { roleNames: options.roleNames }) : {}),
+    ...(options.policy ? sectionMapLocksFromPolicy(options.policy, { roleNames: options.roleNames, blockTypes: blockSlugs }) : {}),
     ...(options.locks ?? {}),
   };
 

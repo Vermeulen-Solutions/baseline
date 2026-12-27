@@ -4,6 +4,7 @@ import Section from './Section.astro';
 import Container from './Container.astro';
 import type { LayoutGap } from '../lib/layout-style';
 import {
+	normalizeSectionGap,
 	resolveSectionBlockProps,
 	type SectionBlockSpacing,
 	type SectionBlockWidth,
@@ -63,7 +64,7 @@ const {
 	...rawRest
 } = Astro.props;
 
-// Never allow raw CMS spreads to smuggle inline CSS or bypass bounded ground/rhythm contracts.
+// Never allow raw CMS spreads to smuggle inline CSS or bypass bounded ground/rhythm/landmark contracts.
 const {
 	style: _ignoredStyle,
 	'data-ground': _ignoredGround,
@@ -72,6 +73,9 @@ const {
 	'data-pause': _ignoredPause,
 	'data-join': _ignoredJoin,
 	'data-block-variant': _ignoredVariant,
+	'data-palette': _ignoredPalette,
+	'data-layout': _ignoredLayout,
+	'aria-labelledby': _ignoredAriaLabelledBy,
 	'aria-label': rawAriaLabel,
 	...rest
 } = rawRest as Record<string, unknown>;
@@ -86,6 +90,8 @@ const resolved = resolveSectionBlockProps({
 	id,
 	labelledBy,
 });
+
+const safeGap = normalizeSectionGap(gap);
 
 const ariaLabel = !resolved.labelledBy
 	? (typeof label === 'string' && label.trim()
@@ -108,11 +114,11 @@ const ariaLabel = !resolved.labelledBy
 	data-join={resolved.dataJoin}
 	data-block-variant={resolved.dataBlockVariant}
 	layout={!container ? layout : undefined}
-	gap={!container ? gap : undefined}
+	gap={!container ? safeGap : undefined}
 	class:list={['section-block', className, classes]}
 >
 	{container ? (
-		<Container width={resolved.width} breakout={breakout} gap={gap} layout={layout}>
+		<Container width={resolved.width} breakout={breakout} gap={safeGap} layout={layout}>
 			<slot />
 		</Container>
 	) : (

@@ -9,16 +9,17 @@ The site section kit gives EmDash and static sites an opt-in, token-bound wrappe
 | Prop | Accepted values | Rendered HTML / CSS contract |
 | --- | --- | --- |
 | `ground` | `'default'`, `'none'`, `'surface'`, `'light'`, `'dark'`, or a site-declared `[data-ground]` slug | Neutral values omit both attributes; `'light'` / `'dark'` emit `data-surface`; declared slugs emit `data-ground="<slug>"` |
-| `allowedGrounds` | Optional allowlist of slugs | Drops any `ground` outside the list |
+| `allowedGrounds` | Optional allowlist of slugs | Drops any `ground` outside the list (passing `[]` disables all non-default grounds) |
 | `spacing` | `'default'`, `'medium'`, `'content'`, `'tight'`, `'pause'`, `'none'` | Maps onto `<Section spacing>`, `data-pause`, or `data-join="tight"` |
 | `variant` | Bounded token slug (`[a-zA-Z0-9_-]`) | Emits `data-block-variant="<slug>"` (`'default'` / `'none'` omitted) |
-| `allowedVariants` | Optional allowlist of variant slugs | Drops any `variant` outside the list |
+| `allowedVariants` | Optional allowlist of variant slugs | Drops any `variant` outside the list (passing `[]` disables all variants) |
 | `width` | `'reading'`, `'content'` (default), `'wide'` | Forwarded to `<Container width>` |
+| `gap` | Declared Baseline gap token (`'none'`, semantic gap, or fluid space step/pair) | Forwarded to `<Container>` (or `<Section>` when `container={false}`); raw CSS lengths are dropped |
 | `breakout` | `boolean` (default `false`) | Switches `<Container>` to `.content-grid` editorial breakout tracks |
 | `container` | `boolean` (default `true`) | Set `false` for full-bleed stages (such as `MediaStage`) that own their own inner container |
 | `labelledBy` / `label` | Heading ID or fallback accessible name | Sets `aria-labelledby` (or `aria-label` when no heading ID is supplied) |
 
-Arbitrary CSS, raw colours (`#fff`, `oklch(...)`, `rgb(...)`), whitespace, and raw `style` / `data-ground` / `data-surface` / `data-spacing` / `data-pause` / `data-join` / `data-block-variant` spreads are rejected or stripped so CMS values cannot bypass the site stylesheet.
+Arbitrary CSS, raw colours (`#fff`, `oklch(...)`, `rgb(...)`), raw `gap` lengths, whitespace, and raw `style` / `aria-labelledby` / `data-ground` / `data-surface` / `data-spacing` / `data-pause` / `data-join` / `data-block-variant` / `data-palette` / `data-layout` spreads are rejected or stripped so CMS values cannot bypass the site stylesheet.
 
 ```astro
 ---
@@ -144,4 +145,4 @@ Sites that need bounded seasonal or campaign themes in CMS settings without expo
 }
 ```
 
-`npm run design:tokens` detects every declared `[data-palette="<name>"]` block automatically, audits its WCAG AA contrast pairs (`text-on-page`, `text-on-surface`, `muted-on-page`, `muted-on-surface`, `on-action-on-action`, `action-on-page`, `link-on-page`, `link-on-surface`, `focus-on-page`, plus dark-surface pairs when declared), fails on any contrast violation with an exact lightness-only fix suggestion, and exposes the full breakdown under `palettes` in `--json`. Keep the neutral starter `src/styles/global.css` free of invented palettes; declare palettes only inside a real site's calibrated stylesheet.
+`npm run design:tokens` detects every declared `[data-palette="<name>"]` block automatically (including nested `&[data-surface="dark"]`, reversed `[data-surface="dark"][data-palette="<name>"]`, `:where(...)`, and unquoted attribute selectors), audits its WCAG AA contrast pairs (`text-on-page`, `text-on-surface`, `muted-on-page`, `muted-on-surface`, `on-action-on-action`, `action-on-page`, `link-on-page`, `link-on-surface`, `focus-on-page`, plus dark-surface pairs when declared), fails on any contrast violation with an exact lightness-only fix suggestion, and exposes the full breakdown under `palettes` in `--json`. Keep the neutral starter `src/styles/global.css` free of invented palettes; declare palettes only inside a real site's calibrated stylesheet.

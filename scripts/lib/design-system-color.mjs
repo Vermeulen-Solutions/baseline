@@ -104,16 +104,65 @@ export function colorLuminance(rawValue) {
 //   /* @contrast-pair --color-on-supporter on #6a9762 min 4.5 */
 //   /* @contrast-pair --color-on-turf on --color-turf-stripe */
 // The background may be a token or a literal colour (a stop of the ground); min defaults to 4.5.
+const GROUND_SELECTOR = /^\[data-ground=(?:(?<q>["'])(?<name>[\w-]+)\k<q>|(?<bare>[\w-]+))\]$/;
+const PALETTE_BASE_SELECTOR = /^(?:html|:root)?\[data-palette=(?:(?<q>["'])(?<name>[\w-]+)\k<q>|(?<bare>[\w-]+))\]$/;
+const PALETTE_DARK_AFTER_SELECTOR = /^(?:html|:root)?\[data-palette=(?:(?<q1>["'])(?<name>[\w-]+)\k<q1>|(?<bare>[\w-]+))\](?:\[data-surface=(?:(?<q2>["'])dark\k<q2>|dark)\]|\s+\[data-surface=(?:(?<q3>["'])dark\k<q3>|dark)\])$/;
+const PALETTE_DARK_BEFORE_SELECTOR = /^(?:html|:root)?\[data-surface=(?:(?<q1>["'])dark\k<q1>|dark)\]\[data-palette=(?:(?<q2>["'])(?<name>[\w-]+)\k<q2>|(?<bare>[\w-]+))\]$/;
+
+function splitTopLevelCommas(selector) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      parts.push(selector.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = selector.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function expandWhere(selector) {
+  const trimmed = selector.trim();
+  const match = trimmed.match(/:where\(([^()]+)\)/);
+  if (!match) return [trimmed];
+  const prefix = trimmed.slice(0, match.index);
+  const suffix = trimmed.slice(match.index + match[0].length);
+  return splitTopLevelCommas(match[1]).flatMap(inner => expandWhere(`${prefix}${inner}${suffix}`));
+}
+
+function resolveRuleSelectors(node) {
+  const ownParts = splitTopLevelCommas(node.selector).flatMap(expandWhere);
+  if (node.parent?.type !== 'rule') return ownParts;
+  const parentParts = resolveRuleSelectors(node.parent);
+  const combined = [];
+  for (const parentPart of parentParts) {
+    for (const childPart of ownParts) {
+      if (childPart.includes('&')) combined.push(childPart.replaceAll('&', parentPart).replace(/\s+/g, ' ').trim());
+      else combined.push(`${parentPart} ${childPart}`.replace(/\s+/g, ' ').trim());
+    }
+  }
+  return combined;
+}
+
 /** The site's named grounds: each `[data-ground="name"]` rule in global.css and its --ground-* values. */
 export function groundScopes(css) {
   const grounds = {};
   postcss.parse(css).walkRules(node => {
-    const name = node.selector.trim().match(/^\[data-ground=(["'])([\w-]+)\1\]$/)?.[2];
-    if (!name) return;
-    grounds[name] ??= {};
-    for (const decl of node.nodes || []) {
-      if (decl.type === 'decl' && (decl.prop.startsWith('--ground-') || decl.prop === '--color-action' || decl.prop === '--color-on-action')) {
-        grounds[name][decl.prop] = decl.value;
+    for (const part of resolveRuleSelectors(node)) {
+      const match = part.match(GROUND_SELECTOR);
+      const name = match?.groups?.name ?? match?.groups?.bare;
+      if (!name) continue;
+      grounds[name] ??= {};
+      for (const decl of node.nodes || []) {
+        if (decl.type === 'decl' && (decl.prop.startsWith('--ground-') || decl.prop === '--color-action' || decl.prop === '--color-on-action')) {
+          grounds[name][decl.prop] = decl.value;
+        }
       }
     }
   });
@@ -150,30 +199,23 @@ export function groundContrastPairs(css, defaults) {
   return pairs;
 }
 
-const PALETTE_BASE_SELECTOR = /^(?:html|:root)?\[data-palette=(["'])([\w-]+)\1\]$/;
-const PALETTE_DARK_SELECTOR = /^(?:html|:root)?\[data-palette=(["'])([\w-]+)\1\](?:\[data-surface=(["'])dark\3\]|\s+\[data-surface=(["'])dark\4\])$/;
-
-function unwrapWhere(selector) {
-  const trimmed = selector.trim();
-  const match = trimmed.match(/^:where\(([\s\S]+)\)$/);
-  return match ? match[1].trim() : trimmed;
-}
-
 /**
  * Site-declared curated brand palette presets: each `html[data-palette="name"]` or `[data-palette="name"]`
- * rule (and optional dark-surface pairing) in `global.css` with its custom property overrides.
+ * rule (and optional dark-surface pairing, including CSS nesting and reversed attribute order) in
+ * `global.css` with its custom property overrides.
  */
 export function paletteScopes(css) {
   const palettes = {};
   postcss.parse(css).walkRules(node => {
-    for (const rawPart of node.selector.split(',')) {
-      const part = unwrapWhere(rawPart);
+    for (const part of resolveRuleSelectors(node)) {
       const baseMatch = part.match(PALETTE_BASE_SELECTOR);
-      const darkMatch = !baseMatch ? part.match(PALETTE_DARK_SELECTOR) : null;
-      const name = baseMatch?.[2] ?? darkMatch?.[2];
+      const darkAfterMatch = !baseMatch ? part.match(PALETTE_DARK_AFTER_SELECTOR) : null;
+      const darkBeforeMatch = !baseMatch && !darkAfterMatch ? part.match(PALETTE_DARK_BEFORE_SELECTOR) : null;
+      const matched = baseMatch ?? darkAfterMatch ?? darkBeforeMatch;
+      const name = matched?.groups?.name ?? matched?.groups?.bare;
       if (!name) continue;
       palettes[name] ??= { base: {}, dark: {} };
-      const target = darkMatch ? palettes[name].dark : palettes[name].base;
+      const target = (darkAfterMatch || darkBeforeMatch) ? palettes[name].dark : palettes[name].base;
       for (const decl of node.nodes || []) {
         if (decl.type === 'decl' && decl.prop.startsWith('--')) {
           target[decl.prop] = decl.value;
@@ -215,6 +257,12 @@ export function paletteContrastPairs(css, defaults, darkTokens = {}) {
         { id: `palette ${name} dark:link-on-surface`, palette: name, fg: '--color-link', bg: '--color-surface', scope: darkScope, min: 4.5 },
         { id: `palette ${name} dark:focus-on-surface`, palette: name, fg: '--color-focus', bg: '--color-surface', scope: darkScope, min: 3.0 },
       );
+      if (Object.hasOwn(entry.dark, '--color-action') || Object.hasOwn(entry.dark, '--color-on-action')) {
+        pairs.push(
+          { id: `palette ${name} dark:on-action-on-action`, palette: name, fg: '--color-on-action', bg: '--color-action', scope: darkScope, min: 4.5 },
+          { id: `palette ${name} dark:action-on-surface`, palette: name, fg: '--color-action', bg: '--color-surface', scope: darkScope, min: 3.0 },
+        );
+      }
     }
   }
   return pairs;
