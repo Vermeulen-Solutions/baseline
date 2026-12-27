@@ -447,6 +447,7 @@
           this.style.setProperty('--br-toolbar-h', '0px');
           this._postShellState();
           this._runDiagnostics();
+          this._postMotionInfo();
           return;
         }
         if (data.type !== 'baseline-review:cmd') return;
@@ -490,6 +491,7 @@
         else if (act === 'remix-clear') this._clearRemixHover();
         else if (act === 'state-preview') this._setStatePreview(data.state || {});
         else if (act === 'read-sections') this._postSections();
+        else if (act === 'read-motion-info') this._postMotionInfo();
         else if (act === 'capture-section-dna') this._postSectionDna(data.selector, data.label || '');
         else if (act === 'apply-order') this._applySectionOrder(data.order || []);
         else if (act === 'reset-order') this._resetSectionOrder();
@@ -551,9 +553,15 @@
         else if (act === 'highlight-overflow') this._highlightOverflow();
         else if (act === 'scroll-ratio' && typeof data.ratio === 'number') {
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const clampedRatio = Math.max(0, Math.min(1, data.ratio));
           this._suppressScrollEcho = true;
-          this._scrollToY(Math.max(0, Math.min(1, data.ratio)) * max, { immediate: true });
-          window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
+          this._scrollToY(clampedRatio * max, { immediate: true });
+          if (document.querySelector('[data-shader-surface]')) {
+            try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
+          }
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
+          });
         }
         this._postShellState();
       };
@@ -1522,9 +1530,62 @@
 
       const cssLines = [];
       if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
+      if (mood.compass === true && mood.colors && typeof mood.colors === 'object') {
+        const safeHex = (val) => (/^#[0-9a-f]{6}$/i.test(String(val ?? '')) ? String(val) : '');
+        const pageBg = safeHex(mood.colors['--color-page']);
+        const textCol = safeHex(mood.colors['--color-text']);
+        const mutedCol = safeHex(mood.colors['--color-muted']);
+        const surfaceBg = safeHex(mood.colors['--color-surface']);
+        const borderCol = safeHex(mood.colors['--color-border']);
+        const actBg = safeHex(mood.colors['--color-action']);
+        const onAct = safeHex(mood.colors['--color-on-action']);
+        if (rootVars.length) {
+          cssLines.push(`html[data-surface], html[data-palette] { ${rootVars.join(' ')} }`);
+        }
+        const bodyProps = [];
+        if (pageBg) bodyProps.push(`background-color: ${pageBg} !important;`);
+        if (textCol) bodyProps.push(`color: ${textCol} !important;`);
+        if (bodyProps.length) cssLines.push(`html, body { ${bodyProps.join(' ')} }`);
+        // Override named [data-ground] / [data-surface] hero and bands so real Baseline pages diverge across all 4 cards.
+        const heroVars = [];
+        if (pageBg) heroVars.push(`--ground-bg: ${pageBg} !important;`, `--color-surface: ${pageBg} !important;`, `background-color: ${pageBg} !important;`);
+        if (textCol) heroVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+        if (mutedCol) heroVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+        if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (heroVars.length) {
+          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+        }
+        const bandVars = [];
+        if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
+        if (textCol) bandVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+        if (mutedCol) bandVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+        if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (bandVars.length) {
+          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+        }
+        if (surfaceBg || borderCol) {
+          const surfProps = [];
+          if (surfaceBg) surfProps.push(`background-color: ${surfaceBg} !important;`);
+          if (borderCol) surfProps.push(`border-color: ${borderCol} !important;`);
+          cssLines.push(`:where(article, .card, [data-surface="elevated"], [data-surface="card"]) { ${surfProps.join(' ')} }`);
+        }
+        if (actBg) {
+          cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
+        }
+      }
       if (fontSpec) {
         if (fontSpec.body) cssLines.push(`body { font-family: ${fontSpec.body} !important; }`);
         if (fontSpec.display) cssLines.push(`h1, h2, h3 { font-family: ${fontSpec.display} !important; }`);
+      }
+      const dwNum = Number(mood.displayWeight);
+      const dtStr = typeof mood.displayTracking === 'string' && /^-?\d+(?:\.\d+)?(?:em|px)$/.test(mood.displayTracking.trim())
+        ? mood.displayTracking.trim()
+        : '';
+      if ((Number.isFinite(dwNum) && dwNum >= 300 && dwNum <= 900) || dtStr) {
+        const headProps = [];
+        if (Number.isFinite(dwNum) && dwNum >= 300 && dwNum <= 900) headProps.push(`font-weight: ${Math.round(dwNum / 100) * 100} !important;`);
+        if (dtStr) headProps.push(`letter-spacing: ${dtStr} !important;`);
+        if (headProps.length) cssLines.push(`h1, h2 { ${headProps.join(' ')} }`);
       }
 
       // Display scale dial (safe on clamp() values by scaling captured baseline px)
@@ -1686,21 +1747,76 @@
       return this._sectionSnapshot.nodes;
     }
 
-    _postSections() {
+    _collectSectionEntries() {
       const snapshotNodes = this._ensureSectionSnapshot();
       const connected = snapshotNodes.filter((el) => el.isConnected);
       const nodes = connected.length === snapshotNodes.length && connected.length > 0
         ? connected
         : this._pageSectionNodes().filter((el) => el.isConnected);
-      const sections = nodes.map((el, idx) => {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      return nodes.map((el, idx) => {
         const ctx = sectionContextFor(el);
+        const r = el.getBoundingClientRect();
+        const topPx = Math.max(0, Math.round(r.top + window.scrollY));
+        const ratio = Math.max(0, Math.min(1, Math.round((topPx / maxScroll) * 1000) / 1000));
         return {
           selector: ctx.sectionSelector || selectorFor(el),
           label: ctx.sectionLabel || `Section ${idx + 1}`,
+          topPx,
+          ratio,
         };
       });
+    }
+
+    _postSections() {
+      const sections = this._collectSectionEntries();
       try {
         window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
+      } catch {}
+      this._postMotionInfo(sections);
+    }
+
+    _postMotionInfo(precomputedSections = null) {
+      if (!this._shellHosted) return;
+      const rootEl = document.documentElement;
+      const cs = typeof window.getComputedStyle === 'function' && rootEl ? window.getComputedStyle(rootEl) : null;
+      const motionTokens = [];
+      if (cs) {
+        for (const prop of ['--motion-scrub', '--motion-parallax', '--lenis-lerp']) {
+          const val = cs.getPropertyValue(prop).trim();
+          if (val) motionTokens.push(prop);
+        }
+      }
+      const hasMotionRuntime = Boolean(
+        window.__baselineMotion
+        || window.gsap
+        || window.smoothScroll
+        || rootEl?.dataset?.motionReady === 'true'
+        || rootEl?.classList?.contains('motion-prep')
+        || rootEl?.classList?.contains('lenis')
+        || document.querySelector('[data-motion-opening], [data-z-sandwich], [data-shader-surface], [data-curtain-stack]'),
+      );
+      const hasMotionTokens = motionTokens.length > 0;
+      const maxScrollY = Math.max(0, (rootEl?.scrollHeight || 0) - window.innerHeight);
+      const scrollY = Math.max(0, Math.round(window.scrollY || 0));
+      const ratio = maxScrollY > 0 ? Math.max(0, Math.min(1, scrollY / maxScrollY)) : 0;
+      const sections = Array.isArray(precomputedSections) ? precomputedSections : this._collectSectionEntries();
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:motion-info',
+          route: currentRoute(),
+          pane: this._paneName || 'single',
+          hasMotionRuntime,
+          hasMotionTokens,
+          motionTokens,
+          maxScrollY,
+          scrollY,
+          ratio,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          motionSpeed: this.state?.motionSpeed || 1,
+          motionPaused: Boolean(this.state?.motionPaused),
+          sections,
+        }, window.location.origin);
       } catch {}
     }
 
@@ -3903,9 +4019,34 @@
         }
       };
 
+      let lastMotionMetrics = '';
+      let motionInfoTimer = 0;
+      const scheduleMotionInfo = (force = false) => {
+        if (!this._shellHosted) return;
+        const rootEl = document.documentElement;
+        const sig = `${window.innerWidth}x${window.innerHeight}:${rootEl?.scrollHeight || 0}`;
+        if (!force && sig === lastMotionMetrics) return;
+        lastMotionMetrics = sig;
+        if (motionInfoTimer) window.clearTimeout(motionInfoTimer);
+        motionInfoTimer = window.setTimeout(() => {
+          motionInfoTimer = 0;
+          this._postMotionInfo();
+        }, 80);
+      };
       const onScrollOrResize = () => {
         if (this._drag?.active) updateRegionDragBox(this._drag);
         this._scheduleLayout();
+      };
+      const onResizeMetrics = () => {
+        onScrollOrResize();
+        scheduleMotionInfo(false);
+      };
+      const onMotionReady = () => {
+        onScrollOrResize();
+        if (Math.abs((this.state?.motionSpeed ?? 1) - 1) > 0.005) {
+          this._setMotionSpeed(this.state.motionSpeed);
+        }
+        scheduleMotionInfo(true);
       };
       const onRouteChange = () => {
         this.state.activeId = null;
@@ -3914,6 +4055,7 @@
         this._setSendPopover(false);
         this._closeComposer();
         this._renderAll();
+        scheduleMotionInfo(true);
       };
 
       window.addEventListener('pointermove', onPointerMove, true);
@@ -3927,19 +4069,20 @@
       window.addEventListener('keyup', onKeyUp, true);
       window.addEventListener('blur', onWinBlur);
       window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
-      window.addEventListener('resize', onScrollOrResize, { passive: true });
+      window.addEventListener('resize', onResizeMetrics, { passive: true });
       window.addEventListener('baseline:lenis', onScrollOrResize);
-      window.addEventListener('baseline:motion-ready', onScrollOrResize);
+      window.addEventListener('baseline:motion-ready', onMotionReady);
       window.addEventListener('popstate', onRouteChange);
       document.addEventListener('astro:page-load', onRouteChange);
 
       let ro = null;
       if (typeof ResizeObserver !== 'undefined') {
-        ro = new ResizeObserver(onScrollOrResize);
+        ro = new ResizeObserver(onResizeMetrics);
         ro.observe(document.documentElement);
       }
 
       this._cleanupGlobal = () => {
+        if (motionInfoTimer) { window.clearTimeout(motionInfoTimer); motionInfoTimer = 0; }
         window.removeEventListener('pointermove', onPointerMove, true);
         window.removeEventListener('pointerdown', onPointerDownCapture, true);
         window.removeEventListener('mousedown', onPointerDownCapture, true);
@@ -3951,9 +4094,9 @@
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onWinBlur);
         window.removeEventListener('scroll', onScrollOrResize, true);
-        window.removeEventListener('resize', onScrollOrResize);
+        window.removeEventListener('resize', onResizeMetrics);
         window.removeEventListener('baseline:lenis', onScrollOrResize);
-        window.removeEventListener('baseline:motion-ready', onScrollOrResize);
+        window.removeEventListener('baseline:motion-ready', onMotionReady);
         window.removeEventListener('popstate', onRouteChange);
         document.removeEventListener('astro:page-load', onRouteChange);
         if (ro) ro.disconnect();
@@ -4212,17 +4355,56 @@
       const next = Number(speed);
       if (!Number.isFinite(next) || next < 0.1 || next > 16) return;
       this.state.motionSpeed = next;
+      if (next !== 1) {
+        try { document.documentElement.dataset.baselineMotionSpeed = String(next); } catch {}
+      } else {
+        try { delete document.documentElement.dataset.baselineMotionSpeed; } catch {}
+      }
       for (const tl of this._gsapTimelines()) {
         try {
           if (typeof tl.timeScale === 'function') tl.timeScale(next);
         } catch {}
       }
-      try {
-        for (const anim of document.getAnimations?.() || []) {
-          const target = anim.effect?.target;
-          if (target instanceof Element && (target === this || this.contains(target))) continue;
-          try { anim.playbackRate = next; } catch {}
+      const applyAnimRate = () => {
+        try {
+          for (const anim of document.getAnimations?.() || []) {
+            const target = anim.effect?.target;
+            if (target instanceof Element && (target === this || this.contains(target))) continue;
+            try { anim.playbackRate = next; } catch {}
+          }
+        } catch {}
+      };
+      applyAnimRate();
+      // Catch newly-started CSS transitions and @keyframes animations cleanly via WAAPI playbackRate
+      // without mutating :root --duration-* custom properties (which would double-slow var(--duration-*)
+      // transitions to speed^2 and corrupt Tune slider readings).
+      const existingSlowStyle = document.querySelector('style[data-baseline-review-slowmo]');
+      if (existingSlowStyle) existingSlowStyle.remove();
+      if (Math.abs(next - 1) > 0.005) {
+        if (!this._onSlowMoAnimStart) {
+          this._onSlowMoAnimStart = (ev) => {
+            const t = ev.target;
+            if (t instanceof Element && (t === this || this.contains(t))) return;
+            const rate = this.state.motionSpeed;
+            if (!Number.isFinite(rate) || Math.abs(rate - 1) <= 0.005) return;
+            try {
+              for (const anim of t?.getAnimations?.() || []) {
+                try { anim.playbackRate = rate; } catch {}
+              }
+            } catch {}
+          };
+          document.addEventListener('transitionrun', this._onSlowMoAnimStart, true);
+          document.addEventListener('animationstart', this._onSlowMoAnimStart, true);
         }
+      } else {
+        if (this._onSlowMoAnimStart) {
+          document.removeEventListener('transitionrun', this._onSlowMoAnimStart, true);
+          document.removeEventListener('animationstart', this._onSlowMoAnimStart, true);
+          this._onSlowMoAnimStart = null;
+        }
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('baseline:motion-speed', { detail: { speed: next } }));
       } catch {}
       this._postShellState();
     }

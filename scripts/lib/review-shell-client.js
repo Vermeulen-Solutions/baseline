@@ -1,5 +1,6 @@
 (() => {
   const __BR_CFG__ = window.__BR_CONFIG__ || {};
+  const stageCol = document.getElementById('stage-col');
   const stage = document.getElementById('stage');
   const stageFit = document.getElementById('stage-fit');
   const frameWrap = document.getElementById('frame-wrap');
@@ -82,6 +83,35 @@
   const remixCompareExitBtn = document.getElementById('remix-compare-exit');
   const remixCompareWidthBtns = Array.from(document.querySelectorAll('[data-compare-w]'));
   const inspectFocalBtn = document.getElementById('inspect-focal-btn');
+  const inspectScrubberBtn = document.getElementById('inspect-scrubber-btn');
+  const compassStage = document.getElementById('compass-stage');
+  const compassStepLabel = document.getElementById('compass-step-label');
+  const compassResetBtn = document.getElementById('compass-reset-btn');
+  const compassExitBtn = document.getElementById('compass-exit-btn');
+  const compassWidthBtns = Array.from(document.querySelectorAll('[data-compass-w]'));
+  const compassPad = document.getElementById('compass-pad');
+  const compassPadRing = document.getElementById('compass-pad-ring');
+  const compassPuck = document.getElementById('compass-puck');
+  const compassCoordReadout = document.getElementById('compass-coord-readout');
+  const compassLineage = document.getElementById('compass-lineage');
+  const compassNudgesEl = document.getElementById('compass-nudges');
+  const compassClearNudgesBtn = document.getElementById('compass-clear-nudges');
+  const compassWinnerName = document.getElementById('compass-winner-name');
+  const compassWinnerWcag = document.getElementById('compass-winner-wcag');
+  const compassWinnerSwatches = document.getElementById('compass-winner-swatches');
+  const compassWinnerDesc = document.getElementById('compass-winner-desc');
+  const compassPromoteBtn = document.getElementById('compass-promote-btn');
+  const compassGrid = document.getElementById('compass-grid');
+  const compassOpenBtn = document.getElementById('compass-open-btn');
+  const harnessCompassBtn = document.getElementById('harness-compass-btn');
+  const motionScrubber = document.getElementById('motion-scrubber');
+  const scrubberPlayBtn = document.getElementById('scrubber-play-btn');
+  const scrubberSpeedBtns = Array.from(document.querySelectorAll('[data-motion-speed]'));
+  const scrubberPctEl = document.getElementById('scrubber-pct');
+  const scrubberSecLabel = document.getElementById('scrubber-sec-label');
+  const scrubberRange = document.getElementById('scrubber-range');
+  const scrubberMarkersEl = document.getElementById('scrubber-markers');
+  const scrubberPinBtn = document.getElementById('scrubber-pin-btn');
   const settledDnaSection = document.getElementById('settled-dna-section');
   const settledDnaTitle = document.getElementById('settled-dna-title');
   const settledDnaList = document.getElementById('settled-dna-list');
@@ -151,6 +181,24 @@
   let remixCompareResizeObserver = null;
   let remixCompareSignature = '';
   const remixCompareFrames = new Map();
+  let compassMode = false;
+  let compassWidth = 1440;
+  let compassResizeObserver = null;
+  const compassFrames = new Map();
+  let promotedCompassMood = null;
+  let motionScrubberOverride = null; // null = auto-gate, true/false = manual Inspect toggle
+  let frameMotionDetected = false;
+  let scrubberPct = 0;
+  let scrubberMotionSpeed = 1;
+  let scrubberMotionPaused = false;
+  let scrubberSections = [];
+  let scrubberMaxScrollY = 0;
+  let scrubberMotionInfoLoaded = false;
+  let scrubberDragging = false;
+  let pendingScrubPct = null;
+  let scrubberViewport = { width: 1440, height: 900 };
+  let scrubberPlayRaf = 0;
+  let scrubberPlayLastTs = 0;
   let selectedRoundId = null;
   let storedRounds = [];
   let settledSections = [];
@@ -230,6 +278,22 @@
     || moodState.radiusToken
     || moodState.fontPair
   );
+  const hasAnyLiveMood = () => hasActiveMood() || Boolean(promotedCompassMood);
+  const effectiveMoodPayload = () => {
+    if (!promotedCompassMood) return moodState;
+    if (!hasActiveMood()) return promotedCompassMood;
+    return {
+      ...promotedCompassMood,
+      colors: { ...(promotedCompassMood.colors || {}), ...(moodState.colors || {}) },
+      displayScale: Math.abs((moodState.displayScale || 1) - 1) > 0.005 ? moodState.displayScale : promotedCompassMood.displayScale,
+      rhythmScale: Math.abs((moodState.rhythmScale || 1) - 1) > 0.005 ? moodState.rhythmScale : promotedCompassMood.rhythmScale,
+      radiusPx: moodState.radiusPx !== null ? moodState.radiusPx : promotedCompassMood.radiusPx,
+      ...(moodState.displayToken ? { displayToken: moodState.displayToken } : {}),
+      ...(moodState.rhythmToken ? { rhythmToken: moodState.rhythmToken } : {}),
+      ...(moodState.radiusToken ? { radiusToken: moodState.radiusToken } : {}),
+      fontSpec: moodState.fontSpec || promotedCompassMood.fontSpec,
+    };
+  };
   const postToFrame = (f, msg) => {
     if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
@@ -266,6 +330,9 @@
       } else {
         postToFrame(targetFrame, { type: 'baseline-review:cmd', action: cmd, enabled: pressed });
       }
+    }
+    if (scrubberMotionSpeed !== 1) {
+      postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'motion-speed', speed: scrubberMotionSpeed });
     }
   };
   const syncActiveToolsAcrossFrames = () => {
@@ -350,9 +417,10 @@
     }
     renderStagingStrips();
   };
-  for (const t of tabs) t.addEventListener('click', () => selectTab(t.dataset.tab));
+  for (const t of tabs) t.addEventListener('click', () => { closePops(); selectTab(t.dataset.tab); });
   if (tuneToggle) {
     tuneToggle.addEventListener('click', () => {
+      closePops();
       if (activeTab === 'design' && railOpen) selectTab(lastMainTab || 'notes');
       else selectTab('design');
     });
@@ -392,7 +460,7 @@
   };
 
   const syncFit = () => {
-    if (viewMode === 'site' || roundCompareMode || remixCompareMode) return;
+    if (viewMode === 'site' || roundCompareMode || remixCompareMode || compassMode) return;
     if (dualMode) {
       if (dualStage.hidden || stage.clientWidth < 100) return;
       stageFit.style.width = '';
@@ -468,21 +536,22 @@
     if (viewSiteBtn) viewSiteBtn.setAttribute('aria-pressed', String(inSite));
     if (pageVpSeg) pageVpSeg.hidden = inSite;
     if (siteDensitySeg) siteDensitySeg.hidden = !inSite;
-    if (modePill) modePill.hidden = inSite || roundCompareMode || remixCompareMode;
+    if (modePill) modePill.hidden = inSite || roundCompareMode || remixCompareMode || compassMode;
     for (const db of densityBtns) db.setAttribute('aria-pressed', String(db.dataset.density === siteDensity));
-    sizeLabel.hidden = !inSite && (dualMode || roundCompareMode || remixCompareMode);
+    sizeLabel.hidden = !inSite && (dualMode || roundCompareMode || remixCompareMode || compassMode);
     sizeLabel.textContent = inSite
       ? 'Site · ' + (siteDensity === 'both' ? '1440+390' : siteDensity)
-      : (remixCompareMode ? '3-up' : (roundCompareMode ? 'Rounds' : (dualMode ? '1440+390' : (compareMode ? 'Compare' : (fullMode ? 'Full' : curWidth + 'px')))));
-    dualBtn.setAttribute('aria-pressed', String(dualMode && !roundCompareMode && !remixCompareMode));
-    if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode && !roundCompareMode && !remixCompareMode));
+      : (compassMode ? 'Compass' : (remixCompareMode ? '3-up' : (roundCompareMode ? 'Rounds' : (dualMode ? '1440+390' : (compareMode ? 'Compare' : (fullMode ? 'Full' : curWidth + 'px'))))));
+    dualBtn.setAttribute('aria-pressed', String(dualMode && !roundCompareMode && !remixCompareMode && !compassMode));
+    if (compareBtn) compareBtn.setAttribute('aria-pressed', String(compareMode && !roundCompareMode && !remixCompareMode && !compassMode));
     if (roundsBtn) roundsBtn.setAttribute('aria-pressed', String(roundCompareMode));
-    if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode && !roundCompareMode && !remixCompareMode));
-    for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && !roundCompareMode && !remixCompareMode && !fullMode && Number(b.dataset.w) === curWidth));
+    if (fullBtn) fullBtn.setAttribute('aria-pressed', String(fullMode && !dualMode && !compareMode && !roundCompareMode && !remixCompareMode && !compassMode));
+    for (const b of btns) b.setAttribute('aria-pressed', String(!dualMode && !compareMode && !roundCompareMode && !remixCompareMode && !compassMode && !fullMode && Number(b.dataset.w) === curWidth));
     if (paneChip) paneChip.hidden = true;
     if (paneSep) paneSep.hidden = true;
     if (syncBtn) syncBtn.hidden = !dualMode;
-    stage.dataset.full = String(!inSite && fullMode && !dualMode && !compareMode && !roundCompareMode && !remixCompareMode);
+    stage.dataset.full = String(!inSite && fullMode && !dualMode && !compareMode && !roundCompareMode && !remixCompareMode && !compassMode);
+    if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
   };
 
   const setActivePane = (name) => {
@@ -492,13 +561,16 @@
     paneDesktop.dataset.active = String(activePane === 'desktop');
     panePhone.dataset.active = String(activePane === 'phone');
     paneChip.textContent = activePane === 'phone' ? '390' : '1440';
-    if (changed) refreshDesignSnapData();
+    if (changed) {
+      refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+    }
   };
 
   const defaultWidth = clampWidth(__BR_CFG__.width);
   const applyWidth = (next, { deferCommit = false } = {}) => {
     fullMode = false;
-    if (dualMode || compareMode || roundCompareMode) setMode({ dual: false, compare: false });
+    if (dualMode || compareMode || roundCompareMode || remixCompareMode || compassMode) setMode({ dual: false, compare: false });
     curWidth = clampWidth(next);
     frame.style.width = curWidth + 'px';
     handle.setAttribute('aria-valuenow', String(curWidth));
@@ -512,13 +584,19 @@
     syncFit();
     syncSize();
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
+    window.setTimeout(() => {
+      syncFit();
+      pushVariantTargets();
+      renderStagingStrips();
+      refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+    }, 180);
     syncUrl();
   };
 
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
     const p = pathOverride || currentPath();
-    const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || Boolean(pathOverride);
+    const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || compassMode || Boolean(pathOverride);
     if (layoutChanged) {
       disarmTunePick();
       disarmFocalPick();
@@ -531,6 +609,7 @@
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
+    if (compassMode) teardownCompassGrid();
     dualMode = Boolean(nextDual);
     compareMode = Boolean(nextCompare && compareUrl);
     fullMode = Boolean(nextFull && !dualMode && !compareMode);
@@ -586,7 +665,13 @@
       window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
     }
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
+    window.setTimeout(() => {
+      syncFit();
+      pushVariantTargets();
+      renderStagingStrips();
+      refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+    }, 180);
     syncUrl(pathOverride);
   };
 
@@ -603,6 +688,8 @@
       if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
       remixCompareFrames.clear();
       if (remixCompareStage) remixCompareStage.hidden = true;
+      if (compassMode) teardownCompassGrid();
+      if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
       stageFit.hidden = true;
       dualStage.hidden = true;
       if (compareStage) compareStage.hidden = true;
@@ -670,7 +757,7 @@
   const hydrateSiteLiveFrame = (previewEl, routeItem, vw, forceLive = false) => {
     if (!previewEl || previewEl.querySelector('iframe')) return;
     const urlPath = routeItem.url || routeItem.path || '/';
-    const useThumb = siteThumbMode && !forceLive && !hasActiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
+    const useThumb = siteThumbMode && !forceLive && !hasAnyLiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
     if (useThumb) {
       if (previewEl.querySelector('img')) return;
       previewEl.dataset.loading = 'true';
@@ -706,7 +793,7 @@
     ifr.addEventListener('load', () => {
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: vw === 390 ? 'phone' : 'desktop' });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
       for (const [rid, vkey] of selectedByRemix.entries()) {
         if (vkey) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
       }
@@ -1029,6 +1116,13 @@
     disarmTunePick();
     if (focalState) closeFocalInspector({ resetStyles: false });
     if (remixCompareMode) setRemixCompareMode(false);
+    if (compassMode) setCompassMode(false);
+    if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
+    frameMotionDetected = false;
+    scrubberMotionInfoLoaded = false;
+    scrubberPct = 0;
+    if (typeof syncScrubberDisplay === 'function') syncScrubberDisplay();
+    if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
     lastPath = p;
     label.textContent = p;
     closePops();
@@ -1342,15 +1436,16 @@
     if (!any) moodContrastEl.innerHTML = '<span class="size">No matching color pairs detected.</span>';
   };
   const broadcastMood = () => {
+    const payload = effectiveMoodPayload();
     const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
-    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: payload });
     if (viewMode === 'site') {
-      if (siteThumbMode && hasActiveMood()) {
+      if (siteThumbMode && hasAnyLiveMood()) {
         renderSiteGrid();
         renderSendManifest();
         return;
       }
-      for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: payload });
     }
     renderSendManifest();
   };
@@ -1625,6 +1720,7 @@
     moodRadiusVal.textContent = radResetTxt;
     moodRadius.setAttribute('aria-valuetext', radResetTxt);
     moodFont.value = '';
+    promotedCompassMood = null;
     renderMoodColors();
     renderMoodContrast();
     disarmTunePick();
@@ -2593,6 +2689,7 @@
       renderInsertGrounds(reviewContext.grounds);
       populateFontOptions(reviewContext.fontOptions);
       syncCmsToggles();
+      if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
     } catch {}
   };
   if (harnessRefresh) harnessRefresh.addEventListener('click', () => loadReviewContext());
@@ -3315,6 +3412,8 @@
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
+    if (compassMode) teardownCompassGrid();
+    if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     if (roundIdOverride) selectedRoundId = roundIdOverride;
     const round = selectedRoundObj();
     if (!round) return;
@@ -4234,7 +4333,7 @@
       meta.initialized = true;
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
       if (meta.key) {
         postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: meta.remixId, key: meta.key, focusSection: true });
       } else if (meta.sectionSelector) {
@@ -4344,6 +4443,8 @@
     closePops();
     viewMode = 'page';
     roundCompareMode = false;
+    if (compassMode) teardownCompassGrid();
+    if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     remixCompareMode = true;
     stageFit.hidden = true;
     dualStage.hidden = true;
@@ -4522,6 +4623,7 @@
     currentDraft = null;
     commentComposer.hidden = true;
     commentText.value = '';
+    commentText.placeholder = 'What should change here?';
     if (commentPromoteBlock) commentPromoteBlock.checked = false;
     draftTags.clear();
     for (const c of commentTagsEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', 'false');
@@ -4541,7 +4643,7 @@
       tags: mergedTags,
       text: commentText.value.trim(),
     };
-    if (!payload.text && !payload.tags.length) return;
+    if (!payload.text && !payload.tags.length && !payload.motionSpec) return;
     commentSave.disabled = true;
     try {
       const res = await fetch('/__review/comments', {
@@ -4894,6 +4996,8 @@
     if (c.kind === 'carry') return { kind: 'carry', label: 'carry' };
     if (c.kind === 'revert') return { kind: 'revert', label: 'revert' };
     if (c.kind === 'focal') return { kind: 'focal', label: 'focal' };
+    if (c.kind === 'compass') return { kind: 'compass', label: 'compass' };
+    if (c.kind === 'motion') return { kind: 'motion', label: 'motion' };
     if (c.kind === 'reorder') return { kind: 'order', label: 'order' };
     if (c.kind === 'tune') return { kind: 'tune', label: 'tune' };
     if (c.kind === 'copy') return { kind: 'copy', label: 'copy' };
@@ -4920,6 +5024,17 @@
       else if (fs.contrast?.needsScrim) contrastTxt = ' · scrim needed (' + (fs.contrast.worstRatio ?? '?') + ':1)';
       else if (fs.contrast?.worstRatio) contrastTxt = ' · contrast ' + fs.contrast.worstRatio + ':1';
       detailLines.push('focus="' + fs.focus + '"' + beforeTxt + ' [' + (fs.component || 'img') + ']' + contrastTxt);
+    }
+    if (c.kind === 'compass' && c.compassSpec) {
+      const cs = c.compassSpec;
+      const nudgeTxt = Array.isArray(cs.nudges) && cs.nudges.length ? (' · ' + cs.nudges.join(', ')) : '';
+      detailLines.push((cs.label || cs.quadrant) + ' (Energy ' + cs.x + '%, Structure ' + cs.y + '%)' + nudgeTxt);
+    }
+    if (c.kind === 'motion' && c.motionSpec) {
+      const ms = c.motionSpec;
+      const spdTxt = Number.isFinite(ms.speed) && Math.abs(ms.speed - 1) > 0.01 ? (' · ' + ms.speed + '× slow-mo') : '';
+      const frameCnt = Array.isArray(ms.frames) ? ms.frames.length : 5;
+      detailLines.push('Pinned @ ' + ms.progressPct + '%' + spdTxt + ' · ' + frameCnt + '-frame filmstrip');
     }
     if (c.kind === 'carry' && c.carrySpec) {
       const cs = c.carrySpec;
@@ -5328,6 +5443,66 @@
       });
       acts.append(disBtn, resBtn);
       card.append(meta, body);
+      if (c.kind === 'compass' && c.compassSpec?.tokens) {
+        const swWrap = document.createElement('div');
+        swWrap.className = 'compass-note-swatches';
+        for (const tokKey of ['--color-page', '--color-surface', '--color-text', '--color-action']) {
+          const val = c.compassSpec.tokens[tokKey];
+          if (!val) continue;
+          const sw = document.createElement('span');
+          sw.className = 'compass-swatch';
+          sw.style.background = val;
+          sw.title = tokKey + ': ' + val;
+          swWrap.appendChild(sw);
+        }
+        if (swWrap.childElementCount) card.appendChild(swWrap);
+      }
+      if (c.kind === 'motion' && c.motionSpec && Array.isArray(c.motionSpec.frames) && c.motionSpec.frames.length) {
+        const strip = document.createElement('div');
+        strip.className = 'motion-filmstrip';
+        strip.setAttribute('aria-label', 'Captured 5-frame motion filmstrip');
+        for (const fr of c.motionSpec.frames) {
+          const fBtn = document.createElement('button');
+          fBtn.type = 'button';
+          fBtn.className = 'motion-frame-btn';
+          fBtn.dataset.pinned = String(Boolean(fr.pinned));
+          fBtn.dataset.framePct = String(fr.progressPct);
+          fBtn.title = 'Scrub to ' + fr.progressPct + '%' + (fr.pinned ? ' (pinned frame)' : '');
+          if (fr.capture) {
+            const img = document.createElement('img');
+            img.src = '/__review/captures/' + encodeURIComponent(fr.capture.split('/').pop());
+            img.alt = 'Frame at ' + fr.progressPct + '% scroll';
+            img.loading = 'lazy';
+            fBtn.appendChild(img);
+          } else {
+            const ph = document.createElement('span');
+            ph.className = 'motion-frame-placeholder';
+            ph.textContent = (fr.pinned ? '★ ' : '') + fr.progressPct + '%';
+            fBtn.appendChild(ph);
+          }
+          const lbl = document.createElement('span');
+          lbl.className = 'motion-frame-lbl';
+          lbl.textContent = (fr.pinned ? '★' : '') + fr.progressPct + '%';
+          fBtn.appendChild(lbl);
+          fBtn.addEventListener('click', () => {
+            if (typeof scrubToPercent !== 'function') return;
+            if (compassMode) setCompassMode(false);
+            if (remixCompareMode) setRemixCompareMode(false);
+            if (roundCompareMode) setRoundCompareMode(false);
+            if (viewMode !== 'page') setViewMode('page');
+            motionScrubberOverride = true;
+            if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
+            if (c.page && c.page !== (lastPath || '/')) {
+              pendingScrubPct = fr.progressPct;
+              navigateTo(c.page);
+              return;
+            }
+            scrubToPercent(fr.progressPct, { broadcast: true });
+          });
+          strip.appendChild(fBtn);
+        }
+        card.appendChild(strip);
+      }
       if (repliesEl) card.appendChild(repliesEl);
       if (tagsWrap) card.appendChild(tagsWrap);
       card.appendChild(acts);
@@ -5503,6 +5678,8 @@
     stateFocusOn = false;
     stateFocus.setAttribute('aria-pressed', 'false');
     broadcastState({ focusRings: false, details: 'close' });
+    if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
+    if (typeof setScrubberMotionSpeed === 'function') setScrubberMotionSpeed(1);
     for (const f of allPreviewFrames()) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'guides', enabled: false });
       postToFrame(f, { type: 'baseline-review:cmd', action: 'pause-motion', enabled: false });
@@ -5531,6 +5708,7 @@
       }
       btn.setAttribute('aria-pressed', String(val));
     }
+    if ('motionPaused' in s) scrubberMotionPaused = Boolean(s.motionPaused);
     syncRemixEmpty();
   };
 
@@ -5897,10 +6075,950 @@
     });
   }
 
+  // Feature #1: Visual Taste Compass (4-up live thumbnail matrix + 2D taste pad + plain nudges)
+  const COMPASS_NUDGE_DEFS = [
+    { id: 'warmer', label: 'Warmer', opposite: 'cooler' },
+    { id: 'cooler', label: 'Cooler', opposite: 'warmer' },
+    { id: 'tighter', label: 'Tighter', opposite: 'more-air' },
+    { id: 'more-air', label: 'More air', opposite: 'tighter' },
+    { id: 'bolder-type', label: 'Bolder type', opposite: 'quieter-type' },
+    { id: 'quieter-type', label: 'Quieter type', opposite: 'bolder-type' },
+    { id: 'higher-contrast', label: 'Higher contrast', opposite: 'softer-contrast' },
+    { id: 'softer-contrast', label: 'Softer contrast', opposite: 'higher-contrast' },
+    { id: 'sharper-edges', label: 'Sharper edges', opposite: 'softer-corners' },
+    { id: 'softer-corners', label: 'Softer corners', opposite: 'sharper-edges' },
+  ];
+  const compassState = {
+    x: 50, // 0 Quiet <-> 100 Expressive
+    y: 50, // 0 Editorial <-> 100 Architectural
+    spread: 28,
+    step: 1,
+    selectedIdx: 0,
+    nudges: new Set(),
+    lineage: [],
+    candidates: [],
+  };
+  let cancelCompassDrag = () => false;
+
+  const hslToHex = (h, s, l) => {
+    const hn = ((Number(h) % 360) + 360) % 360;
+    const sn = Math.max(0, Math.min(100, Number(s))) / 100;
+    const ln = Math.max(0, Math.min(100, Number(l))) / 100;
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hn < 60) { r = c; g = x; b = 0; }
+    else if (hn < 120) { r = x; g = c; b = 0; }
+    else if (hn < 180) { r = 0; g = c; b = x; }
+    else if (hn < 240) { r = 0; g = x; b = c; }
+    else if (hn < 300) { r = x; g = 0; b = c; }
+    else { r = c; g = 0; b = x; }
+    const toHex = (v) => Math.max(0, Math.min(255, Math.round((v + m) * 255))).toString(16).padStart(2, '0');
+    return '#' + toHex(r) + toHex(g) + toHex(b);
+  };
+  const rgbToHue = (hex) => {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    const r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const d = max - min;
+    if (d < 0.02) return null;
+    let h = 0;
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    return Math.round(((h * 60) + 360) % 360);
+  };
+  const pickCompassFonts = (isArch) => {
+    const opts = Array.isArray(reviewContext?.fontOptions) ? reviewContext.fontOptions : [];
+    const editorialOpt = opts.find((o) => o?.display && /serif|garamond|newsreader|fraunces|playfair|instrument|lora|merriweather|baskerville|crimson/i.test(o.display));
+    const archOpt = opts.find((o) => o?.display && /grotesk|sans|inter|space|mono|helvetica|syne|manrope|plus jakarta|dm sans|archivo|geist/i.test(o.display));
+    if (isArch) {
+      return archOpt?.display
+        ? { display: archOpt.display, body: archOpt.body || archOpt.display }
+        : { display: 'system-ui, "Helvetica Neue", Arial, sans-serif', body: 'system-ui, "Helvetica Neue", Arial, sans-serif' };
+    }
+    return editorialOpt?.display
+      ? { display: editorialOpt.display, body: editorialOpt.body || 'system-ui, -apple-system, sans-serif' }
+      : { display: 'Georgia, "Iowan Old Style", "Times New Roman", serif', body: 'system-ui, -apple-system, sans-serif' };
+  };
+  const buildCompassCandidate = (px, py, nudges, slotIdx) => {
+    const x = Math.max(0, Math.min(100, Math.round(px)));
+    const y = Math.max(0, Math.min(100, Math.round(py)));
+    const energy = (x - 50) / 50; // -1 Quiet .. +1 Expressive
+    const arch = (y - 50) / 50;   // -1 Editorial .. +1 Architectural
+    const baseActionHue = rgbToHue(moodInitialBaseline.colors['--color-action'] || moodBaseline.colors['--color-action']);
+
+    const warmShift = (nudges.has('warmer') ? -20 : 0) + (nudges.has('cooler') ? 24 : 0);
+    const contrastBoost = (nudges.has('higher-contrast') ? 1 : 0) - (nudges.has('softer-contrast') ? 1 : 0);
+    // Distinct slot-indexed micro-offsets keep all 4 cards visibly distinct even after multi-step convergence.
+    const slotLShift = [-4, -1, 2, 5][slotIdx % 4] || 0;
+    const slotHueShift = [-14, 12, -8, 16][slotIdx % 4] || 0;
+
+    // Distinct ground archetypes across quadrants + continuous (x, y) shifts inside every quadrant.
+    const isDarkGround = (x >= 56 && y >= 54) || (slotIdx === 3 && x >= 44 && y >= 44);
+    const isWarmEditorial = y < 50;
+    let groundHue = isWarmEditorial ? (38 - energy * 8 + slotHueShift * 0.4) : (214 + energy * 10 + slotHueShift * 0.5);
+    if (nudges.has('warmer')) groundHue = 30 + slotHueShift * 0.35;
+    else if (nudges.has('cooler')) groundHue = 220 + slotHueShift * 0.35;
+
+    let pageHex;
+    let surfaceHex;
+    let borderHex;
+    let textHex;
+    let mutedHex;
+    let actionHex;
+    let onActionHex;
+    let toneWord = '';
+
+    if (isDarkGround) {
+      const baseDarkL = Math.max(6, Math.min(20, Math.round(12 - (x - 60) * 0.06 - (y - 60) * 0.04 + slotLShift - contrastBoost * 2)));
+      const darkS = Math.max(8, Math.min(28, Math.round((isWarmEditorial ? 15 : 17) + (x - 50) * 0.1 + (slotIdx % 2 ? 4 : -2))));
+      pageHex = hslToHex(groundHue, darkS, baseDarkL);
+      surfaceHex = hslToHex(groundHue, darkS + 3, baseDarkL + 7);
+      borderHex = hslToHex(groundHue, darkS + 1, baseDarkL + 18);
+      textHex = contrastBoost < 0 ? '#e7e5e4' : '#f8f6f1';
+      mutedHex = '#b4b2ac';
+      const actHue = ((baseActionHue ?? (isWarmEditorial ? 24 : 38)) + warmShift + slotHueShift + Math.round((x - 50) * 0.4) + 360) % 360;
+      const actL = Math.max(48, Math.min(64, Math.round(55 + slotLShift * 0.9)));
+      actionHex = hslToHex(actHue, Math.min(88, 74 + Math.round(Math.max(0, energy) * 12)), actL);
+      onActionHex = contrastRatio('#111114', actionHex) >= contrastRatio('#ffffff', actionHex) ? '#111114' : '#ffffff';
+      toneWord = baseDarkL <= 8 ? 'obsidian ink' : (baseDarkL <= 11 ? 'darkroom ink' : (baseDarkL <= 14 ? 'charcoal slate' : 'graphite dusk'));
+    } else if (isWarmEditorial && x >= 52) {
+      // Expressive Editorial: rich warm parchment / stone tonal ground varying smoothly with (x, y)
+      const toneL = Math.max(83, Math.min(96, Math.round(92 - (x - 52) * 0.12 + (50 - y) * 0.04 + slotLShift + contrastBoost * 3)));
+      const toneS = Math.max(10, Math.min(36, Math.round((nudges.has('cooler') ? 12 : 22) + (x - 50) * 0.22)));
+      pageHex = hslToHex(34 + warmShift * 0.3 + slotHueShift * 0.4, toneS, toneL);
+      surfaceHex = hslToHex(34 + warmShift * 0.3 + slotHueShift * 0.4, Math.min(40, toneS + 5), Math.max(76, toneL - 6));
+      borderHex = hslToHex(30, 18, Math.max(66, toneL - 16));
+      textHex = contrastBoost > 0 ? '#110f0d' : '#1c1917';
+      mutedHex = '#57534e';
+      const actHue = ((baseActionHue ?? 12) + warmShift + slotHueShift * 1.2 + Math.round((y - 25) * 0.5) + 360) % 360;
+      actionHex = hslToHex(actHue, 68, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
+      onActionHex = '#fffdf9';
+      toneWord = toneL <= 87 ? 'ochre parchment' : (toneL >= 93 ? 'bright linen' : 'warm parchment');
+    } else if (!isWarmEditorial) {
+      // Quiet Architectural: crisp gallery alabaster to cool stone ground varying smoothly with (x, y)
+      const lightL = Math.max(88, Math.min(99, Math.round(97 - (x * 0.08) + slotLShift + contrastBoost * 2.5)));
+      const lightS = Math.max(6, Math.min(22, Math.round((nudges.has('warmer') ? 12 : 10) + (y - 50) * 0.16)));
+      pageHex = hslToHex(214 + warmShift * 0.35 + slotHueShift * 0.45, lightS, lightL);
+      surfaceHex = hslToHex(214 + warmShift * 0.35 + slotHueShift * 0.45, lightS + 3, Math.max(82, lightL - 5));
+      borderHex = hslToHex(215, 14, Math.max(70, lightL - 18));
+      textHex = contrastBoost > 0 ? '#09090b' : '#18181b';
+      mutedHex = '#52525b';
+      const actHue = ((baseActionHue ?? 220) + warmShift + slotHueShift * 1.2 + Math.round((x - 25) * 0.5) + 360) % 360;
+      actionHex = hslToHex(actHue, Math.min(82, 64 + Math.round(Math.max(0, arch) * 14)), Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
+      onActionHex = '#ffffff';
+      toneWord = lightL <= 92 ? 'cool stone' : (lightL >= 97 ? 'crisp alabaster' : 'gallery light');
+    } else {
+      // Quiet Editorial: calm warm paper varying smoothly from ivory to cream/oatmeal
+      const paperL = Math.max(89, Math.min(99, Math.round(97 - (x * 0.07) - (y * 0.04) + slotLShift + contrastBoost * 2.5)));
+      const paperS = Math.max(8, Math.min(28, Math.round((nudges.has('cooler') ? 9 : 17) + (x * 0.14))));
+      pageHex = hslToHex(40 + warmShift * 0.3 + slotHueShift * 0.4, paperS, paperL);
+      surfaceHex = hslToHex(40 + warmShift * 0.3 + slotHueShift * 0.4, paperS + 2, Math.max(82, paperL - 5));
+      borderHex = hslToHex(38, 14, Math.max(72, paperL - 16));
+      textHex = '#23201c';
+      mutedHex = '#625d55';
+      const actHue = ((baseActionHue ?? 162) + warmShift + slotHueShift * 1.3 + Math.round((y - 25) * 0.6) + 360) % 360;
+      actionHex = hslToHex(actHue, 46, Math.max(28, Math.min(40, Math.round(33 + slotLShift))));
+      onActionHex = '#fafaf9';
+      toneWord = paperL <= 92 ? 'oatmeal paper' : (paperL >= 97 ? 'ivory paper' : 'warm paper');
+    }
+
+    // Guarantee WCAG AA/AAA text/page legibility
+    let ratio = contrastRatio(textHex, pageHex) || 7;
+    if (ratio < 7 && !isDarkGround) {
+      textHex = '#111114';
+      ratio = contrastRatio(textHex, pageHex) || 12;
+    } else if (ratio < 7 && isDarkGround) {
+      textHex = '#fafaf9';
+      ratio = contrastRatio(textHex, pageHex) || 12;
+    }
+
+    let displayScale = 1.0 + energy * 0.18 + (isWarmEditorial ? 0.03 : 0);
+    if (nudges.has('bolder-type')) displayScale += 0.1;
+    if (nudges.has('quieter-type')) displayScale -= 0.09;
+    displayScale = Math.max(0.82, Math.min(1.32, Math.round(displayScale * 100) / 100));
+
+    let rhythmScale = 1.04 - arch * 0.14 - energy * 0.04;
+    if (nudges.has('tighter')) rhythmScale -= 0.12;
+    if (nudges.has('more-air')) rhythmScale += 0.14;
+    rhythmScale = Math.max(0.74, Math.min(1.34, Math.round(rhythmScale * 100) / 100));
+
+    let radiusPx = Math.round(Math.max(0, 14 - y * 0.14 - Math.max(0, energy) * 3));
+    if (nudges.has('sharper-edges')) radiusPx = 0;
+    if (nudges.has('softer-corners')) radiusPx = Math.max(radiusPx, 18);
+    radiusPx = Math.max(0, Math.min(28, radiusPx));
+
+    let displayWeight = isWarmEditorial ? (x >= 55 ? 700 : 500) : (x >= 55 ? 800 : 600);
+    if (nudges.has('bolder-type')) displayWeight = Math.min(900, displayWeight + 100);
+    if (nudges.has('quieter-type')) displayWeight = Math.max(400, displayWeight - 100);
+    const displayTracking = !isWarmEditorial ? (x >= 55 ? '-0.035em' : '-0.02em') : (x >= 55 ? '-0.015em' : '0em');
+
+    const fontSpec = pickCompassFonts(!isWarmEditorial);
+    const quadrant = (x >= 50 ? 'Expressive' : 'Quiet') + ' ' + (y >= 50 ? 'Architectural' : 'Editorial');
+    const edgeWord = radiusPx <= 2 ? 'sharp edges' : (radiusPx >= 12 ? 'soft corners' : 'tailored corners');
+    const summary = toneWord + ' · ' + (isWarmEditorial ? 'editorial serif' : 'crisp sans') + ' · ' + edgeWord;
+    const tokens = {
+      '--color-page': pageHex,
+      '--color-surface': surfaceHex,
+      '--color-border': borderHex,
+      '--color-text': textHex,
+      '--color-muted': mutedHex,
+      '--color-action': actionHex,
+      '--color-on-action': onActionHex,
+    };
+    const moodPayload = {
+      compass: true,
+      colors: tokens,
+      displayScale,
+      rhythmScale,
+      radiusPx,
+      displayWeight,
+      displayTracking,
+      fontSpec,
+    };
+    return {
+      slotIdx,
+      x,
+      y,
+      quadrant,
+      label: quadrant,
+      toneWord,
+      summary,
+      tokens,
+      displayScale,
+      rhythmScale,
+      radiusPx,
+      displayWeight,
+      displayTracking,
+      fontSpec,
+      contrast: Math.round(ratio * 100) / 100,
+      moodPayload,
+    };
+  };
+
+  const computeCompassCandidates = () => {
+    const cx = compassState.x;
+    const cy = compassState.y;
+    const d = compassState.spread;
+    const coords = [
+      [Math.max(4, cx - d), Math.max(4, cy - d)],
+      [Math.min(96, cx + d), Math.max(4, cy - d)],
+      [Math.max(4, cx - d), Math.min(96, cy + d)],
+      [Math.min(96, cx + d), Math.min(96, cy + d)],
+    ];
+    const list = coords.map(([px, py], idx) => buildCompassCandidate(px, py, compassState.nudges, idx));
+    // When zoomed into one quadrant on Step 2+, qualify duplicate quadrant names so all 4 cards stay distinguishable.
+    const counts = new Map();
+    for (const c of list) counts.set(c.quadrant, (counts.get(c.quadrant) || 0) + 1);
+    const seenLabels = new Set();
+    const dirTags = ['calmer · editorial', 'bolder · editorial', 'calmer · crisp', 'bolder · deep'];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if ((counts.get(c.quadrant) || 0) > 1) {
+        let candidateLabel = c.toneWord ? (c.quadrant + ' · ' + c.toneWord) : (c.quadrant + ' · ' + dirTags[i % 4]);
+        if (seenLabels.has(candidateLabel)) {
+          candidateLabel = c.quadrant + ' · ' + dirTags[i % 4];
+        }
+        c.label = candidateLabel;
+      }
+      seenLabels.add(c.label);
+    }
+    compassState.candidates = list;
+  };
+
+  const scaleCompassPreview = (wrap) => {
+    if (!wrap) return;
+    const ifr = wrap.querySelector('iframe');
+    if (!ifr) return;
+    const availW = Math.max(160, wrap.clientWidth);
+    const availH = Math.max(140, wrap.clientHeight);
+    const scale = Math.min(1, availW / compassWidth);
+    const rawH = Math.max(480, Math.round(availH / Math.max(0.12, scale)));
+    const scaledW = compassWidth * scale;
+    ifr.style.width = compassWidth + 'px';
+    ifr.style.height = rawH + 'px';
+    ifr.style.left = Math.max(0, Math.floor((availW - scaledW) / 2)) + 'px';
+    ifr.style.transform = 'scale(' + scale.toFixed(4) + ')';
+  };
+
+  const syncCompassWinnerUi = () => {
+    const chosen = compassState.candidates[compassState.selectedIdx] || compassState.candidates[0];
+    if (!chosen) return;
+    if (compassWinnerName) compassWinnerName.textContent = chosen.label;
+    if (compassWinnerDesc) {
+      const nudgeList = Array.from(compassState.nudges);
+      compassWinnerDesc.textContent = chosen.summary + (nudgeList.length ? (' · ' + nudgeList.join(', ')) : '');
+    }
+    if (compassWinnerWcag) {
+      const r = chosen.contrast || 7;
+      compassWinnerWcag.hidden = false;
+      compassWinnerWcag.className = 'wcag-badge ' + (r >= 7 ? 'wcag-aaa' : (r >= 4.5 ? 'wcag-aa' : 'wcag-fail'));
+      compassWinnerWcag.textContent = (r >= 7 ? 'AAA ' : (r >= 4.5 ? 'AA ' : 'FAIL ')) + r.toFixed(1) + ':1';
+    }
+    if (compassWinnerSwatches) {
+      compassWinnerSwatches.innerHTML = '';
+      for (const k of ['--color-page', '--color-surface', '--color-text', '--color-action']) {
+        const sw = document.createElement('span');
+        sw.className = 'compass-swatch';
+        sw.style.background = chosen.tokens[k];
+        sw.title = k + ': ' + chosen.tokens[k];
+        compassWinnerSwatches.appendChild(sw);
+      }
+    }
+    if (compassGrid) {
+      for (const card of compassGrid.querySelectorAll('.compass-card')) {
+        const idx = Number(card.dataset.compassIdx);
+        const sel = idx === compassState.selectedIdx;
+        card.dataset.selected = String(sel);
+        const selBtn = card.querySelector('[data-compass-select]');
+        if (selBtn) {
+          selBtn.setAttribute('aria-pressed', String(sel));
+          selBtn.textContent = sel ? 'Selected' : 'Select';
+        }
+      }
+    }
+  };
+
+  const syncCompassPadUi = () => {
+    if (compassPuck) {
+      compassPuck.style.left = compassState.x + '%';
+      compassPuck.style.top = compassState.y + '%';
+    }
+    if (compassPadRing) {
+      const pct = Math.max(16, Math.min(82, compassState.spread * 2));
+      compassPadRing.style.left = compassState.x + '%';
+      compassPadRing.style.top = compassState.y + '%';
+      compassPadRing.style.width = pct + '%';
+      compassPadRing.style.height = pct + '%';
+    }
+    if (compassCoordReadout) {
+      compassCoordReadout.textContent = 'Quiet↔Expressive ' + compassState.x + '% · Editorial↔Arch ' + compassState.y + '%';
+    }
+    if (compassStepLabel) {
+      const nudgeCnt = compassState.nudges.size;
+      compassStepLabel.textContent = 'Step ' + compassState.step + ' · 4 live directions' + (nudgeCnt ? (' · ' + nudgeCnt + ' nudge' + (nudgeCnt === 1 ? '' : 's')) : '');
+    }
+    if (compassLineage) {
+      compassLineage.textContent = compassState.lineage.length
+        ? ('Path: ' + compassState.lineage.slice(-3).join(' → '))
+        : 'Click "Closer to that one" on any preview to converge.';
+    }
+    if (compassClearNudgesBtn) compassClearNudgesBtn.hidden = compassState.nudges.size === 0;
+  };
+
+  const pushCompassMoodsToFrames = () => {
+    computeCompassCandidates();
+    syncCompassPadUi();
+    if (!compassGrid) return;
+    const cards = compassGrid.querySelectorAll('.compass-card');
+    cards.forEach((card, idx) => {
+      const cand = compassState.candidates[idx];
+      if (!cand) return;
+      const titleEl = card.querySelector('.compass-card__title');
+      if (titleEl) titleEl.textContent = (idx + 1) + ' · ' + cand.label;
+      const footDesc = card.querySelector('.compass-card__desc');
+      if (footDesc) footDesc.textContent = cand.summary;
+      const swWrap = card.querySelector('.compass-swatches');
+      if (swWrap) {
+        swWrap.innerHTML = '';
+        for (const k of ['--color-page', '--color-surface', '--color-text', '--color-action']) {
+          const dot = document.createElement('span');
+          dot.className = 'compass-swatch';
+          dot.style.background = cand.tokens[k];
+          swWrap.appendChild(dot);
+        }
+      }
+      const ifr = card.querySelector('iframe');
+      if (ifr) {
+        const meta = compassFrames.get(ifr);
+        if (meta) meta.candidateIdx = idx;
+        postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: cand.moodPayload });
+      }
+    });
+    syncCompassWinnerUi();
+  };
+
+  const renderCompassNudges = () => {
+    if (!compassNudgesEl) return;
+    compassNudgesEl.innerHTML = '';
+    for (const def of COMPASS_NUDGE_DEFS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip chip--amber';
+      btn.dataset.compassNudge = def.id;
+      btn.textContent = def.label;
+      btn.setAttribute('aria-pressed', String(compassState.nudges.has(def.id)));
+      btn.addEventListener('click', () => {
+        if (compassState.nudges.has(def.id)) {
+          compassState.nudges.delete(def.id);
+        } else {
+          if (def.opposite) compassState.nudges.delete(def.opposite);
+          compassState.nudges.add(def.id);
+        }
+        renderCompassNudges();
+        pushCompassMoodsToFrames();
+      });
+      compassNudgesEl.appendChild(btn);
+    }
+  };
+
+  const mountCompassGrid = () => {
+    if (!compassGrid) return;
+    if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
+    compassFrames.clear();
+    compassGrid.innerHTML = '';
+    computeCompassCandidates();
+    if (typeof ResizeObserver !== 'undefined') {
+      compassResizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) scaleCompassPreview(entry.target);
+      });
+    }
+    const routeSrc = lastPath || '/';
+    for (let idx = 0; idx < 4; idx++) {
+      const cand = compassState.candidates[idx];
+      const card = document.createElement('article');
+      card.className = 'compass-card';
+      card.dataset.compassIdx = String(idx);
+      card.dataset.selected = String(idx === compassState.selectedIdx);
+
+      const head = document.createElement('div');
+      head.className = 'compass-card__head';
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'compass-card__title-wrap';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'compass-card__title';
+      titleEl.textContent = (idx + 1) + ' · ' + cand.label;
+      titleWrap.appendChild(titleEl);
+
+      const acts = document.createElement('div');
+      acts.className = 'compass-card__acts';
+      const closerBtn = document.createElement('button');
+      closerBtn.type = 'button';
+      closerBtn.className = 'btn btn--sm btn--primary';
+      closerBtn.dataset.compassCloser = String(idx);
+      closerBtn.textContent = 'Closer to that one';
+      closerBtn.addEventListener('click', () => {
+        const picked = compassState.candidates[idx];
+        if (!picked) return;
+        compassState.x = Math.round(compassState.x * 0.25 + picked.x * 0.75);
+        compassState.y = Math.round(compassState.y * 0.25 + picked.y * 0.75);
+        compassState.spread = Math.max(8, Math.round(compassState.spread * 0.68));
+        compassState.step += 1;
+        compassState.selectedIdx = idx;
+        compassState.lineage.push(picked.label);
+        pushCompassMoodsToFrames();
+      });
+      const selBtn = document.createElement('button');
+      selBtn.type = 'button';
+      selBtn.className = 'btn btn--sm btn--ghost';
+      selBtn.dataset.compassSelect = String(idx);
+      selBtn.setAttribute('aria-pressed', String(idx === compassState.selectedIdx));
+      selBtn.textContent = idx === compassState.selectedIdx ? 'Selected' : 'Select';
+      selBtn.addEventListener('click', () => {
+        compassState.selectedIdx = idx;
+        syncCompassWinnerUi();
+      });
+      acts.append(closerBtn, selBtn);
+      head.append(titleWrap, acts);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'compass-card__frame-wrap';
+      wrap.addEventListener('click', () => {
+        compassState.selectedIdx = idx;
+        syncCompassWinnerUi();
+      });
+      const ifr = document.createElement('iframe');
+      ifr.title = 'Taste Compass direction ' + (idx + 1) + ': ' + cand.label;
+      ifr.src = routeSrc;
+      const meta = {
+        candidateIdx: idx,
+        initialized: false,
+        init: () => {
+          meta.initialized = true;
+          postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: compassWidth === 390 ? 'phone' : 'desktop', hidePins: true });
+          if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+          const curCand = compassState.candidates[meta.candidateIdx];
+          if (curCand) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: curCand.moodPayload });
+        },
+      };
+      compassFrames.set(ifr, meta);
+      ifr.addEventListener('load', () => {
+        meta.init();
+        scaleCompassPreview(wrap);
+      });
+      wrap.appendChild(ifr);
+      if (compassResizeObserver) compassResizeObserver.observe(wrap);
+
+      const foot = document.createElement('div');
+      foot.className = 'compass-card__foot';
+      const swWrap = document.createElement('div');
+      swWrap.className = 'compass-swatches';
+      for (const k of ['--color-page', '--color-surface', '--color-text', '--color-action']) {
+        const dot = document.createElement('span');
+        dot.className = 'compass-swatch';
+        dot.style.background = cand.tokens[k];
+        swWrap.appendChild(dot);
+      }
+      const desc = document.createElement('span');
+      desc.className = 'compass-card__desc';
+      desc.textContent = cand.summary;
+      foot.append(swWrap, desc);
+
+      card.append(head, wrap, foot);
+      compassGrid.appendChild(card);
+      window.requestAnimationFrame(() => scaleCompassPreview(wrap));
+    }
+    renderCompassNudges();
+    syncCompassPadUi();
+    syncCompassWinnerUi();
+  };
+
+  const teardownCompassGrid = () => {
+    compassMode = false;
+    if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
+    compassFrames.clear();
+    if (compassGrid) compassGrid.innerHTML = '';
+    if (compassStage) compassStage.hidden = true;
+  };
+
+  const setCompassMode = (on) => {
+    const enable = Boolean(on);
+    if (!enable) {
+      if (!compassMode) return;
+      teardownCompassGrid();
+      setMode({ dual: dualMode, compare: compareMode, full: fullMode });
+      return;
+    }
+    disarmTunePick();
+    disarmFocalPick();
+    closePops();
+    if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
+    viewMode = 'page';
+    roundCompareMode = false;
+    remixCompareMode = false;
+    remixCompareSignature = '';
+    if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
+    remixCompareFrames.clear();
+    if (remixCompareStage) remixCompareStage.hidden = true;
+    stageFit.hidden = true;
+    dualStage.hidden = true;
+    if (compareStage) compareStage.hidden = true;
+    if (siteStage) siteStage.hidden = true;
+    if (roundStage) roundStage.hidden = true;
+    compassMode = true;
+    if (compassStage) compassStage.hidden = false;
+    syncSize();
+    mountCompassGrid();
+    renderStagingStrips();
+  };
+
+  if (compassOpenBtn) compassOpenBtn.addEventListener('click', () => setCompassMode(true));
+  if (harnessCompassBtn) harnessCompassBtn.addEventListener('click', () => setCompassMode(true));
+  if (compassExitBtn) compassExitBtn.addEventListener('click', () => setCompassMode(false));
+  if (compassResetBtn) {
+    compassResetBtn.addEventListener('click', () => {
+      compassState.x = 50;
+      compassState.y = 50;
+      compassState.spread = 28;
+      compassState.step = 1;
+      compassState.selectedIdx = 0;
+      compassState.nudges.clear();
+      compassState.lineage = [];
+      renderCompassNudges();
+      pushCompassMoodsToFrames();
+    });
+  }
+  if (compassClearNudgesBtn) {
+    compassClearNudgesBtn.addEventListener('click', () => {
+      compassState.nudges.clear();
+      renderCompassNudges();
+      pushCompassMoodsToFrames();
+    });
+  }
+  for (const wb of compassWidthBtns) {
+    wb.addEventListener('click', () => {
+      const nextW = Number(wb.dataset.compassW) === 390 ? 390 : 1440;
+      if (nextW === compassWidth) return;
+      compassWidth = nextW;
+      for (const b of compassWidthBtns) b.setAttribute('aria-pressed', String(Number(b.dataset.compassW) === compassWidth));
+      if (compassMode && compassGrid) {
+        for (const wrap of compassGrid.querySelectorAll('.compass-card__frame-wrap')) scaleCompassPreview(wrap);
+      }
+    });
+  }
+  if (compassPad) {
+    let padDrag = null;
+    const setPadFromEvent = (e) => {
+      const r = compassPad.getBoundingClientRect();
+      const nx = Math.max(5, Math.min(95, Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * 100)));
+      const ny = Math.max(5, Math.min(95, Math.round(((e.clientY - r.top) / Math.max(1, r.height)) * 100)));
+      compassState.x = nx;
+      compassState.y = ny;
+      pushCompassMoodsToFrames();
+    };
+    const endPadDrag = (e, { restore = false } = {}) => {
+      if (!padDrag) return false;
+      const d = padDrag;
+      padDrag = null;
+      document.documentElement.style.userSelect = d.prevUserSelect;
+      try { compassPad.releasePointerCapture(e?.pointerId ?? d.pointerId); } catch {}
+      if (restore) {
+        compassState.x = d.startX;
+        compassState.y = d.startY;
+        pushCompassMoodsToFrames();
+      }
+      return true;
+    };
+    cancelCompassDrag = () => endPadDrag(null, { restore: true });
+    compassPad.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      padDrag = { pointerId: e.pointerId, startX: compassState.x, startY: compassState.y, prevUserSelect: document.documentElement.style.userSelect };
+      document.documentElement.style.userSelect = 'none';
+      try { compassPad.setPointerCapture(e.pointerId); } catch {}
+      setPadFromEvent(e);
+    });
+    compassPad.addEventListener('pointermove', (e) => { if (padDrag) setPadFromEvent(e); });
+    compassPad.addEventListener('pointerup', (e) => endPadDrag(e));
+    compassPad.addEventListener('pointercancel', (e) => endPadDrag(e));
+    compassPad.addEventListener('lostpointercapture', (e) => endPadDrag(e));
+    compassPad.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 15 : 5;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); compassState.x = Math.max(5, compassState.x - step); pushCompassMoodsToFrames(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); compassState.x = Math.min(95, compassState.x + step); pushCompassMoodsToFrames(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); compassState.y = Math.max(5, compassState.y - step); pushCompassMoodsToFrames(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); compassState.y = Math.min(95, compassState.y + step); pushCompassMoodsToFrames(); }
+      else if (e.key === 'Home') { e.preventDefault(); compassState.x = 50; compassState.y = 50; pushCompassMoodsToFrames(); }
+    });
+  }
+  if (compassPromoteBtn) {
+    compassPromoteBtn.addEventListener('click', async () => {
+      const chosen = compassState.candidates[compassState.selectedIdx] || compassState.candidates[0];
+      if (!chosen) return;
+      compassPromoteBtn.disabled = true;
+      compassPromoteBtn.textContent = 'Promoting…';
+      try {
+        const nudgesArr = Array.from(compassState.nudges);
+        const res = await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'compass',
+            page: lastPath || '/',
+            selector: ':root',
+            label: 'Taste Compass',
+            ...(stressPreset !== 'real' ? { stressPreset } : {}),
+            compassSpec: {
+              x: chosen.x,
+              y: chosen.y,
+              quadrant: chosen.quadrant,
+              label: chosen.label,
+              summary: chosen.summary,
+              step: compassState.step,
+              nudges: nudgesArr,
+              tokens: chosen.tokens,
+              displayScale: chosen.displayScale,
+              rhythmScale: chosen.rhythmScale,
+              radiusPx: chosen.radiusPx,
+              displayWeight: chosen.displayWeight,
+              displayTracking: chosen.displayTracking,
+              fontSpec: chosen.fontSpec,
+              contrast: chosen.contrast,
+            },
+            text: 'Taste Compass winner: ' + chosen.label + (nudgesArr.length ? (' (' + nudgesArr.join(', ') + ')') : '') + ' — update src/styles/global.css and Art Direction Record',
+          }),
+        });
+        if (res.ok) {
+          // Supersede any stale unsent Tune overrides so Send review never emits a conflicting kind:"tune" note alongside kind:"compass".
+          moodState.colors = {};
+          moodState.displayScale = 1;
+          moodState.rhythmScale = 1;
+          moodState.radiusPx = null;
+          moodState.displayToken = null;
+          moodState.rhythmToken = null;
+          moodState.radiusToken = null;
+          moodState.fontPair = '';
+          moodState.fontSpec = null;
+          moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
+          moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
+          moodRadius.value = String(moodBaseline.radiusPx ?? 16);
+          const radTxt = moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default';
+          moodRadiusVal.textContent = radTxt; moodRadius.setAttribute('aria-valuetext', radTxt);
+          moodFont.value = '';
+          renderMoodColors();
+          renderMoodContrast();
+          updateAllSnapHints();
+          // Apply the promoted direction live on the main preview stage without queuing duplicate kind:"tune" diffs.
+          promotedCompassMood = chosen.moodPayload;
+          setCompassMode(false);
+          for (const f of allPreviewFrames()) {
+            postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
+          }
+          for (const f of allSiteFrames()) {
+            postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
+          }
+          await loadNotes();
+          renderSendManifest();
+          selectTab('notes');
+        }
+      } finally {
+        compassPromoteBtn.disabled = false;
+        compassPromoteBtn.textContent = 'Promote direction';
+      }
+    });
+  }
+
+  // Feature #4: Motion & Scroll-Choreography Scrubber (Mini Video Timeline + 0.25x/0.5x slow-mo + 5-frame filmstrip)
+  const isMotionTierAutoEligible = () => {
+    const tier = String(reviewContext?.record?.motionTier || '').trim().toLowerCase();
+    return tier === 'impression' || tier === 'custom';
+  };
+  const isMotionAutoEligible = () => isMotionTierAutoEligible() || frameMotionDetected;
+  const syncMotionScrubberVisibility = () => {
+    const blockedByOverlay = viewMode === 'site' || roundCompareMode || remixCompareMode || compassMode;
+    const desired = motionScrubberOverride !== null ? motionScrubberOverride : isMotionAutoEligible();
+    const visible = Boolean(desired && !blockedByOverlay);
+    if (motionScrubber) motionScrubber.hidden = !visible;
+    if (stageCol) stageCol.dataset.scrubber = visible ? 'open' : 'closed';
+    if (inspectScrubberBtn) {
+      inspectScrubberBtn.setAttribute('aria-pressed', String(visible));
+      const hint = inspectScrubberBtn.querySelector('.size');
+      if (hint) hint.textContent = visible ? 'ON' : (isMotionAutoEligible() ? 'Auto' : 'Timeline');
+    }
+    if (!visible) stopScrubberPlay();
+  };
+  const activeSectionForPct = (pct) => {
+    if (!scrubberSections.length) return null;
+    const ratio = Math.max(0, Math.min(1, pct / 100));
+    let current = scrubberSections[0];
+    for (const sec of scrubberSections) {
+      if ((sec.ratio ?? 0) <= ratio + 0.015) current = sec;
+      else break;
+    }
+    return current;
+  };
+  const syncScrubberDisplay = () => {
+    const rounded = Math.round(scrubberPct * 10) / 10;
+    const text = (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
+    if (scrubberRange && !scrubberDragging) scrubberRange.value = String(rounded);
+    if (scrubberRange) scrubberRange.setAttribute('aria-valuetext', text);
+    if (scrubberPctEl) scrubberPctEl.textContent = text;
+    if (scrubberSecLabel) {
+      const sec = activeSectionForPct(rounded);
+      if (scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) {
+        scrubberSecLabel.textContent = 'static';
+      } else {
+        scrubberSecLabel.textContent = rounded <= 1 ? 'load' : (sec?.label || (rounded >= 95 ? 'end' : 'scroll'));
+      }
+    }
+    if (scrubberMarkersEl) {
+      for (const btn of scrubberMarkersEl.querySelectorAll('.scrubber-mark')) {
+        const mp = Number(btn.dataset.markPct);
+        btn.dataset.active = String(Math.abs(mp - rounded) <= 2.5);
+      }
+    }
+  };
+  const renderScrubberMarkers = () => {
+    if (!scrubberMarkersEl) return;
+    scrubberMarkersEl.innerHTML = '';
+    const marks = [
+      { label: 'load', pct: 0, kind: 'fixed', selector: '' },
+      { label: '25%', pct: 25, kind: 'fixed', selector: '' },
+      { label: '50%', pct: 50, kind: 'fixed', selector: '' },
+      { label: '95%', pct: 95, kind: 'fixed', selector: '' },
+    ];
+    for (const sec of scrubberSections.slice(0, 8)) {
+      const pct = Math.max(0, Math.min(100, Math.round((sec.ratio || 0) * 100)));
+      const shortLbl = String(sec.label || sec.selector || 'Section').slice(0, 18);
+      if (marks.some((m) => m.kind === 'seam' && Math.abs(m.pct - pct) < 3)) continue;
+      marks.push({ label: shortLbl + ' · ' + pct + '%', pct, kind: 'seam', selector: sec.selector || '' });
+    }
+    marks.sort((a, b) => a.pct - b.pct || (a.kind === 'fixed' ? -1 : 1));
+    for (const m of marks) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'scrubber-mark';
+      btn.dataset.markPct = String(m.pct);
+      btn.dataset.kind = m.kind;
+      if (m.selector) btn.dataset.selector = m.selector;
+      btn.textContent = m.label;
+      btn.title = 'Scrub Desktop + Phone to ' + m.pct + '%' + (m.selector ? ' (' + m.selector + ')' : '');
+      btn.addEventListener('click', () => {
+        stopScrubberPlay();
+        scrubToPercent(m.pct, { broadcast: true });
+      });
+      scrubberMarkersEl.appendChild(btn);
+    }
+    syncScrubberDisplay();
+  };
+  const scrubToPercent = (rawPct, { broadcast = true } = {}) => {
+    scrubberPct = Math.max(0, Math.min(100, Math.round(Number(rawPct) * 10) / 10));
+    syncScrubberDisplay();
+    if (broadcast) {
+      const ratio = scrubberPct / 100;
+      const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      for (const f of targets) {
+        postToFrame(f, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio });
+      }
+    }
+  };
+  const stopScrubberPlay = () => {
+    if (scrubberPlayRaf) {
+      window.cancelAnimationFrame(scrubberPlayRaf);
+      scrubberPlayRaf = 0;
+    }
+    scrubberPlayLastTs = 0;
+    if (scrubberPlayBtn) {
+      scrubberPlayBtn.setAttribute('aria-pressed', 'false');
+      scrubberPlayBtn.textContent = 'Play';
+    }
+  };
+  const startScrubberPlay = () => {
+    if (scrubberPlayRaf) return;
+    if (scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) return;
+    if (scrubberPct >= 99.5) scrubToPercent(0, { broadcast: true });
+    if (scrubberPlayBtn) {
+      scrubberPlayBtn.setAttribute('aria-pressed', 'true');
+      scrubberPlayBtn.textContent = 'Stop';
+    }
+    scrubberPlayLastTs = 0;
+    const step = (ts) => {
+      if (!scrubberPlayLastTs) scrubberPlayLastTs = ts;
+      const dtSec = Math.min(0.1, Math.max(0, (ts - scrubberPlayLastTs) / 1000));
+      scrubberPlayLastTs = ts;
+      // Full 0->100% sweep takes ~8s at 1x, 16s at 0.5x, 32s at 0.25x
+      const next = scrubberPct + dtSec * 12.5 * scrubberMotionSpeed;
+      if (next >= 100) {
+        scrubToPercent(100, { broadcast: true });
+        stopScrubberPlay();
+        return;
+      }
+      scrubToPercent(next, { broadcast: true });
+      scrubberPlayRaf = window.requestAnimationFrame(step);
+    };
+    scrubberPlayRaf = window.requestAnimationFrame(step);
+  };
+  const setScrubberMotionSpeed = (rawSpeed) => {
+    const num = Number(rawSpeed);
+    const next = [0.25, 0.5, 1].includes(num) ? num : 1;
+    scrubberMotionSpeed = next;
+    for (const b of scrubberSpeedBtns) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.motionSpeed) === next));
+    }
+    for (const f of allPreviewFrames()) {
+      postToFrame(f, { type: 'baseline-review:cmd', action: 'motion-speed', speed: next });
+    }
+  };
+  const toggleMotionScrubber = () => {
+    const currentlyVisible = Boolean(motionScrubber && !motionScrubber.hidden);
+    motionScrubberOverride = !currentlyVisible;
+    syncMotionScrubberVisibility();
+    if (!currentlyVisible) {
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+      renderScrubberMarkers();
+    }
+  };
+  const computeFilmstripStopsClient = (pct) => {
+    const clamped = Math.max(0, Math.min(100, Math.round((Number(pct) || 0) * 10) / 10));
+    const step = 3;
+    let start = clamped - 2 * step;
+    if (start < 0) start = 0;
+    if (start + 4 * step > 100) start = Math.max(0, 100 - 4 * step);
+    const arr = [0, 1, 2, 3, 4].map((i) => Math.round(Math.max(0, Math.min(100, start + i * step)) * 10) / 10);
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < arr.length; i++) {
+      const d = Math.abs(arr[i] - clamped);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    arr[bestIdx] = clamped;
+    return arr.map((p, idx) => ({ index: idx, progressPct: p, label: p + '%', pinned: idx === bestIdx }));
+  };
+  if (scrubberRange) {
+    scrubberRange.addEventListener('pointerdown', () => { scrubberDragging = true; });
+    const endScrubDrag = () => { scrubberDragging = false; };
+    scrubberRange.addEventListener('pointerup', endScrubDrag);
+    scrubberRange.addEventListener('pointercancel', endScrubDrag);
+    scrubberRange.addEventListener('change', endScrubDrag);
+    scrubberRange.addEventListener('blur', endScrubDrag);
+    scrubberRange.addEventListener('input', () => {
+      stopScrubberPlay();
+      scrubToPercent(Number(scrubberRange.value), { broadcast: true });
+    });
+  }
+  if (scrubberPlayBtn) {
+    scrubberPlayBtn.addEventListener('click', () => {
+      if (scrubberPlayRaf) stopScrubberPlay();
+      else startScrubberPlay();
+    });
+  }
+  for (const sb of scrubberSpeedBtns) {
+    sb.addEventListener('click', () => setScrubberMotionSpeed(Number(sb.dataset.motionSpeed)));
+  }
+  if (inspectScrubberBtn) {
+    inspectScrubberBtn.addEventListener('click', () => {
+      toggleMotionScrubber();
+      closePops();
+    });
+  }
+  if (scrubberPinBtn) {
+    scrubberPinBtn.addEventListener('click', () => {
+      closePops();
+      stopScrubberPlay();
+      const pct = Math.round(scrubberPct * 10) / 10;
+      const sec = activeSectionForPct(pct);
+      const stops = computeFilmstripStopsClient(pct);
+      const approxScrollY = Math.round((pct / 100) * Math.max(0, scrubberMaxScrollY || 0));
+      const paneName = dualMode ? activePane : 'single';
+      const tier = String(reviewContext?.record?.motionTier || '').trim();
+      currentDraft = {
+        kind: 'motion',
+        page: lastPath || '/',
+        selector: sec?.selector || 'main',
+        label: sec?.label || ('Motion @ ' + pct + '%'),
+        sectionSelector: sec?.selector || undefined,
+        sectionLabel: sec?.label || undefined,
+        pane: paneName,
+        viewport: { width: scrubberViewport.width || (dualMode ? (activePane === 'phone' ? 390 : 1440) : curWidth), height: scrubberViewport.height || 900 },
+        scrollY: approxScrollY,
+        motionSpec: {
+          progressPct: pct,
+          speed: scrubberMotionSpeed,
+          paused: scrubberMotionPaused,
+          ...(tier ? { motionTier: tier } : {}),
+          ...(sec?.selector ? { sectionSelector: sec.selector } : {}),
+          ...(sec?.label ? { sectionLabel: sec.label } : {}),
+          frames: stops,
+        },
+        ...(stressPreset !== 'real' ? { stressPreset } : {}),
+      };
+      draftSourceFrame = activeFrame();
+      clearAllCanvasTools();
+      commentTarget.textContent = 'Motion frame · ' + pct + '%' + (scrubberMotionSpeed !== 1 ? (' · ' + scrubberMotionSpeed + '×') : '') + ' · 5-frame filmstrip' + (sec?.label ? (' (' + sec.label + ')') : '');
+      commentText.placeholder = 'What felt wrong at ' + pct + '%? (optional — Save note attaches 5-frame filmstrip)';
+      syncCmsToggles();
+      commentComposer.hidden = false;
+      selectTab('notes');
+      window.setTimeout(() => commentText.focus(), 40);
+    });
+  }
+  renderScrubberMarkers();
+  syncMotionScrubberVisibility();
+
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
     if (!data || typeof data !== 'object') return;
+    for (const [cFrame, cMeta] of compassFrames.entries()) {
+      if (cFrame.contentWindow === event.source) {
+        if (data.type === 'baseline-review:overlay-ready') {
+          if (typeof cMeta.init === 'function') cMeta.init();
+        }
+        return;
+      }
+    }
     for (const [cmpFrame, meta] of remixCompareFrames.entries()) {
       if (cmpFrame.contentWindow === event.source) {
         if (data.type === 'baseline-review:overlay-ready') {
@@ -5915,7 +7033,7 @@
       if (data.type === 'baseline-review:overlay-ready') {
         postToFrame(siteFrame, { type: 'baseline-review:shell-ready', pane: Number(siteFrame.parentElement?.dataset?.vw) === 390 ? 'phone' : 'desktop' });
         if (stressPreset !== 'real') postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-        if (hasActiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+        if (hasAnyLiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
         for (const [rid, vkey] of selectedByRemix.entries()) {
           if (vkey) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
         }
@@ -5937,7 +7055,8 @@
       postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (hasAnyLiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+      if (scrubberMotionSpeed !== 1) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'motion-speed', speed: scrubberMotionSpeed });
       if (focalState && (!focalState.route || focalState.route === (data.route || lastPath || '/'))) {
         postToFrame(srcFrame, {
           type: 'baseline-review:cmd',
@@ -5972,6 +7091,7 @@
     if (data.type === 'baseline-review:state') {
       if (srcFrame === activeFrame()) {
         if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
+          stopScrubberPlay();
           lastPath = data.route;
           label.textContent = data.route;
           syncUrl(data.route);
@@ -6016,7 +7136,7 @@
         if (!moodBaselineFrozen) moodInitialBaseline.rhythmBasePx = data.rhythmBasePx;
       }
       if (data.colors && typeof data.colors === 'object') {
-        if (!hasActiveMood() && !moodBaselineFrozen) {
+        if (!hasAnyLiveMood() && !moodBaselineFrozen) {
           moodInitialBaseline.colors = { ...data.colors };
           moodInitialBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
           moodBaseline.colors = { ...data.colors };
@@ -6126,6 +7246,51 @@
       orderBaseline = data.sections.map((s) => ({ selector: String(s.selector || ''), label: String(s.label || s.selector || '') })).filter((s) => s.selector);
       orderCurrent = orderBaseline.slice();
       renderOrderList();
+      if (srcFrame === activeFrame()) {
+        scrubberSections = data.sections
+          .map((s) => ({
+            selector: String(s.selector || ''),
+            label: String(s.label || s.selector || ''),
+            topPx: Number.isFinite(Number(s.topPx)) ? Number(s.topPx) : 0,
+            ratio: Number.isFinite(Number(s.ratio)) ? Number(s.ratio) : 0,
+          }))
+          .filter((s) => s.selector);
+        renderScrubberMarkers();
+      }
+      return;
+    }
+    if (data.type === 'baseline-review:motion-info') {
+      if (data.hasMotionRuntime || data.hasMotionTokens) {
+        frameMotionDetected = true;
+      } else if (srcFrame === activeFrame()) {
+        frameMotionDetected = false;
+      }
+      if (srcFrame === activeFrame()) {
+        scrubberMotionInfoLoaded = true;
+        if (Number.isFinite(Number(data.maxScrollY))) scrubberMaxScrollY = Number(data.maxScrollY);
+        if (data.viewport?.width && data.viewport?.height) scrubberViewport = data.viewport;
+        if (typeof data.motionPaused === 'boolean') scrubberMotionPaused = data.motionPaused;
+        if (Array.isArray(data.sections) && data.sections.length) {
+          scrubberSections = data.sections
+            .map((s) => ({
+              selector: String(s.selector || ''),
+              label: String(s.label || s.selector || ''),
+              topPx: Number.isFinite(Number(s.topPx)) ? Number(s.topPx) : 0,
+              ratio: Number.isFinite(Number(s.ratio)) ? Number(s.ratio) : 0,
+            }))
+            .filter((s) => s.selector);
+          renderScrubberMarkers();
+        }
+        if (pendingScrubPct !== null) {
+          const jumpTo = pendingScrubPct;
+          pendingScrubPct = null;
+          scrubToPercent(jumpTo, { broadcast: true });
+        } else if (Number.isFinite(Number(data.ratio)) && !scrubberPlayRaf) {
+          scrubberPct = Math.max(0, Math.min(100, Math.round(Number(data.ratio) * 1000) / 10));
+          syncScrubberDisplay();
+        }
+      }
+      syncMotionScrubberVisibility();
       return;
     }
     if (data.type === 'baseline-review:section-dna' && data.payload && data.payload.selector) {
@@ -6195,9 +7360,15 @@
       renderStagingStrips();
       return;
     }
-    if (data.type === 'baseline-review:scroll' && dualMode && syncScroll && typeof data.ratio === 'number') {
-      const peer = srcFrame === dualDeskFrame ? dualPhoneFrame : (srcFrame === dualPhoneFrame ? dualDeskFrame : null);
-      if (peer) postToFrame(peer, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio: data.ratio });
+    if (data.type === 'baseline-review:scroll' && typeof data.ratio === 'number') {
+      if (srcFrame === activeFrame() && !scrubberPlayRaf) {
+        scrubberPct = Math.max(0, Math.min(100, Math.round(Math.max(0, Math.min(1, data.ratio)) * 1000) / 10));
+        syncScrubberDisplay();
+      }
+      if (dualMode && syncScroll) {
+        const peer = srcFrame === dualDeskFrame ? dualPhoneFrame : (srcFrame === dualPhoneFrame ? dualDeskFrame : null);
+        if (peer) postToFrame(peer, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio: data.ratio });
+      }
     }
   });
 
@@ -6271,7 +7442,9 @@
       { label: 'Viewport: 390px', kbd: '5', run: () => applyWidth(390) },
       { label: 'View: Page', kbd: '', run: () => setViewMode('page') },
       { label: 'View: Site overview', kbd: '', run: () => setViewMode('site') },
+      { label: compassMode ? 'Exit Taste Compass (4-up)' : 'Open Taste Compass (4-up)', kbd: '', run: () => setCompassMode(!compassMode) },
       { label: 'Inspect: Focal point & contrast (Photo)', kbd: '', run: () => armFocalPick() },
+      { label: 'Inspect: Toggle Motion scrubber timeline', kbd: '', run: () => toggleMotionScrubber() },
       ...((activeManifest()?.variants?.length || 0) >= 2 ? [{ label: remixCompareMode ? 'Exit 3-up variant comparison' : 'Compare remix variants 3-up', kbd: '', run: () => setRemixCompareMode(!remixCompareMode) }] : []),
       ...(storedRounds.length ? [{ label: roundCompareMode ? 'Exit Round Time Machine curtain' : 'Compare Rounds (Time Machine curtain)', kbd: '', run: () => setRoundCompareMode(!roundCompareMode) }] : []),
       { label: 'Mode: Explore (loose concepts)', kbd: '', run: () => setReviewMode('explore') },
@@ -6355,6 +7528,7 @@
     if (k === 'Escape') {
       closePops();
       closePalette();
+      if (compassMode) setCompassMode(false);
       if (remixCompareMode) setRemixCompareMode(false);
       if (roundCompareMode) setRoundCompareMode(false);
       if (focalState) closeFocalInspector({ resetStyles: false });
@@ -6626,7 +7800,7 @@
     }
     return true;
   };
-  const cancelActiveDrag = () => endDrag(null, { restore: true }) || cancelCompareDrag() || cancelRoundDrag();
+  const cancelActiveDrag = () => endDrag(null, { restore: true }) || cancelCompareDrag() || cancelRoundDrag() || cancelCompassDrag();
   handle.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragState = {

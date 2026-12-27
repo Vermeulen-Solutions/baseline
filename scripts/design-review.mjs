@@ -18,7 +18,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCapturePath, sanitizeRoundHtml, writeRoundSnapshot } from './lib/review-capture.mjs';
+import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop, captureMotionFilmstrip, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCapturePath, sanitizeRoundHtml, writeRoundSnapshot } from './lib/review-capture.mjs';
 import {
   REMIX_INTENT_TAGS,
   cleanVariants,
@@ -51,7 +51,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, sanitizeMotionSpec, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { dealVariantGrammars } from './lib/review-variants.mjs';
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
@@ -72,9 +72,9 @@ export {
   suggestLearnings,
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
-export { STRESS_PRESETS, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
+export { STRESS_PRESETS, captureMotionFilmstrip, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, sanitizeMotionSpec, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -475,8 +475,25 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   let captureQueue = Promise.resolve();
   let thumbQueue = Promise.resolve();
   const scheduleCapture = (comment, boundPort) => {
-    if (noCapture || !comment || !['element', 'group', 'region'].includes(comment.kind)) return;
+    if (noCapture || !comment) return;
     const baseUrl = `http://127.0.0.1:${boundPort}`;
+    if (comment.kind === 'motion' && comment.motionSpec) {
+      captureQueue = captureQueue.then(async () => {
+        const result = await captureMotionFilmstrip({ baseUrl, comment, storeDir });
+        if (!result?.ok || !Array.isArray(result.frames) || !result.frames.length) return;
+        const latest = readStore(resolvedStore);
+        const target = latest.comments.find((item) => item.id === comment.id);
+        if (!target || !target.motionSpec) return;
+        target.motionSpec.frames = result.frames;
+        if (result.capture) target.capture = result.capture;
+        target.updatedAt = new Date().toISOString();
+        latest.revision += 1;
+        writeStore(resolvedStore, latest);
+        broadcastStore(latest);
+      }).catch(() => {});
+      return;
+    }
+    if (!['element', 'group', 'region'].includes(comment.kind)) return;
     captureQueue = captureQueue.then(async () => {
       const result = await captureCommentCrop({ baseUrl, comment, storeDir });
       if (!result?.ok || !result.capture) return;
@@ -1577,7 +1594,22 @@ async function main() {
     const comment = store.comments.find((item) => item.id === options.id);
     if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
     const baseUrl = options.url || `http://127.0.0.1:${options.port}`;
-    const result = await captureCommentCrop({ baseUrl, comment, storeDir: path.dirname(path.resolve(options.store)) });
+    const targetDir = path.dirname(path.resolve(options.store));
+    if (comment.kind === 'motion' && comment.motionSpec) {
+      const result = await captureMotionFilmstrip({ baseUrl, comment, storeDir: targetDir });
+      if (!result.ok) throw Error(`Filmstrip snapshot failed (${result.reason}).`);
+      updateComments(options.store, (latest) => {
+        const target = latest.comments.find((item) => item.id === options.id);
+        if (target && target.motionSpec) {
+          target.motionSpec.frames = result.frames;
+          if (result.capture) target.capture = result.capture;
+          target.updatedAt = new Date().toISOString();
+        }
+      });
+      console.log(`${options.id}: saved ${result.frames.length} frames (${result.capture})`);
+      return;
+    }
+    const result = await captureCommentCrop({ baseUrl, comment, storeDir: targetDir });
     if (!result.ok) throw Error(`Snapshot failed (${result.reason}).`);
     updateComments(options.store, (latest) => {
       const target = latest.comments.find((item) => item.id === options.id);
