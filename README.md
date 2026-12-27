@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Build production Astro + EmDash websites with AI coding assistants, without generic AI slop.</strong>
+  <strong>Design, build, and hand over Astro websites with your coding assistant.</strong>
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="#why-baseline">Why Baseline</a> ·
+  <a href="#what-baseline-gives-you">Overview</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#using-static-or-static--sveltia-instead">Static &amp; Sveltia</a> ·
   <a href="docs/README.md">Documentation</a> ·
@@ -27,24 +27,7 @@
 
 ---
 
-## Why Baseline
-
-Baseline is an agent-first website starter built for **Astro and EmDash CMS**, with optional **Static** and **Static + Sveltia** site generation on the exact same design system. It works with Claude Code, OpenAI Codex, Antigravity, Cursor, OpenCode, and other coding assistants.
-
-- **Design discipline over one-shot slop:** every new site starts from judged real-world visual references and the client's own photography and materials, sets a clear visual direction before building, validates typography and contrast, and lets you review the live site directly in your browser. Click any element or drag across a section to leave feedback, edit copy directly on the page, dial spacing and type live with sliders, mark sections you want to keep untouched, and send the batch straight back to your coding assistant.
-- **EmDash CMS, bounded sections, and handover governance:** relational collections, Portable Text, live visual editing (`entry.edit.*`), 50-column Cloudflare D1 schema-budget checks, and MCP tooling running locally on Node.js + SQLite with no cloud account needed to start. Opt in to the [bounded site section kit](docs/site-section-kit.md) (`SectionBlock.astro`, `section-blocks.ts` with six EmDash 1.8 block builders, seed-to-CSS `[data-ground]` parity, and `[data-palette]` WCAG presets) and the non-technical editor and handover layer (`src/plugins/handover-policy/` field/block/delete locks and MCP draft-only guards, `src/plugins/editor-ui/` with `SectionMapPanel`, `src/plugins/editorial-order/`, and `cms:admin-metadata`).
-- **Reusable zero-JS primitives and expressive layer:** semantic layout primitives (`Section`, `Container`, `Grid`, `Card`, `SectionBlock`, `Cluster`, `Sidebar`), an opt-in accessible interactive catalog (`MegaMenu`, `Modal`/drawer, `Carousel`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `Disclosure`, `SearchDialog`, `BeforeAfter`, `ConsentBanner`), native Astro responsive images, justified PhotoSwipe galleries, progressive forms, consent-aware analytics and embeds, plus an opt-in expressive and showcase layer (`MediaStage`, `IndexList` with inline or floating cursor previews, `PhotoSet`, `AmbientVideo`, token- and photo-coupled WebGL `ShaderSurface`, spatial section-continuity joins, scroll-driven reveals, cross-document View Transitions, and `setup:impression` GSAP + Lenis choreography).
-- **Rendered verification before launch:** automated checks catch broken layouts, contrast problems, scroll-motion glitches, accessibility bugs, and heading issues before you even review the site, covering continuous responsive sweeps, reduced-motion and no-JavaScript checks (`audit:ui`), composition and wheel-scroll choreography audits (`audit:composition`, `audit:motion`), page quality and heading checks (`check:quality`), HTML/SSR integrity, and local visual regression.
-- **Migrations, pattern packs, and long-term maintenance:** first-party WordPress capture, assessment, and conversion ([WordPress migration](docs/wordpress-migration.md)), non-WordPress site migrations (`site-migration`, `migration:guardrails`), Git-backed agency pattern packs with `synced` vs `detached` ownership (`npm run patterns:sync`; [pattern packs](docs/pattern-packs.md)), versioned standards releases ([standards releases](docs/standards-releases.md)), and reviewed updates that preserve site customizations.
-
-```mermaid
-flowchart LR
-  A["1. Brief & client material"] --> B["2. Content & routes"]
-  B --> C["3. References & world"]
-  C --> D["4. Design review & /_styleguide"]
-  D --> E["5. Build & audit:ui"]
-  E --> F["6. Launch"]
-```
+Baseline is an open-source website platform for **Astro** and **EmDash CMS**, with **Static** and **Static + Sveltia** profiles on the same design system. It pairs coding assistants (Claude Code, OpenAI Codex, Antigravity, Cursor, OpenCode) with a live browser design studio, accessible components, safe client handover, and automated pre-launch checks.
 
 <p align="center">
   <a href="docs/design-canvas.md">
@@ -78,6 +61,25 @@ flowchart LR
 <p align="center">
   <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a> (built as a <code>Motion Tier: impression</code> Baseline showcase site).</sub>
 </p>
+
+<a id="why-baseline"></a>
+
+## What Baseline gives you
+
+- **Review and steer designs live in your browser:** compare desktop and phone side by side, pin feedback, edit copy inline, request new sections or `A/B/C` remixes, and adjust typography, spacing, and contrast live ([Design canvas](docs/design-canvas.md)).
+- **Accessible building blocks, never a fixed theme:** use semantic layout primitives, accessible interactive controls (menus, modals, carousels, popovers, filters, search, galleries), and optional motion tools that inherit each site's own design tokens ([Public patterns](docs/reusable-public-patterns.md)).
+- **Hand sites over without watching them break:** give non-technical editors EmDash CMS with bounded section controls, WCAG-checked grounds and palettes, role-based block and field locks, and draft-only guardrails for AI agents ([Site section kit](docs/site-section-kit.md) · [Editor experience](docs/editor-experience.md)).
+- **Catch layout and accessibility bugs before launch:** automated checks verify responsive reflow, WCAG contrast, keyboard accessibility, scroll motion, and HTML integrity before you ship ([Command reference](docs/commands.md)).
+- **Maintain and migrate sites over time:** convert WordPress or existing websites, share reusable agency patterns across client sites with zero lock-in, and apply reviewed Baseline updates safely ([WordPress migration](docs/wordpress-migration.md) · [Pattern packs](docs/pattern-packs.md) · [Standards releases](docs/standards-releases.md)).
+
+```mermaid
+flowchart LR
+  A["1. Brief & material"] --> B["2. Content & routes"]
+  B --> C["3. Art direction"]
+  C --> D["4. Design studio"]
+  D --> E["5. Build & audit"]
+  E --> F["6. Launch & handover"]
+```
 
 ## Quickstart
 
