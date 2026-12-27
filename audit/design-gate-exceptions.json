@@ -40,6 +40,11 @@
     "sha256": "d8f053c383b4134a198add7b443103a2cb7c892cebdc9930d598dafa28e36a83"
   },
   {
+    "path": "src/lib/filter-bar.ts",
+    "reason": "Functional interaction primitive: client controller and pure helpers for progressive collection FilterBar primitive (zero-JS <form method=\"get\"> and real-link baselines, URL query synchronization preserving unrelated parameters and Back/Forward popstate history, single- and multi-facet AND/OR matching, locale- and type-aware stable sorting, aria-pressed/aria-current state, Announcer live counts with internal polite fallback, empty state and reset focus return, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
+    "sha256": "78e801cc69791985fc94f43839ae8f2d2e93029d31d1bc96eef4c7a162e197a6"
+  },
+  {
     "path": "src/lib/pagination.ts",
     "reason": "Non-visual wayfinding utility: pure range windowing with single-gap ellipsis suppression, URL resolution and sanitization, and localized label formatting for zero-JS Pagination. Exact LF-normalized source hash.",
     "sha256": "f8ddf8b670fa35e420053ebf18aec8b51b10a92de255a036c71253b2ddf53737"
@@ -88,6 +93,11 @@
     "path": "src/components/PopoverMenu.astro",
     "reason": "Functional interaction primitive: opt-in WAI-ARIA Disclosure PopoverMenu/Dropdown primitive built on native popover=\"auto\" with progressive CSS Anchor Positioning and safe positioned fallback, zero-JS <details> disclosure or fallbackHref direct-link fallback, open default and trigger slots, localized labels, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
     "sha256": "bbacc85acb1cdac3c2a1dcea98f0e69b8d3b69cffe4548f5db38f275825d4868"
+  },
+  {
+    "path": "src/components/FilterBar.astro",
+    "reason": "Functional interaction primitive: opt-in progressive collection FilterBar primitive supporting zero-JS <form method=\"get\"> and real-link modes, aria-pressed buttons, aria-current links, multi-facet inputs, optional sort select, open controls/empty/default slots, localized labels, Announcer live counts, explicit empty state and reset control, RTL-aware logical CSS, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
+    "sha256": "7f6db736a886b7904f304d3948cea26b2f2002a8fdd97bd3c6de274aab5e2f44"
   },
   {
     "path": "src/components/Pagination.astro",
@@ -151,8 +161,8 @@
   },
   {
     "path": "src/dev/PrimitivesFixture.astro",
-    "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Carousel, PopoverMenu, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "ee1c62d27f21394ba3d1c4e976a62a4c242cb5df5516713df533aa95b514c5eb"
+    "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Carousel, PopoverMenu, FilterBar, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
+    "sha256": "e3f4393e76a60a0d450b2701fab98bf582dd2ad361922f76368cd4c03441b5ad"
   },
   {
     "path": "src/lib/form-transport.ts",
@@ -357,8 +367,8 @@
   },
   {
     "path": "src/dev/styleguide-fixtures.ts",
-    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, Carousel, PopoverMenu, Pagination, Breadcrumbs, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "9bcd1b2a742ef4125e2e345730d24ced0cb81c9763719d9995ebe2b61c535d6c"
+    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, Carousel, PopoverMenu, FilterBar, Pagination, Breadcrumbs, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "07ce2fe848560a81e65a407178ff4550a8764e2a305d33313346171db8ee0a77"
   },
   {
     "path": "src/pages/_styleguide.astro",
@@ -367,8 +377,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, the opt-in Carousel scroll-snap reel specimen (LTR and RTL), the opt-in PopoverMenu specimen (LTR, fallbackHref, and RTL), and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "8e56c5bc350508f31d4be8741a4a3c6d186cfeda786e3ca12d48a12ed1b9ce45"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, the opt-in Carousel scroll-snap reel specimen (LTR and RTL), the opt-in PopoverMenu specimen (LTR, fallbackHref, and RTL), the opt-in FilterBar collection filter and sort specimen (LTR form and RTL links), and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "19bbdae080736fd8d78d4a8710d839728543d601434208c5be59b73d677878ef"
   },
   {
     "path": "src/utils/grid-guide.ts",

@@ -256,6 +256,12 @@ try {
   assert.equal(attr(popoverActionsNode, 'data-popover-fallback-mode'), 'link');
   const popoverRtlNode = fixtureNodes.find(node => node.tagName === 'div' && attr(node, 'id') === 'specimen-popover-rtl');
   assert.ok(popoverRtlNode, 'RTL PopoverMenu specimen rendered on static styleguide');
+  const filterBarNode = fixtureNodes.find(node => node.tagName === 'section' && attr(node, 'id') === 'specimen-filter-bar');
+  assert.ok(filterBarNode, 'FilterBar specimen rendered on static styleguide');
+  assert.equal(attr(filterBarNode, 'data-filter-bar-mode'), 'form');
+  const filterBarRtlNode = fixtureNodes.find(node => node.tagName === 'section' && attr(node, 'id') === 'specimen-filter-bar-rtl');
+  assert.ok(filterBarRtlNode, 'RTL FilterBar specimen rendered on static styleguide');
+  assert.equal(attr(filterBarRtlNode, 'data-filter-bar-mode'), 'links');
   const breadcrumbsNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-breadcrumbs');
   assert.ok(breadcrumbsNode, 'Breadcrumbs specimen rendered on static styleguide');
   const paginationNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-pagination');

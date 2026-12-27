@@ -25,6 +25,7 @@ import MegaMenu from '../MegaMenu.astro';
 import Modal from '../Modal.astro';
 import Carousel from '../Carousel.astro';
 import PopoverMenu from '../PopoverMenu.astro';
+import FilterBar from '../FilterBar.astro';
 import Pagination from '../Pagination.astro';
 import Breadcrumbs from '../Breadcrumbs.astro';
 import type { HeadingRecord } from '../../lib/headings';
@@ -392,6 +393,86 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
             </PopoverMenu>
           </div>
 
+          <h5>Opt-in FilterBar (progressive collection filter and sort)</h5>
+          <p>Zero-JS <code>&lt;form method="get"&gt;</code> and real-link filter bars progressively enhanced with URL query sync, multi-facet matching, sorting, live counts via <code>Announcer</code>, explicit empty state, and reset controls.</p>
+          <FilterBar
+            id="specimen-filter-bar"
+            targetId="specimen-filter-list"
+            syncUrl={false}
+            label="Specimen directory filters"
+            facets={[
+              {
+                param: 'kind',
+                label: 'Category',
+                options: [
+                  { value: 'all', label: 'All' },
+                  { value: 'guide', label: 'Guides' },
+                  { value: 'workshop', label: 'Workshops' },
+                  { value: 'archive', label: 'Archive' },
+                ],
+              },
+            ]}
+            sortOptions={[
+              { value: 'default', label: 'Featured' },
+              { value: 'title-asc', label: 'Title A-Z', by: 'title', direction: 'asc', type: 'text' },
+              { value: 'date-desc', label: 'Newest first', by: 'date', direction: 'desc', type: 'date' },
+            ]}
+          />
+          <ul id="specimen-filter-list" class="filter-specimen-list">
+            <li class="filter-specimen-item" data-filter-bar-item data-facet-kind="guide" data-sort-title="Color Token Calibration" data-sort-date="2026-04-02">
+              <strong>Color Token Calibration</strong>
+              <span>Guide · 2026-04-02</span>
+            </li>
+            <li class="filter-specimen-item" data-filter-bar-item data-facet-kind="workshop" data-sort-title="Accessible Interaction Patterns" data-sort-date="2026-06-15">
+              <strong>Accessible Interaction Patterns</strong>
+              <span>Workshop · 2026-06-15</span>
+            </li>
+            <li class="filter-specimen-item" data-filter-bar-item data-facet-kind="guide" data-sort-title="Building Responsive Grids" data-sort-date="2026-05-10">
+              <strong>Building Responsive Grids</strong>
+              <span>Guide · 2026-05-10</span>
+            </li>
+          </ul>
+          <div dir="rtl" lang="ar">
+            <FilterBar
+              id="specimen-filter-bar-rtl"
+              mode="links"
+              syncUrl={false}
+              label="تصفية العناصر"
+              labels={{
+                region: 'تصفية العناصر',
+                sort: 'ترتيب حسب',
+                apply: 'تطبيق',
+                reset: 'إعادة تعيين',
+                count: 'عرض {visible} من {total} عناصر',
+                countOne: 'عرض عنصر واحد من {total}',
+                countZero: 'لا توجد عناصر مطابقة',
+                sortedStatus: '{count}، مرتب حسب {sort}',
+                emptyTitle: 'لا توجد نتائج',
+                emptyDescription: 'جرّب مسح المرشحات النشطة.',
+              }}
+              facets={[
+                {
+                  param: 'rtl-cat',
+                  label: 'الفئة',
+                  options: [
+                    { value: 'all', label: 'الكل' },
+                    { value: 'guide', label: 'أدلة' },
+                    { value: 'workshop', label: 'ورش عمل' },
+                  ],
+                },
+              ]}
+            >
+              <ul class="filter-specimen-list">
+                <li class="filter-specimen-item" data-filter-bar-item data-facet-rtl-cat="guide">
+                  <strong>دليل التصميم</strong>
+                </li>
+                <li class="filter-specimen-item" data-filter-bar-item data-facet-rtl-cat="workshop">
+                  <strong>ورشة إمكانية الوصول</strong>
+                </li>
+              </ul>
+            </FilterBar>
+          </div>
+
           <h5>Zero-JS wayfinding (breadcrumbs and pagination)</h5>
           <p>Server-rendered <code>&lt;nav aria-label&gt;</code> and <code>&lt;ol role="list"&gt;</code> trails with 0 KB client JavaScript, localized labels, RTL-aware chevrons, and token-bound zero-specificity styles.</p>
           <Breadcrumbs
@@ -485,5 +566,8 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
   .carousel-specimen-card { display:grid; gap:var(--spacing-2xs); padding:var(--spacing-content); border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-surface); }
   .carousel-specimen-card h6, .carousel-specimen-card p { margin:0; }
   .popover-specimen-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--spacing-xs); }
+  .filter-specimen-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--spacing-xs); margin:0; padding:0; list-style:none; }
+  .filter-specimen-item { display:grid; gap:var(--spacing-3xs); padding:var(--spacing-xs); border:1px solid var(--color-border); border-radius:var(--radius-control); background:var(--color-surface); }
+  .filter-specimen-item[hidden] { display:none; }
 }
 </style>

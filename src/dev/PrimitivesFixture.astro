@@ -12,6 +12,7 @@ import MegaMenu from '../components/MegaMenu.astro';
 import Modal from '../components/Modal.astro';
 import Carousel from '../components/Carousel.astro';
 import PopoverMenu from '../components/PopoverMenu.astro';
+import FilterBar from '../components/FilterBar.astro';
 import Pagination from '../components/Pagination.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import { ClientRouter } from 'astro:transitions';
@@ -750,6 +751,242 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
             </Modal>
           </section>
 
+          <section class="filter-fixture flow" aria-label="FilterBar fixtures">
+            <FilterBar
+              id="fixture-filter-form"
+              targetId="fixture-filter-form-list"
+              mode="form"
+              syncUrl={true}
+              historyMode="push"
+              sortParam="fsort"
+              label="Directory filters"
+              facets={[
+                {
+                  param: 'fcat',
+                  label: 'Category',
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'guides', label: 'Guides', count: 2 },
+                    { value: 'workshops', label: 'Workshops', count: 2 },
+                    { value: 'archives', label: 'Archives', count: 0 },
+                  ],
+                },
+              ]}
+              sortOptions={[
+                { value: 'default', label: 'Featured' },
+                { value: 'title-asc', label: 'Title A-Z', by: 'title', direction: 'asc', type: 'text' },
+                { value: 'date-desc', label: 'Newest first', by: 'date', direction: 'desc', type: 'date' },
+                { value: 'price-asc', label: 'Price low to high', by: 'price', direction: 'asc', type: 'number' },
+              ]}
+            />
+            <ul id="fixture-filter-form-list" class="filter-fixture-list">
+              <li
+                id="ff-item-1"
+                class="filter-fixture-card"
+                data-filter-bar-item
+                data-facet-fcat="workshops"
+                data-sort-title="Zero-JS Layout Clinic"
+                data-sort-date="2026-07-10"
+                data-sort-price="95"
+              >
+                <strong>Zero-JS Layout Clinic</strong>
+                <span>Workshops · 2026-07-10 · 95</span>
+              </li>
+              <li
+                id="ff-item-2"
+                class="filter-fixture-card"
+                data-filter-bar-item
+                data-facet-fcat="guides"
+                data-sort-title="Accessible Forms Handbook"
+                data-sort-date="2026-03-18"
+                data-sort-price="0"
+              >
+                <strong>Accessible Forms Handbook</strong>
+                <span>Guides · 2026-03-18 · 0</span>
+              </li>
+              <li
+                id="ff-item-3"
+                class="filter-fixture-card"
+                data-filter-bar-item
+                data-facet-fcat="workshops"
+                data-sort-title="Color Token Studio"
+                data-sort-date="2026-09-04"
+                data-sort-price="45"
+              >
+                <strong>Color Token Studio</strong>
+                <span>Workshops · 2026-09-04 · 45</span>
+              </li>
+              <li
+                id="ff-item-4"
+                class="filter-fixture-card"
+                data-filter-bar-item
+                data-facet-fcat="guides"
+                data-sort-title="Baseline Performance Notes"
+                data-sort-date="2026-05-22"
+                data-sort-price="15"
+              >
+                <strong>Baseline Performance Notes</strong>
+                <span>Guides · 2026-05-22 · 15</span>
+              </li>
+            </ul>
+
+            <FilterBar
+              id="fixture-filter-multi"
+              targetId="fixture-filter-multi-list"
+              mode="form"
+              syncUrl={true}
+              historyMode="push"
+              sortParam="msort"
+              label="Multi-facet catalogue filters"
+              facets={[
+                {
+                  param: 'mtype',
+                  label: 'Format',
+                  options: [
+                    { value: 'all', label: 'All formats' },
+                    { value: 'article', label: 'Article' },
+                    { value: 'event', label: 'Event' },
+                  ],
+                },
+                {
+                  param: 'mtopic',
+                  label: 'Topics',
+                  multiple: true,
+                  matchMode: 'any',
+                  options: [
+                    { value: 'a11y', label: 'Accessibility' },
+                    { value: 'css', label: 'CSS' },
+                    { value: 'security', label: 'Security' },
+                  ],
+                },
+              ]}
+            />
+            <ul id="fixture-filter-multi-list" class="filter-fixture-list">
+              <li id="fm-item-1" class="filter-fixture-card" data-filter-bar-item data-facet-mtype="article" data-facet-mtopic="a11y css">
+                <strong>Logical CSS & Focus Rings</strong>
+              </li>
+              <li id="fm-item-2" class="filter-fixture-card" data-filter-bar-item data-facet-mtype="article" data-facet-mtopic="security">
+                <strong>Static CSP Headers</strong>
+              </li>
+              <li id="fm-item-3" class="filter-fixture-card" data-filter-bar-item data-facet-mtype="event" data-facet-mtopic="a11y">
+                <strong>Screen Reader Office Hours</strong>
+              </li>
+            </ul>
+
+            <FilterBar
+              id="fixture-filter-links"
+              targetId="fixture-filter-links-list"
+              mode="links"
+              syncUrl={true}
+              historyMode="push"
+              sortParam="lsort"
+              label="Archive link filters"
+              facets={[
+                {
+                  param: 'lcat',
+                  label: 'Section',
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'notes', label: 'Notes' },
+                    { value: 'releases', label: 'Releases' },
+                  ],
+                },
+              ]}
+              sortOptions={[
+                { value: 'default', label: 'Default order' },
+                { value: 'title-asc', label: 'Title A-Z', by: 'title', direction: 'asc', type: 'text' },
+              ]}
+            />
+            <ul id="fixture-filter-links-list" class="filter-fixture-list">
+              <li id="fl-item-1" class="filter-fixture-card" data-filter-bar-item data-facet-lcat="releases" data-sort-title="Release 2.4">
+                <strong>Release 2.4</strong>
+              </li>
+              <li id="fl-item-2" class="filter-fixture-card" data-filter-bar-item data-facet-lcat="notes" data-sort-title="Architecture Note">
+                <strong>Architecture Note</strong>
+              </li>
+              <li id="fl-item-3" class="filter-fixture-card" data-filter-bar-item data-facet-lcat="releases" data-sort-title="Release 2.3">
+                <strong>Release 2.3</strong>
+              </li>
+            </ul>
+
+            <div id="fixture-filter-rtl-host" dir="rtl" lang="ar">
+              <FilterBar
+                id="fixture-filter-rtl"
+                mode="links"
+                syncUrl={false}
+                label="تصفية الدليل"
+                labels={{
+                  region: 'تصفية الدليل',
+                  sort: 'الترتيب',
+                  apply: 'تطبيق',
+                  reset: 'إعادة تعيين المرشحات',
+                  count: 'عرض {visible} من {total} عناصر',
+                  countOne: 'عرض عنصر واحد من {total}',
+                  countZero: 'لا توجد عناصر مطابقة',
+                  sortedStatus: '{count}، مرتب حسب {sort}',
+                  emptyTitle: 'لا توجد نتائج مطابقة',
+                  emptyDescription: 'امسح المرشحات لعرض جميع العناصر.',
+                }}
+                facets={[
+                  {
+                    param: 'rcat',
+                    label: 'التصنيف',
+                    options: [
+                      { value: 'all', label: 'الكل' },
+                      { value: 'guides', label: 'أدلة' },
+                      { value: 'events', label: 'فعاليات' },
+                      { value: 'empty', label: 'أرشيف فارغ' },
+                    ],
+                  },
+                ]}
+                sortOptions={[
+                  { value: 'default', label: 'الافتراضي' },
+                  { value: 'title-asc', label: 'العنوان', by: 'title', direction: 'asc', type: 'text' },
+                ]}
+              >
+                <ul class="filter-fixture-list">
+                  <li id="frtl-item-1" class="filter-fixture-card" data-filter-bar-item data-facet-rcat="guides" data-sort-title="دليل التنقل">
+                    <strong>دليل التنقل</strong>
+                  </li>
+                  <li id="frtl-item-2" class="filter-fixture-card" data-filter-bar-item data-facet-rcat="events" data-sort-title="جلسة مفتوحة">
+                    <strong>جلسة مفتوحة</strong>
+                  </li>
+                </ul>
+              </FilterBar>
+            </div>
+
+            <FilterBar
+              id="fixture-filter-slotted"
+              mode="form"
+              syncUrl={false}
+              label="Slotted schedule filters"
+              facets={[
+                {
+                  param: 'sday',
+                  label: 'Day',
+                  control: 'select',
+                  options: [
+                    { value: 'all', label: 'All days' },
+                    { value: 'mon', label: 'Monday' },
+                    { value: 'sun', label: 'Sunday' },
+                  ],
+                },
+              ]}
+            >
+              <ul class="filter-fixture-list">
+                <li id="fs-item-1" class="filter-fixture-card" data-filter-bar-item data-facet-sday="mon">
+                  <strong>Monday Morning Session</strong>
+                </li>
+              </ul>
+              <div slot="empty" id="fixture-custom-empty">
+                <p>No sessions scheduled for the chosen day.</p>
+                <button type="button" class="filter-bar__reset" data-filter-bar-reset>
+                  Show all sessions
+                </button>
+              </div>
+            </FilterBar>
+          </section>
+
           <section class="wayfinding-fixture flow" aria-label="Wayfinding fixtures">
             <Breadcrumbs
               id="fixture-breadcrumbs"
@@ -919,6 +1156,29 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
     .popover-fixture-badge {
       display: inline-block;
       line-height: 1;
+    }
+
+    .filter-fixture-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+      gap: var(--spacing-xs);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .filter-fixture-card {
+      display: grid;
+      gap: var(--spacing-3xs);
+      padding: var(--spacing-xs);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-control);
+      background: var(--color-surface);
+      overflow-wrap: anywhere;
+    }
+
+    .filter-fixture-card[hidden] {
+      display: none;
     }
   }
 </style>

@@ -765,6 +765,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "src/lib/filter-bar.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "src/lib/pagination.ts": {
       "disposition": "shared",
       "static": "copy"
@@ -886,6 +890,10 @@
       "static": "copy"
     },
     "tests/popover-menu.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/filter-bar.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1350,6 +1358,10 @@
       "static": "copy"
     },
     "src/components/PopoverMenu.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/components/FilterBar.astro": {
       "disposition": "shared",
       "static": "copy"
     },
