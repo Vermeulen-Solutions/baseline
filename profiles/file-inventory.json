@@ -757,6 +757,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "src/lib/carousel.ts": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "src/lib/pagination.ts": {
       "disposition": "shared",
       "static": "copy"
@@ -870,6 +874,10 @@
       "static": "copy"
     },
     "tests/modal.test.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "tests/carousel.test.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1326,6 +1334,10 @@
       "static": "copy"
     },
     "src/components/Modal.astro": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "src/components/Carousel.astro": {
       "disposition": "shared",
       "static": "copy"
     },
