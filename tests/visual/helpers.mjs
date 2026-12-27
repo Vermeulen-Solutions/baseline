@@ -4,7 +4,11 @@ import { visualContract as contract } from './contract.mjs';
 export function observe(page) {
   const problems = [];
   page.on('pageerror', error => problems.push(`page exception: ${error.message}`));
-  page.on('requestfailed', request => problems.push(`${request.resourceType()} request failed: ${new URL(request.url()).pathname}`));
+  page.on('requestfailed', request => {
+    const pathname = new URL(request.url()).pathname;
+    if (request.resourceType() === 'other' && pathname === '/favicon.svg' && request.failure()?.errorText === 'net::ERR_ABORTED') return;
+    problems.push(`${request.resourceType()} request failed: ${pathname}`);
+  });
   page.on('response', response => {
     if (response.status() >= 400 && response.request().resourceType() !== 'document') problems.push(`${response.request().resourceType()} HTTP ${response.status()}: ${new URL(response.url()).pathname}`);
   });

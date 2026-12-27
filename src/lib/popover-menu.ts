@@ -925,8 +925,14 @@ export class PopoverMenuController {
     this.positioningMode = 'fallback';
     this.panel.setAttribute('data-popover-positioning', 'fallback');
 
-    // Clear stale computed max constraints so re-measurement reflects true natural size
-    this.panel.style.removeProperty('--popover-menu-computed-max-width');
+    const { width: vw, height: vh } = this.getViewportSize();
+    const fallbackMaxWidth = Math.max(0, Math.floor(vw - DEFAULT_GUTTER_PX * 2));
+
+    // Apply the fallback max-width before measuring so max-content panels do not
+    // widen after `left` is computed (for example when rem-based gutters grow
+    // above DEFAULT_GUTTER_PX at 200% root font size), and clear stale height
+    // constraints so re-measurement reflects true wrapped height.
+    this.panel.style.setProperty('--popover-menu-computed-max-width', `${fallbackMaxWidth}px`);
     this.panel.style.removeProperty('--popover-menu-computed-max-height');
 
     const triggerRect = this.trigger.getBoundingClientRect();
@@ -946,7 +952,6 @@ export class PopoverMenuController {
     const verticalChrome = Math.max(0, baseHeight - clientHeight);
     const panelHeight = Math.max(baseHeight, scrollHeight > 0 ? scrollHeight + verticalChrome : 0);
 
-    const { width: vw, height: vh } = this.getViewportSize();
     const pos = computePopoverPosition({
       triggerRect,
       panelWidth,
@@ -958,10 +963,15 @@ export class PopoverMenuController {
       dir: this.getDirection(),
     });
 
+    const clampedMaxWidth = Math.min(
+      pos.maxWidth,
+      Math.max(0, Math.floor(vw - DEFAULT_GUTTER_PX - pos.left)),
+    );
+
     this.panel.setAttribute('data-placement', pos.placement);
     this.panel.style.setProperty('--popover-menu-top', `${pos.top}px`);
     this.panel.style.setProperty('--popover-menu-left', `${pos.left}px`);
-    this.panel.style.setProperty('--popover-menu-computed-max-width', `${pos.maxWidth}px`);
+    this.panel.style.setProperty('--popover-menu-computed-max-width', `${clampedMaxWidth}px`);
     this.panel.style.setProperty('--popover-menu-computed-max-height', `${pos.maxHeight}px`);
   }
 
