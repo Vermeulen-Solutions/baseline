@@ -1,0 +1,648 @@
+---
+/**
+ * Opt-in accessible PopoverMenu / Dropdown primitive for compact anchored
+ * floating panels (locale switchers, share menus, "Add to calendar", or
+ * contextual actions).
+ *
+ * - Follows the WAI-ARIA Disclosure Popover pattern (never `role="menu"`):
+ *   `<button aria-expanded aria-controls popovertarget>` paired with native
+ *   `popover="auto"` in the Top Layer, keeping native link, button, and
+ *   `aria-current` semantics intact for assistive technology.
+ * - Uses progressive CSS Anchor Positioning (`anchor-name`, `position-anchor`,
+ *   `position-area`, `position-try-fallbacks`) with a viewport-clamped
+ *   positioned fallback for browsers without Anchor Positioning or Popover API
+ *   and tight 390px / 320px viewports.
+ * - Zero-JS fallback: native `<details>` disclosure by default, or an ordinary
+ *   direct `<a href>` when `fallbackHref` is provided, without duplicating slot
+ *   markup.
+ * - Open default and `trigger` slots let each site own typography, surfaces,
+ *   and item composition.
+ */
+import type { HTMLAttributes } from 'astro/types';
+import {
+  buildPopoverAnchorIdent,
+  normalizePopoverAlign,
+  normalizePopoverPlacement,
+  resolvePopoverMenuLabels,
+  sanitizePopoverHref,
+  sanitizePopoverMenuId,
+  type PopoverMenuAlign,
+  type PopoverMenuLabels,
+  type PopoverMenuPlacement,
+} from '../lib/popover-menu';
+
+export interface Props extends Omit<HTMLAttributes<'div'>, 'children'> {
+  /** Required unique ID for the PopoverMenu root (derives trigger, panel, and anchor IDs). */
+  id: string;
+  /** Visible trigger button text (shorthand for `labels.trigger`). */
+  triggerLabel?: string;
+  /** Optional accessible name for the floating panel (`aria-label` on `role="group"`). */
+  panelLabel?: string;
+  /** Localized labels; omitted keys fall back to English defaults. */
+  labels?: Partial<PopoverMenuLabels>;
+  /** Preferred block placement relative to the trigger (`'bottom'` default or `'top'`). */
+  placement?: PopoverMenuPlacement;
+  /** Preferred logical inline alignment relative to the trigger (`'start'` default, `'end'`, or `'center'`). */
+  align?: PopoverMenuAlign;
+  /** Render the built-in disclosure chevron inside the trigger (default `true`). */
+  showChevron?: boolean;
+  /** Optional zero-JS direct-link URL. Renders an `<a href>` without JS instead of a native `<details>` disclosure. */
+  fallbackHref?: string;
+  /** Close the panel automatically when a link or action button inside it is activated (default `true`; mark items with `data-popover-keep-open` to stay open). */
+  closeOnSelect?: boolean;
+  class?: string;
+}
+
+const {
+  id,
+  triggerLabel,
+  panelLabel,
+  labels: labelOverrides,
+  placement = 'bottom',
+  align = 'start',
+  showChevron = true,
+  fallbackHref,
+  closeOnSelect = true,
+  class: className,
+  style: callerStyle,
+  ...rest
+} = Astro.props as Props;
+
+if (!id || !id.trim()) {
+  throw new Error('PopoverMenu component requires an explicit "id" prop.');
+}
+
+const safeId = sanitizePopoverMenuId(id);
+const triggerId = `${safeId}-trigger`;
+const panelId = `${safeId}-panel`;
+const anchorIdent = buildPopoverAnchorIdent(safeId);
+const resolvedPlacement = normalizePopoverPlacement(placement);
+const resolvedAlign = normalizePopoverAlign(align);
+
+const hasTriggerSlot = Astro.slots.has('trigger');
+const hasExplicitTriggerName = Boolean(
+  (typeof triggerLabel === 'string' && triggerLabel.trim().length > 0) ||
+    (typeof labelOverrides?.trigger === 'string' && labelOverrides.trigger.trim().length > 0) ||
+    (typeof labelOverrides?.triggerAriaLabel === 'string' &&
+      labelOverrides.triggerAriaLabel.trim().length > 0) ||
+    hasTriggerSlot,
+);
+
+if (!hasExplicitTriggerName) {
+  throw new Error(
+    `PopoverMenu "${safeId}" requires a trigger label via "triggerLabel", "labels.trigger", "labels.triggerAriaLabel", or slot="trigger".`,
+  );
+}
+
+const resolvedLabels = resolvePopoverMenuLabels(labelOverrides, triggerLabel, panelLabel);
+
+const rawFallbackHref = typeof fallbackHref === 'string' ? fallbackHref.trim() : '';
+let safeFallbackHref: string | undefined;
+if (rawFallbackHref) {
+  safeFallbackHref = sanitizePopoverHref(rawFallbackHref);
+  if (!safeFallbackHref) {
+    throw new Error(
+      `PopoverMenu "${safeId}" received an unsafe or invalid "fallbackHref" URL.`,
+    );
+  }
+}
+
+const triggerAriaLabel = resolvedLabels.triggerAriaLabel || undefined;
+const panelAriaLabel = resolvedLabels.panel || undefined;
+const fallbackMode = safeFallbackHref ? 'link' : 'details';
+
+let mergedStyle: string | Record<string, string | number | null | undefined>;
+if (typeof callerStyle === 'string' && callerStyle.trim().length > 0) {
+  const trimmed = callerStyle.trim().replace(/;$/, '');
+  mergedStyle = `--popover-menu-anchor: ${anchorIdent}; ${trimmed};`;
+} else if (callerStyle && typeof callerStyle === 'object') {
+  mergedStyle = {
+    '--popover-menu-anchor': anchorIdent,
+    ...(callerStyle as Record<string, string | number | null | undefined>),
+  };
+} else {
+  mergedStyle = `--popover-menu-anchor: ${anchorIdent};`;
+}
+---
+
+<div
+  id={safeId}
+  class:list={['popover-menu', className]}
+  style={mergedStyle}
+  data-popover-menu
+  data-popover-menu-id={safeId}
+  data-popover-placement={resolvedPlacement}
+  data-popover-align={resolvedAlign}
+  data-popover-close-on-select={closeOnSelect ? 'true' : 'false'}
+  data-popover-fallback-mode={fallbackMode}
+  {...rest}
+>
+  {safeFallbackHref && (
+    <a
+      class="popover-menu__fallback"
+      href={safeFallbackHref}
+      aria-label={triggerAriaLabel}
+      data-popover-fallback={safeId}
+    >
+      <span
+        class="popover-menu__trigger-content"
+        data-popover-fallback-slot={hasTriggerSlot ? '' : undefined}
+      >
+        {hasTriggerSlot ? <slot name="trigger" /> : resolvedLabels.trigger}
+      </span>
+    </a>
+  )}
+
+  <button
+    type="button"
+    id={triggerId}
+    class="popover-menu__trigger"
+    aria-expanded="false"
+    aria-controls={panelId}
+    aria-label={triggerAriaLabel}
+    data-popover-trigger
+    hidden
+  >
+    <span class="popover-menu__trigger-content" data-popover-trigger-slot>
+      {!hasTriggerSlot && resolvedLabels.trigger}
+    </span>
+    {showChevron && (
+      <svg
+        class="popover-menu__chevron"
+        viewBox="0 0 16 16"
+        width="16"
+        height="16"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d="M3.5 6L8 10.5L12.5 6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    )}
+  </button>
+
+  {safeFallbackHref ? (
+    <div
+      id={panelId}
+      class="popover-menu__panel"
+      role={panelAriaLabel ? 'group' : undefined}
+      aria-label={panelAriaLabel}
+      data-popover-panel
+      hidden
+    >
+      <slot />
+    </div>
+  ) : (
+    <details class="popover-menu__disclosure" data-popover-disclosure>
+      <summary
+        class="popover-menu__summary"
+        aria-controls={panelId}
+        aria-label={triggerAriaLabel}
+        data-popover-summary
+      >
+        <span
+          class="popover-menu__trigger-content"
+          data-popover-fallback-slot={hasTriggerSlot ? '' : undefined}
+        >
+          {hasTriggerSlot ? <slot name="trigger" /> : resolvedLabels.trigger}
+        </span>
+        {showChevron && (
+          <svg
+            class="popover-menu__chevron"
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              d="M3.5 6L8 10.5L12.5 6"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        )}
+      </summary>
+      <div
+        id={panelId}
+        class="popover-menu__panel"
+        role={panelAriaLabel ? 'group' : undefined}
+        aria-label={panelAriaLabel}
+        data-popover-panel
+      >
+        <slot />
+      </div>
+    </details>
+  )}
+</div>
+
+<script>
+  import { bindPopoverMenuLifecycle, initPopoverMenus } from '../lib/popover-menu';
+
+  if (typeof document !== 'undefined') {
+    bindPopoverMenuLifecycle();
+    initPopoverMenus(document);
+  }
+</script>
+
+<style is:global>
+  /* Zero-specificity default rules in @layer components so site stylesheets restyle
+     .popover-menu, .popover-menu__trigger, .popover-menu__panel, and optional
+     .popover-menu__item rows with plain single-class selectors without fighting
+     scoped Astro attribute specificity. */
+  @layer components {
+    :where(.popover-menu) {
+      --popover-menu-anchor: none;
+      --popover-menu-surface: var(--color-surface);
+      --popover-menu-text: var(--color-text);
+      --popover-menu-muted: var(--color-muted);
+      --popover-menu-border: var(--color-border);
+      --popover-menu-border-strong: var(--color-border-strong);
+      --popover-menu-action: var(--color-action);
+      --popover-menu-focus: var(--color-focus);
+      --popover-menu-radius: var(--radius-card);
+      --popover-menu-control-radius: var(--radius-control);
+      --popover-menu-shadow: var(--shadow-md);
+      --popover-menu-padding: var(--spacing-2xs);
+      --popover-menu-offset: var(--spacing-3xs);
+      --popover-menu-gutter: var(--spacing-xs);
+      --popover-menu-min-width: 12rem;
+      --popover-menu-max-width: 22rem;
+      --popover-menu-max-height: 70dvb;
+      display: inline-block;
+      position: relative;
+      max-inline-size: 100%;
+      margin: 0;
+      color: var(--popover-menu-text);
+    }
+
+    :where(.popover-menu__disclosure) {
+      position: relative;
+      max-inline-size: 100%;
+    }
+
+    :where(.popover-menu__trigger),
+    :where(.popover-menu__summary),
+    :where(.popover-menu__fallback) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacing-2xs);
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
+      max-inline-size: 100%;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 1px solid var(--popover-menu-border-strong);
+      border-radius: var(--popover-menu-control-radius);
+      background: var(--popover-menu-surface);
+      color: var(--popover-menu-text);
+      font: inherit;
+      font-weight: 600;
+      line-height: 1.25;
+      text-decoration: none;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.popover-menu__summary) {
+      list-style: none;
+    }
+
+    :where(.popover-menu__summary)::-webkit-details-marker {
+      display: none;
+    }
+
+    :where(.popover-menu__trigger[hidden]),
+    :where(.popover-menu__fallback[hidden]),
+    :where(.popover-menu__disclosure[hidden]),
+    :where(.popover-menu__panel[hidden]) {
+      display: none;
+    }
+
+    :where(.popover-menu__trigger-content) {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--spacing-3xs);
+      min-inline-size: 0;
+    }
+
+    :where(.popover-menu__chevron) {
+      flex: none;
+      inline-size: 1rem;
+      block-size: 1rem;
+    }
+
+    :where(.popover-menu__trigger[aria-expanded="true"]) :where(.popover-menu__chevron),
+    :where(.popover-menu__disclosure[open]) > :where(.popover-menu__summary) :where(.popover-menu__chevron) {
+      transform: rotate(180deg);
+    }
+
+    :where(.popover-menu__trigger:focus-visible),
+    :where(.popover-menu__summary:focus-visible),
+    :where(.popover-menu__fallback:focus-visible),
+    :where(.popover-menu__item:focus-visible) {
+      outline: var(--focus-ring-width, 0.2rem) solid var(--popover-menu-focus);
+      outline-offset: var(--focus-ring-offset, 0.2rem);
+    }
+
+    :where(.popover-menu__trigger[aria-expanded="true"]),
+    :where(.popover-menu__disclosure[open]) > :where(.popover-menu__summary) {
+      background: color-mix(in oklch, currentColor 6%, var(--popover-menu-surface));
+      border-color: var(--popover-menu-border-strong);
+    }
+
+    /* Zero-JS <details> disclosure panel fallback */
+    :where(.popover-menu__disclosure) > :where(.popover-menu__panel) {
+      box-sizing: border-box;
+      position: absolute;
+      inset-block-start: calc(100% + var(--popover-menu-offset));
+      inset-inline-start: 0;
+      z-index: var(--z-overlay);
+      inline-size: max-content;
+      min-inline-size: min(var(--popover-menu-min-width), calc(100vi - 2 * var(--popover-menu-gutter)));
+      max-inline-size: min(var(--popover-menu-max-width), calc(100vi - 2 * var(--popover-menu-gutter)));
+      max-block-size: min(var(--popover-menu-max-height), calc(100dvb - 2 * var(--popover-menu-gutter)));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: var(--popover-menu-padding);
+      border: 1px solid var(--popover-menu-border);
+      border-radius: var(--popover-menu-radius);
+      background: var(--popover-menu-surface);
+      color: var(--popover-menu-text);
+      box-shadow: var(--popover-menu-shadow);
+      overflow-wrap: anywhere;
+    }
+
+    :where(.popover-menu[data-popover-align="end"]) :where(.popover-menu__disclosure) > :where(.popover-menu__panel) {
+      inset-inline-start: auto;
+      inset-inline-end: 0;
+    }
+
+    :where(.popover-menu[data-popover-align="center"]) :where(.popover-menu__disclosure) > :where(.popover-menu__panel) {
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+    }
+
+    :where(.popover-menu[data-popover-align="center"]:dir(rtl)) :where(.popover-menu__disclosure) > :where(.popover-menu__panel) {
+      transform: translateX(50%);
+    }
+
+    :where(.popover-menu[data-popover-placement="top"]) :where(.popover-menu__disclosure) > :where(.popover-menu__panel) {
+      inset-block-start: auto;
+      inset-block-end: calc(100% + var(--popover-menu-offset));
+    }
+
+    /* Enhanced floating panel (native popover="auto" in Top Layer or non-popover fixed fallback) */
+    :where(.popover-menu__panel[popover]),
+    :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__panel) {
+      box-sizing: border-box;
+      position: fixed;
+      inset: auto;
+      top: var(--popover-menu-top, 0px);
+      left: var(--popover-menu-left, 0px);
+      margin: 0;
+      inline-size: max-content;
+      min-inline-size: min(var(--popover-menu-min-width), calc(100vi - 2 * var(--popover-menu-gutter)));
+      max-inline-size: min(
+        var(--popover-menu-max-width),
+        var(--popover-menu-computed-max-width, calc(100vi - 2 * var(--popover-menu-gutter)))
+      );
+      max-block-size: min(
+        var(--popover-menu-max-height),
+        var(--popover-menu-computed-max-height, calc(100dvb - 2 * var(--popover-menu-gutter)))
+      );
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: var(--popover-menu-padding);
+      border: 1px solid var(--popover-menu-border);
+      border-radius: var(--popover-menu-radius);
+      background: var(--popover-menu-surface);
+      color: var(--popover-menu-text);
+      box-shadow: var(--popover-menu-shadow);
+      overflow-wrap: anywhere;
+      transform-origin: top center;
+    }
+
+    :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__panel:not([popover])) {
+      z-index: var(--z-overlay);
+    }
+
+    :where(.popover-menu__panel[popover][data-placement="top"]),
+    :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__panel[data-placement="top"]) {
+      transform-origin: bottom center;
+    }
+
+    /* Progressive CSS Anchor Positioning when supported by the browser */
+    @supports (anchor-name: --a) and (position-anchor: --a) and (position-area: block-end span-inline-end) and (position-try-fallbacks: flip-block) {
+      @position-try --popover-menu-span-all-bottom {
+        position-area: block-end span-all;
+        margin-block-start: var(--popover-menu-offset);
+        margin-block-end: 0;
+        margin-inline: var(--popover-menu-gutter);
+      }
+
+      @position-try --popover-menu-span-all-top {
+        position-area: block-start span-all;
+        margin-block-start: 0;
+        margin-block-end: var(--popover-menu-offset);
+        margin-inline: var(--popover-menu-gutter);
+      }
+
+      :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__trigger) {
+        anchor-name: var(--popover-menu-anchor);
+      }
+
+      :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        top: auto;
+        left: auto;
+        position-anchor: var(--popover-menu-anchor);
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --popover-menu-span-all-bottom, --popover-menu-span-all-top;
+        position-visibility: anchors-visible;
+        margin-block-start: var(--popover-menu-offset);
+        margin-block-end: 0;
+      }
+
+      :where(.popover-menu[data-popover-align="end"]) > :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        position-area: block-end span-inline-start;
+      }
+
+      :where(.popover-menu[data-popover-align="center"]) > :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        position-area: block-end center;
+        position-try-fallbacks: flip-block, --popover-menu-span-all-bottom, --popover-menu-span-all-top;
+      }
+
+      :where(.popover-menu[data-popover-placement="top"]) > :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        position-area: block-start span-inline-end;
+        position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --popover-menu-span-all-top, --popover-menu-span-all-bottom;
+        margin-block-start: 0;
+        margin-block-end: var(--popover-menu-offset);
+      }
+
+      :where(.popover-menu[data-popover-placement="top"][data-popover-align="end"]) > :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        position-area: block-start span-inline-start;
+      }
+
+      :where(.popover-menu[data-popover-placement="top"][data-popover-align="center"]) > :where(.popover-menu__panel[popover][data-popover-positioning="anchor"]) {
+        position-area: block-start center;
+        position-try-fallbacks: flip-block, --popover-menu-span-all-top, --popover-menu-span-all-bottom;
+      }
+    }
+
+    /* Optional opt-in panel item helpers (callers own slot markup and can replace freely) */
+    :where(.popover-menu__list) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-3xs);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    :where(.popover-menu__item) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-xs);
+      inline-size: 100%;
+      min-block-size: 2.75rem;
+      padding-block: var(--spacing-2xs);
+      padding-inline: var(--spacing-xs);
+      border: 0;
+      border-radius: var(--popover-menu-control-radius);
+      background: transparent;
+      color: var(--popover-menu-text);
+      font: inherit;
+      line-height: 1.3;
+      text-align: start;
+      text-decoration: none;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    :where(.popover-menu__item[aria-current="page"]),
+    :where(.popover-menu__item[aria-current="true"]) {
+      background: color-mix(in oklch, var(--popover-menu-action) 10%, var(--popover-menu-surface));
+      color: var(--popover-menu-text);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+
+    :where(.popover-menu__item[aria-disabled="true"]),
+    :where(.popover-menu__item:disabled) {
+      color: var(--popover-menu-muted);
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    :where(.popover-menu__separator) {
+      margin-block: var(--spacing-3xs);
+      border: 0;
+      border-block-start: 1px solid var(--popover-menu-border);
+    }
+
+    @media (hover: hover) {
+      :where(.popover-menu__trigger:hover),
+      :where(.popover-menu__summary:hover),
+      :where(.popover-menu__fallback:hover),
+      :where(.popover-menu__item:not(:disabled, [aria-disabled="true"]):hover) {
+        background: color-mix(in oklch, currentColor 8%, var(--popover-menu-surface));
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :where(.popover-menu__trigger),
+      :where(.popover-menu__summary),
+      :where(.popover-menu__fallback),
+      :where(.popover-menu__item) {
+        transition:
+          background-color var(--duration-fast) var(--ease-smooth),
+          border-color var(--duration-fast) var(--ease-smooth),
+          color var(--duration-fast) var(--ease-smooth);
+      }
+
+      :where(.popover-menu__chevron) {
+        transition: transform var(--duration-fast) var(--ease-smooth);
+      }
+
+      :where(.popover-menu__panel[popover]) {
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-0.25rem) scale(0.97);
+        transition:
+          opacity var(--duration-fast) var(--ease-exit),
+          transform var(--duration-fast) var(--ease-exit),
+          display var(--duration-fast) allow-discrete,
+          overlay var(--duration-fast) allow-discrete;
+      }
+
+      :where(.popover-menu__panel[popover][data-placement="top"]) {
+        transform: translateY(0.25rem) scale(0.97);
+      }
+
+      :where(.popover-menu__panel[popover]:popover-open) {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+        transition:
+          opacity var(--duration-base) var(--ease-smooth),
+          transform var(--duration-base) var(--ease-smooth),
+          display var(--duration-base) allow-discrete,
+          overlay var(--duration-base) allow-discrete;
+      }
+
+      @starting-style {
+        :where(.popover-menu__panel[popover]:popover-open) {
+          opacity: 0;
+          transform: translateY(-0.25rem) scale(0.97);
+        }
+
+        :where(.popover-menu__panel[popover][data-placement="top"]:popover-open) {
+          opacity: 0;
+          transform: translateY(0.25rem) scale(0.97);
+        }
+      }
+    }
+
+    @media (forced-colors: active) {
+      :where(.popover-menu__panel),
+      :where(.popover-menu__trigger),
+      :where(.popover-menu__summary),
+      :where(.popover-menu__fallback) {
+        border: 1px solid CanvasText;
+        box-shadow: none;
+      }
+
+      :where(.popover-menu__trigger[aria-expanded="true"]),
+      :where(.popover-menu__disclosure[open]) > :where(.popover-menu__summary),
+      :where(.popover-menu__item[aria-current="page"]),
+      :where(.popover-menu__item[aria-current="true"]) {
+        border: 1px solid Highlight;
+      }
+
+      :where(.popover-menu__item[aria-disabled="true"]),
+      :where(.popover-menu__item:disabled) {
+        color: GrayText;
+      }
+    }
+
+    @media print {
+      :where(.popover-menu__panel[popover]),
+      :where(.popover-menu[data-popover-enhanced="true"]) > :where(.popover-menu__panel),
+      :where(.popover-menu__trigger),
+      :where(.popover-menu__summary) {
+        display: none;
+      }
+    }
+  }
+</style>

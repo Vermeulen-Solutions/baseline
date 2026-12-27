@@ -24,6 +24,7 @@ import Steps from '../Steps.astro';
 import MegaMenu from '../MegaMenu.astro';
 import Modal from '../Modal.astro';
 import Carousel from '../Carousel.astro';
+import PopoverMenu from '../PopoverMenu.astro';
 import Pagination from '../Pagination.astro';
 import Breadcrumbs from '../Breadcrumbs.astro';
 import type { HeadingRecord } from '../../lib/headings';
@@ -349,6 +350,48 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
             </Carousel>
           </div>
 
+          <h5>Opt-in PopoverMenu / Dropdown</h5>
+          <p>Compact anchored floating panels built on native <code>popover="auto"</code> with progressive CSS Anchor Positioning, viewport-clamped fallback, localized labels, and zero-JS <code>&lt;details&gt;</code> or <code>fallbackHref</code> fallbacks.</p>
+          <div class="popover-specimen-row">
+            <PopoverMenu
+              id="specimen-popover-menu"
+              triggerLabel="Language: EN"
+              panelLabel="Choose language"
+              align="start"
+            >
+              <ul class="popover-menu__list">
+                <li><a class="popover-menu__item" href="#primitives" hreflang="en" aria-current="page">English</a></li>
+                <li><a class="popover-menu__item" href="#primitives" hreflang="fr">Français</a></li>
+                <li><a class="popover-menu__item" href="#primitives" hreflang="de">Deutsch</a></li>
+              </ul>
+            </PopoverMenu>
+            <PopoverMenu
+              id="specimen-popover-actions"
+              triggerLabel="Share"
+              panelLabel="Share options"
+              align="end"
+              fallbackHref="#primitives"
+            >
+              <ul class="popover-menu__list">
+                <li><a class="popover-menu__item" href="#typography">Copy section link</a></li>
+                <li><a class="popover-menu__item" href="#coverage">Download schedule (.ics)</a></li>
+              </ul>
+            </PopoverMenu>
+          </div>
+          <div dir="rtl" lang="ar" class="popover-specimen-row">
+            <PopoverMenu
+              id="specimen-popover-rtl"
+              triggerLabel="اللغة: العربية"
+              panelLabel="اختر اللغة"
+              align="start"
+            >
+              <ul class="popover-menu__list">
+                <li><a class="popover-menu__item" href="#primitives" hreflang="ar" aria-current="page">العربية</a></li>
+                <li><a class="popover-menu__item" href="#primitives" hreflang="en">English</a></li>
+              </ul>
+            </PopoverMenu>
+          </div>
+
           <h5>Zero-JS wayfinding (breadcrumbs and pagination)</h5>
           <p>Server-rendered <code>&lt;nav aria-label&gt;</code> and <code>&lt;ol role="list"&gt;</code> trails with 0 KB client JavaScript, localized labels, RTL-aware chevrons, and token-bound zero-specificity styles.</p>
           <Breadcrumbs
@@ -441,5 +484,6 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
   .modal-specimen-actions { display:flex; flex-wrap:wrap; gap:var(--spacing-xs); }
   .carousel-specimen-card { display:grid; gap:var(--spacing-2xs); padding:var(--spacing-content); border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-surface); }
   .carousel-specimen-card h6, .carousel-specimen-card p { margin:0; }
+  .popover-specimen-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--spacing-xs); }
 }
 </style>

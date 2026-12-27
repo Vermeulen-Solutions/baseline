@@ -248,6 +248,14 @@ try {
   assert.equal(attr(carouselNode, 'data-carousel-indicators'), 'true');
   const carouselRtlNode = fixtureNodes.find(node => node.tagName === 'section' && attr(node, 'id') === 'specimen-carousel-rtl');
   assert.ok(carouselRtlNode, 'RTL Carousel specimen rendered on static styleguide');
+  const popoverMenuNode = fixtureNodes.find(node => node.tagName === 'div' && attr(node, 'id') === 'specimen-popover-menu');
+  assert.ok(popoverMenuNode, 'PopoverMenu specimen rendered on static styleguide');
+  assert.equal(attr(popoverMenuNode, 'data-popover-fallback-mode'), 'details');
+  const popoverActionsNode = fixtureNodes.find(node => node.tagName === 'div' && attr(node, 'id') === 'specimen-popover-actions');
+  assert.ok(popoverActionsNode, 'PopoverMenu fallbackHref specimen rendered on static styleguide');
+  assert.equal(attr(popoverActionsNode, 'data-popover-fallback-mode'), 'link');
+  const popoverRtlNode = fixtureNodes.find(node => node.tagName === 'div' && attr(node, 'id') === 'specimen-popover-rtl');
+  assert.ok(popoverRtlNode, 'RTL PopoverMenu specimen rendered on static styleguide');
   const breadcrumbsNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-breadcrumbs');
   assert.ok(breadcrumbsNode, 'Breadcrumbs specimen rendered on static styleguide');
   const paginationNode = fixtureNodes.find(node => node.tagName === 'nav' && attr(node, 'id') === 'specimen-pagination');

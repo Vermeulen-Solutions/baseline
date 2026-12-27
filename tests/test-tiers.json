@@ -571,6 +571,10 @@
     "tier": "unit",
     "reason": "Carousel label/option helpers, cross-browser RTL scrollLeft math, boundary/step/page-step geometry, controller state machine, keyboard/Announcer/reduced-motion behavior, View Transitions teardown, and strict CSS guardrails; no browser"
   },
+  "popover-menu.test.mjs": {
+    "tier": "unit",
+    "reason": "PopoverMenu label/option/href/anchor-ident helpers, viewport-clamped LTR/RTL/390px positioning math, native popover and non-popover controller state machine, zero-JS <details> and fallbackHref upgrades, View Transitions and BFCache teardown, and strict CSS guardrails; no browser"
+  },
   "wayfinding.test.mjs": {
     "tier": "unit",
     "reason": "Zero-JS Pagination and Breadcrumbs helpers (range windowing, ellipsis suppression, URL sanitization, localized labels, BreadcrumbList JSON-LD and XSS escaping), zero-script markup contracts, and strict CSS guardrails; no browser"
