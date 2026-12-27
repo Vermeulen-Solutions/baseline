@@ -457,6 +457,7 @@
         else if (act === 'apply-focal') this._applyFocalCommand(data);
         else if (act === 'clear-focal') this._clearFocalOverlay(Boolean(data.reset));
         else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null, { focusSection: Boolean(data.focusSection) });
+        else if (act === 'focus-section') this._focusSectionTarget(data.remixId || '', data.selector || '');
         else if (act === 'set-variant-targets') {
           this._variantTargets = Array.isArray(data.targets) ? data.targets : [];
           this._postVariantRects();
@@ -654,6 +655,7 @@
       if (this._remixMode) {
         if (this.state.pickMode) this._setPickMode(false);
         if (this.state.copyMode) this._setCopyMode(false);
+        if (this._focalPickMode) this._setFocalPickMode(false);
         if (!this._remixMoveHandler) {
           this._remixMoveHandler = (e) => {
             if (!this._remixMode) return;
@@ -1103,12 +1105,36 @@
       return result;
     }
 
+    _focusSectionTarget(remixId, selector) {
+      let target = null;
+      if (remixId) {
+        const rec = this._variantOriginals.get(remixId);
+        if (rec?.hostNode?.isConnected) target = rec.hostNode;
+        else if (rec?.origNode?.isConnected) target = rec.origNode;
+      }
+      if (!target && selector) {
+        try { target = document.querySelector(selector); } catch { target = null; }
+      }
+      if (!target) return;
+      try {
+        const hr = target.getBoundingClientRect();
+        this._scrollToY(Math.max(0, Math.round(hr.top + window.scrollY)), { immediate: true });
+      } catch {}
+    }
+
     async _applyVariant(remixId, key, opts = null) {
       if (!remixId) return;
       const focusSection = Boolean(opts && opts.focusSection);
       const styleId = `__br-variant-${remixId}`;
       const existingStyle = document.getElementById(styleId);
       const record = this._variantOriginals.get(remixId);
+      if (key && record?.hostNode?.isConnected && record.hostNode.getAttribute('data-br-variant') === `${remixId}:${key}`) {
+        if (focusSection) this._focusSectionTarget(remixId, record.selector || '');
+        return;
+      }
+      const applySeq = (this._variantApplySeq = (this._variantApplySeq || 0) + 1);
+      if (!this._variantApplyByRemix) this._variantApplyByRemix = new Map();
+      this._variantApplyByRemix.set(remixId, applySeq);
 
       // Restore original section DOM node (or remove inserted preview) cleanly
       const suppressClsForSwap = () => {
@@ -1152,6 +1178,7 @@
           return this._notify('Variant load failed');
         }
       }
+      if (this._variantApplyByRemix?.get(remixId) !== applySeq) return;
 
       const isInsert = bundle?.manifest?.mode === 'insert';
       const insertPos = bundle?.manifest?.insertPosition === 'before' ? 'before' : 'after';
@@ -2015,6 +2042,7 @@
         const r = node.getBoundingClientRect();
         return r.width >= 24 && r.height >= 24;
       };
+      const isTextLeaf = (node) => Boolean(node?.matches?.('h1, h2, h3, h4, h5, h6, p, a, button, li, span, strong, em, small, label, blockquote, figcaption'));
       let imgEl = null;
       if (rawEl && rawEl.nodeType === 1 && !rawEl.closest?.('baseline-review-overlay')) {
         if (isValidImg(rawEl)) imgEl = rawEl;
@@ -2026,7 +2054,8 @@
           }
           if (!imgEl) {
             const ms = rawEl.closest?.('.media-stage');
-            if (ms) {
+            const insideStageWordsText = strictClick && Boolean(rawEl.closest?.('.media-stage__words')) && isTextLeaf(rawEl);
+            if (ms && !insideStageWordsText) {
               const found = ms.querySelector('.media-stage__picture img, img');
               if (isValidImg(found)) imgEl = found;
             }
@@ -2040,7 +2069,7 @@
           }
         }
       }
-      if (!imgEl && Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      if (!imgEl && (!strictClick || !isTextLeaf(rawEl)) && Number.isFinite(clientX) && Number.isFinite(clientY)) {
         try {
           const stack = document.elementsFromPoint(clientX, clientY) || [];
           for (const node of stack) {
@@ -2066,6 +2095,7 @@
       const r = imgEl.getBoundingClientRect();
       const cs = window.getComputedStyle(imgEl);
       const rawSrc = imgEl.getAttribute('data-original-src') || imgEl.getAttribute('src') || imgEl.currentSrc || '';
+      const resolvedSrc = imgEl.currentSrc || imgEl.src || rawSrc;
       return {
         imgEl,
         hostEl,
@@ -2074,6 +2104,7 @@
         hostSelector: hostEl !== imgEl ? selectorFor(hostEl) : '',
         label: labelFor(hostEl || imgEl),
         src: rawSrc.slice(0, 320),
+        resolvedSrc: resolvedSrc.slice(0, 512),
         objectFit: cs.objectFit || 'fill',
         naturalWidth: imgEl.naturalWidth || 0,
         naturalHeight: imgEl.naturalHeight || 0,
@@ -2171,46 +2202,28 @@
       return out;
     }
 
-    _sampleLinearGradientAt(bgImage, relY) {
-      const m = /linear-gradient\((.+)\)/i.exec(String(bgImage || ''));
-      if (!m) return null;
-      // Extract inner balanced content of the first linear-gradient(...)
-      const start = String(bgImage).toLowerCase().indexOf('linear-gradient(');
-      if (start < 0) return null;
-      let depth = 0;
-      let end = -1;
-      for (let i = start + 'linear-gradient('.length; i < bgImage.length; i++) {
-        if (bgImage[i] === '(') depth += 1;
-        else if (bgImage[i] === ')') {
-          if (depth === 0) { end = i; break; }
-          depth -= 1;
-        }
-      }
-      if (end < 0) return null;
-      const args = this._splitTopLevelComma(bgImage.slice(start + 'linear-gradient('.length, end));
-      if (!args.length) return null;
-      let angleDeg = 180; // default: to bottom
-      let stopStartIdx = 0;
-      const first = args[0].toLowerCase().trim();
-      if (first.startsWith('to ') || /^-?[\d.]+(?:deg|rad|turn|grad)$/.test(first)) {
-        stopStartIdx = 1;
-        if (first === 'to top' || first === '0deg') angleDeg = 0;
-        else if (first === 'to bottom' || first === '180deg') angleDeg = 180;
-        else if (first.endsWith('deg')) angleDeg = ((parseFloat(first) % 360) + 360) % 360;
-      }
-      const rawStops = args.slice(stopStartIdx);
-      if (!rawStops.length) return null;
+    _parseGradientStops(rawStops) {
       const parsed = [];
       for (let i = 0; i < rawStops.length; i++) {
         const s = rawStops[i].trim();
+        const twoPos = /(-?[\d.]+)%\s+(-?[\d.]+)%$/.exec(s);
+        if (twoPos) {
+          const colorStr = s.slice(0, twoPos.index).trim();
+          const rgba = this._cssColorToRgba(colorStr);
+          if (rgba) {
+            parsed.push({ rgba, pos: Math.max(0, Math.min(1, parseFloat(twoPos[1]) / 100)) });
+            parsed.push({ rgba, pos: Math.max(0, Math.min(1, parseFloat(twoPos[2]) / 100)) });
+          }
+          continue;
+        }
         const posMatch = /(-?[\d.]+)%$/.exec(s);
         const pos = posMatch ? Math.max(0, Math.min(1, parseFloat(posMatch[1]) / 100)) : null;
         const colorStr = posMatch ? s.slice(0, posMatch.index).trim() : s;
         const rgba = this._cssColorToRgba(colorStr);
         if (rgba) parsed.push({ rgba, pos });
       }
-      if (!parsed.length) return null;
-      if (parsed.length === 1) return parsed[0].rgba;
+      if (!parsed.length) return [];
+      if (parsed.length === 1) return [{ rgba: parsed[0].rgba, pos: 0 }];
       if (parsed[0].pos === null) parsed[0].pos = 0;
       if (parsed[parsed.length - 1].pos === null) parsed[parsed.length - 1].pos = 1;
       for (let i = 1; i < parsed.length - 1; i++) {
@@ -2222,7 +2235,13 @@
           parsed[i].pos = prevPos + ((nextPos - prevPos) * 1) / (nextIdx - (i - 1));
         }
       }
-      const t = angleDeg <= 45 || angleDeg >= 315 ? (1 - relY) : relY;
+      return parsed;
+    }
+
+    _interpolateStops(parsed, tRaw) {
+      if (!parsed.length) return null;
+      if (parsed.length === 1) return parsed[0].rgba;
+      const t = Math.max(0, Math.min(1, tRaw));
       if (t <= parsed[0].pos) return parsed[0].rgba;
       if (t >= parsed[parsed.length - 1].pos) return parsed[parsed.length - 1].rgba;
       for (let i = 0; i < parsed.length - 1; i++) {
@@ -2242,44 +2261,279 @@
       return parsed[parsed.length - 1].rgba;
     }
 
+    _sampleSingleGradientAt(layerStr, relX, relY) {
+      const s = String(layerStr || '').trim();
+      const lower = s.toLowerCase();
+      const isLinear = lower.startsWith('linear-gradient(');
+      const isRadial = !isLinear && lower.startsWith('radial-gradient(');
+      if (!isLinear && !isRadial) return null;
+      const prefixLen = isLinear ? 'linear-gradient('.length : 'radial-gradient('.length;
+      let depth = 0;
+      let end = -1;
+      for (let i = prefixLen; i < s.length; i++) {
+        if (s[i] === '(') depth += 1;
+        else if (s[i] === ')') {
+          if (depth === 0) { end = i; break; }
+          depth -= 1;
+        }
+      }
+      if (end < 0) return null;
+      const args = this._splitTopLevelComma(s.slice(prefixLen, end));
+      if (!args.length) return null;
+
+      if (isLinear) {
+        let angleDeg = 180; // CSS default: to bottom
+        let stopStartIdx = 0;
+        const first = args[0].toLowerCase().replace(/\s+/g, ' ').trim();
+        if (first.startsWith('to ')) {
+          stopStartIdx = 1;
+          const dirs = new Set(first.slice(3).split(' '));
+          if (dirs.has('top') && dirs.has('right')) angleDeg = 45;
+          else if (dirs.has('bottom') && dirs.has('right')) angleDeg = 135;
+          else if (dirs.has('bottom') && dirs.has('left')) angleDeg = 225;
+          else if (dirs.has('top') && dirs.has('left')) angleDeg = 315;
+          else if (dirs.has('top')) angleDeg = 0;
+          else if (dirs.has('right')) angleDeg = 90;
+          else if (dirs.has('bottom')) angleDeg = 180;
+          else if (dirs.has('left')) angleDeg = 270;
+        } else if (/^-?[\d.]+(?:deg|rad|turn|grad)$/.test(first)) {
+          stopStartIdx = 1;
+          const n = parseFloat(first);
+          if (first.endsWith('rad')) angleDeg = (n * 180) / Math.PI;
+          else if (first.endsWith('turn')) angleDeg = n * 360;
+          else if (first.endsWith('grad')) angleDeg = n * 0.9;
+          else angleDeg = n;
+        }
+        const parsed = this._parseGradientStops(args.slice(stopStartIdx));
+        if (!parsed.length) return null;
+        const rad = (((angleDeg % 360) + 360) % 360) * (Math.PI / 180);
+        const ux = Math.sin(rad);
+        const uy = -Math.cos(rad);
+        const halfLen = 0.5 * (Math.abs(ux) + Math.abs(uy));
+        const proj = (relX - 0.5) * ux + (relY - 0.5) * uy;
+        const t = 0.5 + proj / (2 * Math.max(0.0001, halfLen));
+        return this._interpolateStops(parsed, t);
+      }
+
+      // radial-gradient(...)
+      let cx = 0.5;
+      let cy = 0.5;
+      let stopStartIdx = 0;
+      const first = args[0].toLowerCase().trim();
+      const looksLikeRadialConfig = /\b(circle|ellipse|closest-side|farthest-side|closest-corner|farthest-corner|at)\b/.test(first)
+        && !this._cssColorToRgba(first.replace(/\s+-?[\d.]+%$/, ''));
+      if (looksLikeRadialConfig) {
+        stopStartIdx = 1;
+        const atIdx = first.indexOf(' at ');
+        if (atIdx >= 0) {
+          const posTokens = first.slice(atIdx + 4).trim().split(/\s+/);
+          const parseCoord = (tok, fallback) => {
+            if (!tok || tok === 'center') return 0.5;
+            if (tok === 'left' || tok === 'top') return 0;
+            if (tok === 'right' || tok === 'bottom') return 1;
+            if (tok.endsWith('%')) {
+              const v = parseFloat(tok);
+              return Number.isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : fallback;
+            }
+            return fallback;
+          };
+          cx = parseCoord(posTokens[0], 0.5);
+          cy = parseCoord(posTokens[1] ?? posTokens[0], 0.5);
+        }
+      }
+      const parsed = this._parseGradientStops(args.slice(stopStartIdx));
+      if (!parsed.length) return null;
+      const rx = Math.max(cx, 1 - cx, 0.5);
+      const ry = Math.max(cy, 1 - cy, 0.5);
+      const dist = Math.hypot((relX - cx) / rx, (relY - cy) / ry);
+      return this._interpolateStops(parsed, dist);
+    }
+
     _scrimLayersForText(textEl, imgEl, textRect) {
       const layers = [];
       const seen = new Set();
-      const collectLayer = (el) => {
-        if (!el || el.nodeType !== 1 || seen.has(el) || el === imgEl || el.contains(imgEl) && el === document.body) return;
+      const tx = textRect.left + textRect.width / 2;
+      const ty = textRect.top + textRect.height / 2;
+
+      // Find nearest common ancestor containing both imgEl and textEl.
+      let commonAncestor = textEl.parentElement;
+      while (commonAncestor && commonAncestor !== document.body && !commonAncestor.contains(imgEl)) {
+        commonAncestor = commonAncestor.parentElement;
+      }
+      if (!commonAncestor) commonAncestor = document.body;
+
+      const effectiveOpacity = (el, stopAt) => {
+        let op = 1;
+        let cur = el;
+        while (cur && cur.nodeType === 1 && cur !== stopAt && cur !== document.documentElement) {
+          const v = parseFloat(window.getComputedStyle(cur).opacity);
+          if (Number.isFinite(v)) op *= Math.max(0, Math.min(1, v));
+          cur = cur.parentElement;
+        }
+        return op;
+      };
+
+      const pushBgFromStyle = (cs, rect, opFactor) => {
+        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || opFactor < 0.01) return;
+        const bg = this._cssColorToRgba(cs.backgroundColor);
+        if (bg && bg[3] * opFactor > 0.015) {
+          layers.push([bg[0], bg[1], bg[2], Math.min(1, bg[3] * opFactor)]);
+        }
+        if (cs.backgroundImage && cs.backgroundImage !== 'none' && rect && rect.width > 4 && rect.height > 4) {
+          const relX = Math.max(0, Math.min(1, (tx - rect.left) / rect.width));
+          const relY = Math.max(0, Math.min(1, (ty - rect.top) / rect.height));
+          const bgLayers = this._splitTopLevelComma(cs.backgroundImage);
+          // CSS paints background-image layers from last (bottom) to first (top).
+          for (let i = bgLayers.length - 1; i >= 0; i--) {
+            const gradRgba = this._sampleSingleGradientAt(bgLayers[i], relX, relY);
+            if (gradRgba && gradRgba[3] * opFactor > 0.015) {
+              layers.push([gradRgba[0], gradRgba[1], gradRgba[2], Math.min(1, gradRgba[3] * opFactor)]);
+            }
+          }
+        }
+      };
+
+      const collectPseudo = (el, pseudo, opBase) => {
+        if (!el || el.nodeType !== 1 || el.closest?.('baseline-review-overlay')) return;
+        try {
+          const pcs = window.getComputedStyle(el, pseudo);
+          if (!pcs || pcs.display === 'none' || pcs.visibility === 'hidden') return;
+          if (!pcs.content || pcs.content === 'none' || pcs.content === 'normal') return;
+          const pz = parseInt(pcs.zIndex, 10);
+          if (Number.isFinite(pz) && pz < 0) return;
+          const pOp = parseFloat(pcs.opacity);
+          const totalOp = opBase * (Number.isFinite(pOp) ? Math.max(0, Math.min(1, pOp)) : 1);
+          if (totalOp < 0.01) return;
+          const hostRect = el.getBoundingClientRect();
+          if (hostRect.width < 4 || hostRect.height < 4) return;
+          let pr = hostRect;
+          const pw = parseFloat(pcs.width);
+          const ph = parseFloat(pcs.height);
+          const pLeft = parseFloat(pcs.left);
+          const pTop = parseFloat(pcs.top);
+          if (Number.isFinite(pw) && pw > 2 && Number.isFinite(ph) && ph > 2) {
+            const left = Number.isFinite(pLeft) ? hostRect.left + pLeft : hostRect.left;
+            const top = Number.isFinite(pTop) ? hostRect.top + pTop : hostRect.top;
+            pr = { left, top, right: left + pw, bottom: top + ph, width: pw, height: ph };
+          }
+          if (tx < pr.left || tx > pr.right || ty < pr.top || ty > pr.bottom) return;
+          pushBgFromStyle(pcs, pr, totalOp);
+        } catch {}
+      };
+
+      const collectLayer = (el, { includePseudos = true } = {}) => {
+        if (!el || el.nodeType !== 1 || seen.has(el) || el === imgEl) return;
         if (el.closest?.('baseline-review-overlay')) return;
+        if (el.contains(imgEl)) return;
         seen.add(el);
         const cs = window.getComputedStyle(el);
         const r = el.getBoundingClientRect();
-        const bg = this._cssColorToRgba(cs.backgroundColor);
-        if (bg && bg[3] > 0.02) layers.push(bg);
-        if (cs.backgroundImage && cs.backgroundImage !== 'none' && /linear-gradient\(/i.test(cs.backgroundImage) && r.height > 4) {
-          const relY = Math.max(0, Math.min(1, ((textRect.top + textRect.height / 2) - r.top) / r.height));
-          const gradRgba = this._sampleLinearGradientAt(cs.backgroundImage, relY);
-          if (gradRgba && gradRgba[3] > 0.02) layers.push(gradRgba);
+        const op = effectiveOpacity(el, commonAncestor);
+        pushBgFromStyle(cs, r, op);
+        if (includePseudos) {
+          collectPseudo(el, '::before', op);
+          collectPseudo(el, '::after', op);
         }
       };
-      // Walk ancestors from textEl up to (but not including) the common ancestor with imgEl.
-      const chain = [];
-      let cur = textEl;
-      while (cur && cur.nodeType === 1 && cur !== document.body && !cur.contains(imgEl)) {
-        chain.push(cur);
-        cur = cur.parentElement;
+
+      // 1. Pseudo-element scrims on imgEl's wrapper chain (e.g. .media-stage__picture::after) and commonAncestor::before/::after.
+      const imgWrappers = [];
+      let wCur = imgEl.parentElement;
+      while (wCur && wCur.nodeType === 1 && wCur !== commonAncestor && wCur !== document.body) {
+        imgWrappers.push(wCur);
+        wCur = wCur.parentElement;
       }
-      for (let i = chain.length - 1; i >= 0; i--) collectLayer(chain[i]);
-      // Also inspect elementsFromPoint between textEl and imgEl for sibling scrim layers.
+      for (const w of imgWrappers) {
+        const wOp = effectiveOpacity(w, commonAncestor);
+        collectPseudo(w, '::before', wOp);
+        collectPseudo(w, '::after', wOp);
+      }
+      if (commonAncestor && commonAncestor !== document.body && commonAncestor !== document.documentElement) {
+        const caOp = 1;
+        const imgZ = (() => {
+          const z = parseInt(window.getComputedStyle(imgEl).zIndex, 10);
+          return Number.isFinite(z) ? z : 0;
+        })();
+        const checkCommonPseudo = (pseudo) => {
+          try {
+            const pcs = window.getComputedStyle(commonAncestor, pseudo);
+            if (!pcs || pcs.content === 'none' || pcs.content === 'normal') return;
+            const pz = parseInt(pcs.zIndex, 10);
+            if (pseudo === '::before' && (!Number.isFinite(pz) || pz < imgZ)) return;
+            collectPseudo(commonAncestor, pseudo, caOp);
+          } catch {}
+        };
+        checkCommonPseudo('::before');
+        checkCommonPseudo('::after');
+      }
+
+      // 2. Sibling / overlay scrim layers inside commonAncestor (including pointer-events: none scrims that elementsFromPoint skips!).
+      const textChain = [];
+      let tCur = textEl;
+      while (tCur && tCur.nodeType === 1 && tCur !== document.body && !tCur.contains(imgEl)) {
+        textChain.push(tCur);
+        tCur = tCur.parentElement;
+      }
+      const textChainSet = new Set(textChain);
+      const imgBranchZ = (() => {
+        let best = 0;
+        let cur = imgEl;
+        while (cur && cur !== commonAncestor && cur !== document.body) {
+          const z = parseInt(window.getComputedStyle(cur).zIndex, 10);
+          if (Number.isFinite(z)) best = z;
+          cur = cur.parentElement;
+        }
+        return best;
+      })();
+      const textBranchZ = (() => {
+        let best = 0;
+        for (const n of textChain) {
+          const z = parseInt(window.getComputedStyle(n).zIndex, 10);
+          if (Number.isFinite(z)) best = z;
+        }
+        return best;
+      })();
+
+      if (commonAncestor && commonAncestor !== document.body) {
+        const siblings = commonAncestor.querySelectorAll('div, span, aside, figure, section, header');
+        for (const node of siblings) {
+          if (seen.has(node) || node === imgEl || node.contains(imgEl) || node.contains(textEl) || textEl.contains(node) || textChainSet.has(node)) continue;
+          if (node.closest?.('baseline-review-overlay')) continue;
+          const r = node.getBoundingClientRect();
+          if (r.width < 8 || r.height < 8) continue;
+          if (tx < r.left || tx > r.right || ty < r.top || ty > r.bottom) continue;
+          const ncs = window.getComputedStyle(node);
+          if (ncs.display === 'none' || ncs.visibility === 'hidden') continue;
+          const nz = parseInt(ncs.zIndex, 10);
+          const afterImg = Boolean(imgEl.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const beforeText = Boolean(node.compareDocumentPosition(textEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const aboveImg = (Number.isFinite(nz) && nz > imgBranchZ) || ((!Number.isFinite(nz) || nz >= imgBranchZ) && afterImg);
+          const behindText = (Number.isFinite(nz) && nz < textBranchZ) || ((!Number.isFinite(nz) || nz <= textBranchZ) && (beforeText || ncs.pointerEvents === 'none'));
+          if (!aboveImg || !behindText) continue;
+          const hasBg = (ncs.backgroundColor && ncs.backgroundColor !== 'rgba(0, 0, 0, 0)' && ncs.backgroundColor !== 'transparent')
+            || (ncs.backgroundImage && ncs.backgroundImage !== 'none');
+          if (hasBg) collectLayer(node);
+        }
+      }
+
+      // Also check hit-test elementsFromPoint between imgEl and textEl for any positioned overlays outside commonAncestor.
       try {
-        const cx = Math.min(Math.max(0, textRect.left + textRect.width / 2), window.innerWidth - 1);
-        const cy = Math.min(Math.max(0, textRect.top + textRect.height / 2), window.innerHeight - 1);
+        const cx = Math.min(Math.max(0, tx), window.innerWidth - 1);
+        const cy = Math.min(Math.max(0, ty), window.innerHeight - 1);
         const stack = document.elementsFromPoint(cx, cy) || [];
         const imgIdx = stack.indexOf(imgEl);
         if (imgIdx > 0) {
           for (let i = imgIdx - 1; i >= 0; i--) {
             const node = stack[i];
-            if (node && !node.contains(imgEl) && !seen.has(node)) collectLayer(node);
+            if (node && !node.contains(imgEl) && !textChainSet.has(node) && !textEl.contains(node) && !seen.has(node)) {
+              collectLayer(node);
+            }
           }
         }
       } catch {}
+
+      // 3. Ancestors of textEl from outermost (below commonAncestor) down to textEl itself.
+      for (let i = textChain.length - 1; i >= 0; i--) collectLayer(textChain[i]);
       return layers;
     }
 
@@ -2334,7 +2588,17 @@
 
       // 2. Render the image onto an offscreen canvas using exact object-fit + object-position geometry.
       if (!imgEl.complete || imgEl.naturalWidth === 0 || imgEl.naturalHeight === 0) {
-        return { status: 'tainted', tainted: true, needsScrim: false, reason: 'Image has not finished decoding yet.', items: [] };
+        try {
+          if (imgEl.loading === 'lazy') imgEl.loading = 'eager';
+          if (!imgEl.dataset.brFocalLoadHooked) {
+            imgEl.dataset.brFocalLoadHooked = '1';
+            imgEl.addEventListener('load', () => {
+              delete imgEl.dataset.brFocalLoadHooked;
+              if (this._focalTarget?.imgEl === imgEl) this._scheduleFocalContrastSample();
+            }, { once: true });
+          }
+        } catch {}
+        return { status: 'no-overlay', tainted: false, loading: true, needsScrim: false, reason: 'Waiting for image to finish loading…', items: [] };
       }
       const maxEdge = 640;
       const scale = Math.min(1, maxEdge / Math.max(imgRect.width, imgRect.height));
@@ -2621,6 +2885,7 @@
             label: target.label,
             component: target.component,
             src: target.src,
+            resolvedSrc: target.resolvedSrc || target.src,
             objectFit: target.objectFit,
             naturalWidth: target.naturalWidth,
             naturalHeight: target.naturalHeight,
@@ -3462,7 +3727,7 @@
           this._setTunePickMode(false);
           const imgTarget = this._resolveImageTarget(el, event.clientX, event.clientY, { strictClick: true });
           if (this._shellHosted) {
-            this._postTunerData({ picked: true });
+            this._postTunerData({ picked: true, hasFocalImage: Boolean(imgTarget) });
             if (imgTarget) this._activateFocalTarget(imgTarget, { notifyShell: true });
           } else {
             this._renderTuner();
@@ -3552,9 +3817,15 @@
           } else if (this._focalPickMode) {
             event.preventDefault();
             this._setFocalPickMode(false);
+            if (this._shellHosted) {
+              try { window.parent.postMessage({ type: 'baseline-review:focal-cancel', reason: 'escape-pick' }, window.location.origin); } catch {}
+            }
           } else if (this._focalTarget) {
             event.preventDefault();
             this._clearFocalOverlay(false);
+            if (this._shellHosted) {
+              try { window.parent.postMessage({ type: 'baseline-review:focal-cancel', reason: 'escape-active' }, window.location.origin); } catch {}
+            }
           } else if (this._remixMode) {
             event.preventDefault();
             this._setRemixMode(false);
@@ -3694,6 +3965,7 @@
       if (this.state.pickMode && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.pickMode && this.state.copyMode) this._setCopyMode(false);
       if (this.state.pickMode && this._remixMode) this._setRemixMode(false);
+      if (this.state.pickMode && this._focalPickMode) this._setFocalPickMode(false);
       if (this.state.pickMode && this.state.sendOpen) this._setSendPopover(false);
       if (this.state.pickMode && this.state.collapsed) this._setCollapsed(false);
       this.els.pickBtn.setAttribute('aria-pressed', String(this.state.pickMode));
@@ -3760,6 +4032,7 @@
       if (this.state.copyMode && this.state.pickMode) this._setPickMode(false);
       if (this.state.copyMode && this.state.tunePickMode) this._setTunePickMode(false);
       if (this.state.copyMode && this._remixMode) this._setRemixMode(false);
+      if (this.state.copyMode && this._focalPickMode) this._setFocalPickMode(false);
       if (this.state.copyMode && this.state.sendOpen) this._setSendPopover(false);
       if (this.state.copyMode && this.state.collapsed) this._setCollapsed(false);
       if (!this.state.copyMode) this._cancelActiveCopyEdit(true);

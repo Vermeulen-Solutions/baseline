@@ -149,6 +149,7 @@
   let remixCompareWidth = 1440;
   let remixCompareIncludeCurrent = false;
   let remixCompareResizeObserver = null;
+  let remixCompareSignature = '';
   const remixCompareFrames = new Map();
   let selectedRoundId = null;
   let storedRounds = [];
@@ -518,11 +519,15 @@
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
     const p = pathOverride || currentPath();
     const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || Boolean(pathOverride);
-    if (layoutChanged) disarmTunePick();
+    if (layoutChanged) {
+      disarmTunePick();
+      disarmFocalPick();
+    }
     lastPath = p;
     viewMode = 'page';
     roundCompareMode = false;
     remixCompareMode = false;
+    remixCompareSignature = '';
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
@@ -575,6 +580,11 @@
     syncSize();
     syncFit();
     syncActiveToolsAcrossFrames();
+    if (layoutChanged && focalState) {
+      focalContrastByPane.clear();
+      renderFocalInspector();
+      window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
+    }
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
     window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
     syncUrl(pathOverride);
@@ -586,8 +596,10 @@
     closePops();
     if (next === 'site') {
       disarmTunePick();
+      disarmFocalPick();
       roundCompareMode = false;
       remixCompareMode = false;
+      remixCompareSignature = '';
       if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
       remixCompareFrames.clear();
       if (remixCompareStage) remixCompareStage.hidden = true;
@@ -3296,8 +3308,10 @@
       return;
     }
     disarmTunePick();
+    disarmFocalPick();
     closePops();
     remixCompareMode = false;
+    remixCompareSignature = '';
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
@@ -3610,14 +3624,16 @@
   const findLinkedRequestComment = (m) => {
     if (!m) return null;
     const list = Array.isArray(cachedComments) ? cachedComments : [];
+    const wantKind = m.mode === 'insert' ? 'insert' : 'remix';
     const direct = list.find((c) => c.id === m.id && Array.isArray(c.layoutGrammars) && c.layoutGrammars.length);
     if (direct) return direct;
     const mRoute = normalizeRoutePath(m.route || '/');
     const mSel = m.sectionSelector || '';
     for (let i = list.length - 1; i >= 0; i--) {
       const c = list[i];
-      if ((c.kind === 'remix' || c.kind === 'insert') && !c.variantDecision && Array.isArray(c.layoutGrammars) && c.layoutGrammars.length) {
-        if (normalizeRoutePath(c.page || '/') === mRoute && (!mSel || c.sectionSelector === mSel || c.selector === mSel)) {
+      if (c.kind === wantKind && !c.variantDecision && Array.isArray(c.layoutGrammars) && c.layoutGrammars.length) {
+        const cSel = c.sectionSelector || c.insertSpec?.anchorSelector || c.selector || '';
+        if (normalizeRoutePath(c.page || '/') === mRoute && (!mSel || cSel === mSel || c.selector === mSel)) {
           return c;
         }
       }
@@ -4005,6 +4021,17 @@
     if (!matches.length) return null;
     return matches.find((m) => m.id === activeRemixId) || matches[0];
   };
+  const remixCompareSigFor = (m) => {
+    if (!m || !Array.isArray(m.variants)) return '';
+    return [
+      m.id,
+      m.mode || 'replace',
+      m.route || '/',
+      m.sectionSelector || '',
+      remixCompareIncludeCurrent ? 'cur1' : 'cur0',
+      m.variants.map((v) => v.key + ':' + (v.updatedAt || '')).join(','),
+    ].join('|');
+  };
   variantSelect.addEventListener('change', () => {
     activeRemixId = variantSelect.value || null;
     activeVariantKey = activeRemixId ? (selectedByRemix.get(activeRemixId) ?? null) : null;
@@ -4019,6 +4046,7 @@
       variantSelect.hidden = true;
       activeRemixId = null;
       activeVariantKey = null;
+      if (remixCompareMode) setRemixCompareMode(false);
       syncRemixEmpty();
       return;
     }
@@ -4090,7 +4118,15 @@
     if (variantPromoteBlock) variantPromoteBlock.checked = Boolean(promoteByRemix.get(m.id));
     syncRemixEmpty();
     renderStagingStrips();
-    if (remixCompareMode) syncRemixCompareLabels();
+    if (remixCompareMode) {
+      if (m.variants.length < 2) {
+        setRemixCompareMode(false);
+      } else {
+        const nextSig = remixCompareSigFor(m);
+        if (nextSig !== remixCompareSignature) renderRemixCompareGrid();
+        else syncRemixCompareLabels();
+      }
+    }
   };
 
   const scaleRemixComparePreview = (wrapEl) => {
@@ -4172,6 +4208,7 @@
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     remixCompareGrid.innerHTML = '';
+    remixCompareSignature = remixCompareSigFor(m);
 
     const keysUpper = m.variants.map((v) => v.key.toUpperCase()).join('/');
     if (remixComparePill) remixComparePill.textContent = 'Compare ' + keysUpper;
@@ -4191,6 +4228,19 @@
 
     const baseRoute = m.route || lastPath || '/';
     const frameSrc = baseRoute;
+
+    const initCompareFrame = (ifr, meta) => {
+      if (!ifr || !meta || meta.initialized) return;
+      meta.initialized = true;
+      postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
+      if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+      if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (meta.key) {
+        postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: meta.remixId, key: meta.key, focusSection: true });
+      } else if (meta.sectionSelector) {
+        postToFrame(ifr, { type: 'baseline-review:cmd', action: 'focus-section', selector: meta.sectionSelector });
+      }
+    };
 
     for (const item of cols) {
       const isCur = item.key === 'current';
@@ -4218,6 +4268,21 @@
         idWrap.append(lblEl, gramEl);
       }
 
+      const wrap = document.createElement('div');
+      wrap.className = 'remix-compare-frame-wrap';
+      const ifr = document.createElement('iframe');
+      ifr.title = isCur ? 'Current original section' : ('Candidate ' + keyUpper + ' preview');
+      ifr.src = frameSrc;
+      const frameMeta = { remixId: m.id, key: isCur ? null : item.key, sectionSelector: m.sectionSelector || '', initialized: false, init: null };
+      frameMeta.init = () => initCompareFrame(ifr, frameMeta);
+      remixCompareFrames.set(ifr, frameMeta);
+      ifr.addEventListener('load', () => {
+        frameMeta.init();
+        scaleRemixComparePreview(wrap);
+      });
+      wrap.appendChild(ifr);
+      if (remixCompareResizeObserver) remixCompareResizeObserver.observe(wrap);
+
       const acts = document.createElement('div');
       acts.className = 'remix-compare-col__acts';
       if (!isCur) {
@@ -4240,31 +4305,11 @@
         keepBtn.dataset.compareKeep = item.key;
         keepBtn.textContent = 'Keep ' + keyUpper;
         keepBtn.addEventListener('click', () => {
-          sendDecision('keep', { remixIdOverride: m.id, keyOverride: item.key });
+          sendDecision('keep', { remixIdOverride: m.id, keyOverride: item.key, targetFrame: ifr });
         });
         acts.append(prevBtn, keepBtn);
       }
       head.append(idWrap, acts);
-
-      const wrap = document.createElement('div');
-      wrap.className = 'remix-compare-frame-wrap';
-      const ifr = document.createElement('iframe');
-      ifr.title = isCur ? 'Current original section' : ('Candidate ' + keyUpper + ' preview');
-      ifr.src = frameSrc;
-      remixCompareFrames.set(ifr, { remixId: m.id, key: isCur ? null : item.key, sectionSelector: m.sectionSelector || '' });
-      ifr.addEventListener('load', () => {
-        postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
-        if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-        if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
-        if (!isCur) {
-          postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: m.id, key: item.key, focusSection: true });
-        } else if (m.sectionSelector) {
-          postToFrame(ifr, { type: 'baseline-review:cmd', action: 'jump-section', selector: m.sectionSelector });
-        }
-        scaleRemixComparePreview(wrap);
-      });
-      wrap.appendChild(ifr);
-      if (remixCompareResizeObserver) remixCompareResizeObserver.observe(wrap);
 
       col.append(head, wrap);
       if (!isCur) {
@@ -4286,6 +4331,7 @@
     if (!enable) {
       if (!remixCompareMode) return;
       remixCompareMode = false;
+      remixCompareSignature = '';
       if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
       remixCompareFrames.clear();
       if (remixCompareStage) remixCompareStage.hidden = true;
@@ -4294,6 +4340,7 @@
       return;
     }
     disarmTunePick();
+    disarmFocalPick();
     closePops();
     viewMode = 'page';
     roundCompareMode = false;
@@ -4305,8 +4352,8 @@
     if (roundStage) roundStage.hidden = true;
     if (remixCompareStage) remixCompareStage.hidden = false;
     syncSize();
-    renderVariantBar();
     renderRemixCompareGrid();
+    renderVariantBar();
     renderStagingStrips();
   };
 
@@ -4337,18 +4384,25 @@
         for (const wrap of remixCompareGrid.querySelectorAll('.remix-compare-frame-wrap')) {
           scaleRemixComparePreview(wrap);
         }
+        window.requestAnimationFrame(() => {
+          const paneName = remixCompareWidth === 390 ? 'phone' : 'desktop';
+          for (const [cmpFrame, meta] of remixCompareFrames.entries()) {
+            postToFrame(cmpFrame, { type: 'baseline-review:shell-ready', pane: paneName, hidePins: true });
+            postToFrame(cmpFrame, { type: 'baseline-review:cmd', action: 'focus-section', remixId: meta.key ? meta.remixId : '', selector: meta.sectionSelector || '' });
+          }
+        });
       }
     });
   }
 
-  const sendDecision = async (action, { remixIdOverride = null, keyOverride = null } = {}) => {
+  const sendDecision = async (action, { remixIdOverride = null, keyOverride = null, targetFrame = null } = {}) => {
     const targetRemixId = remixIdOverride || activeRemixId;
     const targetKey = keyOverride !== null ? keyOverride : activeVariantKey;
     if (!targetRemixId) return;
     const body = { action, key: targetKey || undefined };
     const shouldPromote = Boolean(promoteByRemix.get(targetRemixId));
     if (action === 'keep') {
-      const snap = captureFrameSnapshot();
+      const snap = captureFrameSnapshot(targetFrame || undefined);
       Object.assign(body, snap);
     }
     if (action === 'keep' && isEmdashProfile() && shouldPromote) {
@@ -4367,7 +4421,14 @@
         promoteByRemix.delete(targetRemixId);
         blindByRemix.delete(targetRemixId);
         if (variantPromoteBlock) variantPromoteBlock.checked = false;
-        if (action === 'discard') broadcastVariant(targetRemixId, null);
+        if (action === 'keep' && targetKey) {
+          activeRemixId = targetRemixId;
+          activeVariantKey = targetKey;
+          selectedByRemix.set(targetRemixId, targetKey);
+          broadcastVariant(targetRemixId, targetKey);
+        } else if (action === 'discard') {
+          broadcastVariant(targetRemixId, null);
+        }
         if (remixCompareMode) setRemixCompareMode(false);
         await loadVariants();
         await loadNotes();
@@ -5274,6 +5335,7 @@
     }
     renderSendManifest({ syncStatus: false });
     renderRoundStatus(lastStore || store);
+    if (allVariants.length) renderVariantBar();
   };
 
   const loadNotes = async () => {
@@ -5528,10 +5590,15 @@
     }
     const allItems = [];
     let anyTainted = false;
+    let anyLoading = false;
     let taintedReason = '';
     for (const [paneName, info] of entries) {
       const c = info?.contrast;
       if (!c) continue;
+      if (c.loading) {
+        anyLoading = true;
+        continue;
+      }
       if (c.tainted || c.status === 'tainted') {
         anyTainted = true;
         if (!taintedReason && c.reason) taintedReason = c.reason;
@@ -5542,6 +5609,16 @@
           allItems.push({ ...it, pane: it.pane || paneName, vpWidth: info?.viewport?.width || null });
         }
       }
+    }
+    if (anyLoading && !allItems.length && !anyTainted) {
+      focalContrastStatus.textContent = 'Loading…';
+      delete focalContrastStatus.dataset.level;
+      focalScrimWarn.hidden = true;
+      const msg = document.createElement('div');
+      msg.className = 'size';
+      msg.textContent = 'Waiting for image to finish loading…';
+      focalContrastList.appendChild(msg);
+      return;
     }
     if (anyTainted && !allItems.length) {
       focalContrastStatus.textContent = 'CORS blocked';
@@ -5619,11 +5696,19 @@
       focalCardTitle.title = focalState.selector || '';
     }
     if (focalCompBadge) focalCompBadge.textContent = focalState.component || 'img';
-    if (focalPadImg) {
-      if (focalState.src && focalPadImg.getAttribute('src') !== focalState.src) {
-        focalPadImg.src = focalState.src;
+    if (focalPad) {
+      if (focalState.naturalWidth > 0 && focalState.naturalHeight > 0) {
+        const natRatio = Math.max(0.75, Math.min(2.2, focalState.naturalWidth / focalState.naturalHeight));
+        focalPad.style.aspectRatio = natRatio.toFixed(3);
+      } else {
+        focalPad.style.aspectRatio = '';
       }
-      focalPadImg.style.objectPosition = focalState.x + '% ' + focalState.y + '%';
+    }
+    if (focalPadImg) {
+      const padSrc = focalState.resolvedSrc || focalState.src || '';
+      if (padSrc && focalPadImg.getAttribute('src') !== padSrc) {
+        focalPadImg.src = padSrc;
+      }
     }
     if (focalPadDot) {
       focalPadDot.style.left = focalState.x + '%';
@@ -5671,6 +5756,9 @@
     if (!next) {
       disarmFocalPick();
       return;
+    }
+    if (viewMode === 'site' || roundCompareMode || remixCompareMode) {
+      setMode({ dual: dualMode, compare: compareMode, full: fullMode });
     }
     for (const other of ['pick', 'remix', 'copy-edit']) {
       const ob = document.querySelector('[data-cmd="' + other + '"]');
@@ -5816,14 +5904,7 @@
     for (const [cmpFrame, meta] of remixCompareFrames.entries()) {
       if (cmpFrame.contentWindow === event.source) {
         if (data.type === 'baseline-review:overlay-ready') {
-          postToFrame(cmpFrame, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
-          if (stressPreset !== 'real') postToFrame(cmpFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-          if (hasActiveMood()) postToFrame(cmpFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
-          if (meta.key) {
-            postToFrame(cmpFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: meta.remixId, key: meta.key, focusSection: true });
-          } else if (meta.sectionSelector) {
-            postToFrame(cmpFrame, { type: 'baseline-review:cmd', action: 'jump-section', selector: meta.sectionSelector });
-          }
+          if (typeof meta.init === 'function') meta.init();
         }
         return;
       }
@@ -5967,6 +6048,7 @@
       }
       if (data.picked) {
         disarmTunePick({ clearHint: true, excludeFrame: srcFrame });
+        if (!data.hasFocalImage && focalState) closeFocalInspector({ resetStyles: false });
       } else if (data.tunePickMode === true) {
         if (activeTab === 'design' && railOpen) {
           tunePickBtn.setAttribute('aria-pressed', 'true');
@@ -6003,6 +6085,7 @@
         label: data.label || data.component || data.selector,
         component: data.component || 'img',
         src: data.src || '',
+        resolvedSrc: data.resolvedSrc || data.src || '',
         objectFit: data.objectFit || 'cover',
         naturalWidth: data.naturalWidth || 0,
         naturalHeight: data.naturalHeight || 0,
@@ -6032,6 +6115,11 @@
     if (data.type === 'baseline-review:focal-contrast' && focalState) {
       focalContrastByPane.set(data.pane || frameName, { contrast: data.contrast, viewport: data.viewport });
       renderFocalContrast();
+      return;
+    }
+    if (data.type === 'baseline-review:focal-cancel') {
+      if (data.reason === 'escape-active') closeFocalInspector({ resetStyles: false });
+      else disarmFocalPick();
       return;
     }
     if (data.type === 'baseline-review:sections' && Array.isArray(data.sections)) {

@@ -230,12 +230,13 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
         const isIns = vd.mode === 'insert' || comment.kind === 'insert';
         const keyTxt = vd.key ? ` variant ${String(vd.key).toUpperCase()}` : '';
         const lblTxt = vd.variantLabel ? ` (${vd.variantLabel})` : '';
+        const gramTxt = vd.grammar ? ` [grammar: ${vd.grammar}]` : '';
         const posTxt = isIns && vd.insertPosition ? ` ${vd.insertPosition} ${comment.sectionLabel || comment.selector || 'anchor'}` : '';
         if (vd.action === 'keep') {
-          return `  decision: keep${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}] — promote this preview into site source and clean up the staged preview`;
+          return `  decision: keep${keyTxt}${lblTxt}${gramTxt} [${isIns ? 'insert' : 'remix'}${posTxt}] — promote this preview into site source and clean up the staged preview`;
         }
         if (vd.action === 'iterate') {
-          return `  decision: iterate${keyTxt}${lblTxt} [${isIns ? 'insert' : 'remix'}${posTxt}]`;
+          return `  decision: iterate${keyTxt}${lblTxt}${gramTxt} [${isIns ? 'insert' : 'remix'}${posTxt}]`;
         }
         return `  decision: ${vd.action}${keyTxt} [${isIns ? 'insert' : 'remix'}]`;
       })()
@@ -658,6 +659,9 @@ export function sanitizeCommentInput(body) {
       const variantLabel = typeof body.variantDecision.variantLabel === 'string' && body.variantDecision.variantLabel.trim()
         ? body.variantDecision.variantLabel.trim().slice(0, 60)
         : undefined;
+      const grammar = typeof body.variantDecision.grammar === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(body.variantDecision.grammar.trim())
+        ? body.variantDecision.grammar.trim()
+        : undefined;
       const insertPosition = mode === 'insert'
         ? (body.variantDecision.insertPosition === 'before' ? 'before' : 'after')
         : undefined;
@@ -667,6 +671,7 @@ export function sanitizeCommentInput(body) {
         mode,
         ...(key ? { key } : {}),
         ...(variantLabel ? { variantLabel } : {}),
+        ...(grammar ? { grammar } : {}),
         ...(insertPosition ? { insertPosition } : {}),
       };
     })()
@@ -1099,8 +1104,15 @@ export function sanitizeFocalSpec(raw) {
   const focus = `${clampedX}% ${clampedY}%`;
   const beforeFocus = cleanDnaStr(raw.beforeFocus, 40);
   const component = ALLOWED_FOCAL_COMPONENTS.has(raw.component) ? raw.component : 'img';
-  const rawSrc = typeof raw.src === 'string' ? raw.src.trim().slice(0, 320) : '';
-  const src = rawSrc && (/^\//.test(rawSrc) || /^https?:\/\//i.test(rawSrc)) ? rawSrc : '';
+  const rawSrc = typeof raw.src === 'string' ? raw.src.replace(/[\r\n\t\x00-\x1f]+/g, '').trim().slice(0, 320) : '';
+  const isSafeFocalSrc = (u) => {
+    if (!u || /^\/\//.test(u)) return false;
+    if (/^\/(?!\/)/.test(u) || /^https?:\/\//i.test(u)) return true;
+    // Allow safe relative paths (e.g. images/hero.jpg or ./assets/hero.webp) without schemes or traversal.
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u) || /(?:^|\/)\.\.(?:\/|$)/.test(u)) return false;
+    return /^(?:\.\/)?[a-zA-Z0-9_@.-][^\s"'<>]*$/.test(u);
+  };
+  const src = isSafeFocalSrc(rawSrc) ? rawSrc : '';
   const hostSelector = cleanDnaStr(raw.hostSelector, 260);
   const rawHex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
 

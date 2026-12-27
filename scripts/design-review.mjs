@@ -1022,6 +1022,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         mode: isInsert ? 'insert' : 'replace',
         ...(chosenKey ? { key: chosenKey } : {}),
         ...(chosenVariant?.label ? { variantLabel: chosenVariant.label } : {}),
+        ...(chosenVariant?.grammar ? { grammar: chosenVariant.grammar } : {}),
         ...(isInsert ? { insertPosition: insertPos } : {}),
       };
       store.comments.push({
@@ -1486,7 +1487,7 @@ async function main() {
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
-      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--grammar "<id>"] [--blind] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
       '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>] [--json]',

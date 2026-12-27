@@ -1586,6 +1586,10 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
 }
 
 /* Feature #5: Blind Multi-Grammar Remix & 3-Up Live Section Comparison */
+.btn[hidden],
+.row-between[hidden],
+.remix-compare-label[hidden],
+.remix-compare-grammar[hidden] { display: none; }
 .vbtn--compare {
   border-color: rgba(167, 139, 250, 0.45);
   color: #ddd6fe;

@@ -3803,6 +3803,16 @@ test('Feature #5: dealVariantGrammars deals divergent blueprints, server auto-de
     const varsJson = JSON.parse(execFileSync(process.execPath, [SCRIPT, 'variants', '--store', storePath, '--json'], { encoding: 'utf8' }));
     assert.equal(varsJson.variants[0].blind, true);
     assert.equal(varsJson.variants[0].variants[0].grammar, c1.layoutGrammars[0].id);
+
+    // Keep decision carries the winning grammar onto variantDecision and prints it in list
+    const decRes = await fetch(`${base}/__review/variants/r-work/decision`, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'keep', key: 'a' }),
+    });
+    assert.equal(decRes.status, 200);
+    const listAfterKeep = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(listAfterKeep, new RegExp(`decision: keep variant A \\(Split ledger\\) \\[grammar: ${c1.layoutGrammars[0].id}\\]`));
   } finally {
     server.closeAllConnections?.();
     server.close();
@@ -3858,6 +3868,9 @@ test('Feature #7: kind:focal sanitization, bounds clamping, contrast states, and
   assert.equal(clamped.focus, '100% 0%');
   assert.equal(clamped.src, undefined, 'Non-http/relative image src must be rejected');
   assert.equal(clamped.contrast.tainted, true);
+  assert.equal(sanitizeFocalSpec({ x: 50, y: 50, src: '//evil.example/a.png' }).src, undefined, 'Protocol-relative URLs must be rejected');
+  assert.equal(sanitizeFocalSpec({ x: 50, y: 50, src: 'images/hero.jpg' }).src, 'images/hero.jpg', 'Safe relative image paths should be allowed');
+  assert.equal(sanitizeFocalSpec({ x: 50, y: 50, src: '../secret.png' }).src, undefined, 'Parent traversal paths must be rejected');
   const taintedText = formatText([{ id: 'c-10', status: 'open', kind: 'focal', page: '/', selector: 'img', focalSpec: clamped, text: '' }]);
   assert.match(taintedText, /contrast:\s+unavailable \(cross-origin image blocked canvas pixel sampling\)/);
   assert.match(taintedText, /set focus: "100% 0%" on this PhotoSet item/);
@@ -7063,6 +7076,288 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await browser?.close();
       corsServer.closeAllConnections?.();
       corsServer.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #5 & #7 edge cases — 3-up Keep snapshot captures kept variant HTML, multi-remix #variant-select switch & 390 refocus, scaled in-iframe focal drag + iframe Escape, and pointer-events:none / ::after / horizontal / opacity scrims', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const { deflateSync } = await import('node:zlib');
+    const makeSolidPng = (width, height, r, g, b) => {
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[n] = c >>> 0;
+      }
+      const crc32 = (buf) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const chunk = (type, data) => {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, 'ascii');
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, crc]);
+      };
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+      const raw = Buffer.alloc(height * (1 + width * 4));
+      for (let y = 0; y < height; y++) {
+        const row = y * (1 + width * 4);
+        raw[row] = 0;
+        for (let x = 0; x < width; x++) {
+          const p = row + 1 + x * 4;
+          raw[p] = r; raw[p + 1] = g; raw[p + 2] = b; raw[p + 3] = 255;
+        }
+      }
+      return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', ihdr),
+        chunk('IDAT', deflateSync(raw)),
+        chunk('IEND', Buffer.alloc(0)),
+      ]);
+    };
+
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-f57-edge-'));
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    writeFileSync(path.join(dir, 'white.png'), makeSolidPng(400, 240, 250, 250, 250));
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+        body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #fff; }
+        .grid-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 24px; }
+        @media (max-width: 600px) { .grid-top { grid-template-columns: 1fr; } }
+        .tall-card { height: 280px; background: #1e293b; border-radius: 8px; padding: 16px; }
+        section { padding: 24px; }
+        .photo-wrap { position: relative; width: 320px; height: 220px; overflow: hidden; margin-bottom: 20px; }
+        .photo-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .photo-wrap h2, .photo-wrap h1 { position: relative; z-index: 3; margin: 0; color: #ffffff; font-size: 28px; }
+        .photo-wrap .words { position: absolute; inset: 0; z-index: 3; display: flex; align-items: flex-end; padding: 16px; }
+        .pe-scrim { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: rgba(10, 12, 16, 0.8); }
+        .weak-op-scrim { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: #000000; opacity: 0.12; }
+        .pseudo-wrap::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(to top, rgba(8, 10, 14, 0.85) 0%, rgba(8, 10, 14, 0.65) 100%); }
+        .horiz-wrap .words { background-image: linear-gradient(to right, rgba(8, 10, 14, 0.88) 0%, rgba(8, 10, 14, 0.82) 48%, transparent 55%); justify-content: flex-start; }
+        .horiz-wrap .words h2 { max-width: 40%; }
+        .media-stage { position: relative; width: 320px; height: 220px; --stage-focus: 50% 50%; }
+        .media-stage__picture { position: absolute; inset: 0; }
+        .media-stage__picture img { width: 100%; height: 100%; object-fit: cover; object-position: var(--stage-focus, 50% 50%); }
+        .media-stage__words { position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; padding: 16px; }
+      </style></head><body><main>
+        <section id="hero" aria-label="Hero">
+          <div class="grid-top">
+            <div class="tall-card"><h2>Original Hero A</h2></div>
+            <div class="tall-card"><p>Column 2</p></div>
+            <div class="tall-card"><p>Column 3</p></div>
+          </div>
+          <div class="media-stage" id="ms-stage">
+            <div class="media-stage__picture"><img id="ms-img" src="/white.png" alt="Hero photo"></div>
+            <div class="media-stage__words"><h1 id="ms-h1">Stage Title</h1></div>
+          </div>
+        </section>
+        <section id="scrim-tests" aria-label="Scrim tests">
+          <h2 id="plain-heading">Plain Heading</h2>
+          <div class="photo-wrap" id="pe-wrap">
+            <img id="pe-img" src="/white.png" alt="Pointer events none scrim">
+            <div class="pe-scrim" aria-hidden="true"></div>
+            <div class="words"><h2>PE Scrim Text</h2></div>
+          </div>
+          <div class="photo-wrap pseudo-wrap" id="pseudo-wrap">
+            <img id="pseudo-img" src="/white.png" alt="Pseudo scrim">
+            <div class="words"><h2>Pseudo Scrim Text</h2></div>
+          </div>
+          <div class="photo-wrap horiz-wrap" id="horiz-wrap">
+            <img id="horiz-img" src="/white.png" alt="Horizontal scrim">
+            <div class="words"><h2>Left Scrim</h2></div>
+          </div>
+          <div class="photo-wrap" id="weak-wrap">
+            <img id="weak-img" src="/white.png" alt="Weak opacity scrim">
+            <div class="weak-op-scrim" aria-hidden="true"></div>
+            <div class="words"><h2>Too Weak Opacity</h2></div>
+          </div>
+        </section>
+        <section id="lower" aria-label="Lower"><h2>Original Lower Section</h2><p>Lower body copy</p></section>
+      </main></body></html>`,
+    );
+
+    const server = createReviewServer({ dir, projectRoot: dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const storeDir = path.dirname(storePath);
+
+      // Publish TWO remixes on '/': replace on #lower (below tall hero) + insert after #lower
+      for (const [k, lbl, stamp] of [['a', 'Lower A', 'LOWER-STAMP-A'], ['b', 'Lower B', 'LOWER-STAMP-B'], ['c', 'Lower C', 'LOWER-STAMP-C']]) {
+        publishVariant({
+          storeDir,
+          id: 'r-lower',
+          key: k,
+          label: lbl,
+          summary: `Summary ${k}`,
+          grammar: k === 'a' ? 'wide' : (k === 'b' ? 'spread' : 'rows'),
+          blind: true,
+          html: `<section id="lower-var-${k}" data-stamp="${stamp}" style="padding:32px;background:#1e1b4b;"><h2>${stamp}</h2></section>`,
+          route: '/',
+          sectionSelector: '#lower',
+          sectionLabel: 'Lower',
+        });
+      }
+      for (const [k, lbl, stamp] of [['a', 'Insert A', 'INSERT-STAMP-A'], ['b', 'Insert B', 'INSERT-STAMP-B']]) {
+        publishVariant({
+          storeDir,
+          id: 'ins-lower',
+          key: k,
+          label: lbl,
+          summary: `Insert ${k}`,
+          blind: true,
+          mode: 'insert',
+          insertPosition: 'after',
+          html: `<section id="ins-var-${k}" data-stamp="${stamp}" style="padding:24px;background:#0f172a;"><h2>${stamp}</h2></section>`,
+          route: '/',
+          sectionSelector: '#lower',
+          sectionLabel: 'Lower',
+        });
+      }
+
+      browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('pe-img')?.complete === true);
+
+      // --- Part A: Feature #5 3-up edge cases ---
+      await page.click('[data-tab="remix"]');
+      await page.waitForSelector('#variant-bar:not([hidden])');
+      await page.selectOption('#variant-select', 'r-lower');
+      await page.click('#variant-compare-btn');
+      await page.waitForSelector('#remix-compare-stage:not([hidden])');
+      await page.waitForFunction(() => {
+        const f = document.querySelector('#remix-compare-grid .remix-compare-col[data-variant-key="b"] iframe');
+        return Boolean(f?.contentDocument?.querySelector('[data-stamp="LOWER-STAMP-B"]'));
+      });
+
+      // 1. Toggle 3-up width 1440 -> 390 on below-fold #lower and verify #lower stays scrolled inside iframe viewport!
+      await page.click('#remix-compare-w390');
+      await page.waitForFunction(() => {
+        const f = document.querySelector('#remix-compare-grid .remix-compare-col[data-variant-key="b"] iframe');
+        const el = f?.contentDocument?.querySelector('[data-stamp="LOWER-STAMP-B"]');
+        if (!el || !f?.contentWindow) return false;
+        const r = el.getBoundingClientRect();
+        return r.top >= -40 && r.top < f.contentWindow.innerHeight;
+      });
+
+      // 2. Switch #variant-select while in 3-up mode from r-lower (replace) -> ins-lower (insert): grid refreshes & Include Current hides!
+      await page.selectOption('#variant-select', 'ins-lower');
+      await page.waitForFunction(() => {
+        const f = document.querySelector('#remix-compare-grid .remix-compare-col[data-variant-key="a"] iframe');
+        return Boolean(f?.contentDocument?.querySelector('[data-stamp="INSERT-STAMP-A"]'));
+      });
+      assert.equal(await page.locator('#remix-compare-current').isHidden(), true, 'Include Current must hide for insert remixes in 3-up');
+
+      // 3. Switch back to r-lower (still while main Dual pane shows Original Lower!) and click Keep B directly from 3-up!
+      await page.selectOption('#variant-select', 'r-lower');
+      await page.waitForFunction(() => {
+        const f = document.querySelector('#remix-compare-grid .remix-compare-col[data-variant-key="b"] iframe');
+        return Boolean(f?.contentDocument?.querySelector('[data-stamp="LOWER-STAMP-B"]'));
+      });
+      await page.click('#remix-compare-grid [data-compare-keep="b"]');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      // Verify Round checkpoint captured LOWER-STAMP-B (NOT Original Lower Section!) AND main Dual pane now shows LOWER-STAMP-B!
+      const savedStore = JSON.parse(readFileSync(storePath, 'utf8'));
+      const keepRound = (savedStore.rounds || []).find((r) => r.trigger === 'keep');
+      assert.ok(keepRound?.snapshotFile, 'Keep from 3-up must save a Round checkpoint snapshot');
+      const snapHtml = readFileSync(path.join(storeDir, keepRound.snapshotFile), 'utf8');
+      assert.match(snapHtml, /LOWER-STAMP-B/, 'Round checkpoint from 3-up Keep B must capture variant B HTML, not hidden Current iframe');
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('[data-stamp="LOWER-STAMP-B"]')));
+
+      // --- Part B: Feature #7 real-pixel scrim & interaction edge cases ---
+      // 4. Sibling pointer-events:none dark scrim over white photo -> PASS (ok, no false scrim warning)
+      const pickPhotoAndAssertContrast = async (imgId, expectedLevel) => {
+        await page.click('#inspect-btn');
+        await page.click('#inspect-focal-btn');
+        await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+        await page.evaluate((id) => {
+          const el = document.getElementById('dual-frame-desktop').contentDocument.getElementById(id);
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }, imgId);
+        const box = await page.frameLocator('#dual-frame-desktop').locator(`#${imgId}`).boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForFunction((lvl) => document.getElementById('focal-contrast-status')?.dataset?.level === lvl, expectedLevel);
+      };
+
+      await pickPhotoAndAssertContrast('pe-img', 'ok');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), true, 'pointer-events:none sibling scrim must be composited');
+
+      await pickPhotoAndAssertContrast('pseudo-img', 'ok');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), true, '::after pseudo-element scrim must be composited');
+
+      await pickPhotoAndAssertContrast('horiz-img', 'ok');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), true, 'linear-gradient(to right, ...) horizontal scrim must be composited on X axis');
+
+      // 5. Weak opacity: 0.12 black scrim over white photo -> MUST WARN (not falsely treated as 100% opaque black!)
+      await pickPhotoAndAssertContrast('weak-img', 'warn');
+      assert.equal(await page.locator('#focal-scrim-warn').isHidden(), false, 'Weak opacity:0.12 scrim must warn Scrim needed');
+
+      // 6. Direct pointer-drag on in-iframe .focal-overlay inside the scaled 1440px Dual pane + simultaneous 390px sync + iframe Escape cleanup!
+      const ovBox = await page.frameLocator('#dual-frame-desktop').locator('[data-br-focal-overlay]').boundingBox();
+      assert.ok(ovBox && ovBox.width > 20, '.focal-overlay must be rendered inside scaled desktop iframe');
+      await page.mouse.move(ovBox.x + ovBox.width * 0.2, ovBox.y + ovBox.height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(ovBox.x + ovBox.width * 0.8, ovBox.y + ovBox.height * 0.7, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForFunction(() => {
+        const txt = document.getElementById('focal-coord')?.textContent || '';
+        const m = /focus="(\d+)% (\d+)%"/.exec(txt);
+        return Boolean(m && Number(m[1]) >= 70 && Number(m[2]) >= 60);
+      });
+      const syncedPos = await page.evaluate(() => ({
+        desk: document.getElementById('dual-frame-desktop').contentDocument.getElementById('weak-img').style.objectPosition,
+        phone: document.getElementById('dual-frame-phone').contentDocument.getElementById('weak-img').style.objectPosition,
+      }));
+      assert.equal(syncedPos.desk, syncedPos.phone, 'Direct drag on scaled in-iframe .focal-overlay must sync to 390px pane');
+
+      // Press Escape while focus is inside the iframe -> closes shell #focal-card AND clears both panes!
+      await page.evaluate(() => {
+        const w = document.getElementById('dual-frame-desktop').contentWindow;
+        w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      await page.waitForSelector('#focal-card', { state: 'hidden' });
+      const overlaysAfterEsc = await page.evaluate(() => ({
+        desk: Boolean(document.getElementById('dual-frame-desktop').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('[data-br-focal-overlay]')),
+        phone: Boolean(document.getElementById('dual-frame-phone').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('[data-br-focal-overlay]')),
+      }));
+      assert.equal(overlaysAfterEsc.desk, false);
+      assert.equal(overlaysAfterEsc.phone, false, 'Iframe Escape must clear focal overlay in sibling Dual pane too');
+
+      // 7. Tune -> Pick element on <h1> inside MediaStage tunes text without hijacking focal card; picking non-image closes open focal card!
+      await page.evaluate(() => document.getElementById('dual-frame-desktop').contentDocument.getElementById('ms-stage').scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state?.tunePickMode === true);
+      const h1Box = await page.frameLocator('#dual-frame-desktop').locator('#ms-h1').boundingBox();
+      await page.mouse.click(h1Box.x + h1Box.width / 2, h1Box.y + h1Box.height / 2);
+      await page.waitForFunction(() => document.getElementById('tune-element-wrap')?.textContent?.includes('ms-h1'));
+      assert.equal(await page.locator('#focal-card').isHidden(), true, 'Picking <h1> text inside MediaStage in Tune must not hijack focal card');
+
+      // Open focal card on pe-img, then Pick non-image #plain-heading -> focal card closes contextually!
+      await pickPhotoAndAssertContrast('pe-img', 'ok');
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state?.tunePickMode === true);
+      const plainBox = await page.frameLocator('#dual-frame-desktop').locator('#plain-heading').boundingBox();
+      await page.mouse.click(plainBox.x + plainBox.width / 2, plainBox.y + plainBox.height / 2);
+      await page.waitForSelector('#focal-card', { state: 'hidden' });
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
       server.closeAllConnections?.();
       server.close();
       rmSync(dir, { recursive: true, force: true });
