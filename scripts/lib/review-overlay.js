@@ -484,7 +484,13 @@
         else if (act === 'tune-pick') this._setTunePickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.tunePickMode);
         else if (act === 'apply-tuner') this._applyShellTunerEdit(data.edit || {});
         else if (act === 'reset-tuner') { this._resetTuner(); this._postTunerData(); }
-        else if (act === 'clear-tuner-changes') { this._tunerEdits.clear(); this._syncTunerFooter(); this._postTunerData(); }
+        else if (act === 'clear-tuner-changes') {
+          this._tunerEdits.clear();
+          this.state.tuneTargetEl = null;
+          this._setTunePickMode(false);
+          this._syncTunerFooter();
+          this._postTunerData();
+        }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
         else if (act === 'clear-highlight') { this.els.hoverBox.hidden = true; this.els.hoverBox.style.cssText = ''; this.els.hoverTip.hidden = true; }
         else if (act === 'jump-section' && (data.selector || data.commentId)) {
@@ -1650,7 +1656,7 @@
       this.els.hoverTip.style.top = `${tipPos.top}px`;
     }
 
-    _postTunerData() {
+    _postTunerData(extra = null) {
       const serializeCtrl = (c) => ({
         targetSelector: c.targetSelector,
         property: c.property,
@@ -1661,6 +1667,7 @@
         unit: c.unit || '',
         value: c.value,
         initialDisplay: c.initialDisplay || `${c.value}${c.unit || ''}`,
+        ...(c.inlineToken ? { inlineToken: c.inlineToken } : {}),
       });
       const manifest = readTunerManifest();
       const manifestVars = new Set(manifest.filter((c) => c.property.startsWith('--')).map((c) => c.property));
@@ -1691,6 +1698,7 @@
           changes,
           scaleTokens,
           tunePickMode: Boolean(this.state.tunePickMode),
+          ...(extra && typeof extra === 'object' ? extra : {}),
         }, window.location.origin);
       } catch {}
     }
@@ -2423,7 +2431,7 @@
           if (!el) return;
           this.state.tuneTargetEl = el;
           this._setTunePickMode(false);
-          if (this._shellHosted) this._postTunerData();
+          if (this._shellHosted) this._postTunerData({ picked: true });
           else this._renderTuner();
           return;
         }
@@ -3020,7 +3028,7 @@
     _syncSendStyle() {
       const openCount = this.state.comments.filter((c) => isActiveStatus(c.status)).length;
       const unsentCount = this.state.comments.filter(
-        (c) => c.status === 'open' && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
+        (c) => c.status === 'open' && !c.sentAt && (!this.state.lastSentAt || String(c.updatedAt || c.createdAt || '') > this.state.lastSentAt),
       ).length;
       const hasVerdict = Boolean(this.state.direction || (this.state.mark !== null && this.state.mark !== undefined));
       if (this.els.unsentCountBadge) {

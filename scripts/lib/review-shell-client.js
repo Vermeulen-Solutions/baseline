@@ -146,6 +146,7 @@
     railOpen = Boolean(open);
     document.body.dataset.rail = railOpen ? 'open' : 'closed';
     railToggle.setAttribute('aria-expanded', String(railOpen));
+    if (!railOpen && activeTab === 'design') disarmTunePick();
     window.requestAnimationFrame(() => syncFit());
   };
   setRailOpen(railOpen);
@@ -177,6 +178,21 @@
   const postToFrame = (f, msg) => {
     if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
+  };
+  const disarmTunePick = ({ clearHint = true, excludeFrame = null } = {}) => {
+    const tp = document.getElementById('tune-pick-btn');
+    if (tp) tp.setAttribute('aria-pressed', 'false');
+    for (const f of allPreviewFrames()) {
+      if (f === excludeFrame) continue;
+      postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
+    }
+    if (clearHint) {
+      const mh = document.getElementById('mode-hint');
+      if (mh && /element to tune/i.test(mh.textContent || '')) {
+        mh.textContent = '';
+        mh.hidden = true;
+      }
+    }
   };
   const syncStressUi = () => {
     const stressed = stressPreset !== 'real';
@@ -236,16 +252,7 @@
     activeTab = tabName;
     if (tabName !== 'design') lastMainTab = tabName;
     if (prevTab === 'design' && tabName !== 'design') {
-      const tp = document.getElementById('tune-pick-btn');
-      if (tp && tp.getAttribute('aria-pressed') === 'true') {
-        tp.setAttribute('aria-pressed', 'false');
-        for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: false });
-        const mh = document.getElementById('mode-hint');
-        if (mh && /element to tune/i.test(mh.textContent || '')) {
-          mh.textContent = '';
-          mh.hidden = true;
-        }
-      }
+      disarmTunePick();
     }
     if (!railOpen) setRailOpen(true);
     for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === tabName));
@@ -452,6 +459,7 @@
     viewMode = next;
     closePops();
     if (next === 'site') {
+      disarmTunePick();
       stageFit.hidden = true;
       dualStage.hidden = true;
       if (compareStage) compareStage.hidden = true;
@@ -1213,7 +1221,7 @@
     valEl.className = 'dial-val';
     valEl.setAttribute('aria-hidden', 'true');
     const existingChange = tunerChanges.find((tc) => tc.target === c.targetSelector && tc.property === c.property);
-    let snappedToken = existingChange?.token || null;
+    let snappedToken = existingChange?.token || c.inlineToken || null;
     const initValText = snappedToken ? ('var(' + snappedToken + ')') : (c.value + (c.unit || ''));
     valEl.textContent = initValText;
     top.append(nm, valEl);
@@ -1338,20 +1346,22 @@
     }
   };
 
+  const TUNE_EL_EMPTY_HTML = '<div class="empty-hint">Click Pick element to adjust font size, line height, padding, gap, or radius on any element.</div>';
   tunePickBtn.addEventListener('click', () => {
     const next = tunePickBtn.getAttribute('aria-pressed') !== 'true';
-    tunePickBtn.setAttribute('aria-pressed', String(next));
-    if (next) {
-      for (const other of ['pick', 'remix', 'copy-edit']) {
-        const ob = document.querySelector('[data-cmd="' + other + '"]');
-        if (ob) ob.setAttribute('aria-pressed', 'false');
-      }
-      setModeHint('Click any element to tune · Esc exits');
-    } else {
-      setModeHint('');
+    if (!next) {
+      disarmTunePick();
+      return;
     }
+    tunePickBtn.setAttribute('aria-pressed', 'true');
+    for (const other of ['pick', 'remix', 'copy-edit']) {
+      const ob = document.querySelector('[data-cmd="' + other + '"]');
+      if (ob) ob.setAttribute('aria-pressed', 'false');
+      for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: other, enabled: false });
+    }
+    setModeHint('Click any element to tune · Esc exits');
     const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
-    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: next });
+    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'tune-pick', enabled: true });
   });
   moodDisplay.addEventListener('input', () => {
     moodState.displayScale = Number(moodDisplay.value);
@@ -1460,14 +1470,17 @@
         moodBaselineFrozen = true;
         for (const [name, after] of Object.entries(moodState.colors)) moodBaseline.colors[name] = after;
         moodState.colors = {};
-        moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
-        moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
+        moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
+        moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
         if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
         moodState.displayToken = null;
         moodState.rhythmToken = null;
         moodState.radiusToken = null;
         moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
         tunerChanges = [];
+        elementSnapUpdaters = [];
+        tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
+        disarmTunePick();
         for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
         updateAllSnapHints();
         moodSend.textContent = 'Sent!';
@@ -1500,6 +1513,7 @@
   const insertPromoteBlock = document.getElementById('insert-promote-block');
   const insertN2 = document.getElementById('insert-n2');
   const insertN3 = document.getElementById('insert-n3');
+  const insertQueue = document.getElementById('insert-queue');
   const insertSubmit = document.getElementById('insert-submit');
   const DEFAULT_SECTION_TYPES = [
     'Editorial band', 'Feature split', 'Index / List', 'Gallery',
@@ -2388,9 +2402,12 @@
   insertPosAfter.addEventListener('click', () => { insertPosition = 'after'; syncInsertPos(); });
   insertN2.addEventListener('click', () => { insertCount = 2; syncInsertCount(); });
   insertN3.addEventListener('click', () => { insertCount = 3; syncInsertCount(); });
-  insertSubmit.addEventListener('click', async () => {
+  const submitInsertRequest = async (sendNow) => {
     if (!insertAnchor) return;
-    insertSubmit.disabled = true; insertSubmit.textContent = 'Sending…';
+    const activeBtn = sendNow ? insertSubmit : insertQueue;
+    if (insertSubmit) insertSubmit.disabled = true;
+    if (insertQueue) insertQueue.disabled = true;
+    if (activeBtn) activeBtn.textContent = sendNow ? 'Sending…' : 'Queuing…';
     try {
       const dir = insertNote.value.trim();
       const targetGround = insertGround || undefined;
@@ -2400,6 +2417,7 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           kind: 'insert',
+          sendNow: Boolean(sendNow),
           page: lastPath || '/',
           selector: insertAnchor.selector,
           label: 'New ' + insertType + ' section',
@@ -2420,18 +2438,20 @@
         }),
       });
       if (res.ok) {
-        await fetch('/__review/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'Add ' + insertType + ' section requested' }) });
         insertNote.value = '';
         insertGround = '';
         renderInsertGrounds(reviewContext?.grounds || []);
         if (insertPromoteBlock) insertPromoteBlock.checked = false;
         insertComposer.hidden = true;
-        loadNotes();
+        await loadNotes();
       }
     } finally {
-      insertSubmit.disabled = false; insertSubmit.textContent = 'Request section';
+      if (insertSubmit) { insertSubmit.disabled = false; insertSubmit.textContent = 'Generate now'; }
+      if (insertQueue) { insertQueue.disabled = false; insertQueue.textContent = 'Queue with review'; }
     }
-  });
+  };
+  if (insertSubmit) insertSubmit.addEventListener('click', () => submitInsertRequest(true));
+  if (insertQueue) insertQueue.addEventListener('click', () => submitInsertRequest(false));
 
   const makeInsertSlot = (anchor, pos, title) => {
     const li = document.createElement('li');
@@ -2552,6 +2572,7 @@
   const remixNote = document.getElementById('remix-note');
   const remixN2 = document.getElementById('remix-n2');
   const remixN3 = document.getElementById('remix-n3');
+  const remixQueue = document.getElementById('remix-queue');
   const remixSubmit = document.getElementById('remix-submit');
   const remixPendingEl = document.getElementById('remix-pending');
   const remixPendingText = document.getElementById('remix-pending-text');
@@ -2611,18 +2632,22 @@
       if (remixSourceFrame) postToFrame(remixSourceFrame, { type: 'baseline-review:cmd', action: 'remix-step', op });
     });
   }
-  remixSubmit.addEventListener('click', async () => {
+  const submitRemixRequest = async (sendNow) => {
     if (!remixTarget) return;
     const text = remixNote.value.trim();
     const intentTags = Array.from(remixChosen);
     if (!text && !intentTags.length) intentTags.push('Bolder');
-    remixSubmit.disabled = true; remixSubmit.textContent = 'Sending…';
+    const activeBtn = sendNow ? remixSubmit : remixQueue;
+    if (remixSubmit) remixSubmit.disabled = true;
+    if (remixQueue) remixQueue.disabled = true;
+    if (activeBtn) activeBtn.textContent = sendNow ? 'Sending…' : 'Queuing…';
     try {
       const res = await fetch('/__review/comments', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           kind: 'remix',
+          sendNow: Boolean(sendNow),
           page: remixTarget.route || lastPath || '/',
           selector: remixTarget.selector,
           label: remixTarget.label,
@@ -2640,7 +2665,6 @@
         }),
       });
       if (res.ok) {
-        await fetch('/__review/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'Remix requested for ' + remixTarget.label }) });
         remixNote.value = '';
         remixChosen.clear();
         for (const c of remixChipsEl.querySelectorAll('.chip')) c.setAttribute('aria-pressed', 'false');
@@ -2650,12 +2674,15 @@
         setModeHint('');
         closeRemixShell(true);
         loadVariants();
-        loadNotes();
+        await loadNotes();
       }
     } finally {
-      remixSubmit.disabled = false; remixSubmit.textContent = 'Request variants';
+      if (remixSubmit) { remixSubmit.disabled = false; remixSubmit.textContent = 'Generate now'; }
+      if (remixQueue) { remixQueue.disabled = false; remixQueue.textContent = 'Queue with review'; }
     }
-  });
+  };
+  if (remixSubmit) remixSubmit.addEventListener('click', () => submitRemixRequest(true));
+  if (remixQueue) remixQueue.addEventListener('click', () => submitRemixRequest(false));
 
   const broadcastVariant = (remixId, key) => {
     for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
@@ -3064,7 +3091,7 @@
     const all = cachedComments || [];
     const open = all.filter((c) => c.status !== 'resolved' && c.status !== 'dismissed');
     const lastSentMs = lastStore?.lastSentAt ? Date.parse(lastStore.lastSentAt) : 0;
-    const unsent = open.filter((c) => c.kind !== 'doubt' && c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = open.filter((c) => c.kind !== 'doubt' && c.status === 'open' && !c.sentAt && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
     const unsentDoubts = open.filter((c) => c.kind === 'doubt' && c.resolution?.choice && (!lastSentMs || (Date.parse(c.resolution.resolvedAt || c.updatedAt || '') || 0) > lastSentMs)).length;
     const unsentLearnings = (lastStore?.learnings || []).filter(
       (l) => l.status !== 'proposed' && l.status !== 'applied' && (!lastSentMs || (Date.parse(l.decidedAt || l.updatedAt || '') || 0) > lastSentMs),
@@ -3130,14 +3157,17 @@
           moodBaselineFrozen = true;
           for (const [name, after] of Object.entries(moodState.colors)) moodBaseline.colors[name] = after;
           moodState.colors = {};
-          moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×';
-          moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×';
+          moodState.displayScale = 1; moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
+          moodState.rhythmScale = 1; moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
           if (moodState.radiusPx !== null) moodBaseline.radiusPx = moodState.radiusPx;
           moodState.displayToken = null;
           moodState.rhythmToken = null;
           moodState.radiusToken = null;
           moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
           tunerChanges = [];
+          elementSnapUpdaters = [];
+          tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
+          disarmTunePick();
           for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'clear-tuner-changes' });
           updateAllSnapHints();
         }
@@ -3300,7 +3330,7 @@
     const regularOpen = open.filter((c) => c.kind !== 'doubt');
     renderDoubts(openDoubts);
     const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
-    const unsent = regularOpen.filter((c) => c.status === 'open' && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
+    const unsent = regularOpen.filter((c) => c.status === 'open' && !c.sentAt && (!lastSentMs || (Date.parse(c.createdAt || '') || 0) > lastSentMs)).length;
     dockCount.textContent = String(open.length);
     dockUnsent.textContent = String(unsent);
     dockUnsent.hidden = unsent === 0;
@@ -3430,30 +3460,83 @@
       if (!res.ok) return;
       const store = await res.json();
       renderNotes(store);
+      updatePendingIndicator(store);
     } catch {}
   };
 
   const updatePendingIndicator = (store) => {
+    if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; }
     const list = Array.isArray(store?.comments) ? store.comments : [];
-    const pending = list.find((c) => (c.kind === 'remix' || c.kind === 'insert') && (c.status === 'open' || c.status === 'acknowledged'));
-    if (!pending) {
+    const lastSentMs = store?.lastSentAt ? Date.parse(store.lastSentAt) : 0;
+    const candidates = list.filter((c) => (c.kind === 'remix' || c.kind === 'insert') && (c.status === 'open' || c.status === 'acknowledged'));
+    if (!candidates.length) {
       remixPendingEl.hidden = true;
-      if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = 0; }
+      delete remixPendingEl.dataset.commentId;
+      delete remixPendingEl.dataset.kind;
       return;
     }
-    const labelTxt = pending.kind === 'insert' ? (pending.insertSpec?.sectionType || 'section') : (pending.sectionLabel || pending.label || 'section');
-    const prefix = pending.kind === 'insert' ? 'Adding ' : 'Working on ';
-    const started = Date.parse(pending.createdAt || '') || Date.now();
+    const classify = (c) => {
+      if (c.status === 'acknowledged') return 'active';
+      const createdMs = Date.parse(c.createdAt || '') || 0;
+      const dispatched = Boolean(c.sentAt) || (lastSentMs > 0 && createdMs <= lastSentMs);
+      return dispatched ? 'waiting' : 'queued';
+    };
+    const reversed = candidates.slice().reverse();
+    const pending = reversed.find((c) => classify(c) === 'active')
+      || reversed.find((c) => classify(c) === 'queued')
+      || reversed[0];
+    const state = classify(pending);
+    const isInsert = pending.kind === 'insert';
+    const rawLabel = isInsert
+      ? (pending.insertSpec?.sectionType || 'section')
+      : (pending.sectionLabel || pending.label || '');
+    const remixSubject = rawLabel && !/^remix$/i.test(rawLabel) ? ('Remix ' + rawLabel) : 'Remix';
+    const subject = isInsert ? rawLabel : remixSubject;
+
+    remixPendingEl.dataset.state = state;
+    remixPendingEl.dataset.kind = pending.kind;
+    remixPendingEl.dataset.commentId = pending.id || '';
+
+    if (state === 'queued') {
+      remixPendingText.textContent = 'Queued: ' + subject + ' (Send)';
+      remixPendingEl.title = 'Queued locally. Click to open Send and deliver to agent.';
+      remixPendingEl.hidden = false;
+      return;
+    }
+    if (state === 'waiting') {
+      remixPendingText.textContent = 'Waiting: ' + subject;
+      remixPendingEl.title = 'Sent to agent. Waiting for agent pickup. Click to view in Notes.';
+      remixPendingEl.hidden = false;
+      return;
+    }
+    const activePrefix = isInsert ? ('Adding ' + rawLabel + '...') : ('Remixing ' + (rawLabel || 'section') + '...');
+    const started = Date.parse(pending.updatedAt || pending.createdAt || '') || Date.now();
     const tick = () => {
       const sec = Math.max(0, Math.floor((Date.now() - started) / 1000));
       const m = Math.floor(sec / 60);
       const s = String(sec % 60).padStart(2, '0');
-      remixPendingText.textContent = prefix + labelTxt + ' · ' + m + ':' + s;
+      remixPendingText.textContent = activePrefix;
+      remixPendingEl.title = 'Agent is working on this request (' + m + ':' + s + '). Click to view in Notes.';
     };
     tick();
     remixPendingEl.hidden = false;
-    if (!pendingTimer) pendingTimer = setInterval(tick, 1000);
+    pendingTimer = setInterval(tick, 1000);
   };
+  if (remixPendingEl) {
+    remixPendingEl.addEventListener('click', () => {
+      if (remixPendingEl.dataset.state === 'queued') {
+        selectTab('notes');
+        renderSendManifest();
+        window.setTimeout(() => {
+          const sc = document.getElementById('send-card');
+          if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          sendMark.focus();
+        }, 40);
+      } else {
+        selectTab('notes');
+      }
+    });
+  }
 
   const checkPendingFromStore = async () => {
     try {
@@ -3657,6 +3740,10 @@
       return;
     }
     if (data.type === 'baseline-review:tuner-data') {
+      if (data.picked && dualMode && srcFrame) {
+        if (srcFrame === dualPhoneFrame && activePane !== 'phone') setActivePane('phone');
+        else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
+      }
       if (srcFrame && srcFrame !== activeFrame()) return;
       tunerChanges = Array.isArray(data.changes) ? data.changes : [];
       if (data.scaleTokens && typeof data.scaleTokens === 'object') {
@@ -3666,7 +3753,11 @@
           radius: Array.isArray(data.scaleTokens.radius) ? data.scaleTokens.radius : [],
         };
       }
-      tunePickBtn.setAttribute('aria-pressed', String(Boolean(data.tunePickMode)));
+      if (data.picked) {
+        disarmTunePick({ clearHint: true, excludeFrame: srcFrame });
+      } else if (data.tunePickMode === true) {
+        tunePickBtn.setAttribute('aria-pressed', 'true');
+      }
       const activeIsRange = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'range';
       const keepElementSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneElWrap.contains(document.activeElement);
       if (!keepElementSlider) {
@@ -3674,7 +3765,7 @@
           renderTunerGroup(tuneElWrap, data.element.label || data.element.selector, data.element.controls);
         } else {
           elementSnapUpdaters = [];
-          tuneElWrap.innerHTML = '<div class="empty-hint">Click Pick element to adjust font size, line height, padding, gap, or radius on any element.</div>';
+          tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
         }
       }
       const keepRootSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneRootWrap.contains(document.activeElement);

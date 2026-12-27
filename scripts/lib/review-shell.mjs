@@ -68,7 +68,7 @@ ${SHELL_CSS}
       <span class="size" id="size-label" ${initView !== 'site' && isDual ? 'hidden' : ''}>${initView === 'site' ? `Site · ${initDensity}` : `${w}px`}</span>
     </div>
     <div class="bar-right">
-      <span class="remix-pending" id="remix-pending" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Working…</span></span>
+      <button type="button" class="remix-pending" id="remix-pending" data-state="queued" hidden><span class="remix-pulse" aria-hidden="true"></span><span id="remix-pending-text">Queued</span></button>
       <button type="button" class="tbtn" id="shortcut-btn" aria-expanded="false" aria-controls="cmd-modal" title="Command palette &amp; keyboard shortcuts (Cmd/Ctrl+K or ?)">⌘K</button>
       <button type="button" class="tbtn" id="tune-toggle" aria-pressed="false" aria-controls="pane-design" title="Live token, motion, and element tune sliders (t)">Tune</button>
       <button type="button" class="tbtn" id="inspect-btn" aria-expanded="false" aria-controls="inspect-pop" title="Viewport overlays, emulation, and CMS stress test"><span class="stress-dot" id="inspect-stress-dot" ${initStress === 'real' ? 'hidden' : ''}></span><span id="inspect-btn-label">Inspect</span></button>
@@ -308,7 +308,10 @@ ${SHELL_CSS}
                 <button type="button" class="vbtn" id="insert-n2" aria-pressed="false">2</button>
                 <button type="button" class="vbtn" id="insert-n3" aria-pressed="true">3</button>
               </div>
-              <button type="button" class="btn btn--remix btn--sm" id="insert-submit">Request section</button>
+            </div>
+            <div class="composer-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="insert-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
+              <button type="button" class="btn btn--remix btn--sm" id="insert-submit" title="Dispatch this section request immediately without sending other draft notes">Generate now</button>
             </div>
           </div>
         </div>
@@ -363,7 +366,10 @@ ${SHELL_CSS}
                 <button type="button" class="vbtn" id="remix-n2" aria-pressed="false">2</button>
                 <button type="button" class="vbtn" id="remix-n3" aria-pressed="true">3</button>
               </div>
-              <button type="button" class="btn btn--remix btn--sm" id="remix-submit">Request variants</button>
+            </div>
+            <div class="composer-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="remix-queue" title="Queue with your unsent notes until you click Send">Queue with review</button>
+              <button type="button" class="btn btn--remix btn--sm" id="remix-submit" title="Dispatch this remix request immediately without sending other draft notes">Generate now</button>
             </div>
           </div>
 

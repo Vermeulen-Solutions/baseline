@@ -743,16 +743,20 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     if (req.method === 'POST' && pathname === '/__review/comments') {
       const clean = sanitizeCommentInput(body);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
+      const isVariantKind = clean.kind === 'insert' || clean.kind === 'remix';
+      const sendNow = isVariantKind && body.sendNow === true;
       const now = new Date().toISOString();
       const comment = {
         id: `c-${store.nextId}`,
         status: 'open',
         createdAt: now,
         updatedAt: now,
+        ...(sendNow ? { sentAt: now } : {}),
         replies: [],
         ...clean,
       };
       store.nextId += 1;
+      if (sendNow) store.lastVariantRequestAt = now;
       store.revision += 1;
       store.comments.push(comment);
       writeStore(resolvedStore, store);
@@ -1166,14 +1170,46 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 async function waitCommand(options) {
   const start = readStore(options.store);
   const startSent = start.lastSentAt;
+  const startVariantReq = start.lastVariantRequestAt;
   const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
 
   while (Date.now() <= deadline) {
     const current = readStore(options.store);
     const hasNewSend = current.lastSentAt !== startSent;
+    const hasNewVariantRequest = current.lastVariantRequestAt !== startVariantReq;
     if (hasNewSend) {
       const open = current.comments.filter((c) => isActiveStatus(c.status));
-      console.log(formatText(open, options.store, current));
+      if (options.json) {
+        console.log(JSON.stringify({ reason: 'send', store: current, comments: open }, null, 2));
+      } else {
+        console.log(formatText(open, options.store, current));
+      }
+      return;
+    }
+    if (hasNewVariantRequest) {
+      const startVariantMs = startVariantReq ? Date.parse(startVariantReq) : 0;
+      const dispatched = current.comments.filter((c) => {
+        if (!isActiveStatus(c.status)) return false;
+        if (c.kind !== 'insert' && c.kind !== 'remix') return false;
+        if (!c.sentAt) return false;
+        const sentMs = Date.parse(c.sentAt) || 0;
+        return !startVariantMs || sentMs > startVariantMs;
+      });
+      const scoped = dispatched.length
+        ? dispatched
+        : current.comments.filter((c) => isActiveStatus(c.status) && (c.kind === 'insert' || c.kind === 'remix') && Boolean(c.sentAt));
+      const ids = scoped.map((c) => c.id);
+      if (options.json) {
+        console.log(JSON.stringify({
+          reason: 'variant-request',
+          ids,
+          lastVariantRequestAt: current.lastVariantRequestAt,
+          comments: scoped,
+        }, null, 2));
+      } else {
+        const header = `Scoped realtime variant request (${ids.join(', ') || 'variant'}): generate these variants immediately without acting on other unsent draft notes.`;
+        console.log(`${header}\n\n${formatText(scoped, options.store, null)}`);
+      }
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));

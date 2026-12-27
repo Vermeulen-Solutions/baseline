@@ -3109,6 +3109,140 @@ test('review-store and review-variants persist targetGround, promoteToBlock, and
   }
 });
 
+test('scoped realtime Generate now wakes wait without flushing draft comments; Queue with review stays unsent until Send', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-scoped-wait-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const htmlDir = path.join(dir, 'public');
+  mkdirSync(htmlDir, { recursive: true });
+  writeFileSync(path.join(htmlDir, 'index.html'), '<!doctype html><html><body><section id="hero"><h1>Hero</h1></section></body></html>');
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  assert.match(shellHtml, /id="insert-queue"[^>]*>Queue with review</);
+  assert.match(shellHtml, /id="insert-submit"[^>]*>Generate now</);
+  assert.match(shellHtml, /id="remix-queue"[^>]*>Queue with review</);
+  assert.match(shellHtml, /id="remix-submit"[^>]*>Generate now</);
+  assert.match(shellHtml, /<button[^>]*id="remix-pending"/);
+
+  const server = createReviewServer({ dir: htmlDir, port: 0, store: storePath });
+  const { spawn } = await import('node:child_process');
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // 1. Save an ordinary draft comment first (unsent)
+    const draftRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Draft note stays unsent' }),
+    });
+    assert.equal(draftRes.status, 201);
+    const { comment: draftComment } = await draftRes.json();
+    assert.equal(draftComment.sentAt, undefined);
+
+    // 2. Spawn `design:review wait --json` and verify Queue with review (sendNow: false) does NOT wake wait
+    let waiterExited = false;
+    let waiterOut = '';
+    const waiter = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
+    waiter.on('exit', () => { waiterExited = true; });
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const queuedRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'insert',
+        sendNow: false,
+        page: '/',
+        selector: '#hero',
+        label: 'New Pricing section',
+        insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'Pricing' },
+        text: 'Queued pricing section',
+      }),
+    });
+    assert.equal(queuedRes.status, 201);
+    const { comment: queuedComment } = await queuedRes.json();
+    assert.equal(queuedComment.sentAt, undefined);
+
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(waiterExited, false, 'wait must not wake on Queue with review (sendNow: false)');
+    assert.equal(readStore(storePath).lastSentAt, null);
+    assert.equal(readStore(storePath).lastVariantRequestAt, null);
+
+    // 3. Dispatch Generate now (sendNow: true) -> wakes wait immediately without touching lastSentAt
+    const nowRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'insert',
+        sendNow: true,
+        page: '/',
+        selector: '#hero',
+        label: 'New FAQ section',
+        insertSpec: { position: 'after', anchorSelector: '#hero', anchorLabel: 'Hero', sectionType: 'FAQ' },
+        text: 'Immediate FAQ section',
+      }),
+    });
+    assert.equal(nowRes.status, 201);
+    const { comment: sentNowComment } = await nowRes.json();
+    assert.equal(typeof sentNowComment.sentAt, 'string');
+
+    const exitCode = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('wait did not wake on Generate now (sendNow: true)')), 4000);
+      waiter.on('exit', (code) => { clearTimeout(t); resolve(code); });
+    });
+    assert.equal(exitCode, 0);
+    const wakeJson = JSON.parse(waiterOut);
+    assert.equal(wakeJson.reason, 'variant-request');
+    assert.deepEqual(wakeJson.ids, [sentNowComment.id]);
+    assert.equal(wakeJson.comments.length, 1);
+    assert.equal(wakeJson.comments[0].id, sentNowComment.id);
+
+    const afterGenStore = readStore(storePath);
+    assert.equal(afterGenStore.lastSentAt, null, 'Generate now must NOT advance lastSentAt or flush draft notes');
+    assert.equal(afterGenStore.lastVariantRequestAt, sentNowComment.sentAt);
+    assert.equal(afterGenStore.comments.find((c) => c.id === draftComment.id)?.sentAt, undefined);
+
+    // 4. Text-mode wait wakes on remix Generate now and names only the dispatched remix comment
+    let textOut = '';
+    const textWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    textWaiter.stdout.on('data', (chunk) => { textOut += chunk; });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const remixNowRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'remix',
+        sendNow: true,
+        page: '/',
+        selector: '#hero',
+        label: 'Hero',
+        sectionSelector: '#hero',
+        sectionLabel: 'Hero',
+        intentTags: ['Bolder'],
+        variantCount: 3,
+        text: 'Remix Hero now',
+      }),
+    });
+    assert.equal(remixNowRes.status, 201);
+    const { comment: remixComment } = await remixNowRes.json();
+    const textExit = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('wait did not wake on remix Generate now')), 4000);
+      textWaiter.on('exit', (code) => { clearTimeout(t); resolve(code); });
+    });
+    assert.equal(textExit, 0);
+    assert.match(textOut, new RegExp(`Scoped realtime variant request \\(${remixComment.id}\\)`));
+    assert.match(textOut, /Remix Hero now/);
+    assert.doesNotMatch(textOut, /Draft note stays unsent/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Opt-in real Chromium interaction check for review shell splitters and overlay drag/IME behavior.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
@@ -4366,23 +4500,32 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const focusKept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'padding');
       assert.equal(focusKept, true, 'Element tune slider must keep keyboard focus across ArrowRight presses');
 
-      // 5. Snap Element padding, send changes -> snap state resets cleanly after send; Done disarms tune-pick
+      // 5. Snap Element padding, send changes -> Element tune clears cleanly after send; Done disarms tune-pick
       await page.click('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__btn');
       await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
       await page.click('#mood-send');
       await page.waitForFunction(() => document.getElementById('mood-send')?.textContent === 'Sent!');
-      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="false"]');
+      await page.waitForFunction(() => !document.querySelector('#tune-element-wrap .dial-snap'));
+      assert.match(await page.locator('#tune-element-wrap').innerText(), /Click Pick element/);
 
       const tuneChanges = readStore(emStore).comments.find((c) => c.kind === 'tune')?.tunerChanges || [];
       assert.ok(tuneChanges.some((c) => c.property === 'display-scale' && c.token === '--text-step-3'));
       assert.ok(tuneChanges.some((c) => c.property === 'vertical-rhythm' && c.token === '--spacing-section'));
       assert.ok(tuneChanges.some((c) => c.property === '--radius-card' && c.token === '--radius-control'));
 
-      // Leaving Tune via Done disarms Pick element cleanly
+      // Leaving Tune via Done disarms Pick element cleanly (button, bottom-bar hint, and iframe overlay)
       await page.click('#tune-pick-btn');
       assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#mode-hint').isVisible(), true);
       await page.click('#tune-close');
       assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true);
+      const emFrameAfterDone = page.frame({ url: `${emBase}/` });
+      assert.ok(emFrameAfterDone);
+      await emFrameAfterDone.waitForFunction(() => {
+        const ov = document.querySelector('baseline-review-overlay');
+        return Boolean(ov && ov.state.tunePickMode === false && ov.els.hoverBox.hidden === true);
+      });
 
       // 6. Notes composer #comment-promote-block works on element pin and hides on Site note
       await page.click('button[data-cmd="pick"]');
@@ -4487,6 +4630,219 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       svServer.close();
       rmSync(emDir, { recursive: true, force: true });
       rmSync(svDir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Tune Done disarms Pick element in Dual mode without Esc, Send changes reconciles Element tune, and Generate now vs Queue with review drives 3-state status pill', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-dual-pill-'));
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.join(dir, 'public'), { recursive: true });
+    mkdirSync(path.join(dir, 'src', 'styles'), { recursive: true });
+    writeFileSync(path.join(dir, 'src', 'styles', 'global.css'), ':root { --spacing-2xs: 12px; --spacing-s: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; }\n[data-ground="kraft"] { background: #dfd5c4; color: #1b1917; }\n');
+    writeFileSync(path.join(dir, 'public', 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><style>
+      :root { --color-page: #f5f2eb; --color-surface: #fff; --color-text: #18181b; --color-muted: #52525b; --color-action: #1d4ed8; --color-on-action: #fff; --spacing-2xs: 12px; --spacing-s: 24px; --spacing-section: clamp(3rem, 7vw, 6rem); --text-step-3: 32px; --radius-card: 12px; }
+      body { margin: 0; font-family: system-ui, sans-serif; background: var(--color-page); color: var(--color-text); }
+      section { padding: var(--spacing-section) 24px; }
+      h1 { font-size: var(--text-step-3); padding: 14px; margin: 0 0 12px; }
+    </style></head><body><main><section id="hero" aria-label="Hero"><h1 id="hero-heading">Studio Hero</h1><p id="lead">Short intro copy.</p></section><section id="work" aria-label="Selected Work"><h2>Selected Work</h2><p>Case studies.</p></section></main></body></html>`);
+
+    const server = createReviewServer({ dir: path.join(dir, 'public'), root: dir, port: 0, store: storePath, reviewMode: 'harden' });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+      page.on('response', (res) => { if (res.status() >= 400) badResponses.push(`${res.status()} ${res.url()}`); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1&mode=harden`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop');
+        const p = document.getElementById('dual-frame-phone');
+        return Boolean(d?.contentDocument?.querySelector('baseline-review-overlay') && p?.contentDocument?.querySelector('baseline-review-overlay'));
+      });
+
+      const getDualOverlayStates = () => page.evaluate(() => {
+        const read = (id) => {
+          const ov = document.getElementById(id)?.contentDocument?.querySelector('baseline-review-overlay');
+          return ov ? { tunePickMode: Boolean(ov.state.tunePickMode), hoverHidden: Boolean(ov.els.hoverBox.hidden) } : null;
+        };
+        return { desktop: read('dual-frame-desktop'), phone: read('dual-frame-phone') };
+      });
+
+      // A1. Tune -> Pick element -> hover -> Done (WITHOUT pressing Escape) clears hint, aria-pressed, and BOTH Dual iframes
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#pane-design:not([hidden])');
+      await page.click('#tune-pick-btn');
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'true');
+      assert.match(await page.locator('#mode-hint').innerText(), /Click any element to tune/);
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        const p = document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(d?.state.tunePickMode && p?.state.tunePickMode);
+      });
+      const h1Box = await page.frameLocator('#dual-frame-desktop').locator('#hero-heading').boundingBox();
+      assert.ok(h1Box);
+      await page.mouse.move(h1Box.x + h1Box.width / 2, h1Box.y + h1Box.height / 2);
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.els.hoverBox.hidden === false);
+
+      await page.click('#tune-close');
+      await page.waitForSelector('#pane-design', { state: 'hidden' });
+      assert.equal(await page.locator('#tune-pick-btn').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true, 'Done must clear the bottom-bar tune-pick hint without pressing Esc');
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        const p = document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(d && p && !d.state.tunePickMode && !p.state.tunePickMode && d.els.hoverBox.hidden && p.els.hoverBox.hidden);
+      });
+
+      // A2. Tune -> Pick element -> click h1#hero-heading in Desktop -> peer Phone frame + mode-hint disarm immediately!
+      await page.click('#tune-toggle');
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      const h1Box2 = await page.frameLocator('#dual-frame-desktop').locator('#hero-heading').boundingBox();
+      assert.ok(h1Box2);
+      await page.mouse.click(h1Box2.x + h1Box2.width / 2, h1Box2.y + h1Box2.height / 2);
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"]:not([hidden])');
+      assert.equal(await page.locator('#mode-hint').isHidden(), true, 'Picking an element must clear the tune-pick hint immediately');
+      await page.waitForFunction(() => {
+        const d = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay');
+        const p = document.getElementById('dual-frame-phone')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(d && p && !d.state.tunePickMode && !p.state.tunePickMode && d.els.hoverBox.hidden && p.els.hoverBox.hidden);
+      });
+
+      // B. Snap padding -> Send changes -> Element tune clears cleanly (no stale unsnapped Snap button), and re-picking reflects var(--spacing-2xs)
+      await page.click('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__btn');
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
+      await page.click('#mood-send');
+      await page.waitForFunction(() => document.getElementById('mood-send')?.textContent === 'Sent!');
+      await page.waitForFunction(() => !document.querySelector('#tune-element-wrap .dial-snap'));
+      assert.match(await page.locator('#tune-element-wrap').innerText(), /Click Pick element/);
+      assert.equal(await page.locator('#dock-unsent').isHidden(), true);
+
+      // Re-picking the same element reflects its already-snapped inline token rather than a stale unsnapped button
+      await page.click('#tune-pick-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.tunePickMode === true);
+      await page.mouse.click(h1Box2.x + h1Box2.width / 2, h1Box2.y + h1Box2.height / 2);
+      await page.waitForSelector('#tune-element-wrap .dial-snap[data-snap-property="padding"][data-snapped="true"]');
+      assert.match(await page.locator('#tune-element-wrap .dial-snap[data-snap-property="padding"] .dial-snap__label').innerText(), /= var\(--spacing-2xs\)/);
+      await page.click('#tune-close');
+      const statesAfterClose = await getDualOverlayStates();
+      assert.equal(statesAfterClose.desktop?.tunePickMode, false);
+      assert.equal(statesAfterClose.phone?.tunePickMode, false);
+
+      // C. Draft comment + Layers -> + Add section -> Queue with review vs Send vs ack (3-state pill)
+      await page.click('button[data-cmd="pick"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.pickMode === true);
+      const leadBox = await page.frameLocator('#dual-frame-desktop').locator('#lead').boundingBox();
+      assert.ok(leadBox);
+      await page.mouse.click(leadBox.x + 20, leadBox.y + 5);
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      await page.fill('#comment-text', 'Keep this draft unsent');
+      await page.click('#comment-save');
+      await page.waitForFunction(() => document.getElementById('dock-unsent')?.textContent === '1');
+
+      await page.click('#tab-layers');
+      await page.waitForSelector('.order-item');
+      await page.click('#add-section-btn');
+      await page.waitForSelector('#insert-composer:not([hidden])');
+      await page.click('#insert-types button:has-text("Pricing")');
+      const layersOverflow = await page.locator('#pane-layers .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(layersOverflow, 0, `Expected 0px rail overflow in #pane-layers with two composer buttons, got ${layersOverflow}px`);
+      await page.click('#insert-queue');
+      await page.waitForSelector('#insert-composer', { state: 'hidden' });
+
+      // State 1 (Queued before Send): unsent count is 2, static amber dot, text "Queued: Pricing (Send)"
+      await page.waitForFunction(() => document.getElementById('dock-unsent')?.textContent === '2');
+      await page.waitForSelector('#remix-pending[data-state="queued"]:not([hidden])');
+      assert.equal(await page.locator('#remix-pending-text').innerText(), 'Queued: Pricing (Send)');
+      const queuedAnim = await page.locator('#remix-pending .remix-pulse').evaluate((el) => getComputedStyle(el).animationName);
+      assert.equal(queuedAnim, 'none', 'Queued pill dot must be static (non-pulsing)');
+
+      // Clicking queued pill opens Notes tab and focuses Send
+      await page.click('#remix-pending');
+      await page.waitForSelector('#pane-notes:not([hidden])');
+
+      // State 2 (After Send, before agent ack): "Waiting: Pricing", static dot
+      await page.click('#send-submit');
+      await page.waitForFunction(() => document.getElementById('send-submit')?.textContent === 'Sent!');
+      await page.waitForSelector('#remix-pending[data-state="waiting"]:not([hidden])');
+      assert.equal(await page.locator('#remix-pending-text').innerText(), 'Waiting: Pricing');
+      const waitingAnim = await page.locator('#remix-pending .remix-pulse').evaluate((el) => getComputedStyle(el).animationName);
+      assert.equal(waitingAnim, 'none', 'Waiting pill dot must be static before agent ack');
+
+      // State 3 (After agent ack): "Adding Pricing...", active pulsing dot
+      const pricingInsert = readStore(storePath).comments.find((c) => c.kind === 'insert' && c.insertSpec?.sectionType === 'Pricing');
+      assert.ok(pricingInsert);
+      execFileSync(process.execPath, [SCRIPT, 'ack', pricingInsert.id, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending[data-state="active"]:not([hidden])');
+      assert.equal(await page.locator('#remix-pending-text').innerText(), 'Adding Pricing...');
+      const activeAnim = await page.locator('#remix-pending .remix-pulse').evaluate((el) => getComputedStyle(el).animationName);
+      assert.notEqual(activeAnim, 'none', 'Active pill dot must pulse once agent acks');
+
+      // Resolving clears the pill
+      execFileSync(process.execPath, [SCRIPT, 'resolve', pricingInsert.id, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending', { state: 'hidden' });
+
+      // D. Remix: Generate now preserves earlier draft unsent count & drives Waiting -> Remixing; Queue with review shows Queued
+      const lastSentBeforeRemix = readStore(storePath).lastSentAt;
+      await page.click('button[data-cmd="pick"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?.state.pickMode === true);
+      await page.mouse.click(leadBox.x + 20, leadBox.y + 5);
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      await page.fill('#comment-text', 'Second draft note stays unsent');
+      await page.click('#comment-save');
+      await page.waitForFunction(() => document.getElementById('dock-unsent')?.textContent === '1');
+
+      await page.click('button[data-cmd="remix"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._remixMode === true);
+      const workBox = await page.frameLocator('#dual-frame-desktop').locator('#work').boundingBox();
+      assert.ok(workBox);
+      await page.mouse.click(workBox.x + 40, workBox.y + 20);
+      await page.waitForSelector('#remix-composer:not([hidden])');
+      const remixOverflow = await page.locator('#pane-remix .rail-scroll').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth));
+      assert.equal(remixOverflow, 0, `Expected 0px rail overflow in #pane-remix with two composer buttons, got ${remixOverflow}px`);
+
+      await page.click('#remix-submit');
+      await page.waitForSelector('#remix-composer', { state: 'hidden' });
+      await page.waitForSelector('#remix-pending[data-state="waiting"]:not([hidden])');
+      assert.match(await page.locator('#remix-pending-text').innerText(), /^Waiting: Remix/);
+      assert.equal(await page.locator('#dock-unsent').innerText(), '1', 'Generate now must NOT flush the unsent draft note or count itself as unsent');
+      assert.equal(readStore(storePath).lastSentAt, lastSentBeforeRemix, 'Generate now must leave lastSentAt untouched');
+
+      const remixReq = readStore(storePath).comments.find((c) => c.kind === 'remix');
+      assert.ok(remixReq && remixReq.sentAt);
+      execFileSync(process.execPath, [SCRIPT, 'ack', remixReq.id, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending[data-state="active"]:not([hidden])');
+      assert.match(await page.locator('#remix-pending-text').innerText(), /^Remixing .*\.\.\.$/);
+      execFileSync(process.execPath, [SCRIPT, 'resolve', remixReq.id, '--store', storePath], { encoding: 'utf8' });
+      await page.waitForSelector('#remix-pending', { state: 'hidden' });
+
+      // Remix -> Queue with review shows Queued: Remix ... (Send) and increments unsent badge to 2
+      await page.click('button[data-cmd="remix"]');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._remixMode === true);
+      await page.mouse.click(workBox.x + 40, workBox.y + 20);
+      await page.waitForSelector('#remix-composer:not([hidden])');
+      await page.click('#remix-queue');
+      await page.waitForSelector('#remix-composer', { state: 'hidden' });
+      await page.waitForSelector('#remix-pending[data-state="queued"]:not([hidden])');
+      assert.match(await page.locator('#remix-pending-text').innerText(), /^Queued: Remix .* \(Send\)$/);
+      await page.waitForFunction(() => document.getElementById('dock-unsent')?.textContent === '2');
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 }
