@@ -23,6 +23,8 @@ import Callout from '../Callout.astro';
 import Steps from '../Steps.astro';
 import MegaMenu from '../MegaMenu.astro';
 import Modal from '../Modal.astro';
+import Pagination from '../Pagination.astro';
+import Breadcrumbs from '../Breadcrumbs.astro';
 import type { HeadingRecord } from '../../lib/headings';
 import { fixtureVersion, smallImage, portraitImage, fixtureImage as image, specimenTokens, componentCoverage } from '../../dev/styleguide-fixtures';
 interface Props {
@@ -273,6 +275,60 @@ const specimenTocHeadings: readonly HeadingRecord[] = [
               <p>Bottom sheets anchor to the block-end edge and respect mobile safe-area insets.</p>
             </Modal>
           </Cluster>
+
+          <h5>Zero-JS wayfinding (breadcrumbs and pagination)</h5>
+          <p>Server-rendered <code>&lt;nav aria-label&gt;</code> and <code>&lt;ol role="list"&gt;</code> trails with 0 KB client JavaScript, localized labels, RTL-aware chevrons, and token-bound zero-specificity styles.</p>
+          <Breadcrumbs
+            id="specimen-breadcrumbs"
+            label="Specimen breadcrumb trail"
+            separator="chevron"
+            items={[
+              { label: 'Home', href: '#typography' },
+              { label: 'Components', href: '#primitives' },
+              { label: 'Wayfinding primitives', href: '#coverage' },
+            ]}
+          />
+          <div dir="rtl" lang="ar">
+            <Breadcrumbs
+              id="specimen-breadcrumbs-rtl"
+              label="مسار التنقل"
+              separator="chevron"
+              items={[
+                { label: 'الرئيسية', href: '#typography' },
+                { label: 'المكونات', href: '#primitives' },
+                { label: 'التنقل' },
+              ]}
+            />
+          </div>
+          <Pagination
+            id="specimen-pagination"
+            currentPage={4}
+            totalPages={12}
+            firstPageUrl="#primitives"
+            urlTemplate="#page-{page}"
+            labels={{
+              nav: 'Specimen archive pagination',
+              previous: 'Previous',
+              next: 'Next',
+              page: 'Page {page} of {total}',
+              ellipsis: 'More pages',
+            }}
+          />
+          <div dir="rtl" lang="ar">
+            <Pagination
+              id="specimen-pagination-rtl"
+              currentPage={1}
+              totalPages={6}
+              urlTemplate="#rtl-page-{page}"
+              labels={{
+                nav: 'ترقيم الصفحات',
+                previous: 'السابق',
+                next: 'التالي',
+                page: 'الصفحة {page} من {total}',
+                ellipsis: 'صفحات إضافية',
+              }}
+            />
+          </div>
         </div></Section>
         <Section labelledBy="coverage"><div class="flow"><h2 id="coverage">Coverage and limits</h2><ul>{coverage.rendered.map(name => <li><code>{name}</code></li>)}</ul><dl>{Object.entries(coverage.variants).map(([name, variants]) => <><dt>{name}</dt><dd>{variants.join('; ')}</dd></>)}</dl><p>{coverage.stress.join('; ')}.</p>{Object.values(coverage.deferred).map(note => <p>{note}</p>)}<slot name="platform-notes" /><p>Code blocks and tables intentionally scroll internally where needed. External embeds remain outside this verification scope.</p><ul>{coverage.unsupported.map(item => <li>{item}</li>)}</ul></div></Section>
       </Container>

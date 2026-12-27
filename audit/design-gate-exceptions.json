@@ -30,6 +30,16 @@
     "sha256": "41696470c4c875036096582778b8bf604cac3510f45f27e72364773277491528"
   },
   {
+    "path": "src/lib/pagination.ts",
+    "reason": "Non-visual wayfinding utility: pure range windowing with single-gap ellipsis suppression, URL resolution and sanitization, and localized label formatting for zero-JS Pagination. Exact LF-normalized source hash.",
+    "sha256": "f8ddf8b670fa35e420053ebf18aec8b51b10a92de255a036c71253b2ddf53737"
+  },
+  {
+    "path": "src/lib/breadcrumbs.ts",
+    "reason": "Non-visual wayfinding utility: pure breadcrumb item normalization, URL sanitization, localized label resolution, Schema.org BreadcrumbList JSON-LD builder aligned with structured-data.ts, and XSS-safe JSON-LD serialization. Exact LF-normalized source hash.",
+    "sha256": "0df7d50df2e98699eb1666e50b3a1dcc5676378003bc6947f4eb4d7b4da78f61"
+  },
+  {
     "path": "src/lib/announce.ts",
     "reason": "Non-visual accessibility utility: dual-channel polite and assertive live region messaging with signal abort support. Exact LF-normalized source hash.",
     "sha256": "1ea2045f076cddeaa464442ee67cec0127c071ff5b6905a53feb5b353c1b763d"
@@ -58,6 +68,16 @@
     "path": "src/components/Modal.astro",
     "reason": "Functional interaction primitive: opt-in native <dialog> Modal/Drawer primitive supporting modal, drawer-start, drawer-end, and sheet-bottom variants, open trigger/header/body/footer slots, localized labels, native Invoker Commands and optional fallbackHref zero-JS fallback, and low-specificity token-bound styles in @layer components. Exact LF-normalized source hash.",
     "sha256": "425e3d2cde5458d6dded440e76e5d51b98511244c28fe77181437cd4a4311524"
+  },
+  {
+    "path": "src/components/Pagination.astro",
+    "reason": "Functional wayfinding primitive: zero-JS semantic <nav aria-label> and <ol role=\"list\"> pagination with aria-current=\"page\", rel=\"prev\"/rel=\"next\", non-linked disabled boundary controls, windowed ellipses, localized labels, RTL-aware chevrons, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
+    "sha256": "92f00598ee51c37236e7635982eee12bafa12b13592046f00b37c6520e0c4611"
+  },
+  {
+    "path": "src/components/Breadcrumbs.astro",
+    "reason": "Functional wayfinding primitive: zero-JS semantic <nav aria-label> and <ol role=\"list\"> breadcrumb trail with aria-current=\"page\" on the current/final item (plain text by default), aria-hidden separators, opt-in XSS-safe BreadcrumbList JSON-LD, localized labels, RTL-aware chevrons, and zero-specificity :where() token-bound styles in @layer components. Exact LF-normalized source hash.",
+    "sha256": "fc5444926b4a58282efaa7e0bbe460e5e0adecba5e90eac1347dd51ae0ae6ab9"
   },
   {
     "path": "src/components/Announcer.astro",
@@ -111,8 +131,8 @@
   },
   {
     "path": "src/dev/PrimitivesFixture.astro",
-    "reason": "Synthetic test fixture for interaction primitives (Tabs, MegaMenu, Modal, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "b6f964f92f64ebca1553639d209f8d0b5f00cb66440488b8b1ff83d52083c0bd"
+    "reason": "Synthetic test fixture for interaction and wayfinding primitives (Tabs, MegaMenu, Modal, Pagination, Breadcrumbs, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
+    "sha256": "6a22867b9a4e86cbc5dd0b574f81dfe9c66b6cea85428fccdf778f3c192be5a7"
   },
   {
     "path": "src/lib/form-transport.ts",
@@ -317,8 +337,8 @@
   },
   {
     "path": "src/dev/styleguide-fixtures.ts",
-    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "15b4f7300cd58fd3eb55f1c35fadae56dce9cad1d860169f50d6faffa7b3a115"
+    "reason": "Shared synthetic coverage inventory and version for the new native/intrinsic production primitives, including MegaMenu, Modal, Pagination, Breadcrumbs, the Button action-role state matrix, and single-variable Card layout comparison note; no client identity or token calibration. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "a3d4d51b91cebe447c18edbf18482a9ae2bfbb4bdef6417ac01dc344026dbd12"
   },
   {
     "path": "src/pages/_styleguide.astro",
@@ -327,8 +347,8 @@
   },
   {
     "path": "src/components/dev/Styleguide.astro",
-    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, and the opt-in Modal/Drawer specimen; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "913dfb26f9ce9a22bc50b7f10466710f5dd023fbc911fb8233af5626dd87d27f"
+    "reason": "Shared neutral starter calibration: render actual composition specimens, a dark surface and a synthetic named ground (data-ground with its --ground-* values scoped to the styleguide), a proportional palette strip built from existing tokens, the .btn/.btn--secondary/.btn--ghost action-role matrix (rest and disabled) across default light, dark surface, and named ground, single-variable stacked vs horizontal Card comparison with stress cards separated, explicit fixture dimensions on PartnersPanel marks, platform-owned body slot with native Markdown fallback, Cluster control rows, the opt-in MegaMenu disclosure navigation specimen, the opt-in Modal/Drawer specimen, and the zero-JS Breadcrumbs and Pagination wayfinding specimens; no client palette, protected styleguide only. Any edit invalidates this exact LF-normalized exception.",
+    "sha256": "307baf81d2b13774fa707d32191e021661f2b1fe0932939c9c0fbce73c668806"
   },
   {
     "path": "src/utils/grid-guide.ts",

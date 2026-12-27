@@ -566,5 +566,9 @@
   "modal.test.mjs": {
     "tier": "unit",
     "reason": "Modal/Drawer label and variant resolution, backdrop-drag rect geometry, controller open/close/scroll-lock/focus-return state machine, View Transitions teardown, and strict CSS guardrails; no browser"
+  },
+  "wayfinding.test.mjs": {
+    "tier": "unit",
+    "reason": "Zero-JS Pagination and Breadcrumbs helpers (range windowing, ellipsis suppression, URL sanitization, localized labels, BreadcrumbList JSON-LD and XSS escaping), zero-script markup contracts, and strict CSS guardrails; no browser"
   }
 }

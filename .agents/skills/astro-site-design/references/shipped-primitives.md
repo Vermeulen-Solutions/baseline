@@ -10,6 +10,8 @@ Use a primitive only for a visitor need from the brief or page briefs. Record ea
 | --- | --- | --- | --- |
 | Find a page by words on sites with many pages, docs, or a large archive | `SearchDialog` (optional Pagefind) | Site header, every route | Config, pinned dev dependency, post-build index: see [Site search](#site-search) |
 | Orient within a long article and jump to sections | `TableOfContents` + `Heading` | Guides, docs, long posts, policies | Stable heading IDs; `--header-height` for sticky headers |
+| Show where the visitor sits in the site hierarchy | `Breadcrumbs` | Docs, catalogues, nested articles, archives | Localized `labels.nav`; opt-in `structuredData` only when head metadata does not already emit `BreadcrumbList` |
+| Move across multi-page archives, search results, or listings | `Pagination` | Blog archives, catalogues, directories, search indexes | `currentPage`, `totalPages`, and `hrefForPage`, `pageUrls`, or `urlTemplate`; localized `labels` |
 | Share or bookmark a specific section | `Heading` with `anchor` | Docs, FAQs, long-form reference | Explicit `id`s (`slugifyHeading`, `deduplicateHeadingId` in `src/lib/headings.ts`) |
 | See the same content in parallel variants (OS, plan, language of a code sample) | `Tabs` | Docs, pricing details, install instructions | Unique `id`; `syncKey` + `persist` to keep a choice across tabsets |
 | Navigate a large multi-section site through grouped header panels | `MegaMenu` | Site header on multi-section catalogues, institutions, or docs | Unique `id`; localized `labels` (`nav`, `menuToggle`, `closeMenu`, `expandSubmenu`); open named slots per panel |
@@ -51,10 +53,10 @@ Disclosure, Cluster, Sidebar, LogoTicker, PhotoGallery, PartnersPanel and Form h
 
 ## Contracts to keep
 
-- **Localize every visible label.** `SearchDialog` takes `labels`, `MegaMenu` takes `labels`, `Modal` takes `labels` (`close`, optional `dialog`), `ThemeSelect` takes `labels`, `CopyButton` takes `label`/`copiedLabel`/`copiedMessage`/`errorMessage`, `Heading` takes `anchorLabel`, and `TableOfContents` takes `label`. English defaults are not acceptable on a French-first or multilingual site.
-- **Progressive enhancement.** Tab panels stay readable without JavaScript, the table of contents is native links, and Steps and Callout are server-rendered. `Modal` shows its optional `fallbackHref` link without JavaScript (or uses native `commandfor` / `command` Invoker Commands when no fallback URL is set). CopyButton, ThemeSelect and the search dialog need JavaScript; search shows only its optional `fallbackHref` link without it.
+- **Localize every visible label.** `SearchDialog` takes `labels`, `MegaMenu` takes `labels`, `Modal` takes `labels` (`close`, optional `dialog`), `Pagination` takes `labels` (`nav`, `previous`, `next`, `page`, `currentPage`, `ellipsis`), `Breadcrumbs` takes `labels` (`nav`), `ThemeSelect` takes `labels`, `CopyButton` takes `label`/`copiedLabel`/`copiedMessage`/`errorMessage`, `Heading` takes `anchorLabel`, and `TableOfContents` takes `label`. English defaults are not acceptable on a French-first or multilingual site.
+- **Progressive enhancement.** Tab panels stay readable without JavaScript, `TableOfContents`, `Pagination`, `Breadcrumbs`, `Steps`, and `Callout` are native server-rendered markup with zero required script (only TOC scroll spy enhances progressively). `Modal` shows its optional `fallbackHref` link without JavaScript (or uses native `commandfor` / `command` Invoker Commands when no fallback URL is set). CopyButton, ThemeSelect and the search dialog need JavaScript; search shows only its optional `fallbackHref` link without it.
 - **Headings and TOC share IDs.** For Markdown, map each Astro heading's `slug` to the record's `id`. For EmDash Portable Text, use `headingsFromPortableBlocks()` from `src/lib/emdash-headings.ts` with the same `RichText` scope.
-- **Spacing belongs to the parent.** Callout, Steps and TableOfContents have no outer margin; use the surrounding Container/Section gap.
+- **Spacing belongs to the parent.** Callout, Steps, TableOfContents, Pagination, and Breadcrumbs have no outer margin; use the surrounding Container/Section gap.
 - **Lifecycle is built in.** Every controller tears down and reinitializes across ClientRouter swaps. Do not add a second `astro:page-load` initializer.
 
 ## Site search
