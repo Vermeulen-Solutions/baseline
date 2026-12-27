@@ -4,7 +4,7 @@ test('behavior: a built gallery opens, advances and restores keyboard focus',asy
   test.skip(info.project.name!=='chromium-1440','One owned artifact/verification handoff');
   const response=await page.goto(process.env.VISUAL_ORIGIN+'/gallery-fit-fixture'); expect(response.status()).toBe(200);
   const first=page.locator('#contained a[data-lightbox]').first();
-  await first.press('Enter'); await expect(page.locator('.pswp--open')).toBeVisible(); await page.keyboard.press('Escape');
+  await first.press('Enter'); await expect(page.locator('.pswp--open')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.pswp--open')).toBeHidden();
   await first.press('Enter'); await expect(page.locator('.pswp--open')).toBeVisible();
   await page.keyboard.press('ArrowRight'); await expect(page.locator('.pswp__counter')).toHaveText(/^2\s*\/\s*5$/);
   await page.keyboard.press('Escape'); await expect(first).toBeFocused();

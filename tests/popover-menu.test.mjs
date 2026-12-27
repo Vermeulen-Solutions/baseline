@@ -917,6 +917,64 @@ test('PopoverMenuController preserves contenteditable keys, restores focus on Es
   }
 });
 
+test('PopoverMenuController applies fallback max-width before measuring so enlarged root gutters never push right edge past viewport', () => {
+  const env = createFakeEnvironment({
+    nativePopover: true,
+    cssAnchor: false,
+    viewportWidth: 390,
+    viewportHeight: 740,
+  });
+  try {
+    const { root, panel } = env.buildPopoverDom({
+      id: 'enlarged-root-edge',
+      triggerRect: { left: 260, top: 400, right: 374, bottom: 480, width: 114, height: 80 },
+      panelWidth: 342,
+      panelHeight: 220,
+    });
+    // Simulate a max-content panel whose rendered width follows --popover-menu-computed-max-width:
+    // without it, rem-scaled gutters clamp it to 342px; once set to 374px, it widens to 374px.
+    Object.defineProperty(panel, 'offsetWidth', {
+      configurable: true,
+      get() {
+        const computedMax = parseFloat(panel.style.getPropertyValue('--popover-menu-computed-max-width'));
+        return Number.isFinite(computedMax) && computedMax > 0 ? Math.min(450, computedMax) : 342;
+      },
+    });
+
+    initPopoverMenus(env.documentMock);
+    const controller = getPopoverMenuController(root);
+    controller.open();
+
+    const left = parseFloat(panel.style.getPropertyValue('--popover-menu-left'));
+    const maxWidth = parseFloat(panel.style.getPropertyValue('--popover-menu-computed-max-width'));
+    assert.equal(maxWidth, 374);
+    assert.equal(left, 8);
+    assert.ok(left + panel.offsetWidth <= 390, `Expected left (${left}) + width (${panel.offsetWidth}) <= 390`);
+
+    // Also verify the Chromium @position-try deferred-reflow case: if offsetWidth stays locked
+    // at 342px synchronously during toggle so left resolves to 40px, --popover-menu-computed-max-width
+    // must be clamped to vw - gutter - left (342px) so next-frame reflow cannot push right past 390px.
+    const locked = env.buildPopoverDom({
+      id: 'enlarged-root-locked',
+      triggerRect: { left: 260, top: 400, right: 374, bottom: 480, width: 114, height: 80 },
+      panelWidth: 342,
+      panelHeight: 220,
+    });
+    locked.panel.offsetWidth = 342;
+    initPopoverMenus(env.documentMock);
+    const lockedCtrl = getPopoverMenuController(locked.root);
+    lockedCtrl.open();
+
+    const lockedLeft = parseFloat(locked.panel.style.getPropertyValue('--popover-menu-left'));
+    const lockedMaxWidth = parseFloat(locked.panel.style.getPropertyValue('--popover-menu-computed-max-width'));
+    assert.equal(lockedLeft, 40);
+    assert.equal(lockedMaxWidth, 342);
+    assert.ok(lockedLeft + lockedMaxWidth <= 390, `Expected ${lockedLeft} + ${lockedMaxWidth} <= 390`);
+  } finally {
+    env.restore();
+  }
+});
+
 test('PopoverMenuController cleans up on View Transitions teardown (persisted vs transient), DOM removal, and BFCache', () => {
   const env = createFakeEnvironment({ nativePopover: true, cssAnchor: false });
   try {

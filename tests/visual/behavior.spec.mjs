@@ -188,10 +188,12 @@ test('behavior SiteShell inline script, rapid card morph, and lifecycle teardown
   const shell = readFileSync('src/layouts/SiteShell.astro', 'utf8');
   const scripts = [...shell.matchAll(/<script is:inline>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 
-  await page.setContent(`
+  const testUrl = `${process.env.VISUAL_ORIGIN}/_siteshell-inline-test`;
+  const testHtml = `
     <!DOCTYPE html>
     <html>
       <head>
+        <link rel="icon" href="/favicon.svg" />
         ${scripts.map(s => `<script>${s}</script>`).join('\n')}
       </head>
       <body>
@@ -211,22 +213,35 @@ test('behavior SiteShell inline script, rapid card morph, and lifecycle teardown
         <div id="post-title">Article Title</div>
       </body>
     </html>
-  `);
+  `;
+  await page.route(testUrl, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: testHtml }));
+  await page.goto(testUrl, { waitUntil: 'load' });
 
   const result = await page.evaluate(async () => {
     const cardA = document.getElementById('cardA');
     const cardB = document.getElementById('cardB');
+    const makeDestHeroDoc = () => {
+      const doc = document.implementation.createHTMLDocument();
+      doc.body.innerHTML = '<div data-vt-hero-media>Hero Img</div><h1 id="post-title">Hero Title</h1>';
+      return doc;
+    };
 
     // 1. Rapid card morph: Navigation 1 on Card A
     const evA = new Event('astro:before-preparation');
     evA.sourceElement = cardA;
+    evA.newDocument = makeDestHeroDoc();
+    evA.loader = () => Promise.resolve();
     document.dispatchEvent(evA);
+    await evA.loader();
     const aInitial = cardA.querySelector('.card-media').style.viewTransitionName;
 
     // Rapid superseding Navigation 2 on Card B
     const evB = new Event('astro:before-preparation');
     evB.sourceElement = cardB;
+    evB.newDocument = makeDestHeroDoc();
+    evB.loader = () => Promise.resolve();
     document.dispatchEvent(evB);
+    await evB.loader();
     const aAfterB = cardA.querySelector('.card-media').style.viewTransitionName;
     const bAfterB = cardB.querySelector('.card-media').style.viewTransitionName;
 
@@ -245,7 +260,10 @@ test('behavior SiteShell inline script, rapid card morph, and lifecycle teardown
     const evAbort = new Event('astro:before-preparation');
     evAbort.sourceElement = cardA;
     evAbort.signal = controller.signal;
+    evAbort.newDocument = makeDestHeroDoc();
+    evAbort.loader = () => Promise.resolve();
     document.dispatchEvent(evAbort);
+    await evAbort.loader();
     const nameBeforeAbort = cardA.querySelector('.card-media').style.viewTransitionName;
     controller.abort();
     const nameAfterAbort = cardA.querySelector('.card-media').style.viewTransitionName;
@@ -259,11 +277,13 @@ test('behavior SiteShell inline script, rapid card morph, and lifecycle teardown
     const hasLoadingAfterBFCache = document.documentElement.hasAttribute('data-vt-loading');
     const nameAfterBFCache = cardA.querySelector('.card-media').style.viewTransitionName;
 
-    // 4. Reverse morphing using event.from source URL
+    // 4. Reverse morphing using event.from source URL on explicit back traversal
     let reverseMorphWorked = false;
     const evReverse = new Event('astro:before-preparation');
-    evReverse.from = new URL('http://localhost:4321/posts/welcome/');
-    evReverse.to = new URL('http://localhost:4321/');
+    evReverse.navigationType = 'traverse';
+    evReverse.direction = 'back';
+    evReverse.from = new URL('/posts/welcome/', location.origin);
+    evReverse.to = new URL('/', location.origin);
     const mockDestDoc = document.implementation.createHTMLDocument();
     mockDestDoc.body.innerHTML = `
       <div id="destCard" class="card" data-vt-card>
