@@ -307,6 +307,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
       box-sizing: border-box;
       inline-size: var(--modal-width);
       max-inline-size: calc(100vi - 2 * var(--spacing-content));
+      max-block-size: calc(100vh - 2 * var(--spacing-content));
       max-block-size: var(--modal-max-height);
       margin: auto;
       padding: 0;
@@ -337,6 +338,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
       max-inline-size: 100vi;
       block-size: 100vh;
       block-size: 100dvb;
+      max-block-size: 100vh;
       max-block-size: 100dvb;
       margin-block: 0;
       margin-inline-start: 0;
@@ -355,6 +357,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
       max-inline-size: 100vi;
       block-size: 100vh;
       block-size: 100dvb;
+      max-block-size: 100vh;
       max-block-size: 100dvb;
       margin-block: 0;
       margin-inline-start: auto;
@@ -371,6 +374,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
     dialog:where(.modal[data-modal-variant="sheet-bottom"]) {
       inline-size: var(--modal-sheet-width);
       max-inline-size: 100vi;
+      max-block-size: min(85vh, 44rem);
       max-block-size: var(--modal-sheet-max-height);
       margin-block-start: auto;
       margin-block-end: 0;
@@ -451,12 +455,13 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
     }
 
     /* Short landscape viewports or extreme zoom: allow the whole panel to scroll rather than crushing the body. */
-    @media (max-block-size: 28rem) {
+    @media (max-height: 28rem) {
       :where(.modal__panel) {
         overflow-y: auto;
       }
 
       :where(.modal__body) {
+        flex: 1 0 auto;
         overflow-y: visible;
       }
     }
@@ -493,7 +498,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
         transform: translateX(-100%);
       }
 
-      dialog:where(.modal[data-modal-variant="drawer-start"]):dir(rtl) {
+      dialog:where(.modal[data-modal-variant="drawer-start"]:dir(rtl)) {
         transform: translateX(100%);
       }
 
@@ -502,7 +507,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
         transform: translateX(100%);
       }
 
-      dialog:where(.modal[data-modal-variant="drawer-end"]):dir(rtl) {
+      dialog:where(.modal[data-modal-variant="drawer-end"]:dir(rtl)) {
         transform: translateX(-100%);
       }
 
@@ -530,7 +535,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
           transform: translateX(-100%);
         }
 
-        dialog:where(.modal[open][data-modal-variant="drawer-start"]):dir(rtl) {
+        dialog:where(.modal[open][data-modal-variant="drawer-start"]:dir(rtl)) {
           opacity: 1;
           transform: translateX(100%);
         }
@@ -540,7 +545,7 @@ const fallbackText = trimmedTriggerLabel || trimmedTitle || resolvedLabels.dialo
           transform: translateX(100%);
         }
 
-        dialog:where(.modal[open][data-modal-variant="drawer-end"]):dir(rtl) {
+        dialog:where(.modal[open][data-modal-variant="drawer-end"]:dir(rtl)) {
           opacity: 1;
           transform: translateX(-100%);
         }

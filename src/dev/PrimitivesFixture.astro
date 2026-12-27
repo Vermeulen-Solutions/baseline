@@ -240,6 +240,24 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
             <p>With JavaScript disabled, visitors follow the fallback link instead of seeing an inert button.</p>
           </Modal>
 
+          <Modal
+            id="fixture-modal-form"
+            variant="modal"
+            title="Dialog Form Confirmation"
+            description="Validates required fields via native form method=dialog from a footer submit button."
+            triggerLabel="Open form modal"
+            labels={{ close: 'Close form' }}
+          >
+            <form id="fixture-dialog-form" method="dialog" class="flow">
+              <label for="fixture-dialog-form-input">Confirmation code</label>
+              <input id="fixture-dialog-form-input" name="code" type="text" required />
+            </form>
+            <div slot="footer" class="modal-fixture-footer">
+              <button type="button" class="btn btn--secondary" data-modal-close="cancel">Cancel</button>
+              <button type="submit" id="fixture-dialog-form-submit" form="fixture-dialog-form" value="submitted" class="btn" data-modal-close="wrong-bypass">Submit</button>
+            </div>
+          </Modal>
+
           <div dir="rtl" lang="ar" id="fixture-modal-rtl-host">
             <Modal
               id="fixture-drawer-rtl"
@@ -249,6 +267,15 @@ const title = isPageB ? 'Primitives Fixture - Page B' : 'Primitives Fixture - Pa
               labels={{ close: 'إغلاق' }}
             >
               <p>محتوى الدرج في اتجاه من اليمين إلى اليسار.</p>
+            </Modal>
+            <Modal
+              id="fixture-drawer-rtl-end"
+              variant="drawer-end"
+              title="درج النهاية"
+              triggerLabel="فتح درج النهاية"
+              labels={{ close: 'إغلاق' }}
+            >
+              <p>درج النهاية يظهر على الحافة اليسرى في اتجاه من اليمين إلى اليسار.</p>
             </Modal>
           </div>
         </section>

@@ -42,7 +42,7 @@ class FakeElement {
       }
     }
     this.id = attrs.id || '';
-    this.hidden = Boolean(attrs.hidden);
+    if (attrs.hidden === false) this.attrs.delete('hidden');
     this.children = [];
     this.parentElement = null;
     this.isConnected = true;
@@ -65,11 +65,22 @@ class FakeElement {
     return child;
   }
 
+  get hidden() {
+    return this.hasAttribute('hidden');
+  }
+
+  set hidden(value) {
+    if (value) {
+      this.attrs.set('hidden', '');
+    } else {
+      this.attrs.delete('hidden');
+    }
+  }
+
   setAttribute(name, value) {
     const str = String(value);
     this.attrs.set(name, str);
     if (name === 'id') this.id = str;
-    if (name === 'hidden') this.hidden = true;
     if (name.startsWith('data-')) {
       const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       this.dataset[camel] = str;
@@ -86,7 +97,6 @@ class FakeElement {
 
   removeAttribute(name) {
     this.attrs.delete(name);
-    if (name === 'hidden') this.hidden = false;
     if (name.startsWith('data-')) {
       const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       delete this.dataset[camel];
@@ -220,6 +230,7 @@ function createFakeEnvironment({
   const prevDocument = globalThis.document;
   const prevWindow = globalThis.window;
   const prevHtmlDialog = globalThis.HTMLDialogElement;
+  const prevHtmlButton = globalThis.HTMLButtonElement;
 
   const docRoot = new FakeElement('html');
   docRoot.clientWidth = 1000;
@@ -275,6 +286,7 @@ function createFakeEnvironment({
   globalThis.HTMLDialogElement = withNativeClosedBy
     ? { prototype: { closedBy: 'any' } }
     : { prototype: {} };
+  globalThis.HTMLButtonElement = { prototype: {} };
 
   function mountModal({
     id = 'demo-modal',
@@ -364,6 +376,7 @@ function createFakeEnvironment({
       globalThis.document = prevDocument;
       globalThis.window = prevWindow;
       globalThis.HTMLDialogElement = prevHtmlDialog;
+      globalThis.HTMLButtonElement = prevHtmlButton;
     },
   };
 }
@@ -467,11 +480,93 @@ test('ModalController opens via trigger, syncs aria-expanded, hides fallback lin
     assert.equal(events[1]?.type, 'close');
     assert.equal(events[1]?.detail?.returnValue, 'confirmed');
 
-    // Scrollable body receives tabindex="0" for WCAG 2.1.1 keyboard scrolling
+    // Scrollable body receives tabindex="0" for WCAG 2.1.1 keyboard scrolling, cleaned up on close
     m.modalBody.scrollHeight = 600;
     m.modalBody.clientHeight = 200;
     ctrl.open(m.trigger);
     assert.equal(m.modalBody.getAttribute('tabindex'), '0', 'Scrollable body must be keyboard-focusable');
+    ctrl.close();
+    assert.equal(m.modalBody.hasAttribute('tabindex'), false, 'Dynamic body tabindex cleans up on close');
+
+    // Short-viewport panel scroll mode: panel gets tabindex="0" while body drops it, restored to -1 on close
+    m.modalBody.style.setProperty('overflow-y', 'visible');
+    m.panel.style.setProperty('overflow-y', 'auto');
+    m.panel.scrollHeight = 500;
+    m.panel.clientHeight = 260;
+    ctrl.open(m.trigger);
+    assert.equal(m.modalBody.hasAttribute('tabindex'), false, 'Non-scrolling body must not keep tabindex=0');
+    assert.equal(m.panel.getAttribute('tabindex'), '0', 'Overflowing panel must become keyboard-focusable');
+    ctrl.close();
+    assert.equal(m.panel.getAttribute('tabindex'), '-1', 'Panel restores tabindex=-1 on close');
+  } finally {
+    env.restore();
+  }
+});
+
+test('ModalController handles form="id" dialog submit, direct showModal toggle, disabled invoker fallback, scrollbar-gutter: stable, and commandfor fallback', () => {
+  const env = createFakeEnvironment({ scrollbarWidth: 16, withNativeClosedBy: false });
+  try {
+    const m = env.mountModal({ id: 'hardened' });
+    // Secondary external commandfor trigger (without data-modal-open)
+    const cmdTrigger = new FakeElement('button', {
+      type: 'button',
+      commandfor: 'hardened',
+      command: 'show-modal',
+      'aria-haspopup': 'dialog',
+      'aria-controls': 'hardened',
+      'aria-expanded': 'false',
+    });
+    env.body.appendChild(cmdTrigger);
+
+    // Footer submit button linked via form="hardened-form" to a <form method="dialog"> in the body
+    const dialogForm = new FakeElement('form', { id: 'hardened-form', method: 'dialog' });
+    m.modalBody.appendChild(dialogForm);
+    const footerSubmit = new FakeElement('button', {
+      type: 'submit',
+      form: 'hardened-form',
+      'data-modal-close': 'should-not-bypass',
+    });
+    m.panel.appendChild(footerSubmit);
+
+    initModals(env.fakeDoc);
+    const ctrl = getModalController('hardened');
+
+    // 1. scrollbar-gutter: stable skips redundant padding compensation
+    env.docRoot.style.setProperty('scrollbar-gutter', 'stable');
+    env.fakeDoc.dispatchEvent({ type: 'click', target: cmdTrigger });
+    assert.equal(ctrl.isOpen, true, 'commandfor click fallback must open when native Invoker Commands are absent');
+    assert.equal(env.docRoot.style.getPropertyValue('--modal-scrollbar-compensation'), '', 'scrollbar-gutter: stable must not double-compensate');
+
+    // 2. Footer submit button linked via form="id" to method="dialog" is NOT intercepted
+    const submitClick = { type: 'click', target: footerSubmit, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    m.dialog.dispatchEvent(submitClick);
+    assert.equal(submitClick.defaultPrevented, false, 'form="id" dialog submit button must not be prevented');
+    assert.equal(ctrl.isOpen, true, 'Controller must let native form submission close the dialog');
+
+    // 3. Disabled invoker falls back to remaining enabled trigger on close
+    cmdTrigger.setAttribute('disabled', '');
+    ctrl.close();
+    assert.equal(env.fakeDoc.activeElement, m.trigger, 'Disabled invoker must fall back to an enabled visible trigger');
+    cmdTrigger.removeAttribute('disabled');
+    env.docRoot.style.removeProperty('scrollbar-gutter');
+
+    // 4. Direct dialog.showModal() reconciled via toggle event syncs scroll focusability and fires baseline:modal-open once
+    let openCount = 0;
+    m.dialog.addEventListener('baseline:modal-open', () => { openCount += 1; });
+    m.modalBody.scrollHeight = 500;
+    m.modalBody.clientHeight = 200;
+    m.dialog.showModal();
+    m.dialog.dispatchEvent({ type: 'toggle', newState: 'open' });
+    assert.equal(openCount, 1, 'Direct showModal() + toggle must fire baseline:modal-open once');
+    assert.equal(m.modalBody.getAttribute('tabindex'), '0', 'Direct showModal() must sync scrollable body tabindex');
+    assert.equal(env.docRoot.getAttribute('data-modal-scroll-lock'), 'true');
+    m.dialog.close();
+
+    // 5. Controller open() followed by queued native toggle must NOT double-fire baseline:modal-open
+    openCount = 0;
+    ctrl.open(m.trigger);
+    m.dialog.dispatchEvent({ type: 'toggle', newState: 'open' });
+    assert.equal(openCount, 1, 'Controller open() + queued toggle must not double-fire baseline:modal-open');
     ctrl.close();
   } finally {
     env.restore();
@@ -649,6 +744,9 @@ test('Modal.astro adheres to native <dialog> accessibility and Baseline strict C
   assert.ok(css.includes('drawer-end'), 'Must style drawer-end variant');
   assert.ok(css.includes('sheet-bottom'), 'Must style sheet-bottom variant');
   assert.ok(css.includes(':dir(rtl)'), 'Drawers must adapt slide direction in RTL');
+  assert.ok(!css.includes('):dir(rtl)'), ':dir(rtl) must stay inside :where() so open-state transform wins in RTL');
+  assert.ok(css.includes('@media (max-height: 28rem)'), 'Short-viewport scroll rule must use valid @media max-height');
+  assert.ok(!css.includes('max-block-size: 28rem'), 'Must not use invalid @media max-block-size query');
   assert.ok(css.includes('@media (hover: hover)'), 'Hover styles must be gated on hover: hover');
   assert.ok(css.includes('@media (prefers-reduced-motion: no-preference)'), 'Transitions must respect reduced motion');
   assert.ok(css.includes('@media (prefers-reduced-transparency: reduce)'), 'Backdrop must respect reduced transparency');

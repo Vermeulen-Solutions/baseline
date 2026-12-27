@@ -138,6 +138,13 @@ function supportsNativeClosedBy(): boolean {
   return typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
 }
 
+function supportsNativeInvokerCommands(): boolean {
+  return (
+    typeof HTMLButtonElement !== 'undefined' &&
+    'commandForElement' in HTMLButtonElement.prototype
+  );
+}
+
 function closestElement(target: EventTarget | null, selector: string): HTMLElement | null {
   if (!target || typeof target !== 'object') return null;
   if ('closest' in target && typeof (target as HTMLElement).closest === 'function') {
@@ -157,12 +164,23 @@ function isDisabledControl(element: HTMLElement): boolean {
   );
 }
 
+function resolveAssociatedForm(element: HTMLElement): HTMLElement | null {
+  const nativeForm = (element as HTMLButtonElement | HTMLInputElement).form;
+  if (nativeForm) return nativeForm;
+  const formId = element.getAttribute('form');
+  if (formId && typeof document !== 'undefined') {
+    const byId = document.getElementById(formId);
+    if (byId && byId.tagName?.toUpperCase() === 'FORM') return byId;
+  }
+  return closestElement(element, 'form');
+}
+
 function isDialogSubmitButton(element: HTMLElement): boolean {
   const tag = element.tagName?.toUpperCase();
   if (tag !== 'BUTTON' && tag !== 'INPUT') return false;
   const type = (element.getAttribute('type') || (tag === 'BUTTON' ? 'submit' : '')).toLowerCase();
   if (type !== 'submit') return false;
-  const form = closestElement(element, 'form');
+  const form = resolveAssociatedForm(element);
   if (!form) return false;
   const method = (element.getAttribute('formmethod') || form.getAttribute('method') || '').toLowerCase();
   return method === 'dialog';
@@ -170,6 +188,55 @@ function isDialogSubmitButton(element: HTMLElement): boolean {
 
 function isNavigationalLink(element: HTMLElement): boolean {
   return element.tagName?.toUpperCase() === 'A' && element.hasAttribute('href');
+}
+
+function isFocusableTrigger(element: HTMLElement | null): element is HTMLElement {
+  if (!element || !element.isConnected || element.hidden || isDisabledControl(element)) {
+    return false;
+  }
+  if (typeof element.closest === 'function' && element.closest('[hidden], [inert]')) {
+    return false;
+  }
+  if (typeof getComputedStyle === 'function' && 'nodeType' in element && element.nodeType === 1) {
+    try {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+    } catch {
+      // Non-browser test harness element
+    }
+  }
+  return true;
+}
+
+function hasStableScrollbarGutter(root: HTMLElement): boolean {
+  const inlineGutter = root.style?.getPropertyValue?.('scrollbar-gutter') || '';
+  if (inlineGutter.includes('stable')) return true;
+  if (typeof getComputedStyle === 'function' && 'nodeType' in root && root.nodeType === 1) {
+    try {
+      const computed = getComputedStyle(root) as CSSStyleDeclaration & { scrollbarGutter?: string };
+      const value = computed.scrollbarGutter || computed.getPropertyValue?.('scrollbar-gutter') || '';
+      if (value.includes('stable')) return true;
+    } catch {
+      // Non-browser test harness
+    }
+  }
+  return false;
+}
+
+function isScrollableOverflowY(element: HTMLElement, defaultScrollable: boolean): boolean {
+  if (typeof getComputedStyle === 'function' && 'nodeType' in element && element.nodeType === 1) {
+    try {
+      const overflowY = getComputedStyle(element).overflowY;
+      return overflowY === 'auto' || overflowY === 'scroll';
+    } catch {
+      // Non-browser test harness element
+    }
+  }
+  const inlineOverflowY = element.style?.getPropertyValue?.('overflow-y');
+  if (inlineOverflowY) {
+    return inlineOverflowY === 'auto' || inlineOverflowY === 'scroll';
+  }
+  return defaultScrollable;
 }
 
 /* ------------------------------------------------------------------ */
@@ -195,8 +262,9 @@ export function syncModalScrollLock(measuredScrollbarWidth?: number): void {
   const root = document.documentElement;
   if (openModals.size > 0) {
     if (!scrollLockActive) {
-      const scrollbarWidth =
-        typeof measuredScrollbarWidth === 'number' && Number.isFinite(measuredScrollbarWidth)
+      const scrollbarWidth = hasStableScrollbarGutter(root)
+        ? 0
+        : typeof measuredScrollbarWidth === 'number' && Number.isFinite(measuredScrollbarWidth)
           ? Math.max(0, measuredScrollbarWidth)
           : typeof window !== 'undefined' &&
               typeof window.innerWidth === 'number' &&
@@ -229,6 +297,7 @@ export class ModalController {
   private readonly body: HTMLElement | null;
   private bodyResizeObserver: ResizeObserver | null = null;
   private invoker: HTMLElement | null = null;
+  private openSynced = false;
   private suppressFocusReturn = false;
   private pressedOutside = false;
   private pressedPointerId: number | null = null;
@@ -267,17 +336,35 @@ export class ModalController {
     dialog.setAttribute('data-modal-enhanced', 'true');
     this.syncFallbackTriggers(true);
 
-    // Delegated external and built-in `[data-modal-open="<id>"]` triggers.
+    // Delegated external and built-in `[data-modal-open="<id>"]` triggers, plus
+    // fallback for `[commandfor="<id>"][command=...]` when native Invoker Commands are absent.
     if (this.id && typeof document !== 'undefined') {
       document.addEventListener(
         'click',
         (event) => {
           if (event.defaultPrevented) return;
           const trigger = closestElement(event.target, '[data-modal-open]');
-          if (!trigger || trigger.getAttribute('data-modal-open') !== this.id) return;
-          if (isDisabledControl(trigger)) return;
-          event.preventDefault();
-          this.open(trigger);
+          if (trigger && trigger.getAttribute('data-modal-open') === this.id) {
+            if (isDisabledControl(trigger)) return;
+            event.preventDefault();
+            this.open(trigger);
+            return;
+          }
+          if (supportsNativeInvokerCommands()) return;
+          const commandTrigger = closestElement(event.target, '[commandfor][command]');
+          if (!commandTrigger || commandTrigger.getAttribute('commandfor') !== this.id) return;
+          if (isDisabledControl(commandTrigger)) return;
+          const cmd = (commandTrigger.getAttribute('command') || '').toLowerCase();
+          if (cmd === 'show-modal') {
+            event.preventDefault();
+            this.open(commandTrigger);
+          } else if (cmd === 'close') {
+            event.preventDefault();
+            this.close();
+          } else if (cmd === 'request-close') {
+            event.preventDefault();
+            if (this.closedBy !== 'none') this.close();
+          }
         },
         { signal },
       );
@@ -401,11 +488,13 @@ export class ModalController {
       'toggle',
       (rawEvent) => {
         const event = rawEvent as Event & { newState?: string };
-        if (event.newState === 'open') {
-          openModals.add(this);
-          syncModalScrollLock();
-          this.syncTriggerExpanded(true);
+        if (event.newState === 'open' && this.isOpen) {
+          if (!this.openSynced) {
+            if (!this.invoker) this.invoker = this.resolveInvoker();
+            this.onOpened(undefined, false);
+          }
         } else if (event.newState === 'closed' && !this.isOpen) {
+          this.openSynced = false;
           this.syncTriggerExpanded(false);
           openModals.delete(this);
           syncModalScrollLock();
@@ -416,11 +505,9 @@ export class ModalController {
 
     dialog.addEventListener('close', () => this.onClosed(), { signal });
 
-    // If the dialog was already open prior to enhancement (rare), sync scroll lock.
+    // If the dialog was already open prior to enhancement (rare), sync scroll lock and observers.
     if (this.isOpen) {
-      openModals.add(this);
-      syncModalScrollLock();
-      this.syncTriggerExpanded(true);
+      this.onOpened(undefined, false);
     }
   }
 
@@ -485,7 +572,7 @@ export class ModalController {
         return active;
       }
     }
-    return this.linkedTriggers().find((el) => el.isConnected && !el.hidden) ?? null;
+    return this.linkedTriggers().find((el) => isFocusableTrigger(el)) ?? null;
   }
 
   private applyInitialFocus(): void {
@@ -538,6 +625,7 @@ export class ModalController {
     const preOpenScrollbarWidth =
       !scrollLockActive &&
       root &&
+      !hasStableScrollbarGutter(root) &&
       typeof window !== 'undefined' &&
       typeof window.innerWidth === 'number' &&
       typeof root.clientWidth === 'number'
@@ -551,36 +639,72 @@ export class ModalController {
       return false;
     }
 
-    openModals.add(this);
-    syncModalScrollLock(preOpenScrollbarWidth);
-    this.syncTriggerExpanded(true);
-    this.syncBodyScrollFocusability();
-    this.observeBodyScroll();
-    this.applyInitialFocus();
-    this.dispatchStateEvent('baseline:modal-open');
+    this.onOpened(preOpenScrollbarWidth, true);
     return true;
   }
 
-  private syncBodyScrollFocusability(): void {
-    const body = this.body;
-    if (!body || !this.isOpen) return;
-    const scrollable =
-      typeof body.scrollHeight === 'number' &&
-      typeof body.clientHeight === 'number' &&
-      body.scrollHeight > body.clientHeight + 1;
-    if (scrollable) {
-      body.setAttribute('tabindex', '0');
-    } else if (body.getAttribute('tabindex') === '0') {
-      body.removeAttribute('tabindex');
+  private onOpened(preOpenScrollbarWidth: number | undefined, applyFocus: boolean): void {
+    if (this.openSynced) return;
+    this.openSynced = true;
+    openModals.add(this);
+    syncModalScrollLock(preOpenScrollbarWidth);
+    this.syncTriggerExpanded(true);
+    this.syncScrollFocusability();
+    this.observeScrollContainers();
+    if (applyFocus) {
+      this.applyInitialFocus();
+    }
+    this.dispatchStateEvent('baseline:modal-open');
+  }
+
+  private syncScrollFocusability(): void {
+    if (!this.isOpen) return;
+
+    const { body, panel } = this;
+    if (body) {
+      const bodyScrollable =
+        isScrollableOverflowY(body, true) &&
+        typeof body.scrollHeight === 'number' &&
+        typeof body.clientHeight === 'number' &&
+        body.scrollHeight > body.clientHeight + 1;
+      if (bodyScrollable) {
+        body.setAttribute('tabindex', '0');
+      } else if (body.getAttribute('tabindex') === '0') {
+        body.removeAttribute('tabindex');
+      }
+    }
+
+    if (panel) {
+      const panelScrollable =
+        isScrollableOverflowY(panel, false) &&
+        typeof panel.scrollHeight === 'number' &&
+        typeof panel.clientHeight === 'number' &&
+        panel.scrollHeight > panel.clientHeight + 1;
+      if (panelScrollable) {
+        panel.setAttribute('tabindex', '0');
+      } else if (panel.getAttribute('tabindex') === '0') {
+        panel.setAttribute('tabindex', '-1');
+      }
     }
   }
 
-  private observeBodyScroll(): void {
+  private resetScrollFocusability(): void {
+    if (this.body?.getAttribute('tabindex') === '0') {
+      this.body.removeAttribute('tabindex');
+    }
+    if (this.panel?.getAttribute('tabindex') === '0') {
+      this.panel.setAttribute('tabindex', '-1');
+    }
+  }
+
+  private observeScrollContainers(): void {
     this.disconnectBodyObserver();
-    if (!this.body || typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') return;
     try {
-      this.bodyResizeObserver = new ResizeObserver(() => this.syncBodyScrollFocusability());
-      this.bodyResizeObserver.observe(this.body);
+      this.bodyResizeObserver = new ResizeObserver(() => this.syncScrollFocusability());
+      if (this.body) this.bodyResizeObserver.observe(this.body);
+      if (this.panel) this.bodyResizeObserver.observe(this.panel);
+      this.bodyResizeObserver.observe(this.dialog);
     } catch {
       // ResizeObserver unavailable
     }
@@ -614,8 +738,10 @@ export class ModalController {
   }
 
   private onClosed(): void {
+    this.openSynced = false;
     this.resetPointerGuard();
     this.disconnectBodyObserver();
+    this.resetScrollFocusability();
     openModals.delete(this);
     syncModalScrollLock();
     this.syncTriggerExpanded(false);
@@ -629,8 +755,8 @@ export class ModalController {
 
     if (this.isDestroyed || suppressReturn) return;
 
-    const fallbackTrigger = this.linkedTriggers().find((el) => el.isConnected && !el.hidden) ?? null;
-    const target = invoker?.isConnected ? invoker : fallbackTrigger;
+    const fallbackTrigger = this.linkedTriggers().find((el) => isFocusableTrigger(el)) ?? null;
+    const target = isFocusableTrigger(invoker) ? invoker : fallbackTrigger;
     if (target && (typeof document === 'undefined' || target !== document.activeElement)) {
       try {
         target.focus({ preventScroll: true });
@@ -660,9 +786,11 @@ export class ModalController {
 
   destroy(): void {
     if (this.isDestroyed) return;
+    this.openSynced = false;
     this.suppressFocusReturn = true;
     this.resetPointerGuard();
     this.disconnectBodyObserver();
+    this.resetScrollFocusability();
     this.lifetime.abort();
     if (this.dialog.open) {
       try {

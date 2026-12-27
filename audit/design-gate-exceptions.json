@@ -27,7 +27,7 @@
   {
     "path": "src/lib/modal.ts",
     "reason": "Functional interaction primitive: client controller and pure helpers for native <dialog> Modal/Drawer primitive (modal, drawer-start, drawer-end, sheet-bottom variants, pointerdown/pointerup backdrop-drag guard fallback, reference-counted scroll lock with scrollbar compensation, keyboard-focusable scrollable body observer, Invoker Commands and fallbackHref support, focus restoration, and BFCache/View Transitions AbortSignal teardown). Exact LF-normalized source hash.",
-    "sha256": "bad7816e5634d3a0935baa114cb772b67e652aaa16b403dd57acdd8f4cd0b0d9"
+    "sha256": "41696470c4c875036096582778b8bf604cac3510f45f27e72364773277491528"
   },
   {
     "path": "src/lib/announce.ts",
@@ -57,7 +57,7 @@
   {
     "path": "src/components/Modal.astro",
     "reason": "Functional interaction primitive: opt-in native <dialog> Modal/Drawer primitive supporting modal, drawer-start, drawer-end, and sheet-bottom variants, open trigger/header/body/footer slots, localized labels, native Invoker Commands and optional fallbackHref zero-JS fallback, and low-specificity token-bound styles in @layer components. Exact LF-normalized source hash.",
-    "sha256": "005e21bebe90ae386729ac50c555e58fb90c44be091b192d6007368a2aac26de"
+    "sha256": "425e3d2cde5458d6dded440e76e5d51b98511244c28fe77181437cd4a4311524"
   },
   {
     "path": "src/components/Announcer.astro",
@@ -112,7 +112,7 @@
   {
     "path": "src/dev/PrimitivesFixture.astro",
     "reason": "Synthetic test fixture for interaction primitives (Tabs, MegaMenu, Modal, ThemeSelect, CopyButton, Announcer) and ClientRouter navigation; development/fixture builds only. Fixture opts into same-ground section joins.",
-    "sha256": "dc3f2283fe4841e4535197b586866e09e4e96ae8c494ebdec4e75f42d39eb4e0"
+    "sha256": "b6f964f92f64ebca1553639d209f8d0b5f00cb66440488b8b1ff83d52083c0bd"
   },
   {
     "path": "src/lib/form-transport.ts",

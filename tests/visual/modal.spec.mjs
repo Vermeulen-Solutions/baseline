@@ -162,17 +162,77 @@ test('behavior: Modal/Drawer desktop variants, backdrop-drag guard, focus return
   expect(await lockedModal.evaluate((el) => el.returnValue)).toBe('acknowledged');
   await expect(lockedTrigger).toBeFocused();
 
-  // RTL drawer-start mirrors logically to right edge of viewport
+  // RTL drawer-start mirrors logically to right edge of viewport AND stays visible on-screen under motion ON
   const rtlDrawer = page.locator('#fixture-drawer-rtl');
   const rtlTrigger = page.locator('[data-modal-open="fixture-drawer-rtl"]');
   await rtlTrigger.click();
   await expect(rtlDrawer).toBeVisible();
+  await page.waitForTimeout(300);
   const rtlBox = await rtlDrawer.boundingBox();
+  expect(rtlBox.x).toBeGreaterThan(900);
+  expect(rtlBox.x).toBeLessThan(1438);
   expect(rtlBox.x + rtlBox.width).toBeGreaterThanOrEqual(1438);
+  expect(rtlBox.x + rtlBox.width).toBeLessThanOrEqual(1441);
   const axeRtl = await new AxeBuilder({ page }).include('#fixture-drawer-rtl').analyze();
   expect(axeRtl.violations).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(rtlDrawer).toBeHidden();
+
+  // RTL drawer-end mirrors logically to left edge of viewport AND stays visible on-screen under motion ON
+  const rtlEndDrawer = page.locator('#fixture-drawer-rtl-end');
+  const rtlEndTrigger = page.locator('[data-modal-open="fixture-drawer-rtl-end"]');
+  await rtlEndTrigger.click();
+  await expect(rtlEndDrawer).toBeVisible();
+  await page.waitForTimeout(300);
+  const rtlEndBox = await rtlEndDrawer.boundingBox();
+  expect(rtlEndBox.x).toBeGreaterThanOrEqual(-1);
+  expect(rtlEndBox.x).toBeLessThanOrEqual(1);
+  expect(rtlEndBox.x + rtlEndBox.width).toBeGreaterThan(100);
+  expect(rtlEndBox.x + rtlEndBox.width).toBeLessThan(600);
+  await page.keyboard.press('Escape');
+  await expect(rtlEndDrawer).toBeHidden();
+
+  // <form method="dialog"> with footer submit button (form="fixture-dialog-form"): validation runs before close
+  const formModal = page.locator('#fixture-modal-form');
+  const formTrigger = page.locator('[data-modal-open="fixture-modal-form"]');
+  await formTrigger.click();
+  await expect(formModal).toBeVisible();
+  await page.locator('#fixture-dialog-form-submit').click();
+  await page.waitForTimeout(60);
+  await expect(formModal).toBeVisible();
+  await page.locator('#fixture-dialog-form-input').fill('OK-42');
+  await page.locator('#fixture-dialog-form-submit').click();
+  await expect(formModal).toBeHidden();
+  expect(await formModal.evaluate((el) => el.returnValue)).toBe('submitted');
+  await expect(formTrigger).toBeFocused();
+
+  // Disabled invoker on close falls back cleanly to the remaining enabled trigger
+  await nativeInvoker.click();
+  await expect(centerModal).toBeVisible();
+  await nativeInvoker.evaluate((el) => { el.disabled = true; });
+  await page.keyboard.press('Escape');
+  await expect(centerModal).toBeHidden();
+  await expect(centerTrigger).toBeFocused();
+  await nativeInvoker.evaluate((el) => { el.disabled = false; });
+
+  // Direct dialog.showModal() reconciles scroll lock, body tabindex, and baseline:modal-open
+  const directState = await page.evaluate(async () => {
+    const dlg = document.getElementById('fixture-sheet-bottom');
+    let openEvents = 0;
+    const onOpen = () => { openEvents += 1; };
+    dlg.addEventListener('baseline:modal-open', onOpen);
+    dlg.showModal();
+    await new Promise((r) => setTimeout(r, 80));
+    const state = {
+      open: dlg.open,
+      scrollLock: document.documentElement.getAttribute('data-modal-scroll-lock'),
+      openEvents,
+    };
+    dlg.removeEventListener('baseline:modal-open', onOpen);
+    dlg.close();
+    return state;
+  });
+  expect(directState).toEqual({ open: true, scrollLock: 'true', openEvents: 1 });
 
   // View Transitions teardown: open modal closes cleanly and releases scroll lock across ClientRouter swap
   await centerTrigger.click();
@@ -207,9 +267,10 @@ test('behavior: Modal backdrop-drag guard fallback when native closedBy is absen
   test.skip(info.project.name && info.project.name !== 'chromium-1440', 'Fallback guard test runs once on chromium-1440');
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Simulate a browser without HTMLDialogElement.prototype.closedBy
+  // Simulate a browser without HTMLDialogElement.prototype.closedBy or native Invoker Commands
   await page.addInitScript(() => {
     delete HTMLDialogElement.prototype.closedBy;
+    delete HTMLButtonElement.prototype.commandForElement;
   });
 
   const errors = [];
@@ -247,6 +308,13 @@ test('behavior: Modal backdrop-drag guard fallback when native closedBy is absen
   await page.mouse.click(12, 12);
   await expect(modal).toBeHidden();
   await expect(trigger).toBeFocused();
+
+  // External commandfor trigger still opens via delegated click fallback when native Invoker Commands are absent
+  await page.locator('#fixture-native-invoker').click();
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(page.locator('#fixture-native-invoker')).toBeFocused();
 
   // closedBy="none" still blocks Escape via cancel prevention when native closedBy is absent
   const locked = page.locator('#fixture-modal-none');
@@ -329,6 +397,37 @@ test('behavior: Modal/Drawer mobile 390px and 320px reflow under enlarged access
     expect(axeSheet.violations).toEqual([]);
     await page.keyboard.press('Escape');
   }
+
+  // Short landscape viewport (800x400 <= 28rem): @media (max-height: 28rem) shifts scroll to .modal__panel
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.goto(`${origin}/_primitives-fixture`);
+  await page.locator('[data-modal-open="fixture-sheet-bottom"]').click();
+  const shortSheet = page.locator('#fixture-sheet-bottom');
+  await expect(shortSheet).toBeVisible();
+  const shortLayout = await shortSheet.evaluate((dlg) => {
+    const panel = dlg.querySelector('[data-modal-panel]');
+    const body = dlg.querySelector('[data-modal-body]');
+    const footer = dlg.querySelector('.modal__footer');
+    return {
+      panelOverflowY: getComputedStyle(panel).overflowY,
+      panelScrollable: panel.scrollHeight > panel.clientHeight + 1,
+      panelTabindex: panel.getAttribute('tabindex'),
+      bodyOverflowY: getComputedStyle(body).overflowY,
+      bodyTabindex: body.getAttribute('tabindex'),
+      bodyBottom: Math.round(body.getBoundingClientRect().bottom),
+      footerTop: Math.round(footer.getBoundingClientRect().top),
+    };
+  });
+  expect(shortLayout.panelOverflowY).toBe('auto');
+  expect(shortLayout.panelScrollable).toBe(true);
+  expect(shortLayout.panelTabindex).toBe('0');
+  expect(shortLayout.bodyOverflowY).toBe('visible');
+  expect(shortLayout.bodyTabindex).toBeNull();
+  expect(shortLayout.bodyBottom).toBeLessThanOrEqual(shortLayout.footerTop + 1);
+  const axeShort = await new AxeBuilder({ page }).include('#fixture-sheet-bottom').analyze();
+  expect(axeShort.violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(shortSheet).toBeHidden();
 
   expect(errors).toEqual([]);
 });
