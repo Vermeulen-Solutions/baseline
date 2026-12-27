@@ -193,6 +193,9 @@
   let scrubberMotionPaused = false;
   let scrubberSections = [];
   let scrubberMaxScrollY = 0;
+  let scrubberMotionInfoLoaded = false;
+  let scrubberDragging = false;
+  let pendingScrubPct = null;
   let scrubberViewport = { width: 1440, height: 900 };
   let scrubberPlayRaf = 0;
   let scrubberPlayLastTs = 0;
@@ -275,6 +278,22 @@
     || moodState.radiusToken
     || moodState.fontPair
   );
+  const hasAnyLiveMood = () => hasActiveMood() || Boolean(promotedCompassMood);
+  const effectiveMoodPayload = () => {
+    if (!promotedCompassMood) return moodState;
+    if (!hasActiveMood()) return promotedCompassMood;
+    return {
+      ...promotedCompassMood,
+      colors: { ...(promotedCompassMood.colors || {}), ...(moodState.colors || {}) },
+      displayScale: Math.abs((moodState.displayScale || 1) - 1) > 0.005 ? moodState.displayScale : promotedCompassMood.displayScale,
+      rhythmScale: Math.abs((moodState.rhythmScale || 1) - 1) > 0.005 ? moodState.rhythmScale : promotedCompassMood.rhythmScale,
+      radiusPx: moodState.radiusPx !== null ? moodState.radiusPx : promotedCompassMood.radiusPx,
+      ...(moodState.displayToken ? { displayToken: moodState.displayToken } : {}),
+      ...(moodState.rhythmToken ? { rhythmToken: moodState.rhythmToken } : {}),
+      ...(moodState.radiusToken ? { radiusToken: moodState.radiusToken } : {}),
+      fontSpec: moodState.fontSpec || promotedCompassMood.fontSpec,
+    };
+  };
   const postToFrame = (f, msg) => {
     if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
@@ -311,6 +330,9 @@
       } else {
         postToFrame(targetFrame, { type: 'baseline-review:cmd', action: cmd, enabled: pressed });
       }
+    }
+    if (scrubberMotionSpeed !== 1) {
+      postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'motion-speed', speed: scrubberMotionSpeed });
     }
   };
   const syncActiveToolsAcrossFrames = () => {
@@ -562,7 +584,13 @@
     syncFit();
     syncSize();
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
+    window.setTimeout(() => {
+      syncFit();
+      pushVariantTargets();
+      renderStagingStrips();
+      refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+    }, 180);
     syncUrl();
   };
 
@@ -581,12 +609,7 @@
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
-    if (compassMode) {
-      compassMode = false;
-      if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
-      compassFrames.clear();
-      if (compassStage) compassStage.hidden = true;
-    }
+    if (compassMode) teardownCompassGrid();
     dualMode = Boolean(nextDual);
     compareMode = Boolean(nextCompare && compareUrl);
     fullMode = Boolean(nextFull && !dualMode && !compareMode);
@@ -642,7 +665,13 @@
       window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
     }
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
-    window.setTimeout(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); refreshDesignSnapData(); }, 180);
+    window.setTimeout(() => {
+      syncFit();
+      pushVariantTargets();
+      renderStagingStrips();
+      refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+    }, 180);
     syncUrl(pathOverride);
   };
 
@@ -659,12 +688,7 @@
       if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
       remixCompareFrames.clear();
       if (remixCompareStage) remixCompareStage.hidden = true;
-      if (compassMode) {
-        compassMode = false;
-        if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
-        compassFrames.clear();
-        if (compassStage) compassStage.hidden = true;
-      }
+      if (compassMode) teardownCompassGrid();
       if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
       stageFit.hidden = true;
       dualStage.hidden = true;
@@ -733,7 +757,7 @@
   const hydrateSiteLiveFrame = (previewEl, routeItem, vw, forceLive = false) => {
     if (!previewEl || previewEl.querySelector('iframe')) return;
     const urlPath = routeItem.url || routeItem.path || '/';
-    const useThumb = siteThumbMode && !forceLive && !hasActiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
+    const useThumb = siteThumbMode && !forceLive && !hasAnyLiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
     if (useThumb) {
       if (previewEl.querySelector('img')) return;
       previewEl.dataset.loading = 'true';
@@ -769,7 +793,7 @@
     ifr.addEventListener('load', () => {
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: vw === 390 ? 'phone' : 'desktop' });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
       for (const [rid, vkey] of selectedByRemix.entries()) {
         if (vkey) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
       }
@@ -1095,6 +1119,7 @@
     if (compassMode) setCompassMode(false);
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     frameMotionDetected = false;
+    scrubberMotionInfoLoaded = false;
     scrubberPct = 0;
     if (typeof syncScrubberDisplay === 'function') syncScrubberDisplay();
     if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
@@ -1411,15 +1436,16 @@
     if (!any) moodContrastEl.innerHTML = '<span class="size">No matching color pairs detected.</span>';
   };
   const broadcastMood = () => {
+    const payload = effectiveMoodPayload();
     const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [frame];
-    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+    for (const f of targets) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: payload });
     if (viewMode === 'site') {
-      if (siteThumbMode && hasActiveMood()) {
+      if (siteThumbMode && hasAnyLiveMood()) {
         renderSiteGrid();
         renderSendManifest();
         return;
       }
-      for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: payload });
     }
     renderSendManifest();
   };
@@ -3386,12 +3412,7 @@
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
     if (remixCompareStage) remixCompareStage.hidden = true;
-    if (compassMode) {
-      compassMode = false;
-      if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
-      compassFrames.clear();
-      if (compassStage) compassStage.hidden = true;
-    }
+    if (compassMode) teardownCompassGrid();
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     if (roundIdOverride) selectedRoundId = roundIdOverride;
     const round = selectedRoundObj();
@@ -4312,7 +4333,7 @@
       meta.initialized = true;
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+      if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
       if (meta.key) {
         postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: meta.remixId, key: meta.key, focusSection: true });
       } else if (meta.sectionSelector) {
@@ -4422,12 +4443,7 @@
     closePops();
     viewMode = 'page';
     roundCompareMode = false;
-    if (compassMode) {
-      compassMode = false;
-      if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
-      compassFrames.clear();
-      if (compassStage) compassStage.hidden = true;
-    }
+    if (compassMode) teardownCompassGrid();
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     remixCompareMode = true;
     stageFit.hidden = true;
@@ -5469,11 +5485,19 @@
           lbl.textContent = (fr.pinned ? '★' : '') + fr.progressPct + '%';
           fBtn.appendChild(lbl);
           fBtn.addEventListener('click', () => {
-            if (typeof scrubToPercent === 'function') {
-              if (motionScrubberOverride === false) motionScrubberOverride = true;
-              scrubToPercent(fr.progressPct, { broadcast: true });
-              if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
+            if (typeof scrubToPercent !== 'function') return;
+            if (compassMode) setCompassMode(false);
+            if (remixCompareMode) setRemixCompareMode(false);
+            if (roundCompareMode) setRoundCompareMode(false);
+            if (viewMode !== 'page') setViewMode('page');
+            motionScrubberOverride = true;
+            if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
+            if (c.page && c.page !== (lastPath || '/')) {
+              pendingScrubPct = fr.progressPct;
+              navigateTo(c.page);
+              return;
             }
+            scrubToPercent(fr.progressPct, { broadcast: true });
           });
           strip.appendChild(fBtn);
         }
@@ -5684,6 +5708,7 @@
       }
       btn.setAttribute('aria-pressed', String(val));
     }
+    if ('motionPaused' in s) scrubberMotionPaused = Boolean(s.motionPaused);
     syncRemixEmpty();
   };
 
@@ -6125,15 +6150,18 @@
     const arch = (y - 50) / 50;   // -1 Editorial .. +1 Architectural
     const baseActionHue = rgbToHue(moodInitialBaseline.colors['--color-action'] || moodBaseline.colors['--color-action']);
 
-    const warmShift = (nudges.has('warmer') ? -18 : 0) + (nudges.has('cooler') ? 22 : 0);
+    const warmShift = (nudges.has('warmer') ? -20 : 0) + (nudges.has('cooler') ? 24 : 0);
     const contrastBoost = (nudges.has('higher-contrast') ? 1 : 0) - (nudges.has('softer-contrast') ? 1 : 0);
+    // Distinct slot-indexed micro-offsets keep all 4 cards visibly distinct even after multi-step convergence.
+    const slotLShift = [-4, -1, 2, 5][slotIdx % 4] || 0;
+    const slotHueShift = [-14, 12, -8, 16][slotIdx % 4] || 0;
 
-    // Distinct ground archetypes across quadrants so all 4 cards look unmistakably different at a glance.
+    // Distinct ground archetypes across quadrants + continuous (x, y) shifts inside every quadrant.
     const isDarkGround = (x >= 56 && y >= 54) || (slotIdx === 3 && x >= 44 && y >= 44);
     const isWarmEditorial = y < 50;
-    let groundHue = isWarmEditorial ? 36 : 216;
-    if (nudges.has('warmer')) groundHue = 32;
-    else if (nudges.has('cooler')) groundHue = 218;
+    let groundHue = isWarmEditorial ? (38 - energy * 8 + slotHueShift * 0.4) : (214 + energy * 10 + slotHueShift * 0.5);
+    if (nudges.has('warmer')) groundHue = 30 + slotHueShift * 0.35;
+    else if (nudges.has('cooler')) groundHue = 220 + slotHueShift * 0.35;
 
     let pageHex;
     let surfaceHex;
@@ -6142,51 +6170,60 @@
     let mutedHex;
     let actionHex;
     let onActionHex;
+    let toneWord = '';
 
     if (isDarkGround) {
-      const darkL = contrastBoost > 0 ? 7 : (contrastBoost < 0 ? 15 : 10);
-      const darkS = isWarmEditorial ? 14 : (nudges.has('warmer') ? 14 : 16);
-      pageHex = hslToHex(groundHue, darkS, darkL);
-      surfaceHex = hslToHex(groundHue, darkS + 2, darkL + 7);
-      borderHex = hslToHex(groundHue, darkS, darkL + 18);
+      const baseDarkL = Math.max(6, Math.min(20, Math.round(12 - (x - 60) * 0.06 - (y - 60) * 0.04 + slotLShift - contrastBoost * 2)));
+      const darkS = Math.max(8, Math.min(28, Math.round((isWarmEditorial ? 15 : 17) + (x - 50) * 0.1 + (slotIdx % 2 ? 4 : -2))));
+      pageHex = hslToHex(groundHue, darkS, baseDarkL);
+      surfaceHex = hslToHex(groundHue, darkS + 3, baseDarkL + 7);
+      borderHex = hslToHex(groundHue, darkS + 1, baseDarkL + 18);
       textHex = contrastBoost < 0 ? '#e7e5e4' : '#f8f6f1';
       mutedHex = '#b4b2ac';
-      const actHue = ((baseActionHue ?? (isWarmEditorial ? 24 : 38)) + warmShift + 360) % 360;
-      actionHex = hslToHex(actHue, 78, 56);
+      const actHue = ((baseActionHue ?? (isWarmEditorial ? 24 : 38)) + warmShift + slotHueShift + Math.round((x - 50) * 0.4) + 360) % 360;
+      const actL = Math.max(48, Math.min(64, Math.round(55 + slotLShift * 0.9)));
+      actionHex = hslToHex(actHue, Math.min(88, 74 + Math.round(Math.max(0, energy) * 12)), actL);
       onActionHex = contrastRatio('#111114', actionHex) >= contrastRatio('#ffffff', actionHex) ? '#111114' : '#ffffff';
+      toneWord = baseDarkL <= 8 ? 'obsidian ink' : (baseDarkL <= 11 ? 'darkroom ink' : (baseDarkL <= 14 ? 'charcoal slate' : 'graphite dusk'));
     } else if (isWarmEditorial && x >= 52) {
-      // Expressive Editorial: rich warm parchment / stone tonal ground with deep ink + bold terracotta/crimson accent
-      const toneL = contrastBoost > 0 ? 94 : (contrastBoost < 0 ? 88 : 91);
-      pageHex = hslToHex(34 + warmShift * 0.25, nudges.has('cooler') ? 12 : 24, toneL);
-      surfaceHex = hslToHex(34 + warmShift * 0.25, nudges.has('cooler') ? 14 : 28, Math.max(82, toneL - 5));
-      borderHex = hslToHex(30, 18, 74);
+      // Expressive Editorial: rich warm parchment / stone tonal ground varying smoothly with (x, y)
+      const toneL = Math.max(83, Math.min(96, Math.round(92 - (x - 52) * 0.12 + (50 - y) * 0.04 + slotLShift + contrastBoost * 3)));
+      const toneS = Math.max(10, Math.min(36, Math.round((nudges.has('cooler') ? 12 : 22) + (x - 50) * 0.22)));
+      pageHex = hslToHex(34 + warmShift * 0.3 + slotHueShift * 0.4, toneS, toneL);
+      surfaceHex = hslToHex(34 + warmShift * 0.3 + slotHueShift * 0.4, Math.min(40, toneS + 5), Math.max(76, toneL - 6));
+      borderHex = hslToHex(30, 18, Math.max(66, toneL - 16));
       textHex = contrastBoost > 0 ? '#110f0d' : '#1c1917';
       mutedHex = '#57534e';
-      const actHue = ((baseActionHue ?? 12) + warmShift + 360) % 360;
-      actionHex = hslToHex(actHue, 68, 38);
+      const actHue = ((baseActionHue ?? 12) + warmShift + slotHueShift * 1.2 + Math.round((y - 25) * 0.5) + 360) % 360;
+      actionHex = hslToHex(actHue, 68, Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
       onActionHex = '#fffdf9';
+      toneWord = toneL <= 87 ? 'ochre parchment' : (toneL >= 93 ? 'bright linen' : 'warm parchment');
     } else if (!isWarmEditorial) {
-      // Quiet Architectural: crisp gallery alabaster/cool neutral ground, razor-sharp contrast
-      const lightL = contrastBoost > 0 ? 99 : (contrastBoost < 0 ? 93 : 97);
-      pageHex = hslToHex(214 + warmShift * 0.3, nudges.has('warmer') ? 12 : 10, lightL);
-      surfaceHex = hslToHex(214 + warmShift * 0.3, 12, Math.max(88, lightL - 5));
-      borderHex = hslToHex(215, 14, 78);
+      // Quiet Architectural: crisp gallery alabaster to cool stone ground varying smoothly with (x, y)
+      const lightL = Math.max(88, Math.min(99, Math.round(97 - (x * 0.08) + slotLShift + contrastBoost * 2.5)));
+      const lightS = Math.max(6, Math.min(22, Math.round((nudges.has('warmer') ? 12 : 10) + (y - 50) * 0.16)));
+      pageHex = hslToHex(214 + warmShift * 0.35 + slotHueShift * 0.45, lightS, lightL);
+      surfaceHex = hslToHex(214 + warmShift * 0.35 + slotHueShift * 0.45, lightS + 3, Math.max(82, lightL - 5));
+      borderHex = hslToHex(215, 14, Math.max(70, lightL - 18));
       textHex = contrastBoost > 0 ? '#09090b' : '#18181b';
       mutedHex = '#52525b';
-      const actHue = ((baseActionHue ?? 220) + warmShift + 360) % 360;
-      actionHex = hslToHex(actHue, 70, 38);
+      const actHue = ((baseActionHue ?? 220) + warmShift + slotHueShift * 1.2 + Math.round((x - 25) * 0.5) + 360) % 360;
+      actionHex = hslToHex(actHue, Math.min(82, 64 + Math.round(Math.max(0, arch) * 14)), Math.max(32, Math.min(44, Math.round(38 + slotLShift))));
       onActionHex = '#ffffff';
+      toneWord = lightL <= 92 ? 'cool stone' : (lightL >= 97 ? 'crisp alabaster' : 'gallery light');
     } else {
-      // Quiet Editorial: calm warm paper, gentle surface step, restrained muted accent
-      const paperL = contrastBoost > 0 ? 98 : (contrastBoost < 0 ? 93 : 96);
-      pageHex = hslToHex(40 + warmShift * 0.25, nudges.has('cooler') ? 8 : 18, paperL);
-      surfaceHex = hslToHex(40 + warmShift * 0.25, 16, Math.max(88, paperL - 4));
-      borderHex = hslToHex(38, 14, 80);
+      // Quiet Editorial: calm warm paper varying smoothly from ivory to cream/oatmeal
+      const paperL = Math.max(89, Math.min(99, Math.round(97 - (x * 0.07) - (y * 0.04) + slotLShift + contrastBoost * 2.5)));
+      const paperS = Math.max(8, Math.min(28, Math.round((nudges.has('cooler') ? 9 : 17) + (x * 0.14))));
+      pageHex = hslToHex(40 + warmShift * 0.3 + slotHueShift * 0.4, paperS, paperL);
+      surfaceHex = hslToHex(40 + warmShift * 0.3 + slotHueShift * 0.4, paperS + 2, Math.max(82, paperL - 5));
+      borderHex = hslToHex(38, 14, Math.max(72, paperL - 16));
       textHex = '#23201c';
       mutedHex = '#625d55';
-      const actHue = ((baseActionHue ?? 162) + warmShift + 360) % 360;
-      actionHex = hslToHex(actHue, 42, 33);
+      const actHue = ((baseActionHue ?? 162) + warmShift + slotHueShift * 1.3 + Math.round((y - 25) * 0.6) + 360) % 360;
+      actionHex = hslToHex(actHue, 46, Math.max(28, Math.min(40, Math.round(33 + slotLShift))));
       onActionHex = '#fafaf9';
+      toneWord = paperL <= 92 ? 'oatmeal paper' : (paperL >= 97 ? 'ivory paper' : 'warm paper');
     }
 
     // Guarantee WCAG AA/AAA text/page legibility
@@ -6199,17 +6236,17 @@
       ratio = contrastRatio(textHex, pageHex) || 12;
     }
 
-    let displayScale = 1.0 + energy * 0.16 + (isWarmEditorial ? 0.03 : 0);
+    let displayScale = 1.0 + energy * 0.18 + (isWarmEditorial ? 0.03 : 0);
     if (nudges.has('bolder-type')) displayScale += 0.1;
     if (nudges.has('quieter-type')) displayScale -= 0.09;
-    displayScale = Math.max(0.82, Math.min(1.3, Math.round(displayScale * 100) / 100));
+    displayScale = Math.max(0.82, Math.min(1.32, Math.round(displayScale * 100) / 100));
 
-    let rhythmScale = 1.04 - arch * 0.12 - energy * 0.04;
+    let rhythmScale = 1.04 - arch * 0.14 - energy * 0.04;
     if (nudges.has('tighter')) rhythmScale -= 0.12;
     if (nudges.has('more-air')) rhythmScale += 0.14;
     rhythmScale = Math.max(0.74, Math.min(1.34, Math.round(rhythmScale * 100) / 100));
 
-    let radiusPx = isWarmEditorial ? Math.round(14 - energy * 3) : Math.round(3 - Math.max(0, energy) * 3);
+    let radiusPx = Math.round(Math.max(0, 14 - y * 0.14 - Math.max(0, energy) * 3));
     if (nudges.has('sharper-edges')) radiusPx = 0;
     if (nudges.has('softer-corners')) radiusPx = Math.max(radiusPx, 18);
     radiusPx = Math.max(0, Math.min(28, radiusPx));
@@ -6221,9 +6258,8 @@
 
     const fontSpec = pickCompassFonts(!isWarmEditorial);
     const quadrant = (x >= 50 ? 'Expressive' : 'Quiet') + ' ' + (y >= 50 ? 'Architectural' : 'Editorial');
-    const groundWord = isDarkGround ? 'darkroom ink' : (isWarmEditorial ? 'warm paper' : 'gallery light');
-    const edgeWord = radiusPx <= 2 ? 'sharp edges' : (radiusPx >= 14 ? 'soft corners' : 'tailored corners');
-    const summary = groundWord + ' · ' + (isWarmEditorial ? 'editorial serif' : 'crisp sans') + ' · ' + edgeWord;
+    const edgeWord = radiusPx <= 2 ? 'sharp edges' : (radiusPx >= 12 ? 'soft corners' : 'tailored corners');
+    const summary = toneWord + ' · ' + (isWarmEditorial ? 'editorial serif' : 'crisp sans') + ' · ' + edgeWord;
     const tokens = {
       '--color-page': pageHex,
       '--color-surface': surfaceHex,
@@ -6249,6 +6285,7 @@
       y,
       quadrant,
       label: quadrant,
+      toneWord,
       summary,
       tokens,
       displayScale,
@@ -6272,7 +6309,24 @@
       [Math.max(4, cx - d), Math.min(96, cy + d)],
       [Math.min(96, cx + d), Math.min(96, cy + d)],
     ];
-    compassState.candidates = coords.map(([px, py], idx) => buildCompassCandidate(px, py, compassState.nudges, idx));
+    const list = coords.map(([px, py], idx) => buildCompassCandidate(px, py, compassState.nudges, idx));
+    // When zoomed into one quadrant on Step 2+, qualify duplicate quadrant names so all 4 cards stay distinguishable.
+    const counts = new Map();
+    for (const c of list) counts.set(c.quadrant, (counts.get(c.quadrant) || 0) + 1);
+    const seenLabels = new Set();
+    const dirTags = ['calmer · editorial', 'bolder · editorial', 'calmer · crisp', 'bolder · deep'];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if ((counts.get(c.quadrant) || 0) > 1) {
+        let candidateLabel = c.toneWord ? (c.quadrant + ' · ' + c.toneWord) : (c.quadrant + ' · ' + dirTags[i % 4]);
+        if (seenLabels.has(candidateLabel)) {
+          candidateLabel = c.quadrant + ' · ' + dirTags[i % 4];
+        }
+        c.label = candidateLabel;
+      }
+      seenLabels.add(c.label);
+    }
+    compassState.candidates = list;
   };
 
   const scaleCompassPreview = (wrap) => {
@@ -6283,8 +6337,10 @@
     const availH = Math.max(140, wrap.clientHeight);
     const scale = Math.min(1, availW / compassWidth);
     const rawH = Math.max(480, Math.round(availH / Math.max(0.12, scale)));
+    const scaledW = compassWidth * scale;
     ifr.style.width = compassWidth + 'px';
     ifr.style.height = rawH + 'px';
+    ifr.style.left = Math.max(0, Math.floor((availW - scaledW) / 2)) + 'px';
     ifr.style.transform = 'scale(' + scale.toFixed(4) + ')';
   };
 
@@ -6520,14 +6576,19 @@
     syncCompassWinnerUi();
   };
 
+  const teardownCompassGrid = () => {
+    compassMode = false;
+    if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
+    compassFrames.clear();
+    if (compassGrid) compassGrid.innerHTML = '';
+    if (compassStage) compassStage.hidden = true;
+  };
+
   const setCompassMode = (on) => {
     const enable = Boolean(on);
     if (!enable) {
       if (!compassMode) return;
-      compassMode = false;
-      if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
-      compassFrames.clear();
-      if (compassStage) compassStage.hidden = true;
+      teardownCompassGrid();
       setMode({ dual: dualMode, compare: compareMode, full: fullMode });
       return;
     }
@@ -6670,13 +6731,36 @@
           }),
         });
         if (res.ok) {
+          // Supersede any stale unsent Tune overrides so Send review never emits a conflicting kind:"tune" note alongside kind:"compass".
+          moodState.colors = {};
+          moodState.displayScale = 1;
+          moodState.rhythmScale = 1;
+          moodState.radiusPx = null;
+          moodState.displayToken = null;
+          moodState.rhythmToken = null;
+          moodState.radiusToken = null;
+          moodState.fontPair = '';
+          moodState.fontSpec = null;
+          moodDisplay.value = '1'; moodDisplayVal.textContent = '1.00×'; moodDisplay.setAttribute('aria-valuetext', '1.00×');
+          moodRhythm.value = '1'; moodRhythmVal.textContent = '1.00×'; moodRhythm.setAttribute('aria-valuetext', '1.00×');
+          moodRadius.value = String(moodBaseline.radiusPx ?? 16);
+          const radTxt = moodBaseline.radiusPx !== null ? moodBaseline.radiusPx + 'px' : 'default';
+          moodRadiusVal.textContent = radTxt; moodRadius.setAttribute('aria-valuetext', radTxt);
+          moodFont.value = '';
+          renderMoodColors();
+          renderMoodContrast();
+          updateAllSnapHints();
           // Apply the promoted direction live on the main preview stage without queuing duplicate kind:"tune" diffs.
           promotedCompassMood = chosen.moodPayload;
           setCompassMode(false);
           for (const f of allPreviewFrames()) {
             postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
           }
+          for (const f of allSiteFrames()) {
+            postToFrame(f, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
+          }
           await loadNotes();
+          renderSendManifest();
           selectTab('notes');
         }
       } finally {
@@ -6718,12 +6802,16 @@
   const syncScrubberDisplay = () => {
     const rounded = Math.round(scrubberPct * 10) / 10;
     const text = (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
-    if (scrubberRange && document.activeElement !== scrubberRange) scrubberRange.value = String(rounded);
+    if (scrubberRange && !scrubberDragging) scrubberRange.value = String(rounded);
     if (scrubberRange) scrubberRange.setAttribute('aria-valuetext', text);
     if (scrubberPctEl) scrubberPctEl.textContent = text;
     if (scrubberSecLabel) {
       const sec = activeSectionForPct(rounded);
-      scrubberSecLabel.textContent = rounded <= 1 ? 'load' : (sec?.label || (rounded >= 95 ? 'end' : 'scroll'));
+      if (scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) {
+        scrubberSecLabel.textContent = 'static';
+      } else {
+        scrubberSecLabel.textContent = rounded <= 1 ? 'load' : (sec?.label || (rounded >= 95 ? 'end' : 'scroll'));
+      }
     }
     if (scrubberMarkersEl) {
       for (const btn of scrubberMarkersEl.querySelectorAll('.scrubber-mark')) {
@@ -6789,6 +6877,7 @@
   };
   const startScrubberPlay = () => {
     if (scrubberPlayRaf) return;
+    if (scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) return;
     if (scrubberPct >= 99.5) scrubToPercent(0, { broadcast: true });
     if (scrubberPlayBtn) {
       scrubberPlayBtn.setAttribute('aria-pressed', 'true');
@@ -6818,9 +6907,17 @@
     for (const b of scrubberSpeedBtns) {
       b.setAttribute('aria-pressed', String(Number(b.dataset.motionSpeed) === next));
     }
-    const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
-    for (const f of targets) {
+    for (const f of allPreviewFrames()) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'motion-speed', speed: next });
+    }
+  };
+  const toggleMotionScrubber = () => {
+    const currentlyVisible = Boolean(motionScrubber && !motionScrubber.hidden);
+    motionScrubberOverride = !currentlyVisible;
+    syncMotionScrubberVisibility();
+    if (!currentlyVisible) {
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+      renderScrubberMarkers();
     }
   };
   const computeFilmstripStopsClient = (pct) => {
@@ -6840,6 +6937,12 @@
     return arr.map((p, idx) => ({ index: idx, progressPct: p, label: p + '%', pinned: idx === bestIdx }));
   };
   if (scrubberRange) {
+    scrubberRange.addEventListener('pointerdown', () => { scrubberDragging = true; });
+    const endScrubDrag = () => { scrubberDragging = false; };
+    scrubberRange.addEventListener('pointerup', endScrubDrag);
+    scrubberRange.addEventListener('pointercancel', endScrubDrag);
+    scrubberRange.addEventListener('change', endScrubDrag);
+    scrubberRange.addEventListener('blur', endScrubDrag);
     scrubberRange.addEventListener('input', () => {
       stopScrubberPlay();
       scrubToPercent(Number(scrubberRange.value), { broadcast: true });
@@ -6856,18 +6959,13 @@
   }
   if (inspectScrubberBtn) {
     inspectScrubberBtn.addEventListener('click', () => {
-      const currentlyVisible = Boolean(motionScrubber && !motionScrubber.hidden);
-      motionScrubberOverride = !currentlyVisible;
-      syncMotionScrubberVisibility();
-      if (!currentlyVisible) {
-        postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
-        renderScrubberMarkers();
-      }
+      toggleMotionScrubber();
       closePops();
     });
   }
   if (scrubberPinBtn) {
     scrubberPinBtn.addEventListener('click', () => {
+      closePops();
       stopScrubberPlay();
       const pct = Math.round(scrubberPct * 10) / 10;
       const sec = activeSectionForPct(pct);
@@ -6935,7 +7033,7 @@
       if (data.type === 'baseline-review:overlay-ready') {
         postToFrame(siteFrame, { type: 'baseline-review:shell-ready', pane: Number(siteFrame.parentElement?.dataset?.vw) === 390 ? 'phone' : 'desktop' });
         if (stressPreset !== 'real') postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-        if (hasActiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
+        if (hasAnyLiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
         for (const [rid, vkey] of selectedByRemix.entries()) {
           if (vkey) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
         }
@@ -6957,8 +7055,7 @@
       postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-      if (hasActiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: moodState });
-      else if (promotedCompassMood) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: promotedCompassMood });
+      if (hasAnyLiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
       if (scrubberMotionSpeed !== 1) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'motion-speed', speed: scrubberMotionSpeed });
       if (focalState && (!focalState.route || focalState.route === (data.route || lastPath || '/'))) {
         postToFrame(srcFrame, {
@@ -6994,6 +7091,7 @@
     if (data.type === 'baseline-review:state') {
       if (srcFrame === activeFrame()) {
         if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
+          stopScrubberPlay();
           lastPath = data.route;
           label.textContent = data.route;
           syncUrl(data.route);
@@ -7038,7 +7136,7 @@
         if (!moodBaselineFrozen) moodInitialBaseline.rhythmBasePx = data.rhythmBasePx;
       }
       if (data.colors && typeof data.colors === 'object') {
-        if (!hasActiveMood() && !moodBaselineFrozen) {
+        if (!hasAnyLiveMood() && !moodBaselineFrozen) {
           moodInitialBaseline.colors = { ...data.colors };
           moodInitialBaseline.radiusPx = typeof data.radiusPx === 'number' ? data.radiusPx : null;
           moodBaseline.colors = { ...data.colors };
@@ -7168,6 +7266,7 @@
         frameMotionDetected = false;
       }
       if (srcFrame === activeFrame()) {
+        scrubberMotionInfoLoaded = true;
         if (Number.isFinite(Number(data.maxScrollY))) scrubberMaxScrollY = Number(data.maxScrollY);
         if (data.viewport?.width && data.viewport?.height) scrubberViewport = data.viewport;
         if (typeof data.motionPaused === 'boolean') scrubberMotionPaused = data.motionPaused;
@@ -7182,7 +7281,11 @@
             .filter((s) => s.selector);
           renderScrubberMarkers();
         }
-        if (Number.isFinite(Number(data.ratio)) && !scrubberPlayRaf) {
+        if (pendingScrubPct !== null) {
+          const jumpTo = pendingScrubPct;
+          pendingScrubPct = null;
+          scrubToPercent(jumpTo, { broadcast: true });
+        } else if (Number.isFinite(Number(data.ratio)) && !scrubberPlayRaf) {
           scrubberPct = Math.max(0, Math.min(100, Math.round(Number(data.ratio) * 1000) / 10));
           syncScrubberDisplay();
         }
@@ -7341,11 +7444,7 @@
       { label: 'View: Site overview', kbd: '', run: () => setViewMode('site') },
       { label: compassMode ? 'Exit Taste Compass (4-up)' : 'Open Taste Compass (4-up)', kbd: '', run: () => setCompassMode(!compassMode) },
       { label: 'Inspect: Focal point & contrast (Photo)', kbd: '', run: () => armFocalPick() },
-      { label: 'Inspect: Toggle Motion scrubber timeline', kbd: '', run: () => {
-        const currentlyVisible = Boolean(motionScrubber && !motionScrubber.hidden);
-        motionScrubberOverride = !currentlyVisible;
-        syncMotionScrubberVisibility();
-      } },
+      { label: 'Inspect: Toggle Motion scrubber timeline', kbd: '', run: () => toggleMotionScrubber() },
       ...((activeManifest()?.variants?.length || 0) >= 2 ? [{ label: remixCompareMode ? 'Exit 3-up variant comparison' : 'Compare remix variants 3-up', kbd: '', run: () => setRemixCompareMode(!remixCompareMode) }] : []),
       ...(storedRounds.length ? [{ label: roundCompareMode ? 'Exit Round Time Machine curtain' : 'Compare Rounds (Time Machine curtain)', kbd: '', run: () => setRoundCompareMode(!roundCompareMode) }] : []),
       { label: 'Mode: Explore (loose concepts)', kbd: '', run: () => setReviewMode('explore') },

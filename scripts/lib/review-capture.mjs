@@ -399,8 +399,6 @@ export async function captureMotionFilmstrip({ baseUrl, comment, storeDir }) {
       }
       if (spd !== 1) {
         try { document.documentElement.dataset.baselineMotionSpeed = String(spd); } catch {}
-        try { window.__baselineMotion?.gsap?.globalTimeline?.timeScale?.(spd); } catch {}
-        try { window.gsap?.globalTimeline?.timeScale?.(spd); } catch {}
       }
       const shaders = Array.from(document.querySelectorAll('[data-shader-surface]'));
       if (shaders.length) {
@@ -426,8 +424,15 @@ export async function captureMotionFilmstrip({ baseUrl, comment, storeDir }) {
         const targetY = Math.round(max * Math.max(0, Math.min(1, ratio)));
         try { window.smoothScroll?.scrollTo?.(targetY, { immediate: true, force: true }); } catch {}
         window.scrollTo({ top: targetY, behavior: 'instant' });
-        try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
-        try { window.ScrollTrigger?.update?.(); } catch {}
+        const stRef = window.__baselineMotion?.ScrollTrigger || window.ScrollTrigger || null;
+        try { stRef?.update?.(); } catch {}
+        // Snap smoothed ScrollTrigger scrub catchup tweens (e.g. scrub: 1) straight to the target stop pose.
+        try {
+          for (const st of stRef?.getAll?.() || []) {
+            try { st.update?.(); } catch {}
+            try { st.getTween?.()?.progress?.(1); } catch {}
+          }
+        } catch {}
         try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60))));
         return Math.round(window.scrollY);

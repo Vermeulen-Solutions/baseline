@@ -7684,6 +7684,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     body { margin: 0; font-family: system-ui, sans-serif; background: #101014; color: #f4f4f5; }
     @keyframes drift { from { transform: translateX(0px); } to { transform: translateX(60px); } }
     .moving-badge { display: inline-block; padding: 6px 12px; background: #f59e0b; color: #111; border-radius: 999px; animation: drift 2s linear infinite; }
+    .trans-box { display: inline-block; padding: 6px 12px; background: #38bdf8; color: #111; transform: translateX(0px); transition: transform var(--duration-normal) linear; }
+    .trans-box.shifted { transform: translateX(40px); }
     section { min-height: 920px; padding: 56px 40px; border-bottom: 1px solid rgba(255,255,255,0.12); }
     #hero { background: #111118; }
     #stage-two { background: #1e1b2e; }
@@ -7693,7 +7695,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 </head>
 <body>
   <main>
-    <section id="hero"><h1 data-motion-opening>Opening Stage</h1><span class="moving-badge" id="waapi-badge">Live</span></section>
+    <section id="hero"><h1 data-motion-opening>Opening Stage</h1><span class="moving-badge" id="waapi-badge">Live</span><span class="trans-box" id="css-trans-box">Transition</span></section>
     <section id="stage-two"><h2>Kinetic Middle</h2></section>
     <section id="curtain"><h2>Rising Curtain</h2></section>
     <section id="closing"><h2>Closing Act</h2></section>
@@ -7779,26 +7781,39 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       }));
       assert.ok(stUpdates.desk > 0 && stUpdates.phone > 0, 'Both Dual panes must update ScrollTrigger on scrub');
 
-      // 4. 0.25x & 0.5x slow-motion toggle slows GSAP, WAAPI, and CSS duration tokens across BOTH Dual panes
+      // 4. 0.25x & 0.5x slow-motion toggle slows GSAP, WAAPI, and newly-triggered CSS transitions cleanly (no 16x double-slowing!)
       await page.click('[data-motion-speed="0.25"]');
       await page.waitForFunction(() => (
         document.getElementById('dual-frame-desktop')?.contentWindow?.__scrubberDiag?.timeScale === 0.25
         && document.getElementById('dual-frame-phone')?.contentWindow?.__scrubberDiag?.timeScale === 0.25
       ));
-      const slowCheck = await page.evaluate(() => {
+      const slowCheck = await page.evaluate(async () => {
         const dw = document.getElementById('dual-frame-desktop').contentWindow;
         const dd = dw.document;
+        const box = dd.getElementById('css-trans-box');
+        box.getBoundingClientRect();
+        box.classList.add('shifted');
+        await new Promise((r) => dw.requestAnimationFrame(() => dw.requestAnimationFrame(r)));
+        const boxAnims = box.getAnimations().map((a) => ({
+          rate: a.playbackRate,
+          duration: a.effect?.getComputedTiming?.().duration,
+        }));
         const animRates = dd.getAnimations().map((a) => a.playbackRate);
-        const scaledDur = dw.getComputedStyle(dd.documentElement).getPropertyValue('--duration-normal').trim();
+        const durToken = dw.getComputedStyle(dd.documentElement).getPropertyValue('--duration-normal').trim();
         return {
           attr: dd.documentElement.dataset.baselineMotionSpeed,
           animRates,
-          scaledDur,
+          boxAnims,
+          durToken,
         };
       });
       assert.equal(slowCheck.attr, '0.25');
       assert.ok(slowCheck.animRates.some((r) => Math.abs(r - 0.25) < 0.01), `Expected WAAPI playbackRate 0.25, got ${JSON.stringify(slowCheck.animRates)}`);
-      assert.equal(slowCheck.scaledDur, '1200ms', 'Expected --duration-normal (300ms) scaled 4x to 1200ms at 0.25x');
+      assert.ok(
+        slowCheck.boxAnims.some((a) => Math.abs(a.rate - 0.25) < 0.01 && a.duration === 300),
+        `Expected CSS transition slowed cleanly once (rate 0.25, duration 300ms, not 1200ms double-slowed), got ${JSON.stringify(slowCheck.boxAnims)}`,
+      );
+      assert.equal(slowCheck.durToken, '300ms', 'Slow-mo must not mutate :root --duration-* custom properties');
 
       // Switch to 0.5x before pinning frame
       await page.click('[data-motion-speed="0.5"]');
@@ -7977,6 +7992,223 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(compassNotes.length, 1, 'Expected 1 kind:compass note');
       assert.equal(tuneNotes.length, 0, 'Send review after Promote direction must not create duplicate kind:tune note');
       assert.equal(motionNotes.length, 1, 'Expected 1 zero-text kind:motion note');
+
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Feature #1 & #4 hardening — [data-ground] hero divergence, Step 3 non-collapse, iframe teardown, CSS injection guard, Promote+Tune composition+Reset, deferred motion-ready auto-gate, 390px Pin viewport + paused state, focused slider sync, smoothed scrub capture snap, and non-scrollable static guard', { timeout: 90000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-14-harden-'));
+    const siteDir = path.join(dir, 'site');
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(siteDir, { recursive: true });
+    // Page with named [data-ground] hero, NO AGENTS.md, and deferred async MotionHead / GSAP init (fires 220ms after load)
+    writeFileSync(path.join(siteDir, 'index.html'), `<!doctype html>
+<html lang="en" data-surface="light">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --color-page: #f7f5f0; --color-surface: #ece8df; --color-text: #18181b; --color-action: #1d4ed8; --color-on-action: #ffffff; --radius-card: 12px; }
+    [data-ground="kraft"] { --ground-bg: #e7dcc8; --ground-text: #1c1917; background-color: var(--ground-bg); color: var(--ground-text); }
+    [data-ground="slate"] { --ground-bg: #1e293b; --ground-text: #f8fafc; background-color: var(--ground-bg); color: var(--ground-text); }
+    body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: system-ui, sans-serif; }
+    section { min-height: 820px; padding: 48px; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="hero" data-ground="kraft"><h1>Grounded Hero</h1><p>Named ground test.</p></section>
+    <section id="band2" data-ground="slate"><h2>Second Band</h2></section>
+    <section id="band3"><h2>Third Band</h2></section>
+  </main>
+  <script>
+    window.__hardenDiag = { timeScale: 1, scrubSnaps: 0, stUpdates: 0 };
+    // Simulate deferred ES module src/lib/motion.ts initializing AFTER overlay shell-ready!
+    setTimeout(() => {
+      document.documentElement.dataset.motionReady = 'true';
+      const fakeTween = {
+        progress(v) {
+          if (v === 1) window.__hardenDiag.scrubSnaps += 1;
+          return 1;
+        },
+      };
+      const fakeTrigger = {
+        update() { window.__hardenDiag.stUpdates += 1; },
+        getTween() { return fakeTween; },
+      };
+      window.__baselineMotion = {
+        gsap: {
+          globalTimeline: {
+            timeScale(v) {
+              if (arguments.length) window.__hardenDiag.timeScale = v;
+              return window.__hardenDiag.timeScale;
+            },
+            paused() { return false; },
+          },
+        },
+        ScrollTrigger: {
+          update() { window.__hardenDiag.stUpdates += 1; },
+          getAll() { return [fakeTrigger]; },
+        },
+      };
+      window.dispatchEvent(new CustomEvent('baseline:motion-ready'));
+    }, 220);
+  </script>
+</body>
+</html>`);
+    mkdirSync(path.join(siteDir, 'short'), { recursive: true });
+    writeFileSync(path.join(siteDir, 'short', 'index.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>:root{--motion-scrub:1;}body{margin:0;height:360px;overflow:hidden;font-family:sans-serif;}</style></head>
+<body><main><section id="only"><h1>Single Screen</h1></section></main></body>
+</html>`);
+
+    const server = createReviewServer({ dir: siteDir, port: 0, store: storePath, noCapture: false, projectRoot: dir });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (err) => errors.push(err.message));
+      page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+
+      // 1. Deferred baseline:motion-ready auto-surfaces scrubber even without AGENTS.md or static motion tokens!
+      await page.waitForSelector('#motion-scrubber', { state: 'visible', timeout: 6000 });
+
+      // 2. CSS injection guard in _applyMood(compass: true)
+      const injCheck = await page.evaluate(async () => {
+        const ifr = document.getElementById('dual-frame-desktop');
+        ifr.contentWindow.postMessage({
+          type: 'baseline-review:cmd',
+          action: 'apply-mood',
+          mood: { compass: true, colors: { '--color-page': 'red; } body { content: "pwned"' } },
+        }, window.location.origin);
+        await new Promise((r) => setTimeout(r, 80));
+        const st = ifr.contentDocument.getElementById('__br-mood')?.textContent || '';
+        ifr.contentWindow.postMessage({ type: 'baseline-review:cmd', action: 'reset-mood' }, window.location.origin);
+        return st;
+      });
+      assert.doesNotMatch(injCheck, /pwned/, 'Non-hex color values must never be interpolated into compass CSS');
+
+      // 3. Taste Compass shifts named [data-ground="kraft"] Hero across all 4 cards + Step 3 stays 4 distinct cards + teardown destroys iframes!
+      await page.click('#tune-toggle');
+      // Dirty a Tune slider BEFORE opening Compass to prove Promote supersedes stale moodState cleanly
+      await page.locator('#mood-display').evaluate((el) => {
+        el.value = '1.2';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#compass-open-btn');
+      await page.waitForSelector('#compass-stage', { state: 'visible' });
+      await page.waitForFunction(() => {
+        const cards = Array.from(document.querySelectorAll('#compass-grid .compass-card iframe'));
+        if (cards.length !== 4) return false;
+        const heroBgs = cards.map((f) => {
+          try { return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor; } catch { return ''; }
+        });
+        return heroBgs.every(Boolean) && new Set(heroBgs).size === 4;
+      }, { timeout: 10000 });
+
+      // Click "Closer to that one" twice on Card 4 (Step 3 inside Expressive Architectural) -> must still show 4 distinct grounds & distinct labels!
+      await page.click('[data-compass-closer="3"]');
+      await page.click('[data-compass-closer="3"]');
+      assert.match(await page.locator('#compass-step-label').innerText(), /Step 3/);
+      await page.waitForFunction(() => {
+        const cards = Array.from(document.querySelectorAll('#compass-grid .compass-card iframe'));
+        const heroBgs = cards.map((f) => {
+          try { return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor; } catch { return ''; }
+        });
+        return new Set(heroBgs).size >= 3;
+      }, { timeout: 8000 });
+      const step3Titles = await page.locator('#compass-grid .compass-card__title').allTextContents();
+      assert.ok(new Set(step3Titles.map((t) => t.replace(/^\d+\s*·\s*/, ''))).size >= 2, `Step 3 cards must carry distinct tone qualifiers, got ${JSON.stringify(step3Titles)}`);
+
+      // Promote direction -> destroys all 4 Compass iframes AND supersedes stale prior Tune displayScale (zero kind:"tune" on Send!)
+      await page.click('#compass-promote-btn');
+      await page.waitForSelector('#compass-stage', { state: 'hidden' });
+      assert.equal(await page.locator('#compass-grid iframe').count(), 0, 'Exiting Compass must destroy all 4 preview iframes');
+
+      const heroBgAfterPromote = await page.evaluate(() => {
+        const f = document.getElementById('dual-frame-desktop');
+        return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor;
+      });
+      assert.notEqual(heroBgAfterPromote, 'rgb(231, 220, 200)', 'Promoted Compass direction must remain applied on hero');
+
+      // Tweak one Tune slider AFTER Promote -> must keep promoted Compass hero ground intact (not wipe it!)
+      await page.click('#tune-toggle');
+      await page.locator('#mood-display').evaluate((el) => {
+        el.value = '1.08';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForTimeout(100);
+      const heroBgAfterTune = await page.evaluate(() => {
+        const f = document.getElementById('dual-frame-desktop');
+        return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor;
+      });
+      assert.equal(heroBgAfterTune, heroBgAfterPromote, 'Tweaking one Tune dial after Promote must compose on top of promoted Compass ground');
+
+      // Reset clears both Tune and promoted Compass cleanly back to original [data-ground="kraft"]
+      await page.click('#mood-reset');
+      await page.waitForFunction(() => {
+        const f = document.getElementById('dual-frame-desktop');
+        return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor === 'rgb(231, 220, 200)';
+      });
+      await page.click('#tune-close');
+
+      // 4. Slow-mo persists across Dual -> 390px single switch; Pause motion (P) records paused:true; Pin records viewport.width=390!
+      await page.click('[data-motion-speed="0.25"]');
+      await page.click('[data-w="390"]');
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentWindow?.__hardenDiag?.timeScale === 0.25, { timeout: 6000 });
+      await page.waitForTimeout(260);
+      // Focus scrubber range, then scroll the iframe programmatically -> range value must still track scroll live!
+      await page.locator('#scrubber-range').focus();
+      await page.evaluate(() => {
+        const w = document.getElementById('review-frame').contentWindow;
+        const max = Math.max(1, w.document.documentElement.scrollHeight - w.innerHeight);
+        w.scrollTo({ top: Math.round(max * 0.45), behavior: 'instant' });
+      });
+      await page.waitForFunction(() => Number(document.getElementById('scrubber-range')?.value) >= 35, { timeout: 4000 });
+
+      // Press P to pause motion, then Pin this frame -> motionSpec.paused === true AND viewport.width === 390!
+      await page.click('#inspect-btn');
+      await page.click('[data-cmd="pause-motion"]');
+      await page.click('#scrubber-pin-btn');
+      await page.waitForSelector('#comment-composer', { state: 'visible' });
+      await page.click('#comment-save');
+      await page.waitForSelector('.note-card[data-kind="motion"] .motion-filmstrip');
+      // Wait for real 5-frame filmstrip capture
+      await page.waitForFunction(() => {
+        const imgs = Array.from(document.querySelectorAll('.note-card[data-kind="motion"] .motion-filmstrip img'));
+        return imgs.length === 5 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+      }, { timeout: 25000 });
+      const pinnedStore = readStore(storePath);
+      const pinnedMotion = pinnedStore.comments.find((c) => c.kind === 'motion');
+      assert.equal(pinnedMotion.viewport.width, 390, 'Pin in 390px single mode must capture 390px viewport, not stale 1440px');
+      assert.equal(pinnedMotion.motionSpec.paused, true, 'Pin while paused must persist motionSpec.paused: true');
+
+      // 5. Clicking a filmstrip frame from Site view returns to Page view and scrubs cleanly!
+      await page.click('#view-site-btn');
+      await page.waitForSelector('#motion-scrubber', { state: 'hidden' });
+      await page.click('.note-card[data-kind="motion"] .motion-frame-btn >> nth=0');
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+
+      // 6. Non-scrollable short page (/short/) displays "static" and Play does not run a fake sweep
+      await page.click('#route-label');
+      await page.fill('#route-input', '/short/');
+      await page.click('#route-form button[type="submit"]');
+      await page.waitForFunction(() => document.getElementById('scrubber-sec-label')?.textContent === 'static', { timeout: 6000 });
+      await page.click('#scrubber-play-btn');
+      assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'false', 'Play must not run fake sweep on non-scrollable 0px page');
 
       assert.deepEqual(errors, []);
     } finally {

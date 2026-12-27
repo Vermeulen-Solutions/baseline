@@ -1531,20 +1531,44 @@
       const cssLines = [];
       if (rootVars.length) cssLines.push(`:root { ${rootVars.join(' ')} }`);
       if (mood.compass === true && mood.colors && typeof mood.colors === 'object') {
+        const safeHex = (val) => (/^#[0-9a-f]{6}$/i.test(String(val ?? '')) ? String(val) : '');
+        const pageBg = safeHex(mood.colors['--color-page']);
+        const textCol = safeHex(mood.colors['--color-text']);
+        const mutedCol = safeHex(mood.colors['--color-muted']);
+        const surfaceBg = safeHex(mood.colors['--color-surface']);
+        const borderCol = safeHex(mood.colors['--color-border']);
+        const actBg = safeHex(mood.colors['--color-action']);
+        const onAct = safeHex(mood.colors['--color-on-action']);
+        if (rootVars.length) {
+          cssLines.push(`html[data-surface], html[data-palette] { ${rootVars.join(' ')} }`);
+        }
         const bodyProps = [];
-        if (mood.colors['--color-page']) bodyProps.push(`background-color: ${mood.colors['--color-page']} !important;`);
-        if (mood.colors['--color-text']) bodyProps.push(`color: ${mood.colors['--color-text']} !important;`);
-        if (bodyProps.length) cssLines.push(`body { ${bodyProps.join(' ')} }`);
-        const surfaceBg = mood.colors['--color-surface'];
-        const borderCol = mood.colors['--color-border'];
+        if (pageBg) bodyProps.push(`background-color: ${pageBg} !important;`);
+        if (textCol) bodyProps.push(`color: ${textCol} !important;`);
+        if (bodyProps.length) cssLines.push(`html, body { ${bodyProps.join(' ')} }`);
+        // Override named [data-ground] / [data-surface] hero and bands so real Baseline pages diverge across all 4 cards.
+        const heroVars = [];
+        if (pageBg) heroVars.push(`--ground-bg: ${pageBg} !important;`, `--color-surface: ${pageBg} !important;`, `background-color: ${pageBg} !important;`);
+        if (textCol) heroVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+        if (mutedCol) heroVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+        if (borderCol) heroVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (heroVars.length) {
+          cssLines.push(`:where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-ground], :where(main > section:first-of-type, main > [data-ground]:first-child, main > [data-surface]:first-child, body > header)[data-surface] { ${heroVars.join(' ')} }`);
+        }
+        const bandVars = [];
+        if (surfaceBg) bandVars.push(`--ground-bg: ${surfaceBg} !important;`, `--color-surface: ${surfaceBg} !important;`, `background-color: ${surfaceBg} !important;`);
+        if (textCol) bandVars.push(`--ground-text: ${textCol} !important;`, `--color-text: ${textCol} !important;`, `color: ${textCol} !important;`);
+        if (mutedCol) bandVars.push(`--ground-muted: ${mutedCol} !important;`, `--color-muted: ${mutedCol} !important;`);
+        if (borderCol) bandVars.push(`--ground-border: ${borderCol} !important;`, `--color-border: ${borderCol} !important;`);
+        if (bandVars.length) {
+          cssLines.push(`:where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-ground], :where(main > section:not(:first-of-type), main > [data-ground]:not(:first-child), main > [data-surface]:not(:first-child))[data-surface] { ${bandVars.join(' ')} }`);
+        }
         if (surfaceBg || borderCol) {
           const surfProps = [];
           if (surfaceBg) surfProps.push(`background-color: ${surfaceBg} !important;`);
           if (borderCol) surfProps.push(`border-color: ${borderCol} !important;`);
           cssLines.push(`:where(article, .card, [data-surface="elevated"], [data-surface="card"]) { ${surfProps.join(' ')} }`);
         }
-        const actBg = mood.colors['--color-action'];
-        const onAct = mood.colors['--color-on-action'];
         if (actBg) {
           cssLines.push(`:where(a.btn, button.btn, .cta, [data-action="primary"]) { background-color: ${actBg} !important; border-color: ${actBg} !important;${onAct ? ` color: ${onAct} !important;` : ''} }`);
         }
@@ -1765,8 +1789,10 @@
       }
       const hasMotionRuntime = Boolean(
         window.__baselineMotion
+        || window.gsap
         || window.smoothScroll
         || rootEl?.dataset?.motionReady === 'true'
+        || rootEl?.classList?.contains('motion-prep')
         || rootEl?.classList?.contains('lenis')
         || document.querySelector('[data-motion-opening], [data-z-sandwich], [data-shader-surface], [data-curtain-stack]'),
       );
@@ -3993,9 +4019,34 @@
         }
       };
 
+      let lastMotionMetrics = '';
+      let motionInfoTimer = 0;
+      const scheduleMotionInfo = (force = false) => {
+        if (!this._shellHosted) return;
+        const rootEl = document.documentElement;
+        const sig = `${window.innerWidth}x${window.innerHeight}:${rootEl?.scrollHeight || 0}`;
+        if (!force && sig === lastMotionMetrics) return;
+        lastMotionMetrics = sig;
+        if (motionInfoTimer) window.clearTimeout(motionInfoTimer);
+        motionInfoTimer = window.setTimeout(() => {
+          motionInfoTimer = 0;
+          this._postMotionInfo();
+        }, 80);
+      };
       const onScrollOrResize = () => {
         if (this._drag?.active) updateRegionDragBox(this._drag);
         this._scheduleLayout();
+      };
+      const onResizeMetrics = () => {
+        onScrollOrResize();
+        scheduleMotionInfo(false);
+      };
+      const onMotionReady = () => {
+        onScrollOrResize();
+        if (Math.abs((this.state?.motionSpeed ?? 1) - 1) > 0.005) {
+          this._setMotionSpeed(this.state.motionSpeed);
+        }
+        scheduleMotionInfo(true);
       };
       const onRouteChange = () => {
         this.state.activeId = null;
@@ -4004,6 +4055,7 @@
         this._setSendPopover(false);
         this._closeComposer();
         this._renderAll();
+        scheduleMotionInfo(true);
       };
 
       window.addEventListener('pointermove', onPointerMove, true);
@@ -4017,19 +4069,20 @@
       window.addEventListener('keyup', onKeyUp, true);
       window.addEventListener('blur', onWinBlur);
       window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
-      window.addEventListener('resize', onScrollOrResize, { passive: true });
+      window.addEventListener('resize', onResizeMetrics, { passive: true });
       window.addEventListener('baseline:lenis', onScrollOrResize);
-      window.addEventListener('baseline:motion-ready', onScrollOrResize);
+      window.addEventListener('baseline:motion-ready', onMotionReady);
       window.addEventListener('popstate', onRouteChange);
       document.addEventListener('astro:page-load', onRouteChange);
 
       let ro = null;
       if (typeof ResizeObserver !== 'undefined') {
-        ro = new ResizeObserver(onScrollOrResize);
+        ro = new ResizeObserver(onResizeMetrics);
         ro.observe(document.documentElement);
       }
 
       this._cleanupGlobal = () => {
+        if (motionInfoTimer) { window.clearTimeout(motionInfoTimer); motionInfoTimer = 0; }
         window.removeEventListener('pointermove', onPointerMove, true);
         window.removeEventListener('pointerdown', onPointerDownCapture, true);
         window.removeEventListener('mousedown', onPointerDownCapture, true);
@@ -4041,9 +4094,9 @@
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onWinBlur);
         window.removeEventListener('scroll', onScrollOrResize, true);
-        window.removeEventListener('resize', onScrollOrResize);
+        window.removeEventListener('resize', onResizeMetrics);
         window.removeEventListener('baseline:lenis', onScrollOrResize);
-        window.removeEventListener('baseline:motion-ready', onScrollOrResize);
+        window.removeEventListener('baseline:motion-ready', onMotionReady);
         window.removeEventListener('popstate', onRouteChange);
         document.removeEventListener('astro:page-load', onRouteChange);
         if (ro) ro.disconnect();
@@ -4322,29 +4375,12 @@
         } catch {}
       };
       applyAnimRate();
-      // Scale Baseline CSS duration tokens and catch newly-started CSS transitions/animations cleanly.
+      // Catch newly-started CSS transitions and @keyframes animations cleanly via WAAPI playbackRate
+      // without mutating :root --duration-* custom properties (which would double-slow var(--duration-*)
+      // transitions to speed^2 and corrupt Tune slider readings).
       const existingSlowStyle = document.querySelector('style[data-baseline-review-slowmo]');
+      if (existingSlowStyle) existingSlowStyle.remove();
       if (Math.abs(next - 1) > 0.005) {
-        if (!this._baseDurationTokens && typeof window.getComputedStyle === 'function') {
-          const cs = window.getComputedStyle(document.documentElement);
-          this._baseDurationTokens = {};
-          for (const tok of ['--duration-fast', '--duration-normal', '--duration-slow', '--duration-stage']) {
-            const raw = cs.getPropertyValue(tok).trim();
-            const m = /^(\d*\.?\d+)(ms|s)$/i.exec(raw);
-            if (m) this._baseDurationTokens[tok] = { num: Number(m[1]), unit: m[2].toLowerCase() };
-          }
-        }
-        const scaledDecls = [];
-        for (const [tok, spec] of Object.entries(this._baseDurationTokens || {})) {
-          const scaled = Math.round((spec.num / next) * 100) / 100;
-          scaledDecls.push(`${tok}: ${scaled}${spec.unit} !important;`);
-        }
-        if (scaledDecls.length && document.head) {
-          const styleEl = existingSlowStyle || document.createElement('style');
-          styleEl.setAttribute('data-baseline-review-slowmo', '');
-          styleEl.textContent = `:root { ${scaledDecls.join(' ')} }`;
-          if (!styleEl.isConnected) document.head.appendChild(styleEl);
-        }
         if (!this._onSlowMoAnimStart) {
           this._onSlowMoAnimStart = (ev) => {
             const t = ev.target;
@@ -4361,7 +4397,6 @@
           document.addEventListener('animationstart', this._onSlowMoAnimStart, true);
         }
       } else {
-        if (existingSlowStyle) existingSlowStyle.remove();
         if (this._onSlowMoAnimStart) {
           document.removeEventListener('transitionrun', this._onSlowMoAnimStart, true);
           document.removeEventListener('animationstart', this._onSlowMoAnimStart, true);
