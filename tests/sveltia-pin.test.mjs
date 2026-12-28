@@ -64,7 +64,22 @@ test('rewriting the pin changes only the URL version and the integrity value', (
   assert.throws(() => rewriteSveltiaPin(fixture, { version: 'latest', integrity }), /Refusing/);
   assert.throws(() => rewriteSveltiaPin(fixture, { version: '1.10.0', integrity: 'sha256-abc' }), /malformed/);
   assert.equal(rewriteGuideVersion(guide, '1.10.0'), guide.replace('**1.2.3**', '**1.10.0**'));
+  const guideWithHistory = `${guide}\nSince Sveltia **1.0.0**, extra tools exist; Sveltia **1.1.0** fixed a bug.\n`;
+  assert.equal(
+    rewriteGuideVersion(guideWithHistory, '1.10.0'),
+    `${guide.replace('**1.2.3**', '**1.10.0**')}\nSince Sveltia **1.0.0**, extra tools exist; Sveltia **1.1.0** fixed a bug.\n`,
+  );
   assert.throws(() => rewriteGuideVersion('No version here.', '1.10.0'), /found 0/);
+  assert.throws(() => rewriteGuideVersion(`${guide}\n${guide}`, '1.10.0'), /found 2/);
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const realHtml = readFileSync(path.join(repoRoot, SVELTIA_ADMIN_HTML), 'utf8');
+  const realGuide = readFileSync(path.join(repoRoot, SVELTIA_GUIDE), 'utf8');
+  const pinnedVersion = parseSveltiaPin(realHtml).version;
+  assert.match(realGuide, new RegExp(`The admin HTML pins Sveltia \\*\\*${pinnedVersion.replaceAll('.', '\\.')}\\*\\*`));
+  const rewrittenRealGuide = rewriteGuideVersion(realGuide, '9.9.9');
+  assert.match(rewrittenRealGuide, /The admin HTML pins Sveltia \*\*9\.9\.9\*\*/);
+  assert.equal(rewrittenRealGuide.replace('The admin HTML pins Sveltia **9.9.9**', `The admin HTML pins Sveltia **${pinnedVersion}**`), realGuide);
 });
 
 test('the gate exception follows the page only while it still matches the reviewed bytes', () => {

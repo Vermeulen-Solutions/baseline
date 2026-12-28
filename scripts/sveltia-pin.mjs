@@ -25,7 +25,7 @@ export const GATE_EXCEPTIONS = 'audit/design-gate-exceptions.json';
 const VERSION = /^\d+\.\d+\.\d+$/;
 const SCRIPT_TAG = /<script\b[^>]*\bsrc="https:\/\/unpkg\.com\/@sveltia\/cms@([^/"]+)\/dist\/sveltia-cms\.js"[^>]*>/g;
 const INTEGRITY = /\bintegrity="(sha384-[A-Za-z0-9+/]{64})"/;
-const GUIDE_VERSION = /(Sveltia \*\*)(\d+\.\d+\.\d+)(\*\*)/g;
+const GUIDE_VERSION = /(The admin HTML pins Sveltia \*\*)(\d+\.\d+\.\d+)(\*\*)/g;
 
 export const scriptUrl = version => `https://unpkg.com/${SVELTIA_PACKAGE}@${version}/dist/sveltia-cms.js`;
 export const mirrorUrl = version => `https://cdn.jsdelivr.net/npm/${SVELTIA_PACKAGE}@${version}/dist/sveltia-cms.js`;
@@ -74,7 +74,7 @@ export function rewriteSveltiaPin(html, { version, integrity }) {
 export function rewriteGuideVersion(markdown, version) {
   if (!VERSION.test(version ?? '')) throw new Error(`Refusing to name Sveltia CMS version ${JSON.stringify(version)}`);
   const found = [...String(markdown).matchAll(GUIDE_VERSION)].length;
-  if (found !== 1) throw new Error(`Expected the Sveltia guide to name the pinned version once as Sveltia **x.y.z**, found ${found}`);
+  if (found !== 1) throw new Error(`Expected the Sveltia guide to name the pinned version once as "The admin HTML pins Sveltia **x.y.z**", found ${found}`);
   return String(markdown).replace(GUIDE_VERSION, (_, before, _old, after) => `${before}${version}${after}`);
 }
 
