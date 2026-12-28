@@ -1,12 +1,11 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAPTURE_DIR_NAME, STRESS_PRESETS, VALID_ROUND_ID_RE, captureCommentCrop, captureMotionFilmstrip, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCaptureMood, sanitizeCapturePath, writeRoundSnapshot } from './review-capture.mjs';
+import { CAPTURE_DIR_NAME, VALID_ROUND_ID_RE, captureCommentCrop, captureMotionFilmstrip, captureRouteThumbnail, normalizeStressPreset, pruneRoundSnapshots, resolveRoundSnapshotPath, sanitizeCaptureMood, sanitizeCapturePath, writeRoundSnapshot } from './review-capture.mjs';
 import {
-  REMIX_INTENT_TAGS,
   dealVariantGrammars,
   isValidRemixId,
   isValidVariantKey,
@@ -22,15 +21,15 @@ import {
   sanitizeAssumptionDecisionInput,
   sanitizeLearningInput,
   sanitizeRetirementInput,
-  suggestLearnings,
 } from './review-learnings.mjs';
-import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, probeRouteStatuses, discoverProxyPages } from './review-overview.mjs';
-import { ALLOWED_STATUSES, CLIENT_ALLOWED_COMMENT_KINDS, CLIENT_ALLOWED_DIRECTIONS, WAIT_HEARTBEAT_FILE, isActiveStatus, nextStoreTimestamp, readStore, writeStore, sanitizeSendInput, sanitizeCommentInput, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeAgentActivity, readWaitHeartbeat, normalizeRoute, updateComments, applyCommentStatusTransition, readDiagnostics, redactCommentForClient, redactStoreForClient } from './review-store.mjs';
+import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, probeRouteStatuses, discoverProxyPages } from './review-overview.mjs';
+import { ALLOWED_STATUSES, CLIENT_ALLOWED_COMMENT_KINDS, CLIENT_ALLOWED_DIRECTIONS, WAIT_HEARTBEAT_FILE, isActiveStatus, nextStoreTimestamp, readStore, writeStore, sanitizeSendInput, sanitizeCommentInput, sanitizeSettledInput, sanitizeRoundInput, readWaitHeartbeat, normalizeRoute, readDiagnostics, redactCommentForClient, redactStoreForClient } from './review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
 const OVERLAY_DIR = fileURLToPath(new URL('./', import.meta.url));
 
+const OVERLAY_CSS_MARKER = '/*__BR_OVERLAY_CSS__*/\'\'';
 const OVERLAY_MODULES = Object.freeze([
   ['/*__BR_OVERLAY_DOM__*/', 'review-overlay-dom.js'],
   ['/*__BR_OVERLAY_STRESS__*/', 'review-overlay-stress.js'],
@@ -47,9 +46,15 @@ const OVERLAY_MODULES = Object.freeze([
 /** Assembles the single browser bundle served at `/__review/overlay.js` from sibling CSS/helper/feature files. */
 export function loadOverlayBundle() {
   const css = readFileSync(path.join(OVERLAY_DIR, 'review-overlay.css'), 'utf8');
-  let bundle = readFileSync(path.join(OVERLAY_DIR, 'review-overlay.js'), 'utf8')
-    .replace('/*__BR_OVERLAY_CSS__*/\'\'', () => JSON.stringify(css));
+  let bundle = readFileSync(path.join(OVERLAY_DIR, 'review-overlay.js'), 'utf8');
+  if (!bundle.includes(OVERLAY_CSS_MARKER)) {
+    throw new Error(`review-overlay.js is missing CSS placeholder ${OVERLAY_CSS_MARKER}`);
+  }
+  bundle = bundle.replace(OVERLAY_CSS_MARKER, () => JSON.stringify(css));
   for (const [marker, rel] of OVERLAY_MODULES) {
+    if (!bundle.includes(marker)) {
+      throw new Error(`review-overlay.js is missing module placeholder ${marker} for ${rel}`);
+    }
     const part = readFileSync(path.join(OVERLAY_DIR, rel), 'utf8');
     bundle = bundle.replace(marker, () => part);
   }

@@ -1,66 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { randomInt } from 'node:crypto';
-import { createServer, request as httpRequest } from 'node:http';
-import { connect as netConnect } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
 import {
   parseArgs,
-  resolveRequest,
-  isLoopbackProxyUrl,
-  isLoopbackHost,
-  isLoopbackOrigin,
-  injectOverlay,
-  stripAstroDevToolbar,
-  normalizeSourcePath,
-  relaxLoopbackCsp,
   emptyStore,
   readStore,
   writeStore,
   formatText,
-  listHtmlPages,
-  openBrowserCommand,
-  safeShellPath,
   renderReviewShell,
   loadShellCssBundle,
   loadShellClientBundle,
-  sanitizeStyles,
   sanitizeCommentInput,
-  sanitizeSendInput,
-  sanitizeDna,
-  sanitizeSettledInput,
-  sanitizeLayoutGrammars,
-  sanitizeFocalSpec,
-  sanitizeCompassSpec,
-  computeMotionFilmstripStops,
-  sanitizeMotionSpec,
-  COMPASS_NUDGES,
-  dealVariantGrammars,
-  formatDnaLine,
-  sanitizeRoundHtml,
-  writeRoundSnapshot,
-  resolveRoundSnapshotPath,
-  extractSitemapPaths,
-  extractNavPaths,
-  normalizeRoutesList,
-  routeToUrlPath,
-  filterOverviewCards,
-  applyTokenToCssFile,
-  applyCopyFromComment,
-  applyFocalFromComment,
-  WAIT_HEARTBEAT_FILE,
-  waitHeartbeatPathFor,
-  readWaitHeartbeat,
-  writeWaitHeartbeat,
-  clearWaitHeartbeat,
-  isProcessAlive,
-  TOKEN_SCOPES,
-  sanitizeTurnaround,
   loadOverlayBundle,
   createReviewServer,
   readReviewContext,
@@ -80,36 +40,10 @@ import {
   normalizeImportedFindings,
   readDiagnostics,
   writeDiagnostics,
-  CLIENT_TOKEN_COOKIE,
-  CLIENT_ALLOWED_COMMENT_KINDS,
-  CLIENT_ALLOWED_DIRECTIONS,
-  generateClientToken,
-  verifyClientToken,
-  parseCookies,
-  normalizeClientHost,
-  isAllowedHost,
-  isAllowedOrigin,
-  stripClientTokenCookie,
-  isClientBlockedSitePath,
-  normalizeClientLang,
-  renderClientAccessDeniedPage,
-  redactCommentForClient,
-  redactStoreForClient,
 } from '../scripts/design-review.mjs';
 import { validateRecord } from '../scripts/check-art-direction.mjs';
-import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
-import {
-  checkVariantQuality,
-  checkVariantResponsiveness,
-  cleanVariants,
-  listVariantManifests,
-  publishVariant,
-  readVariantBundle,
-  recordVariantDecision,
-  sanitizeVariantHtml,
-  scopeVariantCss,
-} from '../scripts/lib/review-variants.mjs';
-import { SCRIPT, sendRawHttp, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
+import { publishVariant, recordVariantDecision } from '../scripts/lib/review-variants.mjs';
+import { SCRIPT, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
 
 test('review shell splitters and overlay expose keyboard, IME, cancel and scroll-coord contracts', () => {
   const shellHtml = renderReviewShell({ path: '/', width: 768, compareUrl: 'http://127.0.0.1:4321' });

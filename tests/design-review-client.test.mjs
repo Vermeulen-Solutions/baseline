@@ -1,92 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { randomInt } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
 import {
   parseArgs,
-  resolveRequest,
-  isLoopbackProxyUrl,
-  isLoopbackHost,
-  isLoopbackOrigin,
-  injectOverlay,
-  stripAstroDevToolbar,
-  normalizeSourcePath,
-  relaxLoopbackCsp,
   emptyStore,
   readStore,
   writeStore,
   formatText,
-  listHtmlPages,
-  openBrowserCommand,
-  safeShellPath,
   renderReviewShell,
-  loadShellCssBundle,
-  loadShellClientBundle,
-  sanitizeStyles,
   sanitizeCommentInput,
-  sanitizeSendInput,
-  sanitizeDna,
-  sanitizeSettledInput,
-  sanitizeLayoutGrammars,
-  sanitizeFocalSpec,
-  sanitizeCompassSpec,
-  computeMotionFilmstripStops,
-  sanitizeMotionSpec,
-  COMPASS_NUDGES,
-  dealVariantGrammars,
-  formatDnaLine,
-  sanitizeRoundHtml,
-  writeRoundSnapshot,
-  resolveRoundSnapshotPath,
-  extractSitemapPaths,
-  extractNavPaths,
-  normalizeRoutesList,
-  routeToUrlPath,
-  filterOverviewCards,
-  applyTokenToCssFile,
-  applyCopyFromComment,
-  applyFocalFromComment,
-  WAIT_HEARTBEAT_FILE,
-  waitHeartbeatPathFor,
-  readWaitHeartbeat,
-  writeWaitHeartbeat,
-  clearWaitHeartbeat,
-  isProcessAlive,
-  TOKEN_SCOPES,
-  sanitizeTurnaround,
-  loadOverlayBundle,
   createReviewServer,
-  readReviewContext,
-  resolveContextAsset,
-  parseDeclaredGrounds,
-  detectPlatformProfile,
-  findNearestToken,
-  SCALE_TOKEN_NAMES,
-  DEFAULT_SECTION_SUGGESTIONS,
-  applyApprovedLearning,
-  applyAssumptionDecision,
-  applyRuleRetirement,
-  sanitizeAssumptionDecisionInput,
-  sanitizeLearningInput,
-  suggestLearnings,
-  validateNonMotifCraftInstinct,
-  normalizeImportedFindings,
-  readDiagnostics,
-  writeDiagnostics,
   CLIENT_TOKEN_COOKIE,
-  CLIENT_ALLOWED_COMMENT_KINDS,
-  CLIENT_ALLOWED_DIRECTIONS,
   generateClientToken,
   verifyClientToken,
   parseCookies,
-  normalizeClientHost,
   isAllowedHost,
   isAllowedOrigin,
   stripClientTokenCookie,
@@ -96,20 +28,7 @@ import {
   redactCommentForClient,
   redactStoreForClient,
 } from '../scripts/design-review.mjs';
-import { validateRecord } from '../scripts/check-art-direction.mjs';
-import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
-import {
-  checkVariantQuality,
-  checkVariantResponsiveness,
-  cleanVariants,
-  listVariantManifests,
-  publishVariant,
-  readVariantBundle,
-  recordVariantDecision,
-  sanitizeVariantHtml,
-  scopeVariantCss,
-} from '../scripts/lib/review-variants.mjs';
-import { SCRIPT, sendRawHttp, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
+import { SCRIPT } from './lib/design-review-helpers.mjs';
 
 test('Pass C unit: parseArgs client mode/share flags, authorName formatting, redaction, and token/host/origin guards', () => {
   // CLI args
@@ -814,21 +733,24 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(frState.vpButtons, ['Les deux', 'Ordinateur', 'Téléphone']);
       assert.equal(frState.approve, 'Valider');
       assert.equal(frState.refine, 'À modifier');
-      const frRefineFit1440 = await page.evaluate(() => {
-        const btn = document.getElementById('client-refine-btn');
-        const r = btn.getBoundingClientRect();
-        return { height: r.height, scrollHeight: btn.scrollHeight, clientHeight: btn.clientHeight, scrollWidth: btn.scrollWidth, clientWidth: btn.clientWidth };
+      const measureVerdictPills = () => page.evaluate(() => {
+        const measure = (id) => {
+          const btn = document.getElementById(id);
+          const r = btn.getBoundingClientRect();
+          return { width: r.width, height: r.height, scrollHeight: btn.scrollHeight, clientHeight: btn.clientHeight, scrollWidth: btn.scrollWidth, clientWidth: btn.clientWidth };
+        };
+        return { approve: measure('client-approve-btn'), refine: measure('client-refine-btn') };
       });
-      assert.ok(frRefineFit1440.scrollHeight <= frRefineFit1440.clientHeight + 1, `FR refine pill must not clip vertically at 1440px: ${JSON.stringify(frRefineFit1440)}`);
-      assert.ok(frRefineFit1440.height <= 36, `FR refine pill must stay single-line at 1440px, got ${frRefineFit1440.height}px`);
-      await page.setViewportSize({ width: 390, height: 844 });
-      const frRefineFit390 = await page.evaluate(() => {
-        const btn = document.getElementById('client-refine-btn');
-        const r = btn.getBoundingClientRect();
-        return { height: r.height, scrollHeight: btn.scrollHeight, clientHeight: btn.clientHeight };
-      });
-      assert.ok(frRefineFit390.scrollHeight <= frRefineFit390.clientHeight + 1, `FR refine pill must not clip vertically at 390px: ${JSON.stringify(frRefineFit390)}`);
-      assert.ok(frRefineFit390.height <= 36, `FR refine pill must stay single-line at 390px, got ${frRefineFit390.height}px`);
+      for (const [vpLabel, size] of [['1440px', { width: 1440, height: 900 }], ['390px', { width: 390, height: 844 }]]) {
+        await page.setViewportSize(size);
+        const pills = await measureVerdictPills();
+        for (const [key, m] of Object.entries(pills)) {
+          assert.ok(m.width > 0 && m.height >= 24, `FR ${key} pill must be visibly rendered at ${vpLabel}: ${JSON.stringify(m)}`);
+          assert.ok(m.height <= 36, `FR ${key} pill must stay single-line at ${vpLabel}, got ${m.height}px`);
+          assert.ok(m.scrollHeight <= m.clientHeight + 1, `FR ${key} pill must not clip vertically at ${vpLabel}: ${JSON.stringify(m)}`);
+          assert.ok(m.scrollWidth <= m.clientWidth + 1, `FR ${key} pill must not clip horizontally at ${vpLabel}: ${JSON.stringify(m)}`);
+        }
+      }
       await page.setViewportSize({ width: 1440, height: 900 });
       assert.equal(frState.send, 'Envoyer');
       assert.equal(frState.hasEmDash, false);

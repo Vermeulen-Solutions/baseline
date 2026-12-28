@@ -118,6 +118,19 @@ export const RETIRED = Object.freeze([
     dependencies: [],
     removal: 'Delete the retired external canvas skills, onboarding docs, canvas scripts/tests and their package.json scripts ("design:canvas-kit", "design:comments", "design:canvas-check"); use npm run design:review for browser-native design review instead.',
   },
+  {
+    commit: '234ad94c',
+    date: '2026-12-28',
+    title: 'Monolithic Studio Shell client, CSS, and design-review test files',
+    paths: [
+      'scripts/lib/review-shell-client.js',
+      'scripts/lib/review-shell.css',
+      'tests/design-review.test.mjs',
+    ],
+    mounts: [],
+    dependencies: [],
+    removal: 'Copy the modularized Studio Shell files (scripts/lib/review-http.mjs, scripts/lib/review-cli.mjs, scripts/lib/shell/*, scripts/lib/overlay/*) via npm run site:files -- --site <path> --apply, then delete the retired scripts/lib/review-shell-client.js, scripts/lib/review-shell.css, and (if present) tests/design-review.test.mjs monoliths.',
+  },
 ]);
 
 const readText = file => { try { return statSync(file).isFile() ? readFileSync(file, 'utf8') : null; } catch { return null; } };

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
-import { captureCommentCrop, captureMotionFilmstrip, sanitizeCapturePath } from './review-capture.mjs';
+import { captureCommentCrop, captureMotionFilmstrip } from './review-capture.mjs';
 import {
   cleanVariants,
   isValidRemixId,

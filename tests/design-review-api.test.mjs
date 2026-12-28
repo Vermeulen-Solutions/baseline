@@ -4,10 +4,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
 import {
   parseArgs,
@@ -19,7 +25,6 @@ import {
   stripAstroDevToolbar,
   normalizeSourcePath,
   relaxLoopbackCsp,
-  emptyStore,
   readStore,
   writeStore,
   formatText,
@@ -27,77 +32,26 @@ import {
   openBrowserCommand,
   safeShellPath,
   renderReviewShell,
-  loadShellCssBundle,
-  loadShellClientBundle,
   sanitizeStyles,
   sanitizeCommentInput,
   sanitizeSendInput,
-  sanitizeDna,
-  sanitizeSettledInput,
-  sanitizeLayoutGrammars,
-  sanitizeFocalSpec,
-  sanitizeCompassSpec,
-  computeMotionFilmstripStops,
-  sanitizeMotionSpec,
-  COMPASS_NUDGES,
-  dealVariantGrammars,
-  formatDnaLine,
-  sanitizeRoundHtml,
-  writeRoundSnapshot,
-  resolveRoundSnapshotPath,
   extractSitemapPaths,
   extractNavPaths,
   normalizeRoutesList,
   routeToUrlPath,
   filterOverviewCards,
   applyTokenToCssFile,
-  applyCopyFromComment,
-  applyFocalFromComment,
-  WAIT_HEARTBEAT_FILE,
-  waitHeartbeatPathFor,
-  readWaitHeartbeat,
-  writeWaitHeartbeat,
-  clearWaitHeartbeat,
-  isProcessAlive,
-  TOKEN_SCOPES,
-  sanitizeTurnaround,
   loadOverlayBundle,
   createReviewServer,
-  readReviewContext,
-  resolveContextAsset,
-  parseDeclaredGrounds,
-  detectPlatformProfile,
-  findNearestToken,
-  SCALE_TOKEN_NAMES,
-  DEFAULT_SECTION_SUGGESTIONS,
   applyApprovedLearning,
-  applyAssumptionDecision,
-  applyRuleRetirement,
-  sanitizeAssumptionDecisionInput,
-  sanitizeLearningInput,
-  suggestLearnings,
-  validateNonMotifCraftInstinct,
-  normalizeImportedFindings,
-  readDiagnostics,
-  writeDiagnostics,
-  CLIENT_TOKEN_COOKIE,
-  CLIENT_ALLOWED_COMMENT_KINDS,
-  CLIENT_ALLOWED_DIRECTIONS,
-  generateClientToken,
-  verifyClientToken,
-  parseCookies,
-  normalizeClientHost,
-  isAllowedHost,
-  isAllowedOrigin,
-  stripClientTokenCookie,
-  isClientBlockedSitePath,
-  normalizeClientLang,
-  renderClientAccessDeniedPage,
-  redactCommentForClient,
-  redactStoreForClient,
 } from '../scripts/design-review.mjs';
-import { validateRecord } from '../scripts/check-art-direction.mjs';
-import { buildNoCaptureUrl, computeCropRect, normalizeStressPreset, sanitizeCapturePath, thumbKeyFor } from '../scripts/lib/review-capture.mjs';
+import {
+  buildNoCaptureUrl,
+  computeCropRect,
+  normalizeStressPreset,
+  sanitizeCapturePath,
+  thumbKeyFor,
+} from '../scripts/lib/review-capture.mjs';
 import {
   checkVariantQuality,
   checkVariantResponsiveness,
@@ -109,7 +63,7 @@ import {
   sanitizeVariantHtml,
   scopeVariantCss,
 } from '../scripts/lib/review-variants.mjs';
-import { SCRIPT, sendRawHttp, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
+import { SCRIPT, sendRawHttp } from './lib/design-review-helpers.mjs';
 
 test('parseArgs validates serve modes, loopback proxy, ports and CLI subcommands', () => {
   const dirArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']);
