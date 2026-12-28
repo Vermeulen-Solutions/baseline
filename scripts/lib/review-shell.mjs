@@ -642,6 +642,10 @@ ${SHELL_CSS}
             <h3 class="sec-title">Send to agent</h3>
             <span class="size" id="send-meta"></span>
           </div>
+          <div class="agent-listener" id="agent-listener" data-listening="false" title="Start npm run design:review -- wait so your agent picks up feedback immediately">
+            <span class="agent-listener__dot" aria-hidden="true"></span>
+            <span class="agent-listener__text" id="agent-listener-text">No agent waiting</span>
+          </div>
           <div class="send-status" id="send-status" data-state="idle" role="status" aria-live="polite" hidden>
             <div class="send-status__row">
               <span class="send-status__dot" aria-hidden="true"></span>

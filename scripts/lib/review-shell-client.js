@@ -31,6 +31,8 @@
   const sendStatusElapsed = document.getElementById('send-status-elapsed');
   const sendStatusStep = document.getElementById('send-status-step');
   const sendStatusHint = document.getElementById('send-status-hint');
+  const agentListenerEl = document.getElementById('agent-listener');
+  const agentListenerText = document.getElementById('agent-listener-text');
   const resolvedRoundSection = document.getElementById('resolved-round-section');
   const resolvedRoundTitle = document.getElementById('resolved-round-title');
   const resolvedRoundCount = document.getElementById('resolved-round-count');
@@ -5405,7 +5407,7 @@
   };
 
   let roundStatusTimer = 0;
-  let roundStatusMeta = { state: 'idle', startMs: 0, lastActivityMs: 0 };
+  let roundStatusMeta = { state: 'idle', startMs: 0, lastActivityMs: 0, agentListening: false, sentWithoutListener: false };
 
   const formatElapsedMmSs = (ms) => {
     const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -5414,11 +5416,27 @@
     return mins + ':' + String(secs).padStart(2, '0');
   };
 
+  const formatShortDuration = (ms) => {
+    const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    if (totalSec < 60) return totalSec + 's';
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return mins + 'm ' + secs + 's';
+  };
+
   const syncRoundElapsedTick = () => {
-    const { state, startMs, lastActivityMs } = roundStatusMeta;
+    const { state, startMs, lastActivityMs, agentListening, sentWithoutListener, resolveMs } = roundStatusMeta;
     const isActive = state === 'working' || state === 'waiting';
     if (!isActive || !startMs) {
-      if (sendStatusElapsed) { sendStatusElapsed.hidden = true; sendStatusElapsed.textContent = ''; }
+      if (state === 'done' && Number.isFinite(resolveMs)) {
+        if (sendStatusElapsed) {
+          sendStatusElapsed.textContent = '· ' + formatShortDuration(resolveMs);
+          sendStatusElapsed.hidden = false;
+        }
+      } else if (sendStatusElapsed) {
+        sendStatusElapsed.hidden = true;
+        sendStatusElapsed.textContent = '';
+      }
       if (roundStatusElapsed) { roundStatusElapsed.hidden = true; roundStatusElapsed.textContent = ''; }
       if (sendStatusHint) { sendStatusHint.hidden = true; sendStatusHint.textContent = ''; }
       return;
@@ -5435,7 +5453,12 @@
     }
     if (sendStatusHint) {
       const quietMs = Math.max(0, now - (lastActivityMs || startMs));
-      if (quietMs > 60_000) {
+      if (state === 'waiting' && sentWithoutListener) {
+        sendStatusHint.textContent = agentListening
+          ? 'Agent is ready now, but started after you sent · click Send review again or ask your agent to run list.'
+          : 'No agent waiting when you sent · run npm run design:review -- wait or tell your agent to run design:review -- list.';
+        sendStatusHint.hidden = false;
+      } else if (quietMs > 60_000) {
         const quietMins = Math.max(1, Math.floor(quietMs / 60_000));
         sendStatusHint.textContent = state === 'working'
           ? ('Quiet for ' + quietMins + 'm+ · agent may still be editing files or running checks; check terminal if stuck.')
@@ -5450,6 +5473,20 @@
 
   const renderRoundStatus = (store) => {
     const s = store || lastStore;
+    const agentListening = s?.agentListening === true;
+    if (agentListenerEl && agentListenerText) {
+      agentListenerEl.dataset.listening = String(agentListening);
+      agentListenerText.textContent = agentListening ? 'Agent ready' : 'No agent waiting';
+      agentListenerEl.title = agentListening
+        ? 'Agent wait listener is active and will pick up Send immediately'
+        : 'No wait listener active · start npm run design:review -- wait so your agent picks up feedback immediately';
+    }
+    if (dockSend) {
+      dockSend.dataset.agentListening = String(agentListening);
+      dockSend.title = agentListening
+        ? 'Agent ready · review queued changes and send to agent'
+        : 'No agent waiting · run npm run design:review -- wait before sending';
+    }
     if (!sendStatusEl && !roundStatusEl) return;
     const all = Array.isArray(s?.comments) ? s.comments : [];
     const lastSentMs = s?.lastSentAt ? Date.parse(s.lastSentAt) : 0;
@@ -5560,7 +5597,17 @@
       }
     }
 
-    roundStatusMeta = { state, startMs: roundStartMs, lastActivityMs };
+    const sentWithoutListener = !hasNewerScopedDispatch
+      && lastSentMs > 0
+      && s?.lastSendHadListener === false;
+    const resolveMs = state === 'done'
+      && s?.turnaround?.sentAt
+      && s?.lastSentAt
+      && s.turnaround.sentAt === s.lastSentAt
+      && Number.isFinite(s.turnaround.sendToResolveMs)
+      ? s.turnaround.sendToResolveMs
+      : null;
+    roundStatusMeta = { state, startMs: roundStartMs, lastActivityMs, agentListening, sentWithoutListener, resolveMs };
     if (roundStatusTimer) {
       window.clearInterval(roundStatusTimer);
       roundStatusTimer = 0;

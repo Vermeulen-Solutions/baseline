@@ -57,7 +57,7 @@ Switching back to **`Real`** restores the original DOM byte-for-byte with zero r
 
 Clicking an element, dragging across a region seam, or saving an inline copy edit (`Edit text`, locked strictly to leaf text elements so container sections cannot be wiped) adds a structured note card with exact `copy` before/after diffs, `design` token changes, `insert` placement, quick tag pills, **`Jump`**, **`Dismiss`**, and **`Resolve`**. On `emdash` profile sites, element and region note composers also include an **`Editable as CMS block`** (`promoteToBlock`) checkbox (omitted on `static` and `static-sveltia` profiles and cross-site `*` notes) so you can flag a section for promotion into a bounded EmDash CMS block ([site section kit](site-section-kit.md)). Comments trigger non-blocking Playwright crop captures (`?__br_nocap=1` suppresses pin badges during capture) saved under `audit/review-captures/`.
 
-When the agent hits an ambiguous layout or brand trade-off, it raises an explicit **`DOUBT -> PERSON`** question (`raise-doubt`). Open doubts surface at the top of **`Notes`** inside the **`Needs your call`** banner so you can pick an option or reply directly in context instead of answering buried chat prompts. A unified pre-`Send` manifest summarizes pending notes, Tune overrides, and section reorders alongside the overall verdict (**`Approve`**, **`On track`**, **`Refine`**, or **`Rethink`**) before waking your assistant over `/__review/events` SSE.
+When the agent hits an ambiguous layout or brand trade-off, it raises an explicit **`DOUBT -> PERSON`** question (`raise-doubt`). Open doubts surface at the top of **`Notes`** inside the **`Needs your call`** banner so you can pick an option or reply directly in context instead of answering buried chat prompts. A unified pre-`Send` manifest summarizes pending notes, Tune overrides, and section reorders alongside a live **`Agent ready`** / **`No agent waiting`** listener pill (backed by `design:review -- wait`'s PID-verified `.review-wait.json` heartbeat) and the overall verdict (**`Approve`**, **`On track`**, **`Refine`**, or **`Rethink`**) before waking your assistant over `/__review/events` SSE. If you click **`Send`** while no `wait` listener is active, `#send-status` shows an immediate actionable hint instead of waiting 60 seconds, and once a round finishes it records turnaround telemetry (`lastAckAt`, `lastProgressAt`, `lastResolvedAt`, and `turnaround` durations) directly in the review store.
 
 ![Notes tab showing Needs your call doubt pin, copy diff, element note, and pre-Send manifest](images/review-canvas-notes-v3.png)
 
@@ -120,8 +120,9 @@ npm run design:review -- wait --timeout 600
 # Read active comments and metadata (includes kind, source, mediaAssets, capture path)
 npm run design:review -- list
 
-# Update comment state
+# Update comment state and stream live step progress into #send-status
 npm run design:review -- ack <id> --note "Working on it"
+npm run design:review -- progress "Updating Hero.astro spacing"
 npm run design:review -- resolve <id> --note "Fixed in Hero.astro"
 npm run design:review -- dismiss <id> --note "Duplicate"
 
@@ -148,8 +149,14 @@ npm run design:review -- variant-publish --id ins-faq --key a --html faq.html --
 npm run design:review -- variants
 npm run design:review -- variant-clean --all
 
-# Preview or apply a single CSS custom property change (dry-run by default)
-npm run design:review -- apply-token --var --color-action --value "#0f766e" --file src/styles/global.css [--write]
+# Fast-path deterministic apply helpers (dry-run by default; --write applies, --resolve closes the pin)
+npm run design:review -- apply-copy <id> [--file <path>] [--line <n>] [--write] [--resolve]
+npm run design:review -- apply-focal <id> [--file <path>] [--line <n>] [--write] [--resolve]
+npm run design:review -- apply-token --var --color-page --value "#18181b" --file src/styles/global.css [--scope <theme|dark|light|root>] [--write]
 ```
+
+## Fast Inner-Loop protocol
+
+During live review rounds over `astro dev` (`--proxy`), agents keep turnaround fast by staying parked on `npm run design:review -- wait` (turning Studio Shell's listener badge to **`Agent ready`**), firing `ack` and `progress "<step>"` within two seconds of waking, applying mechanical copy, focal-point, and scoped token pins directly with `apply-copy`, `apply-focal`, and `apply-token --scope <theme|dark|light|root>` (exact commands print under `guide:` in `design:review -- list`), validating intermediate HMR iterations with fast `npm run check:css` and `npm run lint:templates` (~3s), and saving the full `npm run verify`, `npm run build`, `npm run audit:html`, and `npm run audit:ui` pass for `Approve` or final handoff.
 
 All screenshots on this page show a `Motion Tier: impression` Baseline showcase site served live through `design:review --proxy`. For the agent playbook on designing high-quality remixes, see [section-remix.md](../.agents/skills/site-art-direction/references/section-remix.md); for the full Stage 4 workflow, see [Art Direction Workflow](art-direction-workflow.md).

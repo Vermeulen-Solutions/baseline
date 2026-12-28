@@ -46,7 +46,8 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
   - `#5` Blind Multi-Grammar 3-up Remix: `<pass/findings>`
   - `#7` Focal Point & Real-Pixel Contrast: `<pass/findings>`
 - **Shell Chrome Screenshots (`<run>/shell-chrome/`):** `dual-default.png`, `compass-4up.png`, `round-curtain.png`, `remix-3up.png`, `motion-scrubber-1024.png`, `focal-inspector.png` — `<visual defects observed or clean>`
-- **Agent Handoff Clarity Audit (`design:review -- list` / `wait` / CLI):** `<clarity findings across compass, carry source-capture, focal props, motion tier, progress, apply-token --var, variant-publish UTF-8>`
+- **Agent Responsiveness & Turnaround Check:** `Agent ready` / `No agent waiting` live heartbeat `<pass/findings>`, immediate no-listener `Send` hint `<pass/findings>`, deterministic fast-path CLI (`apply-copy` / `apply-focal` / `apply-token --scope`) `<pass/findings>`, timings: `Send -> wake` `<ms>`, `Send -> ack` `<ms>`, `Send -> first progress` `<ms>`, `Send -> resolve` `<ms>`
+- **Agent Handoff Clarity Audit (`design:review -- list` / `wait` / CLI):** `<clarity findings across fast-path copy/focal/tune guides, compass, carry source-capture, focal props, motion tier, progress, apply-token --scope, variant-publish UTF-8>`
 - **Footprint Telemetry:** iframes after exiting Compass `<n>`, after exiting 3-up Remix `<n>`, `pageerror` `<n>`, `ResizeObserver loop` console errors `<n>`, HTTP `>= 400` `<n>`, store size `<bytes>`
 
 ## 6. Proposed PR fix plan (awaiting owner merge before Iteration <N+1>)

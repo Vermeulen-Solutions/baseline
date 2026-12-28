@@ -13,4 +13,6 @@ dist-fixtures/
 
 # Staged upstream proposals are local; commit managed-file provenance.
 .baseline/updates/
+audit/.review-wait.json
+audit/**/.review-wait.json
 
