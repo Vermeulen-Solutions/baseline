@@ -81,7 +81,7 @@ The setting applies to prerendered pages only. EmDash routes are server-rendered
 
 ## When the need is not listed
 
-Follow step 3 of [capability routing](../../site-art-direction/references/capability-routing.md), checking support on MDN or webstatus.dev before relying on a feature. Google Chrome's `modern-web-guidance` is a useful source to read for a specific pattern, but its guides assume vanilla HTML and its instructions do not override this project's. Keep its output as reference material only.
+Follow step 3 of [capability routing](../../site-art-direction/references/capability-routing.md), checking support on MDN or webstatus.dev before relying on a feature. Google Chrome's `modern-web-guidance` is a useful source to read for a specific pattern, and you can run the opt-in advisory scan `npm run audit:modern-web -- [path]` from a Baseline checkout to flag legacy web patterns; its guides assume vanilla HTML and do not override this project's shipped primitives or browser-support rules, so review its output as reference material only.
 
 ## Sources
 
