@@ -100,6 +100,8 @@ Read the site's AGENTS.md and use its checked-in skills. Provide purpose, audien
 
 Before client-specific visual implementation, your assistant judges references, builds the site's world from the client's own photographs and objects, and establishes the Art Direction Record in AGENTS.md; it then initializes the real site tokens and calibrates production components on the local styleguide. Hand over the client's photographs and their own words early: the design is taken from them. Your assistant follows the gate and the relevant steps in [the design workflow](art-direction-workflow.md). This replaces starter samples with choices based on the actual site brief. An optional [project brief](project-context.md), starting from [PRODUCT.example.md](../PRODUCT.example.md), can hold durable client context.
 
+Review concepts and live routes directly in your browser with `npm run design:review` (**Studio Shell v3**): inspect `1440px` and `390px` side by side, explore visual directions with the 4-up Taste Compass, settle one section's DNA and carry it across routes, compare blind `A/B/C` remixes and Round before/after wipe curtains, inspect photo focal points, or share a stripped `EN/FR` preview with a client via `--client-share` ([Design Canvas](design-canvas.md)). For standalone copy edits use the lightweight `site-copy` skill; for non-WordPress migrations use `site-migration`; for reusable agency components across client sites use `npm run patterns:sync` ([Pattern Packs](pattern-packs.md)); and for editor-assembled pages with post-handover field/block locks and MCP draft-only guards see [Bounded Site Section Kit](site-section-kit.md) and [Editor Experience](editor-experience.md).
+
 ## Local destinations
 
 Use the origin printed by `npm run dev`.
@@ -107,6 +109,7 @@ Use the origin printed by `npm run dev`.
 | Destination | Use |
 | --- | --- |
 | Public site | Preview the website |
+| Design Canvas (`npm run design:review -- serve --proxy <origin> --open`) | Live `1440px` + `390px` visual review, Taste Compass, blind remixes, copy diffs, and Client Review Mode (`--mode client` / `--client-share`) on every profile |
 | EmDash `/_emdash/admin` | CMS setup and content editing; EmDash profile only |
 | Component calibration path printed by Astro | Review typography, layout and specimens during development |
 | Sveltia `/admin/` | Git-based editing after repository/authentication setup; Sveltia profile only |

@@ -23,7 +23,7 @@ Before adding a new page archetype, collection, or custom interactive widget to 
 - Confirm first that an existing route cannot absorb the content ([Reuse or cut first](#reuse-or-cut-first)).
 - **EmDash:** an editorial page is content. Create it in the admin (Pages), or seed it when it must exist on every install. Give it its own SEO title and description (60 and 70 to 160 characters) and add it to the menu in the admin. Only a page with behaviour code (a calculator, an integration) becomes a route in `src/pages/`, using `Base.astro`.
 - **Static:** add a route in `src/pages/` that renders `Base.astro` with `title` and `description`; add it to `site.navigation` in `src/config/site.ts` and to `sitemap.xml.ts` when it is not generated from a collection.
-- Compose from the shipped primitives (`Section`, `Container`, `Grid`, `Card`, `Heading`) before writing new markup; one `<h1>` per page.
+- Compose from the shipped primitives (`Section`, `Container`, `Grid`, `Card`, `Heading`, and `SectionBlock` for bounded sections per `docs/site-section-kit.md`) before writing new markup; one `<h1>` per page.
 - **Check:** `check:quality` on the route (title, description, one `<h1>`, share image), and the link from the navigation.
 
 ## Rebrand
@@ -63,7 +63,7 @@ Before adding a new page archetype, collection, or custom interactive widget to 
 
 ## Add a component
 
-- Check the shipped primitives and the astro-site-design skill first ([Reuse or cut first](#reuse-or-cut-first)); reuse beats a near-duplicate. Prefer the platform: `<details>`, `<dialog>`, `popover`, a range input.
+- Check Baseline's shipped primitives (`Carousel`, `MegaMenu`, `Modal`/`Drawer`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `Disclosure`, `SectionBlock` in `astro-site-design/references/shipped-primitives.md`) and any configured agency pattern pack (`npm run patterns:sync`, `docs/pattern-packs.md`) first ([Reuse or cut first](#reuse-or-cut-first)); reuse beats a near-duplicate. Prefer the platform: `<details>`, `<dialog>`, `popover`, a range input.
 - Put site components in `src/components/`, style them with tokens only, give every interactive part a visible focus state and a 24×24 px target, and answer reduced motion. A Baseline-owned file is replaced by the next update: change a site copy instead, and expect `fleet:drift` to list it.
 - **Check:** `check:css`, the art-direction gate, `audit:ui` at phone and desktop widths, and `check:quality` (axe, target size, hidden first screen).
 

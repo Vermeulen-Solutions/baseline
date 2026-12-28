@@ -15,7 +15,14 @@ npm run check:dev-tools
 npm run preview
 ```
 
-Optional discovery: `npm run baseline:inspect -- --json` reports the installed profile, commands, skills, source entry points and declared core component props. See [project inspection](docs/project-inspection.md) for its read-only scope and limits. Run `npm run lint:templates` for Astro accessibility checks; `npm run verify` also retains script syntax, tokens, tests and type checking.
+Optional discovery: `npm run baseline:inspect -- --json` reports the installed profile, commands, skills, source entry points and declared core component props. Run `npm run baseline:index` to refresh `audit/project-index.md` before broad exploration. See [project inspection](docs/project-inspection.md) for its read-only scope and limits. Run `npm run lint:templates` for Astro accessibility checks; `npm run verify` also retains script syntax, tokens, tests and type checking.
+
+## Design Canvas, Pattern Packs, and Section Kit
+
+This static project ships the full **Studio Shell v3** browser review studio (`npm run design:review`), bounded section kit (`SectionBlock` in [docs/site-section-kit.md](docs/site-section-kit.md)), accessible interactive primitives (`Carousel`, `MegaMenu`, `Modal`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`), agency pattern pack sync (`npm run patterns:sync` in [docs/pattern-packs.md](docs/pattern-packs.md)), standalone copy editing (`site-copy`), and non-WordPress migration tooling (`site-migration`):
+
+- **Live visual review with your assistant:** start Astro with `BASELINE_SOURCE_LOC=1 npm run dev` (`$env:BASELINE_SOURCE_LOC = '1'; npm.cmd run dev` in Windows PowerShell), then launch `npm run design:review -- serve --proxy http://127.0.0.1:4321 --open` and ask your assistant to run `npm run design:review -- wait` (`Agent ready`). Use `Dual` `1440px`/`390px` view, the 4-up Taste Compass, `Settle section` & `Carry Across`, Round before/after wipe curtains, blind `A/B/C` remixes, focal-point & contrast inspection, and the 0%–100% Motion Scrubber (see `.agents/skills/site-art-direction/references/design-iteration.md` and the [Design Canvas guide](https://github.com/Vermeulen-Solutions/baseline/blob/main/docs/design-canvas.md)).
+- **Client Review Mode (`--client-share`):** share a stripped, localized (`EN | FR`) desktop and mobile preview over Cloudflare Tunnel with `npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share` plus `cloudflared tunnel --url http://127.0.0.1:4410` so clients can pin comments, suggest inline copy edits, and approve or request changes without seeing designer tools or source paths.
 
 ## Project context and resuming
 
