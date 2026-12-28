@@ -216,6 +216,7 @@
     "scripts/lib/review-shell.mjs",
     "scripts/lib/review-shell.css",
     "scripts/lib/review-shell-client.js",
+    "scripts/lib/review-client-mode.js",
     "scripts/lib/review-variants.mjs",
     "scripts/check-design-prompt.mjs",
     "scripts/check-artifact.mjs",

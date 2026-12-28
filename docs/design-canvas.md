@@ -155,6 +155,26 @@ npm run design:review -- apply-focal <id> [--file <path>] [--line <n>] [--write]
 npm run design:review -- apply-token --var --color-page --value "#18181b" --file src/styles/global.css [--scope <theme|dark|light|root>] [--write]
 ```
 
+## Client Review Mode (`?mode=client` and `--client-share`)
+
+When you want a client to review desktop and mobile previews directly without seeing designer tools, start `design:review` with `--mode client` (or open `http://127.0.0.1:4410/__review/shell?mode=client` locally) or share a tokenized preview over Cloudflare Tunnel with `--client-share`.
+
+```sh
+# Local client walkthrough (loopback only, no token required)
+npm run design:review -- serve --proxy http://127.0.0.1:4321 --mode client --open
+
+# Shareable client preview over Cloudflare Tunnel (prints a one-time tokenized URL)
+npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share
+cloudflared tunnel --url http://127.0.0.1:4410
+
+# Optional explicit secret and pinned tunnel hostname
+npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share --client-token <secret> --client-host preview.example.com
+```
+
+- **Stripped, localized (`EN | FR`) review surface:** hides `Harness`, `Tune`, `Remix`, `Layers`, `Inspect`, `Checks`, `CMS stress test`, `Explore/Harden`, `Rounds`, `Motion Scrubber`, `Focal`, `Taste Compass`, `⌘K`, `CMS block` toggles, agent listener badges, and all hidden designer shortcuts (`t`, `r`, `g`, `p`, `⌘K`). The top bar shows only a clean review label, `Page | Site` (clean route previews and open feedback counts only, without internal diagnostics or `Carry` buttons), page switcher, friendly viewports (`Both | Desktop | Phone`), `EN | FR` language switcher (`?lang=en|fr`), and `Send feedback` (`Envoyer`).
+- **Click to comment, suggest copy edits, and approve:** the bottom floating bar exposes only **Comment** (`Commenter`) and **Suggest copy edit** (`Suggérer un texte`). The right Feedback rail holds only the client's notes and copy suggestions, an optional reviewer name (`localStorage`), friendly verdict buttons (`Approve` / `Request changes`, French `Valider` / `Demander des ajustements`), an optional overall note, and `Send feedback` with a persistent confirmation banner (`Feedback sent. Thank you!` / `Retours envoyés. Merci !`). Every client pin and copy suggestion lands directly in `review-comments.json` with `author: "client"`, optional `authorName` (printed as `[client: Alice]` in `design:review -- list`), exact DOM selectors, and `.astro` source locations (`BASELINE_SOURCE_LOC=1`) ready for `design:review -- wait` and `apply-copy`.
+- **Strict `--client-share` security boundaries:** default loopback behavior without `--client-share` is unchanged. With `--client-share`, the server auto-generates a 24-byte URL-safe random token (`crypto.randomBytes(24).toString('base64url')`) unless `--client-token` is passed, verifies it with `crypto.timingSafeEqual`, exchanges `?token=<...>` for an `HttpOnly; SameSite=Lax; Path=/` cookie (`Secure` when `x-forwarded-proto: https`) via a `302` redirect that strips `token` from the URL bar, and returns `401` (or a clean localized access-required page on HTML requests) for missing or invalid tokens. Client sessions cannot escape `mode=client`, receive `403` on all internal endpoints (`/__review/context`, `/__review/variants*`, `/__review/learnings*`, `/__review/retirements*`, `/__review/assumptions*`, `/__review/settled*`, `/__review/rounds*`, `/__review/thumb*`, `/__review/progress`, `/__review/diagnostics`) and disallowed comment kinds or verdict directions, receive redacted `GET /__review/comments` and `/__review/events` SSE payloads (never leaking `.astro` `source` paths or internal agent state while preserving full metadata on disk for the local coding agent), enforce same-origin `Host`/`Origin` matching, and apply per-IP write rate limiting (`429 Too Many Requests`).
+
 ## Fast Inner-Loop protocol
 
 During live review rounds over `astro dev` (`--proxy`), agents keep turnaround fast by staying parked on `npm run design:review -- wait` (turning Studio Shell's listener badge to **`Agent ready`**), firing `ack` and `progress "<step>"` within two seconds of waking, applying mechanical copy, focal-point, and scoped token pins directly with `apply-copy`, `apply-focal`, and `apply-token --scope <theme|dark|light|root>` (exact commands print under `guide:` in `design:review -- list`), validating intermediate HMR iterations with fast `npm run check:css` and `npm run lint:templates` (~3s), and saving the full `npm run verify`, `npm run build`, `npm run audit:html`, and `npm run audit:ui` pass for `Approve` or final handoff.

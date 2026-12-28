@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 
 const SHELL_CSS = fs.readFileSync(new URL('./review-shell.css', import.meta.url), 'utf8');
+const CLIENT_SHELL_CSS = SHELL_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
 const SHELL_CLIENT_JS = fs.readFileSync(new URL('./review-shell-client.js', import.meta.url), 'utf8');
+const CLIENT_MODE_JS = fs.readFileSync(new URL('./review-client-mode.js', import.meta.url), 'utf8');
 const safeInlineJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 export function safeShellPath(value) {
@@ -15,8 +17,230 @@ export function safeShellPath(value) {
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const VALID_STRESS = new Set(['real', 'long-copy', 'short-copy', 'no-media', 'many-items', 'empty']);
 
-export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, view = 'page', density = '1440', stress = 'real', reviewMode = 'harden', compareUrl = '' } = {}) {
+export function normalizeClientLang(raw) {
+  return String(raw ?? '').trim().toLowerCase().startsWith('fr') ? 'fr' : 'en';
+}
+
+export function renderClientAccessDeniedPage({ lang = 'en' } = {}) {
+  const l = normalizeClientLang(lang);
+  const copy = l === 'fr'
+    ? {
+      title: 'Accès requis',
+      heading: 'Lien de revue non autorisé',
+      body: 'Ce lien de revue est incomplet ou expiré. Demandez un nouveau lien d\'aperçu à votre designer.',
+    }
+    : {
+      title: 'Access required',
+      heading: 'Review link required',
+      body: 'This review link is missing a valid access token or has expired. Ask your designer for a fresh preview link.',
+    };
+  return `<!doctype html>
+<html lang="${l}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escHtml(copy.title)}</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+      background: #09090b; color: #f4f4f5;
+      font: 400 15px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main {
+      max-width: 420px; width: 100%; padding: 28px; border-radius: 14px;
+      background: #16161a; border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    h1 { margin: 0 0 10px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+    p { margin: 0; color: #a1a1aa; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main role="main">
+    <h1>${escHtml(copy.heading)}</h1>
+    <p>${escHtml(copy.body)}</p>
+  </main>
+</body>
+</html>`;
+}
+
+function renderClientReviewShell({ path: targetPath, width, dual, view, density, lang }) {
+  const initLang = normalizeClientLang(lang);
+  const initView = view === 'site' ? 'site' : 'page';
+  const initDensity = ['1440', '390', 'both'].includes(String(density)) ? String(density) : '1440';
+  const isDual = Boolean(dual);
+  const w = Number(width) === 390 ? 390 : 1440;
+  const fr = initLang === 'fr';
+  const config = {
+    path: targetPath,
+    width: w,
+    dual: isDual,
+    view: initView,
+    density: initDensity,
+    reviewMode: 'client',
+    clientMode: true,
+    lang: initLang,
+  };
+  return `<!doctype html>
+<html lang="${initLang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${fr ? 'Revue du site' : 'Site review'} · ${escHtml(targetPath)}</title>
+  <style>
+${CLIENT_SHELL_CSS}
+    :root { --br-frame-width: ${w}px; }
+  </style>
+</head>
+<body data-rail="open" data-view="${initView}" data-review-mode="client" data-client-mode="true" data-lang="${initLang}">
+  <header class="bar bar--client" role="banner">
+    <div class="bar-left">
+      <span class="sse-dot" id="sse-dot" data-sse="live" title="${fr ? 'Connecté' : 'Connected'}"></span>
+      <span class="brand-title" id="client-brand">${fr ? 'Revue du site' : 'Site review'}</span>
+      <div class="seg" role="group" aria-label="${fr ? 'Vue' : 'View'}">
+        <button type="button" class="wbtn" id="view-page-btn" aria-pressed="${initView === 'page'}">Page</button>
+        <button type="button" class="wbtn" id="view-site-btn" aria-pressed="${initView === 'site'}">Site</button>
+      </div>
+      <button type="button" class="route" id="route-label" aria-expanded="false" aria-controls="route-pop" title="${fr ? 'Changer de page' : 'Switch page'}">${escHtml(targetPath)}</button>
+    </div>
+    <div class="bar-center">
+      <div class="seg" id="page-vp-seg" role="group" aria-label="${fr ? 'Format d\'affichage' : 'Preview size'}" ${initView === 'site' ? 'hidden' : ''}>
+        <button type="button" class="wbtn" id="dual-btn" aria-pressed="${isDual}">${fr ? 'Les deux' : 'Both'}</button>
+        <button type="button" class="wbtn" id="desktop-btn" aria-pressed="${!isDual && w === 1440}">${fr ? 'Ordinateur' : 'Desktop'}</button>
+        <button type="button" class="wbtn" id="phone-btn" aria-pressed="${!isDual && w === 390}">${fr ? 'Téléphone' : 'Phone'}</button>
+      </div>
+      <div class="seg" id="site-density-seg" role="group" aria-label="${fr ? 'Aperçus du site' : 'Site preview size'}" ${initView === 'site' ? '' : 'hidden'}>
+        <button type="button" class="wbtn" data-density="1440" aria-pressed="${initDensity === '1440'}">${fr ? 'Ordinateur' : 'Desktop'}</button>
+        <button type="button" class="wbtn" data-density="390" aria-pressed="${initDensity === '390'}">${fr ? 'Téléphone' : 'Phone'}</button>
+        <button type="button" class="wbtn" data-density="both" aria-pressed="${initDensity === 'both'}">${fr ? 'Les deux' : 'Both'}</button>
+      </div>
+    </div>
+    <div class="bar-right">
+      <div class="seg" id="lang-seg" role="group" aria-label="${fr ? 'Langue' : 'Language'}">
+        <button type="button" class="wbtn" id="lang-en-btn" data-lang="en" aria-pressed="${initLang === 'en'}">EN</button>
+        <button type="button" class="wbtn" id="lang-fr-btn" data-lang="fr" aria-pressed="${initLang === 'fr'}">FR</button>
+      </div>
+      <button type="button" class="tbtn" id="rail-toggle" aria-expanded="true" aria-controls="inspector-rail">${fr ? 'Retours' : 'Feedback'}</button>
+      <button type="button" class="btn btn--send" id="dock-send" data-has-unsent="false"><span id="dock-send-label">${fr ? 'Envoyer' : 'Send feedback'}</span> <span class="badge" id="dock-unsent" hidden>0</span></button>
+    </div>
+  </header>
+
+  <div class="pop pop--left" id="route-pop" hidden>
+    <h3 id="route-pop-title">${fr ? 'Changer de page' : 'Switch page'}</h3>
+    <input type="search" class="input" id="route-search" placeholder="${fr ? 'Filtrer les pages...' : 'Filter pages...'}" aria-label="${fr ? 'Filtrer les pages...' : 'Filter pages...'}" hidden>
+    <ul class="pop-list" id="route-list"><li><span class="size">${fr ? 'Chargement des pages...' : 'Loading pages...'}</span></li></ul>
+  </div>
+
+  <div class="workspace">
+    <div class="stage-col" id="stage-col">
+      <main class="stage" id="stage">
+        <div class="stage-fit" id="stage-fit" ${isDual || initView === 'site' ? 'hidden' : ''}>
+          <div class="frame-wrap" id="frame-wrap">
+            <iframe id="review-frame" title="${fr ? 'Aperçu de la page' : 'Page preview'}" src="${isDual || initView === 'site' ? 'about:blank' : escHtml(targetPath)}"></iframe>
+          </div>
+        </div>
+
+        <div class="dual-stage" id="dual-stage" ${isDual && initView !== 'site' ? '' : 'hidden'}>
+          <div class="dual-pane" id="pane-desktop" data-active="true">
+            <div class="dual-pane__head"><span id="pane-desktop-label">${fr ? 'Ordinateur' : 'Desktop'}</span><span id="dual-desk-scale"></span></div>
+            <div class="dual-desktop-fit" id="dual-desktop-fit">
+              <div class="dual-desktop-inner" id="dual-desktop-inner">
+                <iframe id="dual-frame-desktop" title="${fr ? 'Aperçu ordinateur' : 'Desktop preview'}" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
+              </div>
+            </div>
+          </div>
+          <div class="dual-pane dual-phone" id="pane-phone" data-active="false">
+            <div class="dual-pane__head"><span id="pane-phone-label">${fr ? 'Téléphone' : 'Phone'}</span><span id="dual-phone-scale"></span></div>
+            <div class="dual-phone-fit" id="dual-phone-fit">
+              <div class="dual-phone-inner" id="dual-phone-inner">
+                <iframe id="dual-frame-phone" title="${fr ? 'Aperçu téléphone' : 'Phone preview'}" src="${isDual && initView !== 'site' ? escHtml(targetPath) : 'about:blank'}"></iframe>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section class="site-stage" id="site-stage" aria-label="${fr ? 'Aperçu des pages du site' : 'Site pages overview'}" ${initView === 'site' ? '' : 'hidden'}>
+          <div class="site-head">
+            <div class="site-filters" role="group" aria-label="${fr ? 'Filtrer les pages' : 'Filter pages'}">
+              <button type="button" class="vbtn" data-site-filter="all" aria-pressed="true"><span id="site-filter-all-label">${fr ? 'Toutes' : 'All'}</span> <span id="site-count-all">0</span></button>
+              <button type="button" class="vbtn" data-site-filter="notes" aria-pressed="false"><span id="site-filter-notes-label">${fr ? 'Avec notes' : 'With notes'}</span> <span id="site-count-notes">0</span></button>
+              <span class="size" id="site-summary" style="margin-left:6px;">${fr ? 'Chargement des pages...' : 'Loading pages...'}</span>
+            </div>
+            <div class="site-actions">
+              <button type="button" class="btn btn--sm btn--primary" id="site-note-btn">${fr ? '+ Note générale' : '+ Site note'}</button>
+            </div>
+          </div>
+          <div class="site-grid" id="site-grid" data-density="${initDensity}"></div>
+        </section>
+      </main>
+
+      <div class="mode-pill" id="mode-pill" role="toolbar" aria-label="${fr ? 'Outils de commentaire' : 'Review tools'}" ${initView === 'site' ? 'hidden' : ''}>
+        <button type="button" class="mbtn" id="client-pick-btn" data-cmd="pick" aria-pressed="false">${fr ? 'Commenter' : 'Comment'}</button>
+        <button type="button" class="mbtn" id="client-copy-btn" data-cmd="copy-edit" aria-pressed="false">${fr ? 'Suggérer un texte' : 'Suggest copy edit'}</button>
+        <span class="pane-chip" id="mode-hint" hidden></span>
+      </div>
+    </div>
+
+    <aside class="inspector-rail inspector-rail--client" id="inspector-rail" aria-label="${fr ? 'Panneau de retours' : 'Feedback panel'}">
+      <div class="client-rail-head">
+        <span class="client-rail-title" id="client-rail-title">${fr ? 'Retours' : 'Feedback'}</span>
+        <span class="badge" id="dock-count">0</span>
+      </div>
+      <section class="rail-pane" id="pane-notes">
+        <div class="rail-scroll">
+          <div class="card" id="comment-composer" hidden>
+            <div class="row-between">
+              <span class="sec-title" id="comment-composer-title" style="color:#fcd34d;">${fr ? 'Nouveau commentaire' : 'New comment'}</span>
+              <button type="button" class="btn btn--sm btn--ghost" id="comment-cancel">${fr ? 'Annuler' : 'Cancel'}</button>
+            </div>
+            <div class="size" id="comment-target" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+            <textarea class="input" id="comment-text" rows="3" placeholder="${fr ? 'Écrivez votre commentaire ici...' : 'Write your feedback here...'}"></textarea>
+            <div class="row-between" style="justify-content:flex-end;">
+              <button type="button" class="btn btn--sm btn--primary" id="comment-save">${fr ? 'Enregistrer' : 'Save comment'}</button>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="note-list" id="notes-list"><div class="empty-hint">${fr ? 'Aucun retour pour le moment. Cliquez sur Commenter ou Suggérer un texte ci-dessous pour annoter directement la page.' : 'No comments yet. Click Comment or Suggest copy edit below to leave feedback directly on the page.'}</div></div>
+          </div>
+        </div>
+
+        <div class="send-card send-card--client" id="send-card">
+          <div class="client-sent-banner" id="client-sent-banner" role="status" aria-live="polite" hidden>${fr ? 'Retours envoyés. Merci !' : 'Feedback sent. Thank you!'}</div>
+          <div class="client-error-banner" id="client-error-banner" role="alert" hidden></div>
+          <div class="client-field">
+            <div class="row-between">
+              <label class="client-field__label" id="client-name-label" for="client-name">${fr ? 'Votre nom (facultatif)' : 'Your name (optional)'}</label>
+              <span class="size" id="send-meta"></span>
+            </div>
+            <input type="text" class="input" id="client-name" maxlength="60" placeholder="${fr ? 'ex. Camille' : 'e.g. Alice'}">
+          </div>
+          <div class="client-verdict-grid" id="send-directions" role="group" aria-label="${fr ? 'Décision' : 'Decision'}">
+            <button type="button" class="chip chip--amber" id="client-approve-btn" data-dir="approve" aria-pressed="false">${fr ? 'Valider' : 'Approve'}</button>
+            <button type="button" class="chip chip--amber" id="client-refine-btn" data-dir="refine" aria-pressed="false">${fr ? 'Demander des ajustements' : 'Request changes'}</button>
+          </div>
+          <textarea class="input" id="send-note" rows="2" placeholder="${fr ? 'Remarque générale (facultatif)...' : 'Overall note (optional)...'}" style="width:100%;min-height:46px;"></textarea>
+          <button type="button" class="btn btn--primary" id="send-submit" style="width:100%;justify-content:center;">${fr ? 'Envoyer' : 'Send feedback'}</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script>window.__BR_CONFIG__ = ${safeInlineJson(config)};</script>
+  <script>
+${CLIENT_MODE_JS}
+  </script>
+</body>
+</html>`;
+}
+
+export function renderReviewShell({ path: rawPath = '/', width = 390, dual = false, view = 'page', density = '1440', stress = 'real', reviewMode = 'harden', compareUrl = '', lang = 'en' } = {}) {
   const targetPath = safeShellPath(rawPath);
+  if (reviewMode === 'client') {
+    return renderClientReviewShell({ path: targetPath, width, dual, view, density, lang });
+  }
   const hasWidth = width !== undefined && width !== null && String(width).trim() !== '';
   const parsedWidth = hasWidth ? Number(width) : NaN;
   const w = Number.isFinite(parsedWidth) ? Math.min(1600, Math.max(320, Math.round(parsedWidth))) : 390;

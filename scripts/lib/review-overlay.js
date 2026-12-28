@@ -20,6 +20,12 @@
         try { return window.self !== window.top; } catch { return true; }
       })();
       this._isFramed = isFramed;
+      this._clientMode = Boolean(window.__BR_CLIENT_MODE__);
+      this._clientLang = 'en';
+      this._clientAuthorName = '';
+      try {
+        this._clientAuthorName = String(window.localStorage.getItem('br_client_author_name') || '').trim().slice(0, 60);
+      } catch {}
 
       this.state = {
         pickMode: false,
@@ -295,6 +301,15 @@
         if (this.els.pins) this.els.pins.hidden = true;
         this.style.setProperty('--br-toolbar-h', '0px');
       }
+      if (!this._isFramed && this._clientMode) {
+        if (this.els.topVpBar) this.els.topVpBar.hidden = true;
+        if (this.els.tuneBtn) this.els.tuneBtn.hidden = true;
+        if (this.els.pauseMotionBtn) this.els.pauseMotionBtn.hidden = true;
+        if (this.els.drawerBtn) this.els.drawerBtn.hidden = true;
+        const copyListBtn = shadow.querySelector('[data-act="copy"]');
+        if (copyListBtn) copyListBtn.hidden = true;
+        if (this.els.sendBtn) this.els.sendBtn.hidden = true;
+      }
       this._loadPages();
       this._syncToolbarHeight();
       this._syncTopBarOffset();
@@ -446,24 +461,38 @@
         if (event.origin !== window.location.origin) return;
         const data = event.data;
         if (!data || typeof data !== 'object') return;
+        if (data.type === 'baseline-review:client-meta') {
+          if (data.clientMode === true) this._clientMode = true;
+          if (data.lang === 'fr' || data.lang === 'en') this._clientLang = data.lang;
+          if (typeof data.authorName === 'string') this._clientAuthorName = data.authorName.trim().slice(0, 60);
+          return;
+        }
         if (data.type === 'baseline-review:shell-ready') {
           this._shellHosted = true;
           if (data.pane === 'desktop' || data.pane === 'phone' || data.pane === 'single') {
             this._paneName = data.pane;
           }
+          if (data.clientMode === true) this._clientMode = true;
+          if (data.lang === 'fr' || data.lang === 'en') this._clientLang = data.lang;
+          if (typeof data.authorName === 'string') this._clientAuthorName = data.authorName.trim().slice(0, 60);
           if (data.hidePins && this.els.pins) this.els.pins.hidden = true;
           this.els.toolbar.hidden = true;
           this.els.collapsedPill.hidden = true;
           this.style.setProperty('--br-toolbar-h', '0px');
           this._postShellState();
-          this._runDiagnostics();
-          clearTimeout(this._settleDiagTimer);
-          this._settleDiagTimer = window.setTimeout(() => this._runDiagnostics(), 420);
-          this._postMotionInfo();
+          if (!this._clientMode) {
+            this._runDiagnostics();
+            clearTimeout(this._settleDiagTimer);
+            this._settleDiagTimer = window.setTimeout(() => this._runDiagnostics(), 420);
+            this._postMotionInfo();
+          }
           return;
         }
         if (data.type !== 'baseline-review:cmd') return;
         const act = data.action;
+        if (this._clientMode && !['pick', 'copy-edit', 'apply-copy-preview', 'apply-store', 'clear-highlight', 'jump-section', 'clear-draft', 'scroll-ratio'].includes(act)) {
+          return;
+        }
         if (act === 'pick') this._setPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.pickMode);
         else if (act === 'remix') this._setRemixMode(typeof data.enabled === 'boolean' ? data.enabled : !this._remixMode);
         else if (act === 'focal-pick') this._setFocalPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this._focalPickMode);
@@ -4598,11 +4627,11 @@
         try { window.getSelection()?.removeAllRanges?.(); } catch {}
         const el = this._pickTargetAt(event.clientX, event.clientY, event.target);
         if (!el) return;
-        if (event.shiftKey) {
+        if (event.shiftKey && !this._clientMode) {
           this._toggleSelection(el);
           return;
         }
-        if (this.state.selected.length > 0) {
+        if (!this._clientMode && this.state.selected.length > 0) {
           if (!this.state.selected.includes(el)) this._toggleSelection(el);
           this._openGroupComposer(event.clientX, event.clientY);
           return;
@@ -4618,7 +4647,7 @@
       if (this._activeCopyEdit && event.key !== 'Escape') {
         return;
       }
-      if (event.key === 'Alt' && !event.repeat && !typing && this.els.composer.hidden && this.els.sendPopover.hidden && !this.state.pickMode && !this.state.copyMode && !this.state.tunePickMode) {
+      if (!this._clientMode && event.key === 'Alt' && !event.repeat && !typing && this.els.composer.hidden && this.els.sendPopover.hidden && !this.state.pickMode && !this.state.copyMode && !this.state.tunePickMode) {
           this._altHoldPick = true;
           this._setPickMode(true);
           return;
@@ -4685,7 +4714,7 @@
           }
           return;
         }
-        if (this._shellHosted && !typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (this._shellHosted && !this._clientMode && !typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
           event.preventDefault();
           try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'palette' }, window.location.origin); } catch {}
           return;
@@ -4697,12 +4726,25 @@
           this._syncComposerQuickKeep();
           return;
         }
-        if (!typing && event.key === 'Enter' && this.state.pickMode && this.state.selected.length && this.els.composer.hidden) {
+        if (!this._clientMode && !typing && event.key === 'Enter' && this.state.pickMode && this.state.selected.length && this.els.composer.hidden) {
           event.preventDefault();
           return this._openGroupComposer();
         }
         if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const lower = event.key.toLowerCase();
+          if (this._clientMode) {
+            if (lower === 'c' || lower === 'e') {
+              event.preventDefault();
+              if (this._shellHosted) {
+                try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: lower }, window.location.origin); } catch {}
+              } else if (lower === 'c') {
+                this._setPickMode(!this.state.pickMode);
+              } else {
+                this._setCopyMode(!this.state.copyMode);
+              }
+            }
+            return;
+          }
           if (this._shellHosted && (['c', 'r', 'e', 'g', 'p', 't', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || event.key === '?')) {
             event.preventDefault();
             try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: event.key === '?' ? '?' : lower }, window.location.origin); } catch {}
@@ -4989,8 +5031,13 @@
         }
         const src = sourceFor(el);
         const rt = this._runtimeContextFor(el);
+        let clientName = this._clientAuthorName;
+        if (this._clientMode && !clientName) {
+          try { clientName = String(window.localStorage.getItem('br_client_author_name') || '').trim().slice(0, 60); } catch {}
+        }
         const payload = {
           kind: 'copy',
+          ...(this._clientMode ? { author: 'client', ...(clientName ? { authorName: clientName } : {}) } : {}),
           page: currentRoute(),
           selector,
           label,
@@ -5001,7 +5048,7 @@
           ...sectionContextFor(el),
           box: { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) },
           ...(src ? { source: src } : {}),
-          ...(rt ? { runtime: rt } : {}),
+          ...(rt && !this._clientMode ? { runtime: rt } : {}),
           copyChanges: [{ selector, label, before, after }],
           text: '',
         };
@@ -5012,12 +5059,12 @@
         });
         if (!res.ok) {
           el.textContent = before;
-          return this._notify('Save failed');
+          return this._notify(this._clientMode && this._clientLang === 'fr' ? 'Échec de l\'enregistrement' : 'Save failed');
         }
         const data = await res.json();
         if (data.store) this._applyStore(data.store);
         else await this._refresh(true);
-        this._notify('Saved copy edit');
+        this._notify(this._clientMode ? (this._clientLang === 'fr' ? 'Suggestion enregistrée' : 'Saved copy suggestion') : 'Saved copy edit');
       };
 
       const onKeyDown = (event) => {
@@ -6281,7 +6328,9 @@
       const groupNote = hasGroup ? ` (+${comment.group.length - 1} more)` : '';
       const regionNote = comment.region ? ` (${comment.region.width}×${comment.region.height})` : '';
       const statusBadge = comment.status === 'acknowledged' ? ' · Working...' : '';
-      sel.textContent = `${comment.id} · ${comment.selector}${regionNote}${groupNote}${statusBadge}`;
+      sel.textContent = this._clientMode
+        ? `${comment.sectionLabel || comment.label || (this._clientLang === 'fr' ? 'Note' : 'Note')}${comment.authorName ? ` · ${comment.authorName}` : ''}`
+        : `${comment.id} · ${comment.selector}${regionNote}${groupNote}${statusBadge}`;
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'btn btn--icon';
@@ -6374,21 +6423,33 @@
 
       const btns = document.createElement('div');
       btns.className = 'row';
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'btn btn--danger';
-      del.dataset.act = 'delete';
-      del.dataset.id = comment.id;
-      del.textContent = 'Delete';
+      if (this._clientMode) {
+        if (comment.author === 'client') {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'btn btn--danger';
+          del.dataset.act = 'delete';
+          del.dataset.id = comment.id;
+          del.textContent = this._clientLang === 'fr' ? 'Supprimer' : 'Remove';
+          btns.append(del);
+        }
+      } else {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn btn--danger';
+        del.dataset.act = 'delete';
+        del.dataset.id = comment.id;
+        del.textContent = 'Delete';
 
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'btn btn--primary';
-      toggle.dataset.act = isActiveStatus(comment.status) ? 'resolve' : 'reopen';
-      toggle.dataset.id = comment.id;
-      toggle.textContent = isActiveStatus(comment.status) ? 'Resolve' : 'Reopen';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'btn btn--primary';
+        toggle.dataset.act = isActiveStatus(comment.status) ? 'resolve' : 'reopen';
+        toggle.dataset.id = comment.id;
+        toggle.textContent = isActiveStatus(comment.status) ? 'Resolve' : 'Reopen';
 
-      btns.append(del, toggle);
+        btns.append(del, toggle);
+      }
       actions.append(vp, btns);
       this.els.thread.appendChild(actions);
       this.els.thread.hidden = false;
