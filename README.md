@@ -38,22 +38,32 @@ Baseline is an open-source website platform for **Astro** and **EmDash CMS**, wi
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#1-notes-pins-doubts-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes-v3.png" alt="Notes tab with Needs your call doubt pin, copy diff, element note, and pre-Send manifest" width="430" /></a><br />
+      <a href="docs/design-canvas.md#1-notes-pins-doubts-copy-diffs-and-verdict"><img src="docs/images/review-canvas-notes-v3.png" alt="Notes tab with Needs your call doubt pin, copy diff, element note, Agent ready indicator, and Motion Scrubber" width="430" /></a><br />
       <sub><strong>Notes</strong> · Pins, <code>DOUBT -> PERSON</code> &amp; copy diffs</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#tune-drawer-tokens-wcag-contrast-and-motion-sliders"><img src="docs/images/review-canvas-tune-v3.png" alt="Top-bar Tune drawer with macro dials, OKLCH palette swatches, live WCAG 2.1 contrast badges, and motion scrub/parallax/lerp sliders" width="430" /></a><br />
-      <sub><strong>Tune</strong> · Live tokens, WCAG badges &amp; motion sliders</sub>
+      <a href="docs/design-canvas.md#visual-taste-compass-4-up-exploration-without-css-vocabulary"><img src="docs/images/review-canvas-compass-v3.png" alt="Visual Taste Compass showing the 2D taste pad, plain-language nudges, and 4 live rendered site directions" width="430" /></a><br />
+      <sub><strong>Taste Compass</strong> · 4-up live direction explorer</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix-v3.png" alt="Remix tab previewing a scoped alternate hero layout across Dual panes with the floating A/B staging strip" width="430" /></a><br />
-      <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants on the canvas</sub>
+      <a href="docs/design-canvas.md#3-remix-in-place-variants"><img src="docs/images/review-canvas-remix-v3.png" alt="Remix tab previewing a scoped alternate hero layout across Dual panes with Blind A/B staging strip" width="430" /></a><br />
+      <sub><strong>Remix</strong> · Blind <code>A/B/C</code> variants on the canvas</sub>
     </td>
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#round-time-machine-rounds-wipe-curtain"><img src="docs/images/review-canvas-rounds-v3.png" alt="Round Time Machine before/after wipe curtain comparing Round 1 against Current with resolved notes and single-section revert chips" width="430" /></a><br />
+      <sub><strong>Time Machine</strong> · Before/after wipe curtain &amp; revert</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <a href="docs/design-canvas.md#4-layers-settle--carry-across-reorder-and-add-section"><img src="docs/images/review-canvas-layers-v3.png" alt="Layers tab with Settle &amp; Carry Across, live section reordering, and ground-aware Add section composer" width="430" /></a><br />
       <sub><strong>Layers</strong> · Settle &amp; Carry, reorder &amp; <code>+ Add section</code></sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/design-canvas.md#client-review-mode-modeclient-and---client-share"><img src="docs/images/review-canvas-client-v3.png" alt="Client Review Mode showing the stripped Dual preview, EN/FR switcher, Comment and Suggest copy edit bar, and Feedback rail" width="430" /></a><br />
+      <sub><strong>Client Review</strong> · Stripped <code>EN | FR</code> client preview</sub>
     </td>
   </tr>
 </table>
