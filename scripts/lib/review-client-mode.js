@@ -241,6 +241,7 @@
   let siteResizeObserver = null;
   let currentDraft = null;
   let draftSourceFrame = null;
+  let pendingJump = null;
   let sendDirection = '';
   let lastStore = null;
   let iframeCopyEditing = false;
@@ -731,7 +732,7 @@
   const loadOverview = async () => {
     if (siteSummary) siteSummary.textContent = t('siteLoading');
     try {
-      const res = await fetch('/__review/overview', { cache: 'no-store' });
+      const res = await fetch('/__review/overview?mode=client', { cache: 'no-store' });
       if (!res.ok) throw Error('overview failed');
       const data = await res.json();
       siteRoutes = Array.isArray(data.routes) ? data.routes : [];
@@ -906,6 +907,14 @@
     }
   };
   if (commentSave) commentSave.addEventListener('click', saveDraftComment);
+  if (commentText) {
+    commentText.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        saveDraftComment();
+      }
+    });
+  }
 
   for (const btn of sendDirections ? sendDirections.querySelectorAll('[data-dir]') : []) {
     btn.addEventListener('click', () => {
@@ -1040,14 +1049,22 @@
         jumpBtn.className = 'btn btn--sm btn--ghost';
         jumpBtn.textContent = t('jump');
         jumpBtn.addEventListener('click', () => {
-          if (viewMode === 'site') setViewport({ dual: dualMode, width: curWidth, pathOverride: c.page || '/' });
-          postToFrame(activeFrame(), {
+          const targetPage = c.page === '/index.html' ? '/' : (c.page || '/');
+          const curPage = currentPath() === '/index.html' ? '/' : currentPath();
+          const jumpMsg = {
             type: 'baseline-review:cmd',
             action: 'jump-section',
             selector: c.selector,
             commentId: c.id,
             ...(Number.isFinite(c.scrollY) ? { scrollY: c.scrollY } : {}),
-          });
+          };
+          if (viewMode === 'site' || curPage !== targetPage) {
+            pendingJump = { page: targetPage, msg: jumpMsg };
+            setViewport({ dual: dualMode, width: curWidth, pathOverride: targetPage });
+          } else {
+            pendingJump = null;
+            postToFrame(activeFrame(), jumpMsg);
+          }
         });
         acts.appendChild(jumpBtn);
       }
@@ -1091,7 +1108,7 @@
 
   const loadNotes = async () => {
     try {
-      const res = await fetch('/__review/comments', { cache: 'no-store' });
+      const res = await fetch('/__review/comments?mode=client', { cache: 'no-store' });
       if (!res.ok) return;
       const store = await res.json();
       renderNotes(store);
@@ -1107,9 +1124,10 @@
     sendSubmit.disabled = true;
     sendSubmit.textContent = t('sending');
     try {
-      const body = {};
-      if (sendDirection === 'approve' || sendDirection === 'refine') body.direction = sendDirection;
-      if (sendNote?.value.trim()) body.note = sendNote.value.trim();
+      const body = {
+        direction: sendDirection === 'approve' || sendDirection === 'refine' ? sendDirection : null,
+        note: sendNote?.value.trim() || '',
+      };
       if (clientAuthorName) body.authorName = clientAuthorName;
       const res = await fetch('/__review/send', {
         method: 'POST',
@@ -1163,6 +1181,14 @@
         });
         syncActiveToolsToFrame(srcFrame, { active: dualMode || srcFrame === activeFrame() });
         if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
+        if (pendingJump && srcFrame === activeFrame()) {
+          const readyRoute = data.route === '/index.html' ? '/' : (data.route || currentPath());
+          if (readyRoute === pendingJump.page) {
+            const msg = pendingJump.msg;
+            pendingJump = null;
+            window.setTimeout(() => postToFrame(srcFrame, msg), 40);
+          }
+        }
       }
       return;
     }
@@ -1186,7 +1212,10 @@
       draftSourceFrame = srcFrame || activeFrame();
       clearAllTools();
       setSentBanner(false);
-      if (commentTarget) commentTarget.textContent = data.draft.sectionLabel || data.draft.label || data.title || data.draft.selector || '';
+      if (commentTarget) {
+        const fallbackLabel = safeKind === 'region' ? t('badgeRegion') : (data.draft.label || data.title || data.draft.selector || '');
+        commentTarget.textContent = data.draft.sectionLabel || (safeKind === 'region' ? t('badgeRegion') : fallbackLabel);
+      }
       if (commentText) commentText.value = '';
       if (commentComposer) commentComposer.hidden = false;
       if (!railOpen) setRailOpen(true);

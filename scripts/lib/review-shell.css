@@ -2723,3 +2723,40 @@ body[data-client-mode="true"] .send-card--client {
 body[data-client-mode="true"] .bar--client .btn--send::before {
   display: none;
 }
+body[data-client-mode="true"] .mode-pill {
+  max-width: calc(100% - 16px);
+}
+@media (max-width: 820px) {
+  body[data-client-mode="true"] .bar--client {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    height: auto;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    gap: 6px 8px;
+  }
+  body[data-client-mode="true"] .bar--client .bar-left,
+  body[data-client-mode="true"] .bar--client .bar-center,
+  body[data-client-mode="true"] .bar--client .bar-right {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  body[data-client-mode="true"] .bar--client .route {
+    max-width: 130px;
+  }
+}
+@media (max-width: 720px) {
+  body[data-client-mode="true"] .workspace {
+    position: relative;
+  }
+  body[data-client-mode="true"][data-rail="open"] .inspector-rail--client {
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+    width: 100%;
+    flex: none;
+    border-left: 0;
+  }
+}

@@ -465,6 +465,7 @@
           if (data.clientMode === true) this._clientMode = true;
           if (data.lang === 'fr' || data.lang === 'en') this._clientLang = data.lang;
           if (typeof data.authorName === 'string') this._clientAuthorName = data.authorName.trim().slice(0, 60);
+          if (this.state.activeId) this._renderThread();
           return;
         }
         if (data.type === 'baseline-review:shell-ready') {
@@ -5894,12 +5895,17 @@
 
       this.els.hoverTip.innerHTML = '';
       const lbl = document.createElement('span');
-      const shortSrc = formatSourceShort(sourceFor(el));
-      lbl.textContent = shortSrc ? `${labelFor(el)} · ${shortSrc}` : labelFor(el);
-      const dim = document.createElement('span');
-      dim.className = 'hover-tip__dim';
-      dim.textContent = `${Math.round(r.width)}×${Math.round(r.height)}`;
-      this.els.hoverTip.append(lbl, dim);
+      if (this._clientMode) {
+        lbl.textContent = labelFor(el);
+        this.els.hoverTip.append(lbl);
+      } else {
+        const shortSrc = formatSourceShort(sourceFor(el));
+        lbl.textContent = shortSrc ? `${labelFor(el)} · ${shortSrc}` : labelFor(el);
+        const dim = document.createElement('span');
+        dim.className = 'hover-tip__dim';
+        dim.textContent = `${Math.round(r.width)}×${Math.round(r.height)}`;
+        this.els.hoverTip.append(lbl, dim);
+      }
       this.els.hoverTip.hidden = false;
       const tipRect = this.els.hoverTip.getBoundingClientRect();
       const tipPos = clampBox(r.left, r.top - 28 < 46 ? r.bottom + 6 : r.top - 28, tipRect.width || 160, tipRect.height || 24, this._toolbarClearance());
@@ -6078,8 +6084,15 @@
       const res = await fetch(`/__review/comments/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
       });
-      if (!res.ok) return this._notify('Delete failed');
+      if (!res.ok) {
+        if (this._clientMode) {
+          if (res.status === 429) return this._notify(this._clientLang === 'fr' ? 'Trop de requêtes' : 'Too many requests');
+          return this._notify(this._clientLang === 'fr' ? 'Suppression impossible' : 'Could not remove comment');
+        }
+        return this._notify('Delete failed');
+      }
       const data = await res.json();
       if (this.state.activeId === id) this.state.activeId = null;
       if (data.store) this._applyStore(data.store);
@@ -6182,7 +6195,7 @@
       this.state.sendNote = store.sendNote || '';
       this.state.comments = Array.isArray(store.comments) ? store.comments : [];
 
-      if (hadInitial && origin === 'remote') {
+      if (!this._clientMode && hadInitial && origin === 'remote') {
         const route = currentRoute();
         let notice = null;
         for (const next of this.state.comments) {
@@ -6223,7 +6236,8 @@
 
     _renderPins() {
       this.els.pins.innerHTML = '';
-      const open = this._routeComments().filter((c) => isActiveStatus(c.status));
+      const clientKinds = new Set(['element', 'region', 'copy', 'site']);
+      const open = this._routeComments().filter((c) => isActiveStatus(c.status) && (!this._clientMode || clientKinds.has(c.kind)));
       open.forEach((comment, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -6345,7 +6359,7 @@
       this.els.thread.appendChild(head);
       if (comment.text) this.els.thread.appendChild(note);
 
-      if (Array.isArray(comment.tags) && comment.tags.length) {
+      if (!this._clientMode && Array.isArray(comment.tags) && comment.tags.length) {
         const tagRow = document.createElement('div');
         tagRow.className = 'group-chips';
         for (const tagId of comment.tags) {
@@ -6373,7 +6387,7 @@
         }
       }
 
-      if (hasGroup) {
+      if (!this._clientMode && hasGroup) {
         const chips = document.createElement('div');
         chips.className = 'group-chips';
         for (const item of comment.group.slice(0, 4)) {
@@ -6391,7 +6405,7 @@
         this.els.thread.appendChild(chips);
       }
 
-      if (hasNearby) {
+      if (!this._clientMode && hasNearby) {
         const chips = document.createElement('div');
         chips.className = 'group-chips';
         for (const item of comment.nearby.slice(0, 4)) {
@@ -6408,7 +6422,12 @@
         list.className = 'replies';
         for (const reply of comment.replies) {
           const line = document.createElement('div');
-          line.textContent = `${reply.author || 'agent'}: ${reply.text}`;
+          const authorLabel = this._clientMode
+            ? (reply.author === 'client'
+              ? (comment.authorName || 'Client')
+              : (this._clientLang === 'fr' ? 'Équipe' : 'Studio'))
+            : (reply.author || 'agent');
+          line.textContent = `${authorLabel}: ${reply.text}`;
           list.appendChild(line);
         }
         this.els.thread.appendChild(list);
@@ -6419,7 +6438,7 @@
       const vp = document.createElement('span');
       vp.style.fontSize = '11px';
       vp.style.color = 'var(--br-muted)';
-      vp.textContent = comment.viewport ? `${comment.viewport.width}×${comment.viewport.height}` : '';
+      vp.textContent = !this._clientMode && comment.viewport ? `${comment.viewport.width}×${comment.viewport.height}` : '';
 
       const btns = document.createElement('div');
       btns.className = 'row';

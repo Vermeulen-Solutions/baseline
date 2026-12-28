@@ -87,6 +87,8 @@ import {
   normalizeClientHost,
   isAllowedHost,
   isAllowedOrigin,
+  stripClientTokenCookie,
+  isClientBlockedSitePath,
   normalizeClientLang,
   renderClientAccessDeniedPage,
   redactCommentForClient,
@@ -4991,7 +4993,16 @@ test('Pass C unit: parseArgs client mode/share flags, authorName formatting, red
   assert.equal(isAllowedHost('preview.agency.test:443', 4410, { clientShare: true, clientHost: 'preview.agency.test' }), true);
   assert.equal(isAllowedHost('evil.example', 4410, { clientShare: true, clientHost: 'preview.agency.test' }), false);
   assert.equal(isAllowedHost('bright-fox.trycloudflare.com', 4410, { clientShare: true, clientHost: '' }), true);
+  assert.equal(isAllowedHost('127.0.0.1:9999', 4410, { clientShare: true, clientHost: '' }), false);
+  assert.equal(isAllowedHost('localhost:9999', 4410, { clientShare: true, clientHost: '' }), false);
   assert.equal(isAllowedHost('bad host!', 4410, { clientShare: true, clientHost: '' }), false);
+  assert.equal(stripClientTokenCookie('foo=1; br_client_token=secret123; bar=2'), 'foo=1; bar=2');
+  assert.equal(stripClientTokenCookie('br_client_token=secret123'), '');
+  assert.equal(isClientBlockedSitePath('/_emdash/admin'), true);
+  assert.equal(isClientBlockedSitePath('/_emdash/api/auth/dev-bypass'), true);
+  assert.equal(isClientBlockedSitePath('/_emdash/api/setup/dev-reset'), true);
+  assert.equal(isClientBlockedSitePath('/_emdash/api/media/file/hero.webp'), false);
+  assert.equal(isClientBlockedSitePath('/about'), false);
 
   assert.equal(isAllowedOrigin('https://preview.agency.test', 'preview.agency.test', 4410, { clientShare: true, clientHost: 'preview.agency.test' }), true);
   assert.equal(isAllowedOrigin('https://evil.example', 'preview.agency.test', 4410, { clientShare: true, clientHost: 'preview.agency.test' }), false);
@@ -5243,6 +5254,39 @@ test('Pass C security: --client-share enforces token-to-HttpOnly-cookie redirect
     }, { kind: 'element', page: '/', selector: 'h1', text: 'Sneaky', promoteToBlock: true });
     assert.equal(sneakyField.status, 403);
 
+    for (const [idx, sneakyPayload] of [
+      { page: '/', selector: 'h1', text: 'Omitted kind group', group: [{ selector: 'h1' }, { selector: 'p' }] },
+      { kind: 'element', page: '/', selector: 'h1', text: 'Fake capture', capture: 'review-captures/evil.png' },
+      { kind: 'element', page: '/', selector: 'h1', text: 'Internal tags', tags: ['keep'] },
+      { kind: 'element', page: '/', selector: 'h1', text: 'Spoof runtime', runtime: { recentErrors: ['err'] } },
+    ].entries()) {
+      const r = await rawReq('POST', '/__review/comments', {
+        Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+        'CF-Connecting-IP': `198.51.100.${50 + idx}`,
+      }, sneakyPayload);
+      assert.equal(r.status, 403, `Expected 403 for sneaky payload #${idx}, got ${r.status}`);
+    }
+
+    // Valid region and site comments succeed and stay redacted
+    const regionRes = await rawReq('POST', '/__review/comments', {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '198.51.100.60',
+    }, { kind: 'region', page: '/', selector: 'region', region: { x: 10, y: 20, width: 120, height: 80 }, text: 'Tighten spacing here' });
+    assert.equal(regionRes.status, 201);
+    assert.equal(JSON.parse(regionRes.body).comment.author, 'client');
+
+    const siteRes = await rawReq('POST', '/__review/comments', {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '198.51.100.61',
+    }, { kind: 'site', scope: 'shared', page: '*', selector: 'site', text: 'General site note' });
+    assert.equal(siteRes.status, 201);
+    assert.equal(JSON.parse(siteRes.body).comment.kind, 'site');
+
+    // Non-shell ?token= redirects in one hop directly to Client Review Shell
+    const nonShellTok = await rawReq('GET', `/about?lang=fr&token=${encodeURIComponent(token)}`, { Host: hostHdr });
+    assert.equal(nonShellTok.status, 302);
+    assert.equal(nonShellTok.headers.location, '/__review/shell?mode=client&path=%2Fabout&lang=fr');
+
     const badDir = await rawReq('POST', '/__review/send', {
       Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
       'CF-Connecting-IP': '198.51.100.12',
@@ -5332,6 +5376,38 @@ test('Pass C security: --client-share enforces token-to-HttpOnly-cookie redirect
     assert.equal(sseChunk.includes('src/pages/index.astro'), false);
     assert.equal(sseChunk.includes('agentListening'), false);
 
+    // Client PATCH rules: cannot edit owner comment (c-1 -> 403), cannot resolve/reply own comment (-> 403), CAN edit own text & dismiss
+    const patchOwner = await rawReq('PATCH', '/__review/comments/c-1', {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.10',
+    }, { text: 'Hijacked' });
+    assert.equal(patchOwner.status, 403);
+    const patchResolve = await rawReq('PATCH', `/__review/comments/${encodeURIComponent(createdJson.comment.id)}`, {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.10',
+    }, { status: 'resolved' });
+    assert.equal(patchResolve.status, 403);
+    const patchReply = await rawReq('PATCH', `/__review/comments/${encodeURIComponent(createdJson.comment.id)}`, {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.10',
+    }, { reply: 'Spoofed studio reply' });
+    assert.equal(patchReply.status, 403);
+    const patchText = await rawReq('PATCH', `/__review/comments/${encodeURIComponent(createdJson.comment.id)}`, {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.11',
+    }, { text: 'Refined wording preference' });
+    assert.equal(patchText.status, 200);
+    const patchedJson = JSON.parse(patchText.body);
+    assert.equal(patchedJson.comment.text, 'Refined wording preference');
+    assert.equal('source' in patchedJson.comment, false);
+    assert.equal('learnings' in patchedJson.store, false);
+    const patchDismiss = await rawReq('PATCH', `/__review/comments/${encodeURIComponent(createdJson.comment.id)}`, {
+      Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.11',
+    }, { status: 'dismissed' });
+    assert.equal(patchDismiss.status, 200);
+    assert.equal(JSON.parse(patchDismiss.body).comment.status, 'dismissed');
+
     // Client cannot delete owner comment (c-1 -> 403), CAN delete own client comment
     const delOwner = await rawReq('DELETE', '/__review/comments/c-1', {
       Host: hostHdr, Origin: originHdr, Cookie: cookieHdr, 'Content-Type': 'application/json',
@@ -5371,6 +5447,125 @@ test('Pass C security: --client-share enforces token-to-HttpOnly-cookie redirect
   } finally {
     server.closeAllConnections?.();
     server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Pass C security (--proxy & WebSocket): blocks non-GET mutations, /_emdash/* admin/dev routes, strips br_client_token cookie upstream, and gates WS upgrades', async () => {
+  const { createServer: createHttpServer } = await import('node:http');
+  const { connect: netConnect } = await import('node:net');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-client-proxy-'));
+  const receivedHttp = [];
+  const receivedWs = [];
+
+  const upstream = createHttpServer((req, res) => {
+    receivedHttp.push({ method: req.method, url: req.url, cookie: req.headers.cookie || '' });
+    if (req.url?.startsWith('/_emdash/api/media/file/')) {
+      res.writeHead(200, { 'content-type': 'image/webp' });
+      res.end('webp-bytes');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body><h1>Proxied Page</h1></body></html>');
+  });
+  upstream.on('upgrade', (req, socket) => {
+    receivedWs.push({ url: req.url, cookie: req.headers.cookie || '', host: req.headers.host || '' });
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+    socket.end();
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upPort = upstream.address().port;
+
+  const server = createReviewServer({
+    proxy: `http://127.0.0.1:${upPort}`,
+    port: 0,
+    store: path.join(dir, 'review-comments.json'),
+    noCapture: true,
+    clientShare: true,
+    clientHost: 'preview.agency.test',
+  });
+  await new Promise((resolve) => server.once('listening', resolve));
+  const { port } = server.address();
+  const token = server.clientToken;
+  const cookieHdr = `session=keepme; ${CLIENT_TOKEN_COOKIE}=${token}`;
+  const hostHdr = `127.0.0.1:${port}`;
+
+  const rawReq = (method, reqPath, headers = {}, body = null) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+
+  const rawUpgrade = (reqPath, headers = {}) => new Promise((resolve, reject) => {
+    const sock = netConnect(port, '127.0.0.1', () => {
+      let wire = `GET ${reqPath} HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n`;
+      for (const [k, v] of Object.entries(headers)) wire += `${k}: ${v}\r\n`;
+      wire += '\r\n';
+      sock.write(wire);
+    });
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.includes('\r\n\r\n')) {
+        sock.destroy();
+        resolve(buf.split('\r\n')[0]);
+      }
+    });
+    sock.on('end', () => resolve(buf.split('\r\n')[0] || ''));
+    sock.on('error', reject);
+  });
+
+  try {
+    // Blocked mutating site methods & /_emdash/* admin/dev routes
+    for (const [method, p] of [
+      ['POST', '/_emdash/api/auth/dev-bypass'],
+      ['POST', '/_emdash/api/setup/dev-reset'],
+      ['GET', '/_emdash/admin'],
+      ['GET', '/_emdash/api/dev/emails'],
+      ['GET', '/_emdash/api/mcp'],
+      ['POST', '/contact'],
+      ['DELETE', '/api/item'],
+    ]) {
+      const r = await rawReq(method, p, { Host: hostHdr, Cookie: cookieHdr });
+      assert.equal(r.status, 403, `Expected 403 for ${method} ${p}, got ${r.status}`);
+    }
+    assert.equal(receivedHttp.length, 0, 'Blocked proxy paths/methods must never reach upstream');
+
+    // Public media under /_emdash/api/media/file/* and normal GET routes succeed AND strip br_client_token
+    const mediaRes = await rawReq('GET', '/_emdash/api/media/file/hero.webp', { Host: hostHdr, Cookie: cookieHdr });
+    assert.equal(mediaRes.status, 200);
+    const pageRes = await rawReq('GET', '/about', { Host: hostHdr, Cookie: cookieHdr });
+    assert.equal(pageRes.status, 200);
+    assert.equal(receivedHttp.length, 2);
+    for (const call of receivedHttp) {
+      assert.equal(call.cookie.includes(token), false, 'Upstream HTTP request must never receive br_client_token');
+      assert.equal(call.cookie, 'session=keepme');
+    }
+
+    // WebSocket upgrade boundary checks
+    const wsNoCookie = await rawUpgrade('/', { Host: 'preview.agency.test', Origin: 'https://preview.agency.test' });
+    assert.match(wsNoCookie, /^HTTP\/1\.1 401\b/);
+    const wsBadCookie = await rawUpgrade('/', { Host: 'preview.agency.test', Origin: 'https://preview.agency.test', Cookie: `${CLIENT_TOKEN_COOKIE}=wrong-secret` });
+    assert.match(wsBadCookie, /^HTTP\/1\.1 401\b/);
+    const wsBadOrigin = await rawUpgrade('/', { Host: 'preview.agency.test', Origin: 'https://evil.example', Cookie: cookieHdr });
+    assert.match(wsBadOrigin, /^HTTP\/1\.1 403\b/);
+    const wsBlockedAdmin = await rawUpgrade('/_emdash/admin', { Host: 'preview.agency.test', Origin: 'https://preview.agency.test', Cookie: cookieHdr });
+    assert.match(wsBlockedAdmin, /^HTTP\/1\.1 403\b/);
+    const wsOk = await rawUpgrade('/', { Host: 'preview.agency.test', Origin: 'https://preview.agency.test', Cookie: cookieHdr });
+    assert.match(wsOk, /^HTTP\/1\.1 101\b/);
+    assert.equal(receivedWs.length, 1);
+    assert.equal(receivedWs[0].cookie.includes(token), false, 'Upstream WS upgrade must never receive br_client_token');
+    assert.equal(receivedWs[0].cookie, 'session=keepme');
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    upstream.closeAllConnections?.();
+    upstream.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -11007,8 +11202,18 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     );
     writeFileSync(
       path.join(dir, 'about.html'),
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>About</title><style>body{margin:0;padding:32px;font-family:system-ui,sans-serif}</style></head><body><main><h1>About page</h1></main></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>About</title><style>body{margin:0;padding:32px;font-family:system-ui,sans-serif}</style></head><body><main><h1 id="about-title">About page</h1></main></body></html>`,
     );
+
+    // Pre-seed internal doubt + cross-route comment + owner reply to verify loopback ?mode=client isolation
+    const preSeed = emptyStore();
+    preSeed.nextId = 4;
+    preSeed.revision = 2;
+    preSeed.comments.push(
+      { id: 'c-1', kind: 'doubt', status: 'open', page: '/', selector: '#hero-title', question: 'Internal doubt?', text: '', replies: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'c-2', kind: 'element', status: 'open', page: '/about.html', selector: '#about-title', label: 'About heading', text: 'Check about spacing', replies: [{ author: 'agent', text: 'Adjusted padding' }], createdAt: '2026-01-01T00:00:01.000Z', updatedAt: '2026-01-01T00:00:01.000Z' },
+    );
+    writeStore(storePath, preSeed);
 
     const server = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
     const shareServer = createReviewServer({ dir, port: 0, store: shareStorePath, noCapture: true, clientShare: true });
@@ -11022,7 +11227,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     const browser = await chromium.launch({ headless: true });
 
     try {
-      // Part A: Loopback ?mode=client EN/FR UI + Comment + Copy Edit + Site View + Approve
+      // Part A: Loopback ?mode=client (via root /?mode=client redirect) EN/FR UI + isolation + Comment + Copy Edit + Cross-route Show + Site View + Approve
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
       const pageErrors = [];
@@ -11030,7 +11235,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       page.on('pageerror', (err) => pageErrors.push(err.message));
       page.on('response', (res) => { if (res.status() >= 400) badResponses.push(`${res.status()} ${res.url()}`); });
 
-      await page.goto(`${base}/__review/shell?mode=client`, { waitUntil: 'networkidle' });
+      await page.goto(`${base}/?mode=client`, { waitUntil: 'networkidle' });
+      assert.match(page.url(), /\/__review\/shell\?mode=client/);
       const shellCheck = await page.evaluate(() => ({
         clientMode: document.body.dataset.clientMode,
         modeButtons: Array.from(document.querySelectorAll('#mode-pill button')).map((b) => b.textContent.trim()),
@@ -11075,7 +11281,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(frState.hasEmDash, false);
       await page.click('#lang-en-btn');
 
-      // Client Site view shows clean route previews with zero diagnostic badges or Carry buttons
+      // Client Site view shows clean route previews with zero diagnostic badges, zero Carry buttons, and filtered counts (doubt excluded)
       await page.click('#view-site-btn');
       await page.waitForFunction(() => document.querySelectorAll('#site-grid .site-card').length >= 2, undefined, { timeout: 5000 });
       const siteState = await page.evaluate(() => ({
@@ -11083,34 +11289,70 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         hasCarry: document.querySelectorAll('.site-card__carry').length,
         hasDiagBadges: document.querySelectorAll('.sbadge--ok, .sbadge--warn, .sbadge--error').length,
         hasIssuesFilter: Boolean(document.querySelector('[data-site-filter="issues"]')),
+        homeNotesText: document.querySelector('#site-grid .site-card[data-route="/"] .sbadge--note')?.textContent || '',
       }));
       assert.ok(siteState.cards >= 2);
       assert.equal(siteState.hasCarry, 0);
       assert.equal(siteState.hasDiagBadges, 0);
       assert.equal(siteState.hasIssuesFilter, false);
+      assert.equal(siteState.homeNotesText, '', 'Internal doubt comment must not inflate client Site view counts');
       await page.click('#view-page-btn');
 
       // Enter optional reviewer name (persists to localStorage)
       await page.fill('#client-name', 'Alice');
       assert.equal(await page.evaluate(() => window.localStorage.getItem('br_client_author_name')), 'Alice');
 
-      // Pin a client comment on #hero-title inside Desktop iframe
+      // Switch to Desktop single pane and verify zero doubt pins & zero .astro leak in hover tooltip
       await page.click('#desktop-btn');
       await page.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('hero-title')), undefined, { timeout: 5000 });
+      const doubtPinsCount = await page.evaluate(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        return ov?.shadowRoot?.querySelectorAll('.pin[data-kind="doubt"]').length || 0;
+      });
+      assert.equal(doubtPinsCount, 0, 'Loopback ?mode=client must not render internal doubt pins');
+
+      // Pin a client comment on #hero-title inside Desktop iframe and verify hover-tip hides .astro paths
       await page.click('#client-pick-btn');
       const previewFrame = page.frameLocator('#review-frame');
+      const heroBox = await previewFrame.locator('#hero-title').boundingBox();
+      await page.mouse.move(heroBox.x + heroBox.width / 2, heroBox.y + heroBox.height / 2);
+      await page.waitForTimeout(100);
+      const hoverTip = await page.evaluate(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        return ov?.shadowRoot?.querySelector('.hover-tip')?.textContent || '';
+      });
+      assert.equal(hoverTip.includes('.astro'), false, `Client hover-tip must not leak .astro paths: ${hoverTip}`);
+
       await previewFrame.locator('#hero-title').click();
       await page.waitForFunction(() => !document.getElementById('comment-composer')?.hidden, undefined, { timeout: 5000 });
       await page.fill('#comment-text', 'Make the hero headline punchier');
       await page.click('#comment-save');
-      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 1, undefined, { timeout: 5000 });
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2, undefined, { timeout: 5000 });
 
       // Suggest an inline copy edit on #hero-lead
       await page.click('#client-copy-btn');
       await previewFrame.locator('#hero-lead').click();
       await previewFrame.locator('#hero-lead').evaluate((el) => { el.textContent = 'Updated opening sentence.'; });
       await previewFrame.locator('#hero-lead').press('Enter');
-      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2, undefined, { timeout: 5000 });
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 3, undefined, { timeout: 5000 });
+
+      // Cross-route Show button navigates to /about.html and thread popover shows "Studio:" (never "agent:")
+      await page.locator('#notes-list .note-card[data-comment-id="c-2"] button', { hasText: 'Show' }).click();
+      await page.waitForFunction(() => document.getElementById('review-frame')?.contentWindow?.location?.pathname === '/about.html', undefined, { timeout: 5000 });
+      await page.waitForFunction(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(ov?.shadowRoot?.querySelector('.pin[data-id="c-2"]'));
+      }, undefined, { timeout: 5000 });
+      await page.evaluate(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        ov?.shadowRoot?.querySelector('.pin[data-id="c-2"]')?.click();
+      });
+      const threadText = await page.evaluate(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        return ov?.shadowRoot?.querySelector('.thread')?.innerText || '';
+      });
+      assert.match(threadText, /Studio:\s*Adjusted padding/);
+      assert.equal(/\bagent:/i.test(threadText), false, `Client thread must not show agent label: ${threadText}`);
 
       // Approve + Send feedback -> warm persistent confirmation banner (EN + FR)
       await page.click('#client-approve-btn');
@@ -11123,13 +11365,36 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('#lang-fr-btn');
       assert.equal(await page.textContent('#client-sent-banner'), 'Retours envoyés. Merci !');
 
+      // Narrow outer viewports (768px and 390px) in FR stay free of horizontal overflow
+      for (const vp of [{ width: 768, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(100);
+        const layout = await page.evaluate(() => {
+          const bar = document.querySelector('header.bar');
+          const pill = document.getElementById('mode-pill');
+          const pillRect = pill.getBoundingClientRect();
+          return {
+            docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+            barOverflow: bar.scrollWidth - bar.clientWidth,
+            pillLeft: Math.round(pillRect.left),
+            pillRight: Math.round(pillRect.right),
+            vw: window.innerWidth,
+          };
+        });
+        assert.equal(layout.docOverflow, 0, `Expected 0 horizontal overflow at ${vp.width}px FR`);
+        assert.equal(layout.barOverflow, 0, `Expected 0 header overflow at ${vp.width}px FR`);
+        assert.ok(layout.pillLeft >= 0 && layout.pillRight <= layout.vw, `Mode pill clipped at ${vp.width}px: ${JSON.stringify(layout)}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+
       // Verify review-comments.json on disk & design:review -- list formatting
       const diskStore = readStore(storePath);
       assert.equal(diskStore.direction, 'approve');
       assert.equal(diskStore.sendNote, 'Looks great overall!');
-      assert.equal(diskStore.comments.length, 2);
-      const pinNote = diskStore.comments.find((c) => c.kind === 'element');
-      const copyNote = diskStore.comments.find((c) => c.kind === 'copy');
+      const clientComments = diskStore.comments.filter((c) => c.author === 'client');
+      assert.equal(clientComments.length, 2);
+      const pinNote = clientComments.find((c) => c.kind === 'element');
+      const copyNote = clientComments.find((c) => c.kind === 'copy');
       assert.equal(pinNote.author, 'client');
       assert.equal(pinNote.authorName, 'Alice');
       assert.deepEqual(pinNote.source, { file: 'src/pages/index.astro', line: 18, column: 5 });
@@ -11139,6 +11404,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(copyNote.copyChanges[0].after, 'Updated opening sentence.');
       assert.deepEqual(copyNote.source, { file: 'src/pages/index.astro', line: 19, column: 5 });
 
+      // Deselecting verdict and clearing overall note updates the store cleanly
+      await page.click('#client-approve-btn');
+      await page.fill('#send-note', '');
+      await page.click('#send-submit');
+      await page.waitForFunction(() => !document.getElementById('client-sent-banner')?.hidden, undefined, { timeout: 5000 });
+      const clearedStore = readStore(storePath);
+      assert.equal(clearedStore.direction, null);
+      assert.equal(clearedStore.sendNote, '');
+
       const listOut = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
       assert.match(listOut, /\[client: Alice\]/);
       assert.match(listOut, /src\/pages\/index\.astro:18:5/);
@@ -11147,7 +11421,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(badResponses, [], `Unexpected HTTP >= 400 in client mode: ${badResponses.join('; ')}`);
       await context.close();
 
-      // Part B: --client-share token-to-HttpOnly-cookie redirect + forced client mode + redacted payload
+      // Part B: --client-share token-to-HttpOnly-cookie redirect + forced client mode + Comment & Copy Edit + redacted payload
       const shareCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
       const sharePage = await shareCtx.newPage();
       const shareErrors = [];
@@ -11169,7 +11443,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(await sharePage.evaluate(() => document.body.dataset.clientMode), 'true');
       assert.equal(await sharePage.evaluate(() => document.querySelector('#tab-harness')), null);
 
-      // Pin comment via --client-share UI -> redacted from client API while full .astro source lands on disk
+      // Pin comment AND inline copy edit via --client-share UI -> redacted from client API while full .astro source lands on disk
       await sharePage.click('#desktop-btn');
       await sharePage.waitForFunction(() => Boolean(document.getElementById('review-frame')?.contentDocument?.getElementById('hero-title')), undefined, { timeout: 5000 });
       await sharePage.click('#client-pick-btn');
@@ -11179,15 +11453,27 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await sharePage.click('#comment-save');
       await sharePage.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 1, undefined, { timeout: 5000 });
 
+      await sharePage.click('#client-copy-btn');
+      await sharePage.frameLocator('#review-frame').locator('#hero-lead').click();
+      await sharePage.frameLocator('#review-frame').locator('#hero-lead').evaluate((el) => { el.textContent = 'Shared copy suggestion.'; });
+      await sharePage.frameLocator('#review-frame').locator('#hero-lead').press('Enter');
+      await sharePage.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length === 2, undefined, { timeout: 5000 });
+
       const apiFromBrowser = await sharePage.evaluate(async () => {
         const r = await fetch('/__review/comments');
         return r.json();
       });
-      assert.equal(apiFromBrowser.comments.length, 1);
-      assert.equal('source' in apiFromBrowser.comments[0], false);
+      assert.equal(apiFromBrowser.comments.length, 2);
+      assert.equal(apiFromBrowser.comments.every((c) => !('source' in c)), true);
       const shareDisk = readStore(shareStorePath);
-      assert.equal(shareDisk.comments[0].author, 'client');
-      assert.deepEqual(shareDisk.comments[0].source, { file: 'src/pages/index.astro', line: 18, column: 5 });
+      assert.equal(shareDisk.comments.length, 2);
+      const sharePin = shareDisk.comments.find((c) => c.kind === 'element');
+      const shareCopy = shareDisk.comments.find((c) => c.kind === 'copy');
+      assert.equal(sharePin.author, 'client');
+      assert.deepEqual(sharePin.source, { file: 'src/pages/index.astro', line: 18, column: 5 });
+      assert.equal(shareCopy.author, 'client');
+      assert.equal(shareCopy.copyChanges[0].after, 'Shared copy suggestion.');
+      assert.deepEqual(shareCopy.source, { file: 'src/pages/index.astro', line: 19, column: 5 });
       assert.deepEqual(shareErrors, [], `Unexpected share pageerror: ${shareErrors.join('; ')}`);
       await shareCtx.close();
     } finally {

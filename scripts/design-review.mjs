@@ -131,8 +131,36 @@ const CLIENT_DISALLOWED_COMMENT_FIELDS = Object.freeze([
   'motionSpec', 'carrySpec', 'revertSpec', 'variantDecision', 'question',
   'options', 'ruleRef', 'intentTags', 'layoutGrammars', 'mediaAssets',
   'promoteToBlock', 'targetGround', 'stressPreset', 'group',
+  'capture', 'variantCount', 'tags', 'runtime', 'styles', 'nearby',
+]);
+const CLIENT_ALLOWED_COMMENT_FIELDS = Object.freeze([
+  'kind', 'page', 'scope', 'selector', 'label', 'sectionSelector', 'sectionLabel',
+  'elementText', 'viewport', 'pane', 'scrollY', 'box', 'region', 'source',
+  'copyChanges', 'text', 'authorName',
 ]);
 const SHARE_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::(\d{1,5}))?$/i;
+
+export function stripClientTokenCookie(cookieHeader) {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
+  const kept = [];
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf('=');
+    const key = eq > 0 ? trimmed.slice(0, eq).trim() : '';
+    if (key === CLIENT_TOKEN_COOKIE) continue;
+    kept.push(trimmed);
+  }
+  return kept.join('; ');
+}
+
+export function isClientBlockedSitePath(pathname) {
+  const lower = String(pathname ?? '').toLowerCase();
+  if (lower === '/_emdash' || lower.startsWith('/_emdash/')) {
+    return !lower.startsWith('/_emdash/api/media/file/');
+  }
+  return false;
+}
 
 export function generateClientToken() {
   return randomBytes(24).toString('base64url');
@@ -183,6 +211,8 @@ export function isAllowedHost(hostHeader, port, { clientShare = false, clientHos
   if (isLoopbackHost(hostHeader, port)) return true;
   const normalized = normalizeClientHost(hostHeader);
   if (!normalized) return false;
+  const hostOnly = normalized.includes(':') ? normalized.slice(0, normalized.lastIndexOf(':')) : normalized;
+  if (hostOnly === '127.0.0.1' || hostOnly === 'localhost') return false;
   if (clientHost) {
     const expected = normalizeClientHost(clientHost);
     if (!expected) return false;
@@ -569,7 +599,7 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
+function proxyRequest(req, res, targetOrigin, parsedUrl = null, { stripClientCookie = false } = {}) {
   const originUrl = new URL(targetOrigin);
   let target;
   if (parsedUrl) {
@@ -585,6 +615,11 @@ function proxyRequest(req, res, targetOrigin, parsedUrl = null) {
   const headers = { ...req.headers, host: target.host };
   delete headers['accept-encoding'];
   delete headers.connection;
+  if (stripClientCookie && typeof headers.cookie === 'string') {
+    const cleaned = stripClientTokenCookie(headers.cookie);
+    if (cleaned) headers.cookie = cleaned;
+    else delete headers.cookie;
+  }
 
   const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
     const contentType = String(upstreamRes.headers['content-type'] ?? '');
@@ -1046,6 +1081,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return sendJson(res, 200, isClientSession ? { pages: pageCache.pages } : { pages: pageCache.pages, source: 'proxy' });
     }
     if (req.method === 'GET' && pathname === '/__review/overview') {
+      const clientView = isClientSession || url.searchParams.get('mode') === 'client';
       let pages = [];
       let source = 'proxy';
       if (explicitRoutes) {
@@ -1066,7 +1102,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       const sliced = pages.slice(0, MAX_OVERVIEW_ROUTES);
       const probed = await probeRouteStatuses(sliced, { dir: root, proxy, source });
       const store = readStore(resolvedStore);
-      const activeComments = store.comments.filter((c) => isActiveStatus(c.status) && (!isClientSession || CLIENT_ALLOWED_KIND_SET.has(c.kind)));
+      const activeComments = store.comments.filter((c) => isActiveStatus(c.status) && (!clientView || CLIENT_ALLOWED_KIND_SET.has(c.kind)));
       const sharedNotes = activeComments.filter((c) => c.kind === 'site' || c.scope === 'shared').length;
       const routeCounts = new Map();
       for (const c of activeComments) {
@@ -1074,7 +1110,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         const p = normalizeRoute(c.page);
         routeCounts.set(p, (routeCounts.get(p) || 0) + 1);
       }
-      if (isClientSession) {
+      if (clientView) {
         const routeItems = probed.map((item) => ({
           path: item.path,
           url: item.url,
@@ -1157,7 +1193,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
     if (req.method === 'GET' && pathname === '/__review/comments') {
       const current = readStore(resolvedStore);
-      return sendJson(res, 200, isClientSession ? redactStoreForClient(current) : withLiveStatus(current));
+      const clientView = isClientSession || url.searchParams.get('mode') === 'client';
+      return sendJson(res, 200, clientView ? redactStoreForClient(current) : withLiveStatus(current));
     }
     if (req.method === 'GET' && pathname === '/__review/learnings') {
       const s = readStore(resolvedStore);
@@ -1281,6 +1318,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
 
     if (req.method === 'POST' && pathname === '/__review/comments') {
+      let cleanInput = body;
       if (isClientSession) {
         if (body.kind !== undefined && !CLIENT_ALLOWED_KIND_SET.has(String(body.kind))) {
           return sendJson(res, 403, { error: 'Comment kind not allowed in client review mode' });
@@ -1291,8 +1329,11 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
             return sendJson(res, 403, { error: 'Comment field not allowed in client review mode' });
           }
         }
+        cleanInput = { author: 'client' };
+        for (const field of CLIENT_ALLOWED_COMMENT_FIELDS) {
+          if (body[field] !== undefined) cleanInput[field] = body[field];
+        }
       }
-      const cleanInput = isClientSession ? { ...body, author: 'client' } : body;
       const clean = sanitizeCommentInput(cleanInput);
       if (clean.error) return sendJson(res, 400, { error: clean.error });
       if (isClientSession) {
@@ -1743,6 +1784,26 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
 
     const isClientSession = shareEnabled || !isLoopbackHost(req.headers.host, boundPort);
+    const buildClientShellRedirect = (targetUrl, { stripToken = false } = {}) => {
+      const nextParams = new URLSearchParams();
+      if (targetUrl.pathname === '/__review/shell') {
+        for (const [k, v] of targetUrl.searchParams.entries()) {
+          if (stripToken && k === 'token') continue;
+          nextParams.set(k, v);
+        }
+        nextParams.set('mode', 'client');
+      } else {
+        nextParams.set('mode', 'client');
+        nextParams.set('path', safeShellPath(targetUrl.pathname));
+        for (const key of ['lang', 'view', 'dual', 'w', 'density']) {
+          const v = targetUrl.searchParams.get(key);
+          if (v !== null && v !== '') nextParams.set(key, v);
+        }
+      }
+      const qs = nextParams.toString();
+      return `/__review/shell${qs ? `?${qs}` : ''}`;
+    };
+
     if (shareEnabled) {
       const queryToken = url.searchParams.get('token');
       if (queryToken !== null) {
@@ -1750,18 +1811,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
           sendUnauthorized(req, res, url);
           return;
         }
-        const nextParams = new URLSearchParams(url.searchParams);
-        nextParams.delete('token');
-        let redirectPath = url.pathname;
-        if (redirectPath === '/__review/shell') {
-          nextParams.set('mode', 'client');
-        } else if (redirectPath === '/' && nextParams.get('mode') === 'client') {
-          redirectPath = '/__review/shell';
-          nextParams.set('mode', 'client');
-          if (!nextParams.has('path')) nextParams.set('path', '/');
-        }
-        const qs = nextParams.toString();
-        const location = `${redirectPath}${qs ? `?${qs}` : ''}`;
+        const location = buildClientShellRedirect(url, { stripToken: true });
         const cookieParts = [
           `${CLIENT_TOKEN_COOKIE}=${activeClientToken}`,
           'HttpOnly',
@@ -1784,12 +1834,20 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         return;
       }
       if (req.method === 'GET' && !url.pathname.startsWith('/__review/') && String(req.headers['sec-fetch-dest'] ?? '').toLowerCase() === 'document') {
-        const safeTarget = safeShellPath(url.pathname);
-        const langQ = url.searchParams.get('lang');
-        const shellQs = new URLSearchParams({ mode: 'client', path: safeTarget });
-        if (langQ === 'fr' || langQ === 'en') shellQs.set('lang', langQ);
         res.writeHead(302, {
-          location: `/__review/shell?${shellQs.toString()}`,
+          location: buildClientShellRedirect(url),
+          'cache-control': 'no-store',
+          ...REVIEW_SECURITY_HEADERS,
+        });
+        res.end();
+        return;
+      }
+    } else if (req.method === 'GET' && !url.pathname.startsWith('/__review/')) {
+      const requestedClientMode = url.searchParams.get('mode') === 'client';
+      const defaultClientDoc = defaultReviewMode === 'client' && String(req.headers['sec-fetch-dest'] ?? '').toLowerCase() === 'document';
+      if (requestedClientMode || defaultClientDoc) {
+        res.writeHead(302, {
+          location: buildClientShellRedirect(url),
           'cache-control': 'no-store',
           ...REVIEW_SECURITY_HEADERS,
         });
@@ -1805,7 +1863,18 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return;
     }
 
-    if (proxy) return proxyRequest(req, res, proxy, url);
+    if (isClientSession) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendJson(res, 403, { error: 'Method not allowed in client review mode' });
+        return;
+      }
+      if (isClientBlockedSitePath(url.pathname)) {
+        sendJson(res, 403, { error: 'Forbidden in client review mode' });
+        return;
+      }
+    }
+
+    if (proxy) return proxyRequest(req, res, proxy, url, { stripClientCookie: shareEnabled });
 
     let file = resolveRequest(root, url.pathname);
     if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
@@ -1856,13 +1925,25 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
           if (!socket.destroyed) socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n', () => socket.destroy());
           return;
         }
+        let upgradePath = '/';
+        try { upgradePath = new URL(req.url || '/', 'http://127.0.0.1').pathname; } catch { upgradePath = ''; }
+        if (!upgradePath || upgradePath.startsWith('/__review/') || isClientBlockedSitePath(upgradePath)) {
+          if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
+          return;
+        }
       }
       upgradeSockets.add(socket);
       const upstreamSocket = netConnect(Number(upstreamTarget.port) || 80, upstreamTarget.hostname, () => {
         let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
         for (let i = 0; i < req.rawHeaders.length; i += 2) {
           const name = req.rawHeaders[i];
-          const val = name.toLowerCase() === 'host' ? upstreamTarget.host : req.rawHeaders[i + 1];
+          const lowerName = name.toLowerCase();
+          if (shareEnabled && lowerName === 'cookie') {
+            const cleaned = stripClientTokenCookie(req.rawHeaders[i + 1]);
+            if (cleaned) raw += `${name}: ${cleaned}\r\n`;
+            continue;
+          }
+          const val = lowerName === 'host' ? upstreamTarget.host : req.rawHeaders[i + 1];
           raw += `${name}: ${val}\r\n`;
         }
         raw += '\r\n';
