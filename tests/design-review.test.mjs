@@ -4771,6 +4771,168 @@ test('Pass B fast-path CLI helpers: apply-copy, apply-focal, multi-scope apply-t
     assert.match(formatted, /apply-token --var --color-page --value "#f5f2eb" --file src\/styles\/global\.css --scope theme --write/);
     assert.match(formatted, /apply-token --var --color-surface --value "#18181b" --file src\/styles\/global\.css --scope dark --write/);
     assert.doesNotMatch(formatted, /apply-focal c-13/);
+
+    // 7. Regression guards: apply-copy skips frontmatter/attributes/script/expressions/substrings, checks distance, preserves CRLF
+    const guardPageRel = 'src/pages/guards.astro';
+    const guardPageAbs = path.join(projectRoot, guardPageRel);
+    const spacerLines = Array.from({ length: 45 }, () => '  <div class="spacer"></div>');
+    writeFileSync(guardPageAbs, [
+      '---',
+      'import WorkCard from "../components/Card.astro";',
+      'const heading = getHeading();',
+      '---',
+      '<section id="Pricing">',
+      '  <p>Static top note</p>',
+      '  <p>Starting soon</p>',
+      '  <!-- Commented Work -->',
+      '  <script>const label = "ScriptWord";</script>',
+      '  <style>/* StyleWord */</style>',
+      '  <h2>{heading}</h2>',
+      ...spacerLines,
+      '  <h3>{dynamicHeading}</h3>',
+      '</section>',
+      '',
+    ].join('\n'), 'utf8');
+    // Refuses frontmatter import collision
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-1', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Work', after: 'Projects' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses substring inside word ("Start" inside "Starting")
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-2', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Start', after: 'Begin' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses HTML attribute interior (id="Pricing")
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-3', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Pricing', after: 'Plans' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses script/style/JSX expression/HTML comment interiors
+    for (const needle of ['ScriptWord', 'StyleWord', 'heading']) {
+      assert.throws(
+        () => applyCopyFromComment({
+          comment: { id: 'cg-4', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: needle, after: 'Replaced' }] },
+          write: true, projectRoot,
+        }),
+        /not found/,
+      );
+    }
+    // Refuses single occurrence far from source.line (>40 lines away)
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-5', kind: 'copy', source: { file: guardPageRel, line: 58 }, copyChanges: [{ selector: 'h3', before: 'Static top note', after: 'New note' }] },
+        write: true, projectRoot,
+      }),
+      /far from line 58/,
+    );
+
+    // Windows CRLF multi-line copy and focal preserve \r\n with zero bare \n
+    const crlfRel = 'src/pages/crlf.astro';
+    const crlfAbs = path.join(projectRoot, crlfRel);
+    writeFileSync(crlfAbs, [
+      '<section>',
+      '  <p>Line one',
+      'Line two</p>',
+      '  <MediaStage',
+      '    src={hero}',
+      '    alt="Hero"',
+      '  />',
+      '  <Card title="Tight"',
+      '  />',
+      '</section>',
+      '',
+    ].join('\r\n'), 'utf8');
+    applyCopyFromComment({
+      comment: { id: 'cg-6', kind: 'copy', source: { file: crlfRel, line: 2 }, copyChanges: [{ selector: 'p', before: 'Line one\nLine two', after: 'First\nSecond' }] },
+      write: true, projectRoot,
+    });
+    applyFocalFromComment({
+      comment: { id: 'cg-7', kind: 'focal', source: { file: crlfRel, line: 4 }, focalSpec: { focus: '20% 30%', x: 20, y: 30, component: 'MediaStage' } },
+      write: true, projectRoot,
+    });
+    applyFocalFromComment({
+      comment: { id: 'cg-8', kind: 'focal', source: { file: crlfRel, line: 9 }, focalSpec: { focus: '35% 45%', x: 35, y: 45, component: 'Card' } },
+      write: true, projectRoot,
+    });
+    const crlfResult = readFileSync(crlfAbs, 'utf8');
+    assert.equal(/[^\r]\n/.test(crlfResult), false, 'CRLF file must keep CRLF line endings with zero bare LF');
+    assert.match(crlfResult, /First\r\nSecond/);
+    assert.match(crlfResult, /\r\n    focus="20% 30%"\r\n  \/>/);
+    assert.match(crlfResult, /\r\n    imageFocus="35% 45%"\r\n  \/>/);
+
+    // 8. Component-definition focal guard & formatText caller hint
+    mkdirSync(path.join(projectRoot, 'src', 'components'), { recursive: true });
+    writeFileSync(path.join(projectRoot, 'src', 'components', 'MediaStage.astro'), '<div class="media-stage"><slot /></div>\n', 'utf8');
+    const selfFocalComment = {
+      id: 'c-14',
+      kind: 'focal',
+      status: 'open',
+      page: '/',
+      selector: '.media-stage img',
+      source: { file: 'src/components/MediaStage.astro', line: 1 },
+      focalSpec: { focus: '25% 35%', x: 25, y: 35, component: 'MediaStage' },
+    };
+    const selfFocalText = formatText([selfFocalComment]);
+    assert.match(selfFocalText, /apply-focal c-14 --file <caller\.astro> --line <n> --write --resolve/);
+    assert.throws(
+      () => applyFocalFromComment({ comment: selfFocalComment, write: false, projectRoot }),
+      /Refusing to edit component definition/,
+    );
+
+    // 9. CLI --write on already-matching value reports [UNCHANGED] instead of [DRY-RUN]
+    const outUnchangedFocal = execFileSync(process.execPath, [SCRIPT, 'apply-focal', 'c-2', '--store', storePath, '--write'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outUnchangedFocal, /\[UNCHANGED\]/);
+    const outUnchangedToken = execFileSync(process.execPath, [SCRIPT, 'apply-token', '--var', '--color-link', '--value', '#0f766e', '--file', globalCss, '--scope', 'root', '--write'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outUnchangedToken, /\[UNCHANGED\]/);
+
+    // 10. CSS scanner handles @supports (--token: ...) prelude and ignores descendant dark selectors + real repo global.css
+    const edgeCss = path.join(projectRoot, 'src', 'styles', 'edge.css');
+    writeFileSync(edgeCss, [
+      '@layer base {',
+      '  @supports (--color-page: oklch(99% 0 0)) {',
+      '    :root { --color-page: #ffffff; }',
+      '  }',
+      '  [data-surface="dark"] {',
+      '    --color-surface: #111114;',
+      '  }',
+      '  [data-surface="dark"] .card {',
+      '    --color-surface: #222228;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'), 'utf8');
+    const supRes = applyTokenToCssFile({ filePath: edgeCss, varName: '--color-page', value: '#faf8f5', scope: 'root', write: true });
+    assert.equal(supRes.before, '#ffffff');
+    assert.match(readFileSync(edgeCss, 'utf8'), /@supports \(--color-page: oklch\(99% 0 0\)\)/);
+    const descRes = applyTokenToCssFile({ filePath: edgeCss, varName: '--color-surface', value: '#18181b', scope: 'dark', write: true });
+    assert.equal(descRes.before, '#111114');
+    assert.match(readFileSync(edgeCss, 'utf8'), /\[data-surface="dark"\] \.card \{\n    --color-surface: #222228;/);
+
+    // Real repository src/styles/global.css multi-scope tokens resolve uniquely in dry-run
+    const repoGlobalCss = path.resolve(path.dirname(SCRIPT), '..', 'src', 'styles', 'global.css');
+    for (const [varName, scopes] of [
+      ['--color-page', ['theme', 'dark', 'light']],
+      ['--color-surface', ['theme', 'dark', 'light']],
+      ['--color-text', ['theme', 'dark', 'light']],
+      ['--color-link', ['root', 'dark', 'light']],
+    ]) {
+      for (const scope of scopes) {
+        const dryRes = applyTokenToCssFile({ filePath: repoGlobalCss, varName, value: '#112233', scope, write: false });
+        assert.equal(dryRes.scope, scope);
+        assert.equal(dryRes.wrote, false);
+        assert.ok(dryRes.before.length > 0);
+      }
+    }
   } finally {
     rmSync(projectRoot, { recursive: true, force: true });
     rmSync(outsideDir, { recursive: true, force: true });
@@ -10314,7 +10476,34 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         return Boolean(hint && !hint.hidden && /No agent waiting when you sent/i.test(hint.textContent || ''));
       }, undefined, { timeout: 5000 });
 
+      // 2b. If agent streams progress before ack after a no-listener Send, stale no-listener hint clears immediately
+      execFileSync(process.execPath, [SCRIPT, 'progress', 'Picked up manually via list', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => {
+        const step = document.getElementById('send-status-step');
+        const hint = document.getElementById('send-status-hint');
+        return Boolean(step && !step.hidden && /Picked up manually/.test(step.textContent || '') && hint && hint.hidden);
+      }, undefined, { timeout: 5000 });
+
       // 3. Start real `design:review -- wait` subprocess -> Studio Shell flips live over SSE to "Agent ready"
+      waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '20'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'true'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'Agent ready'
+        && document.getElementById('dock-send')?.dataset.agentListening === 'true'
+      ), undefined, { timeout: 6000 });
+
+      // 3b. Abruptly SIGKILL wait subprocess (leaving .review-wait.json with dead PID on disk) -> 1s server poll flips back to "No agent waiting"
+      const killExit = new Promise((resolve) => waitProc.on('exit', resolve));
+      waitProc.kill('SIGKILL');
+      await killExit;
+      waitProc = null;
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'false'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'No agent waiting'
+        && document.getElementById('dock-send')?.dataset.agentListening === 'false'
+      ), undefined, { timeout: 6000 });
+
+      // 3c. Restart wait subprocess for clean ready Send round
       waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '20'], { stdio: ['ignore', 'pipe', 'pipe'] });
       await page.waitForFunction(() => (
         document.getElementById('agent-listener')?.dataset.listening === 'true'
@@ -10352,6 +10541,14 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         && !document.getElementById('send-status-elapsed')?.hidden
         && /· \d+s/.test(document.getElementById('send-status-elapsed')?.textContent || '')
       ), undefined, { timeout: 5000 });
+
+      // 6. Zero-comment Approve + Send with no listener active also surfaces immediate no-listener hint
+      await page.click('#send-directions button[data-dir="approve"]');
+      await page.click('#send-submit');
+      await page.waitForFunction(() => {
+        const hint = document.getElementById('send-status-hint');
+        return Boolean(hint && !hint.hidden && /No agent waiting when you sent/i.test(hint.textContent || ''));
+      }, undefined, { timeout: 5000 });
 
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
     } finally {

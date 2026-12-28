@@ -1917,7 +1917,7 @@ async function main() {
       scope: options.scope || null,
       write: Boolean(options.write),
     });
-    const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
     const scopeTag = res.scope ? ` [scope: ${res.scope}]` : '';
     console.log(`[${mode}] ${res.file}${scopeTag}: ${res.varName}: ${res.before} -> ${res.after}`);
     return;
@@ -1934,7 +1934,7 @@ async function main() {
       write: Boolean(options.write),
       projectRoot: process.cwd(),
     });
-    const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
     console.log(`[${mode}] ${res.relFile} (${res.changes.length} change${res.changes.length === 1 ? '' : 's'})`);
     if (res.diff) console.log(res.diff);
     if (options.write && options.resolve) {
@@ -1956,7 +1956,7 @@ async function main() {
       write: Boolean(options.write),
       projectRoot: process.cwd(),
     });
-    const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
     console.log(`[${mode}] ${res.relFile}:${res.line} <${res.component}> ${res.before} -> ${res.after}`);
     if (res.diff) console.log(res.diff);
     if (options.write && options.resolve) {

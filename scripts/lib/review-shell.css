@@ -189,6 +189,17 @@ body[data-dragging-range="true"] iframe {
 .btn--danger { border-color: rgba(248, 113, 113, 0.35); color: #fca5a5; }
 .btn--keep { border-color: rgba(74, 222, 128, 0.4); color: #86efac; }
 .btn--send[data-has-unsent="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn--send[data-agent-listening]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--accent);
+}
+.btn--send[data-agent-listening="true"]::before { background: var(--ok); }
+.btn--send[data-has-unsent="true"][data-agent-listening="false"]::before { background: var(--accent-ink); opacity: 0.65; }
+.btn--send[data-has-unsent="true"][data-agent-listening="true"]::before { background: #14532d; }
 .badge {
   min-width: 17px; height: 17px; padding: 0 5px;
   border-radius: 999px;

@@ -5407,7 +5407,7 @@
   };
 
   let roundStatusTimer = 0;
-  let roundStatusMeta = { state: 'idle', startMs: 0, lastActivityMs: 0, agentListening: false, sentWithoutListener: false };
+  let roundStatusMeta = { state: 'idle', startMs: 0, lastActivityMs: 0, agentListening: false, sentWithoutListener: false, hasActivity: false, directApprove: false, resolveMs: null };
 
   const formatElapsedMmSs = (ms) => {
     const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -5425,7 +5425,7 @@
   };
 
   const syncRoundElapsedTick = () => {
-    const { state, startMs, lastActivityMs, agentListening, sentWithoutListener, resolveMs } = roundStatusMeta;
+    const { state, startMs, lastActivityMs, agentListening, sentWithoutListener, hasActivity, directApprove, resolveMs } = roundStatusMeta;
     const isActive = state === 'working' || state === 'waiting';
     if (!isActive || !startMs) {
       if (state === 'done' && Number.isFinite(resolveMs)) {
@@ -5438,7 +5438,17 @@
         sendStatusElapsed.textContent = '';
       }
       if (roundStatusElapsed) { roundStatusElapsed.hidden = true; roundStatusElapsed.textContent = ''; }
-      if (sendStatusHint) { sendStatusHint.hidden = true; sendStatusHint.textContent = ''; }
+      if (sendStatusHint) {
+        if (state === 'done' && directApprove && sentWithoutListener && !hasActivity) {
+          sendStatusHint.textContent = agentListening
+            ? 'Agent is ready now, but started after you sent · click Send review again or ask your agent to run list.'
+            : 'No agent waiting when you sent · run npm run design:review -- wait or tell your agent to run design:review -- list.';
+          sendStatusHint.hidden = false;
+        } else {
+          sendStatusHint.hidden = true;
+          sendStatusHint.textContent = '';
+        }
+      }
       return;
     }
     const now = Date.now();
@@ -5453,7 +5463,7 @@
     }
     if (sendStatusHint) {
       const quietMs = Math.max(0, now - (lastActivityMs || startMs));
-      if (state === 'waiting' && sentWithoutListener) {
+      if (state === 'waiting' && sentWithoutListener && !hasActivity) {
         sendStatusHint.textContent = agentListening
           ? 'Agent is ready now, but started after you sent · click Send review again or ask your agent to run list.'
           : 'No agent waiting when you sent · run npm run design:review -- wait or tell your agent to run design:review -- list.';
@@ -5600,6 +5610,7 @@
     const sentWithoutListener = !hasNewerScopedDispatch
       && lastSentMs > 0
       && s?.lastSendHadListener === false;
+    const directApprove = state === 'done' && doneCount === 0 && s?.direction === 'approve';
     const resolveMs = state === 'done'
       && s?.turnaround?.sentAt
       && s?.lastSentAt
@@ -5607,7 +5618,7 @@
       && Number.isFinite(s.turnaround.sendToResolveMs)
       ? s.turnaround.sendToResolveMs
       : null;
-    roundStatusMeta = { state, startMs: roundStartMs, lastActivityMs, agentListening, sentWithoutListener, resolveMs };
+    roundStatusMeta = { state, startMs: roundStartMs, lastActivityMs, agentListening, sentWithoutListener, hasActivity: Boolean(activityMsg), directApprove, resolveMs };
     if (roundStatusTimer) {
       window.clearInterval(roundStatusTimer);
       roundStatusTimer = 0;

@@ -447,10 +447,13 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
                 : `set object-position: ${fs.focus} on this image`;
         const scrimHint = c?.needsScrim ? '; add or darken scrim behind failing overlay text' : '';
         const fastFocalSupported = fs.component === 'MediaStage' || fs.component === 'ResponsiveImage' || fs.component === 'Card';
+        const sourceIsSelfComponent = Boolean(
+          comment.source?.file && fastFocalSupported && new RegExp(`(?:^|/)${fs.component}\\.astro$`, 'i').test(comment.source.file),
+        );
         const fastFocalCmd = fastFocalSupported && comment.id
-          ? (comment.source?.file
+          ? (comment.source?.file && !sourceIsSelfComponent
             ? ` — fast-path: npm run design:review -- apply-focal ${comment.id} --write --resolve`
-            : ` — fast-path: npm run design:review -- apply-focal ${comment.id} --file <path> --line <n> --write --resolve`)
+            : ` — fast-path: npm run design:review -- apply-focal ${comment.id} --file <caller.astro> --line <n> --write --resolve`)
           : '';
         return [
           `  focal:   focus="${fs.focus}"${beforeTag}${compTag}`,
@@ -532,10 +535,13 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const tunerGuideLine = (() => {
       if (comment.kind !== 'tune' || !Array.isArray(comment.tunerChanges) || !comment.tunerChanges.length) return null;
       const cmds = [];
+      let totalEligible = 0;
       for (const item of comment.tunerChanges) {
         if (!/^--[a-z0-9-]+$/i.test(String(item?.property || ''))) continue;
         const val = String(item?.after ?? '').trim();
         if (!val || /[\r\n;{}]/.test(val)) continue;
+        totalEligible += 1;
+        if (cmds.length >= 3) continue;
         const target = String(item?.target || '');
         const scope = /dark/i.test(target)
           ? 'dark'
@@ -543,9 +549,10 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
             ? 'light'
             : ((item.property === '--color-link' || item.property.startsWith('--layout-') || item.property.startsWith('--measure-')) ? 'root' : 'theme'));
         cmds.push(`npm run design:review -- apply-token --var ${item.property} --value ${JSON.stringify(val)} --file src/styles/global.css --scope ${scope} --write`);
-        if (cmds.length >= 3) break;
       }
-      return cmds.length ? `  guide:   fast-path apply: ${cmds.join(' ; ')}` : null;
+      if (!cmds.length) return null;
+      const extra = totalEligible > cmds.length ? ` (+${totalEligible - cmds.length} more)` : '';
+      return `  guide:   fast-path apply: ${cmds.join(' ; ')}${extra}`;
     })();
     const copyLines = Array.isArray(comment.copyChanges) && comment.copyChanges.length
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
@@ -1202,6 +1209,38 @@ function resolveSafeProjectFile(projectRoot, rawFilePath) {
   return { abs: targetAbs, rel: relPosix };
 }
 
+function splitTopLevelSelectors(prelude) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    const ch = prelude[i];
+    if (ch === '(' || ch === '[') depth += 1;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      parts.push(prelude.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = prelude.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function isSurfaceContainerSelector(selector, mode) {
+  let s = selector.replace(/\s+/g, ' ').trim();
+  const wrapper = /^:(?:where|is)\((.*)\)$/i.exec(s);
+  if (wrapper) {
+    const innerParts = splitTopLevelSelectors(wrapper[1]);
+    return innerParts.length > 0 && innerParts.every((p) => isSurfaceContainerSelector(p, mode));
+  }
+  if (/\[data-(?:ground|palette)/i.test(s)) return false;
+  const re = mode === 'dark'
+    ? /^(?:(?:html|:root)\s*)?(?:\[data-(?:surface|theme)\s*=\s*["']?dark["']?\]|\.dark)$/i
+    : /^(?:(?:html|:root)\s*)?(?:\[data-(?:surface|theme)\s*=\s*["']?light["']?\]|\.light)$/i;
+  return re.test(s);
+}
+
 function classifyCssBlockScopes(prelude, ancestorPreludes = []) {
   const norm = String(prelude || '').replace(/\s+/g, ' ').trim();
   const ancestors = ancestorPreludes.map((a) => String(a || '').replace(/\s+/g, ' ').trim());
@@ -1210,18 +1249,19 @@ function classifyCssBlockScopes(prelude, ancestorPreludes = []) {
   if (isTheme) scopes.add('theme');
   const isPlainRoot = /^(?::where\(\s*)?:root(?:\s*\))?$/i.test(norm);
   const hasOtherContext = /\[data-(?:ground|palette)/i.test(norm);
-  const hasDarkSelector = /(?:\[data-(?:surface|theme)=["']?dark["']?\]|\.dark\b)/i.test(norm);
-  const hasLightSelector = /(?:\[data-(?:surface|theme)=["']?light["']?\]|\.light\b)/i.test(norm);
+  const selectorParts = splitTopLevelSelectors(norm);
+  const allDarkContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'dark'));
+  const allLightContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'light'));
   const hasDarkMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*dark/i.test(a));
   const hasLightMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*light/i.test(a));
   if (isPlainRoot && !hasDarkMedia && !hasLightMedia && !hasOtherContext) {
     scopes.add('root');
   }
   if (!hasOtherContext) {
-    if ((hasDarkSelector && !hasLightSelector) || (isPlainRoot && hasDarkMedia && !hasLightMedia)) {
+    if (allDarkContainer || (isPlainRoot && hasDarkMedia && !hasLightMedia)) {
       scopes.add('dark');
     }
-    if ((hasLightSelector && !hasDarkSelector) || (isPlainRoot && hasLightMedia && !hasDarkMedia)) {
+    if (allLightContainer || (isPlainRoot && hasLightMedia && !hasDarkMedia)) {
       scopes.add('light');
     }
   }
@@ -1232,6 +1272,8 @@ function scanCssTokenDeclarations(source, varName) {
   const matches = [];
   const stack = [];
   let preludeStart = 0;
+  let preludeParenDepth = 0;
+  let preludeBracketDepth = 0;
   let i = 0;
   const len = source.length;
   const isIdentChar = (ch) => /[a-zA-Z0-9_-]/.test(ch);
@@ -1254,6 +1296,10 @@ function scanCssTokenDeclarations(source, varName) {
       i += 1;
       continue;
     }
+    if (ch === '(') { preludeParenDepth += 1; i += 1; continue; }
+    if (ch === ')') { if (preludeParenDepth > 0) preludeParenDepth -= 1; i += 1; continue; }
+    if (ch === '[') { preludeBracketDepth += 1; i += 1; continue; }
+    if (ch === ']') { if (preludeBracketDepth > 0) preludeBracketDepth -= 1; i += 1; continue; }
     if (ch === '{') {
       const rawPrelude = source.slice(preludeStart, i).replace(/\/\*[\s\S]*?\*\//g, '').trim();
       const ancestors = stack.map((b) => b.prelude);
@@ -1263,20 +1309,26 @@ function scanCssTokenDeclarations(source, varName) {
       });
       i += 1;
       preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
       continue;
     }
     if (ch === '}') {
       stack.pop();
       i += 1;
       preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
       continue;
     }
     if (ch === ';') {
       i += 1;
       preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
       continue;
     }
-    if (ch === '-' && next === '-' && stack.length > 0 && source.startsWith(varName, i)) {
+    if (ch === '-' && next === '-' && stack.length > 0 && preludeParenDepth === 0 && preludeBracketDepth === 0 && source.startsWith(varName, i)) {
       const prevCh = i > 0 ? source[i - 1] : '';
       const afterNameIdx = i + varName.length;
       const afterNameCh = source[afterNameIdx] || '';
@@ -1288,6 +1340,7 @@ function scanCssTokenDeclarations(source, varName) {
           while (j < len && /[ \t]/.test(source[j])) j += 1;
           const valStart = j;
           let parenDepth = 0;
+          let hitBlockOpen = false;
           while (j < len) {
             const vc = source[j];
             const vn = source[j + 1];
@@ -1308,27 +1361,32 @@ function scanCssTokenDeclarations(source, varName) {
             }
             if (vc === '(') { parenDepth += 1; j += 1; continue; }
             if (vc === ')') { if (parenDepth > 0) parenDepth -= 1; j += 1; continue; }
+            if (parenDepth === 0 && vc === '{') { hitBlockOpen = true; break; }
             if (parenDepth === 0 && (vc === ';' || vc === '}')) break;
             j += 1;
           }
-          const rawVal = source.slice(valStart, j);
-          const trimmedVal = rawVal.trim();
-          const leadingWs = rawVal.length - rawVal.trimStart().length;
-          const trailingWs = rawVal.length - rawVal.trimEnd().length;
-          const currentBlock = stack[stack.length - 1];
-          matches.push({
-            valueStart: valStart + leadingWs,
-            valueEnd: j - trailingWs,
-            before: trimmedVal,
-            prelude: currentBlock.prelude,
-            scopes: currentBlock.scopes,
-          });
-          i = j;
-          if (source[i] === ';') {
-            i += 1;
-            preludeStart = i;
+          if (!hitBlockOpen) {
+            const rawVal = source.slice(valStart, j);
+            const trimmedVal = rawVal.trim();
+            const leadingWs = rawVal.length - rawVal.trimStart().length;
+            const trailingWs = rawVal.length - rawVal.trimEnd().length;
+            const currentBlock = stack[stack.length - 1];
+            matches.push({
+              valueStart: valStart + leadingWs,
+              valueEnd: j - trailingWs,
+              before: trimmedVal,
+              prelude: currentBlock.prelude,
+              scopes: currentBlock.scopes,
+            });
+            i = j;
+            if (source[i] === ';') {
+              i += 1;
+              preludeStart = i;
+              preludeParenDepth = 0;
+              preludeBracketDepth = 0;
+            }
+            continue;
           }
-          continue;
         }
       }
     }
@@ -1401,6 +1459,107 @@ function lineNumberAtOffset(source, offset) {
   return line;
 }
 
+function findMarkupTextRanges(source, ext) {
+  const isMarkup = ['.astro', '.html', '.htm', '.jsx', '.tsx'].includes(ext);
+  if (!isMarkup) return [[0, source.length]];
+  const ranges = [];
+  const len = source.length;
+  let i = 0;
+  if (ext === '.astro') {
+    const fmMatch = /^---[ \t]*\r?\n[\s\S]*?\r?\n---(?=[ \t]*(?:\r?\n|$))/.exec(source);
+    if (fmMatch) i = fmMatch[0].length;
+  }
+  let textStart = i;
+  const flushText = (end) => {
+    if (end > textStart) ranges.push([textStart, end]);
+  };
+  while (i < len) {
+    if (source.startsWith('<!--', i)) {
+      flushText(i);
+      const end = source.indexOf('-->', i + 4);
+      i = end === -1 ? len : end + 3;
+      textStart = i;
+      continue;
+    }
+    if (source[i] === '<' && /[A-Za-z/!]/.test(source[i + 1] || '')) {
+      flushText(i);
+      const lowerSlice = source.slice(i, i + 10).toLowerCase();
+      if (lowerSlice.startsWith('<script') && /[\s>]/.test(source[i + 7] || '')) {
+        const endMatch = /<\/script\s*>/i.exec(source.slice(i + 7));
+        i = endMatch ? i + 7 + endMatch.index + endMatch[0].length : len;
+        textStart = i;
+        continue;
+      }
+      if (lowerSlice.startsWith('<style') && /[\s>]/.test(source[i + 6] || '')) {
+        const endMatch = /<\/style\s*>/i.exec(source.slice(i + 6));
+        i = endMatch ? i + 6 + endMatch.index + endMatch[0].length : len;
+        textStart = i;
+        continue;
+      }
+      // Skip tag interior `<tag attr="..." prop={...}>`
+      let j = i + 1;
+      let braceDepth = 0;
+      let quote = null;
+      while (j < len) {
+        const ch = source[j];
+        if (quote) {
+          if (ch === '\\' && braceDepth > 0) { j += 2; continue; }
+          if (ch === quote) quote = null;
+          j += 1;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || (ch === '`' && braceDepth > 0)) {
+          quote = ch;
+          j += 1;
+          continue;
+        }
+        if (ch === '{') { braceDepth += 1; j += 1; continue; }
+        if (ch === '}') { if (braceDepth > 0) braceDepth -= 1; j += 1; continue; }
+        if (braceDepth === 0 && ch === '>') { j += 1; break; }
+        j += 1;
+      }
+      i = j;
+      textStart = i;
+      continue;
+    }
+    if (source[i] === '{' && (ext === '.astro' || ext === '.jsx' || ext === '.tsx')) {
+      flushText(i);
+      let j = i + 1;
+      let depth = 1;
+      while (j < len && depth > 0) {
+        const ch = source[j];
+        if (ch === '"' || ch === "'" || ch === '`') {
+          const q = ch;
+          j += 1;
+          while (j < len && source[j] !== q) {
+            if (source[j] === '\\') j += 1;
+            j += 1;
+          }
+        } else if (ch === '/' && source[j + 1] === '*') {
+          const end = source.indexOf('*/', j + 2);
+          j = end === -1 ? len : end + 2;
+          continue;
+        } else if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        j += 1;
+      }
+      i = j;
+      textStart = i;
+      continue;
+    }
+    i += 1;
+  }
+  flushText(len);
+  return ranges;
+}
+
+function hasSafeCopyBoundaries(source, idx, length) {
+  const matched = source.slice(idx, idx + length);
+  if (/^[A-Za-z0-9_]/.test(matched) && idx > 0 && /[A-Za-z0-9_]/.test(source[idx - 1])) return false;
+  if (/[A-Za-z0-9_]$/.test(matched) && idx + length < source.length && /[A-Za-z0-9_]/.test(source[idx + length])) return false;
+  return true;
+}
+
 export function applyCopyFromComment({ comment, filePath = null, line = null, write = false, projectRoot = process.cwd() }) {
   if (!comment || typeof comment !== 'object') throw Error('Comment is required.');
   if (comment.kind !== 'copy') throw Error(`Comment ${comment.id || ''} has kind "${comment.kind}"; apply-copy only handles kind "copy".`);
@@ -1420,8 +1579,10 @@ export function applyCopyFromComment({ comment, filePath = null, line = null, wr
 
   let current = readFileSync(abs, 'utf8');
   const original = current;
+  const fileEol = /\r\n/.test(original) ? '\r\n' : '\n';
   const applied = [];
   const diffLines = [];
+  let lineDelta = 0;
 
   for (const change of copyChanges) {
     const before = String(change?.before ?? '');
@@ -1432,13 +1593,20 @@ export function applyCopyFromComment({ comment, filePath = null, line = null, wr
       throw Error(`Refusing replacement containing markup/expression characters (<, >, {, }) in ${rel}; edit manually.`);
     }
 
+    const beforeNorm = before.replace(/\r\n/g, '\n').replace(/\n/g, fileEol);
+    const afterNorm = after.replace(/\r\n/g, '\n').replace(/\n/g, fileEol);
+    const ranges = findMarkupTextRanges(current, ext);
     const occurrences = [];
-    let searchFrom = 0;
-    while (searchFrom <= current.length) {
-      const idx = current.indexOf(before, searchFrom);
-      if (idx === -1) break;
-      occurrences.push({ index: idx, line: lineNumberAtOffset(current, idx) });
-      searchFrom = idx + Math.max(1, before.length);
+    for (const [rangeStart, rangeEnd] of ranges) {
+      let searchFrom = rangeStart;
+      while (searchFrom + beforeNorm.length <= rangeEnd) {
+        const idx = current.indexOf(beforeNorm, searchFrom);
+        if (idx === -1 || idx + beforeNorm.length > rangeEnd) break;
+        if (hasSafeCopyBoundaries(current, idx, beforeNorm.length)) {
+          occurrences.push({ index: idx, line: lineNumberAtOffset(current, idx) });
+        }
+        searchFrom = idx + Math.max(1, beforeNorm.length);
+      }
     }
 
     if (!occurrences.length) {
@@ -1446,27 +1614,35 @@ export function applyCopyFromComment({ comment, filePath = null, line = null, wr
       throw Error(`Exact text "${preview}" not found in ${rel}; edit manually (copy may be dynamic or CMS-driven).`);
     }
 
+    const effectiveHintLine = hintLine !== null ? hintLine + lineDelta : null;
     let chosen;
     if (occurrences.length === 1) {
+      if (effectiveHintLine !== null && Math.abs(occurrences[0].line - effectiveHintLine) > 40) {
+        const preview = before.length > 60 ? `${before.slice(0, 57)}...` : before;
+        throw Error(`Only match for "${preview}" in ${rel} is at line ${occurrences[0].line}, far from line ${effectiveHintLine}; pass --line ${occurrences[0].line} or edit manually.`);
+      }
       chosen = occurrences[0];
     } else {
-      if (!hintLine) {
+      if (!effectiveHintLine) {
         const lines = occurrences.map((o) => o.line).join(', ');
         throw Error(`Text appears ${occurrences.length} times in ${rel} (lines ${lines}); pass --line <n> or edit manually.`);
       }
       const ranked = occurrences
-        .map((o) => ({ ...o, dist: Math.abs(o.line - hintLine) }))
+        .map((o) => ({ ...o, dist: Math.abs(o.line - effectiveHintLine) }))
         .sort((a, b) => a.dist - b.dist || a.index - b.index);
       if (ranked[0].dist > 15) {
-        throw Error(`Text appears ${occurrences.length} times in ${rel} and none are within 15 lines of line ${hintLine}; edit manually.`);
+        throw Error(`Text appears ${occurrences.length} times in ${rel} and none are within 15 lines of line ${effectiveHintLine}; edit manually.`);
       }
       if (ranked.length > 1 && ranked[1].dist === ranked[0].dist) {
-        throw Error(`Text appears multiple times equidistant from line ${hintLine} in ${rel}; edit manually.`);
+        throw Error(`Text appears multiple times equidistant from line ${effectiveHintLine} in ${rel}; edit manually.`);
       }
       chosen = ranked[0];
     }
 
-    current = current.slice(0, chosen.index) + after + current.slice(chosen.index + before.length);
+    current = current.slice(0, chosen.index) + afterNorm + current.slice(chosen.index + beforeNorm.length);
+    const beforeLinesCount = beforeNorm.split('\n').length;
+    const afterLinesCount = afterNorm.split('\n').length;
+    lineDelta += afterLinesCount - beforeLinesCount;
     applied.push({ selector: change.selector || '', before, after, line: chosen.line });
     diffLines.push(`- ${rel}:${chosen.line}: "${before}"\n+ ${rel}:${chosen.line}: "${after}"`);
   }
@@ -1496,13 +1672,8 @@ function scanFocalComponentTags(source, targetTagName) {
   const len = source.length;
   let i = 0;
   // Skip Astro frontmatter `--- ... ---` at top of file.
-  if (source.startsWith('---')) {
-    const firstNl = source.indexOf('\n');
-    if (firstNl !== -1) {
-      const fmClose = source.indexOf('\n---', firstNl);
-      if (fmClose !== -1) i = fmClose + 4;
-    }
-  }
+  const fmMatch = /^---[ \t]*\r?\n[\s\S]*?\r?\n---(?=[ \t]*(?:\r?\n|$))/.exec(source);
+  if (fmMatch) i = fmMatch[0].length;
   while (i < len) {
     if (source.startsWith('<!--', i)) {
       const end = source.indexOf('-->', i + 4);
@@ -1671,6 +1842,9 @@ export function applyFocalFromComment({ comment, filePath = null, line = null, w
   const rawFile = filePath || comment.source?.file;
   if (!rawFile) throw Error(`Comment ${comment.id || ''} has no source.file; pass --file <path> --line <n> or edit manually.`);
   const { abs, rel } = resolveSafeProjectFile(projectRoot, rawFile);
+  if (new RegExp(`(?:^|/)${component}\\.astro$`, 'i').test(rel)) {
+    throw Error(`Refusing to edit component definition ${rel} directly; pass --file <caller.astro> --line <n> where <${component}> is rendered.`);
+  }
   const rawLine = line ?? comment.source?.line ?? null;
   const hintLine = rawLine !== null && rawLine !== undefined ? Number(rawLine) : null;
   if (hintLine !== null && (!Number.isInteger(hintLine) || hintLine <= 0)) {
@@ -1726,10 +1900,13 @@ export function applyFocalFromComment({ comment, filePath = null, line = null, w
     const wsBeforeClose = closeMatch[1];
     const closeToken = closeMatch[2];
     const prefix = target.rawTag.slice(0, closeMatch.index);
+    const eol = /\r\n/.test(source) ? '\r\n' : '\n';
     if (wsBeforeClose.includes('\n')) {
-      const lineIndentMatch = /\n([ \t]*)/.exec(target.rawTag);
-      const propIndent = lineIndentMatch ? lineIndentMatch[1] : '  ';
-      nextTag = `${prefix}\n${propIndent}${replacementAttr}${wsBeforeClose}${closeToken}`;
+      const attrIndentMatch = /\n([ \t]+)(?!\/?>)\S/.exec(target.rawTag);
+      const tagLineStart = source.lastIndexOf('\n', target.startIndex - 1) + 1;
+      const tagIndentMatch = /^[ \t]*/.exec(source.slice(tagLineStart, target.startIndex));
+      const propIndent = attrIndentMatch ? attrIndentMatch[1] : `${tagIndentMatch ? tagIndentMatch[0] : ''}  `;
+      nextTag = `${prefix}${eol}${propIndent}${replacementAttr}${wsBeforeClose}${closeToken}`;
     } else {
       const sep = closeToken === '/>' ? ' ' : '';
       nextTag = `${prefix} ${replacementAttr}${sep}${closeToken}`;
