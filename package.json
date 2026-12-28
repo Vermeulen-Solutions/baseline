@@ -187,5 +187,10 @@
     "ulidx": "2.4.1",
     "yaml": "2.9.1"
   },
+  "overrides": {
+    "@emdash-cms/gutenberg-to-portable-text": {
+      "parse5": "$parse5"
+    }
+  },
   "license": "MIT"
 }

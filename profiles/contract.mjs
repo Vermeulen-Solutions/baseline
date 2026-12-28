@@ -56,7 +56,8 @@ export function profilePackages(profile, canonicalPackage) {
   }))]));
   const overrides = Object.fromEntries(Object.entries(dependencyOverrides).filter(([, entry]) => entry.profiles.includes(profile)).map(([name]) => {
     const version = canonicalPackage.overrides?.[name];
-    if (typeof version !== 'string') throw new Error(`Missing canonical override: ${name}`);
+    const valid = typeof version === 'string' || (object(version) && Object.keys(version).length > 0 && Object.values(version).every(item => typeof item === 'string'));
+    if (!valid) throw new Error(`Missing canonical override: ${name}`);
     return [name, version];
   }));
   return Object.keys(overrides).length ? { ...packages, overrides } : packages;

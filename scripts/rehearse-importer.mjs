@@ -1,4 +1,4 @@
-import { listenLoopback, availableLoopbackPort } from './loopback-port.mjs';
+import { listenLoopback, availableLoopbackPort, printedLoopbackOrigin } from './loopback-port.mjs';
 // Disposable synthetic runtime/protocol rehearsal; no working CMS or credentials.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +38,7 @@ export async function rehearseImporter({ out, signal } = {}) {
     protocol = http.createServer(exporterHandler(state, images, requests)); await listenLoopback(protocol);
     const protocolOrigin = `http://127.0.0.1:${protocol.address().port}`;
     const port = await availableLoopbackPort();
-    const origin = `http://127.0.0.1:${port}`;
+    let origin = `http://127.0.0.1:${port}`;
     fs.cpSync(path.join(fixtures, 'site'), stage, { recursive: true });
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(stage, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|HOME|USERPROFILE|LOCALAPPDATA|APPDATA)$/i.test(key)));
@@ -52,6 +52,8 @@ export async function rehearseImporter({ out, signal } = {}) {
       if (signal?.aborted) throw Error('Importer rehearsal cancelled');
       if (child.exitCode !== null) throw Error('Owned Astro instance exited: ' + logs.slice(-6).join(''));
       if (logs.some(line => line.includes('[ERROR]'))) throw Error('Owned Astro initialization failed: ' + logs.slice(-8).join(''));
+      const printed = printedLoopbackOrigin(logs.join(''));
+      if (printed) origin = printed;
       try { const r = await fetchLocal('/health', { signal: AbortSignal.timeout(2000) }); if (r.status === 200 && (await r.text()).includes('importer-fixture-ready')) break; } catch {}
       if (Date.now() > deadline) throw Error('Owned Astro readiness timed out: ' + logs.slice(-6).join(''));
       await new Promise(resolve => setTimeout(resolve, 200));

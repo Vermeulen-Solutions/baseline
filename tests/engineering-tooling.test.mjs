@@ -92,6 +92,15 @@ test('printedLoopbackOrigin tracks Astro fallback ports and strips ANSI codes', 
   assert.equal(printedLoopbackOrigin('\u001b[2m┃\u001b[22m Local    \u001b[36mhttp://127.0.0.1:61234/\u001b[39m'), 'http://127.0.0.1:61234');
 });
 
+test('rehearse-importer tracks printed loopback origin and preload permits bounded fallback ports only', () => {
+  const importerSrc = readFileSync(scriptPath('rehearse-importer.mjs'), 'utf8');
+  assert.match(importerSrc, /printedLoopbackOrigin\(logs\.join\(''\)\)/);
+  const preloadPath = fileURLToPath(new URL('../tests/fixtures/importer-fidelity/site/preload.mjs', import.meta.url));
+  const preloadSrc = readFileSync(preloadPath, 'utf8');
+  assert.match(preloadSrc, /port > cmsPort && port <= cmsPort \+ 16/);
+  assert.match(preloadSrc, /Importer rehearsal refused undeclared network origin:/);
+});
+
 const scriptPath = name => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const runGate = (name, args = [], options = {}) => spawnSync(process.execPath, [scriptPath(name), ...args], { encoding: 'utf8', ...options });
 
