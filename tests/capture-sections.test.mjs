@@ -187,6 +187,21 @@ test('evaluateSectionMetrics flags layout, header wrapping, tall headings, gaps,
     mediaCount: 1,
   });
   assert.deepEqual(unreadyShaderSection.flags, ['shader-not-ready']);
+
+  const silentDefectsSection = evaluateSectionMetrics({
+    tag: 'section',
+    box: { x: 0, y: 200, width: 390, height: 420 },
+    horizontalOverflowPx: 0,
+    clippedTextCount: 2,
+    squeezedColumnCount: 1,
+    stuckInvisibleCount: 1,
+    textChars: 140,
+    mediaCount: 0,
+  });
+  assert.deepEqual(silentDefectsSection.flags, ['clipped-text', 'squeezed-column', 'stuck-invisible']);
+  assert.equal(silentDefectsSection.clippedTextCount, 2);
+  assert.equal(silentDefectsSection.squeezedColumnCount, 1);
+  assert.equal(silentDefectsSection.stuckInvisibleCount, 1);
 });
 
 test('formatSummaryMarkdown lists every crop and its flags clearly', () => {
@@ -565,6 +580,107 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const compareHtml = readFileSync(compareOut, 'utf8');
       assert.match(compareHtml, /c-curtain/);
       assert.match(compareHtml, /Check rounded curtain top edge/);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: captureSections detects clipped-text, squeezed-column, and stuck-invisible on 390px with zero false positives on clean patterns', { timeout: 60000 }, async () => {
+    const { createServer } = await import('node:http');
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; color: #18181b; background: #fafaf9; }
+    main > section { padding: 24px 16px; border-bottom: 1px solid #e4e4e7; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .ellipsis-chip { max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .carousel-wrap { position: relative; overflow: hidden; width: 100%; height: 80px; }
+    .offscreen-slide { position: absolute; top: 0; left: 480px; width: 320px; }
+    .track-clip { overflow-x: clip; width: 100%; }
+    .track-inner { width: 580px; }
+    .track-inner h2 { white-space: nowrap; font-size: 28px; margin: 0; }
+    .squeezed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .squeezed-card { padding: 6px; border: 1px solid #d4d4d8; }
+    .stuck-card { opacity: 0; min-height: 80px; padding: 12px; background: #e4e4e7; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="clean-band">
+      <h2>Clean Mobile Section</h2>
+      <p>Normal readable prose that wraps cleanly inside the 390px phone viewport without clipping.</p>
+      <p class="ellipsis-chip">Intentional single-line truncated label with ellipsis</p>
+      <span class="sr-only">Screen reader only text that must never trigger clipped-text</span>
+      <details>
+        <summary>Closed disclosure</summary>
+        <p style="white-space: nowrap; width: 900px;">Hidden inside closed details element</p>
+      </details>
+      <div class="carousel-wrap">
+        <div><p>Visible active slide text</p></div>
+        <div class="offscreen-slide"><h3>Off-screen carousel slide title far to the right</h3></div>
+      </div>
+    </section>
+    <section id="clipped-band">
+      <div class="track-clip">
+        <div class="track-inner">
+          <h2 id="sliced-heading">Monumental Heading Sliced Cleanly Off The Right Edge Of Phone</h2>
+        </div>
+      </div>
+    </section>
+    <section id="squeezed-band">
+      <h2>Three Column Mobile Fault</h2>
+      <div class="squeezed-grid">
+        <article class="squeezed-card"><h3>Column One</h3><p>Prose squeezed far narrower than 150px on a phone viewport.</p></article>
+        <article class="squeezed-card"><h3>Column Two</h3><p>Sibling prose column also squeezed narrow at 390px width.</p></article>
+        <article class="squeezed-card"><h3>Column Three</h3><p>Third column competing for tiny horizontal space on mobile.</p></article>
+      </div>
+    </section>
+    <section id="stuck-band">
+      <h2>Stuck Invisible Reveal</h2>
+      <article class="stuck-card" data-motion-opening>
+        <h3>Hidden Opening Card</h3>
+        <p>Stuck at opacity zero even after full-page scroll pass.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>`;
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'capture-silent-defects-'));
+    try {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      const manifest = await captureSections({
+        base: `http://127.0.0.1:${port}`,
+        routes: ['/'],
+        widths: [390],
+        selectors: ['main > section'],
+        maxCrops: 10,
+        out: dir,
+      });
+
+      const clean = manifest.crops.find((c) => c.label.includes('clean-band'));
+      const clipped = manifest.crops.find((c) => c.label.includes('clipped-band'));
+      const squeezed = manifest.crops.find((c) => c.label.includes('squeezed-band'));
+      const stuck = manifest.crops.find((c) => c.label.includes('stuck-band'));
+
+      assert.ok(clean && clipped && squeezed && stuck, 'all 4 sections captured');
+      assert.deepEqual(clean.flags, [], `Clean section should have zero flags, got ${JSON.stringify(clean.flags)}`);
+      assert.ok(clipped.flags.includes('clipped-text'), `Expected clipped-text on #clipped-band, got ${JSON.stringify(clipped.flags)}`);
+      assert.ok(clipped.clippedTextCount >= 1);
+      assert.ok(squeezed.flags.includes('squeezed-column'), `Expected squeezed-column on #squeezed-band, got ${JSON.stringify(squeezed.flags)}`);
+      assert.ok(squeezed.squeezedColumnCount >= 1);
+      assert.ok(stuck.flags.includes('stuck-invisible'), `Expected stuck-invisible on #stuck-band, got ${JSON.stringify(stuck.flags)}`);
+      assert.ok(stuck.stuckInvisibleCount >= 1);
     } finally {
       server.closeAllConnections?.();
       server.close();

@@ -4259,6 +4259,24 @@ test('Cycle 3 polish: dynamic --br-scrubber-h pill clearance, 1180px header flex
   assert.match(html, /clearAllSelections\(\)/);
 });
 
+test('silent defect diagnostics and interactive #diag-pop Jump/Pin wiring are shipped in overlay and shell', () => {
+  const overlaySrc = readFileSync(new URL('../scripts/lib/review-overlay.js', import.meta.url), 'utf8');
+  const shellJs = readFileSync(new URL('../scripts/lib/review-shell-client.js', import.meta.url), 'utf8');
+  const shellCss = readFileSync(new URL('../scripts/lib/review-shell.css', import.meta.url), 'utf8');
+
+  for (const code of ['clipped-text', 'stuck-invisible', 'squeezed-column', 'upscaled-image', 'unready-canvas']) {
+    assert.ok(overlaySrc.includes(`'${code}'`), `Expected ${code} in review-overlay.js`);
+  }
+  assert.match(overlaySrc, /act === 'pin-diagnostic'/);
+  assert.match(overlaySrc, /_pinDiagnosticTarget\(/);
+  assert.match(overlaySrc, /_jumpToSelector\(/);
+  assert.match(shellJs, /dataset\.diagAct/);
+  assert.match(shellJs, /action: 'pin-diagnostic'/);
+  assert.match(shellJs, /frameForDiagPane/);
+  assert.match(shellCss, /#diag-pop\s*\{/);
+  assert.match(shellCss, /\.diag-item__actions/);
+});
+
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   test('browser: review shell splitters and overlay IME/drag interactions behave reliably', { timeout: 60000 }, async () => {
@@ -9410,6 +9428,279 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForSelector('#round-stage:not([hidden])');
       await page.waitForFunction(() => document.getElementById('round-frame-after')?.contentDocument?.getElementById('hero-h1')?.textContent?.trim() === 'Live Disk Headline After Edit', { timeout: 10000 });
       await page.click('#round-exit-btn');
+
+      assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
+      assert.deepEqual(consoleErrors, [], `Unexpected console.error: ${consoleErrors.join('; ')}`);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Studio Shell live diagnostics detect clipped-text (overflow: hidden/clip & vertical), stuck-invisible, squeezed-column, upscaled-image, unready-canvas with interactive Jump/Pin AND zero false positives on clean pages', { timeout: 90000 }, async () => {
+    const sharp = (await import('sharp')).default;
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-diag-boost-'));
+    const storePath = path.join(dir, 'review-comments.json');
+
+    // Create a tiny 60x40 raster PNG (for 4x upscaled-image detection) and a 480x320 crisp PNG (clean)
+    const smallPng = await sharp({ create: { width: 60, height: 40, channels: 3, background: { r: 40, g: 120, b: 180 } } }).png().toBuffer();
+    const crispPng = await sharp({ create: { width: 480, height: 320, channels: 3, background: { r: 24, g: 92, b: 78 } } }).png().toBuffer();
+    writeFileSync(path.join(dir, 'small-photo.png'), smallPng);
+    writeFileSync(path.join(dir, 'crisp-photo.png'), crispPng);
+
+    const svgScaled = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#0f766e"/></svg>');
+
+    // 1. Page with ALL silent defects (and ZERO documentElement horizontal overflow!)
+    const defectiveHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Silent Defects Fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; overflow-x: clip; font-family: system-ui, sans-serif; color: #18181b; background: #fafaf9; }
+    main > section { padding: 20px 16px; border-bottom: 1px solid #e4e4e7; }
+    .track-shell { overflow-x: clip; width: 100%; }
+    .track-stage { width: 620px; }
+    .track-stage h2 { white-space: nowrap; font-size: 26px; margin: 0 0 8px; }
+    .track-stage p { white-space: nowrap; margin: 0; }
+    .vert-clip-box { height: 40px; overflow-y: hidden; line-height: 22px; width: 260px; }
+    .stuck-opening { opacity: 0; padding: 12px; min-height: 70px; background: #e4e4e7; }
+    .squeezed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .squeezed-col { padding: 6px; border: 1px solid #d4d4d8; }
+    .upscaled-img { width: 240px; height: 160px; display: block; }
+    .unready-shader { width: 240px; height: 120px; position: relative; background: #18181b; }
+    .unready-shader canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="opening-section">
+      <h1>Silent Defect Harness</h1>
+      <div id="stuck-opening-card" class="stuck-opening" data-motion-opening>
+        <h3>Stuck Opening Element</h3>
+        <p>This card stays invisible at opacity zero inside the viewport.</p>
+      </div>
+    </section>
+    <section id="track-section">
+      <div class="track-shell">
+        <div class="track-stage">
+          <h2 id="clipped-track-heading">Horizontal Track Heading Sliced Off Right Edge At 390px</h2>
+          <p id="clipped-track-copy">Paragraph copy also extending well past the 390px phone edge inside overflow-x clip.</p>
+        </div>
+      </div>
+      <div id="vert-clipped-box" class="vert-clip-box">
+        <p>Line one of fixed height text box. Line two continues down cleanly. Line three gets vertically clipped past forty pixels. Line four is completely invisible.</p>
+      </div>
+    </section>
+    <section id="squeezed-section">
+      <div class="squeezed-grid">
+        <article id="squeezed-col-1" class="squeezed-col"><h3>First</h3><p>Multi-column prose squeezed under 150px wide on mobile screens.</p></article>
+        <article id="squeezed-col-2" class="squeezed-col"><h3>Second</h3><p>Sibling prose column also squeezed far too narrow at 390px.</p></article>
+        <article id="squeezed-col-3" class="squeezed-col"><h3>Third</h3><p>Third column forcing narrow phone wrapping across lines.</p></article>
+      </div>
+    </section>
+    <section id="media-section">
+      <img id="upscaled-photo" class="upscaled-img" src="/small-photo.png" alt="Upscaled raster photo">
+      <div id="unready-shader-box" class="unready-shader" data-shader-surface>
+        <canvas width="0" height="0"></canvas>
+      </div>
+    </section>
+  </main>
+</body>
+</html>`;
+
+    // 2. Clean page exercising every exclusion guard (zero false positives)
+    const cleanHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clean Exclusions Fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; font-family: system-ui, sans-serif; color: #18181b; background: #fafaf9; }
+    main > section { padding: 20px 16px; border-bottom: 1px solid #e4e4e7; }
+    .ellipsis-btn { display: block; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .line-clamp-card { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 240px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .carousel-shell { position: relative; overflow: hidden; width: 100%; height: 64px; }
+    .carousel-slide-off { position: absolute; top: 0; left: 105%; width: 320px; }
+    .logo-ticker { overflow: hidden; width: 100%; }
+    .logo-ticker__track { display: flex; gap: 24px; width: max-content; }
+    .code-scroll { overflow-x: auto; max-width: 100%; }
+    .code-scroll pre { width: 720px; margin: 0; }
+    .clean-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .pill-row { display: flex; gap: 8px; }
+    .pill-item { padding: 4px 10px; border: 1px solid #d4d4d8; border-radius: 999px; }
+    .crisp-img { width: 320px; height: 213px; display: block; }
+    .scaled-svg { width: 200px; height: 100px; display: block; }
+    .ready-shader { width: 240px; height: 120px; background: #18181b; }
+    .ready-shader canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="clean-hero">
+      <h1>Clean Accessible Page</h1>
+      <p>Readable copy that stays neatly inside both 1440px desktop and 390px phone viewports.</p>
+      <a href="#details" class="ellipsis-btn">Intentional single-line truncated navigation label with ellipsis</a>
+      <p class="line-clamp-card">Multi-line card excerpt intentionally clamped to two lines with webkit-line-clamp so longer editorial copy stays neat and scannable.</p>
+      <span class="sr-only">Screen-reader-only announcement that extends wide off-screen</span>
+      <div aria-hidden="true" style="opacity: 0; height: 60px; overflow: hidden;"><p style="white-space: nowrap; width: 900px;">Aria hidden decorative layer</p></div>
+      <div hidden><p style="white-space: nowrap; width: 900px;">Hidden attribute element</p></div>
+      <details>
+        <summary>Closed disclosure summary</summary>
+        <p style="white-space: nowrap; width: 900px; opacity: 0;">Hidden inside closed details panel</p>
+      </details>
+    </section>
+    <section id="clean-sliders">
+      <div class="carousel-shell">
+        <div class="carousel-slide-active"><p>Active slide visible cleanly</p></div>
+        <div class="carousel-slide-off"><h3>Off-screen slide two far past clip edge</h3></div>
+      </div>
+      <div class="logo-ticker" data-logo-ticker>
+        <div class="logo-ticker__track"><p>Partner Alpha Studio</p><p>Partner Beta Foundry</p><p>Partner Gamma Press</p><p>Partner Delta Works</p></div>
+      </div>
+      <div class="code-scroll"><pre><p>Horizontal scrollable code strip that users can pan intentionally</p></pre></div>
+    </section>
+    <section id="clean-grid-media">
+      <div class="clean-two-col">
+        <article><h3>Column A</h3><p>At 390px this 2-col card is ~173px wide, well above 150px.</p></article>
+        <article><h3>Column B</h3><p>Sibling card also stays above 150px at phone width.</p></article>
+      </div>
+      <div class="pill-row">
+        <div class="pill-item">Design</div>
+        <div class="pill-item">Astro</div>
+        <div class="pill-item">CMS</div>
+      </div>
+      <img class="crisp-img" src="/crisp-photo.png" alt="Crisp raster photo">
+      <img class="scaled-svg" src="${svgScaled}" alt="Scalable vector graphic">
+      <div class="ready-shader" data-shader-surface data-shader-ready="true">
+        <canvas width="240" height="120"></canvas>
+      </div>
+    </section>
+  </main>
+</body>
+</html>`;
+
+    writeFileSync(path.join(dir, 'index.html'), defectiveHtml);
+    writeFileSync(path.join(dir, 'clean.html'), cleanHtml);
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir, noCapture: true, mode: 'harden' });
+    const { chromium } = await import('@playwright/test');
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const pageErrors = [];
+      const consoleErrors = [];
+      page.on('pageerror', (e) => pageErrors.push(e.message));
+      page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+
+      // Part 1: Defective page in Dual mode (1440px + 390px)
+      await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => document.getElementById('diag-btn')?.dataset.level === 'error', { timeout: 10000 });
+
+      // Confirm page-level scrollWidth on phone pane is STILL <= 390 (the exact silent blind spot!)
+      const phoneDocOverflow = await page.evaluate(() => {
+        const win = document.getElementById('dual-frame-phone')?.contentWindow;
+        return win ? win.document.documentElement.scrollWidth - win.innerWidth : -1;
+      });
+      assert.ok(phoneDocOverflow <= 1, `Fixture must reproduce silent overflow-x: clip (doc overflow <= 1, got ${phoneDocOverflow})`);
+
+      await page.click('#diag-btn');
+      await page.waitForSelector('#diag-pop:not([hidden])');
+      await page.waitForFunction(() => document.querySelectorAll('#diag-list .diag-item').length >= 5, { timeout: 8000 });
+
+      const diagItems = await page.evaluate(() => Array.from(document.querySelectorAll('#diag-list .diag-item')).map((li) => ({
+        code: li.dataset.code || '',
+        pane: li.dataset.pane || '',
+        selector: li.dataset.selector || '',
+        text: li.textContent || '',
+        hasJump: Boolean(li.querySelector('[data-diag-act="jump"]')),
+        hasPin: Boolean(li.querySelector('[data-diag-act="pin"]')),
+      })));
+
+      const phoneClippedHeading = diagItems.find((i) => i.code === 'clipped-text' && i.pane === 'phone' && i.selector.includes('clipped-track-heading'));
+      const vertClipped = diagItems.find((i) => i.code === 'clipped-text' && /Vertically clipped/i.test(i.text) && i.selector.includes('vert-clipped-box'));
+      const stuckItem = diagItems.find((i) => i.code === 'stuck-invisible' && i.selector.includes('stuck-opening-card'));
+      const squeezedPhone = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'phone');
+      const squeezedDesktop = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'desktop');
+      const upscaledItem = diagItems.find((i) => i.code === 'upscaled-image' && i.selector.includes('upscaled-photo'));
+      const unreadyCanvasItem = diagItems.find((i) => i.code === 'unready-canvas' && i.selector.includes('unready-shader-box'));
+
+      assert.ok(phoneClippedHeading, `Expected phone clipped-text for #clipped-track-heading, got ${JSON.stringify(diagItems)}`);
+      assert.ok(vertClipped, `Expected vertical clipped-text for #vert-clipped-box, got ${JSON.stringify(diagItems)}`);
+      assert.ok(stuckItem, `Expected stuck-invisible for #stuck-opening-card, got ${JSON.stringify(diagItems)}`);
+      assert.ok(squeezedPhone, `Expected phone squeezed-column, got ${JSON.stringify(diagItems)}`);
+      assert.equal(squeezedDesktop, undefined, 'Desktop 1440px 3-col grid must NOT trigger squeezed-column');
+      assert.ok(upscaledItem, `Expected upscaled-image for #upscaled-photo, got ${JSON.stringify(diagItems)}`);
+      assert.ok(unreadyCanvasItem, `Expected unready-canvas for #unready-shader-box, got ${JSON.stringify(diagItems)}`);
+
+      for (const item of [phoneClippedHeading, vertClipped, stuckItem, squeezedPhone, upscaledItem, unreadyCanvasItem]) {
+        assert.equal(item.hasJump, true, `${item.code} must have Jump button`);
+        assert.equal(item.hasPin, true, `${item.code} must have Pin button`);
+      }
+
+      // Click Jump on the phone clipped-text item -> activates Phone pane and highlights exact element in Phone iframe
+      await page.click('#diag-list .diag-item[data-code="clipped-text"][data-pane="phone"][data-selector*="clipped-track-heading"] [data-diag-act="jump"]');
+      await page.waitForFunction(() => {
+        const phoneActive = document.getElementById('pane-phone')?.dataset.active === 'true';
+        const pDoc = document.getElementById('dual-frame-phone')?.contentDocument;
+        const ov = pDoc?.querySelector('baseline-review-overlay');
+        const hb = ov?.shadowRoot?.querySelector('.hover-box');
+        return Boolean(phoneActive && hb && !hb.hidden);
+      }, { timeout: 6000 });
+
+      // Click Pin on the phone clipped-text item -> closes #diag-pop, opens Notes composer pre-targeted & pre-filled, saves cleanly!
+      await page.click('#diag-list .diag-item[data-code="clipped-text"][data-pane="phone"][data-selector*="clipped-track-heading"] [data-diag-act="pin"]');
+      await page.waitForSelector('#diag-pop', { state: 'hidden' });
+      await page.waitForSelector('#comment-composer:not([hidden])');
+      const composerState = await page.evaluate(() => ({
+        target: document.getElementById('comment-target')?.textContent || '',
+        text: document.getElementById('comment-text')?.value || '',
+      }));
+      assert.match(composerState.target, /#clipped-track-heading/);
+      assert.match(composerState.text, /\[phone · clipped-text\]/);
+      assert.match(composerState.text, /Clipped text/);
+
+      await page.click('#comment-save');
+      await page.waitForSelector('#comment-composer', { state: 'hidden' });
+      const savedStore = JSON.parse(readFileSync(storePath, 'utf8'));
+      const pinnedDiag = savedStore.comments.find((c) => c.selector === '#clipped-track-heading');
+      assert.ok(pinnedDiag, 'Pinned diagnostic comment must be persisted to review-comments.json');
+      assert.equal(pinnedDiag.pane, 'phone');
+      assert.match(pinnedDiag.text, /clipped-text/);
+
+      // Part 2: Clean page with every exclusion pattern -> ZERO false positives (Checks OK in both Dual panes!)
+      await page.goto(`${base}/__review/shell?path=/clean.html&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => {
+        const meta = document.getElementById('diag-meta')?.textContent || '';
+        return /Checked 2 pane\(s\)/.test(meta);
+      }, undefined, { timeout: 10000 });
+      await page.click('#diag-btn');
+      await page.waitForSelector('#diag-pop:not([hidden])');
+      // Wait past the post-mount settle diagnostics check so any delayed false positives would have fired
+      await page.waitForTimeout(600);
+      const cleanDiag = await page.evaluate(() => ({
+        level: document.getElementById('diag-btn')?.dataset.level || '',
+        btnText: document.getElementById('diag-btn')?.textContent?.trim() || '',
+        items: Array.from(document.querySelectorAll('#diag-list .diag-item')).map((li) => ({
+          code: li.dataset.code,
+          pane: li.dataset.pane,
+          text: li.textContent,
+        })),
+        meta: document.getElementById('diag-meta')?.textContent || '',
+      }));
+      assert.equal(cleanDiag.level, 'ok', `Clean page must stay Checks OK, got ${JSON.stringify(cleanDiag)}`);
+      assert.equal(cleanDiag.btnText, 'Checks OK');
+      assert.deepEqual(cleanDiag.items, [], `Clean page must have zero diagnostic items, got ${JSON.stringify(cleanDiag.items)}`);
+      assert.match(cleanDiag.meta, /Checked 2 pane\(s\)/);
 
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
       assert.deepEqual(consoleErrors, [], `Unexpected console.error: ${consoleErrors.join('; ')}`);

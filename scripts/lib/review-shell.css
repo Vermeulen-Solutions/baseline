@@ -373,8 +373,34 @@ body[data-review-mode="explore"] .diag-pill[data-level="warn"] { border-color: v
 }
 .input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 .pop-row { display: flex; gap: 6px; align-items: center; }
-.diag-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 11.5px; }
-.diag-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+#diag-pop { width: min(420px, calc(100vw - 24px)); }
+.diag-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 11.5px; max-height: min(60vh, 420px); overflow-y: auto; }
+.diag-list li { display: flex; flex-direction: column; gap: 6px; padding: 7px 9px; border-radius: 7px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); }
+.diag-item__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.diag-item__title { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.diag-pane {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-dim);
+  font: 600 9.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.diag-item__label { color: #e4e4e7; line-height: 1.35; overflow-wrap: anywhere; }
+.diag-item__val { flex: 0 0 auto; white-space: nowrap; }
+.diag-item__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diag-item__sel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 10.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-dim);
+}
+.diag-item__actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .diag-list .ok { color: var(--ok); }
 .inspect-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
