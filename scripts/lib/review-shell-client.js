@@ -703,12 +703,15 @@
       window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
     }
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
+    if (typeof renderDiagnostics === 'function') renderDiagnostics();
     window.setTimeout(() => {
       syncFit();
       pushVariantTargets();
       renderStagingStrips();
       refreshDesignSnapData();
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+      const diagFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      for (const df of diagFrames) postToFrame(df, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
     }, 180);
     syncUrl(pathOverride);
   };
@@ -1163,6 +1166,8 @@
     lastPath = p;
     label.textContent = p;
     closePops();
+    diagByFrame.clear();
+    if (typeof renderDiagnostics === 'function') renderDiagnostics();
     if (dualMode) {
       dualDeskFrame.src = p;
       dualPhoneFrame.src = p;
@@ -7609,9 +7614,26 @@
       return;
     }
     if (data.type === 'baseline-review:diagnostics') {
+      const expectedFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      if (srcFrame && !expectedFrames.includes(srcFrame)) return;
       diagByFrame.set(frameName, { ...data, frameName });
       if (data.route) {
-        siteDiagByRoute.set(data.route, data);
+        const matching = Array.from(diagByFrame.values()).filter((entry) => entry.route === data.route);
+        if (matching.length > 1) {
+          const merged = {
+            ...data,
+            overflowPx: Math.max(...matching.map((m) => m.overflowPx || 0)),
+            brokenImages: matching.reduce((sum, m) => sum + (m.brokenImages || 0), 0),
+            consoleErrors: Math.max(...matching.map((m) => m.consoleErrors || 0)),
+            h1Lines: Math.max(...matching.map((m) => m.h1Lines || 0)),
+            cls: Math.max(...matching.map((m) => m.cls || 0)),
+            issues: matching.flatMap((m) => (Array.isArray(m.issues) ? m.issues : [])),
+            stressIssues: matching.flatMap((m) => (Array.isArray(m.stressIssues) ? m.stressIssues : [])),
+          };
+          siteDiagByRoute.set(data.route, merged);
+        } else {
+          siteDiagByRoute.set(data.route, data);
+        }
         if (viewMode === 'site') updateSiteCardBadges(data.route);
       }
       renderDiagnostics();

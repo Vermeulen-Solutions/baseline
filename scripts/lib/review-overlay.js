@@ -524,6 +524,7 @@
         }
         else if (act === 'highlight-section') this._highlightSection(data.selector);
         else if (act === 'clear-highlight') {
+          window.cancelAnimationFrame(this._jumpRaf);
           this.state.hoverEl = null;
           this.els.hoverBox.hidden = true;
           this.els.hoverBox.style.cssText = '';
@@ -644,7 +645,6 @@
         clearTimeout(diagTimer);
         clearTimeout(scrollDiagTimer);
         clearTimeout(this._settleDiagTimer);
-        clearTimeout(this._jumpHideTimer);
         clearTimeout(this._focalContrastTimer);
         this._setGuides(false);
         this._setRemixMode(false);
@@ -2068,7 +2068,7 @@
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
     }
 
-    _jumpToSelector(selector, { scrollY = null, label = '' } = {}) {
+    _jumpToSelector(selector, { scrollY = null, label = '', immediate = false } = {}) {
       if (!selector) return null;
       let el = null;
       try { el = document.querySelector(selector); } catch { return null; }
@@ -2077,11 +2077,11 @@
         this._scrollToY(Number(scrollY), { immediate: true });
       } else {
         const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - 64));
-        this._scrollToY(top, { immediate: false });
+        if (immediate) this._scrollToY(top, { immediate: true });
+        else this._scrollToY(top, { immediate: false });
       }
       this._highlightSection(selector, label);
       window.cancelAnimationFrame(this._jumpRaf);
-      clearTimeout(this._jumpHideTimer);
       const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const track = (now) => {
         if (!el.isConnected) {
@@ -2102,7 +2102,7 @@
     }
 
     _pinDiagnosticTarget(selector, prefillText = '', code = '') {
-      const el = this._jumpToSelector(selector);
+      const el = this._jumpToSelector(selector, { immediate: true });
       if (el) {
         const r = el.getBoundingClientRect();
         this._openComposer(el, r.left, r.bottom, { prefillText, diagnosticCode: code });
@@ -2137,11 +2137,8 @@
       this.els.hoverBox.hidden = false;
       this.els.hoverBox.style.cssText = `left:${Math.round(r.left)}px;top:${Math.round(r.top)}px;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px;outline:2px solid #f59e0b;background:rgba(245,158,11,0.08);`;
       const ctx = sectionContextFor(el);
-      this.els.hoverTip.hidden = false;
       this.els.hoverTip.textContent = labelOverride || labelFor(el) || ctx.sectionLabel || selector;
-      const tipPos = clampBox(r.left + 8, r.top >= 32 ? r.top - 28 : Math.max(8, r.top + 8), 220, 26, 16);
-      this.els.hoverTip.style.left = `${tipPos.left}px`;
-      this.els.hoverTip.style.top = `${tipPos.top}px`;
+      this._positionHoverTip(r);
     }
 
     _postTunerData(extra = null) {
@@ -3549,16 +3546,20 @@
           }
           if (acs.overflowX === 'hidden' || acs.overflowX === 'clip') {
             const ar = a.getBoundingClientRect();
+            const abl = parseFloat(acs.borderLeftWidth) || 0;
+            const abr = parseFloat(acs.borderRightWidth) || 0;
             hasClipX = true;
-            clipLeft = Math.max(clipLeft, ar.left);
-            clipRight = Math.min(clipRight, ar.right);
+            clipLeft = Math.max(clipLeft, ar.left + abl);
+            clipRight = Math.min(clipRight, ar.right - abr);
             if (acs.textOverflow === 'ellipsis' && acs.whiteSpace === 'nowrap') hasEllipsisAncestor = true;
           }
           if (acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
             const ar = a.getBoundingClientRect();
+            const abt = parseFloat(acs.borderTopWidth) || 0;
+            const abb = parseFloat(acs.borderBottomWidth) || 0;
             hasClipY = true;
-            clipTop = Math.max(clipTop, ar.top);
-            clipBottom = Math.min(clipBottom, ar.bottom);
+            clipTop = Math.max(clipTop, ar.top + abt);
+            clipBottom = Math.min(clipBottom, ar.bottom - abb);
             if ((acs.webkitLineClamp && acs.webkitLineClamp !== 'none') || (acs.lineClamp && acs.lineClamp !== 'none')) {
               hasLineClampAncestor = true;
             }
@@ -3610,22 +3611,42 @@
               pane,
             });
           }
-        } else if (img.complete && img.naturalWidth > 0) {
+        } else if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
           const src = img.currentSrc || img.getAttribute('src') || '';
           if (/\.svg(?:$|[?#])|^data:image\/svg\+xml/i.test(src)) continue;
           const r = img.getBoundingClientRect();
-          if (r.width >= 48 && r.height >= 24 && r.width > img.naturalWidth * 2 + 1) {
-            if (upscaledReported < 3) {
+          if (r.width >= 48 && r.height >= 24) {
+            const upscaledX = r.width > img.naturalWidth * 2 + 1;
+            const upscaledY = r.height > img.naturalHeight * 2 + 1;
+            const ics = window.getComputedStyle(img);
+            const natRatio = img.naturalWidth / img.naturalHeight;
+            const renRatio = r.width / r.height;
+            const stretchRatio = Math.max(natRatio / renRatio, renRatio / natRatio);
+            const isStretched = (!ics.objectFit || ics.objectFit === 'fill') && stretchRatio > 1.5;
+            if ((upscaledX || upscaledY || isStretched) && upscaledReported < 3) {
               upscaledReported += 1;
-              const ratio = Math.round((r.width / img.naturalWidth) * 10) / 10;
-              issues.push({
-                code: 'upscaled-image',
-                severity: 'warn',
-                label: `Upscaled image (${ratio}×, ${img.naturalWidth}px → ${Math.round(r.width)}px) in ${labelFor(img)}`,
-                detail: `${ratio}×`,
-                selector: selectorFor(img),
-                pane,
-              });
+              if (upscaledX || upscaledY) {
+                const scale = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+                const ratio = Math.round(scale * 10) / 10;
+                issues.push({
+                  code: 'upscaled-image',
+                  severity: 'warn',
+                  label: `Upscaled image (${ratio}×, ${img.naturalWidth}×${img.naturalHeight} → ${Math.round(r.width)}×${Math.round(r.height)}) in ${labelFor(img)}`,
+                  detail: `${ratio}×`,
+                  selector: selectorFor(img),
+                  pane,
+                });
+              } else {
+                const ratio = Math.round(stretchRatio * 10) / 10;
+                issues.push({
+                  code: 'upscaled-image',
+                  severity: 'warn',
+                  label: `Stretched image (${ratio}× aspect distortion) in ${labelFor(img)}`,
+                  detail: `${ratio}×`,
+                  selector: selectorFor(img),
+                  pane,
+                });
+              }
             }
           }
         }
@@ -3643,9 +3664,11 @@
         const r = surface.getBoundingClientRect();
         if (r.width < 20 || r.height < 20) continue;
         const hasImg = surface.dataset.shaderHasImage === 'true';
-        const ready = hasImg ? (reducedMotionActive || surface.dataset.shaderTextureReady === 'true') : surface.dataset.shaderReady === 'true';
         const canvas = surface.querySelector('canvas');
-        const zeroBacking = Boolean(canvas && (canvas.width === 0 || canvas.height === 0));
+        const canvasVisible = Boolean(canvas && !isDiagHidden(canvas));
+        if (hasImg && reducedMotionActive && !canvasVisible) continue;
+        const ready = hasImg ? (reducedMotionActive || surface.dataset.shaderTextureReady === 'true') : surface.dataset.shaderReady === 'true';
+        const zeroBacking = Boolean(canvasVisible && (canvas.width === 0 || canvas.height === 0));
         if (!ready || zeroBacking) {
           unreadyCanvasReported += 1;
           issues.push({
@@ -3726,16 +3749,17 @@
         const tb = measureOwnedTextBounds(el);
         if (!tb.valid || tb.charCount < 2) continue;
         const elRect = el.getBoundingClientRect();
-        const effLeft = selfClipsX ? Math.max(clip.clipLeft, elRect.left) : clip.clipLeft;
-        const effRight = selfClipsX ? Math.min(clip.clipRight, elRect.right) : clip.clipRight;
+        const bl = selfClipsX ? (parseFloat(cs.borderLeftWidth) || 0) : 0;
+        const br = selfClipsX ? (parseFloat(cs.borderRightWidth) || 0) : 0;
+        const effLeft = selfClipsX ? Math.max(clip.clipLeft, elRect.left + bl) : clip.clipLeft;
+        const effRight = selfClipsX ? Math.min(clip.clipRight, elRect.right - br) : clip.clipRight;
         if (effRight - effLeft < 16) continue;
         // Skip off-screen carousel/track slides completely outside the visible clip window.
         if (tb.left >= effRight - 2 || tb.right <= effLeft + 2) continue;
         if (clip.hasClipY && (tb.bottom <= clip.clipTop + 2 || tb.top >= clip.clipBottom - 2)) continue;
         const rightOver = Math.round(tb.right - effRight);
         const leftOver = Math.round(effLeft - tb.left);
-        const selfScrollOver = selfClipsX ? Math.round(el.scrollWidth - el.clientWidth) : 0;
-        const clipPx = Math.max(rightOver, leftOver, selfScrollOver);
+        const clipPx = Math.max(rightOver, leftOver);
         if (clipPx > 3) {
           flaggedClipEls.add(el);
           clippedTextReported += 1;
@@ -3764,41 +3788,60 @@
         if (el.clientHeight < 16 || el.scrollHeight <= el.clientHeight + 4) continue;
         const elRect = el.getBoundingClientRect();
         if (elRect.width < 24 || elRect.right <= 2 || elRect.left >= vw - 2) continue;
+        const elClipBottom = elRect.bottom - (parseFloat(cs.borderBottomWidth) || 0);
+        const elClipTop = elRect.top + (parseFloat(cs.borderTopWidth) || 0);
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
+        const blockBounds = new Map();
         let node;
-        let maxTextBottom = -Infinity;
-        let minTextTop = Infinity;
         let checked = 0;
         while ((node = walker.nextNode()) && checked < 60) {
           if (!(node.nodeValue || '').trim()) continue;
           const parent = node.parentElement;
           if (!parent || isDiagHidden(parent)) continue;
-          // Skip text inside a nested scrollable container.
-          let insideScroller = false;
+          // Skip text inside a nested scrollable or separately clipped/line-clamped container.
+          let insideInnerBoundary = false;
           for (let a = parent; a && a !== el; a = a.parentElement) {
             const acs = window.getComputedStyle(a);
-            if (acs.overflowY === 'auto' || acs.overflowY === 'scroll') { insideScroller = true; break; }
+            if (acs.overflowY === 'auto' || acs.overflowY === 'scroll' || acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
+              insideInnerBoundary = true;
+              break;
+            }
           }
-          if (insideScroller) continue;
+          if (insideInnerBoundary) continue;
           checked += 1;
+          const rawOwner = parent.closest(TEXT_CANDIDATE_SEL);
+          const owner = rawOwner && el.contains(rawOwner) ? rawOwner : parent;
+          let entry = blockBounds.get(owner);
+          if (!entry) {
+            const or = owner.getBoundingClientRect();
+            entry = { minT: Infinity, maxB: -Infinity, ownerTop: or.top };
+            blockBounds.set(owner, entry);
+          }
           range.selectNodeContents(node);
           for (const rect of range.getClientRects()) {
             if (rect.width <= 0 || rect.height <= 0) continue;
             if (rect.right <= elRect.left + 2 || rect.left >= elRect.right - 2) continue;
-            minTextTop = Math.min(minTextTop, rect.top);
-            maxTextBottom = Math.max(maxTextBottom, rect.bottom);
+            entry.minT = Math.min(entry.minT, rect.top);
+            entry.maxB = Math.max(entry.maxB, rect.bottom);
           }
         }
-        if (Number.isFinite(maxTextBottom) && minTextTop < elRect.bottom - 2 && maxTextBottom > elRect.bottom + 3) {
-          const vertOver = Math.max(Math.round(el.scrollHeight - el.clientHeight), Math.round(maxTextBottom - elRect.bottom));
+        let maxVertOver = 0;
+        for (const entry of blockBounds.values()) {
+          if (!Number.isFinite(entry.maxB)) continue;
+          const startTop = Math.min(entry.minT, entry.ownerTop);
+          if (startTop < elClipBottom - 2 && entry.maxB > elClipTop + 2 && entry.maxB > elClipBottom + 3) {
+            maxVertOver = Math.max(maxVertOver, Math.round(entry.maxB - elClipBottom));
+          }
+        }
+        if (maxVertOver > 3) {
           flaggedVertRoots.push(el);
           clippedTextReported += 1;
           issues.push({
             code: 'clipped-text',
             severity: 'error',
-            label: `Vertically clipped text (+${vertOver}px) in ${labelFor(el)}`,
-            detail: `+${vertOver}px v`,
+            label: `Vertically clipped text (+${maxVertOver}px) in ${labelFor(el)}`,
+            detail: `+${maxVertOver}px v`,
             selector: selectorFor(el),
             pane,
           });
@@ -3834,7 +3877,7 @@
         const hasContent = (host.textContent || '').trim().length >= 2 || host.querySelector('img, svg, video, canvas') !== null;
         if (!hasContent) continue;
         const anims = typeof host.getAnimations === 'function' ? host.getAnimations() : [];
-        if (anims.some((a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().iterations ?? 1) === 1)) continue;
+        if (anims.some((a) => (a.playState === 'running' || (this.state.motionPaused && a.playState === 'paused')) && (a.effect?.getComputedTiming?.().iterations ?? 1) === 1)) continue;
         stuckRoots.push(host);
         stuckReported += 1;
         issues.push({
@@ -3865,17 +3908,21 @@
           }
           return total;
         };
-        for (const container of document.querySelectorAll('main *, footer *, body > div, body > section')) {
+        for (const container of document.querySelectorAll('main, footer, main *, footer *, body > div, body > section')) {
           if (squeezedReported >= 5) break;
           if (!container.children || container.children.length < 2) continue;
           if (container.closest('header, nav, table, baseline-review-overlay, astro-dev-toolbar')) continue;
           if (isDiagHidden(container) || isMarqueeOrTicker(container)) continue;
           const kids = [];
           for (const child of container.children) {
-            if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HR|BR|BUTTON|A|INPUT|LABEL|SVG|IMG)$/.test(child.tagName)) continue;
+            if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HR|BR|BUTTON|INPUT|LABEL|SVG|IMG)$/.test(child.tagName)) continue;
             if (isDiagHidden(child)) continue;
             const r = child.getBoundingClientRect();
             if (r.width <= 12 || r.height < 24 || r.right <= 2 || r.left >= vw - 2) continue;
+            if (child.tagName === 'A') {
+              const acs = window.getComputedStyle(child);
+              if (acs.display === 'inline' || (child.querySelector('h1, h2, h3, h4, h5, h6, p') === null && r.height < 48)) continue;
+            }
             kids.push({ el: child, r });
           }
           if (kids.length < 2) continue;

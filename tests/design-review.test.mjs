@@ -9444,10 +9444,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-diag-boost-'));
     const storePath = path.join(dir, 'review-comments.json');
 
-    // Create a tiny 60x40 raster PNG (for 4x upscaled-image detection) and a 480x320 crisp PNG (clean)
+    // Create a tiny 60x40 raster PNG (for 4x upscaled-image detection), a 400x40 banner (for stretched/vertical upscale), and a 480x320 crisp PNG (clean)
     const smallPng = await sharp({ create: { width: 60, height: 40, channels: 3, background: { r: 40, g: 120, b: 180 } } }).png().toBuffer();
+    const bannerPng = await sharp({ create: { width: 400, height: 40, channels: 3, background: { r: 160, g: 90, b: 30 } } }).png().toBuffer();
     const crispPng = await sharp({ create: { width: 480, height: 320, channels: 3, background: { r: 24, g: 92, b: 78 } } }).png().toBuffer();
     writeFileSync(path.join(dir, 'small-photo.png'), smallPng);
+    writeFileSync(path.join(dir, 'banner-photo.png'), bannerPng);
     writeFileSync(path.join(dir, 'crisp-photo.png'), crispPng);
 
     const svgScaled = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#0f766e"/></svg>');
@@ -9469,10 +9471,13 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     .vert-clip-box { height: 40px; overflow-y: hidden; line-height: 22px; width: 260px; }
     .stuck-opening { opacity: 0; padding: 12px; min-height: 70px; background: #e4e4e7; }
     .squeezed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .squeezed-col { padding: 6px; border: 1px solid #d4d4d8; }
+    .squeezed-col { display: block; padding: 6px; border: 1px solid #d4d4d8; text-decoration: none; color: inherit; }
     .upscaled-img { width: 240px; height: 160px; display: block; }
+    .stretched-img { width: 320px; height: 180px; display: block; }
     .unready-shader { width: 240px; height: 120px; position: relative; background: #18181b; }
     .unready-shader canvas { width: 100%; height: 100%; display: block; }
+    .spacer-tall { height: 1100px; }
+    footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 16px; }
   </style>
 </head>
 <body>
@@ -9497,18 +9502,25 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     </section>
     <section id="squeezed-section">
       <div class="squeezed-grid">
-        <article id="squeezed-col-1" class="squeezed-col"><h3>First</h3><p>Multi-column prose squeezed under 150px wide on mobile screens.</p></article>
-        <article id="squeezed-col-2" class="squeezed-col"><h3>Second</h3><p>Sibling prose column also squeezed far too narrow at 390px.</p></article>
-        <article id="squeezed-col-3" class="squeezed-col"><h3>Third</h3><p>Third column forcing narrow phone wrapping across lines.</p></article>
+        <a id="squeezed-col-1" class="squeezed-col" href="#1"><h3>First</h3><p>Multi-column prose squeezed under 150px wide on mobile screens.</p></a>
+        <a id="squeezed-col-2" class="squeezed-col" href="#2"><h3>Second</h3><p>Sibling prose column also squeezed far too narrow at 390px.</p></a>
+        <a id="squeezed-col-3" class="squeezed-col" href="#3"><h3>Third</h3><p>Third column forcing narrow phone wrapping across lines.</p></a>
       </div>
     </section>
     <section id="media-section">
       <img id="upscaled-photo" class="upscaled-img" src="/small-photo.png" alt="Upscaled raster photo">
+      <img id="stretched-banner" class="stretched-img" src="/banner-photo.png" alt="Vertically stretched banner">
       <div id="unready-shader-box" class="unready-shader" data-shader-surface>
         <canvas width="0" height="0"></canvas>
       </div>
     </section>
+    <section class="spacer-tall"><p>Tall spacer pushing footer far below fold for deep-pin scroll verification.</p></section>
   </main>
+  <footer id="squeezed-footer">
+    <div id="footer-col-1"><p>Footer column one prose squeezed narrow at phone width.</p></div>
+    <div id="footer-col-2"><p>Footer column two prose squeezed narrow at phone width.</p></div>
+    <div id="footer-col-3"><p>Footer column three prose squeezed narrow at phone width.</p></div>
+  </footer>
 </body>
 </html>`;
 
@@ -9523,10 +9535,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     html, body { margin: 0; padding: 0; font-family: system-ui, sans-serif; color: #18181b; background: #fafaf9; }
     main > section { padding: 20px 16px; border-bottom: 1px solid #e4e4e7; }
     .ellipsis-btn { display: block; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-sheen { display: inline-flex; position: relative; overflow: hidden; padding: 10px 18px; background: #18181b; color: #fff; text-decoration: none; }
+    .btn-sheen .sheen { position: absolute; left: 120%; top: 0; width: 60px; height: 100%; background: rgba(255,255,255,0.2); }
     .line-clamp-card { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 240px; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .carousel-shell { position: relative; overflow: hidden; width: 100%; height: 64px; }
     .carousel-slide-off { position: absolute; top: 0; left: 105%; width: 320px; }
+    .v-carousel { position: relative; overflow: hidden; width: 100%; height: 56px; }
+    .v-slide-1 { height: 56px; }
+    .v-slide-2 { position: absolute; top: 96px; left: 0; width: 100%; height: 56px; }
     .logo-ticker { overflow: hidden; width: 100%; }
     .logo-ticker__track { display: flex; gap: 24px; width: max-content; }
     .code-scroll { overflow-x: auto; max-width: 100%; }
@@ -9535,6 +9552,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     .pill-row { display: flex; gap: 8px; }
     .pill-item { padding: 4px 10px; border: 1px solid #d4d4d8; border-radius: 999px; }
     .crisp-img { width: 320px; height: 213px; display: block; }
+    .cover-img { width: 240px; height: 260px; object-fit: cover; display: block; }
     .scaled-svg { width: 200px; height: 100px; display: block; }
     .ready-shader { width: 240px; height: 120px; background: #18181b; }
     .ready-shader canvas { width: 100%; height: 100%; display: block; }
@@ -9546,6 +9564,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <h1>Clean Accessible Page</h1>
       <p>Readable copy that stays neatly inside both 1440px desktop and 390px phone viewports.</p>
       <a href="#details" class="ellipsis-btn">Intentional single-line truncated navigation label with ellipsis</a>
+      <a href="#work" class="btn-sheen">View projects<span class="sheen" aria-hidden="true"></span></a>
       <p class="line-clamp-card">Multi-line card excerpt intentionally clamped to two lines with webkit-line-clamp so longer editorial copy stays neat and scannable.</p>
       <span class="sr-only">Screen-reader-only announcement that extends wide off-screen</span>
       <div aria-hidden="true" style="opacity: 0; height: 60px; overflow: hidden;"><p style="white-space: nowrap; width: 900px;">Aria hidden decorative layer</p></div>
@@ -9559,6 +9578,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <div class="carousel-shell">
         <div class="carousel-slide-active"><p>Active slide visible cleanly</p></div>
         <div class="carousel-slide-off"><h3>Off-screen slide two far past clip edge</h3></div>
+      </div>
+      <div class="v-carousel">
+        <div class="v-slide-1"><p>Active vertical slide visible cleanly</p></div>
+        <div class="v-slide-2"><p>Off-screen vertical slide below carousel</p></div>
       </div>
       <div class="logo-ticker" data-logo-ticker>
         <div class="logo-ticker__track"><p>Partner Alpha Studio</p><p>Partner Beta Foundry</p><p>Partner Gamma Press</p><p>Partner Delta Works</p></div>
@@ -9576,6 +9599,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         <div class="pill-item">CMS</div>
       </div>
       <img class="crisp-img" src="/crisp-photo.png" alt="Crisp raster photo">
+      <img class="cover-img" src="/crisp-photo.png" alt="Object-fit cover cropped photo">
       <img class="scaled-svg" src="${svgScaled}" alt="Scalable vector graphic">
       <div class="ready-shader" data-shader-surface data-shader-ready="true">
         <canvas width="240" height="120"></canvas>
@@ -9629,23 +9653,50 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const phoneClippedHeading = diagItems.find((i) => i.code === 'clipped-text' && i.pane === 'phone' && i.selector.includes('clipped-track-heading'));
       const vertClipped = diagItems.find((i) => i.code === 'clipped-text' && /Vertically clipped/i.test(i.text) && i.selector.includes('vert-clipped-box'));
       const stuckItem = diagItems.find((i) => i.code === 'stuck-invisible' && i.selector.includes('stuck-opening-card'));
-      const squeezedPhone = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'phone');
+      const squeezedPhone = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'phone' && i.selector.includes('squeezed-col-1'));
+      const squeezedFooterPhone = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'phone' && i.selector.includes('footer-col-1'));
       const squeezedDesktop = diagItems.find((i) => i.code === 'squeezed-column' && i.pane === 'desktop');
       const upscaledItem = diagItems.find((i) => i.code === 'upscaled-image' && i.selector.includes('upscaled-photo'));
+      const stretchedItem = diagItems.find((i) => i.code === 'upscaled-image' && i.selector.includes('stretched-banner'));
       const unreadyCanvasItem = diagItems.find((i) => i.code === 'unready-canvas' && i.selector.includes('unready-shader-box'));
 
       assert.ok(phoneClippedHeading, `Expected phone clipped-text for #clipped-track-heading, got ${JSON.stringify(diagItems)}`);
       assert.ok(vertClipped, `Expected vertical clipped-text for #vert-clipped-box, got ${JSON.stringify(diagItems)}`);
       assert.ok(stuckItem, `Expected stuck-invisible for #stuck-opening-card, got ${JSON.stringify(diagItems)}`);
-      assert.ok(squeezedPhone, `Expected phone squeezed-column, got ${JSON.stringify(diagItems)}`);
+      assert.ok(squeezedPhone, `Expected phone squeezed-column on anchor card #squeezed-col-1, got ${JSON.stringify(diagItems)}`);
+      assert.ok(squeezedFooterPhone, `Expected phone squeezed-column on direct footer grid #footer-col-1, got ${JSON.stringify(diagItems)}`);
       assert.equal(squeezedDesktop, undefined, 'Desktop 1440px 3-col grid must NOT trigger squeezed-column');
       assert.ok(upscaledItem, `Expected upscaled-image for #upscaled-photo, got ${JSON.stringify(diagItems)}`);
+      assert.ok(stretchedItem, `Expected upscaled-image for vertically stretched #stretched-banner, got ${JSON.stringify(diagItems)}`);
       assert.ok(unreadyCanvasItem, `Expected unready-canvas for #unready-shader-box, got ${JSON.stringify(diagItems)}`);
 
-      for (const item of [phoneClippedHeading, vertClipped, stuckItem, squeezedPhone, upscaledItem, unreadyCanvasItem]) {
+      for (const item of [phoneClippedHeading, vertClipped, stuckItem, squeezedPhone, squeezedFooterPhone, upscaledItem, stretchedItem, unreadyCanvasItem]) {
         assert.equal(item.hasJump, true, `${item.code} must have Jump button`);
         assert.equal(item.hasPin, true, `${item.code} must have Pin button`);
       }
+
+      // Verify #diag-pop fits cleanly inside a narrow 1024px shell viewport without clipping Jump/Pin buttons
+      await page.setViewportSize({ width: 1024, height: 760 });
+      await page.waitForTimeout(150);
+      const popNarrow = await page.evaluate(() => {
+        const pop = document.getElementById('diag-pop');
+        const r = pop?.getBoundingClientRect();
+        const btns = Array.from(pop?.querySelectorAll('[data-diag-act]') || []);
+        const clippedBtn = btns.some((b) => b.getBoundingClientRect().right > r.right + 1);
+        return { ok: Boolean(r && r.left >= 0 && r.right <= window.innerWidth && !clippedBtn) };
+      });
+      assert.equal(popNarrow.ok, true, '#diag-pop must stay inside 1024px viewport without clipping Jump/Pin buttons');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(150);
+
+      // Verify toggling Dual -> 1440 -> Dual refreshes BOTH panes instead of leaving diagByFrame stale/empty
+      await page.click('#diag-btn'); // close pop
+      await page.click('.wbtn[data-w="1440"]');
+      await page.waitForFunction(() => /Checked 1 pane\(s\)/.test(document.getElementById('diag-meta')?.textContent || ''), undefined, { timeout: 6000 });
+      await page.click('#dual-btn');
+      await page.waitForFunction(() => /Checked 2 pane\(s\)/.test(document.getElementById('diag-meta')?.textContent || ''), undefined, { timeout: 6000 });
+      await page.click('#diag-btn');
+      await page.waitForSelector('#diag-pop:not([hidden])');
 
       // Click Jump on the phone clipped-text item -> activates Phone pane and highlights exact element in Phone iframe
       await page.click('#diag-list .diag-item[data-code="clipped-text"][data-pane="phone"][data-selector*="clipped-track-heading"] [data-diag-act="jump"]');
@@ -9657,25 +9708,27 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         return Boolean(phoneActive && hb && !hb.hidden);
       }, { timeout: 6000 });
 
-      // Click Pin on the phone clipped-text item -> closes #diag-pop, opens Notes composer pre-targeted & pre-filled, saves cleanly!
-      await page.click('#diag-list .diag-item[data-code="clipped-text"][data-pane="phone"][data-selector*="clipped-track-heading"] [data-diag-act="pin"]');
+      // Click Pin on a below-the-fold phone footer diagnostic -> immediately scrolls phone pane to target and records accurate scrollY
+      await page.click('#diag-list .diag-item[data-code="squeezed-column"][data-pane="phone"][data-selector*="footer-col-1"] [data-diag-act="pin"]');
       await page.waitForSelector('#diag-pop', { state: 'hidden' });
       await page.waitForSelector('#comment-composer:not([hidden])');
       const composerState = await page.evaluate(() => ({
         target: document.getElementById('comment-target')?.textContent || '',
         text: document.getElementById('comment-text')?.value || '',
+        phoneScrollY: document.getElementById('dual-frame-phone')?.contentWindow?.scrollY || 0,
       }));
-      assert.match(composerState.target, /#clipped-track-heading/);
-      assert.match(composerState.text, /\[phone · clipped-text\]/);
-      assert.match(composerState.text, /Clipped text/);
+      assert.match(composerState.target, /#footer-col-1/);
+      assert.match(composerState.text, /\[phone · squeezed-column\]/);
+      assert.ok(composerState.phoneScrollY > 500, `Expected immediate scroll to deep footer target before opening composer, got scrollY=${composerState.phoneScrollY}`);
 
       await page.click('#comment-save');
       await page.waitForSelector('#comment-composer', { state: 'hidden' });
       const savedStore = JSON.parse(readFileSync(storePath, 'utf8'));
-      const pinnedDiag = savedStore.comments.find((c) => c.selector === '#clipped-track-heading');
+      const pinnedDiag = savedStore.comments.find((c) => c.selector === '#footer-col-1');
       assert.ok(pinnedDiag, 'Pinned diagnostic comment must be persisted to review-comments.json');
       assert.equal(pinnedDiag.pane, 'phone');
-      assert.match(pinnedDiag.text, /clipped-text/);
+      assert.ok((pinnedDiag.scrollY || 0) > 500, `Pinned below-fold diagnostic must record jumped scrollY > 500, got ${pinnedDiag.scrollY}`);
+      assert.match(pinnedDiag.text, /squeezed-column/);
 
       // Part 2: Clean page with every exclusion pattern -> ZERO false positives (Checks OK in both Dual panes!)
       await page.goto(`${base}/__review/shell?path=/clean.html&dual=1`, { waitUntil: 'networkidle' });

@@ -282,7 +282,7 @@ export async function captureSections(options) {
             }
           }, options.motion);
 
-          const rawItems = await page.evaluate(({ selectors, maxCrops, motionEnabled }) => {
+          const rawItems = await page.evaluate(async ({ selectors, maxCrops, motionEnabled }) => {
             const seen = new Set();
             const matched = [];
             const expandedSelectors = [];
@@ -360,6 +360,12 @@ export async function captureSections(options) {
               return op;
             };
             const isMarqueeNode = (node) => Boolean(node && node.closest?.('[data-logo-ticker], .logo-ticker, .marquee, [data-marquee], [data-ticker]'));
+            const isSplitHost = (node) => Boolean(
+              node
+              && node.nodeType === 1
+              && node.querySelector?.('.split-line, .split-word, .split-char')
+              && (node.hasAttribute('aria-label') || node.querySelector('[aria-hidden="true"]')),
+            );
             const clipBoundsOf = (node) => {
               let clipLeft = 0;
               let clipRight = vw;
@@ -375,16 +381,20 @@ export async function captureSections(options) {
                 if (!hasClipX && (acs.overflowX === 'auto' || acs.overflowX === 'scroll')) scrollableX = true;
                 if (acs.overflowX === 'hidden' || acs.overflowX === 'clip') {
                   const ar = a.getBoundingClientRect();
+                  const abl = parseFloat(acs.borderLeftWidth) || 0;
+                  const abr = parseFloat(acs.borderRightWidth) || 0;
                   hasClipX = true;
-                  clipLeft = Math.max(clipLeft, ar.left);
-                  clipRight = Math.min(clipRight, ar.right);
+                  clipLeft = Math.max(clipLeft, ar.left + abl);
+                  clipRight = Math.min(clipRight, ar.right - abr);
                   if (acs.textOverflow === 'ellipsis' && acs.whiteSpace === 'nowrap') hasEllipsisAncestor = true;
                 }
                 if (acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
                   const ar = a.getBoundingClientRect();
+                  const abt = parseFloat(acs.borderTopWidth) || 0;
+                  const abb = parseFloat(acs.borderBottomWidth) || 0;
                   hasClipY = true;
-                  clipTop = Math.max(clipTop, ar.top);
-                  clipBottom = Math.min(clipBottom, ar.bottom);
+                  clipTop = Math.max(clipTop, ar.top + abt);
+                  clipBottom = Math.min(clipBottom, ar.bottom - abb);
                   if ((acs.webkitLineClamp && acs.webkitLineClamp !== 'none') || (acs.lineClamp && acs.lineClamp !== 'none')) {
                     hasLineClampAncestor = true;
                   }
@@ -397,7 +407,7 @@ export async function captureSections(options) {
             for (const old of document.querySelectorAll('[data-baseline-crop-target]')) {
               old.removeAttribute('data-baseline-crop-target');
             }
-            return picked.map(({ el, selector, rect }, idx) => {
+            const results = picked.map(({ el, selector, rect }, idx) => {
               el.setAttribute('data-baseline-crop-target', String(idx + 1));
               const absTop = rect.top + window.scrollY;
               const absBottom = absTop + rect.height;
@@ -483,47 +493,62 @@ export async function captureSections(options) {
                 if (intentionalEllipsis) continue;
                 const clip = clipBoundsOf(node);
                 if (clip.hasEllipsisAncestor || clip.hasLineClampAncestor || clip.scrollableX) continue;
-                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-                const range = document.createRange();
                 let left = Infinity;
                 let right = -Infinity;
                 let top = Infinity;
                 let bottom = -Infinity;
                 let chars = 0;
-                let tNode;
-                let steps = 0;
-                while ((tNode = walker.nextNode()) && steps < 80) {
-                  const rawTxt = tNode.nodeValue || '';
-                  if (!rawTxt.trim()) continue;
-                  const parent = tNode.parentElement;
-                  if (!parent) continue;
-                  if (parent !== node) {
-                    const closestCand = parent.closest(TEXT_CAND_SEL);
-                    if (closestCand && closestCand !== node && node.contains(closestCand)) continue;
-                    if (isHiddenNode(parent)) continue;
+                if (isSplitHost(node)) {
+                  const splitParts = node.querySelectorAll('.split-line, .split-word, .split-char');
+                  const parts = splitParts.length ? splitParts : [node];
+                  for (const part of parts) {
+                    const pr = part.getBoundingClientRect();
+                    if (pr.width <= 0 || pr.height <= 0) continue;
+                    left = Math.min(left, pr.left);
+                    right = Math.max(right, pr.right);
+                    top = Math.min(top, pr.top);
+                    bottom = Math.max(bottom, pr.bottom);
                   }
-                  steps += 1;
-                  chars += rawTxt.trim().length;
-                  range.selectNodeContents(tNode);
-                  for (const tr of range.getClientRects()) {
-                    if (tr.width <= 0 || tr.height <= 0) continue;
-                    left = Math.min(left, tr.left);
-                    right = Math.max(right, tr.right);
-                    top = Math.min(top, tr.top);
-                    bottom = Math.max(bottom, tr.bottom);
+                  chars = (node.getAttribute('aria-label') || node.textContent || '').trim().length;
+                } else {
+                  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                  const range = document.createRange();
+                  let tNode;
+                  let steps = 0;
+                  while ((tNode = walker.nextNode()) && steps < 80) {
+                    const rawTxt = tNode.nodeValue || '';
+                    if (!rawTxt.trim()) continue;
+                    const parent = tNode.parentElement;
+                    if (!parent) continue;
+                    if (parent !== node) {
+                      const closestCand = parent.closest(TEXT_CAND_SEL);
+                      if (closestCand && closestCand !== node && node.contains(closestCand)) continue;
+                      if (isHiddenNode(parent)) continue;
+                    }
+                    steps += 1;
+                    chars += rawTxt.trim().length;
+                    range.selectNodeContents(tNode);
+                    for (const tr of range.getClientRects()) {
+                      if (tr.width <= 0 || tr.height <= 0) continue;
+                      left = Math.min(left, tr.left);
+                      right = Math.max(right, tr.right);
+                      top = Math.min(top, tr.top);
+                      bottom = Math.max(bottom, tr.bottom);
+                    }
                   }
                 }
                 if (!Number.isFinite(left) || right <= left || chars < 2) continue;
                 const nr = node.getBoundingClientRect();
-                const effLeft = selfClipsX ? Math.max(clip.clipLeft, nr.left) : clip.clipLeft;
-                const effRight = selfClipsX ? Math.min(clip.clipRight, nr.right) : clip.clipRight;
+                const bl = selfClipsX ? (parseFloat(ncs.borderLeftWidth) || 0) : 0;
+                const br = selfClipsX ? (parseFloat(ncs.borderRightWidth) || 0) : 0;
+                const effLeft = selfClipsX ? Math.max(clip.clipLeft, nr.left + bl) : clip.clipLeft;
+                const effRight = selfClipsX ? Math.min(clip.clipRight, nr.right - br) : clip.clipRight;
                 if (effRight - effLeft < 16) continue;
                 if (left >= effRight - 2 || right <= effLeft + 2) continue;
                 if (clip.hasClipY && (bottom <= clip.clipTop + 2 || top >= clip.clipBottom - 2)) continue;
                 const rightOver = Math.round(right - effRight);
                 const leftOver = Math.round(effLeft - left);
-                const selfScrollOver = selfClipsX ? Math.round(node.scrollWidth - node.clientWidth) : 0;
-                if (Math.max(rightOver, leftOver, selfScrollOver) > 3) {
+                if (Math.max(rightOver, leftOver) > 3) {
                   clippedSet.add(node);
                   clippedTextCount += 1;
                 }
@@ -541,32 +566,53 @@ export async function captureSections(options) {
                 if (node.clientHeight < 16 || node.scrollHeight <= node.clientHeight + 4) continue;
                 const nr = node.getBoundingClientRect();
                 if (nr.width < 24 || nr.right <= 2 || nr.left >= vw - 2) continue;
+                const clipBottomY = nr.bottom - (parseFloat(ncs.borderBottomWidth) || 0);
+                const clipTopY = nr.top + (parseFloat(ncs.borderTopWidth) || 0);
                 const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
                 const range = document.createRange();
+                const blockBounds = new Map();
                 let tNode;
-                let maxB = -Infinity;
-                let minT = Infinity;
                 let steps = 0;
                 while ((tNode = walker.nextNode()) && steps < 60) {
                   if (!(tNode.nodeValue || '').trim()) continue;
                   const parent = tNode.parentElement;
                   if (!parent || isHiddenNode(parent)) continue;
-                  let inScroller = false;
+                  let insideInnerBoundary = false;
                   for (let a = parent; a && a !== node; a = a.parentElement) {
                     const acs = getComputedStyle(a);
-                    if (acs.overflowY === 'auto' || acs.overflowY === 'scroll') { inScroller = true; break; }
+                    if (acs.overflowY === 'auto' || acs.overflowY === 'scroll' || acs.overflowY === 'hidden' || acs.overflowY === 'clip') {
+                      insideInnerBoundary = true;
+                      break;
+                    }
                   }
-                  if (inScroller) continue;
+                  if (insideInnerBoundary) continue;
                   steps += 1;
+                  const rawOwner = parent.closest(TEXT_CAND_SEL);
+                  const owner = rawOwner && node.contains(rawOwner) ? rawOwner : parent;
+                  let entry = blockBounds.get(owner);
+                  if (!entry) {
+                    const or = owner.getBoundingClientRect();
+                    entry = { minT: Infinity, maxB: -Infinity, ownerTop: or.top };
+                    blockBounds.set(owner, entry);
+                  }
                   range.selectNodeContents(tNode);
                   for (const tr of range.getClientRects()) {
                     if (tr.width <= 0 || tr.height <= 0) continue;
                     if (tr.right <= nr.left + 2 || tr.left >= nr.right - 2) continue;
-                    minT = Math.min(minT, tr.top);
-                    maxB = Math.max(maxB, tr.bottom);
+                    entry.minT = Math.min(entry.minT, tr.top);
+                    entry.maxB = Math.max(entry.maxB, tr.bottom);
                   }
                 }
-                if (Number.isFinite(maxB) && minT < nr.bottom - 2 && maxB > nr.bottom + 3) {
+                let hasVertClip = false;
+                for (const entry of blockBounds.values()) {
+                  if (!Number.isFinite(entry.maxB)) continue;
+                  const startTop = Math.min(entry.minT, entry.ownerTop);
+                  if (startTop < clipBottomY - 2 && entry.maxB > clipTopY + 2 && entry.maxB > clipBottomY + 3) {
+                    hasVertClip = true;
+                    break;
+                  }
+                }
+                if (hasVertClip) {
                   vertRoots.push(node);
                   clippedTextCount += 1;
                 }
@@ -597,10 +643,14 @@ export async function captureSections(options) {
                   if (isHiddenNode(container) || isMarqueeNode(container)) continue;
                   const kids = [];
                   for (const child of container.children) {
-                    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HR|BR|BUTTON|A|INPUT|LABEL|SVG|IMG)$/.test(child.tagName)) continue;
+                    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HR|BR|BUTTON|INPUT|LABEL|SVG|IMG)$/.test(child.tagName)) continue;
                     if (isHiddenNode(child)) continue;
                     const kr = child.getBoundingClientRect();
                     if (kr.width <= 12 || kr.height < 24 || kr.right <= 2 || kr.left >= vw - 2) continue;
+                    if (child.tagName === 'A') {
+                      const acs = getComputedStyle(child);
+                      if (acs.display === 'inline' || (child.querySelector('h1, h2, h3, h4, h5, h6, p') === null && kr.height < 48)) continue;
+                    }
                     kids.push({ el: child, r: kr });
                   }
                   if (kids.length < 2) continue;
@@ -623,40 +673,44 @@ export async function captureSections(options) {
               }
 
               // Stuck invisible elements (opacity: 0 on self or wrapper ancestor after full-page scroll pass)
-              let stuckInvisibleCount = 0;
-              const stuckCandidates = [el, ...el.querySelectorAll('article, .card, h1, h2, h3, h4, h5, h6, [data-motion-opening]')];
-              const stuckRoots = [];
-              const vpGuard = vh - Math.min(80, vh * 0.12);
-              const findInvisibleHost = (node) => {
-                let host = null;
-                for (let a = node; a && a.nodeType === 1 && a !== document.body && a !== document.documentElement; a = a.parentElement) {
-                  const op = parseFloat(getComputedStyle(a).opacity);
-                  if (Number.isFinite(op) && op <= 0.02) host = a;
-                  if (a === el) break;
+              const countStuckInSection = (targetEl, requireInView) => {
+                let count = 0;
+                const stuckCandidates = [targetEl, ...targetEl.querySelectorAll('article, .card, h1, h2, h3, h4, h5, h6, [data-motion-opening]')];
+                const stuckRoots = [];
+                const vpGuard = vh - Math.min(80, vh * 0.12);
+                const findInvisibleHost = (node) => {
+                  let host = null;
+                  for (let a = node; a && a.nodeType === 1 && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+                    const op = parseFloat(getComputedStyle(a).opacity);
+                    if (Number.isFinite(op) && op <= 0.02) host = a;
+                    if (a === targetEl) break;
+                  }
+                  return host;
+                };
+                for (const node of stuckCandidates) {
+                  if (stuckRoots.some((sr) => sr.contains(node))) continue;
+                  if (isHiddenNode(node)) continue;
+                  const host = findInvisibleHost(node);
+                  if (!host || stuckRoots.some((sr) => sr.contains(host))) continue;
+                  if (isHiddenNode(host)) continue;
+                  if (host.closest('[role="tooltip"], [role="menu"], [role="listbox"], .hover-preview, [data-index-preview]')) continue;
+                  const nr = host.getBoundingClientRect();
+                  if (nr.width < 24 || nr.height < 16) continue;
+                  if (requireInView && (nr.bottom <= 16 || nr.top >= vpGuard)) continue;
+                  if (nr.right <= 8 || nr.left >= vw - 8) continue;
+                  const clip = clipBoundsOf(host);
+                  if (nr.right <= clip.clipLeft + 2 || nr.left >= clip.clipRight - 2) continue;
+                  if (clip.hasClipY && (nr.bottom <= clip.clipTop + 2 || nr.top >= clip.clipBottom - 2)) continue;
+                  const hasContent = (host.textContent || '').trim().length >= 2 || host.querySelector('img, svg, video, canvas') !== null;
+                  if (!hasContent) continue;
+                  const anims = typeof host.getAnimations === 'function' ? host.getAnimations() : [];
+                  if (anims.some((a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().iterations ?? 1) === 1)) continue;
+                  stuckRoots.push(host);
+                  count += 1;
                 }
-                return host;
+                return count;
               };
-              for (const node of stuckCandidates) {
-                if (stuckRoots.some((sr) => sr.contains(node))) continue;
-                if (isHiddenNode(node)) continue;
-                const host = findInvisibleHost(node);
-                if (!host || stuckRoots.some((sr) => sr.contains(host))) continue;
-                if (isHiddenNode(host)) continue;
-                if (host.closest('[role="tooltip"], [role="menu"], [role="listbox"], .hover-preview, [data-index-preview]')) continue;
-                const nr = host.getBoundingClientRect();
-                if (nr.width < 24 || nr.height < 16) continue;
-                if (motionEnabled && (nr.bottom <= 16 || nr.top >= vpGuard)) continue;
-                if (nr.right <= 8 || nr.left >= vw - 8) continue;
-                const clip = clipBoundsOf(host);
-                if (nr.right <= clip.clipLeft + 2 || nr.left >= clip.clipRight - 2) continue;
-                if (clip.hasClipY && (nr.bottom <= clip.clipTop + 2 || nr.top >= clip.clipBottom - 2)) continue;
-                const hasContent = (host.textContent || '').trim().length >= 2 || host.querySelector('img, svg, video, canvas') !== null;
-                if (!hasContent) continue;
-                const anims = typeof host.getAnimations === 'function' ? host.getAnimations() : [];
-                if (anims.some((a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().iterations ?? 1) === 1)) continue;
-                stuckRoots.push(host);
-                stuckInvisibleCount += 1;
-              }
+              const stuckInvisibleCount = motionEnabled ? 0 : countStuckInSection(el, false);
 
               let headerRowCount = null;
               let overlayOverlapCount = 0;
@@ -728,6 +782,73 @@ export async function captureSections(options) {
                 mediaCount,
               };
             });
+
+            // When --motion is active, verify stuck-invisible per section while scrolled into view so
+            // reversible scrub reveals settle cleanly (0 false positives) while genuinely stuck below-fold elements are caught.
+            if (motionEnabled) {
+              const scrollToInstant = (y) => {
+                try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+                window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+                try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+              };
+              const checkStuckInView = (targetEl) => {
+                let count = 0;
+                const stuckCandidates = [targetEl, ...targetEl.querySelectorAll('article, .card, h1, h2, h3, h4, h5, h6, [data-motion-opening]')];
+                const stuckRoots = [];
+                const vpGuard = vh - Math.min(80, vh * 0.12);
+                const findInvisibleHost = (node) => {
+                  let host = null;
+                  for (let a = node; a && a.nodeType === 1 && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+                    const op = parseFloat(getComputedStyle(a).opacity);
+                    if (Number.isFinite(op) && op <= 0.02) host = a;
+                    if (a === targetEl) break;
+                  }
+                  return host;
+                };
+                for (const node of stuckCandidates) {
+                  if (stuckRoots.some((sr) => sr.contains(node))) continue;
+                  if (isHiddenNode(node)) continue;
+                  const host = findInvisibleHost(node);
+                  if (!host || stuckRoots.some((sr) => sr.contains(host))) continue;
+                  if (isHiddenNode(host)) continue;
+                  if (host.closest('[role="tooltip"], [role="menu"], [role="listbox"], .hover-preview, [data-index-preview]')) continue;
+                  const nr = host.getBoundingClientRect();
+                  if (nr.width < 24 || nr.height < 16) continue;
+                  if (nr.bottom <= 16 || nr.top >= vpGuard || nr.right <= 8 || nr.left >= vw - 8) continue;
+                  const clip = clipBoundsOf(host);
+                  if (nr.right <= clip.clipLeft + 2 || nr.left >= clip.clipRight - 2) continue;
+                  if (clip.hasClipY && (nr.bottom <= clip.clipTop + 2 || nr.top >= clip.clipBottom - 2)) continue;
+                  const hasContent = (host.textContent || '').trim().length >= 2 || host.querySelector('img, svg, video, canvas') !== null;
+                  if (!hasContent) continue;
+                  const anims = typeof host.getAnimations === 'function' ? host.getAnimations() : [];
+                  if (anims.some((a) => a.playState === 'running' && (a.effect?.getComputedTiming?.().iterations ?? 1) === 1)) continue;
+                  stuckRoots.push(host);
+                  count += 1;
+                }
+                return count;
+              };
+              let didScroll = false;
+              for (let i = 0; i < picked.length; i++) {
+                const targetEl = picked[i].el;
+                const maybeInvisible = [targetEl, ...targetEl.querySelectorAll('article, .card, h1, h2, h3, h4, h5, h6, [data-motion-opening]')].some((n) => {
+                  if (isHiddenNode(n)) return false;
+                  return effectiveOpacity(n) <= 0.02;
+                });
+                if (!maybeInvisible) continue;
+                const curRect = targetEl.getBoundingClientRect();
+                const inViewNow = curRect.bottom > 16 && curRect.top < vh - Math.min(80, vh * 0.12);
+                if (!inViewNow) {
+                  const targetY = Math.max(0, Math.round(curRect.top + window.scrollY - Math.max(0, (vh - Math.min(vh, curRect.height)) / 2)));
+                  scrollToInstant(targetY);
+                  didScroll = true;
+                  await new Promise((r) => setTimeout(r, 140));
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                }
+                results[i].stuckInvisibleCount = checkStuckInView(targetEl);
+              }
+              if (didScroll) scrollToInstant(0);
+            }
+            return results;
           }, { selectors: options.selectors, maxCrops: options.maxCrops, motionEnabled: options.motion });
 
           try {

@@ -587,7 +587,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     }
   });
 
-  test('browser: captureSections detects clipped-text, squeezed-column, and stuck-invisible on 390px with zero false positives on clean patterns', { timeout: 60000 }, async () => {
+  test('browser: captureSections detects clipped-text (including split-text & overflow-y: clip), squeezed-column (including anchor cards), and below-fold stuck-invisible with --motion while avoiding false positives', { timeout: 60000 }, async () => {
     const { createServer } = await import('node:http');
     const html = `<!doctype html>
 <html lang="en">
@@ -599,13 +599,20 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     main > section { padding: 24px 16px; border-bottom: 1px solid #e4e4e7; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .ellipsis-chip { max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-sheen { display: inline-flex; position: relative; overflow: hidden; padding: 10px 16px; background: #18181b; color: #fff; text-decoration: none; }
+    .btn-sheen .sheen { position: absolute; left: 120%; top: 0; width: 60px; height: 100%; }
     .carousel-wrap { position: relative; overflow: hidden; width: 100%; height: 80px; }
     .offscreen-slide { position: absolute; top: 0; left: 480px; width: 320px; }
+    .v-carousel { position: relative; overflow: hidden; width: 100%; height: 56px; }
+    .v-slide-1 { height: 56px; }
+    .v-slide-2 { position: absolute; top: 96px; left: 0; width: 100%; height: 56px; }
     .track-clip { overflow-x: clip; width: 100%; }
     .track-inner { width: 580px; }
     .track-inner h2 { white-space: nowrap; font-size: 28px; margin: 0; }
     .squeezed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .squeezed-card { padding: 6px; border: 1px solid #d4d4d8; }
+    .squeezed-card { display: block; padding: 6px; border: 1px solid #d4d4d8; text-decoration: none; color: inherit; }
+    .spacer-band { min-height: 1100px; }
+    .healthy-scrub { opacity: 0; min-height: 80px; padding: 12px; background: #dcfce7; }
     .stuck-card { opacity: 0; min-height: 80px; padding: 12px; background: #e4e4e7; }
   </style>
 </head>
@@ -615,6 +622,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <h2>Clean Mobile Section</h2>
       <p>Normal readable prose that wraps cleanly inside the 390px phone viewport without clipping.</p>
       <p class="ellipsis-chip">Intentional single-line truncated label with ellipsis</p>
+      <a class="btn-sheen" href="#">View work<span class="sheen" aria-hidden="true"></span></a>
       <span class="sr-only">Screen reader only text that must never trigger clipped-text</span>
       <details>
         <summary>Closed disclosure</summary>
@@ -624,30 +632,55 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         <div><p>Visible active slide text</p></div>
         <div class="offscreen-slide"><h3>Off-screen carousel slide title far to the right</h3></div>
       </div>
+      <div class="v-carousel">
+        <div class="v-slide-1"><p>Active vertical slide visible cleanly.</p></div>
+        <div class="v-slide-2"><p>Off-screen vertical slide below box.</p></div>
+      </div>
     </section>
     <section id="clipped-band">
       <div class="track-clip">
         <div class="track-inner">
-          <h2 id="sliced-heading">Monumental Heading Sliced Cleanly Off The Right Edge Of Phone</h2>
+          <h2 id="sliced-heading" aria-label="Monumental Heading Sliced Cleanly Off The Right Edge Of Phone">
+            <span class="split-line-mask"><span class="split-line" aria-hidden="true">Monumental Heading Sliced Cleanly Off The Right Edge Of Phone</span></span>
+          </h2>
         </div>
       </div>
     </section>
     <section id="squeezed-band">
       <h2>Three Column Mobile Fault</h2>
       <div class="squeezed-grid">
-        <article class="squeezed-card"><h3>Column One</h3><p>Prose squeezed far narrower than 150px on a phone viewport.</p></article>
-        <article class="squeezed-card"><h3>Column Two</h3><p>Sibling prose column also squeezed narrow at 390px width.</p></article>
-        <article class="squeezed-card"><h3>Column Three</h3><p>Third column competing for tiny horizontal space on mobile.</p></article>
+        <a class="squeezed-card" href="#1"><h3>Column One</h3><p>Prose squeezed far narrower than 150px on a phone viewport.</p></a>
+        <a class="squeezed-card" href="#2"><h3>Column Two</h3><p>Sibling prose column also squeezed narrow at 390px width.</p></a>
+        <a class="squeezed-card" href="#3"><h3>Column Three</h3><p>Third column competing for tiny horizontal space on mobile.</p></a>
       </div>
+    </section>
+    <section id="spacer-band" class="spacer-band">
+      <p>Spacer band pushing below-fold sections far down the document for motion scroll testing.</p>
+    </section>
+    <section id="healthy-scrub-band">
+      <h2>Healthy Reversible Scrub Reveal</h2>
+      <article id="healthy-scrub-card" class="healthy-scrub">
+        <h3>Visible In View</h3>
+        <p>Becomes fully opaque whenever scrolled into the viewport.</p>
+      </article>
     </section>
     <section id="stuck-band">
       <h2>Stuck Invisible Reveal</h2>
       <article class="stuck-card" data-motion-opening>
         <h3>Hidden Opening Card</h3>
-        <p>Stuck at opacity zero even after full-page scroll pass.</p>
+        <p>Stuck at opacity zero even when scrolled directly into view.</p>
       </article>
     </section>
   </main>
+  <script>
+    const scrub = document.getElementById('healthy-scrub-card');
+    const syncScrub = () => {
+      const r = scrub.getBoundingClientRect();
+      scrub.style.opacity = (r.top < window.innerHeight - 40 && r.bottom > 40) ? '1' : '0';
+    };
+    window.addEventListener('scroll', syncScrub, { passive: true });
+    syncScrub();
+  </script>
 </body>
 </html>`;
 
@@ -666,20 +699,23 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         selectors: ['main > section'],
         maxCrops: 10,
         out: dir,
+        motion: true,
       });
 
       const clean = manifest.crops.find((c) => c.label.includes('clean-band'));
       const clipped = manifest.crops.find((c) => c.label.includes('clipped-band'));
       const squeezed = manifest.crops.find((c) => c.label.includes('squeezed-band'));
+      const healthyScrub = manifest.crops.find((c) => c.label.includes('healthy-scrub-band'));
       const stuck = manifest.crops.find((c) => c.label.includes('stuck-band'));
 
-      assert.ok(clean && clipped && squeezed && stuck, 'all 4 sections captured');
+      assert.ok(clean && clipped && squeezed && healthyScrub && stuck, 'all sections captured');
       assert.deepEqual(clean.flags, [], `Clean section should have zero flags, got ${JSON.stringify(clean.flags)}`);
-      assert.ok(clipped.flags.includes('clipped-text'), `Expected clipped-text on #clipped-band, got ${JSON.stringify(clipped.flags)}`);
+      assert.ok(clipped.flags.includes('clipped-text'), `Expected clipped-text on split-text #clipped-band, got ${JSON.stringify(clipped.flags)}`);
       assert.ok(clipped.clippedTextCount >= 1);
-      assert.ok(squeezed.flags.includes('squeezed-column'), `Expected squeezed-column on #squeezed-band, got ${JSON.stringify(squeezed.flags)}`);
+      assert.ok(squeezed.flags.includes('squeezed-column'), `Expected squeezed-column on anchor-card #squeezed-band, got ${JSON.stringify(squeezed.flags)}`);
       assert.ok(squeezed.squeezedColumnCount >= 1);
-      assert.ok(stuck.flags.includes('stuck-invisible'), `Expected stuck-invisible on #stuck-band, got ${JSON.stringify(stuck.flags)}`);
+      assert.deepEqual(healthyScrub.flags, [], `Healthy reversible scroll scrub must NOT flag stuck-invisible, got ${JSON.stringify(healthyScrub.flags)}`);
+      assert.ok(stuck.flags.includes('stuck-invisible'), `Expected below-fold stuck-invisible with --motion on #stuck-band, got ${JSON.stringify(stuck.flags)}`);
       assert.ok(stuck.stuckInvisibleCount >= 1);
     } finally {
       server.closeAllConnections?.();
