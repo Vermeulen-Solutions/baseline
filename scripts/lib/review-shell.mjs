@@ -1,8 +1,39 @@
 import fs from 'node:fs';
 
-const SHELL_CSS = fs.readFileSync(new URL('./review-shell.css', import.meta.url), 'utf8');
+const SHELL_CSS_PARTS = Object.freeze([
+  'shell/shell-base.css',
+  'shell/shell-stages.css',
+  'shell/shell-rail.css',
+  'shell/shell-features.css',
+  'shell/shell-client.css',
+]);
+
+const SHELL_CLIENT_PARTS = Object.freeze([
+  'shell/core.js',
+  'shell/viewport-site.js',
+  'shell/tune-mood.js',
+  'shell/layers-harness.js',
+  'shell/rounds-curtain.js',
+  'shell/remix-compare.js',
+  'shell/notes-round.js',
+  'shell/focal.js',
+  'shell/compass.js',
+  'shell/scrubber.js',
+  'shell/events-boot.js',
+]);
+
+export function loadShellCssBundle() {
+  return SHELL_CSS_PARTS.map((rel) => fs.readFileSync(new URL(`./${rel}`, import.meta.url), 'utf8')).join('\n\n');
+}
+
+export function loadShellClientBundle() {
+  const body = SHELL_CLIENT_PARTS.map((rel) => fs.readFileSync(new URL(`./${rel}`, import.meta.url), 'utf8')).join('\n\n');
+  return `(() => {\n${body}\n})();\n`;
+}
+
+const SHELL_CSS = loadShellCssBundle();
 const CLIENT_SHELL_CSS = SHELL_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
-const SHELL_CLIENT_JS = fs.readFileSync(new URL('./review-shell-client.js', import.meta.url), 'utf8');
+const SHELL_CLIENT_JS = loadShellClientBundle();
 const CLIENT_MODE_JS = fs.readFileSync(new URL('./review-client-mode.js', import.meta.url), 'utf8');
 const safeInlineJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
@@ -219,7 +250,7 @@ ${CLIENT_SHELL_CSS}
           </div>
           <div class="client-verdict-grid" id="send-directions" role="group" aria-label="${fr ? 'Décision' : 'Decision'}">
             <button type="button" class="chip chip--amber" id="client-approve-btn" data-dir="approve" aria-pressed="false">${fr ? 'Valider' : 'Approve'}</button>
-            <button type="button" class="chip chip--amber" id="client-refine-btn" data-dir="refine" aria-pressed="false">${fr ? 'Demander des ajustements' : 'Request changes'}</button>
+            <button type="button" class="chip chip--amber" id="client-refine-btn" data-dir="refine" aria-pressed="false">${fr ? 'À modifier' : 'Request changes'}</button>
           </div>
           <textarea class="input" id="send-note" rows="2" placeholder="${fr ? 'Remarque générale (facultatif)...' : 'Overall note (optional)...'}" style="width:100%;min-height:46px;"></textarea>
           <button type="button" class="btn btn--primary" id="send-submit" style="width:100%;justify-content:center;">${fr ? 'Envoyer' : 'Send feedback'}</button>

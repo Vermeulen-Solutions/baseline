@@ -1636,7 +1636,15 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-cli.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-context.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/review-http.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1668,15 +1676,103 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/overlay/core.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/variants.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/mood-sections.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/focal.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/diagnostics.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/events.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/pick-motion.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/overlay/notes-tuner.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-shell.mjs": {
       "disposition": "shared",
       "static": "copy"
     },
-    "scripts/lib/review-shell.css": {
+    "scripts/lib/shell/shell-base.css": {
       "disposition": "shared",
       "static": "copy"
     },
-    "scripts/lib/review-shell-client.js": {
+    "scripts/lib/shell/shell-stages.css": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/shell-rail.css": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/shell-features.css": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/shell-client.css": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/core.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/viewport-site.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/tune-mood.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/layers-harness.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/rounds-curtain.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/remix-compare.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/notes-round.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/focal.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/compass.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/scrubber.js": {
+      "disposition": "shared",
+      "static": "copy"
+    },
+    "scripts/lib/shell/events-boot.js": {
       "disposition": "shared",
       "static": "copy"
     },
@@ -1688,7 +1784,27 @@
       "disposition": "shared",
       "static": "copy"
     },
-    "tests/design-review.test.mjs": {
+    "tests/lib/design-review-helpers.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Shared helper for Baseline CLI/tooling review tests running centrally in Baseline rather than inside generated static client repositories."
+    },
+    "tests/design-review-api.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
+    "tests/design-review-shell.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
+    "tests/design-review-features.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
+    "tests/design-review-client.test.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."

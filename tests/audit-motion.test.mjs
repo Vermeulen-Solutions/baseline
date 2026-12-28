@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadOverlayBundle } from '../scripts/design-review.mjs';
 import {
   DEFECT_KINDS,
   auditMotion,
@@ -793,7 +794,7 @@ test('check-quality opening arrival settle waits 2200ms only when data-motion-re
 });
 
 test('review-overlay Pause/Resume, speed hooks, and live --motion-* Tuner controls wire GSAP and Lenis', () => {
-  const overlaySrc = fs.readFileSync(path.join(ROOT, 'scripts/lib/review-overlay.js'), 'utf8');
+  const overlaySrc = loadOverlayBundle();
   const overlayDomSrc = fs.readFileSync(path.join(ROOT, 'scripts/lib/review-overlay-dom.js'), 'utf8');
   assert.match(overlaySrc, /window\.__baselineMotion\?\.gsap\?\.globalTimeline/);
   assert.match(overlaySrc, /window\.gsap\?\.globalTimeline/);
