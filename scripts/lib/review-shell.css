@@ -189,6 +189,17 @@ body[data-dragging-range="true"] iframe {
 .btn--danger { border-color: rgba(248, 113, 113, 0.35); color: #fca5a5; }
 .btn--keep { border-color: rgba(74, 222, 128, 0.4); color: #86efac; }
 .btn--send[data-has-unsent="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn--send[data-agent-listening]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--accent);
+}
+.btn--send[data-agent-listening="true"]::before { background: var(--ok); }
+.btn--send[data-has-unsent="true"][data-agent-listening="false"]::before { background: var(--accent-ink); opacity: 0.65; }
+.btn--send[data-has-unsent="true"][data-agent-listening="true"]::before { background: #14532d; }
 .badge {
   min-width: 17px; height: 17px; padding: 0 5px;
   border-radius: 999px;
@@ -1386,6 +1397,50 @@ textarea.input { resize: vertical; min-height: 54px; line-height: 1.35; }
   gap: 7px;
 }
 .send-card[hidden] { display: none; }
+.agent-listener {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-dim);
+}
+.agent-listener__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--text-faint);
+}
+.agent-listener__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-listener[data-listening="true"] {
+  border-color: rgba(74, 222, 128, 0.34);
+  background: rgba(74, 222, 128, 0.08);
+  color: #bbf7d0;
+}
+.agent-listener[data-listening="true"] .agent-listener__dot {
+  background: var(--ok);
+}
+.agent-listener[data-listening="false"] {
+  border-color: rgba(245, 158, 11, 0.28);
+  background: rgba(245, 158, 11, 0.06);
+  color: #fde68a;
+}
+.agent-listener[data-listening="false"] .agent-listener__dot {
+  background: var(--accent);
+}
 .send-status {
   position: relative;
   overflow: hidden;

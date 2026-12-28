@@ -49,6 +49,16 @@ import {
   routeToUrlPath,
   filterOverviewCards,
   applyTokenToCssFile,
+  applyCopyFromComment,
+  applyFocalFromComment,
+  WAIT_HEARTBEAT_FILE,
+  waitHeartbeatPathFor,
+  readWaitHeartbeat,
+  writeWaitHeartbeat,
+  clearWaitHeartbeat,
+  isProcessAlive,
+  TOKEN_SCOPES,
+  sanitizeTurnaround,
   loadOverlayBundle,
   createReviewServer,
   readReviewContext,
@@ -4275,6 +4285,658 @@ test('silent defect diagnostics and interactive #diag-pop Jump/Pin wiring are sh
   assert.match(shellJs, /frameForDiagPane/);
   assert.match(shellCss, /#diag-pop\s*\{/);
   assert.match(shellCss, /\.diag-item__actions/);
+});
+
+test('Pass B responsiveness: wait heartbeat, server agentListening SSE/API, and round turnaround telemetry', async () => {
+  const { spawn } = await import('node:child_process');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-pass-b-hb-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hello</h1></body></html>');
+
+  // 1. Unit checks for readWaitHeartbeat / writeWaitHeartbeat / clearWaitHeartbeat
+  assert.equal(readWaitHeartbeat(storePath).listening, false);
+  const written = writeWaitHeartbeat(storePath, { pid: process.pid });
+  assert.equal(existsSync(waitHeartbeatPathFor(storePath)), true);
+  assert.equal(path.basename(waitHeartbeatPathFor(storePath)), WAIT_HEARTBEAT_FILE);
+  assert.equal(readWaitHeartbeat(storePath).listening, true);
+  assert.equal(readWaitHeartbeat(storePath).heartbeat.pid, process.pid);
+  // Stale heartbeat rejected
+  const staleNow = Date.parse(written.heartbeatAt) + 30_000;
+  assert.equal(readWaitHeartbeat(storePath, { nowMs: staleNow, maxAgeMs: 15_000 }).listening, false);
+  // Dead PID rejected
+  assert.equal(readWaitHeartbeat(storePath, { checkPid: () => false }).listening, false);
+  // clearWaitHeartbeat refuses to remove heartbeat owned by another alive PID
+  assert.equal(clearWaitHeartbeat(storePath, process.pid + 999999), false);
+  assert.equal(existsSync(waitHeartbeatPathFor(storePath)), true);
+  assert.equal(clearWaitHeartbeat(storePath, process.pid), true);
+  assert.equal(existsSync(waitHeartbeatPathFor(storePath)), false);
+  assert.equal(isProcessAlive(process.pid), true);
+  assert.equal(isProcessAlive(-1), false);
+
+  // 2. Live server + real wait subprocess + SSE agentListening + turnaround telemetry
+  const server = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+  let waitProc = null;
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // Initially no agent listening
+    const initComments = await (await fetch(`${base}/__review/comments`)).json();
+    assert.equal(initComments.agentListening, false);
+    const initStatus = await (await fetch(`${base}/__review/status`)).json();
+    assert.equal(initStatus.agentListening, false);
+
+    // Send with no listener active records lastSendHadListener: false
+    const c1Res = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Check heading' }),
+    });
+    const { comment: c1 } = await c1Res.json();
+    const noListenerSend = await (await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction: 'refine' }),
+    })).json();
+    assert.equal(noListenerSend.store.lastSendHadListener, false);
+    assert.equal(noListenerSend.store.turnaround.agentListeningAtSend, false);
+    assert.equal(noListenerSend.store.agentListening, false);
+
+    // Spawn real `design:review -- wait` subprocess and verify agentListening flips to true
+    waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '15'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let waitStdout = '';
+    waitProc.stdout.on('data', (chunk) => { waitStdout += chunk.toString('utf8'); });
+
+    const waitUntil = async (fn, timeoutMs = 5000) => {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        if (await fn()) return true;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      return false;
+    };
+
+    const sawListening = await waitUntil(async () => {
+      const data = await (await fetch(`${base}/__review/comments`)).json();
+      return data.agentListening === true;
+    });
+    assert.equal(sawListening, true, 'Server must report agentListening: true while wait subprocess is running');
+    assert.equal(existsSync(waitHeartbeatPathFor(storePath)), true);
+
+    // Send while listener is active -> wait wakes immediately, stamps wakeAt/sendToWakeMs, and removes heartbeat on exit
+    const waitExit = new Promise((resolve) => waitProc.on('exit', (code) => resolve(code)));
+    const withListenerSend = await (await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction: 'refine', note: 'Live round' }),
+    })).json();
+    assert.equal(withListenerSend.store.lastSendHadListener, true);
+    assert.equal(withListenerSend.store.turnaround.agentListeningAtSend, true);
+
+    const exitCode = await waitExit;
+    waitProc = null;
+    assert.equal(exitCode, 0, 'wait subprocess should exit 0 after Send');
+    const parsedWait = JSON.parse(waitStdout);
+    assert.equal(parsedWait.reason, 'send');
+    assert.ok(parsedWait.store.turnaround?.wakeAt, 'wait must stamp turnaround.wakeAt');
+    assert.ok(Number.isFinite(parsedWait.store.turnaround?.sendToWakeMs), 'wait must compute sendToWakeMs');
+    assert.equal(existsSync(waitHeartbeatPathFor(storePath)), false, 'wait must remove heartbeat file cleanly on exit');
+
+    const sawStopped = await waitUntil(async () => {
+      const data = await (await fetch(`${base}/__review/comments`)).json();
+      return data.agentListening === false;
+    });
+    assert.equal(sawStopped, true, 'Server must report agentListening: false once wait exits');
+
+    // Run ack -> progress -> resolve CLI and verify turnaround timestamps & durations
+    execFileSync(process.execPath, [SCRIPT, 'ack', c1.id, '--store', storePath], { encoding: 'utf8' });
+    execFileSync(process.execPath, [SCRIPT, 'progress', 'Editing heading', '--store', storePath], { encoding: 'utf8' });
+    execFileSync(process.execPath, [SCRIPT, 'resolve', c1.id, '--note', 'Done', '--store', storePath], { encoding: 'utf8' });
+
+    const finalStore = readStore(storePath);
+    assert.ok(finalStore.lastAckAt);
+    assert.ok(finalStore.lastProgressAt);
+    assert.ok(finalStore.lastResolvedAt);
+    assert.ok(finalStore.turnaround?.firstAckAt);
+    assert.ok(finalStore.turnaround?.firstProgressAt);
+    assert.ok(finalStore.turnaround?.resolvedAt);
+    assert.ok(finalStore.turnaround.sendToAckMs >= 0);
+    assert.ok(finalStore.turnaround.sendToProgressMs >= 0);
+    assert.ok(finalStore.turnaround.sendToResolveMs >= 0);
+    assert.equal(finalStore.agentActivity, null);
+  } finally {
+    try { waitProc?.kill(); } catch {}
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Pass B fast-path CLI helpers: apply-copy, apply-focal, multi-scope apply-token, and list fast-path guides', () => {
+  // 1. parseArgs contracts for apply-copy, apply-focal, and apply-token --scope
+  const pc = parseArgs(['apply-copy', 'c-5', '--write', '--resolve', '--line', '12']);
+  assert.equal(pc.command, 'apply-copy');
+  assert.equal(pc.id, 'c-5');
+  assert.equal(pc.write, true);
+  assert.equal(pc.resolve, true);
+  assert.equal(pc.line, 12);
+  assert.throws(() => parseArgs(['apply-copy', 'c-5', '--resolve']), /--resolve requires --write/);
+  assert.throws(() => parseArgs(['apply-copy']), /requires <comment-id>/);
+
+  const pf = parseArgs(['apply-focal', 'c-8', '--file', 'src/pages/index.astro', '--line', '20', '--write', '--resolve']);
+  assert.equal(pf.command, 'apply-focal');
+  assert.equal(pf.id, 'c-8');
+  assert.equal(pf.file, 'src/pages/index.astro');
+  assert.equal(pf.line, 20);
+  assert.throws(() => parseArgs(['apply-focal', 'c-8', '--resolve']), /--resolve requires --write/);
+
+  assert.deepEqual([...TOKEN_SCOPES], ['theme', 'dark', 'light', 'root']);
+  const pt = parseArgs(['apply-token', '--var', '--color-page', '--value', '#101014', '--file', 'src/styles/global.css', '--scope', 'dark', '--write']);
+  assert.equal(pt.scope, 'dark');
+  assert.throws(() => parseArgs(['apply-token', '--var', '--color-page', '--value', '#111', '--file', 'a.css', '--scope', 'bogus']), /--scope must be one of/);
+
+  const projectRoot = mkdtempSync(path.join(os.tmpdir(), 'design-review-fastpath-'));
+  const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'design-review-outside-'));
+  try {
+    mkdirSync(path.join(projectRoot, 'src', 'pages'), { recursive: true });
+    mkdirSync(path.join(projectRoot, 'src', 'styles'), { recursive: true });
+    mkdirSync(path.join(projectRoot, 'audit'), { recursive: true });
+    const storePath = path.join(projectRoot, 'audit', 'review-comments.json');
+    const pageRel = 'src/pages/index.astro';
+    const pageAbs = path.join(projectRoot, pageRel);
+    const outsideFile = path.join(outsideDir, 'secret.astro');
+    writeFileSync(outsideFile, '<h1>Outside</h1>\n', 'utf8');
+
+    writeFileSync(pageAbs, [
+      '---',
+      'import MediaStage from "../components/MediaStage.astro";',
+      'import ResponsiveImage from "../components/ResponsiveImage.astro";',
+      'import Card from "../components/Card.astro";',
+      'const wide = true;',
+      '---',
+      '<main>',
+      '  <section id="hero">',
+      '    <h1>Old headline</h1>',
+      '    <p>Shared CTA</p>',
+      '    <MediaStage',
+      '      image="/hero.jpg"',
+      '      alt="Workshop"',
+      '      sizes={wide > 0 ? "100vw" : "50vw"}',
+      '    />',
+      '  </section>',
+      '  <section id="gallery">',
+      '    <ResponsiveImage src="/a.jpg" alt="One" focus="50% 50%" />',
+      '    <Card title="First" image="/b.jpg" imageFocus="50% 50%" />',
+      '    <Card title="Second" image="/c.jpg" />',
+      '    <Card title="Dynamic" image="/d.jpg" imageFocus={item.focus} />',
+      '  </section>',
+      '  <footer>',
+      '    <p>Shared CTA</p>',
+      '    <span>Dup</span><span>Dup</span>',
+      '  </footer>',
+      '</main>',
+      '',
+    ].join('\n'), 'utf8');
+
+    // 2. apply-copy: dry-run, --write, line disambiguation, safety refusals
+    const copyComment = {
+      id: 'c-1',
+      kind: 'copy',
+      status: 'open',
+      page: '/',
+      selector: 'h1',
+      source: { file: pageRel, line: 9 },
+      copyChanges: [{ selector: 'h1', label: 'h1', before: 'Old headline', after: 'Sharper headline' }],
+    };
+    const copyDry = applyCopyFromComment({ comment: copyComment, write: false, projectRoot });
+    assert.equal(copyDry.wrote, false);
+    assert.equal(copyDry.changed, true);
+    assert.match(copyDry.diff, /Old headline/);
+    assert.match(readFileSync(pageAbs, 'utf8'), /Old headline/);
+
+    const copyWrite = applyCopyFromComment({ comment: copyComment, write: true, projectRoot });
+    assert.equal(copyWrite.wrote, true);
+    assert.match(readFileSync(pageAbs, 'utf8'), /<h1>Sharper headline<\/h1>/);
+
+    // Multi-occurrence disambiguated by source.line
+    const multiCopy = {
+      id: 'c-2',
+      kind: 'copy',
+      status: 'open',
+      source: { file: pageRel, line: 24 },
+      copyChanges: [{ selector: 'footer p', before: 'Shared CTA', after: 'Footer CTA' }],
+    };
+    const multiRes = applyCopyFromComment({ comment: multiCopy, write: true, projectRoot });
+    assert.equal(multiRes.changes[0].line, 24);
+    const afterMulti = readFileSync(pageAbs, 'utf8');
+    assert.match(afterMulti, /<p>Shared CTA<\/p>/);
+    assert.match(afterMulti, /<p>Footer CTA<\/p>/);
+
+    // Refusals: ambiguous same-line dup, missing text, unsafe JSX chars, out-of-root
+    assert.throws(() => applyCopyFromComment({
+      comment: { id: 'c-dup', kind: 'copy', source: { file: pageRel, line: 25 }, copyChanges: [{ selector: 'span', before: 'Dup', after: 'Unique' }] },
+      projectRoot,
+    }), /equidistant/);
+    assert.throws(() => applyCopyFromComment({
+      comment: { id: 'c-miss', kind: 'copy', source: { file: pageRel, line: 9 }, copyChanges: [{ selector: 'h1', before: 'Does not exist', after: 'X' }] },
+      projectRoot,
+    }), /not found/);
+    assert.throws(() => applyCopyFromComment({
+      comment: { id: 'c-jsx', kind: 'copy', source: { file: pageRel, line: 9 }, copyChanges: [{ selector: 'h1', before: 'Sharper headline', after: 'Bad {expr}' }] },
+      projectRoot,
+    }), /markup\/expression/);
+    assert.throws(() => applyCopyFromComment({
+      comment: { id: 'c-esc', kind: 'copy', source: { file: '../' + path.basename(outsideDir) + '/secret.astro', line: 1 }, copyChanges: [{ selector: 'h1', before: 'Outside', after: 'Hacked' }] },
+      projectRoot,
+    }), /outside project root/);
+    assert.throws(() => applyCopyFromComment({
+      comment: { id: 'c-abs', kind: 'copy', source: { file: outsideFile, line: 1 }, copyChanges: [{ selector: 'h1', before: 'Outside', after: 'Hacked' }] },
+      projectRoot,
+    }), /outside project root/);
+
+    // 3. apply-focal: MediaStage insert + update, ResponsiveImage update, Card update + insert, refusals
+    const mediaStageFocal = {
+      id: 'c-3',
+      kind: 'focal',
+      status: 'open',
+      page: '/',
+      selector: '.media-stage img',
+      source: { file: pageRel, line: 11 },
+      focalSpec: { focus: '32% 24%', x: 32, y: 24, component: 'MediaStage' },
+    };
+    const msDry = applyFocalFromComment({ comment: mediaStageFocal, write: false, projectRoot });
+    assert.equal(msDry.wrote, false);
+    assert.equal(msDry.prop, 'focus');
+    assert.equal(msDry.before, '(none)');
+    assert.equal(msDry.after, 'focus="32% 24%"');
+    const msWet = applyFocalFromComment({ comment: mediaStageFocal, write: true, projectRoot });
+    assert.equal(msWet.wrote, true);
+    assert.match(readFileSync(pageAbs, 'utf8'), /<MediaStage[\s\S]*?focus="32% 24%"[\s\S]*?\/>/);
+
+    // Updating existing focus on MediaStage
+    const msUpdate = applyFocalFromComment({
+      comment: { ...mediaStageFocal, focalSpec: { focus: '40% 20%', x: 40, y: 20, component: 'MediaStage' } },
+      write: true,
+      projectRoot,
+    });
+    assert.equal(msUpdate.before, 'focus="32% 24%"');
+    assert.equal(msUpdate.after, 'focus="40% 20%"');
+    assert.match(readFileSync(pageAbs, 'utf8'), /focus="40% 20%"/);
+
+    // ResponsiveImage update
+    const riRes = applyFocalFromComment({
+      comment: { id: 'c-4', kind: 'focal', source: { file: pageRel, line: 19 }, focalSpec: { focus: '65% 30%', x: 65, y: 30, component: 'ResponsiveImage' } },
+      write: true,
+      projectRoot,
+    });
+    assert.equal(riRes.prop, 'focus');
+    assert.match(readFileSync(pageAbs, 'utf8'), /<ResponsiveImage src="\/a\.jpg" alt="One" focus="65% 30%" \/>/);
+
+    // Card update (existing imageFocus) & Card insert (no imageFocus yet)
+    const cardUpdate = applyFocalFromComment({
+      comment: { id: 'c-5', kind: 'focal', source: { file: pageRel, line: 20 }, focalSpec: { focus: '25% 40%', x: 25, y: 40, component: 'Card' } },
+      write: true,
+      projectRoot,
+    });
+    assert.equal(cardUpdate.prop, 'imageFocus');
+    assert.match(readFileSync(pageAbs, 'utf8'), /<Card title="First" image="\/b\.jpg" imageFocus="25% 40%" \/>/);
+
+    const cardInsert = applyFocalFromComment({
+      comment: { id: 'c-6', kind: 'focal', source: { file: pageRel, line: 21 }, focalSpec: { focus: '70% 15%', x: 70, y: 15, component: 'Card' } },
+      write: true,
+      projectRoot,
+    });
+    assert.equal(cardInsert.before, '(none)');
+    assert.match(readFileSync(pageAbs, 'utf8'), /<Card title="Second" image="\/c\.jpg" imageFocus="70% 15%" \/>/);
+
+    // Focal refusals: dynamic expression, unsupported component, ambiguous without line, out-of-root
+    assert.throws(() => applyFocalFromComment({
+      comment: { id: 'c-dyn', kind: 'focal', source: { file: pageRel, line: 22 }, focalSpec: { focus: '50% 25%', x: 50, y: 25, component: 'Card' } },
+      projectRoot,
+    }), /dynamic expression/);
+    assert.throws(() => applyFocalFromComment({
+      comment: { id: 'c-unsup', kind: 'focal', source: { file: pageRel, line: 11 }, focalSpec: { focus: '50% 25%', x: 50, y: 25, component: 'PhotoSet' } },
+      projectRoot,
+    }), /not supported/);
+    assert.throws(() => applyFocalFromComment({
+      comment: { id: 'c-amb', kind: 'focal', source: { file: pageRel }, focalSpec: { focus: '50% 25%', x: 50, y: 25, component: 'Card' } },
+      projectRoot,
+    }), /pass --line/);
+    assert.throws(() => applyFocalFromComment({
+      comment: { id: 'c-oob', kind: 'focal', source: { file: outsideFile, line: 1 }, focalSpec: { focus: '50% 25%', x: 50, y: 25, component: 'MediaStage' } },
+      projectRoot,
+    }), /outside project root/);
+
+    // 4. End-to-end CLI `apply-copy --write --resolve` and `apply-focal --write --resolve`
+    const cliStore = emptyStore();
+    cliStore.nextId = 3;
+    cliStore.comments = [
+      {
+        id: 'c-1',
+        kind: 'copy',
+        status: 'open',
+        page: '/',
+        selector: 'h1',
+        createdAt: '2026-12-28T00:00:00.000Z',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        replies: [],
+        source: { file: pageRel, line: 9 },
+        copyChanges: [{ selector: 'h1', before: 'Sharper headline', after: 'Final headline' }],
+      },
+      {
+        id: 'c-2',
+        kind: 'focal',
+        status: 'open',
+        page: '/',
+        selector: '.card img',
+        createdAt: '2026-12-28T00:00:00.000Z',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        replies: [],
+        source: { file: pageRel, line: 20 },
+        focalSpec: { focus: '15% 35%', x: 15, y: 35, component: 'Card' },
+      },
+    ];
+    writeStore(storePath, cliStore);
+
+    const outCopy = execFileSync(process.execPath, [SCRIPT, 'apply-copy', 'c-1', '--store', storePath, '--write', '--resolve'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outCopy, /\[UPDATED\]/);
+    assert.match(outCopy, /c-1: open -> resolved/);
+    const outFocal = execFileSync(process.execPath, [SCRIPT, 'apply-focal', 'c-2', '--store', storePath, '--write', '--resolve'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outFocal, /\[UPDATED\]/);
+    assert.match(outFocal, /c-2: open -> resolved/);
+    const postCliStore = readStore(storePath);
+    assert.equal(postCliStore.comments[0].status, 'resolved');
+    assert.equal(postCliStore.comments[1].status, 'resolved');
+    assert.ok(postCliStore.lastResolvedAt);
+    assert.match(readFileSync(pageAbs, 'utf8'), /<h1>Final headline<\/h1>/);
+    assert.match(readFileSync(pageAbs, 'utf8'), /imageFocus="15% 35%"/);
+
+    // 5. Multi-scope apply-token --scope <theme|dark|light|root>
+    const globalCss = path.join(projectRoot, 'src', 'styles', 'global.css');
+    writeFileSync(globalCss, [
+      '/* Commented token ignored: --color-page: #000000; */',
+      '@theme static {',
+      '  --color-page: oklch(99% 0.004 250);',
+      '  --color-surface: oklch(100% 0 0);',
+      '  --color-text: oklch(24% 0.02 260);',
+      '}',
+      '@layer base {',
+      '  :root {',
+      '    --color-link: var(--color-action);',
+      '  }',
+      '  [data-surface="dark"] {',
+      '    --color-surface: oklch(18% 0.02 260);',
+      '    --color-text: oklch(96% 0.005 250);',
+      '    --color-link: var(--color-focus-on-dark);',
+      '  }',
+      '  [data-surface="light"] {',
+      '    --color-surface: oklch(100% 0 0);',
+      '    --color-text: oklch(24% 0.02 260);',
+      '    --color-link: var(--color-action);',
+      '  }',
+      '  [data-ground] {',
+      '    --color-surface: var(--ground-bg);',
+      '    --color-text: var(--ground-text);',
+      '    --color-link: var(--ground-link);',
+      '  }',
+      '  :where(html, [data-surface="dark"], [data-surface="light"], [data-ground]) {',
+      '    --color-elevated: color-mix(in oklch, var(--color-surface) 93%, var(--color-text) 7%);',
+      '  }',
+      '  :where(html[data-surface="dark"]) {',
+      '    --color-page: color-mix(in oklch, var(--color-surface) 82%, black 18%);',
+      '  }',
+      '  :where(html[data-surface="light"]) {',
+      '    --color-page: color-mix(in oklch, var(--color-surface) 98%, var(--color-text) 2%);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'), 'utf8');
+
+    // Unscoped multi-occurrence token refuses with available scopes hint
+    assert.throws(
+      () => applyTokenToCssFile({ filePath: globalCss, varName: '--color-page', value: '#111' }),
+      /appears 3 times.*theme.*dark.*light/,
+    );
+    // Scoped updates target each exact block deterministically
+    const tTheme = applyTokenToCssFile({ filePath: globalCss, varName: '--color-page', value: '#faf8f5', scope: 'theme', write: true });
+    assert.equal(tTheme.scope, 'theme');
+    assert.equal(tTheme.before, 'oklch(99% 0.004 250)');
+    const tDarkPage = applyTokenToCssFile({ filePath: globalCss, varName: '--color-page', value: '#0c0d10', scope: 'dark', write: true });
+    assert.equal(tDarkPage.scope, 'dark');
+    const tDarkSurf = applyTokenToCssFile({ filePath: globalCss, varName: '--color-surface', value: '#16181e', scope: 'dark', write: true });
+    assert.equal(tDarkSurf.scope, 'dark');
+    const tLightText = applyTokenToCssFile({ filePath: globalCss, varName: '--color-text', value: '#18181b', scope: 'light', write: true });
+    assert.equal(tLightText.scope, 'light');
+    const tRootLink = applyTokenToCssFile({ filePath: globalCss, varName: '--color-link', value: '#0f766e', scope: 'root', write: true });
+    assert.equal(tRootLink.scope, 'root');
+    const updatedCss = readFileSync(globalCss, 'utf8');
+    assert.match(updatedCss, /@theme static \{[\s\S]*?--color-page: #faf8f5;/);
+    assert.match(updatedCss, /:where\(html\[data-surface="dark"\]\) \{[\s\S]*?--color-page: #0c0d10;/);
+    assert.match(updatedCss, /\[data-surface="dark"\] \{[\s\S]*?--color-surface: #16181e;/);
+    assert.match(updatedCss, /\[data-surface="light"\] \{[\s\S]*?--color-text: #18181b;/);
+    assert.match(updatedCss, /:root \{[\s\S]*?--color-link: #0f766e;/);
+    // [data-ground] and comments untouched
+    assert.match(updatedCss, /\[data-ground\] \{[\s\S]*?--color-surface: var\(--ground-bg\);/);
+    assert.match(updatedCss, /\/\* Commented token ignored: --color-page: #000000; \*\//);
+
+    // Missing scope error lists available scopes
+    assert.throws(
+      () => applyTokenToCssFile({ filePath: globalCss, varName: '--color-page', value: '#fff', scope: 'root' }),
+      /not found in scope "root".*available scopes:/,
+    );
+
+    // 6. formatText fast-path guide hints for copy, focal, and tune
+    const formatted = formatText([
+      {
+        id: 'c-10',
+        kind: 'copy',
+        status: 'open',
+        page: '/',
+        selector: 'h1',
+        source: { file: 'src/pages/index.astro', line: 9 },
+        copyChanges: [{ selector: 'h1', before: 'A', after: 'B' }],
+      },
+      {
+        id: 'c-11',
+        kind: 'focal',
+        status: 'open',
+        page: '/',
+        selector: '.card img',
+        source: { file: 'src/pages/index.astro', line: 20 },
+        focalSpec: { focus: '30% 20%', x: 30, y: 20, component: 'Card' },
+      },
+      {
+        id: 'c-12',
+        kind: 'tune',
+        status: 'open',
+        page: '/',
+        selector: ':root',
+        tunerChanges: [
+          { target: ':root', property: '--color-page', before: '#fff', after: '#f5f2eb' },
+          { target: '[data-surface="dark"]', property: '--color-surface', before: '#111', after: '#18181b' },
+        ],
+      },
+      {
+        id: 'c-13',
+        kind: 'focal',
+        status: 'open',
+        page: '/',
+        selector: '.photo-set img',
+        focalSpec: { focus: '40% 40%', x: 40, y: 40, component: 'PhotoSet' },
+      },
+    ]);
+    assert.match(formatted, /apply-copy c-10 --write --resolve/);
+    assert.match(formatted, /set imageFocus="30% 20%" on this Card — fast-path: npm run design:review -- apply-focal c-11 --write --resolve/);
+    assert.match(formatted, /apply-token --var --color-page --value "#f5f2eb" --file src\/styles\/global\.css --scope theme --write/);
+    assert.match(formatted, /apply-token --var --color-surface --value "#18181b" --file src\/styles\/global\.css --scope dark --write/);
+    assert.doesNotMatch(formatted, /apply-focal c-13/);
+
+    // 7. Regression guards: apply-copy skips frontmatter/attributes/script/expressions/substrings, checks distance, preserves CRLF
+    const guardPageRel = 'src/pages/guards.astro';
+    const guardPageAbs = path.join(projectRoot, guardPageRel);
+    const spacerLines = Array.from({ length: 45 }, () => '  <div class="spacer"></div>');
+    writeFileSync(guardPageAbs, [
+      '---',
+      'import WorkCard from "../components/Card.astro";',
+      'const heading = getHeading();',
+      '---',
+      '<section id="Pricing">',
+      '  <p>Static top note</p>',
+      '  <p>Starting soon</p>',
+      '  <!-- Commented Work -->',
+      '  <script>const label = "ScriptWord";</script>',
+      '  <style>/* StyleWord */</style>',
+      '  <h2>{heading}</h2>',
+      ...spacerLines,
+      '  <h3>{dynamicHeading}</h3>',
+      '</section>',
+      '',
+    ].join('\n'), 'utf8');
+    // Refuses frontmatter import collision
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-1', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Work', after: 'Projects' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses substring inside word ("Start" inside "Starting")
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-2', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Start', after: 'Begin' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses HTML attribute interior (id="Pricing")
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-3', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: 'Pricing', after: 'Plans' }] },
+        write: true, projectRoot,
+      }),
+      /not found/,
+    );
+    // Refuses script/style/JSX expression/HTML comment interiors
+    for (const needle of ['ScriptWord', 'StyleWord', 'heading']) {
+      assert.throws(
+        () => applyCopyFromComment({
+          comment: { id: 'cg-4', kind: 'copy', source: { file: guardPageRel, line: 11 }, copyChanges: [{ selector: 'h2', before: needle, after: 'Replaced' }] },
+          write: true, projectRoot,
+        }),
+        /not found/,
+      );
+    }
+    // Refuses single occurrence far from source.line (>40 lines away)
+    assert.throws(
+      () => applyCopyFromComment({
+        comment: { id: 'cg-5', kind: 'copy', source: { file: guardPageRel, line: 58 }, copyChanges: [{ selector: 'h3', before: 'Static top note', after: 'New note' }] },
+        write: true, projectRoot,
+      }),
+      /far from line 58/,
+    );
+
+    // Windows CRLF multi-line copy and focal preserve \r\n with zero bare \n
+    const crlfRel = 'src/pages/crlf.astro';
+    const crlfAbs = path.join(projectRoot, crlfRel);
+    writeFileSync(crlfAbs, [
+      '<section>',
+      '  <p>Line one',
+      'Line two</p>',
+      '  <MediaStage',
+      '    src={hero}',
+      '    alt="Hero"',
+      '  />',
+      '  <Card title="Tight"',
+      '  />',
+      '</section>',
+      '',
+    ].join('\r\n'), 'utf8');
+    applyCopyFromComment({
+      comment: { id: 'cg-6', kind: 'copy', source: { file: crlfRel, line: 2 }, copyChanges: [{ selector: 'p', before: 'Line one\nLine two', after: 'First\nSecond' }] },
+      write: true, projectRoot,
+    });
+    applyFocalFromComment({
+      comment: { id: 'cg-7', kind: 'focal', source: { file: crlfRel, line: 4 }, focalSpec: { focus: '20% 30%', x: 20, y: 30, component: 'MediaStage' } },
+      write: true, projectRoot,
+    });
+    applyFocalFromComment({
+      comment: { id: 'cg-8', kind: 'focal', source: { file: crlfRel, line: 9 }, focalSpec: { focus: '35% 45%', x: 35, y: 45, component: 'Card' } },
+      write: true, projectRoot,
+    });
+    const crlfResult = readFileSync(crlfAbs, 'utf8');
+    assert.equal(/[^\r]\n/.test(crlfResult), false, 'CRLF file must keep CRLF line endings with zero bare LF');
+    assert.match(crlfResult, /First\r\nSecond/);
+    assert.match(crlfResult, /\r\n    focus="20% 30%"\r\n  \/>/);
+    assert.match(crlfResult, /\r\n    imageFocus="35% 45%"\r\n  \/>/);
+
+    // 8. Component-definition focal guard & formatText caller hint
+    mkdirSync(path.join(projectRoot, 'src', 'components'), { recursive: true });
+    writeFileSync(path.join(projectRoot, 'src', 'components', 'MediaStage.astro'), '<div class="media-stage"><slot /></div>\n', 'utf8');
+    const selfFocalComment = {
+      id: 'c-14',
+      kind: 'focal',
+      status: 'open',
+      page: '/',
+      selector: '.media-stage img',
+      source: { file: 'src/components/MediaStage.astro', line: 1 },
+      focalSpec: { focus: '25% 35%', x: 25, y: 35, component: 'MediaStage' },
+    };
+    const selfFocalText = formatText([selfFocalComment]);
+    assert.match(selfFocalText, /apply-focal c-14 --file <caller\.astro> --line <n> --write --resolve/);
+    assert.throws(
+      () => applyFocalFromComment({ comment: selfFocalComment, write: false, projectRoot }),
+      /Refusing to edit component definition/,
+    );
+
+    // 9. CLI --write on already-matching value reports [UNCHANGED] instead of [DRY-RUN]
+    const outUnchangedFocal = execFileSync(process.execPath, [SCRIPT, 'apply-focal', 'c-2', '--store', storePath, '--write'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outUnchangedFocal, /\[UNCHANGED\]/);
+    const outUnchangedToken = execFileSync(process.execPath, [SCRIPT, 'apply-token', '--var', '--color-link', '--value', '#0f766e', '--file', globalCss, '--scope', 'root', '--write'], { cwd: projectRoot, encoding: 'utf8' });
+    assert.match(outUnchangedToken, /\[UNCHANGED\]/);
+
+    // 10. CSS scanner handles @supports (--token: ...) prelude and ignores descendant dark selectors + real repo global.css
+    const edgeCss = path.join(projectRoot, 'src', 'styles', 'edge.css');
+    writeFileSync(edgeCss, [
+      '@layer base {',
+      '  @supports (--color-page: oklch(99% 0 0)) {',
+      '    :root { --color-page: #ffffff; }',
+      '  }',
+      '  [data-surface="dark"] {',
+      '    --color-surface: #111114;',
+      '  }',
+      '  [data-surface="dark"] .card {',
+      '    --color-surface: #222228;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'), 'utf8');
+    const supRes = applyTokenToCssFile({ filePath: edgeCss, varName: '--color-page', value: '#faf8f5', scope: 'root', write: true });
+    assert.equal(supRes.before, '#ffffff');
+    assert.match(readFileSync(edgeCss, 'utf8'), /@supports \(--color-page: oklch\(99% 0 0\)\)/);
+    const descRes = applyTokenToCssFile({ filePath: edgeCss, varName: '--color-surface', value: '#18181b', scope: 'dark', write: true });
+    assert.equal(descRes.before, '#111114');
+    assert.match(readFileSync(edgeCss, 'utf8'), /\[data-surface="dark"\] \.card \{\n    --color-surface: #222228;/);
+
+    // Real repository src/styles/global.css multi-scope tokens resolve uniquely in dry-run
+    const repoGlobalCss = path.resolve(path.dirname(SCRIPT), '..', 'src', 'styles', 'global.css');
+    for (const [varName, scopes] of [
+      ['--color-page', ['theme', 'dark', 'light']],
+      ['--color-surface', ['theme', 'dark', 'light']],
+      ['--color-text', ['theme', 'dark', 'light']],
+      ['--color-link', ['root', 'dark', 'light']],
+    ]) {
+      for (const scope of scopes) {
+        const dryRes = applyTokenToCssFile({ filePath: repoGlobalCss, varName, value: '#112233', scope, write: false });
+        assert.equal(dryRes.scope, scope);
+        assert.equal(dryRes.wrote, false);
+        assert.ok(dryRes.before.length > 0);
+      }
+    }
+  } finally {
+    rmSync(projectRoot, { recursive: true, force: true });
+    rmSync(outsideDir, { recursive: true, force: true });
+  }
 });
 
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
@@ -9758,6 +10420,139 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
       assert.deepEqual(consoleErrors, [], `Unexpected console.error: ${consoleErrors.join('; ')}`);
     } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: live Agent ready / No agent waiting SSE heartbeat, immediate no-listener Send hint, and turnaround status', { timeout: 60000 }, async () => {
+    const { chromium } = await import('@playwright/test');
+    const { spawn } = await import('node:child_process');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-pass-b-browser-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      '<!doctype html><html><head><meta charset="utf-8"></head><body><main><section id="hero"><h1>Live loop test</h1></section></main></body></html>',
+      'utf8',
+    );
+    const server = createReviewServer({ dir, port: 0, store: storePath, noCapture: true });
+    let browser;
+    let waitProc = null;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const { port } = server.address();
+      const base = `http://127.0.0.1:${port}`;
+      browser = await chromium.launch();
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await page.goto(`${base}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
+
+      // 1. Initial state with no wait listener: "No agent waiting"
+      await page.waitForSelector('#agent-listener');
+      const initListener = await page.evaluate(() => ({
+        listening: document.getElementById('agent-listener')?.dataset.listening,
+        text: document.getElementById('agent-listener-text')?.textContent?.trim(),
+        dockListening: document.getElementById('dock-send')?.dataset.agentListening,
+      }));
+      assert.equal(initListener.listening, 'false');
+      assert.equal(initListener.text, 'No agent waiting');
+      assert.equal(initListener.dockListening, 'false');
+
+      // 2. Pin a comment and click Send with NO listener active -> immediate hint shown at 0:00 (no 60s wait!)
+      const c1Res = await fetch(`${base}/__review/comments`, {
+        method: 'POST',
+        headers: { Origin: base, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page: '/', selector: 'h1', text: 'Tighten headline' }),
+      });
+      const { comment: c1 } = await c1Res.json();
+      await page.click('#send-submit');
+      await page.waitForFunction(() => {
+        const hint = document.getElementById('send-status-hint');
+        return Boolean(hint && !hint.hidden && /No agent waiting when you sent/i.test(hint.textContent || ''));
+      }, undefined, { timeout: 5000 });
+
+      // 2b. If agent streams progress before ack after a no-listener Send, stale no-listener hint clears immediately
+      execFileSync(process.execPath, [SCRIPT, 'progress', 'Picked up manually via list', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => {
+        const step = document.getElementById('send-status-step');
+        const hint = document.getElementById('send-status-hint');
+        return Boolean(step && !step.hidden && /Picked up manually/.test(step.textContent || '') && hint && hint.hidden);
+      }, undefined, { timeout: 5000 });
+
+      // 3. Start real `design:review -- wait` subprocess -> Studio Shell flips live over SSE to "Agent ready"
+      waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '20'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'true'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'Agent ready'
+        && document.getElementById('dock-send')?.dataset.agentListening === 'true'
+      ), undefined, { timeout: 6000 });
+
+      // 3b. Abruptly SIGKILL wait subprocess (leaving .review-wait.json with dead PID on disk) -> 1s server poll flips back to "No agent waiting"
+      const killExit = new Promise((resolve) => waitProc.on('exit', resolve));
+      waitProc.kill('SIGKILL');
+      await killExit;
+      waitProc = null;
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'false'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'No agent waiting'
+        && document.getElementById('dock-send')?.dataset.agentListening === 'false'
+      ), undefined, { timeout: 6000 });
+
+      // 3c. Restart wait subprocess for clean ready Send round
+      waitProc = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '20'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'true'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'Agent ready'
+      ), undefined, { timeout: 6000 });
+
+      // 4. Send again while Agent ready -> wait wakes, exits, flips back to "No agent waiting", and NO false no-listener alarm!
+      const waitExit = new Promise((resolve) => waitProc.on('exit', (code) => resolve(code)));
+      await page.click('#send-submit');
+      assert.equal(await waitExit, 0);
+      waitProc = null;
+
+      await page.waitForFunction(() => (
+        document.getElementById('agent-listener')?.dataset.listening === 'false'
+        && document.getElementById('agent-listener-text')?.textContent?.trim() === 'No agent waiting'
+      ), undefined, { timeout: 6000 });
+      const hintAfterReadySend = await page.evaluate(() => ({
+        hidden: document.getElementById('send-status-hint')?.hidden,
+        text: document.getElementById('send-status-hint')?.textContent,
+      }));
+      assert.equal(hintAfterReadySend.hidden, true, `No false no-listener alarm should show when wait was active at Send, got: ${hintAfterReadySend.text}`);
+
+      // 5. ack + progress + resolve stream live into #send-status and complete with turnaround timing
+      execFileSync(process.execPath, [SCRIPT, 'ack', c1.id, '--store', storePath], { encoding: 'utf8' });
+      execFileSync(process.execPath, [SCRIPT, 'progress', 'Applying fast-path copy edit', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => (
+        document.getElementById('send-status')?.dataset.state === 'working'
+        && /Applying fast-path copy edit/.test(document.getElementById('send-status-step')?.textContent || '')
+      ), undefined, { timeout: 5000 });
+
+      execFileSync(process.execPath, [SCRIPT, 'resolve', c1.id, '--note', 'Applied via apply-copy', '--store', storePath], { encoding: 'utf8' });
+      await page.waitForFunction(() => (
+        document.getElementById('send-status')?.dataset.state === 'done'
+        && document.getElementById('send-status-text')?.textContent?.trim() === 'Round complete · 1 resolved'
+        && !document.getElementById('send-status-elapsed')?.hidden
+        && /· \d+s/.test(document.getElementById('send-status-elapsed')?.textContent || '')
+      ), undefined, { timeout: 5000 });
+
+      // 6. Zero-comment Approve + Send with no listener active also surfaces immediate no-listener hint
+      await page.click('#send-directions button[data-dir="approve"]');
+      await page.click('#send-submit');
+      await page.waitForFunction(() => {
+        const hint = document.getElementById('send-status-hint');
+        return Boolean(hint && !hint.hidden && /No agent waiting when you sent/i.test(hint.textContent || ''));
+      }, undefined, { timeout: 5000 });
+
+      assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
+    } finally {
+      try { waitProc?.kill(); } catch {}
       await browser?.close();
       server.closeAllConnections?.();
       server.close();

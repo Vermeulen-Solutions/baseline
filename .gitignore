@@ -51,6 +51,8 @@ audit/**/*.log
 audit/review-captures/
 audit/review-variants/
 audit/review-rounds/
+audit/.review-wait.json
+audit/**/.review-wait.json
 
 
 # Local Claude app state (launch configuration, worktrees); project skills live in .agents/skills

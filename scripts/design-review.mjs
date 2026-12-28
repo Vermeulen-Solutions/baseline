@@ -51,7 +51,7 @@ import {
   validateNonMotifCraftInstinct,
 } from './lib/review-learnings.mjs';
 import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, formatDnaLine, normalizeRoute, updateComments, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+import { QUICK_TAGS, ALLOWED_DIRECTIONS, ALLOWED_STATUSES, WAIT_HEARTBEAT_FILE, WAIT_HEARTBEAT_MAX_AGE_MS, TOKEN_SCOPES, isActiveStatus, nextStoreTimestamp, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, sanitizeTurnaround, waitHeartbeatPathFor, isProcessAlive, writeWaitHeartbeat, clearWaitHeartbeat, readWaitHeartbeat, formatDnaLine, normalizeRoute, updateComments, applyCommentStatusTransition, applyTokenToCssFile, applyCopyFromComment, applyFocalFromComment, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 export { dealVariantGrammars } from './lib/review-variants.mjs';
 export { safeShellPath, renderReviewShell } from './lib/review-shell.mjs';
@@ -74,7 +74,7 @@ export {
 } from './lib/review-learnings.mjs';
 export { STRESS_PRESETS, buildCaptureMoodCss, captureMotionFilmstrip, sanitizeCaptureMood, sanitizeRoundHtml, writeRoundSnapshot, resolveRoundSnapshotPath } from './lib/review-capture.mjs';
 export { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, routeToUrlPath, filterOverviewCards, probeRouteStatuses, extractSitemapPaths, extractNavPaths, discoverProxyPages } from './lib/review-overview.mjs';
-export { QUICK_TAGS, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, formatDnaLine, applyTokenToCssFile, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
+export { QUICK_TAGS, WAIT_HEARTBEAT_FILE, WAIT_HEARTBEAT_MAX_AGE_MS, TOKEN_SCOPES, isActiveStatus, emptyStore, readStore, writeStore, formatText, SECTION_TYPES, COMPASS_NUDGES, sanitizeStyles, normalizeSourcePath, sanitizeSendInput, sanitizeCommentInput, sanitizeDna, sanitizeSettledInput, sanitizeRoundInput, sanitizeLayoutGrammars, sanitizeFocalSpec, sanitizeCompassSpec, computeMotionFilmstripStops, parseMotionTierKeyword, sanitizeMotionSpec, sanitizeAgentActivity, sanitizeTurnaround, waitHeartbeatPathFor, isProcessAlive, writeWaitHeartbeat, clearWaitHeartbeat, readWaitHeartbeat, formatDnaLine, applyTokenToCssFile, applyCopyFromComment, applyFocalFromComment, normalizeImportedFindings, readDiagnostics, writeDiagnostics } from './lib/review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
 const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
@@ -141,11 +141,11 @@ function safeDecodeURIComponent(value) {
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
   const [command, ...rest] = argv;
-  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'progress', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
-    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, progress, snapshot, variants, variant-publish, variant-clean, apply-token, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
+  if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'progress', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'apply-copy', 'apply-focal', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
+    throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, progress, snapshot, variants, variant-publish, variant-clean, apply-token, apply-copy, apply-focal, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
   }
-  const KNOWN_VALUE_FLAGS = new Set(['--dir', '--proxy', '--routes', '--compare-url', '--port', '--id', '--key', '--label', '--summary', '--grammar', '--route', '--section', '--section-label', '--mode', '--position', '--html', '--css', '--url', '--store', '--var', '--value', '--file', '--rule', '--why', '--scope', '--slug', '--source', '--evidence', '--target', '--match', '--reason', '--craft-instincts', '--selector', '--question', '--options', '--rule-ref', '--note', '--timeout']);
-  const KNOWN_BOOL_FLAGS = new Set(['--strict-port', '--no-capture', '--blind', '--write', '--open', '--all', '--json', '--verify', '--strict', '--clear']);
+  const KNOWN_VALUE_FLAGS = new Set(['--dir', '--proxy', '--routes', '--compare-url', '--port', '--id', '--key', '--label', '--summary', '--grammar', '--route', '--section', '--section-label', '--mode', '--position', '--html', '--css', '--url', '--store', '--var', '--value', '--file', '--line', '--rule', '--why', '--scope', '--slug', '--source', '--evidence', '--target', '--match', '--reason', '--craft-instincts', '--selector', '--question', '--options', '--rule-ref', '--note', '--timeout']);
+  const KNOWN_BOOL_FLAGS = new Set(['--strict-port', '--no-capture', '--blind', '--write', '--resolve', '--open', '--all', '--json', '--verify', '--strict', '--clear']);
   const out = { command, port: 4410, strictPort: false, noCapture: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
     const rawToken = rest[i];
@@ -198,6 +198,7 @@ export function parseArgs(argv) {
     else if (flag === '--var') out.varName = value({ allowCssCustomProp: true });
     else if (flag === '--value') out.value = value({ allowCssCustomProp: true });
     else if (flag === '--file') out.file = value();
+    else if (flag === '--line') out.line = Number(value());
     else if (flag === '--rule') out.rule = value();
     else if (flag === '--why') out.why = value();
     else if (flag === '--scope') out.scope = value();
@@ -213,6 +214,7 @@ export function parseArgs(argv) {
     else if (flag === '--options') out.options = value().split('|').map((s) => s.trim()).filter(Boolean);
     else if (flag === '--rule-ref') out.ruleRef = value();
     else if (flag === '--write') out.write = true;
+    else if (flag === '--resolve') out.resolve = true;
     else if (flag === '--clear') out.clear = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
@@ -279,6 +281,19 @@ export function parseArgs(argv) {
     if (!out.varName || !/^--[a-z0-9-]+$/i.test(out.varName)) throw Error('apply-token requires --var <--token-name>.');
     if (out.value === undefined || !String(out.value).trim()) throw Error('apply-token requires --value "<css-value>".');
     if (!out.file) throw Error('apply-token requires --file <path-to-css>.');
+    if (out.scope !== undefined && !TOKEN_SCOPES.includes(String(out.scope).trim().toLowerCase())) {
+      throw Error(`apply-token --scope must be one of: ${TOKEN_SCOPES.join(', ')}.`);
+    }
+  }
+  if (command === 'apply-copy' || command === 'apply-focal') {
+    if (!out.id && out.positional.length > 0) out.id = out.positional[0];
+    if (!out.id) throw Error(`${command} requires <comment-id> (or --id <comment-id>).`);
+    if (out.line !== undefined && (!Number.isInteger(out.line) || out.line <= 0)) {
+      throw Error('--line must be a positive integer.');
+    }
+    if (out.resolve && !out.write) {
+      throw Error(`${command} --resolve requires --write so a dry-run is never marked resolved.`);
+    }
   }
   if (command === 'propose-learning') {
     if (!out.rule || !out.rule.trim()) throw Error('propose-learning requires --rule "<text>".');
@@ -631,16 +646,23 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     }
     return round;
   };
+  const withLiveStatus = (storeObj) => ({
+    ...storeObj,
+    agentListening: readWaitHeartbeat(resolvedStore).listening,
+  });
   let lastBroadcastRevision = readStore(resolvedStore).revision;
   let lastBroadcastActivity = JSON.stringify(readStore(resolvedStore).agentActivity || null);
+  let lastBroadcastListening = readWaitHeartbeat(resolvedStore).listening;
   const broadcastStore = (store) => {
-    lastBroadcastRevision = store.revision;
-    const activityJson = JSON.stringify(store.agentActivity || null);
+    const liveStore = withLiveStatus(store);
+    lastBroadcastRevision = liveStore.revision;
+    lastBroadcastListening = liveStore.agentListening;
+    const activityJson = JSON.stringify(liveStore.agentActivity || null);
     const activityChanged = activityJson !== lastBroadcastActivity;
     lastBroadcastActivity = activityJson;
-    let payload = `event: store\ndata: ${JSON.stringify(store)}\n\n`;
+    let payload = `event: store\ndata: ${JSON.stringify(liveStore)}\n\n`;
     if (activityChanged) {
-      payload += `event: progress\ndata: ${JSON.stringify({ agentActivity: store.agentActivity || null, revision: store.revision })}\n\n`;
+      payload += `event: progress\ndata: ${JSON.stringify({ agentActivity: liveStore.agentActivity || null, revision: liveStore.revision })}\n\n`;
     }
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
@@ -675,14 +697,19 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         variantWatchTimer = setTimeout(broadcastVariants, 80);
         return;
       }
-      if (changed && changed !== storeName && !changed.startsWith('.review-comments.')) return;
+      const isStoreFile = !changed || changed === storeName || changed.startsWith('.review-comments.');
+      const isHeartbeatFile = changed === WAIT_HEARTBEAT_FILE || changed.startsWith('.review-wait.');
+      if (!isStoreFile && !isHeartbeatFile) return;
       clearTimeout(watchTimer);
       watchTimer = setTimeout(() => {
         try {
           const latest = readStore(resolvedStore);
-          if (latest.revision !== lastBroadcastRevision) broadcastStore(latest);
+          const listeningNow = readWaitHeartbeat(resolvedStore).listening;
+          if (latest.revision !== lastBroadcastRevision || listeningNow !== lastBroadcastListening) {
+            broadcastStore(latest);
+          }
         } catch {}
-      }, 60);
+      }, 50);
     });
     storeWatcher.unref?.();
     if (existsSync(variantsDir)) {
@@ -695,6 +722,15 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   } catch {
     storeWatcher = null;
   }
+  const heartbeatPoll = setInterval(() => {
+    try {
+      const listeningNow = readWaitHeartbeat(resolvedStore).listening;
+      if (listeningNow !== lastBroadcastListening) {
+        broadcastStore(readStore(resolvedStore));
+      }
+    } catch {}
+  }, 1000);
+  heartbeatPoll.unref?.();
   const sseKeepalive = setInterval(() => {
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
@@ -718,7 +754,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         connection: 'keep-alive',
         ...REVIEW_SECURITY_HEADERS,
       });
-      const initialStore = readStore(resolvedStore);
+      const initialStore = withLiveStatus(readStore(resolvedStore));
       res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
       sseClients.add(res);
       req.on('close', () => sseClients.delete(res));
@@ -865,10 +901,14 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return sendJson(res, 200, bundle);
     }
     if (req.method === 'GET' && pathname === '/__review/status') {
-      return sendJson(res, 200, { sseClients: sseClients.size, revision: readStore(resolvedStore).revision });
+      return sendJson(res, 200, {
+        sseClients: sseClients.size,
+        revision: readStore(resolvedStore).revision,
+        agentListening: readWaitHeartbeat(resolvedStore).listening,
+      });
     }
     if (req.method === 'GET' && pathname === '/__review/comments') {
-      return sendJson(res, 200, readStore(resolvedStore));
+      return sendJson(res, 200, withLiveStatus(readStore(resolvedStore)));
     }
     if (req.method === 'GET' && pathname === '/__review/learnings') {
       const s = readStore(resolvedStore);
@@ -951,7 +991,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, store);
       broadcastStore(store);
       scheduleSettledCapture(settled, boundPort, captureMood);
-      return sendJson(res, existing ? 200 : 201, { settled, store });
+      return sendJson(res, existing ? 200 : 201, { settled, store: withLiveStatus(store) });
     }
 
     const settledDelMatch = /^\/__review\/settled\/([^/]+)$/.exec(pathname);
@@ -975,7 +1015,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { deleted: id, store });
+      return sendJson(res, 200, { deleted: id, store: withLiveStatus(store) });
     }
 
     if (req.method === 'POST' && pathname === '/__review/comments') {
@@ -1031,7 +1071,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, store);
       broadcastStore(store);
       scheduleCapture(comment, boundPort, captureMood);
-      return sendJson(res, 201, { comment, store });
+      return sendJson(res, 201, { comment, store: withLiveStatus(store) });
     }
 
     if (req.method === 'POST' && pathname === '/__review/send') {
@@ -1041,7 +1081,21 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       if ('mark' in body) store.mark = sendClean.mark;
       if ('note' in body || 'sendNote' in body) store.sendNote = sendClean.sendNote;
       const now = nextStoreTimestamp(store);
+      const listeningAtSend = readWaitHeartbeat(resolvedStore).listening;
       store.lastSentAt = now;
+      store.lastSendHadListener = listeningAtSend;
+      store.turnaround = {
+        sentAt: now,
+        agentListeningAtSend: listeningAtSend,
+        wakeAt: null,
+        firstAckAt: null,
+        firstProgressAt: null,
+        resolvedAt: null,
+        sendToWakeMs: null,
+        sendToAckMs: null,
+        sendToProgressMs: null,
+        sendToResolveMs: null,
+      };
       store.agentActivity = null;
       const activeCount = (store.comments || []).filter((c) => c.kind !== 'doubt' && c.variantDecision?.action !== 'discard' && isActiveStatus(c.status)).length;
       const round = recordRoundCheckpoint({
@@ -1057,7 +1111,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { ok: true, round, store });
+      return sendJson(res, 200, { ok: true, round, store: withLiveStatus(store) });
     }
 
     const decMatch = /^\/__review\/variants\/([^/]+)\/decision$/.exec(pathname);
@@ -1136,7 +1190,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       writeStore(resolvedStore, store);
       broadcastStore(store);
       broadcastVariants();
-      return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), ...(round ? { round } : {}), store });
+      return sendJson(res, 200, { ok: true, manifest, variants: listVariantManifests(storeDir), ...(round ? { round } : {}), store: withLiveStatus(store) });
     }
 
     if (req.method === 'POST' && pathname === '/__review/learnings') {
@@ -1155,7 +1209,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.learnings.push(learning);
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 201, { learning, store });
+      return sendJson(res, 201, { learning, store: withLiveStatus(store) });
     }
 
     const learnDecMatch = /^\/__review\/learnings\/([^/]+)\/decision$/.exec(pathname);
@@ -1178,7 +1232,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { ok: true, learning: target, store });
+      return sendJson(res, 200, { ok: true, learning: target, store: withLiveStatus(store) });
     }
 
     if (req.method === 'POST' && pathname === '/__review/assumptions/decision') {
@@ -1201,7 +1255,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
           writeStore(resolvedStore, store);
           broadcastStore(store);
         }
-        return sendJson(res, 200, { ok: true, cleared, store });
+        return sendJson(res, 200, { ok: true, cleared, store: withLiveStatus(store) });
       }
       const nextStatus = clean.action === 'confirm' ? 'confirmed' : 'rejected';
       let decision;
@@ -1228,7 +1282,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { ok: true, decision, store });
+      return sendJson(res, 200, { ok: true, decision, store: withLiveStatus(store) });
     }
 
     if (req.method === 'POST' && pathname === '/__review/retirements') {
@@ -1237,7 +1291,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       const existingOpen = store.retirements.find(
         (r) => r.status === 'open' && r.target === clean.target && r.match.toLowerCase() === clean.match.toLowerCase(),
       );
-      if (existingOpen) return sendJson(res, 200, { retirement: existingOpen, store });
+      if (existingOpen) return sendJson(res, 200, { retirement: existingOpen, store: withLiveStatus(store) });
       const now = new Date().toISOString();
       const retirement = {
         id: `ret-${store.nextRetirementId}`,
@@ -1250,7 +1304,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.retirements.push(retirement);
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 201, { retirement, store });
+      return sendJson(res, 201, { retirement, store: withLiveStatus(store) });
     }
 
     const retDelMatch = /^\/__review\/retirements\/([^/]+)$/.exec(pathname);
@@ -1263,7 +1317,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { deleted: id, store });
+      return sendJson(res, 200, { deleted: id, store: withLiveStatus(store) });
     }
 
     const answerMatch = /^\/__review\/comments\/([^/]+)\/answer$/.exec(pathname);
@@ -1287,7 +1341,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { ok: true, comment: target, store });
+      return sendJson(res, 200, { ok: true, comment: target, store: withLiveStatus(store) });
     }
 
     const match = /^\/__review\/comments\/([^/]+)$/.exec(pathname);
@@ -1326,7 +1380,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { comment: target, store });
+      return sendJson(res, 200, { comment: target, store: withLiveStatus(store) });
     }
 
     if (req.method === 'DELETE') {
@@ -1334,7 +1388,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       store.revision += 1;
       writeStore(resolvedStore, store);
       broadcastStore(store);
-      return sendJson(res, 200, { deleted: id, store });
+      return sendJson(res, 200, { deleted: id, store: withLiveStatus(store) });
     }
 
     return sendJson(res, 404, { error: 'Not found' });
@@ -1449,6 +1503,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   }
 
   server.on('close', () => {
+    clearInterval(heartbeatPoll);
     clearInterval(sseKeepalive);
     clearTimeout(watchTimer);
     try { storeWatcher?.close(); } catch {}
@@ -1495,58 +1550,149 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
 }
 
 async function waitCommand(options) {
-  const start = readStore(options.store);
-  const startSent = start.lastSentAt;
-  let startVariantReq = start.lastVariantRequestAt;
-  const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
+  const resolvedStore = path.resolve(options.store);
+  const storeDir = path.dirname(resolvedStore);
+  const storeName = path.basename(resolvedStore);
+  const startedAt = new Date().toISOString();
+  writeWaitHeartbeat(resolvedStore, { pid: process.pid, startedAt, heartbeatAt: startedAt });
 
-  while (Date.now() <= deadline) {
-    const current = readStore(options.store);
-    const hasNewSend = current.lastSentAt !== startSent;
-    const hasNewVariantRequest = current.lastVariantRequestAt !== startVariantReq;
-    if (hasNewSend) {
-      const open = current.comments.filter((c) => isActiveStatus(c.status));
-      if (options.json) {
-        console.log(JSON.stringify({ reason: 'send', store: current, comments: open }, null, 2));
-      } else {
-        console.log(formatText(open, options.store, current));
-      }
-      return;
+  let cleaned = false;
+  const cleanupHeartbeat = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearWaitHeartbeat(resolvedStore, process.pid);
+  };
+  const onSigInt = () => {
+    cleanupHeartbeat();
+    process.exit(130);
+  };
+  const onSigTerm = () => {
+    cleanupHeartbeat();
+    process.exit(143);
+  };
+  process.on('exit', cleanupHeartbeat);
+  process.on('SIGINT', onSigInt);
+  process.on('SIGTERM', onSigTerm);
+
+  const heartbeatInterval = setInterval(() => {
+    try {
+      writeWaitHeartbeat(resolvedStore, { pid: process.pid, startedAt, heartbeatAt: new Date().toISOString() });
+    } catch {}
+  }, 2500);
+  heartbeatInterval.unref?.();
+
+  let notifyWake = null;
+  const wakeNow = () => {
+    if (notifyWake) {
+      const fn = notifyWake;
+      notifyWake = null;
+      fn();
     }
-    if (hasNewVariantRequest) {
-      const startVariantMs = startVariantReq ? Date.parse(startVariantReq) : 0;
-      const dispatched = current.comments.filter((c) => {
-        if (!isActiveStatus(c.status)) return false;
-        if (c.kind !== 'insert' && c.kind !== 'remix') return false;
-        if (!c.sentAt) return false;
-        const sentMs = Date.parse(c.sentAt) || 0;
-        return !startVariantMs || sentMs > startVariantMs;
-      });
-      if (!dispatched.length) {
-        startVariantReq = current.lastVariantRequestAt;
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        continue;
+  };
+  let waitWatcher = null;
+  let wakeDebounce = null;
+  try {
+    mkdirSync(storeDir, { recursive: true });
+    waitWatcher = watch(storeDir, (_eventType, filename) => {
+      const changed = filename ? String(filename) : '';
+      if (!changed || changed === storeName || changed.startsWith('.review-comments.')) {
+        clearTimeout(wakeDebounce);
+        wakeDebounce = setTimeout(wakeNow, 60);
       }
-      const ids = dispatched.map((c) => c.id);
-      if (options.json) {
-        console.log(JSON.stringify({
-          reason: 'variant-request',
-          ids,
-          lastVariantRequestAt: current.lastVariantRequestAt,
-          comments: dispatched,
-        }, null, 2));
-      } else {
-        const hasDecision = dispatched.some((c) => Boolean(c.variantDecision));
-        const header = hasDecision
-          ? `Scoped realtime variant decision (${ids.join(', ')}): apply this variant decision immediately without acting on other unsent draft notes.`
-          : `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
-        console.log(`${header}\n\n${formatText(dispatched, options.store, null)}`);
-      }
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    waitWatcher.unref?.();
+  } catch {
+    waitWatcher = null;
   }
-  throw Error(`Timed out after ${options.timeout}s waiting for review feedback in ${options.store}.`);
+
+  const sleepWithWake = (ms) => new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (notifyWake === done) notifyWake = null;
+      resolve();
+    }, ms);
+    notifyWake = done;
+  });
+
+  try {
+    const start = readStore(resolvedStore);
+    const startSent = start.lastSentAt;
+    let startVariantReq = start.lastVariantRequestAt;
+    const deadline = options.timeout ? Date.now() + options.timeout * 1000 : Infinity;
+
+    while (Date.now() <= deadline) {
+      const current = readStore(resolvedStore);
+      const hasNewSend = current.lastSentAt !== startSent;
+      const hasNewVariantRequest = current.lastVariantRequestAt !== startVariantReq;
+      if (hasNewSend) {
+        let storeOut = current;
+        try {
+          storeOut = updateComments(resolvedStore, (latest) => {
+            if (latest.turnaround && latest.turnaround.sentAt === current.lastSentAt && !latest.turnaround.wakeAt) {
+              const now = nextStoreTimestamp(latest);
+              const sentMs = Date.parse(latest.turnaround.sentAt);
+              latest.turnaround.wakeAt = now;
+              if (Number.isFinite(sentMs)) {
+                latest.turnaround.sendToWakeMs = Math.max(0, Date.parse(now) - sentMs);
+              }
+            }
+            return latest;
+          });
+        } catch {}
+        const open = storeOut.comments.filter((c) => isActiveStatus(c.status));
+        if (options.json) {
+          console.log(JSON.stringify({ reason: 'send', store: storeOut, comments: open }, null, 2));
+        } else {
+          console.log(formatText(open, options.store, storeOut));
+        }
+        return;
+      }
+      if (hasNewVariantRequest) {
+        const startVariantMs = startVariantReq ? Date.parse(startVariantReq) : 0;
+        const dispatched = current.comments.filter((c) => {
+          if (!isActiveStatus(c.status)) return false;
+          if (c.kind !== 'insert' && c.kind !== 'remix') return false;
+          if (!c.sentAt) return false;
+          const sentMs = Date.parse(c.sentAt) || 0;
+          return !startVariantMs || sentMs > startVariantMs;
+        });
+        if (!dispatched.length) {
+          startVariantReq = current.lastVariantRequestAt;
+          await sleepWithWake(200);
+          continue;
+        }
+        const ids = dispatched.map((c) => c.id);
+        if (options.json) {
+          console.log(JSON.stringify({
+            reason: 'variant-request',
+            ids,
+            lastVariantRequestAt: current.lastVariantRequestAt,
+            comments: dispatched,
+          }, null, 2));
+        } else {
+          const hasDecision = dispatched.some((c) => Boolean(c.variantDecision));
+          const header = hasDecision
+            ? `Scoped realtime variant decision (${ids.join(', ')}): apply this variant decision immediately without acting on other unsent draft notes.`
+            : `Scoped realtime variant request (${ids.join(', ')}): generate these variants immediately without acting on other unsent draft notes.`;
+          console.log(`${header}\n\n${formatText(dispatched, options.store, null)}`);
+        }
+        return;
+      }
+      await sleepWithWake(200);
+    }
+    throw Error(`Timed out after ${options.timeout}s waiting for review feedback in ${options.store}.`);
+  } finally {
+    clearInterval(heartbeatInterval);
+    clearTimeout(wakeDebounce);
+    try { waitWatcher?.close(); } catch {}
+    process.off('exit', cleanupHeartbeat);
+    process.off('SIGINT', onSigInt);
+    process.off('SIGTERM', onSigTerm);
+    cleanupHeartbeat();
+  }
 }
 
 async function main() {
@@ -1567,7 +1713,9 @@ async function main() {
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--grammar "<id>"] [--blind] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
-      '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--write]',
+      '  npm run design:review -- apply-token --var <--token> --value "<css-value>" --file <path> [--scope <theme|dark|light|root>] [--write]',
+      '  npm run design:review -- apply-copy <id> [--file <path>] [--line <n>] [--write] [--resolve] [--note "<text>"] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- apply-focal <id> [--file <path>] [--line <n>] [--write] [--resolve] [--note "<text>"] [--store <file> | --dir <folder>]',
       '  npm run design:review -- wait [--store <file> | --dir <folder>] [--timeout <seconds>] [--json]',
     ].join('\n'));
     return;
@@ -1612,38 +1760,10 @@ async function main() {
   if (options.command === 'resolve' || options.command === 'reopen' || options.command === 'ack' || options.command === 'dismiss') {
     const statusMap = { resolve: 'resolved', reopen: 'open', ack: 'acknowledged', dismiss: 'dismissed' };
     const nextStatus = statusMap[options.command];
-    const changes = updateComments(options.store, (store) => {
-      const updated = [];
-      for (const id of options.positional) {
-        const comment = store.comments.find((item) => item.id === id);
-        if (!comment) throw Error(`No comment ${id} in ${options.store}`);
-        const prev = comment.status;
-        const now = nextStoreTimestamp(store);
-        comment.status = nextStatus;
-        comment.updatedAt = now;
-        if ((prev === 'resolved' || prev === 'dismissed') && nextStatus === 'open') {
-          comment.reopenedAt = now;
-          delete comment.sentAt;
-        }
-        if (options.note) {
-          comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
-          comment.replies.push({ author: 'agent', text: options.note, createdAt: now });
-        }
-        updated.push(`${id}: ${prev} -> ${nextStatus}`);
-      }
-      if (nextStatus === 'resolved' || nextStatus === 'dismissed') {
-        const lastSentMs = store.lastSentAt ? Date.parse(store.lastSentAt) : 0;
-        const remainingDispatched = (store.comments || []).some((c) => {
-          if (c.kind === 'doubt' || !isActiveStatus(c.status)) return false;
-          if (c.status === 'acknowledged' || c.sentAt) return true;
-          if (!lastSentMs) return false;
-          const eff = Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0);
-          return eff > 0 && eff <= lastSentMs;
-        });
-        if (!remainingDispatched) store.agentActivity = null;
-      }
-      return updated;
-    });
+    const changes = updateComments(options.store, (store) => applyCommentStatusTransition(store, options.positional, {
+      status: nextStatus,
+      note: options.note || '',
+    }));
     for (const line of changes) console.log(line);
     return;
   }
@@ -1656,6 +1776,15 @@ async function main() {
       }
       const now = nextStoreTimestamp(store);
       store.agentActivity = sanitizeAgentActivity({ message: options.text, updatedAt: now });
+      store.lastProgressAt = now;
+      if (store.turnaround?.sentAt && !store.turnaround.firstProgressAt) {
+        const sentMs = Date.parse(store.turnaround.sentAt);
+        const nowMs = Date.parse(now);
+        if (Number.isFinite(sentMs) && nowMs >= sentMs) {
+          store.turnaround.firstProgressAt = now;
+          store.turnaround.sendToProgressMs = Math.max(0, nowMs - sentMs);
+        }
+      }
       return store.agentActivity;
     });
     console.log(result ? `progress: ${result.message}` : 'progress: cleared');
@@ -1785,10 +1914,56 @@ async function main() {
       filePath: options.file,
       varName: options.varName,
       value: options.value,
+      scope: options.scope || null,
       write: Boolean(options.write),
     });
-    const mode = res.wrote ? 'UPDATED' : 'DRY-RUN';
-    console.log(`[${mode}] ${res.file}: ${res.varName}: ${res.before} -> ${res.after}`);
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
+    const scopeTag = res.scope ? ` [scope: ${res.scope}]` : '';
+    console.log(`[${mode}] ${res.file}${scopeTag}: ${res.varName}: ${res.before} -> ${res.after}`);
+    return;
+  }
+
+  if (options.command === 'apply-copy') {
+    const store = readStore(options.store);
+    const comment = store.comments.find((item) => item.id === options.id);
+    if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
+    const res = applyCopyFromComment({
+      comment,
+      filePath: options.file || null,
+      line: options.line ?? null,
+      write: Boolean(options.write),
+      projectRoot: process.cwd(),
+    });
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
+    console.log(`[${mode}] ${res.relFile} (${res.changes.length} change${res.changes.length === 1 ? '' : 's'})`);
+    if (res.diff) console.log(res.diff);
+    if (options.write && options.resolve) {
+      const note = options.note || `Applied copy edit to ${res.relFile} via apply-copy`;
+      const changes = updateComments(options.store, (latest) => applyCommentStatusTransition(latest, [options.id], { status: 'resolved', note }));
+      for (const line of changes) console.log(line);
+    }
+    return;
+  }
+
+  if (options.command === 'apply-focal') {
+    const store = readStore(options.store);
+    const comment = store.comments.find((item) => item.id === options.id);
+    if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
+    const res = applyFocalFromComment({
+      comment,
+      filePath: options.file || null,
+      line: options.line ?? null,
+      write: Boolean(options.write),
+      projectRoot: process.cwd(),
+    });
+    const mode = options.write ? (res.wrote ? 'UPDATED' : 'UNCHANGED') : 'DRY-RUN';
+    console.log(`[${mode}] ${res.relFile}:${res.line} <${res.component}> ${res.before} -> ${res.after}`);
+    if (res.diff) console.log(res.diff);
+    if (options.write && options.resolve) {
+      const note = options.note || `Applied ${res.after} on <${res.component}> in ${res.relFile}:${res.line} via apply-focal`;
+      const changes = updateComments(options.store, (latest) => applyCommentStatusTransition(latest, [options.id], { status: 'resolved', note }));
+      for (const line of changes) console.log(line);
+    }
     return;
   }
 

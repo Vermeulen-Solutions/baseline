@@ -1,7 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { STRESS_PRESETS, VALID_ROUND_ID_RE, normalizeStressPreset, sanitizeCapturePath, sanitizeRoundSnapshotPath } from './review-capture.mjs';
 import { REMIX_INTENT_TAGS } from './review-variants.mjs';
+
+export const WAIT_HEARTBEAT_FILE = '.review-wait.json';
+export const WAIT_HEARTBEAT_MAX_AGE_MS = 15_000;
+export const TOKEN_SCOPES = Object.freeze(['theme', 'dark', 'light', 'root']);
 
 export const QUICK_TAGS = Object.freeze([
   { id: 'keep', label: 'Keep / On track' },
@@ -30,10 +34,38 @@ export function sanitizeAgentActivity(raw) {
   return { message, updatedAt };
 }
 
+export function sanitizeTurnaround(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const iso = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : null);
+  const ms = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.round(Number(v)) : null);
+  const sentAt = iso(raw.sentAt);
+  if (!sentAt) return null;
+  return {
+    sentAt,
+    agentListeningAtSend: typeof raw.agentListeningAtSend === 'boolean' ? raw.agentListeningAtSend : null,
+    wakeAt: iso(raw.wakeAt),
+    firstAckAt: iso(raw.firstAckAt),
+    firstProgressAt: iso(raw.firstProgressAt),
+    resolvedAt: iso(raw.resolvedAt),
+    sendToWakeMs: ms(raw.sendToWakeMs),
+    sendToAckMs: ms(raw.sendToAckMs),
+    sendToProgressMs: ms(raw.sendToProgressMs),
+    sendToResolveMs: ms(raw.sendToResolveMs),
+  };
+}
+
 export function nextStoreTimestamp(currentStore) {
   let maxMs = 0;
   if (currentStore && typeof currentStore === 'object') {
-    for (const raw of [currentStore.lastSentAt, currentStore.lastVariantRequestAt, currentStore.agentActivity?.updatedAt]) {
+    for (const raw of [
+      currentStore.lastSentAt,
+      currentStore.lastVariantRequestAt,
+      currentStore.lastAckAt,
+      currentStore.lastProgressAt,
+      currentStore.lastResolvedAt,
+      currentStore.turnaround?.wakeAt,
+      currentStore.agentActivity?.updatedAt,
+    ]) {
       const ms = raw ? Date.parse(raw) : 0;
       if (ms > maxMs) maxMs = ms;
     }
@@ -67,7 +99,12 @@ export function emptyStore() {
     nextRoundNumber: 1,
     revision: 0,
     lastSentAt: null,
+    lastSendHadListener: null,
     lastVariantRequestAt: null,
+    lastAckAt: null,
+    lastProgressAt: null,
+    lastResolvedAt: null,
+    turnaround: null,
     agentActivity: null,
     direction: null,
     mark: null,
@@ -94,6 +131,103 @@ function sleepSync(ms) {
   try { Atomics.wait(SLEEP_BUF, 0, 0, ms); } catch {}
 }
 
+export function waitHeartbeatPathFor(storePath) {
+  return path.join(path.dirname(path.resolve(storePath)), WAIT_HEARTBEAT_FILE);
+}
+
+export function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+export function writeWaitHeartbeat(storePath, { pid = process.pid, startedAt = null, heartbeatAt = null } = {}) {
+  const filePath = waitHeartbeatPathFor(storePath);
+  const dir = path.dirname(filePath);
+  mkdirSync(dir, { recursive: true });
+  const now = new Date().toISOString();
+  const payload = {
+    pid: Number(pid),
+    startedAt: typeof startedAt === 'string' && startedAt.trim() ? startedAt : now,
+    heartbeatAt: typeof heartbeatAt === 'string' && heartbeatAt.trim() ? heartbeatAt : now,
+  };
+  const tmp = path.join(dir, `.review-wait.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`);
+  writeFileSync(tmp, JSON.stringify(payload) + '\n', 'utf8');
+  const delays = [15, 30, 60, 100];
+  try {
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        renameSync(tmp, filePath);
+        return payload;
+      } catch (error) {
+        if (!RETRYABLE_FS_CODES.has(error?.code) || attempt === delays.length) throw error;
+        sleepSync(delays[attempt]);
+      }
+    }
+  } catch (error) {
+    try { unlinkSync(tmp); } catch {}
+    throw error;
+  }
+  return payload;
+}
+
+export function clearWaitHeartbeat(storePath, pid = process.pid) {
+  const filePath = waitHeartbeatPathFor(storePath);
+  if (!existsSync(filePath)) return false;
+  try {
+    const raw = readFileSync(filePath, 'utf8');
+    const parsed = raw.trim() ? JSON.parse(raw) : null;
+    if (parsed && Number.isInteger(parsed.pid) && parsed.pid !== pid && isProcessAlive(parsed.pid)) {
+      return false;
+    }
+  } catch {}
+  try {
+    unlinkSync(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readWaitHeartbeat(storePath, { maxAgeMs = WAIT_HEARTBEAT_MAX_AGE_MS, nowMs = Date.now(), checkPid = isProcessAlive } = {}) {
+  const filePath = waitHeartbeatPathFor(storePath);
+  if (!existsSync(filePath)) return { listening: false, heartbeat: null };
+  const delays = [10, 25, 50];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      if (!existsSync(filePath)) return { listening: false, heartbeat: null };
+      const raw = readFileSync(filePath, 'utf8');
+      if (!raw.trim()) return { listening: false, heartbeat: null };
+      const parsed = JSON.parse(raw);
+      const pid = Number(parsed?.pid);
+      const startedAt = typeof parsed?.startedAt === 'string' ? parsed.startedAt.trim() : '';
+      const heartbeatAt = typeof parsed?.heartbeatAt === 'string' ? parsed.heartbeatAt.trim() : '';
+      const hbMs = heartbeatAt ? Date.parse(heartbeatAt) : NaN;
+      if (!Number.isInteger(pid) || pid <= 0 || !Number.isFinite(hbMs)) {
+        return { listening: false, heartbeat: null };
+      }
+      const ageMs = nowMs - hbMs;
+      if (ageMs > maxAgeMs || ageMs < -60_000) {
+        return { listening: false, heartbeat: null };
+      }
+      if (!checkPid(pid)) {
+        return { listening: false, heartbeat: null };
+      }
+      return { listening: true, heartbeat: { pid, startedAt: startedAt || heartbeatAt, heartbeatAt } };
+    } catch (error) {
+      if (error?.code === 'ENOENT') return { listening: false, heartbeat: null };
+      const retryable = RETRYABLE_FS_CODES.has(error?.code) || error?.name === 'SyntaxError';
+      if (!retryable || attempt === delays.length) return { listening: false, heartbeat: null };
+      sleepSync(delays[attempt]);
+    }
+  }
+  return { listening: false, heartbeat: null };
+}
+
 export function readStore(storePath) {
   if (!existsSync(storePath)) return emptyStore();
   const delays = [15, 30, 60, 100];
@@ -113,7 +247,12 @@ export function readStore(storePath) {
         nextRoundNumber: Number.isInteger(parsed.nextRoundNumber) && parsed.nextRoundNumber > 0 ? parsed.nextRoundNumber : 1,
         revision: Number.isInteger(parsed.revision) && parsed.revision >= 0 ? parsed.revision : 0,
         lastSentAt: typeof parsed.lastSentAt === 'string' ? parsed.lastSentAt : null,
+        lastSendHadListener: typeof parsed.lastSendHadListener === 'boolean' ? parsed.lastSendHadListener : null,
         lastVariantRequestAt: typeof parsed.lastVariantRequestAt === 'string' ? parsed.lastVariantRequestAt : null,
+        lastAckAt: typeof parsed.lastAckAt === 'string' ? parsed.lastAckAt : null,
+        lastProgressAt: typeof parsed.lastProgressAt === 'string' ? parsed.lastProgressAt : null,
+        lastResolvedAt: typeof parsed.lastResolvedAt === 'string' ? parsed.lastResolvedAt : null,
+        turnaround: sanitizeTurnaround(parsed.turnaround),
         agentActivity: sanitizeAgentActivity(parsed.agentActivity),
         direction: ALLOWED_DIRECTIONS.has(parsed.direction) ? parsed.direction : null,
         mark: normalizeMarkValue(parsed.mark),
@@ -307,11 +446,20 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
                 ? `set focus="${fs.focus}" on this ResponsiveImage`
                 : `set object-position: ${fs.focus} on this image`;
         const scrimHint = c?.needsScrim ? '; add or darken scrim behind failing overlay text' : '';
+        const fastFocalSupported = fs.component === 'MediaStage' || fs.component === 'ResponsiveImage' || fs.component === 'Card';
+        const sourceIsSelfComponent = Boolean(
+          comment.source?.file && fastFocalSupported && new RegExp(`(?:^|/)${fs.component}\\.astro$`, 'i').test(comment.source.file),
+        );
+        const fastFocalCmd = fastFocalSupported && comment.id
+          ? (comment.source?.file && !sourceIsSelfComponent
+            ? ` — fast-path: npm run design:review -- apply-focal ${comment.id} --write --resolve`
+            : ` — fast-path: npm run design:review -- apply-focal ${comment.id} --file <caller.astro> --line <n> --write --resolve`)
+          : '';
         return [
           `  focal:   focus="${fs.focus}"${beforeTag}${compTag}`,
           fs.src ? `  image:   ${fs.src}` : null,
           contrastLine,
-          `  guide:   ${propHint}${scrimHint}`,
+          `  guide:   ${propHint}${scrimHint}${fastFocalCmd}`,
         ].filter(Boolean);
       })()
       : [];
@@ -384,9 +532,36 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const tunerLines = Array.isArray(comment.tunerChanges) && comment.tunerChanges.length
       ? comment.tunerChanges.map((item) => `  change:  ${item.target} { ${item.property}: ${item.before} -> ${item.after}${item.token ? ` [token: ${item.token}]` : ''} }`)
       : [];
+    const tunerGuideLine = (() => {
+      if (comment.kind !== 'tune' || !Array.isArray(comment.tunerChanges) || !comment.tunerChanges.length) return null;
+      const cmds = [];
+      let totalEligible = 0;
+      for (const item of comment.tunerChanges) {
+        if (!/^--[a-z0-9-]+$/i.test(String(item?.property || ''))) continue;
+        const val = String(item?.after ?? '').trim();
+        if (!val || /[\r\n;{}]/.test(val)) continue;
+        totalEligible += 1;
+        if (cmds.length >= 3) continue;
+        const target = String(item?.target || '');
+        const scope = /dark/i.test(target)
+          ? 'dark'
+          : (/light/i.test(target)
+            ? 'light'
+            : ((item.property === '--color-link' || item.property.startsWith('--layout-') || item.property.startsWith('--measure-')) ? 'root' : 'theme'));
+        cmds.push(`npm run design:review -- apply-token --var ${item.property} --value ${JSON.stringify(val)} --file src/styles/global.css --scope ${scope} --write`);
+      }
+      if (!cmds.length) return null;
+      const extra = totalEligible > cmds.length ? ` (+${totalEligible - cmds.length} more)` : '';
+      return `  guide:   fast-path apply: ${cmds.join(' ; ')}${extra}`;
+    })();
     const copyLines = Array.isArray(comment.copyChanges) && comment.copyChanges.length
       ? comment.copyChanges.map((item) => `  copy:    ${item.selector}: "${item.before}" -> "${item.after}"`)
       : [];
+    const copyGuideLine = comment.kind === 'copy' && Array.isArray(comment.copyChanges) && comment.copyChanges.length && comment.id
+      ? (comment.source?.file
+        ? `  guide:   fast-path apply: npm run design:review -- apply-copy ${comment.id} --write --resolve`
+        : `  guide:   fast-path apply: npm run design:review -- apply-copy ${comment.id} --file <path> --write --resolve`)
+      : null;
     const doubtLines = comment.kind === 'doubt'
       ? [
         comment.question ? `  doubt:   ${comment.question}` : null,
@@ -471,7 +646,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       cmsLine,
       ...doubtLines,
       ...tunerLines,
+      tunerGuideLine,
       ...copyLines,
+      copyGuideLine,
       comment.text ? `  note:    ${comment.text}` : null,
     ];
     for (const reply of comment.replies ?? []) {
@@ -882,6 +1059,59 @@ export function updateComments(storePath, updater) {
   return result;
 }
 
+export function applyCommentStatusTransition(store, ids, { status, note = '' }) {
+  const updated = [];
+  let lastNow = null;
+  for (const id of ids) {
+    const comment = store.comments.find((item) => item.id === id);
+    if (!comment) throw Error(`No comment ${id} in review store`);
+    const prev = comment.status;
+    const now = nextStoreTimestamp(store);
+    lastNow = now;
+    comment.status = status;
+    comment.updatedAt = now;
+    if ((prev === 'resolved' || prev === 'dismissed') && status === 'open') {
+      comment.reopenedAt = now;
+      delete comment.sentAt;
+    }
+    if (note) {
+      comment.replies = Array.isArray(comment.replies) ? comment.replies : [];
+      comment.replies.push({ author: 'agent', text: note, createdAt: now });
+    }
+    updated.push(`${id}: ${prev} -> ${status}`);
+  }
+  if (lastNow) {
+    const nowMs = Date.parse(lastNow);
+    const sentMs = store.turnaround?.sentAt ? Date.parse(store.turnaround.sentAt) : NaN;
+    if (status === 'acknowledged') {
+      store.lastAckAt = lastNow;
+      if (store.turnaround && Number.isFinite(sentMs) && nowMs >= sentMs && !store.turnaround.firstAckAt) {
+        store.turnaround.firstAckAt = lastNow;
+        store.turnaround.sendToAckMs = Math.max(0, nowMs - sentMs);
+      }
+    }
+    if (status === 'resolved' || status === 'dismissed') {
+      if (status === 'resolved') store.lastResolvedAt = lastNow;
+      const lastSentMs = store.lastSentAt ? Date.parse(store.lastSentAt) : 0;
+      const remainingDispatched = (store.comments || []).some((c) => {
+        if (c.kind === 'doubt' || !isActiveStatus(c.status)) return false;
+        if (c.status === 'acknowledged' || c.sentAt) return true;
+        if (!lastSentMs) return false;
+        const eff = Math.max(Date.parse(c.createdAt || '') || 0, Date.parse(c.reopenedAt || '') || 0);
+        return eff > 0 && eff <= lastSentMs;
+      });
+      if (!remainingDispatched) {
+        store.agentActivity = null;
+        if (store.turnaround && Number.isFinite(sentMs) && nowMs >= sentMs) {
+          store.turnaround.resolvedAt = lastNow;
+          store.turnaround.sendToResolveMs = Math.max(0, nowMs - sentMs);
+        }
+      }
+    }
+  }
+  return updated;
+}
+
 export const DIAGNOSTICS_FILE_NAME = 'review-diagnostics.json';
 
 export function normalizeImportedFindings(raw, source = 'audit') {
@@ -954,7 +1184,218 @@ export function writeDiagnostics(storeDir, payload) {
   return filePath;
 }
 
-export function applyTokenToCssFile({ filePath, varName, value, write = false }) {
+function resolveSafeProjectFile(projectRoot, rawFilePath) {
+  const raw = String(rawFilePath ?? '').trim();
+  if (!raw || raw.includes('\0')) throw Error('Target file path is required.');
+  const rootAbs = path.resolve(projectRoot);
+  const targetAbs = path.resolve(rootAbs, raw);
+  const rel = path.relative(rootAbs, targetAbs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw Error(`Refusing file outside project root: ${rawFilePath}`);
+  }
+  const relPosix = rel.replace(/\\/g, '/');
+  if (/(?:^|\/)(?:\.git|node_modules)(?:\/|$)/i.test(relPosix)) {
+    throw Error(`Refusing protected path: ${relPosix}`);
+  }
+  if (!existsSync(targetAbs)) throw Error(`Target file not found: ${relPosix}`);
+  const st = statSync(targetAbs);
+  if (!st.isFile()) throw Error(`Target path is not a file: ${relPosix}`);
+  const realRoot = realpathSync(rootAbs);
+  const realTarget = realpathSync(targetAbs);
+  const realRel = path.relative(realRoot, realTarget);
+  if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+    throw Error(`Refusing symlink escaping project root: ${rawFilePath}`);
+  }
+  return { abs: targetAbs, rel: relPosix };
+}
+
+function splitTopLevelSelectors(prelude) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    const ch = prelude[i];
+    if (ch === '(' || ch === '[') depth += 1;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      parts.push(prelude.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = prelude.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function isSurfaceContainerSelector(selector, mode) {
+  let s = selector.replace(/\s+/g, ' ').trim();
+  const wrapper = /^:(?:where|is)\((.*)\)$/i.exec(s);
+  if (wrapper) {
+    const innerParts = splitTopLevelSelectors(wrapper[1]);
+    return innerParts.length > 0 && innerParts.every((p) => isSurfaceContainerSelector(p, mode));
+  }
+  if (/\[data-(?:ground|palette)/i.test(s)) return false;
+  const re = mode === 'dark'
+    ? /^(?:(?:html|:root)\s*)?(?:\[data-(?:surface|theme)\s*=\s*["']?dark["']?\]|\.dark)$/i
+    : /^(?:(?:html|:root)\s*)?(?:\[data-(?:surface|theme)\s*=\s*["']?light["']?\]|\.light)$/i;
+  return re.test(s);
+}
+
+function classifyCssBlockScopes(prelude, ancestorPreludes = []) {
+  const norm = String(prelude || '').replace(/\s+/g, ' ').trim();
+  const ancestors = ancestorPreludes.map((a) => String(a || '').replace(/\s+/g, ' ').trim());
+  const scopes = new Set();
+  const isTheme = /^@theme(?:\s+static)?$/i.test(norm);
+  if (isTheme) scopes.add('theme');
+  const isPlainRoot = /^(?::where\(\s*)?:root(?:\s*\))?$/i.test(norm);
+  const hasOtherContext = /\[data-(?:ground|palette)/i.test(norm);
+  const selectorParts = splitTopLevelSelectors(norm);
+  const allDarkContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'dark'));
+  const allLightContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'light'));
+  const hasDarkMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*dark/i.test(a));
+  const hasLightMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*light/i.test(a));
+  if (isPlainRoot && !hasDarkMedia && !hasLightMedia && !hasOtherContext) {
+    scopes.add('root');
+  }
+  if (!hasOtherContext) {
+    if (allDarkContainer || (isPlainRoot && hasDarkMedia && !hasLightMedia)) {
+      scopes.add('dark');
+    }
+    if (allLightContainer || (isPlainRoot && hasLightMedia && !hasDarkMedia)) {
+      scopes.add('light');
+    }
+  }
+  return scopes;
+}
+
+function scanCssTokenDeclarations(source, varName) {
+  const matches = [];
+  const stack = [];
+  let preludeStart = 0;
+  let preludeParenDepth = 0;
+  let preludeBracketDepth = 0;
+  let i = 0;
+  const len = source.length;
+  const isIdentChar = (ch) => /[a-zA-Z0-9_-]/.test(ch);
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i += 1;
+      while (i < len && source[i] !== quote) {
+        if (source[i] === '\\') i += 1;
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '(') { preludeParenDepth += 1; i += 1; continue; }
+    if (ch === ')') { if (preludeParenDepth > 0) preludeParenDepth -= 1; i += 1; continue; }
+    if (ch === '[') { preludeBracketDepth += 1; i += 1; continue; }
+    if (ch === ']') { if (preludeBracketDepth > 0) preludeBracketDepth -= 1; i += 1; continue; }
+    if (ch === '{') {
+      const rawPrelude = source.slice(preludeStart, i).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+      const ancestors = stack.map((b) => b.prelude);
+      stack.push({
+        prelude: rawPrelude,
+        scopes: classifyCssBlockScopes(rawPrelude, ancestors),
+      });
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    if (ch === '}') {
+      stack.pop();
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    if (ch === ';') {
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    if (ch === '-' && next === '-' && stack.length > 0 && preludeParenDepth === 0 && preludeBracketDepth === 0 && source.startsWith(varName, i)) {
+      const prevCh = i > 0 ? source[i - 1] : '';
+      const afterNameIdx = i + varName.length;
+      const afterNameCh = source[afterNameIdx] || '';
+      if ((!prevCh || !isIdentChar(prevCh)) && (!afterNameCh || !isIdentChar(afterNameCh))) {
+        let j = afterNameIdx;
+        while (j < len && /\s/.test(source[j])) j += 1;
+        if (source[j] === ':') {
+          j += 1;
+          while (j < len && /[ \t]/.test(source[j])) j += 1;
+          const valStart = j;
+          let parenDepth = 0;
+          let hitBlockOpen = false;
+          while (j < len) {
+            const vc = source[j];
+            const vn = source[j + 1];
+            if (vc === '/' && vn === '*') {
+              const end = source.indexOf('*/', j + 2);
+              j = end === -1 ? len : end + 2;
+              continue;
+            }
+            if (vc === '"' || vc === "'") {
+              const q = vc;
+              j += 1;
+              while (j < len && source[j] !== q) {
+                if (source[j] === '\\') j += 1;
+                j += 1;
+              }
+              j += 1;
+              continue;
+            }
+            if (vc === '(') { parenDepth += 1; j += 1; continue; }
+            if (vc === ')') { if (parenDepth > 0) parenDepth -= 1; j += 1; continue; }
+            if (parenDepth === 0 && vc === '{') { hitBlockOpen = true; break; }
+            if (parenDepth === 0 && (vc === ';' || vc === '}')) break;
+            j += 1;
+          }
+          if (!hitBlockOpen) {
+            const rawVal = source.slice(valStart, j);
+            const trimmedVal = rawVal.trim();
+            const leadingWs = rawVal.length - rawVal.trimStart().length;
+            const trailingWs = rawVal.length - rawVal.trimEnd().length;
+            const currentBlock = stack[stack.length - 1];
+            matches.push({
+              valueStart: valStart + leadingWs,
+              valueEnd: j - trailingWs,
+              before: trimmedVal,
+              prelude: currentBlock.prelude,
+              scopes: currentBlock.scopes,
+            });
+            i = j;
+            if (source[i] === ';') {
+              i += 1;
+              preludeStart = i;
+              preludeParenDepth = 0;
+              preludeBracketDepth = 0;
+            }
+            continue;
+          }
+        }
+      }
+    }
+    i += 1;
+  }
+  return matches;
+}
+
+export function applyTokenToCssFile({ filePath, varName, value, scope = null, write = false, projectRoot = null }) {
   if (!/^--[a-z0-9-]+$/i.test(String(varName || ''))) {
     throw Error(`Invalid CSS custom property name: ${varName}`);
   }
@@ -962,20 +1403,534 @@ export function applyTokenToCssFile({ filePath, varName, value, write = false })
   if (!cleanVal || /[\r\n;{}]/.test(cleanVal)) {
     throw Error(`Invalid CSS value for ${varName}`);
   }
-  const abs = path.resolve(filePath);
+  let cleanScope = null;
+  if (scope !== undefined && scope !== null && String(scope).trim() !== '') {
+    cleanScope = String(scope).trim().toLowerCase();
+    if (!TOKEN_SCOPES.includes(cleanScope)) {
+      throw Error(`Invalid --scope "${scope}". Use one of: ${TOKEN_SCOPES.join(', ')}.`);
+    }
+  }
+  const abs = projectRoot ? resolveSafeProjectFile(projectRoot, filePath).abs : path.resolve(filePath);
   if (!existsSync(abs)) throw Error(`CSS file not found: ${abs}`);
   const source = readFileSync(abs, 'utf8');
-  const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(${escaped}\\s*:\\s*)([^;\\r\\n}]+)(;)`, 'g');
-  const matches = [...source.matchAll(re)];
-  if (!matches.length) throw Error(`Token ${varName} not found in ${filePath}`);
-  if (matches.length > 1) throw Error(`Token ${varName} appears ${matches.length} times in ${filePath}; edit manually to avoid ambiguity.`);
-  const before = matches[0][2].trim();
-  const next = source.replace(re, `$1${cleanVal}$3`);
+  const allMatches = scanCssTokenDeclarations(source, varName);
+  if (!allMatches.length) throw Error(`Token ${varName} not found in ${filePath}`);
+
+  const availableScopes = Array.from(new Set(allMatches.flatMap((m) => [...m.scopes])));
+  let targetMatches = allMatches;
+  if (cleanScope) {
+    targetMatches = allMatches.filter((m) => m.scopes.has(cleanScope));
+    if (!targetMatches.length) {
+      const hint = availableScopes.length ? ` (available scopes: ${availableScopes.join(', ')})` : '';
+      throw Error(`Token ${varName} not found in scope "${cleanScope}" of ${filePath}${hint}.`);
+    }
+    if (targetMatches.length > 1) {
+      throw Error(`Token ${varName} appears ${targetMatches.length} times in scope "${cleanScope}" of ${filePath}; edit manually to avoid ambiguity.`);
+    }
+  } else if (targetMatches.length > 1) {
+    const scopeHint = availableScopes.length
+      ? ` (available scopes: ${availableScopes.join(', ')}; pass --scope <${availableScopes.join('|')}>)`
+      : '; edit manually to avoid ambiguity';
+    throw Error(`Token ${varName} appears ${targetMatches.length} times in ${filePath}${scopeHint}.`);
+  }
+
+  const target = targetMatches[0];
+  const before = target.before;
+  const next = source.slice(0, target.valueStart) + cleanVal + source.slice(target.valueEnd);
   if (write && next !== source) {
     writeFileSync(abs, next, 'utf8');
   }
-  return { file: abs, varName, before, after: cleanVal, changed: next !== source, wrote: Boolean(write && next !== source) };
+  return {
+    file: abs,
+    varName,
+    ...(cleanScope ? { scope: cleanScope } : {}),
+    before,
+    after: cleanVal,
+    changed: next !== source,
+    wrote: Boolean(write && next !== source),
+  };
+}
+
+function lineNumberAtOffset(source, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+}
+
+function findMarkupTextRanges(source, ext) {
+  const isMarkup = ['.astro', '.html', '.htm', '.jsx', '.tsx'].includes(ext);
+  if (!isMarkup) return [[0, source.length]];
+  const ranges = [];
+  const len = source.length;
+  let i = 0;
+  if (ext === '.astro') {
+    const fmMatch = /^---[ \t]*\r?\n[\s\S]*?\r?\n---(?=[ \t]*(?:\r?\n|$))/.exec(source);
+    if (fmMatch) i = fmMatch[0].length;
+  }
+  let textStart = i;
+  const flushText = (end) => {
+    if (end > textStart) ranges.push([textStart, end]);
+  };
+  while (i < len) {
+    if (source.startsWith('<!--', i)) {
+      flushText(i);
+      const end = source.indexOf('-->', i + 4);
+      i = end === -1 ? len : end + 3;
+      textStart = i;
+      continue;
+    }
+    if (source[i] === '<' && /[A-Za-z/!]/.test(source[i + 1] || '')) {
+      flushText(i);
+      const lowerSlice = source.slice(i, i + 10).toLowerCase();
+      if (lowerSlice.startsWith('<script') && /[\s>]/.test(source[i + 7] || '')) {
+        const endMatch = /<\/script\s*>/i.exec(source.slice(i + 7));
+        i = endMatch ? i + 7 + endMatch.index + endMatch[0].length : len;
+        textStart = i;
+        continue;
+      }
+      if (lowerSlice.startsWith('<style') && /[\s>]/.test(source[i + 6] || '')) {
+        const endMatch = /<\/style\s*>/i.exec(source.slice(i + 6));
+        i = endMatch ? i + 6 + endMatch.index + endMatch[0].length : len;
+        textStart = i;
+        continue;
+      }
+      // Skip tag interior `<tag attr="..." prop={...}>`
+      let j = i + 1;
+      let braceDepth = 0;
+      let quote = null;
+      while (j < len) {
+        const ch = source[j];
+        if (quote) {
+          if (ch === '\\' && braceDepth > 0) { j += 2; continue; }
+          if (ch === quote) quote = null;
+          j += 1;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || (ch === '`' && braceDepth > 0)) {
+          quote = ch;
+          j += 1;
+          continue;
+        }
+        if (ch === '{') { braceDepth += 1; j += 1; continue; }
+        if (ch === '}') { if (braceDepth > 0) braceDepth -= 1; j += 1; continue; }
+        if (braceDepth === 0 && ch === '>') { j += 1; break; }
+        j += 1;
+      }
+      i = j;
+      textStart = i;
+      continue;
+    }
+    if (source[i] === '{' && (ext === '.astro' || ext === '.jsx' || ext === '.tsx')) {
+      flushText(i);
+      let j = i + 1;
+      let depth = 1;
+      while (j < len && depth > 0) {
+        const ch = source[j];
+        if (ch === '"' || ch === "'" || ch === '`') {
+          const q = ch;
+          j += 1;
+          while (j < len && source[j] !== q) {
+            if (source[j] === '\\') j += 1;
+            j += 1;
+          }
+        } else if (ch === '/' && source[j + 1] === '*') {
+          const end = source.indexOf('*/', j + 2);
+          j = end === -1 ? len : end + 2;
+          continue;
+        } else if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        j += 1;
+      }
+      i = j;
+      textStart = i;
+      continue;
+    }
+    i += 1;
+  }
+  flushText(len);
+  return ranges;
+}
+
+function hasSafeCopyBoundaries(source, idx, length) {
+  const matched = source.slice(idx, idx + length);
+  if (/^[A-Za-z0-9_]/.test(matched) && idx > 0 && /[A-Za-z0-9_]/.test(source[idx - 1])) return false;
+  if (/[A-Za-z0-9_]$/.test(matched) && idx + length < source.length && /[A-Za-z0-9_]/.test(source[idx + length])) return false;
+  return true;
+}
+
+export function applyCopyFromComment({ comment, filePath = null, line = null, write = false, projectRoot = process.cwd() }) {
+  if (!comment || typeof comment !== 'object') throw Error('Comment is required.');
+  if (comment.kind !== 'copy') throw Error(`Comment ${comment.id || ''} has kind "${comment.kind}"; apply-copy only handles kind "copy".`);
+  const copyChanges = Array.isArray(comment.copyChanges) ? comment.copyChanges : [];
+  if (!copyChanges.length) throw Error(`Comment ${comment.id || ''} has no copyChanges to apply.`);
+
+  const rawFile = filePath || comment.source?.file;
+  if (!rawFile) throw Error(`Comment ${comment.id || ''} has no source.file; pass --file <path> or edit manually.`);
+  const { abs, rel } = resolveSafeProjectFile(projectRoot, rawFile);
+  const rawLine = line ?? comment.source?.line ?? null;
+  const hintLine = rawLine !== null && rawLine !== undefined ? Number(rawLine) : null;
+  if (hintLine !== null && (!Number.isInteger(hintLine) || hintLine <= 0)) {
+    throw Error(`Invalid line number: ${rawLine}`);
+  }
+  const ext = path.extname(abs).toLowerCase();
+  const isMarkupFile = ['.astro', '.html', '.htm', '.jsx', '.tsx'].includes(ext);
+
+  let current = readFileSync(abs, 'utf8');
+  const original = current;
+  const fileEol = /\r\n/.test(original) ? '\r\n' : '\n';
+  const applied = [];
+  const diffLines = [];
+  let lineDelta = 0;
+
+  for (const change of copyChanges) {
+    const before = String(change?.before ?? '');
+    const after = String(change?.after ?? '');
+    if (!before) throw Error('Copy change has empty "before" text; refusing ambiguous edit.');
+    if (before === after) continue;
+    if (isMarkupFile && /[<>{}]/.test(after)) {
+      throw Error(`Refusing replacement containing markup/expression characters (<, >, {, }) in ${rel}; edit manually.`);
+    }
+
+    const beforeNorm = before.replace(/\r\n/g, '\n').replace(/\n/g, fileEol);
+    const afterNorm = after.replace(/\r\n/g, '\n').replace(/\n/g, fileEol);
+    const ranges = findMarkupTextRanges(current, ext);
+    const occurrences = [];
+    for (const [rangeStart, rangeEnd] of ranges) {
+      let searchFrom = rangeStart;
+      while (searchFrom + beforeNorm.length <= rangeEnd) {
+        const idx = current.indexOf(beforeNorm, searchFrom);
+        if (idx === -1 || idx + beforeNorm.length > rangeEnd) break;
+        if (hasSafeCopyBoundaries(current, idx, beforeNorm.length)) {
+          occurrences.push({ index: idx, line: lineNumberAtOffset(current, idx) });
+        }
+        searchFrom = idx + Math.max(1, beforeNorm.length);
+      }
+    }
+
+    if (!occurrences.length) {
+      const preview = before.length > 60 ? `${before.slice(0, 57)}...` : before;
+      throw Error(`Exact text "${preview}" not found in ${rel}; edit manually (copy may be dynamic or CMS-driven).`);
+    }
+
+    const effectiveHintLine = hintLine !== null ? hintLine + lineDelta : null;
+    let chosen;
+    if (occurrences.length === 1) {
+      if (effectiveHintLine !== null && Math.abs(occurrences[0].line - effectiveHintLine) > 40) {
+        const preview = before.length > 60 ? `${before.slice(0, 57)}...` : before;
+        throw Error(`Only match for "${preview}" in ${rel} is at line ${occurrences[0].line}, far from line ${effectiveHintLine}; pass --line ${occurrences[0].line} or edit manually.`);
+      }
+      chosen = occurrences[0];
+    } else {
+      if (!effectiveHintLine) {
+        const lines = occurrences.map((o) => o.line).join(', ');
+        throw Error(`Text appears ${occurrences.length} times in ${rel} (lines ${lines}); pass --line <n> or edit manually.`);
+      }
+      const ranked = occurrences
+        .map((o) => ({ ...o, dist: Math.abs(o.line - effectiveHintLine) }))
+        .sort((a, b) => a.dist - b.dist || a.index - b.index);
+      if (ranked[0].dist > 15) {
+        throw Error(`Text appears ${occurrences.length} times in ${rel} and none are within 15 lines of line ${effectiveHintLine}; edit manually.`);
+      }
+      if (ranked.length > 1 && ranked[1].dist === ranked[0].dist) {
+        throw Error(`Text appears multiple times equidistant from line ${effectiveHintLine} in ${rel}; edit manually.`);
+      }
+      chosen = ranked[0];
+    }
+
+    current = current.slice(0, chosen.index) + afterNorm + current.slice(chosen.index + beforeNorm.length);
+    const beforeLinesCount = beforeNorm.split('\n').length;
+    const afterLinesCount = afterNorm.split('\n').length;
+    lineDelta += afterLinesCount - beforeLinesCount;
+    applied.push({ selector: change.selector || '', before, after, line: chosen.line });
+    diffLines.push(`- ${rel}:${chosen.line}: "${before}"\n+ ${rel}:${chosen.line}: "${after}"`);
+  }
+
+  const changed = current !== original;
+  if (write && changed) {
+    writeFileSync(abs, current, 'utf8');
+  }
+  return {
+    file: abs,
+    relFile: rel,
+    changes: applied,
+    changed,
+    wrote: Boolean(write && changed),
+    diff: diffLines.join('\n'),
+  };
+}
+
+const SUPPORTED_FOCAL_PROPS = Object.freeze({
+  MediaStage: 'focus',
+  ResponsiveImage: 'focus',
+  Card: 'imageFocus',
+});
+
+function scanFocalComponentTags(source, targetTagName) {
+  const tags = [];
+  const len = source.length;
+  let i = 0;
+  // Skip Astro frontmatter `--- ... ---` at top of file.
+  const fmMatch = /^---[ \t]*\r?\n[\s\S]*?\r?\n---(?=[ \t]*(?:\r?\n|$))/.exec(source);
+  if (fmMatch) i = fmMatch[0].length;
+  while (i < len) {
+    if (source.startsWith('<!--', i)) {
+      const end = source.indexOf('-->', i + 4);
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+    if (source[i] === '<') {
+      const lowerSlice = source.slice(i, i + 10).toLowerCase();
+      if (lowerSlice.startsWith('<script') && /[\s>]/.test(source[i + 7] || '')) {
+        const end = source.toLowerCase().indexOf('</script>', i + 7);
+        i = end === -1 ? len : end + 9;
+        continue;
+      }
+      if (lowerSlice.startsWith('<style') && /[\s>]/.test(source[i + 6] || '')) {
+        const end = source.toLowerCase().indexOf('</style>', i + 6);
+        i = end === -1 ? len : end + 8;
+        continue;
+      }
+      if (source.startsWith(`<${targetTagName}`, i)) {
+        const afterName = source[i + 1 + targetTagName.length] || '';
+        if (/[\s/>]/.test(afterName)) {
+          const startIndex = i;
+          let j = i + 1 + targetTagName.length;
+          let braceDepth = 0;
+          let quote = null;
+          while (j < len) {
+            const ch = source[j];
+            if (quote) {
+              if (ch === '\\' && braceDepth > 0) { j += 2; continue; }
+              if (ch === quote) quote = null;
+              j += 1;
+              continue;
+            }
+            if (ch === '"' || ch === "'" || (ch === '`' && braceDepth > 0)) {
+              quote = ch;
+              j += 1;
+              continue;
+            }
+            if (ch === '{') { braceDepth += 1; j += 1; continue; }
+            if (ch === '}') { if (braceDepth > 0) braceDepth -= 1; j += 1; continue; }
+            if (braceDepth === 0 && ch === '>') {
+              const endIndex = j + 1;
+              const rawTag = source.slice(startIndex, endIndex);
+              const selfClosing = /\/\s*>$/.test(rawTag);
+              tags.push({
+                tagName: targetTagName,
+                startIndex,
+                endIndex,
+                startLine: lineNumberAtOffset(source, startIndex),
+                endLine: lineNumberAtOffset(source, endIndex - 1),
+                selfClosing,
+                rawTag,
+              });
+              i = endIndex;
+              break;
+            }
+            j += 1;
+          }
+          if (j >= len) break;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+  return tags;
+}
+
+function findTopLevelTagAttribute(rawTag, tagName, propName) {
+  let i = 1 + tagName.length;
+  const len = rawTag.length;
+  const isIdent = (ch) => /[a-zA-Z0-9_:-]/.test(ch);
+  while (i < len) {
+    while (i < len && /\s/.test(rawTag[i])) i += 1;
+    if (i >= len || rawTag[i] === '>' || (rawTag[i] === '/' && rawTag[i + 1] === '>')) break;
+    if (rawTag[i] === '{') {
+      // Spread attribute `{...props}` — skip balanced braces
+      let depth = 1;
+      i += 1;
+      while (i < len && depth > 0) {
+        const ch = rawTag[i];
+        if (ch === '"' || ch === "'" || ch === '`') {
+          const q = ch;
+          i += 1;
+          while (i < len && rawTag[i] !== q) {
+            if (rawTag[i] === '\\') i += 1;
+            i += 1;
+          }
+        } else if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    const attrStart = i;
+    while (i < len && isIdent(rawTag[i])) i += 1;
+    const name = rawTag.slice(attrStart, i);
+    if (!name) { i += 1; continue; }
+    let j = i;
+    while (j < len && /\s/.test(rawTag[j])) j += 1;
+    if (rawTag[j] !== '=') {
+      if (name === propName) return { start: attrStart, end: i, kind: 'boolean', raw: rawTag.slice(attrStart, i) };
+      i = j;
+      continue;
+    }
+    j += 1;
+    while (j < len && /\s/.test(rawTag[j])) j += 1;
+    const valStart = j;
+    let valEnd = j;
+    let kind = 'unquoted';
+    if (rawTag[j] === '"' || rawTag[j] === "'") {
+      const q = rawTag[j];
+      kind = 'string';
+      valEnd = j + 1;
+      while (valEnd < len && rawTag[valEnd] !== q) valEnd += 1;
+      if (valEnd < len) valEnd += 1;
+    } else if (rawTag[j] === '{') {
+      kind = 'expression';
+      let depth = 1;
+      valEnd = j + 1;
+      while (valEnd < len && depth > 0) {
+        const ch = rawTag[valEnd];
+        if (ch === '"' || ch === "'" || ch === '`') {
+          const q = ch;
+          valEnd += 1;
+          while (valEnd < len && rawTag[valEnd] !== q) {
+            if (rawTag[valEnd] === '\\') valEnd += 1;
+            valEnd += 1;
+          }
+        } else if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        valEnd += 1;
+      }
+    } else {
+      while (valEnd < len && !/[\s/>]/.test(rawTag[valEnd])) valEnd += 1;
+    }
+    if (name === propName) {
+      return {
+        start: attrStart,
+        end: valEnd,
+        kind,
+        raw: rawTag.slice(attrStart, valEnd),
+        rawValue: rawTag.slice(valStart, valEnd),
+      };
+    }
+    i = valEnd;
+  }
+  return null;
+}
+
+export function applyFocalFromComment({ comment, filePath = null, line = null, write = false, projectRoot = process.cwd() }) {
+  if (!comment || typeof comment !== 'object') throw Error('Comment is required.');
+  if (comment.kind !== 'focal' || !comment.focalSpec) {
+    throw Error(`Comment ${comment.id || ''} has kind "${comment.kind}"; apply-focal only handles kind "focal".`);
+  }
+  const focus = String(comment.focalSpec.focus ?? '').trim();
+  if (!/^\d{1,3}%\s+\d{1,3}%$/.test(focus)) {
+    throw Error(`Invalid focal point "${focus}" on comment ${comment.id || ''}.`);
+  }
+  const component = String(comment.focalSpec.component ?? '').trim();
+  const propName = SUPPORTED_FOCAL_PROPS[component];
+  if (!propName) {
+    throw Error(`Component "${component || 'unknown'}" is not supported by apply-focal (supports MediaStage, ResponsiveImage, Card); edit manually.`);
+  }
+
+  const rawFile = filePath || comment.source?.file;
+  if (!rawFile) throw Error(`Comment ${comment.id || ''} has no source.file; pass --file <path> --line <n> or edit manually.`);
+  const { abs, rel } = resolveSafeProjectFile(projectRoot, rawFile);
+  if (new RegExp(`(?:^|/)${component}\\.astro$`, 'i').test(rel)) {
+    throw Error(`Refusing to edit component definition ${rel} directly; pass --file <caller.astro> --line <n> where <${component}> is rendered.`);
+  }
+  const rawLine = line ?? comment.source?.line ?? null;
+  const hintLine = rawLine !== null && rawLine !== undefined ? Number(rawLine) : null;
+  if (hintLine !== null && (!Number.isInteger(hintLine) || hintLine <= 0)) {
+    throw Error(`Invalid line number: ${rawLine}`);
+  }
+
+  const source = readFileSync(abs, 'utf8');
+  const tags = scanFocalComponentTags(source, component);
+  if (!tags.length) {
+    throw Error(`No <${component}> tag found in ${rel}; pass --file <page.astro> --line <n> or edit manually.`);
+  }
+
+  const distToSpan = (t, ln) => (ln < t.startLine ? t.startLine - ln : (ln > t.endLine ? ln - t.endLine : 0));
+  let target;
+  if (tags.length === 1) {
+    if (hintLine !== null && distToSpan(tags[0], hintLine) > 40) {
+      throw Error(`Only <${component}> in ${rel} is at line ${tags[0].startLine}, far from line ${hintLine}; pass --line ${tags[0].startLine} or edit manually.`);
+    }
+    target = tags[0];
+  } else {
+    if (!hintLine) {
+      const lines = tags.map((t) => t.startLine).join(', ');
+      throw Error(`Found ${tags.length} <${component}> tags in ${rel} (lines ${lines}); pass --line <n> to select one.`);
+    }
+    const ranked = tags
+      .map((t) => ({ ...t, dist: distToSpan(t, hintLine) }))
+      .sort((a, b) => a.dist - b.dist || a.startIndex - b.startIndex);
+    if (ranked[0].dist > 15) {
+      throw Error(`No <${component}> tag within 15 lines of line ${hintLine} in ${rel}; pass --line <n> or edit manually.`);
+    }
+    if (ranked.length > 1 && ranked[1].dist === ranked[0].dist) {
+      throw Error(`Multiple <${component}> tags equidistant from line ${hintLine} in ${rel}; edit manually.`);
+    }
+    target = ranked[0];
+  }
+
+  const existing = findTopLevelTagAttribute(target.rawTag, component, propName);
+  let nextTag;
+  let beforeDesc = '(none)';
+  const replacementAttr = `${propName}="${focus}"`;
+  if (existing) {
+    if (existing.kind === 'expression') {
+      const inner = existing.rawValue.slice(1, -1).trim();
+      if (!(/^"[^"]*"$/.test(inner) || /^'[^']*'$/.test(inner))) {
+        throw Error(`Existing ${propName}=${existing.rawValue} on <${component}> at ${rel}:${target.startLine} is a dynamic expression; edit its data source manually.`);
+      }
+    }
+    beforeDesc = existing.raw;
+    nextTag = target.rawTag.slice(0, existing.start) + replacementAttr + target.rawTag.slice(existing.end);
+  } else {
+    const closeMatch = /(\s*)(\/?>)$/.exec(target.rawTag);
+    if (!closeMatch) throw Error(`Could not locate closing delimiter on <${component}> at ${rel}:${target.startLine}.`);
+    const wsBeforeClose = closeMatch[1];
+    const closeToken = closeMatch[2];
+    const prefix = target.rawTag.slice(0, closeMatch.index);
+    const eol = /\r\n/.test(source) ? '\r\n' : '\n';
+    if (wsBeforeClose.includes('\n')) {
+      const attrIndentMatch = /\n([ \t]+)(?!\/?>)\S/.exec(target.rawTag);
+      const tagLineStart = source.lastIndexOf('\n', target.startIndex - 1) + 1;
+      const tagIndentMatch = /^[ \t]*/.exec(source.slice(tagLineStart, target.startIndex));
+      const propIndent = attrIndentMatch ? attrIndentMatch[1] : `${tagIndentMatch ? tagIndentMatch[0] : ''}  `;
+      nextTag = `${prefix}${eol}${propIndent}${replacementAttr}${wsBeforeClose}${closeToken}`;
+    } else {
+      const sep = closeToken === '/>' ? ' ' : '';
+      nextTag = `${prefix} ${replacementAttr}${sep}${closeToken}`;
+    }
+  }
+
+  const nextSource = source.slice(0, target.startIndex) + nextTag + source.slice(target.endIndex);
+  const changed = nextSource !== source;
+  if (write && changed) {
+    writeFileSync(abs, nextSource, 'utf8');
+  }
+  const diff = `- ${rel}:${target.startLine} <${component}> ${beforeDesc}\n+ ${rel}:${target.startLine} <${component}> ${replacementAttr}`;
+  return {
+    file: abs,
+    relFile: rel,
+    component,
+    prop: propName,
+    line: target.startLine,
+    before: beforeDesc,
+    after: replacementAttr,
+    changed,
+    wrote: Boolean(write && changed),
+    diff,
+  };
 }
 
 function cleanDnaStr(raw, max = 64) {
