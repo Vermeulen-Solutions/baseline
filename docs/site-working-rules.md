@@ -16,13 +16,14 @@ For improvements to Baseline as a reusable starter, also read [CONTRIBUTING.md](
 | `src/styles/global.css` | Neutral `@theme` tokens, base rules, flow spacing `.flow`, `.content-grid`, and shared layout classes (`src/styles/expressive.css` holds opt-in expressive and spatial section-continuity primitives) |
 | `src/components/` | `Section`, `Container` (including `breakout`), `Grid`, `SectionBlock` ([site section kit](site-section-kit.md)), `Card`, native `Disclosure`, wrapping `Cluster`, intrinsic `Sidebar`, accessible interactive primitives (`MegaMenu`, `Modal`, `Carousel`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `CopyButton`, `Announcer`, `ThemeSelect`, `BeforeAfter`, `ConsentBanner`), and expressive/showcase mediums (`MediaStage`, `IndexList`, `PhotoSet`, `AmbientVideo`, `ShaderSurface`; see `docs/native-composition.md`, `docs/reusable-public-patterns.md`, and `docs/pattern-packs.md`) |
 | `src/layouts/Base.astro` | Site shell, EmDash page contributions, menu, and widgets |
+| `src/plugins/` | Trusted in-repo EmDash plugin templates (`baseline-metadata`, `editorial-order`, `editor-ui`, `handover-policy`; see `src/plugins/README.md` and [editor experience](editor-experience.md)) |
 | `src/pages/` | Server-rendered public routes |
 | `.agents/skills/` | Project-local EmDash and Vermeulen Solutions workflows |
 
 ## Skills and documentation
 
 - `new-site-workflow`: required sequencing and handoffs for a complete new site or rebuild.
-- `site-art-direction`: brief-led visual direction before frontend implementation using HTML/browser concepts (`task`/`editorial`) and live Astro previews served with `npm run design:review` (folding `Motion Tier: impression` direction comparison into two live Astro variants inside the Stage 4.5 Kinetic Sandbox; see `astro-site-design/references/impression-motion.md`). Compare two or three distinct directions side by side. Consult `references/design-iteration.md` for review mechanics and `references/aesthetic-lanes.md` for lane/metaphor selection.
+- `site-art-direction`: brief-led visual direction before frontend implementation using HTML/browser concepts (`task`/`editorial`) and live Astro previews served with `npm run design:review` (including 4-up Taste Compass, Settle & Carry Across, Round Time Machine, blind `A/B/C` remixes, focal-point & contrast inspection, Motion Scrubber, stripped `EN | FR` Client Review Mode via `--client-share`, and folding `Motion Tier: impression` direction comparison into two live Astro variants inside the Stage 4.5 Kinetic Sandbox; see `astro-site-design/references/impression-motion.md`). Compare two or three distinct directions side by side. Consult `references/design-iteration.md` for review mechanics and `references/aesthetic-lanes.md` for lane/metaphor selection.
 - `new-site-workflow/references/design-critique.md` and `astro-site-design/references/refinement-passes.md`: dual-assessment visual critique, craft floor, and scoped UI refinement passes after rendered pages are available.
 - `building-emdash-site`: content queries, schema, Portable Text, site features.
 - `emdash-cli`: current CLI operations and editing flow.

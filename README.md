@@ -91,6 +91,18 @@ flowchart LR
   E --> F["6. Launch & handover"]
 ```
 
+## Under the hood
+
+Baseline is built as a full design and delivery harness rather than a static theme starter. Every layer is opt-in, token-bound, and checked by code:
+
+| Pillar | What ships out of the box | Guide |
+| --- | --- | --- |
+| **Token physics & strict guardrails** | OKLCH perceptual palette synthesis (including `--dark-first`, named `[data-ground]` surfaces, and curated `[data-palette]` presets), logical `rem + vi` fluid `clamp()` typography and Utopia-grade space scales with `2.5×` WCAG 1.4.4 resize bounds, shared same-ground section joins, strict Tailwind v4 `@theme` clearing (so assistants cannot fall back to generic `bg-indigo-500` or `text-4xl` utilities), WCAG 2.1 AA + APCA `Lc` + WCAG 1.4.11 contrast checks with OKLab fix suggestions, and DTCG 2025.10 JSON export. | [Design framework](docs/design-framework.md) |
+| **Anti-template creative engine** | Mandatory reference research and live style digests (`design:world`), non-repeating opening and section blueprints (`design:layout`), offline procedural craft tools (`design:craft`: geometric marks, sculptural gradients, two-ink halftone plates, real-room photo cutouts, isometric diagrams), and the `check:art-direction` gate. | [Art direction workflow](docs/art-direction-workflow.md) |
+| **48 zero-JS, accessible & showcase components** | **Layout & sections:** `Section`, `Container` (with `.content-grid` breakout tracks), `Grid`, `.column-grid`, `Card`, `SectionBlock`, `Cluster`, `Sidebar`, `RichText`. **Interactive controls:** `MegaMenu`, `Modal`/`Drawer`, `Carousel`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `Disclosure`, `SearchDialog`, `Form`, `CopyButton`, `ThemeSelect`, `ConsentBanner`, `PhotoGallery`, `VideoEmbed`, `MapEmbed`. **Showcase mediums:** `MediaStage`, `IndexList` (inline or floating previews), `PhotoSet`, `AmbientVideo`, WebGL `ShaderSurface`, and five-act GSAP + Lenis choreography (`setup:impression`). | [Public patterns](docs/reusable-public-patterns.md) |
+| **Automated Chromium & runtime floor** | `audit:ui --widths auto` (breakpoint sweeps, 200% enlarged phone text, hover contrast, cropped photos), `audit:motion` (wheel-scroll glitch checks + filmstrips), `audit:composition`, `check:quality` (weight budgets, CLS, axe, copy tells, CSP), `check:i18n-facts`, `audit:html`, and post-deploy `check:live`. | [Command reference](docs/commands.md) |
+| **Safe CMS handover & agency scale** | Bounded CMS section builders (`SectionBlock`), role-locked fields/blocks, delete protection, and AI/MCP draft-only publish and schedule guards (`src/plugins/handover-policy/`), `SectionMapPanel` and touch drag-and-drop ordering (`editor-ui`, `editorial-order`), Git-backed agency pattern packs (`patterns:sync` with `synced` vs `detached` offboarding), and reviewed `standards:release` fleet updates. | [Site section kit](docs/site-section-kit.md) · [Pattern packs](docs/pattern-packs.md) |
+
 ## Quickstart
 
 Baseline defaults to **EmDash CMS** (Node.js + SQLite locally, with optional Cloudflare Workers + D1 + R2 deployment). If you want file-based Markdown with or without a browser editor instead, see [Using Static or Static + Sveltia instead](#using-static-or-static--sveltia-instead).
@@ -265,8 +277,13 @@ Keep working through your assistant once the site is running:
 | You want to… | Ask your assistant |
 | --- | --- |
 | Preview the site | "Start the local preview and give me its URL." |
+| Review & steer live in the Design Canvas | Use the [live Design Canvas prompt](docs/prompt-library.md#opening-the-design-canvas-on-an-existing-site-live-review-loop) for Taste Compass, Settle & Carry, blind remixes, focal points, and fast inner-loop edits. |
+| Share a preview with a client | Use the [Client Review Mode prompt](docs/prompt-library.md#sharing-a-client-review-mode-link---client-share) for a stripped `EN/FR` preview over Cloudflare Tunnel. |
 | Resume unfinished work | "Continue the authorized local build from the current source and handoff, preserve established decisions, and report the preview and remaining acceptance." |
 | Make a day-2 change | Use the [day-2 prompt](docs/prompt-library.md#day-2-change-on-a-live-site) for pages, rebrands, forms, languages, video, maps, opening hours, and analytics. |
+| Lock CMS fields/blocks & guard MCP publishing | Use the [bounded sections and handover governance prompt](docs/prompt-library.md#bounded-cms-sections--post-handover-governance) to wire `SectionBlock`, `SectionMapPanel`, and `handover-policy`. |
+| Sync reusable agency components | Use the [agency pattern packs prompt](docs/prompt-library.md#agency-pattern-packs-patternssync) for `patterns:sync` (`synced` vs `detached`). |
+| Migrate an existing site | Use the [WordPress migration prompt](docs/prompt-library.md#migrate-with-wordpress-dashboard-access) or the [non-WordPress migration prompt](docs/prompt-library.md#non-wordpress-site-migration-site-migration) (`site-migration`). |
 | Check before launch | Use the [pre-launch quality prompt](docs/prompt-library.md#pre-launch-quality-and-launch-readiness-checks) for route weight, accessibility, share images, and launch readiness. |
 | Bring an older site up to date | Use the [existing-site update prompt](docs/prompt-library.md#bringing-an-existing-site-up-to-date) to review and integrate dependencies, skills, and Baseline features. |
 | Redesign an existing site | Use the [redesign prompt](docs/prompt-library.md#significant-redesign-of-an-existing-site), or [rehearse it on a copy first](docs/prompt-library.md#rehearse-the-redesign-on-a-copy-then-take-it-live). |
