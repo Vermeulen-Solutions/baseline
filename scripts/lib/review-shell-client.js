@@ -3408,21 +3408,12 @@
 
   let roundAfterLoadSeq = 0;
   let roundAfterSyncedSeq = 0;
-  const syncRoundAfterLiveState = () => {
+  let roundAfterLoadedRoute = '';
+  const roundAfterPendingVariants = new Set();
+  const applyRoundAfterPostVariantState = () => {
     if (!roundCompareMode || !roundFrameAfter) return;
     const srcAttr = roundFrameAfter.getAttribute('src') || '';
     if (!srcAttr || srcAttr === 'about:blank') return;
-    roundAfterSyncedSeq = roundAfterLoadSeq;
-    postToFrame(roundFrameAfter, { type: 'baseline-review:shell-ready', pane: 'single', hidePins: true });
-    if (stressPreset !== 'real') {
-      postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
-    }
-    if (hasAnyLiveMood()) {
-      postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
-    }
-    for (const [rid, vkey] of selectedByRemix.entries()) {
-      if (vkey) postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
-    }
     if (orderBaseline.length && orderCurrent.length && orderCurrent.some((s, i) => orderBaseline[i]?.selector !== s.selector)) {
       postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'apply-order', order: orderCurrent.map((s) => s.selector) });
     }
@@ -3431,7 +3422,14 @@
         postToFrame(roundFrameAfter, {
           type: 'baseline-review:cmd',
           action: 'apply-tuner',
-          edit: { targetSelector: tc.target, property: tc.property, value: tc.after, unit: '', token: tc.token || '' },
+          edit: {
+            targetSelector: tc.target,
+            property: tc.property,
+            value: tc.after,
+            unit: '',
+            token: tc.token || '',
+            cssValue: tc.token ? String(tc.after) : '',
+          },
         });
       }
     }
@@ -3460,6 +3458,27 @@
       }
     }
   };
+  const syncRoundAfterLiveState = () => {
+    if (!roundCompareMode || !roundFrameAfter) return;
+    const srcAttr = roundFrameAfter.getAttribute('src') || '';
+    if (!srcAttr || srcAttr === 'about:blank') return;
+    roundAfterSyncedSeq = roundAfterLoadSeq;
+    postToFrame(roundFrameAfter, { type: 'baseline-review:shell-ready', pane: 'single', hidePins: true });
+    if (stressPreset !== 'real') {
+      postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+    }
+    if (hasAnyLiveMood()) {
+      postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+    }
+    roundAfterPendingVariants.clear();
+    for (const [rid, vkey] of selectedByRemix.entries()) {
+      if (vkey) {
+        roundAfterPendingVariants.add(rid);
+        postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+      }
+    }
+    applyRoundAfterPostVariantState();
+  };
   if (roundFrameAfter) {
     roundFrameAfter.addEventListener('load', () => {
       if (roundCompareMode && roundAfterSyncedSeq !== roundAfterLoadSeq) {
@@ -3484,10 +3503,18 @@
       if (roundEmptySnap) roundEmptySnap.hidden = false;
       roundFrameBefore.src = 'about:blank';
     }
-    const seq = ++roundAfterLoadSeq;
-    roundAfterSyncedSeq = 0;
-    const curUrl = targetRoute + (targetRoute.includes('?') ? '&' : '?') + '__br_cur=' + encodeURIComponent(String(Date.now()) + '-' + String(seq));
-    roundFrameAfter.src = curUrl;
+    const curAfterSrc = roundFrameAfter.getAttribute('src') || '';
+    const needFreshAfter = !curAfterSrc || curAfterSrc === 'about:blank' || roundAfterLoadedRoute !== targetRoute;
+    if (needFreshAfter) {
+      const seq = ++roundAfterLoadSeq;
+      roundAfterSyncedSeq = 0;
+      roundAfterLoadedRoute = targetRoute;
+      roundAfterPendingVariants.clear();
+      const curUrl = targetRoute + (targetRoute.includes('?') ? '&' : '?') + '__br_cur=' + encodeURIComponent(String(Date.now()) + '-' + String(seq));
+      roundFrameAfter.src = curUrl;
+    } else if (roundAfterSyncedSeq === roundAfterLoadSeq && roundAfterLoadSeq > 0) {
+      syncRoundAfterLiveState();
+    }
     renderRoundDiffTray(round);
   };
 
@@ -3521,6 +3548,9 @@
     if (!enable) {
       if (!roundCompareMode) return;
       roundCompareMode = false;
+      roundAfterLoadedRoute = '';
+      roundAfterSyncedSeq = 0;
+      roundAfterPendingVariants.clear();
       if (roundFrameBefore) roundFrameBefore.src = 'about:blank';
       if (roundFrameAfter) roundFrameAfter.src = 'about:blank';
       if (roundStage) roundStage.hidden = true;
@@ -7353,6 +7383,11 @@
     if (roundFrameAfter && event.source === roundFrameAfter.contentWindow) {
       if (data.type === 'baseline-review:overlay-ready') {
         syncRoundAfterLiveState();
+      } else if (data.type === 'baseline-review:variant-status') {
+        if (data.remixId) roundAfterPendingVariants.delete(data.remixId);
+        if (roundCompareMode && roundAfterPendingVariants.size === 0) {
+          applyRoundAfterPostVariantState();
+        }
       }
       return;
     }
@@ -7553,7 +7588,13 @@
     if (data.type === 'baseline-review:focal-cancel') {
       if (data.reason === 'escape-active') closeFocalInspector({ resetStyles: false });
       else if (data.reason === 'disconnected') {
-        if (focalState && (!data.selector || focalState.selector === data.selector)) {
+        const matchesActive = focalState && (
+          !data.selector
+          || focalState.selector === data.selector
+          || (Number.isInteger(data.imgIndex) && data.imgIndex >= 0 && focalState.imgIndex === data.imgIndex)
+          || (data.src && focalState.src === data.src)
+        );
+        if (matchesActive) {
           closeFocalInspector({ resetStyles: false });
         }
       } else disarmFocalPick();

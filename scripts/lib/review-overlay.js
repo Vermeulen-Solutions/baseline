@@ -2297,12 +2297,13 @@
         return node.querySelector?.('img') || null;
       };
       const allImgs = Array.from(document.querySelectorAll('img')).filter((n) => !n.closest?.('baseline-review-overlay'));
-      const needles = [String(src || '').trim(), String(resolvedSrc || '').trim()].filter(Boolean);
-      const matchesSrc = (img) => {
-        if (!needles.length) return false;
+      const needles = Array.from(new Set([String(resolvedSrc || '').trim(), String(src || '').trim()].filter(Boolean)));
+      const matchesNeedle = (img, needle) => {
+        if (!needle) return false;
         const candidates = [img.getAttribute('data-original-src'), img.getAttribute('src'), img.currentSrc, img.src].filter(Boolean);
-        return needles.some((needle) => candidates.some((c) => c === needle || c.endsWith(needle) || (needle.length >= 40 && c.startsWith(needle))));
+        return candidates.some((c) => c === needle || c.endsWith(needle) || (needle.length >= 40 && c.startsWith(needle)));
       };
+      const matchesSrc = (img) => needles.some((needle) => matchesNeedle(img, needle));
       const pickBest = (nodes) => {
         const imgs = [];
         for (const n of nodes) {
@@ -2311,12 +2312,20 @@
         }
         if (!imgs.length) return null;
         if (imgs.length === 1) return imgs[0];
+        for (const needle of needles) {
+          const byNeedle = imgs.filter((img) => matchesNeedle(img, needle));
+          if (byNeedle.length === 1) return byNeedle[0];
+          if (byNeedle.length > 1) {
+            if (Number.isInteger(imgIndex) && imgIndex >= 0 && imgIndex < allImgs.length && byNeedle.includes(allImgs[imgIndex])) {
+              return allImgs[imgIndex];
+            }
+          }
+        }
         if (Number.isInteger(imgIndex) && imgIndex >= 0 && imgIndex < allImgs.length && imgs.includes(allImgs[imgIndex])) {
           return allImgs[imgIndex];
         }
-        const bySrc = imgs.filter(matchesSrc);
-        if (bySrc.length === 1) return bySrc[0];
-        if (bySrc.length > 1) return bySrc[0];
+        const byAnySrc = imgs.filter(matchesSrc);
+        if (byAnySrc.length) return byAnySrc[0];
         return imgs[0];
       };
       if (selector) {
@@ -3066,6 +3075,8 @@
       if (!this._focalTarget) return;
       if (this._focalTarget.imgEl?.isConnected) return;
       const prevSelector = this._focalTarget.selector || '';
+      const prevSrc = this._focalTarget.src || '';
+      const prevImgIndex = Number.isInteger(this._focalTarget.imgIndex) ? this._focalTarget.imgIndex : -1;
       this._clearFocalOverlay(false);
       if (this._shellHosted) {
         try {
@@ -3074,6 +3085,8 @@
             reason: 'disconnected',
             pane: this._paneName || 'single',
             selector: prevSelector,
+            src: prevSrc,
+            imgIndex: prevImgIndex,
           }, window.location.origin);
         } catch {}
       }

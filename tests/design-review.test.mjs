@@ -4238,14 +4238,17 @@ test('Cycle 3 polish: dynamic --br-scrubber-h pill clearance, 1180px header flex
   assert.doesNotMatch(html, /\.stage-col\[data-scrubber="open"\] \.mode-pill\s*\{\s*bottom:\s*104px;/);
   assert.match(html, /const syncMotionScrubberHeight =/);
 
-  // 2. 1024px header hides brand-title by <= 1180px and switches to non-clipping flex layout <= 1240px
+  // 2. 1024px header hides brand-title by <= 1180px and switches to non-clipping flex layout <= 1240px AFTER base .round-status/.remix-pending rules
   assert.match(html, /@media \(max-width: 1180px\)\s*\{\s*\.brand-title\s*\{\s*display:\s*none;\s*\}\s*\}/);
   assert.match(html, /@media \(max-width: 1240px\)\s*\{[\s\S]*?\.bar\s*\{[\s\S]*?display:\s*flex;/);
+  assert.ok(html.indexOf('.round-status {') < html.indexOf('@media (max-width: 1240px)'), 'Responsive header media queries must follow base .round-status/.remix-pending rules in cascade order');
 
   // 3. Round Wipe Curtain reserves a dedicated 28px footer gutter below iframes and syncs live Current state without __br_nocap=1
   assert.match(html, /\.round-curtain::after\s*\{[\s\S]*?height:\s*28px;/);
   assert.match(html, /\.round-curtain > iframe\s*\{[\s\S]*?height:\s*calc\(100% - 28px\)/);
   assert.match(html, /const syncRoundAfterLiveState =/);
+  assert.match(html, /const applyRoundAfterPostVariantState =/);
+  assert.match(html, /roundAfterLoadedRoute/);
   assert.doesNotMatch(html, /__br_nocap=1&__br_cur=/);
 
   // 4. Focal overlay cleans up on disconnect / variant replacement and passes imgIndex + resolvedSrc for Dual preset sync
@@ -8968,6 +8971,9 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     const svgHero = 'data:image/svg+xml,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#1e293b"/><rect x="0" y="0" width="800" height="160" fill="#334155"/></svg>`,
     );
+    const svgMobileBadge = 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24"><rect width="48" height="24" fill="#64748b"/></svg>`,
+    );
 
     const buildIndexHtml = (heroHeading = 'Kinetic Showcase Opening') => `<!doctype html>
 <html lang="en" data-surface="light">
@@ -9026,6 +9032,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     <section id="chapter-9"><h2>Chapter 09: Colophon</h2><p>Scroll marker section 9.</p></section>
     <section id="chapter-10"><h2>Chapter 10: Closing Credits</h2><p>Scroll marker section 10.</p></section>
   </main>
+  <script>
+    if (window.innerWidth <= 600) {
+      const mobileBadge = document.createElement('img');
+      mobileBadge.src = '${svgMobileBadge}';
+      mobileBadge.alt = 'Mobile header badge';
+      mobileBadge.style.cssText = 'width:32px;height:16px;';
+      document.querySelector('header.site-header')?.prepend(mobileBadge);
+    }
+  </script>
 </body>
 </html>`;
     writeFileSync(path.join(dir, 'index.html'), buildIndexHtml());
@@ -9051,11 +9066,11 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       sectionSelector: '#cards',
       sectionLabel: 'Deeply Nested Photo Cards',
       blind: true,
-      html: '<section class="rmx-cards-b" id="kept-variant-b"><h2>Kept Variant B Showcase</h2><p>Replaced section after Keep B.</p></section>',
+      html: `<section class="rmx-cards-b" id="kept-variant-b"><h2 id="kept-b-heading">Kept Variant B Showcase</h2><p>Replaced section after Keep B.</p><img id="kept-b-photo" src="${svgPhotoB}" alt="Variant B photo" style="width:280px;height:180px;object-fit:cover;display:block;"></section>`,
       css: '.rmx-cards-b { padding: 48px 28px; }',
     });
 
-    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir, noCapture: true });
+    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir, noCapture: true, compareUrl: 'https://example.com' });
     const { chromium } = await import('@playwright/test');
     let browser;
     try {
@@ -9220,11 +9235,20 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       }));
       assert.deepEqual(heroOverlaysAfterRemove, { desk: 0, phone: 0 }, 'DOM removal of active focal image must clean up .focal-overlay and close #focal-card');
 
-      // 3. 1024x768 header check with Rounds + Checks + Mode + status pill all active: zero left/right clipping and zero overlap!
+      // 3. 1024x768 header check under worst-case crowding (Compare + Rounds + Checks + Mode + status + remix-pending + stress label): zero clip, zero pairwise overlap!
       await page.click('#tab-notes');
       await page.click('#send-submit');
       await page.waitForSelector('#round-status:not([hidden]), #remix-pending:not([hidden])');
       await page.waitForSelector('#rounds-btn:not([hidden])');
+      await page.evaluate(() => {
+        const rs = document.getElementById('round-status');
+        rs.hidden = false;
+        document.getElementById('round-status-text').textContent = 'Sent · waiting for agent to finish round';
+        const rp = document.getElementById('remix-pending');
+        rp.hidden = false;
+        document.getElementById('remix-pending-text').textContent = 'Generating 3 variants';
+        document.getElementById('inspect-btn-label').textContent = 'Inspect · Long copy';
+      });
       for (const vp of [{ width: 1180, height: 768 }, { width: 1024, height: 768 }]) {
         await page.setViewportSize(vp);
         await page.waitForTimeout(120);
@@ -9235,18 +9259,31 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           const centerRect = bar.querySelector('.bar-center').getBoundingClientRect();
           const rightRect = bar.querySelector('.bar-right').getBoundingClientRect();
           const brandDisplay = getComputedStyle(bar.querySelector('.brand-title')).display;
-          const controls = Array.from(bar.querySelectorAll('button, .seg, .sse-dot, .brand-title')).filter((el) => {
+          const rsMaxW = getComputedStyle(document.getElementById('round-status')).maxWidth;
+          const items = Array.from(bar.querySelectorAll('.bar-left > *, .bar-center > *, .bar-right > *')).filter((el) => {
             const cs = getComputedStyle(el);
             const r = el.getBoundingClientRect();
             return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
           });
-          const clipped = controls.filter((el) => {
+          const overlaps = [];
+          for (let i = 0; i < items.length; i++) {
+            const a = items[i].getBoundingClientRect();
+            for (let j = i + 1; j < items.length; j++) {
+              const b = items[j].getBoundingClientRect();
+              if (a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5) {
+                overlaps.push(`${items[i].id || items[i].className}<->${items[j].id || items[j].className}`);
+              }
+            }
+          }
+          const clipped = items.filter((el) => {
             const r = el.getBoundingClientRect();
             return r.left < -0.5 || r.right > window.innerWidth + 0.5 || r.bottom > barRect.bottom + 1;
           }).map((el) => ({ id: el.id || el.className, left: Math.round(el.getBoundingClientRect().left), right: Math.round(el.getBoundingClientRect().right) }));
           return {
             barH: Math.round(barRect.height),
             brandDisplay,
+            rsMaxW,
+            overlaps,
             clipped,
             leftOverlapsCenter: leftRect.right > centerRect.left + 1,
             centerOverlapsRight: centerRect.right > rightRect.left + 1,
@@ -9255,14 +9292,22 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         assert.equal(headerGeom.brandDisplay, 'none', `.brand-title must hide at <= 1180px (checked ${vp.width}px)`);
         assert.ok(headerGeom.barH <= 48, `header.bar must stay <= 48px at ${vp.width}px, got ${headerGeom.barH}px`);
         assert.deepEqual(headerGeom.clipped, [], `All header controls must remain 100% inside ${vp.width}px viewport`);
+        assert.deepEqual(headerGeom.overlaps, [], `No header child controls may overlap at ${vp.width}px`);
         assert.equal(headerGeom.leftOverlapsCenter, false, `.bar-left must not overlap .bar-center at ${vp.width}px`);
         assert.equal(headerGeom.centerOverlapsRight, false, `.bar-center must not overlap .bar-right at ${vp.width}px`);
+        if (vp.width === 1024) {
+          assert.equal(headerGeom.rsMaxW, '84px', '.round-status max-width must cascade cleanly to 84px at 1024px');
+        }
       }
+      await page.evaluate(() => {
+        document.getElementById('remix-pending').hidden = true;
+        document.getElementById('inspect-btn-label').textContent = 'Inspect';
+      });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(120);
 
       // 4. Round Wipe Curtain: unobstructed footer badges below iframes (zero hero copy overlap with diff tray open)
-      //    AND #round-frame-after (Current) reflects live page state (mounted Keep B variant + live Tune dark --color-page + fresh disk edit)!
+      //    AND #round-frame-after (Current) reflects live page state (mounted Keep B variant + post-variant copy & focal edits + live Tune dark --color-page + fresh disk edit)!
       await page.click('#tune-toggle');
       await page.waitForSelector('#mood-colors input[aria-label="--color-page"]');
       await page.evaluate(() => {
@@ -9273,12 +9318,46 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForTimeout(120);
       await page.click('#tune-close');
 
+      // Also pick focal on #kept-b-photo inside Variant B and add an open copy edit on #kept-b-heading inside Variant B
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('kept-b-photo')?.scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(80);
+      const keptBPhotoBox = await page.frameLocator('#dual-frame-desktop').locator('#kept-b-photo').boundingBox();
+      await page.mouse.click(keptBPhotoBox.x + keptBPhotoBox.width / 2, keptBPhotoBox.y + keptBPhotoBox.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+      await page.click('#focal-presets button[data-focal-preset="25,50"]');
+      await page.waitForTimeout(100);
+      await page.evaluate(async () => {
+        await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            page: '/',
+            kind: 'copy',
+            selector: '#kept-b-heading',
+            text: 'Update Variant B heading copy',
+            copyChanges: [{ selector: '#kept-b-heading', before: 'Kept Variant B Showcase', after: 'Synced Variant B Live Headline' }],
+          }),
+        });
+      });
+      await page.click('#tab-notes');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length >= 2);
+
       await page.click('#rounds-btn');
       await page.waitForSelector('#round-stage:not([hidden])');
       await page.selectOption('#round-select', 'round-1');
       await page.waitForFunction(() => {
         const aDoc = document.getElementById('round-frame-after')?.contentDocument;
-        return Boolean(aDoc?.getElementById('kept-variant-b') && aDoc?.getElementById('__br-mood'));
+        return Boolean(
+          aDoc?.getElementById('kept-variant-b')
+          && aDoc?.getElementById('__br-mood')
+          && aDoc?.getElementById('kept-b-heading')?.textContent?.trim() === 'Synced Variant B Live Headline'
+          && aDoc?.getElementById('kept-b-photo')?.style?.objectPosition === '25% 50%'
+        );
       }, { timeout: 10000 });
 
       const roundCheck = await page.evaluate(() => {
@@ -9298,6 +9377,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           badgesBelowIframes: b1.top >= afterF.bottom - 1 && b2.top >= afterF.bottom - 1,
           badgesInsideCurtain: b1.bottom <= cur.bottom + 1 && b2.bottom <= cur.bottom + 1 && b1.top > cur.top + cur.height / 2,
           afterHasKeptB: Boolean(aDoc.getElementById('kept-variant-b')),
+          afterVariantCopy: aDoc.getElementById('kept-b-heading')?.textContent?.trim() || '',
+          afterVariantFocal: aDoc.getElementById('kept-b-photo')?.style?.objectPosition || '',
           afterBg: aWin.getComputedStyle(aDoc.body).backgroundColor,
           afterToolbarHidden: !aOv || aOv.shadowRoot?.querySelector('.toolbar')?.hidden === true,
           afterPinsHidden: !aOv || aOv.shadowRoot?.querySelector('.pins')?.hidden === true,
@@ -9309,6 +9390,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(roundCheck.badgesBelowIframes, true, 'Round N and Current badges must sit strictly below iframes with zero overlap on hero copy');
       assert.equal(roundCheck.badgesInsideCurtain, true, 'Round N and Current badges must stay cleanly tucked inside #round-curtain bottom gutter');
       assert.equal(roundCheck.afterHasKeptB, true, 'Current curtain iframe must reflect mounted Keep B variant');
+      assert.equal(roundCheck.afterVariantCopy, 'Synced Variant B Live Headline', 'Current curtain iframe must preserve open copy edits inside async-mounted variants');
+      assert.equal(roundCheck.afterVariantFocal, '25% 50%', 'Current curtain iframe must preserve live focal edits inside async-mounted variants');
       assert.equal(roundCheck.afterBg, 'rgb(24, 24, 27)', 'Current curtain iframe must reflect live tuned dark --color-page (#18181b)');
       assert.equal(roundCheck.afterToolbarHidden, true, 'Current curtain iframe must keep overlay toolbar hidden');
       assert.equal(roundCheck.afterPinsHidden, true, 'Current curtain iframe must keep overlay pins hidden');
