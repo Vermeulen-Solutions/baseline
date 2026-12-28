@@ -150,11 +150,11 @@
     "review:capture-sections": "node scripts/capture-sections.mjs"
   },
   "dependencies": {
-    "@astrojs/node": "11.2.1",
-    "@astrojs/react": "7.1.10",
+    "@astrojs/node": "11.2.2",
+    "@astrojs/react": "7.1.11",
     "@cloudflare/kumo": "2.19.0",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.5.2",
+    "astro": "7.5.3",
     "emdash": "1.8.0",
     "photoswipe": "^5.4.4",
     "react": "19.3.1",
