@@ -4229,6 +4229,36 @@ test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTie
   }
 });
 
+test('Cycle 3 polish: dynamic --br-scrubber-h pill clearance, 1180px header flex bar, Round curtain footer gutter + live Current sync, and focal disconnect cleanup', () => {
+  const html = renderReviewShell({ path: '/', dual: true });
+  const overlayJs = readFileSync(path.resolve('scripts/lib/review-overlay.js'), 'utf8');
+
+  // 1. Dynamic --br-scrubber-h tracking replaces fixed 72px/104px offsets
+  assert.match(html, /\.stage-col\[data-scrubber="open"\] \.mode-pill\s*\{[\s\S]*?bottom:\s*calc\(var\(--br-scrubber-h/);
+  assert.doesNotMatch(html, /\.stage-col\[data-scrubber="open"\] \.mode-pill\s*\{\s*bottom:\s*104px;/);
+  assert.match(html, /const syncMotionScrubberHeight =/);
+
+  // 2. 1024px header hides brand-title by <= 1180px and switches to non-clipping flex layout <= 1240px AFTER base .round-status/.remix-pending rules
+  assert.match(html, /@media \(max-width: 1180px\)\s*\{\s*\.brand-title\s*\{\s*display:\s*none;\s*\}\s*\}/);
+  assert.match(html, /@media \(max-width: 1240px\)\s*\{[\s\S]*?\.bar\s*\{[\s\S]*?display:\s*flex;/);
+  assert.ok(html.indexOf('.round-status {') < html.indexOf('@media (max-width: 1240px)'), 'Responsive header media queries must follow base .round-status/.remix-pending rules in cascade order');
+
+  // 3. Round Wipe Curtain reserves a dedicated 28px footer gutter below iframes and syncs live Current state without __br_nocap=1
+  assert.match(html, /\.round-curtain::after\s*\{[\s\S]*?height:\s*28px;/);
+  assert.match(html, /\.round-curtain > iframe\s*\{[\s\S]*?height:\s*calc\(100% - 28px\)/);
+  assert.match(html, /const syncRoundAfterLiveState =/);
+  assert.match(html, /const applyRoundAfterPostVariantState =/);
+  assert.match(html, /roundAfterLoadedRoute/);
+  assert.doesNotMatch(html, /__br_nocap=1&__br_cur=/);
+
+  // 4. Focal overlay cleans up on disconnect / variant replacement and passes imgIndex + resolvedSrc for Dual preset sync
+  assert.match(overlayJs, /_reconcileFocalTarget\(\)/);
+  assert.match(overlayJs, /_observeFocalDisconnection\(\)/);
+  assert.match(overlayJs, /reason:\s*'disconnected'/);
+  assert.match(html, /data\.reason === 'disconnected'/);
+  assert.match(html, /clearAllSelections\(\)/);
+});
+
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   test('browser: review shell splitters and overlay IME/drag interactions behave reliably', { timeout: 60000 }, async () => {
@@ -8903,6 +8933,486 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
       const roErrors = consoleErrors.filter((msg) => /ResizeObserver loop/i.test(msg));
       assert.deepEqual(roErrors, [], `Unexpected ResizeObserver console error: ${roErrors.join('; ')}`);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('browser: Cycle 3 polish — focal disconnect cleanup on Keep B & DOM removal + Dual preset sync + selection clear, multi-row Motion Scrubber >= 10px pill gap, 1024px header zero clip with Rounds+Checks+Mode, and Round Wipe Curtain unobstructed footer badges + live Current sync', { timeout: 90000 }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-c3-browser-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '# Cycle 3 Showcase Fixture',
+      '',
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial Paper',
+      '- **Narrative Metaphor:** Kinetic showcase monograph',
+      '- **Typography Pairing:** Display: Georgia; Body: system-ui',
+      '- **Motion Tier:** impression — "multi-section scroll choreography with GSAP"',
+      '- **Token Physics:**',
+      '  - Canvas: warm cream #f6f2ea',
+      '  - Action/Accent: deep pine #1f5c4a',
+      '  - Borders: warm stone #d8d0c3',
+      '  - Spatial Density: balanced',
+      '- **Site Anti-Patterns:** Generic gradients; Stock cards',
+    ].join('\n'));
+
+    // > 400-char SVG data URI to also verify long-src fallback matching across Dual panes
+    const padComment = 'x'.repeat(300);
+    const svgPhotoA = 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><!--${padComment}--><rect width="600" height="400" fill="#0f172a"/><circle cx="180" cy="180" r="90" fill="#38bdf8"/></svg>`,
+    );
+    const svgPhotoB = 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><!--${padComment}--><rect width="600" height="400" fill="#1c1917"/><circle cx="300" cy="120" r="95" fill="#f59e0b"/></svg>`,
+    );
+    const svgHero = 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#1e293b"/><rect x="0" y="0" width="800" height="160" fill="#334155"/></svg>`,
+    );
+    const svgMobileBadge = 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24"><rect width="48" height="24" fill="#64748b"/></svg>`,
+    );
+
+    const buildIndexHtml = (heroHeading = 'Kinetic Showcase Opening') => `<!doctype html>
+<html lang="en" data-surface="light">
+<head><meta charset="utf-8"><title>Cycle 3 Polish Fixture</title>
+<style>
+  :root {
+    --color-page: #f6f2ea;
+    --color-surface: #ece6da;
+    --color-border: #d8d0c3;
+    --color-text: #1c1917;
+    --color-muted: #57534e;
+    --color-action: #1f5c4a;
+    --color-on-action: #ffffff;
+    --color-link: #1f5c4a;
+    --radius-card: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: system-ui, sans-serif; }
+  header.site-header { display: flex; justify-content: space-between; padding: 14px 28px; border-bottom: 1px solid var(--color-border); background: var(--color-page); }
+  main > section { padding: 48px 28px; min-height: 360px; border-bottom: 1px solid var(--color-border); background: var(--color-page); }
+  .hero-photo { width: 100%; max-width: 560px; height: 220px; object-fit: cover; display: block; border-radius: 8px; }
+  .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .card { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); overflow: hidden; }
+  .card-media { aspect-ratio: 3 / 2; overflow: hidden; }
+  .card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card-body { padding: 14px; }
+</style>
+</head>
+<body>
+  <header class="site-header"><a href="/">Showcase</a><nav><a href="#cards">Cards</a></nav></header>
+  <main>
+    <section id="hero">
+      <h1 id="hero-h1">${heroHeading}</h1>
+      <p id="hero-copy">Full-height opening narrative copy that sits near the bottom of the curtain viewport when diff tray is open.</p>
+      <img id="hero-photo" class="hero-photo" src="${svgHero}" alt="Hero architectural frame">
+    </section>
+    <section id="cards">
+      <h2>Deeply Nested Photo Cards</h2>
+      <div class="l1"><div class="l2"><div class="l3"><div class="l4"><div class="l5"><div class="card-grid">
+        <article class="card">
+          <div class="l6"><div class="l7"><div class="card-media"><picture><img src="${svgPhotoA}" alt="First nested card"></picture></div></div></div>
+          <div class="card-body"><h3>First Card</h3><p>Sibling card with identical deep structure.</p></div>
+        </article>
+        <article class="card">
+          <div class="l6"><div class="l7"><div class="card-media"><picture><img src="${svgPhotoB}" alt="Second nested card"></picture></div></div></div>
+          <div class="card-body"><h3>Second Card</h3><p>Target photo for Dual preset sync and Keep B swap.</p></div>
+        </article>
+      </div></div></div></div></div></div>
+    </section>
+    <section id="chapter-3"><h2>Chapter 03: Material Grain</h2><p>Scroll marker section 3.</p></section>
+    <section id="chapter-4"><h2>Chapter 04: Tactile Ledger</h2><p>Scroll marker section 4.</p></section>
+    <section id="chapter-5"><h2>Chapter 05: Spatial Rhythm</h2><p>Scroll marker section 5.</p></section>
+    <section id="chapter-6"><h2>Chapter 06: Typographic Scale</h2><p>Scroll marker section 6.</p></section>
+    <section id="chapter-7"><h2>Chapter 07: Kinetic Runway</h2><p>Scroll marker section 7.</p></section>
+    <section id="chapter-8"><h2>Chapter 08: Archival Index</h2><p>Scroll marker section 8.</p></section>
+    <section id="chapter-9"><h2>Chapter 09: Colophon</h2><p>Scroll marker section 9.</p></section>
+    <section id="chapter-10"><h2>Chapter 10: Closing Credits</h2><p>Scroll marker section 10.</p></section>
+  </main>
+  <script>
+    if (window.innerWidth <= 600) {
+      const mobileBadge = document.createElement('img');
+      mobileBadge.src = '${svgMobileBadge}';
+      mobileBadge.alt = 'Mobile header badge';
+      mobileBadge.style.cssText = 'width:32px;height:16px;';
+      document.querySelector('header.site-header')?.prepend(mobileBadge);
+    }
+  </script>
+</body>
+</html>`;
+    writeFileSync(path.join(dir, 'index.html'), buildIndexHtml());
+
+    publishVariant({
+      storeDir: dir,
+      id: 'r-cards',
+      key: 'a',
+      label: 'Editorial Grid A',
+      route: '/',
+      sectionSelector: '#cards',
+      sectionLabel: 'Deeply Nested Photo Cards',
+      blind: true,
+      html: '<section class="rmx-cards-a"><h2>Replaced Cards A</h2><p>Variant A copy without original photo.</p></section>',
+      css: '.rmx-cards-a { padding: 48px 28px; }',
+    });
+    publishVariant({
+      storeDir: dir,
+      id: 'r-cards',
+      key: 'b',
+      label: 'Editorial Grid B',
+      route: '/',
+      sectionSelector: '#cards',
+      sectionLabel: 'Deeply Nested Photo Cards',
+      blind: true,
+      html: `<section class="rmx-cards-b" id="kept-variant-b"><h2 id="kept-b-heading">Kept Variant B Showcase</h2><p>Replaced section after Keep B.</p><img id="kept-b-photo" src="${svgPhotoB}" alt="Variant B photo" style="width:280px;height:180px;object-fit:cover;display:block;"></section>`,
+      css: '.rmx-cards-b { padding: 48px 28px; }',
+    });
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir, noCapture: true, compareUrl: 'https://example.com' });
+    const { chromium } = await import('@playwright/test');
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const pageErrors = [];
+      const consoleErrors = [];
+      page.on('pageerror', (e) => pageErrors.push(String(e)));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+
+      await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'load' });
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('cards')
+        && document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('cards')
+      ));
+
+      // 1. Multi-row Motion Scrubber (>= 10 markers) maintains >= 10px gap below .mode-pill at 1440x900 AND 1024x768
+      await page.waitForSelector('#motion-scrubber:not([hidden])');
+      await page.waitForFunction(() => document.querySelectorAll('#scrubber-markers .scrubber-mark').length >= 10);
+      for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(180);
+        const spacing = await page.evaluate(() => {
+          const scrubber = document.getElementById('motion-scrubber');
+          const pill = document.getElementById('mode-pill');
+          const stageCol = document.getElementById('stage-col');
+          const sr = scrubber.getBoundingClientRect();
+          const pr = pill.getBoundingClientRect();
+          const cssVarH = parseFloat(getComputedStyle(stageCol).getPropertyValue('--br-scrubber-h')) || 0;
+          const clipped = Array.from(document.querySelectorAll('#scrubber-markers .scrubber-mark')).filter((m) => {
+            const mr = m.getBoundingClientRect();
+            return mr.right > sr.right + 1 || mr.left < sr.left - 1;
+          }).length;
+          return {
+            scrubberH: Math.round(sr.height),
+            cssVarH: Math.round(cssVarH),
+            gap: Math.round((sr.top - pr.bottom) * 10) / 10,
+            clipped,
+          };
+        });
+        assert.ok(Math.abs(spacing.scrubberH - spacing.cssVarH) <= 2, `--br-scrubber-h (${spacing.cssVarH}) must track live #motion-scrubber height (${spacing.scrubberH}) at ${vp.width}x${vp.height}`);
+        assert.ok(spacing.gap >= 10, `.mode-pill must stay >= 10px above multi-row #motion-scrubber at ${vp.width}x${vp.height}, got ${spacing.gap}px (scrubberH=${spacing.scrubberH})`);
+        assert.equal(spacing.clipped, 0, `Scrubber markers must not clip horizontally at ${vp.width}x${vp.height}`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(120);
+
+      // 2. Focal presets reliably update inline object-position in BOTH 1440px and 390px panes on deeply-nested 2nd card photo,
+      //    Save focal note clears stray text selection, and Keep B / DOM replacement removes .focal-overlay & closes #focal-card!
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      await page.evaluate(() => {
+        const imgs = document.getElementById('dual-frame-desktop').contentDocument.querySelectorAll('#cards img');
+        imgs[1]?.scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(100);
+      const secondCardImgBox = await page.frameLocator('#dual-frame-desktop').locator('#cards img').nth(1).boundingBox();
+      await page.mouse.click(secondCardImgBox.x + secondCardImgBox.width / 2, secondCardImgBox.y + secondCardImgBox.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+
+      for (const [preset, expected] of [
+        ['50,25', '50% 25%'],
+        ['25,50', '25% 50%'],
+        ['75,50', '75% 50%'],
+        ['50,50', '50% 50%'],
+        ['50,25', '50% 25%'],
+      ]) {
+        await page.click(`#focal-presets button[data-focal-preset="${preset}"]`);
+        await page.waitForFunction((exp) => {
+          const dImgs = document.getElementById('dual-frame-desktop')?.contentDocument?.querySelectorAll('#cards img');
+          const pImgs = document.getElementById('dual-frame-phone')?.contentDocument?.querySelectorAll('#cards img');
+          return dImgs?.[1]?.style?.objectPosition === exp && pImgs?.[1]?.style?.objectPosition === exp;
+        }, expected, { timeout: 5000 });
+        const positions = await page.evaluate(() => {
+          const dImgs = document.getElementById('dual-frame-desktop').contentDocument.querySelectorAll('#cards img');
+          const pImgs = document.getElementById('dual-frame-phone').contentDocument.querySelectorAll('#cards img');
+          return {
+            coord: document.getElementById('focal-coord')?.textContent?.trim(),
+            desk0: dImgs[0]?.style?.objectPosition || '',
+            desk1: dImgs[1]?.style?.objectPosition || '',
+            phone0: pImgs[0]?.style?.objectPosition || '',
+            phone1: pImgs[1]?.style?.objectPosition || '',
+          };
+        });
+        assert.equal(positions.coord, `focus="${expected}"`);
+        assert.equal(positions.desk1, expected, `1440px pane 2nd card photo must update to ${expected}`);
+        assert.equal(positions.phone1, expected, `390px pane 2nd card photo must update to ${expected}`);
+        assert.equal(positions.desk0, '', '1st card sibling photo must not be overwritten when selector is deeply nested');
+        assert.equal(positions.phone0, '', '390px 1st card sibling photo must not be overwritten');
+      }
+
+      // Create stray text selection in both shell and iframe, then click Save focal note -> both selections must clear!
+      await page.evaluate(() => {
+        const shellTarget = document.getElementById('focal-coord');
+        const r1 = document.createRange();
+        r1.selectNodeContents(shellTarget);
+        const s1 = window.getSelection();
+        s1.removeAllRanges();
+        s1.addRange(r1);
+        const ifrDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        const ifrWin = document.getElementById('dual-frame-desktop').contentWindow;
+        const h1 = ifrDoc.getElementById('hero-h1');
+        const r2 = ifrDoc.createRange();
+        r2.selectNodeContents(h1);
+        const s2 = ifrWin.getSelection();
+        s2.removeAllRanges();
+        s2.addRange(r2);
+      });
+      await page.click('#focal-save');
+      await page.waitForFunction(() => document.getElementById('focal-save')?.textContent?.includes('Saved'));
+      const selAfterSave = await page.evaluate(() => ({
+        shellCollapsed: Boolean(window.getSelection()?.isCollapsed ?? true),
+        frameCollapsed: Boolean(document.getElementById('dual-frame-desktop').contentWindow.getSelection()?.isCollapsed ?? true),
+      }));
+      assert.equal(selAfterSave.shellCollapsed, true, 'Save focal note must clear stray shell text selection');
+      assert.equal(selAfterSave.frameCollapsed, true, 'Save focal note must clear stray iframe text selection');
+
+      // Confirm .focal-overlay is currently active in both Dual panes before Keep B
+      const overlaysBeforeKeep = await page.evaluate(() => ({
+        desk: Boolean(document.getElementById('dual-frame-desktop').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('.focal-overlay')),
+        phone: Boolean(document.getElementById('dual-frame-phone').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelector('.focal-overlay')),
+      }));
+      assert.deepEqual(overlaysBeforeKeep, { desk: true, phone: true });
+
+      // Keep B from Remix 3-up Compare replaces #cards -> .focal-overlay must vanish in BOTH panes and #focal-card must close!
+      await page.click('#tab-remix');
+      await page.click('#variant-compare-btn');
+      await page.waitForSelector('#remix-compare-grid [data-compare-keep="b"]');
+      await page.click('#remix-compare-grid [data-compare-keep="b"]');
+      await page.waitForSelector('#remix-compare-stage', { state: 'hidden' });
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('kept-variant-b')));
+      await page.waitForSelector('#focal-card', { state: 'hidden' });
+      const overlaysAfterKeep = await page.evaluate(() => ({
+        desk: document.getElementById('dual-frame-desktop').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelectorAll('.focal-overlay').length || 0,
+        phone: document.getElementById('dual-frame-phone').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelectorAll('.focal-overlay').length || 0,
+      }));
+      assert.deepEqual(overlaysAfterKeep, { desk: 0, phone: 0 }, 'Replacing section via Keep B must remove stale .focal-overlay in both panes');
+
+      // Also verify arbitrary DOM removal of an active focal image triggers MutationObserver cleanup
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('hero-photo').scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(80);
+      const heroImgBox = await page.frameLocator('#dual-frame-desktop').locator('#hero-photo').boundingBox();
+      await page.mouse.click(heroImgBox.x + heroImgBox.width / 2, heroImgBox.y + heroImgBox.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('hero-photo')?.remove();
+      });
+      await page.waitForSelector('#focal-card', { state: 'hidden' });
+      const heroOverlaysAfterRemove = await page.evaluate(() => ({
+        desk: document.getElementById('dual-frame-desktop').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelectorAll('.focal-overlay').length || 0,
+        phone: document.getElementById('dual-frame-phone').contentDocument.querySelector('baseline-review-overlay')?.shadowRoot?.querySelectorAll('.focal-overlay').length || 0,
+      }));
+      assert.deepEqual(heroOverlaysAfterRemove, { desk: 0, phone: 0 }, 'DOM removal of active focal image must clean up .focal-overlay and close #focal-card');
+
+      // 3. 1024x768 header check under worst-case crowding (Compare + Rounds + Checks + Mode + status + remix-pending + stress label): zero clip, zero pairwise overlap!
+      await page.click('#tab-notes');
+      await page.click('#send-submit');
+      await page.waitForSelector('#round-status:not([hidden]), #remix-pending:not([hidden])');
+      await page.waitForSelector('#rounds-btn:not([hidden])');
+      await page.evaluate(() => {
+        const rs = document.getElementById('round-status');
+        rs.hidden = false;
+        document.getElementById('round-status-text').textContent = 'Sent · waiting for agent to finish round';
+        const rp = document.getElementById('remix-pending');
+        rp.hidden = false;
+        document.getElementById('remix-pending-text').textContent = 'Generating 3 variants';
+        document.getElementById('inspect-btn-label').textContent = 'Inspect · Long copy';
+      });
+      for (const vp of [{ width: 1180, height: 768 }, { width: 1024, height: 768 }]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(120);
+        const headerGeom = await page.evaluate(() => {
+          const bar = document.querySelector('header.bar');
+          const barRect = bar.getBoundingClientRect();
+          const leftRect = bar.querySelector('.bar-left').getBoundingClientRect();
+          const centerRect = bar.querySelector('.bar-center').getBoundingClientRect();
+          const rightRect = bar.querySelector('.bar-right').getBoundingClientRect();
+          const brandDisplay = getComputedStyle(bar.querySelector('.brand-title')).display;
+          const rsMaxW = getComputedStyle(document.getElementById('round-status')).maxWidth;
+          const items = Array.from(bar.querySelectorAll('.bar-left > *, .bar-center > *, .bar-right > *')).filter((el) => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+          });
+          const overlaps = [];
+          for (let i = 0; i < items.length; i++) {
+            const a = items[i].getBoundingClientRect();
+            for (let j = i + 1; j < items.length; j++) {
+              const b = items[j].getBoundingClientRect();
+              if (a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5) {
+                overlaps.push(`${items[i].id || items[i].className}<->${items[j].id || items[j].className}`);
+              }
+            }
+          }
+          const clipped = items.filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left < -0.5 || r.right > window.innerWidth + 0.5 || r.bottom > barRect.bottom + 1;
+          }).map((el) => ({ id: el.id || el.className, left: Math.round(el.getBoundingClientRect().left), right: Math.round(el.getBoundingClientRect().right) }));
+          return {
+            barH: Math.round(barRect.height),
+            brandDisplay,
+            rsMaxW,
+            overlaps,
+            clipped,
+            leftOverlapsCenter: leftRect.right > centerRect.left + 1,
+            centerOverlapsRight: centerRect.right > rightRect.left + 1,
+          };
+        });
+        assert.equal(headerGeom.brandDisplay, 'none', `.brand-title must hide at <= 1180px (checked ${vp.width}px)`);
+        assert.ok(headerGeom.barH <= 48, `header.bar must stay <= 48px at ${vp.width}px, got ${headerGeom.barH}px`);
+        assert.deepEqual(headerGeom.clipped, [], `All header controls must remain 100% inside ${vp.width}px viewport`);
+        assert.deepEqual(headerGeom.overlaps, [], `No header child controls may overlap at ${vp.width}px`);
+        assert.equal(headerGeom.leftOverlapsCenter, false, `.bar-left must not overlap .bar-center at ${vp.width}px`);
+        assert.equal(headerGeom.centerOverlapsRight, false, `.bar-center must not overlap .bar-right at ${vp.width}px`);
+        if (vp.width === 1024) {
+          assert.equal(headerGeom.rsMaxW, '84px', '.round-status max-width must cascade cleanly to 84px at 1024px');
+        }
+      }
+      await page.evaluate(() => {
+        document.getElementById('remix-pending').hidden = true;
+        document.getElementById('inspect-btn-label').textContent = 'Inspect';
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(120);
+
+      // 4. Round Wipe Curtain: unobstructed footer badges below iframes (zero hero copy overlap with diff tray open)
+      //    AND #round-frame-after (Current) reflects live page state (mounted Keep B variant + post-variant copy & focal edits + live Tune dark --color-page + fresh disk edit)!
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#mood-colors input[aria-label="--color-page"]');
+      await page.evaluate(() => {
+        const inp = document.querySelector('#mood-colors input[aria-label="--color-page"]');
+        inp.value = '#18181b';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForTimeout(120);
+      await page.click('#tune-close');
+
+      // Also pick focal on #kept-b-photo inside Variant B and add an open copy edit on #kept-b-heading inside Variant B
+      await page.click('#inspect-btn');
+      await page.click('#inspect-focal-btn');
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.querySelector('baseline-review-overlay')?._focalPickMode === true);
+      await page.evaluate(() => {
+        document.getElementById('dual-frame-desktop').contentDocument.getElementById('kept-b-photo')?.scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(80);
+      const keptBPhotoBox = await page.frameLocator('#dual-frame-desktop').locator('#kept-b-photo').boundingBox();
+      await page.mouse.click(keptBPhotoBox.x + keptBPhotoBox.width / 2, keptBPhotoBox.y + keptBPhotoBox.height / 2);
+      await page.waitForSelector('#focal-card:not([hidden])');
+      await page.click('#focal-presets button[data-focal-preset="25,50"]');
+      await page.waitForTimeout(100);
+      await page.evaluate(async () => {
+        await fetch('/__review/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            page: '/',
+            kind: 'copy',
+            selector: '#kept-b-heading',
+            text: 'Update Variant B heading copy',
+            copyChanges: [{ selector: '#kept-b-heading', before: 'Kept Variant B Showcase', after: 'Synced Variant B Live Headline' }],
+          }),
+        });
+      });
+      await page.click('#tab-notes');
+      await page.waitForFunction(() => document.querySelectorAll('#notes-list .note-card').length >= 2);
+
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      await page.selectOption('#round-select', 'round-1');
+      await page.waitForFunction(() => {
+        const aDoc = document.getElementById('round-frame-after')?.contentDocument;
+        return Boolean(
+          aDoc?.getElementById('kept-variant-b')
+          && aDoc?.getElementById('__br-mood')
+          && aDoc?.getElementById('kept-b-heading')?.textContent?.trim() === 'Synced Variant B Live Headline'
+          && aDoc?.getElementById('kept-b-photo')?.style?.objectPosition === '25% 50%'
+        );
+      }, { timeout: 10000 });
+
+      const roundCheck = await page.evaluate(() => {
+        const cur = document.getElementById('round-curtain').getBoundingClientRect();
+        const beforeF = document.getElementById('round-frame-before').getBoundingClientRect();
+        const afterF = document.getElementById('round-frame-after').getBoundingClientRect();
+        const b1 = document.getElementById('round-badge-before').getBoundingClientRect();
+        const b2 = document.querySelector('#round-curtain .compare-badge--right').getBoundingClientRect();
+        const trayVisible = !document.getElementById('round-diff-tray').hidden;
+        const aDoc = document.getElementById('round-frame-after').contentDocument;
+        const aWin = document.getElementById('round-frame-after').contentWindow;
+        const aOv = aDoc.querySelector('baseline-review-overlay');
+        return {
+          trayVisible,
+          sameWidth: Math.round(beforeF.width) === Math.round(afterF.width),
+          sameHeight: Math.round(beforeF.height) === Math.round(afterF.height),
+          badgesBelowIframes: b1.top >= afterF.bottom - 1 && b2.top >= afterF.bottom - 1,
+          badgesInsideCurtain: b1.bottom <= cur.bottom + 1 && b2.bottom <= cur.bottom + 1 && b1.top > cur.top + cur.height / 2,
+          afterHasKeptB: Boolean(aDoc.getElementById('kept-variant-b')),
+          afterVariantCopy: aDoc.getElementById('kept-b-heading')?.textContent?.trim() || '',
+          afterVariantFocal: aDoc.getElementById('kept-b-photo')?.style?.objectPosition || '',
+          afterBg: aWin.getComputedStyle(aDoc.body).backgroundColor,
+          afterToolbarHidden: !aOv || aOv.shadowRoot?.querySelector('.toolbar')?.hidden === true,
+          afterPinsHidden: !aOv || aOv.shadowRoot?.querySelector('.pins')?.hidden === true,
+        };
+      });
+      assert.equal(roundCheck.trayVisible, true, '#round-diff-tray should be open');
+      assert.equal(roundCheck.sameWidth, true, '#round-frame-before and #round-frame-after must match width');
+      assert.equal(roundCheck.sameHeight, true, '#round-frame-before and #round-frame-after must match height');
+      assert.equal(roundCheck.badgesBelowIframes, true, 'Round N and Current badges must sit strictly below iframes with zero overlap on hero copy');
+      assert.equal(roundCheck.badgesInsideCurtain, true, 'Round N and Current badges must stay cleanly tucked inside #round-curtain bottom gutter');
+      assert.equal(roundCheck.afterHasKeptB, true, 'Current curtain iframe must reflect mounted Keep B variant');
+      assert.equal(roundCheck.afterVariantCopy, 'Synced Variant B Live Headline', 'Current curtain iframe must preserve open copy edits inside async-mounted variants');
+      assert.equal(roundCheck.afterVariantFocal, '25% 50%', 'Current curtain iframe must preserve live focal edits inside async-mounted variants');
+      assert.equal(roundCheck.afterBg, 'rgb(24, 24, 27)', 'Current curtain iframe must reflect live tuned dark --color-page (#18181b)');
+      assert.equal(roundCheck.afterToolbarHidden, true, 'Current curtain iframe must keep overlay toolbar hidden');
+      assert.equal(roundCheck.afterPinsHidden, true, 'Current curtain iframe must keep overlay pins hidden');
+
+      // Exit curtain -> unloads frames cleanly; edit disk HTML without bumping store revision -> reopen curtain -> Current shows fresh disk HTML!
+      await page.click('#round-exit-btn');
+      await page.waitForSelector('#round-stage', { state: 'hidden' });
+      const unloadedSrcs = await page.evaluate(() => ({
+        before: document.getElementById('round-frame-before').getAttribute('src'),
+        after: document.getElementById('round-frame-after').getAttribute('src'),
+      }));
+      assert.deepEqual(unloadedSrcs, { before: 'about:blank', after: 'about:blank' }, 'Exiting Round curtain must unload both curtain iframes');
+
+      writeFileSync(path.join(dir, 'index.html'), buildIndexHtml('Live Disk Headline After Edit'));
+      await page.click('#rounds-btn');
+      await page.waitForSelector('#round-stage:not([hidden])');
+      await page.waitForFunction(() => document.getElementById('round-frame-after')?.contentDocument?.getElementById('hero-h1')?.textContent?.trim() === 'Live Disk Headline After Edit', { timeout: 10000 });
+      await page.click('#round-exit-btn');
+
+      assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
+      assert.deepEqual(consoleErrors, [], `Unexpected console.error: ${consoleErrors.join('; ')}`);
     } finally {
       await browser?.close();
       server.closeAllConnections?.();
