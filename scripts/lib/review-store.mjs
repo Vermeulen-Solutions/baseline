@@ -20,6 +20,10 @@ export const QUICK_TAGS = Object.freeze([
 const ALLOWED_TAGS = new Set(QUICK_TAGS.map((item) => item.id));
 export const ALLOWED_DIRECTIONS = new Set(['approve', 'on_track', 'refine', 'rethink']);
 export const ALLOWED_STATUSES = new Set(['open', 'acknowledged', 'resolved', 'dismissed']);
+export const CLIENT_ALLOWED_COMMENT_KINDS = Object.freeze(['element', 'region', 'copy', 'site']);
+export const CLIENT_ALLOWED_DIRECTIONS = Object.freeze(['approve', 'refine']);
+const CLIENT_ALLOWED_COMMENT_KIND_SET = new Set(CLIENT_ALLOWED_COMMENT_KINDS);
+const CLIENT_ALLOWED_DIRECTION_SET = new Set(CLIENT_ALLOWED_DIRECTIONS);
 const ALLOWED_INTERACTION_STATES = new Set([':hover', ':focus', ':focus-visible', ':active']);
 
 export function isActiveStatus(status) {
@@ -357,6 +361,9 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
     const vp = comment.viewport ? ` @ ${comment.viewport.width}×${comment.viewport.height}` : '';
     const paneTag = comment.pane ? ` [${comment.pane}]` : '';
     const scopeTag = comment.kind === 'site' || comment.scope === 'shared' ? ' [shared]' : '';
+    const authorTag = comment.author === 'client'
+      ? (comment.authorName ? ` [client: ${comment.authorName}]` : ' [client]')
+      : '';
     const scrollTag = Number.isFinite(comment.scrollY) && comment.scrollY > 0 ? ` scrollY=${comment.scrollY}` : '';
     const box = comment.box ? `${comment.box.width}×${comment.box.height} at ${comment.box.x},${comment.box.y}` : null;
     const region = comment.region ? `${comment.region.width}×${comment.region.height} at ${comment.region.x},${comment.region.y}` : null;
@@ -614,7 +621,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
       })()
       : [];
     const lines = [
-      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scopeTag}${scrollTag}`,
+      `#${index + 1} ${comment.id} [${comment.status}] ${comment.page}${vp}${paneTag}${scopeTag}${authorTag}${scrollTag}`,
       `  element: ${comment.selector}${comment.label ? ` (${comment.label})` : ''}`,
       comment.sectionSelector ? `  section: ${comment.sectionSelector}${comment.sectionLabel ? ` (${comment.sectionLabel})` : ''}` : null,
       comment.stressPreset ? `  stress:  ${comment.stressPreset}` : null,
@@ -995,7 +1002,10 @@ export function sanitizeCommentInput(body) {
     ? Array.from(new Set(body.options.map((o) => String(o ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80)).filter(Boolean))).slice(0, 4)
     : undefined;
   const ruleRef = body.ruleRef !== undefined ? String(body.ruleRef ?? '').trim().slice(0, 140) : '';
-  const author = body.author === 'reviewer' ? 'reviewer' : undefined;
+  const author = body.author === 'reviewer' || body.author === 'client' ? body.author : undefined;
+  const authorName = body.authorName !== undefined
+    ? String(body.authorName ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+    : '';
   if (!text && !question && !tags?.length && !intentTags?.length && !copyChanges?.length && !tunerChanges?.length && !sectionOrder?.length && !insertSpec && !carrySpec && !revertSpec && !focalSpec && !compassSpec && !motionSpec) {
     return { error: 'Comment text is required.' };
   }
@@ -1008,6 +1018,7 @@ export function sanitizeCommentInput(body) {
   return {
     kind,
     ...(author ? { author } : {}),
+    ...(authorName ? { authorName } : {}),
     ...(kind === 'doubt' ? { question: question || text } : {}),
     ...(options?.length ? { options } : {}),
     ...(ruleRef ? { ruleRef } : {}),
@@ -2388,5 +2399,68 @@ export function sanitizeMotionSpec(raw) {
     ...(sectionSelector ? { sectionSelector } : {}),
     ...(sectionLabel ? { sectionLabel } : {}),
     frames: finalFrames,
+  };
+}
+
+export function redactCommentForClient(comment) {
+  if (!comment || typeof comment !== 'object' || Array.isArray(comment)) return null;
+  if (!CLIENT_ALLOWED_COMMENT_KIND_SET.has(comment.kind)) return null;
+  const replies = Array.isArray(comment.replies)
+    ? comment.replies
+      .filter((r) => r && typeof r === 'object' && typeof r.text === 'string' && r.text.trim())
+      .map((r) => ({
+        author: r.author === 'client' ? 'client' : 'studio',
+        text: r.text,
+        ...(r.createdAt ? { createdAt: r.createdAt } : {}),
+      }))
+    : [];
+  const copyChanges = Array.isArray(comment.copyChanges) && comment.copyChanges.length
+    ? comment.copyChanges.map((item) => ({
+      selector: String(item?.selector ?? ''),
+      ...(item?.label ? { label: String(item.label) } : {}),
+      before: String(item?.before ?? ''),
+      after: String(item?.after ?? ''),
+    }))
+    : undefined;
+  return {
+    id: comment.id,
+    kind: comment.kind,
+    status: comment.status,
+    createdAt: comment.createdAt,
+    updatedAt: comment.updatedAt,
+    ...(comment.sentAt ? { sentAt: comment.sentAt } : {}),
+    ...(comment.reopenedAt ? { reopenedAt: comment.reopenedAt } : {}),
+    ...(comment.author === 'client' ? { author: 'client' } : {}),
+    ...(comment.authorName ? { authorName: comment.authorName } : {}),
+    page: comment.page,
+    ...(comment.scope === 'shared' ? { scope: 'shared' } : {}),
+    selector: comment.selector,
+    ...(comment.label ? { label: comment.label } : {}),
+    ...(comment.sectionSelector ? { sectionSelector: comment.sectionSelector } : {}),
+    ...(comment.sectionLabel ? { sectionLabel: comment.sectionLabel } : {}),
+    ...(comment.elementText ? { elementText: comment.elementText } : {}),
+    ...(comment.viewport ? { viewport: comment.viewport } : {}),
+    ...(comment.pane ? { pane: comment.pane } : {}),
+    ...(comment.scrollY !== undefined ? { scrollY: comment.scrollY } : {}),
+    ...(comment.box ? { box: comment.box } : {}),
+    ...(comment.region ? { region: comment.region } : {}),
+    ...(copyChanges ? { copyChanges } : {}),
+    text: typeof comment.text === 'string' ? comment.text : '',
+    replies,
+  };
+}
+
+export function redactStoreForClient(store) {
+  const s = store && typeof store === 'object' ? store : emptyStore();
+  const comments = Array.isArray(s.comments)
+    ? s.comments.map(redactCommentForClient).filter(Boolean)
+    : [];
+  return {
+    version: 1,
+    revision: Number.isInteger(s.revision) ? s.revision : 0,
+    lastSentAt: typeof s.lastSentAt === 'string' ? s.lastSentAt : null,
+    direction: CLIENT_ALLOWED_DIRECTION_SET.has(s.direction) ? s.direction : null,
+    sendNote: typeof s.sendNote === 'string' ? s.sendNote : '',
+    comments,
   };
 }
