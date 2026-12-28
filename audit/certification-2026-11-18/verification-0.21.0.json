@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "standardsVersion": "0.21.0",
+  "recordedAt": "2026-12-28T16:31:00.000Z",
+  "sourceCommit": "e83cc73d7e8d7a07f4f21342afb4e08f4d1c7f0a",
+  "sourceTree": "e8bef5a196bd9df7db19bec10c7f5df67e73fc8c",
+  "scope": "Minor release after 0.20.0 upgrading Astro to 7.5.3, @astrojs/node to 11.2.2, @astrojs/react to 7.1.11, @cloudflare/workers-types to 5.20261223.1, @typescript-eslint/parser to 8.77.0, Sveltia CMS to 5.26.1 (in static-sveltia), and CI Node to 26.15.1, alongside Studio Shell v3 review/client-mode/Taste Compass/Motion Scrubber/Settle & Carry/modularization upgrades, impression showcase cycles 1-3, accessible opt-in primitives (Carousel, FilterBar, MegaMenu, Modal/Drawer, PopoverMenu, Pagination, Breadcrumbs), bounded Site Section Kit, handover-policy plugin, Git-backed agency pattern packs (`patterns:sync`), standalone `site-copy` skill, harness context/doubt/learnings/rationale loops, and `visual-fonts.css` / `sveltia-pin` fixes (PRs #388-#446). EmDash 1.8.0 and its database schema are unchanged.",
+  "cleanCheckout": {
+    "26.15.1": {
+      "node": "v26.15.1",
+      "commit": "e83cc73d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 146
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 109
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 11
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 40
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 48
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 9
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "24.22.3": {
+      "node": "v24.22.3",
+      "commit": "e83cc73d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 138
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 121
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 45
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 57
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 10
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 2
+        }
+      }
+    },
+    "22.23.4": {
+      "node": "v22.23.4",
+      "commit": "e83cc73d",
+      "steps": {
+        "doctor": {
+          "exit": 0,
+          "seconds": 3
+        },
+        "npm-ci": {
+          "exit": 0,
+          "seconds": 135
+        },
+        "verify": {
+          "exit": 0,
+          "seconds": 125
+        },
+        "build": {
+          "exit": 0,
+          "seconds": 13
+        },
+        "release-artifact": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "schema-budget": {
+          "exit": 0,
+          "seconds": 0
+        },
+        "dev-tools": {
+          "exit": 0,
+          "seconds": 46
+        },
+        "ci-fast": {
+          "exit": 0,
+          "seconds": 57
+        },
+        "seed": {
+          "exit": 0,
+          "seconds": 2
+        },
+        "seeded-build": {
+          "exit": 0,
+          "seconds": 12
+        },
+        "audit-html": {
+          "exit": 0,
+          "seconds": 3
+        }
+      }
+    }
+  },
+  "cleanCheckoutNote": "Fresh clones from GitHub with the machine's global core.autocrlf=true, one Node version at a time: CI pin (26.15.1), visual renderer (24.22.3), and engine minimum (22.23.4) all passed every step on e83cc73d, including check:ci-fast inside the 60 s local budget (48 s, 57 s, 57 s) and seeded audit:html (9 HTML files). Runner: the private fleet record's rollouts/certify-clean-clone.mjs.",
+  "visual": {
+    "node": "24.22.3",
+    "playwright": "1.66.1",
+    "chromiumRevision": "1260",
+    "commit": "e83cc73d",
+    "result": "152 passed, 94 skipped by design, 0 failed (6.3 minutes) with zero PNG diffs on the first run after PR #446 imported visual-fonts.css explicitly in expressive dev fixtures. Sensitivity self-test: 10 passed, 14 skipped, 0 failed (1.4 minutes)."
+  },
+  "emdashRehearsals": {
+    "node": "24.22.3",
+    "commit": "e83cc73d",
+    "reusedFrom": "0.15.0",
+    "rerun": {
+      "rehearse:importer": "passed (astro 7.5.3, emdash 1.8.0, 0 external network requests)",
+      "check:cache": "passed (9 checks)"
+    },
+    "note": "Astro moved to 7.5.3, @astrojs/node to 11.2.2, and @astrojs/react to 7.1.11; rehearse:importer and check:cache were rerun and passed on e83cc73d. EmDash 1.8.0, @emdash-cms/auth 1.8.0, and the database schema remain unchanged since Standards 0.15.0."
+  },
+  "versionDecision": "Astro 7.5.3, @astrojs/node 11.2.2, @astrojs/react 7.1.11, EmDash 1.8.0, @emdash-cms/auth 1.8.0, React 19.3.1, Playwright 1.66.1 (Chromium 1260), Sveltia CMS 5.26.1, @cloudflare/workers-types 5.20261223.1, @typescript-eslint/parser 8.77.0, and Node 26.15.1 are certified here. @cloudflare/kumo 2.22.0 stays held at 2.19.0 (pinned by EmDash 1.8.0); TypeScript 7.1.2 stays held at 6.0.3; @fontsource/noto-sans 6.0.1 waits on release-age/major evaluation. Three upstream transitive npm audit advisories (parse5 <=8.1.0 via @emdash-cms/gutenberg-to-portable-text, domutils <=4.0.2 via htmlparser2/css-select, css-what <=8.0.0 via svgo/css-select) are tracked for upstream EmDash and svgo releases without adding local overrides.",
+  "findings": [
+    "First candidate 4cd2705a exposed an Astro 7.5.3 per-page CSS chunk splitting (#19098) regression on injected /_expressive* fixture routes: ExpressiveDemo.astro and ExpressiveCompare.astro relied on shared CSS chunking for visual-fonts.css (Noto Sans) instead of importing it explicitly like Styleguide.astro. Fixed in PR #446 (e83cc73d), after which all 152 Windows visual tests passed with zero PNG diffs on the first run.",
+    "During Monday upstream review, scripts/sveltia-pin.mjs failed against historical bold version callouts added in profiles/static-sveltia/project/docs/sveltia-cms.md; fixed in PR #443 (310bf38f) by scoping GUIDE_VERSION to the pinned sentence and adding real-guide regression coverage.",
+    "All three Node certification versions (26.15.1, 24.22.3, 22.23.4) passed all eleven clean-clone steps on e83cc73d with check:ci-fast inside the 60 s local budget (48 s, 57 s, 57 s)."
+  ],
+  "notCovered": [
+    "The Workers/D1/R2 profile stays unverified as a certified profile.",
+    "The Linux Playwright 1.66.1 / Chromium 1260 manifest awaits verification on Linux.",
+    "Collaborative editing (EmDashRoom), the SMTP provider and sandboxed plugins."
+  ]
+}
