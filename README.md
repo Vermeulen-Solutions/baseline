@@ -52,21 +52,21 @@ Baseline is an open-source website platform for **Astro** and **EmDash CMS**, wi
       <sub><strong>Remix</strong> · Live <code>A/B/C</code> variants on the canvas</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/design-canvas.md#4-layers-reorder-and-add-section"><img src="docs/images/review-canvas-layers-v3.png" alt="Layers tab with live section reordering and Add section composer" width="430" /></a><br />
-      <sub><strong>Layers</strong> · Reorder &amp; <code>+ Add section</code></sub>
+      <a href="docs/design-canvas.md#4-layers-settle--carry-across-reorder-and-add-section"><img src="docs/images/review-canvas-layers-v3.png" alt="Layers tab with Settle &amp; Carry Across, live section reordering, and ground-aware Add section composer" width="430" /></a><br />
+      <sub><strong>Layers</strong> · Settle &amp; Carry, reorder &amp; <code>+ Add section</code></sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a> (built as a <code>Motion Tier: impression</code> Baseline showcase site).</sub>
+  <sub>Explore the full <a href="docs/design-canvas.md">Design Canvas guide</a>, including <a href="docs/design-canvas.md#client-review-mode-modeclient-and---client-share">Client Review Mode</a> (<code>?mode=client</code> / <code>--client-share</code>) for sharing a stripped EN/FR preview directly with clients.</sub>
 </p>
 
 <a id="why-baseline"></a>
 
 ## What Baseline gives you
 
-- **Review and steer designs live in your browser:** compare desktop and phone side by side, pin feedback, edit copy inline, request new sections or `A/B/C` remixes, and adjust typography, spacing, and contrast live ([Design canvas](docs/design-canvas.md)).
+- **Review and steer designs live in your browser:** compare desktop and phone side by side, explore directions by eye with the 4-up Taste Compass, settle one section's DNA and carry it across routes, scrub scroll choreography and Round before/after wipe curtains, compare blind `A/B/C` remixes, inspect photo focal points and real-pixel contrast, or share a stripped `EN/FR` Client Review link over Cloudflare Tunnel ([Design canvas](docs/design-canvas.md)).
 - **Accessible building blocks, never a fixed theme:** use semantic layout primitives, accessible interactive controls (menus, modals, carousels, popovers, filters, search, galleries), and optional motion tools that inherit each site's own design tokens ([Public patterns](docs/reusable-public-patterns.md)).
 - **Hand sites over without watching them break:** give non-technical editors EmDash CMS with bounded section controls, WCAG-checked grounds and palettes, role-based block and field locks, and draft-only guardrails for AI agents ([Site section kit](docs/site-section-kit.md) · [Editor experience](docs/editor-experience.md)).
 - **Catch layout and accessibility bugs before launch:** automated checks verify responsive reflow, WCAG contrast, keyboard accessibility, scroll motion, and HTML integrity before you ship ([Command reference](docs/commands.md)).
