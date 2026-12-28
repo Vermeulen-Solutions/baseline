@@ -6,19 +6,51 @@ Baseline ships a context-first browser review studio (**Studio Shell v3**) for i
 
 ## Quick start
 
-Serve a concept directory (defaults to **`Explore`** mode for `audit/visual-concepts/`):
+### Opening the Design Canvas on an existing site
+
+To review and steer a live local Astro or EmDash site with your coding assistant, run the site dev server, proxy it through Studio Shell, and keep your assistant listening for feedback. Older Baseline sites that predate Studio Shell v3 need a reviewed [Baseline update](baseline-updates.md) before `npm run design:review` is available.
+
+1. **Start Astro with source locations enabled** (attaches exact `.astro` file and line numbers to every pin and copy diff):
+
+macOS / Linux:
 
 ```sh
-npm run design:review -- serve --dir audit/visual-concepts/round-1 --open
+BASELINE_SOURCE_LOC=1 npm run dev
 ```
 
-Or proxy a running local Astro or Worker preview (defaults to **`Harden`** mode; start Astro with `BASELINE_SOURCE_LOC=1` so pinned notes attach exact `.astro` file and line numbers):
+Windows PowerShell:
+
+```powershell
+$env:BASELINE_SOURCE_LOC = '1'; npm.cmd run dev
+```
+
+2. **Open Studio Shell against the printed local origin** (replace `4321` with the port Astro printed; defaults to **`Harden`** mode):
+
+macOS / Linux:
 
 ```sh
 npm run design:review -- serve --proxy http://127.0.0.1:4321 --open
 ```
 
-Pass `--mode explore` or `--mode harden` to set the review posture explicitly, `--routes /,/about,/pricing` to specify an explicit route list for the switcher and bird's-eye **`Site`** view, and `--compare-url https://staging.example` to enable the split-curtain **Compare** mode against a reference deployment. Open the `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`, or open the bird's-eye overview at `http://127.0.0.1:4410/__review/shell?view=site`.
+Windows PowerShell:
+
+```powershell
+npm.cmd run design:review -- serve --proxy http://127.0.0.1:4321 --open
+```
+
+3. **Keep your assistant on standby:** ask your coding assistant to run `npm run design:review -- wait --timeout 600` (see the copy-paste prompt in [Prompt Library](prompt-library.md#opening-the-design-canvas-on-an-existing-site-live-review-loop)). While a `wait` process is active, the top bar and `SEND TO AGENT` manifest show a green **`Agent ready`** indicator so notes, copy edits, remixes, and token changes are picked up within seconds. If **`No agent waiting`** is shown, you can still pin notes and edit copy, then ask your assistant to read `npm run design:review -- list` or start `wait` whenever you are ready.
+
+### Serving static HTML concepts
+
+Serve a concept directory directly (defaults to **`Explore`** mode for `audit/visual-concepts/`):
+
+```sh
+npm run design:review -- serve --dir audit/visual-concepts/round-1 --open
+```
+
+### Useful `serve` flags and direct URLs
+
+Pass `--mode explore`, `--mode harden`, or `--mode client` to set the review posture explicitly, `--routes /,/about,/pricing` to specify an explicit route list for the switcher and bird's-eye **`Site`** view, `--compare-url https://staging.example` to enable split-curtain **Compare** mode against a reference deployment, or `--client-share` to create a tokenized read-only preview for a client. Open `Dual` view directly at `http://127.0.0.1:4410/__review/shell?path=%2F&dual=1`, bird's-eye overview at `http://127.0.0.1:4410/__review/shell?view=site`, or local Client Review Mode at `http://127.0.0.1:4410/__review/shell?mode=client`.
 
 ## Shell layout
 
@@ -89,6 +121,8 @@ Click **`Settle section`** on any band to capture a live **Settled DNA** card (g
 
 Every time you click **`Send`** or **`Keep`** a variant, Studio Shell saves a lightweight sanitized frozen HTML+CSS checkpoint (`Round 1`, `Round 2`, ...) under `audit/review-rounds/` (served with `script-src 'none'`). Click **`Rounds`** in the top bar (or **`Compare Round curtain`** inside `Notes -> Resolved last round`) to drag or keyboard-wipe a live before/after curtain (`Round N | Current`) with synchronized scrolling, inspect the pinned notes resolved since that round, and queue a one-click single-section **`Revert`** (`kind: "revert"`) if an edit went backwards without rolling back other sections.
 
+![Round Time Machine before/after wipe curtain comparing Round 1 against Current with resolved notes and single-section revert chips](images/review-canvas-rounds-v3.png)
+
 Hover between rows to reveal **`+`** insertion slots, or click **`+ Add section`** to choose `Before` or `After`, pick from 15 built-in section types (`Editorial band`, `Feature split`, `Index / List`, `Gallery`, `Pricing`, `Reviews / Proof`, `FAQ`, `Call to action`, `Comparison`, `Metrics / Facts`, `Schedule / Facts`, `Process`, `Team`, `Contact`, `Custom`, plus any site-declared archetypes), select a **`Target ground`** swatch pill (`Default`, `Dark surface`, or any `[data-ground="<slug>"]` rule parsed from `src/styles/global.css`), add optional direction notes, toggle **`Editable as CMS block`** (`promoteToBlock`) on `emdash` sites, and request `2` or `3` variants (`kind: "insert"`) using **`Generate now`** (immediate scoped dispatch) or **`Queue with review`** (batched until **`Send`**).
 
 ![Layers tab showing section order and the Add section composer](images/review-canvas-layers-v3.png)
@@ -104,6 +138,8 @@ Open **`Inspect → Focal point & contrast`** (or click any `<ResponsiveImage>`,
 ### Visual Taste Compass (4-up exploration without CSS vocabulary)
 
 Open **`Tune → Open Taste Compass`** (or **`Harness → Compass`** / **`⌘K`**) without adding permanent top-bar chrome to render the actual page live across a **4-up thumbnail matrix** at `1440px` or `390px`. Each card applies a distinct WCAG-safe ground, contrast, type-scale, rhythm, radius, and voice combination sampled around a 2D **`Quiet ↔ Expressive` × `Editorial ↔ Architectural`** taste pad. Click **`Closer to that one`** on any card to converge the neighborhood around your eye, refine optionally with plain-language nudges (**`Warmer`**, **`Cooler`**, **`Tighter`**, **`More air`**, **`Bolder type`**, **`Quieter type`**, **`Higher contrast`**, **`Softer contrast`**, **`Sharper edges`**, **`Softer corners`**), and click **`Promote direction`** to queue a structured `kind: "compass"` note (`compassSpec`) asking the agent to update `src/styles/global.css` tokens and the Art Direction Record in `AGENTS.md`.
+
+![Visual Taste Compass showing the 2D taste pad, plain-language nudges, and 4 live rendered site directions](images/review-canvas-compass-v3.png)
 
 ### Motion and scroll-choreography scrubber (mini video timeline)
 
@@ -157,23 +193,47 @@ npm run design:review -- apply-token --var --color-page --value "#18181b" --file
 
 ## Client Review Mode (`?mode=client` and `--client-share`)
 
-When you want a client to review desktop and mobile previews directly without seeing designer tools, start `design:review` with `--mode client` (or open `http://127.0.0.1:4410/__review/shell?mode=client` locally) or share a tokenized preview over Cloudflare Tunnel with `--client-share`.
+Use Client Review Mode when you want a client to inspect real desktop and mobile previews, pin comments, suggest inline copy edits, and approve or request changes without seeing designer tools (`Harness`, `Tune`, `Remix`, `Layers`, `Inspect`, `Checks`, `CMS stress test`, `Rounds`, `Motion Scrubber`, `Focal`, `Taste Compass`, `⌘K`, or agent internals).
+
+![Client Review Mode showing the stripped Dual preview, EN/FR switcher, Comment and Suggest copy edit bar, and Feedback rail](images/review-canvas-client-v3.png)
+
+### Step-by-step walkthrough
+
+1. **Local walkthrough (sitting with your client or screen-sharing):** start your site (`BASELINE_SOURCE_LOC=1 npm run dev`) and launch Studio Shell in client mode (loopback only, no token required):
 
 ```sh
-# Local client walkthrough (loopback only, no token required)
 npm run design:review -- serve --proxy http://127.0.0.1:4321 --mode client --open
-
-# Shareable client preview over Cloudflare Tunnel (prints a one-time tokenized URL)
-npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share
-cloudflared tunnel --url http://127.0.0.1:4410
-
-# Optional explicit secret and pinned tunnel hostname
-npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share --client-token <secret> --client-host preview.example.com
 ```
 
-- **Stripped, localized (`EN | FR`) review surface:** hides `Harness`, `Tune`, `Remix`, `Layers`, `Inspect`, `Checks`, `CMS stress test`, `Explore/Harden`, `Rounds`, `Motion Scrubber`, `Focal`, `Taste Compass`, `⌘K`, `CMS block` toggles, agent listener badges, and all hidden designer shortcuts (`t`, `r`, `g`, `p`, `⌘K`). The top bar shows only a clean review label, `Page | Site` (clean route previews and open feedback counts only, without internal diagnostics or `Carry` buttons), page switcher, friendly viewports (`Both | Desktop | Phone`), `EN | FR` language switcher (`?lang=en|fr`), and `Send feedback` (`Envoyer`).
-- **Click to comment, suggest copy edits, and approve:** the bottom floating bar exposes only **Comment** (`Commenter`) and **Suggest copy edit** (`Suggérer un texte`). The right Feedback rail holds only the client's notes and copy suggestions, an optional reviewer name (`localStorage`), friendly verdict buttons (`Approve` / `Request changes`, French `Valider` / `À modifier`), an optional overall note, and `Send feedback` with a persistent confirmation banner (`Feedback sent. Thank you!` / `Retours envoyés. Merci !`). Every client pin and copy suggestion lands directly in `review-comments.json` with `author: "client"`, optional `authorName` (printed as `[client: Alice]` in `design:review -- list`), exact DOM selectors, and `.astro` source locations (`BASELINE_SOURCE_LOC=1`) ready for `design:review -- wait` and `apply-copy`.
-- **Strict `--client-share` security boundaries:** default loopback behavior without `--client-share` is unchanged. With `--client-share`, the server auto-generates a 24-byte URL-safe random token (`crypto.randomBytes(24).toString('base64url')`) unless `--client-token` is passed, verifies it with `crypto.timingSafeEqual`, exchanges `?token=<...>` for an `HttpOnly; SameSite=Lax; Path=/` cookie (`Secure` when `x-forwarded-proto: https`) via a `302` redirect that strips `token` from the URL bar, and returns `401` (or a clean localized access-required page on HTML requests) for missing or invalid tokens. Client sessions cannot escape `mode=client`, receive `403` on all internal endpoints (`/__review/context`, `/__review/variants*`, `/__review/learnings*`, `/__review/retirements*`, `/__review/assumptions*`, `/__review/settled*`, `/__review/rounds*`, `/__review/thumb*`, `/__review/progress`, `/__review/diagnostics`) and disallowed comment kinds, fields, or verdict directions, receive redacted `GET /__review/comments` and `/__review/events` SSE payloads (never leaking `.astro` `source` paths or internal agent state while preserving full metadata on disk for the local coding agent), restrict proxied site routes to read-only `GET`/`HEAD` while blocking `/_emdash/*` admin and dev endpoints (allowing public `/_emdash/api/media/file/*` assets) and stripping `br_client_token` from upstream `Cookie` headers on HTTP and WebSocket upgrades, enforce same-origin `Host`/`Origin` matching, and apply per-IP write rate limiting (`429 Too Many Requests`).
+You can also open `?mode=client` (and `?lang=fr` for French) directly on any running Studio Shell URL (`http://127.0.0.1:4410/__review/shell?mode=client`).
+
+2. **Share remotely over Cloudflare Tunnel:** start `design:review` with `--client-share`, then expose its local port with `cloudflared` (install `cloudflared` once from Cloudflare if you do not already have it):
+
+```sh
+# Terminal 1: start Astro with source locations (use $env:BASELINE_SOURCE_LOC='1'; npm.cmd run dev in PowerShell)
+BASELINE_SOURCE_LOC=1 npm run dev
+
+# Terminal 2: start tokenized Client Review Mode (prints a one-time token URL at startup)
+npm run design:review -- serve --proxy http://127.0.0.1:4321 --client-share
+
+# Terminal 3: open a temporary HTTPS tunnel to the review port (4410 by default)
+cloudflared tunnel --url http://127.0.0.1:4410
+```
+
+Optional flags: pass `--client-token <secret>` if you want a specific token, and `--client-host preview.example.com` if you are using a named Cloudflare Tunnel hostname instead of a quick `trycloudflare.com` URL.
+
+3. **Send the link to your client:** take the HTTPS URL printed by `cloudflared` (for example `https://amber-cedar.trycloudflare.com`) and append the `?token=<...>` query string printed by `design:review` (plus `&lang=fr` if you want it to open in French). When the client opens that link, the server exchanges `?token=` for an `HttpOnly` cookie and immediately redirects to a clean URL with the token stripped from the address bar.
+4. **What the client sees and does:** the top bar shows only a clean `Site review` (`Revue du site`) title, `Page | Site`, page switcher, friendly viewports (`Both | Desktop | Phone`), `EN | FR` toggle, and `Send feedback` (`Envoyer`). The bottom pill offers only **Comment** (`Commenter`) and **Suggest copy edit** (`Suggérer un texte`). In the right Feedback rail, the client can optionally enter their name, choose **Approve** (`Valider`) or **Request changes** (`À modifier`), add an overall note, and click **Send feedback** (`Envoyer`) to see a persistent confirmation banner (`Feedback sent. Thank you!` / `Retours envoyés. Merci !`).
+5. **Apply their feedback with your assistant:** every client pin and copy suggestion lands straight in `review-comments.json` with `author: "client"`, optional `authorName` (printed as `[client: Claire]` in `design:review -- list`), exact DOM selectors, and `.astro` file/line metadata. If your assistant is parked on `npm run design:review -- wait`, it wakes immediately and can apply copy suggestions in under a second with `apply-copy` (see the copy-paste prompt in [Prompt Library](prompt-library.md#sharing-a-client-review-mode-link---client-share)).
+6. **Close and revoke access:** stop `cloudflared` and the `design:review` server when the review session ends. Restarting without `--client-token` generates a fresh random token so earlier links no longer work.
+
+### Security boundaries under `--client-share`
+
+Default loopback behavior without `--client-share` is unchanged. When `--client-share` is enabled, the server enforces strict isolation:
+
+- **Token and cookie exchange:** auto-generates a 24-byte URL-safe random token (`crypto.randomBytes(24).toString('base64url')`) unless `--client-token` is passed, checks it with `crypto.timingSafeEqual`, sets an `HttpOnly; SameSite=Lax; Path=/` cookie (`Secure` under HTTPS / `x-forwarded-proto: https`) on a `302` redirect stripping `?token=`, and returns `401` (or a localized access-required page for HTML requests) when missing or invalid.
+- **Locked read-only surface:** client sessions cannot leave `mode=client`, receive `403` on all internal endpoints (`/__review/context`, `/__review/variants*`, `/__review/learnings*`, `/__review/retirements*`, `/__review/assumptions*`, `/__review/settled*`, `/__review/rounds*`, `/__review/thumb*`, `/__review/progress`, `/__review/diagnostics`) and disallowed comment kinds, fields, or verdict directions, and are restricted to read-only `GET`/`HEAD` requests on proxied site routes.
+- **Admin, cookie, and source redaction:** blocks `/_emdash/*` admin and dev endpoints (while still allowing public `/_emdash/api/media/file/*` image assets), strips `br_client_token` from upstream `Cookie` headers on HTTP requests and WebSocket upgrades, redacts `.astro` `source` file paths and internal agent state from `GET /__review/comments` and `/__review/events` SSE responses while saving full metadata on disk for the local assistant, enforces same-origin `Host`/`Origin` checks, and applies per-IP write rate limiting (`429 Too Many Requests`).
 
 ## Fast Inner-Loop protocol
 

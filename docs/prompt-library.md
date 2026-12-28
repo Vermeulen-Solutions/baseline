@@ -38,6 +38,8 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 | Cards or sections have redundant taglines, helper text, or filler labels | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 | CSS, components, or scripts feel over-engineered after a pass | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 | Same class of bug keeps recurring across recent fixes | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
+| Want to review, tweak copy/tokens, or remix sections live on an existing site | [Opening the Design Canvas on an Existing Site (Live Review Loop)](#opening-the-design-canvas-on-an-existing-site-live-review-loop) |
+| Want to send a client a clean preview link for comments, copy edits, and approval | [Sharing a Client Review Mode Link (--client-share)](#sharing-a-client-review-mode-link---client-share) |
 
 ---
 
@@ -1000,7 +1002,39 @@ Account for every route, entry, asset, form, locale, redirect, and provider file
 
 ## 10. Design Iteration: Browser Review and Astro Rollout
 
-For a new site or substantial overhaul, serve HTML/browser concepts (`task` and `editorial` tiers) and live local Astro routes (`Motion Tier: impression` Stage 4.5 Kinetic Sandbox and section rollout) with `npm run design:review` (**Studio Shell v3**: `Dual` `1440px`/`390px` preview, `Site` bird's-eye overview, `Explore | Harden` posture with nearest-token `Snap` hints, `Notes | Harness | Remix | Layers` rail with 15-type ground-aware `+ Add section` and `Generate now` vs `Queue with review`, top-bar `Tune` drawer with WCAG contrast and `--motion-scrub` / `--motion-parallax` / `--lenis-lerp` sliders, reversible CMS stress-test presets, `DOUBT -> PERSON` calls, human-gated learnings, and SSE sync; see [Design Canvas](design-canvas.md)). Use `site-art-direction/references/design-iteration.md` for side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
+For a new site, overhaul, or live day-2 review, serve HTML/browser concepts (`task` and `editorial` tiers) and live local Astro routes with `npm run design:review` (**Studio Shell v3**: `Dual` `1440px`/`390px` preview, `Site` bird's-eye overview, `Explore | Harden` posture with nearest-token `Snap` hints, `Notes | Harness | Remix | Layers` rail with **Settle & Carry Across**, **Round Time Machine** wipe curtain, **Blind `A/B/C` 3-up Remix**, 15-type ground-aware `+ Add section`, top-bar `Tune` drawer with **4-up Taste Compass**, WCAG contrast, and `--motion-*` sliders, **Focal-Point & Real-Pixel Contrast Inspector**, **0%–100% Motion Scrubber**, live silent-defect `Checks`, reversible CMS stress-test presets, `DOUBT -> PERSON` calls, human-gated learnings, live `Agent ready` fast inner-loop, and zero-setup **Client Review Mode**; see [Design Canvas](design-canvas.md)). Use `site-art-direction/references/design-iteration.md` for side-by-side review and settling one section at a time. See [Art Direction Workflow](art-direction-workflow.md).
+
+### Opening the Design Canvas on an Existing Site (Live Review Loop)
+
+Use this prompt whenever you want to open Studio Shell on a site you already have locally and have your assistant stay on standby to apply pins, copy edits, token adjustments, focal points, and remixes in real time.
+
+```markdown
+Open the Baseline Design Canvas on this site and stay ready to handle my review rounds.
+
+Detect the host OS and shell first. In Windows PowerShell, use npm.cmd / npx.cmd and `$env:BASELINE_SOURCE_LOC = '1'`.
+
+1. Start the local Astro dev server with `BASELINE_SOURCE_LOC=1` in the background and confirm the printed loopback URL (do not assume port 4321 if another port was chosen).
+2. Start Studio Shell proxying that dev server (`npm run design:review -- serve --proxy <origin> --open`) and share the review URL (`http://127.0.0.1:<port>/__review/shell?path=%2F&dual=1`).
+3. Follow the Fast Inner-Loop protocol in `.agents/skills/site-art-direction/references/design-iteration.md`: immediately park on `npm run design:review -- wait --timeout 600` so the top bar shows `Agent ready`.
+4. When I hit Send (or Generate now), acknowledge immediately with `ack` and stream short `progress "<step>"` updates, use the deterministic helpers (`apply-copy`, `apply-focal`, `apply-token --scope`) where printed in `design:review -- list`, run fast `check:css` + `lint:templates` between rounds, resolve each note, and return to `wait` until I mark Approve. Save full `verify` / `build` / `audit:ui` for final sign-off.
+```
+
+### Sharing a Client Review Mode Link (`--client-share`)
+
+Use this prompt when you want to send a client a clean, localized (`EN | FR`) desktop + mobile preview where they can pin comments, suggest copy edits, and approve or request changes without seeing designer tools or agent internals.
+
+```markdown
+Start a shareable Client Review Mode session for this site following docs/design-canvas.md ("Client Review Mode").
+
+- Client language: [en / fr]
+- Tunnel mode: [quick trycloudflare.com URL / named Cloudflare Tunnel hostname: <host>]
+- Routes to highlight (optional): [/, /about, /contact — or auto-discover]
+
+1. Start the local Astro dev server with `BASELINE_SOURCE_LOC=1` in the background.
+2. Start `npm run design:review -- serve --proxy <origin> --client-share` (pass `--client-host <host>` if using a named tunnel), then start `cloudflared tunnel --url http://127.0.0.1:<reviewPort>`.
+3. Combine the tunnel's HTTPS hostname with the generated `?token=<...>` query string (append `&lang=fr` if French) and give me the ready-to-send client link without printing the raw secret into any tracked file.
+4. Park on `npm run design:review -- wait --timeout 600` (or report when I tell you the client is done). When client feedback arrives (`author: "client"`), list every comment and copy suggestion for my review before applying edits, then use `apply-copy` and source updates for the approved items. Remind me to stop the tunnel when the review closes.
+```
 
 ### Browser-native concept and Astro iteration, one agent
 
