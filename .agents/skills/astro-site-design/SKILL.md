@@ -17,7 +17,8 @@ Read the reference that matches the current task instead of loading all referenc
 | --- | --- |
 | Shared layouts (`Section`, `Container`, `Grid`, `Card`, `.column-grid`) or repeated builder patterns | [references/astro-primitives.md](references/astro-primitives.md) |
 | Typography voices, surfaces, `.btn` roles, `.ui-specimen`, `[data-reveal]`, `<ClientRouter />`, `photo-frame`, `shot-window` | [references/baseline-utilities.md](references/baseline-utilities.md) |
-| Search, TOC, heading anchors, tabs, disclosures, before/after, copy buttons, callouts, steps, theme switchers, expressive and showcase primitives (`AmbientVideo`, `ShaderSurface`, floating `IndexList`) | [references/shipped-primitives.md](references/shipped-primitives.md) |
+| Bounded section blocks (`SectionBlock`), accessible interactive primitives (`Carousel`, `MegaMenu`, `Modal`/`Drawer`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `Disclosure`, `SearchDialog`, `CopyButton`, `ThemeSelect`), editorial helpers (TOC, heading anchors, callouts, steps, before/after), and showcase mediums (`AmbientVideo`, `ShaderSurface`, floating `IndexList`) | [references/shipped-primitives.md](references/shipped-primitives.md) |
+| Installing, updating, or detaching reusable agency pattern packs (`npm run patterns:sync`) | `docs/pattern-packs.md` |
 | Native HTML vs client JS, browser support policy, overlay dismissal | [references/native-platform.md](references/native-platform.md) |
 | Fluid `clamp()` type/spacing scales or OKLCH `@theme` palettes | [references/fluid-tokens.md](references/fluid-tokens.md) |
 | Container queries, grid breakpoints, or responsive component rules | [references/responsive-architecture.md](references/responsive-architecture.md) |

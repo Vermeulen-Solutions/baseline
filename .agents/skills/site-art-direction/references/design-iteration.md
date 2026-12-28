@@ -141,7 +141,7 @@ After an HTML/browser concept edit batch and before presenting the current compa
 
 ## Refining a built site
 
-When a site is already built and the owner wants a refinement rather than a new direction, follow [Refining a built site (CSS overlays on real routes)](redesign-and-overhaul.md#refining-a-built-site-css-overlays-on-real-routes) alongside "Settle one section, then carry it across the site" above.
+When a site is already built and the owner wants a refinement rather than a new direction, follow [Refining a built site (live Studio Shell and offline fallback)](redesign-and-overhaul.md#refining-a-built-site-live-studio-shell-and-offline-fallback) alongside "Settle one section, then carry it across the site" above.
 
 ## The owner's review surface
 

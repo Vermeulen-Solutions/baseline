@@ -21,8 +21,8 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 - [7. Local Visual Regression & Pre-Launch Checks (Stage 6)](#7-local-visual-regression--pre-launch-checks)
 - [Surgical Polish, Performance & Review Prompts](#surgical-polish-performance--review-prompts)
 - [8. Production Cutover & Corporate Email Safety (Stage 7)](#8-production-cutover--corporate-email-safety)
-- [9. Brownfield Site Maintenance & Upgrades](#9-brownfield-site-maintenance--upgrades)
-- [10. Design Iteration: Browser Review and Astro Rollout](#10-design-iteration-html-or-astro)
+- [9. Brownfield Site Maintenance & Upgrades](#9-brownfield-site-maintenance--upgrades) (including [Bounded CMS Sections & Post-Handover Governance](#bounded-cms-sections--post-handover-governance), [Agency Pattern Packs](#agency-pattern-packs-patternssync), and [Non-WordPress Site Migration](#non-wordpress-site-migration-site-migration))
+- [10. Design Iteration: Browser Review and Astro Rollout](#10-design-iteration-html-or-astro) (including [Opening the Design Canvas on an Existing Site](#opening-the-design-canvas-on-an-existing-site-live-review-loop) and [Client Review Mode](#sharing-a-client-review-mode-link---client-share))
 - [11. Maintaining Baseline: Change Notes & Standards Releases](#11-maintaining-baseline-change-notes--standards-releases)
 
 ### Quick Lookup by Symptom
@@ -40,6 +40,10 @@ Audit requests should produce a recommended follow-up plan with meaningful user 
 | Same class of bug keeps recurring across recent fixes | [Short Mid-Session Follow-Up Prompts](#short-mid-session-follow-up-prompts) |
 | Want to review, tweak copy/tokens, or remix sections live on an existing site | [Opening the Design Canvas on an Existing Site (Live Review Loop)](#opening-the-design-canvas-on-an-existing-site-live-review-loop) |
 | Want to send a client a clean preview link for comments, copy edits, and approval | [Sharing a Client Review Mode Link (--client-share)](#sharing-a-client-review-mode-link---client-share) |
+| Need editor-assembled landing sections, role-locked CMS fields/blocks, Section Map, or MCP draft-only guard | [Bounded CMS Sections & Post-Handover Governance](#bounded-cms-sections--post-handover-governance) |
+| Want to reuse or sync token-bound components across multiple client sites | [Agency Pattern Packs (`patterns:sync`)](#agency-pattern-packs-patternssync) |
+| Migrating from Webflow, Framer, Squarespace, Wix, Carrd, static export, or public URL | [Non-WordPress Site Migration (`site-migration`)](#non-wordpress-site-migration-site-migration) |
+| Need copy, microcopy, tone, or translation edits without touching layout or CSS | [Focused Day-2 Shortcuts](#focused-day-2-shortcuts-copy-tokens-layout-refactoring-new-page-route-rename) (`site-copy`) |
 
 ---
 
@@ -294,7 +298,7 @@ The gate: `npm run check:art-direction -- --require-record --require-references`
 ## 4. Component Sourcing & Styleguide Quarantine
 
 ### Quarantining External Tailwind Blueprints (21st.dev or Community Code)
-Use this prompt when bringing external React/Tailwind components into Baseline. Source the blueprint only after the direction is selected; it is a reference, not a design authority.
+Use this prompt when bringing external React/Tailwind components into Baseline after confirming none of Baseline's shipped accessible primitives (`Carousel`, `MegaMenu`, `Modal`, `PopoverMenu`, `FilterBar`, `Pagination`, `Breadcrumbs`, `Tabs`, `Disclosure`, `SectionBlock` in [reusable public patterns](reusable-public-patterns.md)) or an installed agency pattern pack (`patterns:sync`) already covers the need. Source the blueprint only after the direction is selected; it is a reference, not a design authority.
 
 ```markdown
 I want to adapt an external component blueprint into our site. Follow the 5-step Component Quarantine Protocol in .agents/skills/astro-site-design/references/component-quarantine.md and stage it on /_styleguide.
@@ -351,7 +355,7 @@ page's section-by-section pacing blueprint as it asks, from the page brief, the
 real copy and the World recorded in AGENTS.md.
 
 Requirements:
-1. Build each section as the object the World records for it, with our layout primitives (<Section>, <Container>, <Grid>, <Card>, and .column-grid placed at the lines the record's Layout Grid names). Read `.agents/skills/astro-site-design/references/astro-primitives.md` and `baseline-utilities.md` first. A decorative utility (`.bento-grid`, `.surface-glass`, `.eyebrow-telemetry` and the like) is used only where the Art Direction Record calls for it, never because it exists.
+1. Build each section as the object the World records for it, with our layout primitives (<Section>, <Container>, <Grid>, <Card>, <SectionBlock> for editor-assembled blocks, and .column-grid placed at the lines the record's Layout Grid names) and shipped accessible interactive primitives (Carousel, MegaMenu, Modal, PopoverMenu, FilterBar, Pagination, Breadcrumbs, Tabs, Disclosure in docs/reusable-public-patterns.md) before writing bespoke widgets. Read `.agents/skills/astro-site-design/references/astro-primitives.md`, `shipped-primitives.md`, and `baseline-utilities.md` first. A decorative utility (`.bento-grid`, `.surface-glass`, `.eyebrow-telemetry` and the like) is used only where the Art Direction Record calls for it, never because it exists.
 2. Query the EmDash collection server-side.
 3. Pass page identity to Base.astro, spread visual editing proxies ({...entry.edit.field}) onto editable elements, and pass `transitionName` on `<Card>` where list-to-detail morphing applies.
 4. If this is an editorial article with wide pull-quotes or galleries, use `<Container breakout>` and `.content-grid`.
@@ -460,8 +464,12 @@ Against that origin run:
 - npm run audit:ui -- --base <origin> --sitemap --widths auto;
 - on Motion Tier: impression sites, npm run audit:motion -- --base <origin>
   --routes <all routes>;
-- on EmDash, npm run audit:html on the fresh build; on static sites,
-  npm run check:dev-tools.
+- on EmDash, npm run audit:html on the fresh build (and confirm handover-policy
+  locks / MCP draft-only guards and editor-ui SectionMapPanel if adopted); on
+  static sites, npm run check:dev-tools.
+- If a client or stakeholder needs final copy/visual sign-off before launch,
+  offer a stripped EN/FR preview via npm run design:review -- serve --proxy
+  <origin> --client-share (docs/design-canvas.md).
 
 Treat launch-readiness findings (placeholder, default-identity,
 form-no-destination, share-image) as blockers: ask me for the missing facts
@@ -731,9 +739,7 @@ Find, capture and judge references before presenting concepts using
 site-art-direction/references/reference-research.md (required: at least eight
 candidates scored on one card, at least three selected). Candidates can include real websites,
 UX references (Nicelydone, Refero or Inspicado where available), prompt libraries,
-community DESIGN.md systems and OpenDesign public/local systems or templates.
-Reading public/local files needs no OpenDesign app, MCP, key or account; a connected
-catalogue search is optional transport. Adapt selected textual instructions, systems
+and community DESIGN.md systems. Adapt selected textual instructions, systems
 and templates with external-prompt-adaptation.md and design:prompt-check. Show the
 names and links/paths, what was inspected, which ideas inform each concept, and which
 stylistic choices our brief excludes. Put this explanation directly in chat and
@@ -745,7 +751,16 @@ fit, identity continuity, readability, function and maintainability. Resolve the
 direction decision before broad implementation; ask only consequential questions
 not already answered. Record which previous visual decisions are superseded.
 
-At the concept checkpoint, serve HTML/browser concepts with `npm run design:review` on `task` and `editorial` tiers (or fold direction comparison into two live Astro variants inside the Stage 4.5 Kinetic Sandbox via `npm run design:review -- serve --proxy` when `Motion Tier` is `impression`) so I can pin element, region, and copy-diff comments directly in the browser without a separate desktop app. Follow `site-art-direction/references/design-iteration.md` to compare two or three structurally distinct directions side by side before rolling out the selected direction across routes.
+At the concept checkpoint and during live section rollout, run Astro with
+`BASELINE_SOURCE_LOC=1` and serve previews through `npm run design:review`
+(`--dir` for HTML concepts on `task`/`editorial`, or `--proxy` for live Astro
+routes and Stage 4.5 Kinetic Sandbox variants on `Motion Tier: impression`).
+Park on `npm run design:review -- wait` (`Agent ready`) so I can explore
+directions in the 4-up Taste Compass, compare blind A/B/C remixes and Round
+before/after wipe curtains, pin comments, edit copy inline, check photo focal
+points, and settle one section before carrying its visual DNA across routes
+(`site-art-direction/references/design-iteration.md`). For external stakeholder
+sign-off, use Client Review Mode (`--client-share`).
 
 Calibrate the selected system on the installed styleguide, implement one real
 page per archetype and critique it in the browser before rolling it out. Keep
@@ -772,7 +787,7 @@ Keep content imports, production edits and DNS cutover separately authorized.
 
 #### Rehearse the redesign on a copy, then take it live
 
-When the owner wants to see a redesign before deciding on it, run the prompt above on a copy of the site (its own folder, database and Git history, committed as received before any change), with the release scope "local-only, on the copy". The owner reviews the copy and asks for changes there. Once they say to implement it, take it into the site with this prompt:
+When the owner wants to see a redesign before deciding on it, run the prompt above on a copy of the site (its own folder, database and Git history, committed as received before any change), with the release scope "local-only, on the copy". Review the copy interactively through `npm run design:review -- serve --proxy <origin> --open` (or share it with a client via `--client-share`) and apply requested changes there. Once they say to implement it, take it into the site with this prompt:
 
 ```text
 Take the reviewed redesign from the copy into the site.
@@ -822,7 +837,7 @@ Modernize the design and primitives of this earlier Baseline site while preservi
 Follow `.agents/skills/new-site-workflow/references/site-maintenance.md` and `.agents/skills/astro-site-design/references/migration-visual-audit.md`:
 1. Diagnose current primitives (`npm run audit:site` on EmDash, or inspect `global.css` / `SiteShell` / `Base` / `Card` / `sync:baseline` on static).
 2. Merge updated `@layer base`/`@layer components` primitives, `.column-grid`, `[data-ground]` and tactile actions without overwriting calibrated brand tokens or `AGENTS.md` `## Art Direction Record`. Add optional recipes only where selected by the record.
-3. Review routes at `390x844` and `1440x900` against `astro-site-design/SKILL.md` and `audit:composition`, propose a short Preserve / Improve / Upgrade route table, then implement, calibrate on `/_styleguide`, run `verify`/`build`/browser checks, and deliver within the authorized release scope.
+3. Review routes at `390x844` and `1440x900` against `astro-site-design/SKILL.md` and `audit:composition`, propose a short Preserve / Improve / Upgrade route table, then implement, calibrate on `/_styleguide`, review live in `npm run design:review -- serve --proxy <origin>` (settling one section and comparing before/after in the Round wipe curtain), run `verify`/`build`/browser checks, and deliver within the authorized release scope.
 ```
 
 ### Synchronizing Upstream Skills
@@ -895,7 +910,7 @@ When your change falls cleanly into one of these common patterns (outside the ge
 - **Rename, move, or deprecate a route:** Register a 301 redirect in **one** place (EmDash Redirects for CMS content URLs; `astro.config.mjs` `redirects` for code-owned/static paths), update all menus/internal links, and verify `npm run verify`, `npm run audit:html`, `npm run check:quality`, and post-deploy `npm run check:live -- --origin <production URL>`.
 
 ### Day-2 Deploying Changes to Staging (Cloudflare Workers)
-Use this prompt when changes are ready for client review or pre-production testing on staging.
+Use this prompt when changes are ready for client review or pre-production testing on staging. For quick visual or copy feedback without a staging deploy, you can also share a temporary read-only `EN | FR` preview directly from your local dev server with [Client Review Mode](#sharing-a-client-review-mode-link---client-share).
 
 ```markdown
 We want to deploy our latest changes to our Cloudflare Workers staging environment for review.
