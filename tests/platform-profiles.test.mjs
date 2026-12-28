@@ -209,9 +209,15 @@ test('on-demand skill contrast examples ship to applicable profiles with valid l
 });
 
 test('browser design review helper ships across profiles outside verification/build', () => {
+  const reviewModules = [
+    ...fs.readdirSync(path.join(root, 'scripts/lib')).filter((f) => f.startsWith('review-')).map((f) => `scripts/lib/${f}`),
+    ...fs.readdirSync(path.join(root, 'scripts/lib/shell')).map((f) => `scripts/lib/shell/${f}`),
+    ...fs.readdirSync(path.join(root, 'scripts/lib/overlay')).map((f) => `scripts/lib/overlay/${f}`),
+  ];
+  assert.ok(reviewModules.length >= 30, `expected modular review files on disk, got ${reviewModules.length}`);
   for (const profile of PROFILE_IDS) {
     const manifest = profileManifest(profile);
-    for (const file of ['scripts/design-review.mjs', 'scripts/lib/review-overlay.js', 'scripts/audit-actionability.mjs', 'scripts/inspect-project.mjs']) {
+    for (const file of ['scripts/design-review.mjs', ...reviewModules, 'scripts/audit-actionability.mjs', 'scripts/inspect-project.mjs']) {
       assert.ok(manifest.files.includes(file), `${profile}: ${file}`);
     }
     assert.ok(manifest.scripts.includes('design:review'), profile);

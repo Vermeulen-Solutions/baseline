@@ -110,7 +110,7 @@
       yourNameLabel: 'Votre nom (facultatif)',
       yourNamePlaceholder: 'ex. Camille',
       approve: 'Valider',
-      requestChanges: 'Demander des ajustements',
+      requestChanges: 'À modifier',
       overallNotePlaceholder: 'Remarque générale (facultatif)...',
       sentBanner: 'Retours envoyés. Merci !',
       sendFailed: 'Impossible d\'envoyer vos retours. Veuillez réessayer.',

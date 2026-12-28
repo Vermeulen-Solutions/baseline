@@ -1,0 +1,2024 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import { createServer, request as httpRequest } from 'node:http';
+import { connect as netConnect } from 'node:net';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { availableLoopbackPort, listenLoopback } from '../scripts/loopback-port.mjs';
+import {
+  parseArgs,
+  resolveRequest,
+  isLoopbackProxyUrl,
+  isLoopbackHost,
+  isLoopbackOrigin,
+  injectOverlay,
+  stripAstroDevToolbar,
+  normalizeSourcePath,
+  relaxLoopbackCsp,
+  readStore,
+  writeStore,
+  formatText,
+  listHtmlPages,
+  openBrowserCommand,
+  safeShellPath,
+  renderReviewShell,
+  sanitizeStyles,
+  sanitizeCommentInput,
+  sanitizeSendInput,
+  extractSitemapPaths,
+  extractNavPaths,
+  normalizeRoutesList,
+  routeToUrlPath,
+  filterOverviewCards,
+  applyTokenToCssFile,
+  loadOverlayBundle,
+  createReviewServer,
+  applyApprovedLearning,
+} from '../scripts/design-review.mjs';
+import {
+  buildNoCaptureUrl,
+  computeCropRect,
+  normalizeStressPreset,
+  sanitizeCapturePath,
+  thumbKeyFor,
+} from '../scripts/lib/review-capture.mjs';
+import {
+  checkVariantQuality,
+  checkVariantResponsiveness,
+  cleanVariants,
+  listVariantManifests,
+  publishVariant,
+  readVariantBundle,
+  recordVariantDecision,
+  sanitizeVariantHtml,
+  scopeVariantCss,
+} from '../scripts/lib/review-variants.mjs';
+import { SCRIPT, sendRawHttp } from './lib/design-review-helpers.mjs';
+
+test('parseArgs validates serve modes, loopback proxy, ports and CLI subcommands', () => {
+  const dirArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']);
+  assert.equal(dirArgs.command, 'serve');
+  assert.equal(dirArgs.port, 4410);
+  assert.equal(dirArgs.store, path.join('audit/visual-concepts/r1', 'review-comments.json'));
+
+  const proxyArgs = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--port', '4420', '--open']);
+  assert.equal(proxyArgs.proxy, 'http://127.0.0.1:4321');
+  assert.equal(proxyArgs.port, 4420);
+  assert.equal(proxyArgs.open, true);
+  assert.equal(proxyArgs.store, path.join('audit', 'review-comments.json'));
+
+  assert.throws(() => parseArgs(['list', '--open']), /--open is only supported/);
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'win32'), { command: 'cmd.exe', args: ['/c', 'start', '', 'http://127.0.0.1:4410/'] });
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'darwin'), { command: 'open', args: ['http://127.0.0.1:4410/'] });
+  assert.deepEqual(openBrowserCommand('http://127.0.0.1:4410/', 'linux'), { command: 'xdg-open', args: ['http://127.0.0.1:4410/'] });
+
+  assert.throws(() => parseArgs(['serve']), /exactly one of --dir/);
+  assert.throws(() => parseArgs(['serve', '--dir', 'a', '--proxy', 'http://127.0.0.1:4321']), /exactly one of --dir/);
+  assert.throws(() => parseArgs(['serve', '--proxy', 'https://example.com']), /loopback/);
+  assert.throws(() => parseArgs(['serve', '--proxy', 'http://192.168.1.10:4321']), /loopback/);
+  assert.throws(() => parseArgs(['serve', '--dir', 'a', '--port', '80']), /--port must be/);
+  assert.throws(() => parseArgs(['resolve']), /requires one or more/);
+  assert.throws(() => parseArgs(['reply', 'c-1']), /requires <id> and <text>/);
+  assert.throws(() => parseArgs(['unknown']), /Unknown subcommand/);
+
+  assert.equal(isLoopbackProxyUrl('http://localhost:4321'), true);
+  assert.equal(isLoopbackProxyUrl('http://[::1]:4321'), true);
+  assert.equal(isLoopbackHost('127.0.0.1:4410', 4410), true);
+  assert.equal(isLoopbackHost('evil.example:4410', 4410), false);
+  assert.equal(isLoopbackOrigin('http://localhost:4410', 4410), true);
+  assert.equal(isLoopbackOrigin('http://localhost:9999', 4410), false);
+});
+
+test('resolveRequest keeps static requests inside root and listHtmlPages puts index.html first', () => {
+  const root = path.resolve('fixture-root');
+  assert.equal(resolveRequest(root, '/direction-a.html'), path.join(root, 'direction-a.html'));
+  assert.equal(resolveRequest(root, '/../secret.txt'), path.join(root, 'secret.txt'));
+  assert.equal(resolveRequest(root, '/%00bad'), null);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-pages-'));
+  try {
+    writeFileSync(path.join(dir, 'z-last.html'), '<h1>z</h1>');
+    writeFileSync(path.join(dir, 'index.html'), '<h1>index</h1>');
+    writeFileSync(path.join(dir, 'a-first.html'), '<h1>a</h1>');
+    writeFileSync(path.join(dir, 'notes.txt'), 'not html');
+    assert.deepEqual(listHtmlPages(dir), ['index.html', 'a-first.html', 'z-last.html']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('injectOverlay appends overlay script once and relaxLoopbackCsp keeps self allowed', () => {
+  const withBody = injectOverlay('<html><body><h1>Hi</h1></body></html>');
+  assert.match(withBody, /<script src="\/__review\/overlay\.js" defer><\/script><\/body>/);
+  assert.equal(injectOverlay(withBody), withBody);
+
+  const csp = relaxLoopbackCsp("default-src 'none'; script-src 'sha256-abc'; style-src 'self'");
+  assert.match(csp, /script-src 'self' 'sha256-abc'/);
+  assert.match(csp, /connect-src 'self'/);
+
+  // Upstream CSP without script-src/default-src must not gain a restricting script-src 'self'.
+  const frameOnly = relaxLoopbackCsp("frame-ancestors 'self'");
+  assert.equal(frameOnly, "frame-ancestors 'self'");
+});
+
+test('static review server injects overlay, blocks Host/Origin forgery, and supports full comment CRUD + CLI', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-static-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Concept A</h1></body></html>');
+  writeFileSync(path.join(dir, 'direction-b.html'), '<!doctype html><html><body><h1>Concept B</h1></body></html>');
+  writeFileSync(path.join(dir, 'styles.css'), 'body { color: black; }');
+
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(await htmlRes.text(), /\/__review\/overlay\.js/);
+
+    const cssRes = await fetch(`${base}/styles.css`);
+    assert.equal(await cssRes.text(), 'body { color: black; }');
+
+    const overlayRes = await fetch(`${base}/__review/overlay.js`);
+    assert.equal(overlayRes.status, 200);
+    assert.match(overlayRes.headers.get('content-type'), /text\/javascript/);
+    assert.match(await overlayRes.text(), /baseline-review-overlay/);
+
+    const pagesRes = await fetch(`${base}/__review/pages`);
+    assert.deepEqual(await pagesRes.json(), { pages: ['index.html', 'direction-b.html'], source: 'dir' });
+
+    // Security gates: wrong Host, missing Origin, wrong Content-Type, oversized body
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/comments`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
+
+    const badOrigin = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: 'http://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'forged' }),
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const badType = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ text: 'bad type' }),
+    });
+    assert.equal(badType.status, 403);
+
+    const tooBig = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'x'.repeat(270 * 1024) }),
+    });
+    assert.equal(tooBig.status, 413);
+
+    // Create comment (verifying /index.html normalizes to /)
+    const createRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page: '/index.html',
+        selector: 'h1',
+        label: 'h1',
+        elementText: 'Concept A',
+        viewport: { width: 1440, height: 900 },
+        box: { x: 24, y: 20, width: 320, height: 48 },
+        text: 'Make the display headline larger',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    assert.equal(created.comment.id, 'c-1');
+    assert.equal(created.comment.page, '/');
+    assert.equal(created.comment.status, 'open');
+
+    // Send trigger stamps lastSentAt
+    const sendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/' }),
+    });
+    assert.equal(sendRes.status, 200);
+    assert.ok((await sendRes.json()).store.lastSentAt);
+
+    // CLI list, reply, resolve, reopen
+    const listed = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(listed, /c-1 \[open\] \/ @ 1440×900/);
+    assert.match(listed, /Make the display headline larger/);
+
+    execFileSync(process.execPath, [SCRIPT, 'reply', 'c-1', 'Increased to step-5', '--store', storePath], { encoding: 'utf8' });
+    execFileSync(process.execPath, [SCRIPT, 'resolve', 'c-1', '--note', 'Verified at 390 and 1440', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(readStore(storePath).comments[0].status, 'resolved');
+    assert.equal(readStore(storePath).comments[0].replies.length, 2);
+
+    const openList = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(openList, /No comments to act on/);
+
+    execFileSync(process.execPath, [SCRIPT, 'reopen', 'c-1', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(readStore(storePath).comments[0].status, 'open');
+
+    const badResolve = spawnSync(process.execPath, [SCRIPT, 'resolve', 'c-999', '--store', storePath], { encoding: 'utf8' });
+    assert.equal(badResolve.status, 1);
+
+    // Delete via HTTP
+    const delRes = await fetch(`${base}/__review/comments/c-1`, {
+      method: 'DELETE',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(readStore(storePath).comments.length, 0);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy review server injects overlay into upstream HTML, relaxes CSP, and passes assets through', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-proxy-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((req, res) => {
+    if (req.url === '/app.css') {
+      res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+      res.end('main { display: grid; }');
+      return;
+    }
+    const html = '<!doctype html><html><body><main><h1>Live Astro Route</h1></main></body></html>';
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': String(Buffer.byteLength(html)),
+      'content-security-policy': "default-src 'self'; script-src 'sha256-test'; connect-src 'none'",
+    });
+    res.end(html);
+  });
+
+  await listenLoopback(upstream);
+  const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
+  const proxyServer = createReviewServer({ proxy: upstreamOrigin, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const proxyOrigin = `http://127.0.0.1:${proxyServer.address().port}`;
+
+    const pageRes = await fetch(`${proxyOrigin}/`);
+    assert.equal(pageRes.status, 200);
+    const body = await pageRes.text();
+    assert.match(body, /Live Astro Route/);
+    assert.match(body, /\/__review\/overlay\.js/);
+    assert.match(pageRes.headers.get('content-security-policy'), /script-src 'self' 'sha256-test'/);
+    assert.match(pageRes.headers.get('content-security-policy'), /connect-src 'self' ws:\/\/127\.0\.0\.1:\* ws:\/\/localhost:\*/);
+
+    const cssRes = await fetch(`${proxyOrigin}/app.css`);
+    assert.equal(await cssRes.text(), 'main { display: grid; }');
+
+    const pagesRes = await fetch(`${proxyOrigin}/__review/pages`);
+    const pagesBody = await pagesRes.json();
+    assert.equal(pagesBody.source, 'proxy');
+    assert.ok(Array.isArray(pagesBody.pages) && pagesBody.pages.includes('/'));
+  } finally {
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('formatText prints readable agent blocks with element metadata, groups and replies', () => {
+  const out = formatText([{
+    id: 'c-4',
+    status: 'open',
+    page: '/about',
+    selector: 'section.hero > h1',
+    label: 'h1',
+    elementText: 'Workshop since 1984',
+    viewport: { width: 390, height: 844 },
+    box: { x: 16, y: 80, width: 358, height: 64 },
+    group: [{ selector: 'section.hero > h1' }, { selector: 'section.hero > p' }],
+    text: 'Keep on two lines at 390px',
+    replies: [{ author: 'agent', text: 'Tightened step-4 clamp' }],
+  }]);
+  assert.match(out, /#1 c-4 \[open\] \/about @ 390×844/);
+  assert.match(out, /element: section\.hero > h1 \(h1\)/);
+  assert.match(out, /box:\s+358×64 at 16,80/);
+  assert.match(out, /group:\s+section\.hero > h1, section\.hero > p/);
+  assert.match(out, /reply:\s+\[agent\] Tightened step-4 clamp/);
+});
+
+test('safeShellPath and /__review/shell render responsive viewport wrapper and accept group comments', async () => {
+  assert.equal(safeShellPath('/direction-b.html'), '/direction-b.html');
+  assert.equal(safeShellPath('/index.html'), '/');
+  assert.equal(safeShellPath('//evil.example/x'), '/');
+  assert.equal(safeShellPath('https://evil.example/x'), '/');
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-shell-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Home</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const shellRes = await fetch(`${base}/__review/shell?path=%2Fdirection-b.html&w=390`);
+    assert.equal(shellRes.status, 200);
+    const shellHtml = await shellRes.text();
+    assert.match(shellHtml, /width: 390px;/);
+    assert.match(shellHtml, /box-sizing: content-box;/);
+    assert.match(shellHtml, /flex: 0 0 auto;/);
+    assert.match(shellHtml, /margin-inline: auto;/);
+    assert.doesNotMatch(shellHtml, /\.stage\s*\{[^}]*justify-content:\s*center;/);
+    assert.match(shellHtml, /src="\/direction-b\.html"/);
+    assert.doesNotMatch(shellHtml, /\/__review\/overlay\.js/);
+
+    const badHostStatus = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/shell`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
+
+    const groupRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        page: '/',
+        selector: 'h1',
+        group: [
+          { selector: 'h1', label: 'h1', box: { x: 10, y: 10, width: 100, height: 30 } },
+          { selector: '#cta', label: 'button#cta', box: { x: 10, y: 50, width: 120, height: 40 } },
+        ],
+        text: 'Tighten gap between heading and button',
+      }),
+    });
+    assert.equal(groupRes.status, 201);
+    const saved = await groupRes.json();
+    assert.equal(saved.comment.group.length, 2);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy review server tunnels WebSocket upgrades to loopback upstream and rejects forged Host', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-ws-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstreamSockets = new Set();
+  const upstream = createServer((_req, res) => {
+    res.writeHead(404).end();
+  });
+  upstream.on('upgrade', (req, socket) => {
+    upstreamSockets.add(socket);
+    socket.on('close', () => upstreamSockets.delete(socket));
+    socket.on('error', () => upstreamSockets.delete(socket));
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n'
+      + 'Upgrade: websocket\r\n'
+      + 'Connection: Upgrade\r\n'
+      + `X-Forwarded-Url: ${req.url}\r\n`
+      + `X-Upstream-Host: ${req.headers.host}\r\n\r\n`,
+    );
+    socket.on('data', (chunk) => socket.write(`echo:${chunk.toString()}`));
+  });
+
+  await listenLoopback(upstream);
+  const upstreamPort = upstream.address().port;
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstreamPort}`, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const proxyPort = proxyServer.address().port;
+
+    const okReply = await new Promise((resolve, reject) => {
+      const sock = netConnect(proxyPort, '127.0.0.1', () => {
+        sock.write(
+          `GET /?token=hmr123 HTTP/1.1\r\n`
+          + `Host: 127.0.0.1:${proxyPort}\r\n`
+          + `Connection: Upgrade\r\n`
+          + `Upgrade: websocket\r\n\r\n`,
+        );
+      });
+      let buf = '';
+      sock.on('data', (chunk) => {
+        buf += chunk.toString();
+        if (buf.includes('\r\n\r\n') && !buf.includes('echo:ping')) {
+          sock.write('ping');
+        }
+        if (buf.includes('echo:ping')) {
+          sock.destroy();
+          resolve(buf);
+        }
+      });
+      sock.on('error', reject);
+    });
+    assert.match(okReply, /HTTP\/1\.1 101 Switching Protocols/);
+    assert.match(okReply, /X-Forwarded-Url: \/\?token=hmr123/);
+    assert.match(okReply, new RegExp(`X-Upstream-Host: 127\\.0\\.0\\.1:${upstreamPort}`));
+    assert.match(okReply, /echo:ping/);
+
+    const forgedReply = await new Promise((resolve, reject) => {
+      const sock = netConnect(proxyPort, '127.0.0.1', () => {
+        sock.write(
+          `GET / HTTP/1.1\r\n`
+          + `Host: evil.example:${proxyPort}\r\n`
+          + `Connection: Upgrade\r\n`
+          + `Upgrade: websocket\r\n\r\n`,
+        );
+      });
+      let buf = '';
+      sock.on('data', (chunk) => { buf += chunk.toString(); });
+      sock.on('end', () => resolve(buf));
+      sock.on('close', () => resolve(buf));
+      sock.on('error', reject);
+    });
+    assert.match(forgedReply, /HTTP\/1\.1 403 Forbidden/);
+  } finally {
+    for (const s of upstreamSockets) s.destroy();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sanitizeStyles and sanitizeCommentInput enforce allowlists, bounds, and round-trip styles, region, and tune comments', async () => {
+  assert.equal(sanitizeStyles(null), undefined);
+  assert.equal(sanitizeStyles(['16px']), undefined);
+  assert.deepEqual(sanitizeStyles({
+    fontSize: ' 16px ',
+    lineHeight: '24px',
+    fontWeight: '600',
+    color: 'rgb(24, 24, 27)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    padding: '12px 16px',
+    gap: '8px',
+    borderRadius: '10px',
+    position: 'absolute',
+    overflow: 'x'.repeat(120),
+  }), {
+    fontSize: '16px',
+    lineHeight: '24px',
+    fontWeight: '600',
+    color: 'rgb(24, 24, 27)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    padding: '12px 16px',
+    gap: '8px',
+    borderRadius: '10px',
+  });
+  const longStyle = sanitizeStyles({ color: '  ' + 'a'.repeat(120) });
+  assert.equal(longStyle.color.length, 80);
+
+  const sanitizedInvalidKind = sanitizeCommentInput({ kind: 'arbitrary', text: 'Check fallback' });
+  assert.equal(sanitizedInvalidKind.kind, 'element');
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-ext-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Home</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    // 1. Element comment with computed styles snapshot
+    const styleRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'element',
+        page: '/',
+        selector: 'h1',
+        label: 'h1',
+        styles: {
+          fontSize: '40px',
+          lineHeight: '44px',
+          color: 'rgb(24, 24, 27)',
+          zIndex: '99',
+        },
+        text: 'Tighten display tracking',
+      }),
+    });
+    assert.equal(styleRes.status, 201);
+    const styleSaved = (await styleRes.json()).comment;
+    assert.equal(styleSaved.kind, 'element');
+    assert.deepEqual(styleSaved.styles, { fontSize: '40px', lineHeight: '44px', color: 'rgb(24, 24, 27)' });
+
+    // 2. Region drag comment with region + nearby (capped at 6)
+    const manyNearby = Array.from({ length: 8 }, (_, i) => ({
+      selector: `.card-${i + 1}`,
+      label: `div.card-${i + 1}`,
+      elementText: `Card ${i + 1}`,
+    }));
+    const regionRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'region',
+        page: '/',
+        selector: 'region',
+        label: 'region',
+        box: { x: 120.4, y: 340.6, width: 280.2, height: 96.8 },
+        region: { x: 120.4, y: 340.6, width: 280.2, height: 96.8 },
+        nearby: manyNearby,
+        text: 'Seam between cards feels uneven',
+      }),
+    });
+    assert.equal(regionRes.status, 201);
+    const regionSaved = (await regionRes.json()).comment;
+    assert.equal(regionSaved.kind, 'region');
+    assert.deepEqual(regionSaved.region, { x: 120, y: 341, width: 280, height: 97 });
+    assert.equal(regionSaved.nearby.length, 6);
+
+    // 3. Live tune comment with tunerChanges
+    const tuneRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'tune',
+        page: '/',
+        selector: ':root',
+        label: 'live tuner',
+        tunerChanges: [
+          { target: ':root', property: '--spacing-md', before: '16px', after: '24px' },
+          { target: 'h1', property: 'line-height', before: '1.2', after: '1.08' },
+        ],
+        text: 'More breathing room (:root --spacing-md: 16px -> 24px)',
+      }),
+    });
+    assert.equal(tuneRes.status, 201);
+    const tuneSaved = (await tuneRes.json()).comment;
+    assert.equal(tuneSaved.kind, 'tune');
+    assert.equal(tuneSaved.tunerChanges.length, 2);
+
+    const formatted = formatText(readStore(storePath).comments);
+    assert.match(formatted, /styles:\s+fontSize=40px, lineHeight=44px, color=rgb\(24, 24, 27\)/);
+    assert.match(formatted, /region:\s+280×97 at 120,341/);
+    assert.match(formatted, /nearby:\s+\.card-1, \.card-2/);
+    assert.match(formatted, /change:\s+:root \{ --spacing-md: 16px -> 24px \}/);
+    assert.match(formatted, /change:\s+h1 \{ line-height: 1\.2 -> 1\.08 \}/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderReviewShell supports arbitrary clamped widths and renders resize handle without justify-content center', () => {
+  const custom = renderReviewShell({ path: '/concept', width: 912 });
+  assert.match(custom, /width: 912px;/);
+  assert.match(custom, /aria-valuenow="912"/);
+  assert.match(custom, /id="resize-handle"/);
+  assert.match(custom, /role="separator"/);
+  assert.match(custom, /aria-orientation="vertical"/);
+  assert.match(custom, /class="frame-wrap"/);
+  assert.match(custom, /box-sizing: content-box;/);
+  assert.match(custom, /flex: 0 0 auto;/);
+  assert.match(custom, /margin-inline: auto;/);
+  assert.doesNotMatch(custom, /\.stage\s*\{[^}]*justify-content:\s*center;/);
+  assert.doesNotMatch(custom, /data-w="\d+" aria-pressed="true"/);
+  assert.match(custom, /data-w="1440" aria-pressed="false"/);
+  assert.match(custom, /data-w="768" aria-pressed="false"/);
+  assert.match(custom, /data-w="390" aria-pressed="false"/);
+
+  const clampedLow = renderReviewShell({ path: '/', width: 120 });
+  assert.match(clampedLow, /width: 320px;/);
+  assert.match(clampedLow, /aria-valuenow="320"/);
+
+  const clampedHigh = renderReviewShell({ path: '/', width: 2400 });
+  assert.match(clampedHigh, /width: 1600px;/);
+  assert.match(clampedHigh, /aria-valuenow="1600"/);
+
+  const defaultWidth = renderReviewShell({ path: '/' });
+  assert.match(defaultWidth, /width: 390px;/);
+  assert.match(defaultWidth, /data-w="390" aria-pressed="true"/);
+  assert.match(custom, /id="replay-btn"/);
+  assert.match(custom, /Replay motion/);
+});
+
+test('parseArgs supports --strict-port only on serve and auto-port fallback binds next free port', async () => {
+  const strictArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1', '--strict-port']);
+  assert.equal(strictArgs.strictPort, true);
+  assert.equal(parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']).strictPort, false);
+  assert.throws(() => parseArgs(['list', '--strict-port']), /--strict-port is only supported/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-port-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hi</h1></body></html>');
+  // Verify port: 0 always binds within the Fetch-safe dynamic loopback range (49152–65535).
+  const seedPort = await availableLoopbackPort({ nextPort: () => randomInt(49152, 65520) });
+  const ephemeralProbe = createReviewServer({ dir, port: 0, store: storePath });
+  const first = createReviewServer({ dir, port: seedPort, store: storePath, fallbackPort: true, maxPortOffset: 10 });
+  let second = null;
+  let strict = null;
+  try {
+    await Promise.all([
+      ephemeralProbe.listening ? Promise.resolve() : new Promise((resolve) => ephemeralProbe.once('listening', resolve)),
+      first.listening ? Promise.resolve() : new Promise((resolve) => first.once('listening', resolve)),
+    ]);
+    const ephemeralPort = ephemeralProbe.address().port;
+    assert.ok(ephemeralPort >= 49152 && ephemeralPort <= 65535, `expected dynamic loopback port, got ${ephemeralPort}`);
+    const busyPort = first.address().port;
+
+    second = createReviewServer({ dir, port: busyPort, store: storePath, fallbackPort: true, maxPortOffset: 10 });
+    await new Promise((resolve, reject) => {
+      second.once('listening', resolve);
+      second.once('error', reject);
+    });
+    assert.ok(second.address().port > busyPort);
+
+    strict = createReviewServer({ dir, port: busyPort, store: storePath, fallbackPort: false });
+    const err = await new Promise((resolve) => {
+      strict.once('error', resolve);
+      strict.once('listening', () => resolve(null));
+    });
+    assert.equal(err?.code, 'EADDRINUSE');
+
+    // Ephemeral port: 0 retries past EADDRINUSE collisions and forwards errors after listening.
+    const freePort = await availableLoopbackPort();
+    const candidates = [busyPort, freePort];
+    let pickIndex = 0;
+    const retried = createReviewServer({
+      dir,
+      port: 0,
+      store: storePath,
+      nextPort: () => candidates[pickIndex++] ?? freePort,
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        retried.once('listening', resolve);
+        retried.once('error', reject);
+      });
+      assert.equal(retried.address().port, freePort);
+      let forwarded = null;
+      retried.once('error', (eventErr) => { forwarded = eventErr; });
+      retried.emit('error', Object.assign(new Error('late error'), { code: 'EACCES' }));
+      assert.equal(forwarded?.code, 'EACCES');
+    } finally {
+      retried.closeAllConnections?.();
+      retried.close();
+    }
+
+    // Ephemeral port: 0 emits EADDRINUSE once all retry attempts collide, and rejects out-of-range ports.
+    let exhaustedCalls = 0;
+    const exhausted = createReviewServer({
+      dir,
+      port: 0,
+      store: storePath,
+      nextPort: () => { exhaustedCalls += 1; return busyPort; },
+    });
+    try {
+      const exhaustedErr = await new Promise((resolve) => {
+        exhausted.once('error', resolve);
+        exhausted.once('listening', () => resolve(null));
+      });
+      assert.equal(exhaustedErr?.code, 'EADDRINUSE');
+      assert.equal(exhaustedCalls, 32);
+    } finally {
+      exhausted.closeAllConnections?.();
+      exhausted.close();
+    }
+    assert.throws(() => createReviewServer({ dir, port: 0, store: storePath, nextPort: () => 80 }), /49152/);
+  } finally {
+    ephemeralProbe.closeAllConnections?.();
+    first.closeAllConnections?.();
+    second?.closeAllConnections?.();
+    strict?.closeAllConnections?.();
+    ephemeralProbe.close();
+    first.close();
+    second?.close();
+    strict?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sanitizeCommentInput, sanitizeSendInput, formatText, and SSE stream support quick tags, copy diffs, and verdict metadata', async () => {
+  const tagsOnly = sanitizeCommentInput({
+    selector: 'section.hero',
+    tags: ['too-generic', 'too-busy', 'unknown-tag', 'too-busy'],
+    text: '',
+  });
+  assert.equal(tagsOnly.error, undefined);
+  assert.equal(tagsOnly.kind, 'element');
+  assert.deepEqual(tagsOnly.tags, ['too-generic', 'too-busy']);
+
+  const copyFiltered = sanitizeCommentInput({
+    selector: 'h1',
+    copyChanges: [
+      { selector: 'h1', label: 'h1', before: 'Same', after: 'Same' },
+      { selector: 'h1', label: 'h1', before: 'Old headline', after: 'Sharper headline' },
+    ],
+    text: '',
+  });
+  assert.equal(copyFiltered.kind, 'copy');
+  assert.equal(copyFiltered.copyChanges.length, 1);
+  assert.equal(copyFiltered.copyChanges[0].after, 'Sharper headline');
+
+  assert.equal(sanitizeSendInput({ direction: 'rethink', mark: 6.5, note: 'Drop card grid' }).mark, 6.5);
+  assert.match(sanitizeSendInput({ direction: 'bogus' }).error, /Invalid direction/);
+  assert.match(sanitizeSendInput({ mark: 11 }).error, /between 0 and 10/);
+  assert.match(sanitizeSendInput({ mark: -1 }).error, /between 0 and 10/);
+
+  const zeroWithVerdict = formatText([], 'store', {
+    mark: 6,
+    direction: 'rethink',
+    sendNote: 'Try editorial typography instead',
+  });
+  assert.match(zeroWithVerdict, /Verdict: mark 6\/10 \| direction rethink \(rethink from scratch/);
+  assert.match(zeroWithVerdict, /Overall note: Try editorial typography instead/);
+  assert.match(zeroWithVerdict, /\(No element comments\.\)/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-sse-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Concept</h1></body></html>');
+  const server = createReviewServer({ dir, port: 0, store: storePath });
+  let sseReq = null;
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const badHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/events`, { method: 'GET', headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHost, 403);
+
+    const events = [];
+    await new Promise((resolve, reject) => {
+      sseReq = httpRequest(`${base}/__review/events`, (res) => {
+        assert.equal(res.statusCode, 200);
+        assert.match(res.headers['content-type'], /text\/event-stream/);
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          buf += chunk;
+          const parts = buf.split('\n\n');
+          buf = parts.pop() || '';
+          for (const frame of parts) {
+            if (frame.includes('event: store')) {
+              const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+              if (dataLine) events.push(JSON.parse(dataLine.slice(6)));
+              if (events.length === 1) resolve();
+            }
+          }
+        });
+      });
+      sseReq.on('error', reject);
+      sseReq.end();
+    });
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].revision, 0);
+    assert.equal(server.getSseClientCount(), 1);
+
+    const postRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'copy',
+        page: '/',
+        selector: 'h1',
+        tags: ['too-wordy'],
+        copyChanges: [{ selector: 'h1', label: 'h1', before: 'Concept', after: 'Better headline' }],
+        text: '',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+
+    const sendRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', direction: 'rethink', mark: 6.5, note: 'Use full-bleed photo' }),
+    });
+    assert.equal(sendRes.status, 200);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.ok(events.some((ev) => ev.comments?.length === 1 && ev.comments[0].kind === 'copy'));
+    assert.ok(events.some((ev) => ev.direction === 'rethink' && ev.mark === 6.5));
+
+    const cliOut = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(cliOut, /Verdict: mark 6\.5\/10 \| direction rethink/);
+    assert.match(cliOut, /tags:\s+too-wordy/);
+    assert.match(cliOut, /copy:\s+h1: "Concept" -> "Better headline"/);
+  } finally {
+    sseReq?.destroy();
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ack/dismiss CLI, fs.watch SSE push, /__review/status, stripAstroDevToolbar, source path normalization, and runtime context work end-to-end', async () => {
+  assert.equal(normalizeSourcePath('C:\\Users\\owner\\repo\\src\\components\\Hero.astro'), 'src/components/Hero.astro');
+  assert.equal(normalizeSourcePath('/home/dev/site/profiles/static/project/src/pages/index.astro'), 'profiles/static/project/src/pages/index.astro');
+  assert.equal(normalizeSourcePath('C:\\Users\\owner\\secret\\custom\\Widget.astro'), 'secret/custom/Widget.astro');
+  assert.doesNotMatch(normalizeSourcePath('C:\\Users\\owner\\repo\\src\\a.astro'), /Users|owner/);
+
+  const rawAstroHtml = '<html><body><h1 data-astro-source-file="C:\\site\\src\\pages\\index.astro" data-astro-source-loc="4:5">Hi</h1><script type="module" src="/@id/astro/runtime/client/dev-toolbar/entrypoint.js"></script><astro-dev-toolbar></astro-dev-toolbar></body></html>';
+  const stripped = stripAstroDevToolbar(rawAstroHtml);
+  assert.doesNotMatch(stripped, /dev-toolbar\/entrypoint\.js/);
+  assert.doesNotMatch(stripped, /<astro-dev-toolbar/);
+  assert.match(stripped, /data-astro-source-file/);
+  assert.match(stripped, /data-astro-source-loc="4:5"/);
+
+  const sanitized = sanitizeCommentInput({
+    selector: 'article.card > button',
+    tags: ['keep'],
+    source: { file: 'C:\\dev\\proj\\src\\components\\Card.astro', line: 18, column: 7, island: '/src/components/Counter.tsx', exportName: 'Counter' },
+    runtime: {
+      interactionState: [':hover', ':bogus', ':focus-visible'],
+      mediaState: { colorScheme: 'dark', reducedMotion: true, dpr: 2 },
+      a11y: { role: 'button', ariaLabel: 'Open menu', tabindex: '0' },
+      brokenImages: ['hero-photo.jpg'],
+      recentErrors: ['console.error: Missing config'],
+    },
+    text: '',
+  });
+  assert.equal(sanitized.error, undefined);
+  assert.deepEqual(sanitized.tags, ['keep']);
+  assert.deepEqual(sanitized.source, { file: 'src/components/Card.astro', line: 18, column: 7, island: 'src/components/Counter.tsx', exportName: 'Counter' });
+  assert.deepEqual(sanitized.runtime.interactionState, [':hover', ':focus-visible']);
+
+  const formatted = formatText([{ id: 'c-1', status: 'acknowledged', page: '/', selector: 'article.card > button', ...sanitized }]);
+  assert.match(formatted, /source:\s+src\/components\/Card\.astro:18:7 \(island: Counter @ src\/components\/Counter\.tsx\)/);
+  assert.match(formatted, /state:\s+:hover :focus-visible, dark, reduced-motion/);
+  assert.match(formatted, /a11y:\s+role=button aria-label="Open menu" tabindex=0/);
+  assert.match(formatted, /broken:\s+hero-photo\.jpg/);
+  assert.match(formatted, /errors:\s+console\.error: Missing config/);
+  assert.match(formatted, /tags:\s+keep/);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-tier1-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(rawAstroHtml);
+  });
+  await listenLoopback(upstream);
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
+  let sseReq = null;
+  try {
+    await new Promise((resolve) => proxyServer.on('listening', resolve));
+    const { port } = proxyServer.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const proxiedRes = await fetch(`${base}/`);
+    const proxiedHtml = await proxiedRes.text();
+    assert.doesNotMatch(proxiedHtml, /dev-toolbar\/entrypoint\.js/);
+    assert.match(proxiedHtml, /data-astro-source-file/);
+    assert.match(proxiedHtml, /\/__review\/overlay\.js/);
+
+    const statusBadHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/status`, { headers: { Host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(statusBadHost, 403);
+
+    const events = [];
+    await new Promise((resolve, reject) => {
+      sseReq = httpRequest(`${base}/__review/events`, (res) => {
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          buf += chunk;
+          const parts = buf.split('\n\n');
+          buf = parts.pop() || '';
+          for (const frame of parts) {
+            if (frame.includes('event: store')) {
+              const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+              if (dataLine) events.push(JSON.parse(dataLine.slice(6)));
+              if (events.length === 1) resolve();
+            }
+          }
+        });
+      });
+      sseReq.on('error', reject);
+      sseReq.end();
+    });
+
+    const statusJson = await (await fetch(`${base}/__review/status`)).json();
+    assert.equal(statusJson.sseClients, 1);
+
+    const postRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Check heading spacing' }),
+    });
+    assert.equal(postRes.status, 201);
+
+    // Mutate store via separate CLI process and confirm fs.watch pushes update over SSE
+    execFileSync(process.execPath, [SCRIPT, 'ack', 'c-1', '--note', 'Working on it', '--store', storePath], { encoding: 'utf8' });
+    await new Promise((resolve, reject) => {
+      const deadline = Date.now() + 2000;
+      const check = () => {
+        if (events.some((ev) => ev.comments?.[0]?.status === 'acknowledged')) return resolve();
+        if (Date.now() > deadline) return reject(new Error('Timed out waiting for CLI ack SSE broadcast'));
+        setTimeout(check, 25);
+      };
+      check();
+    });
+
+    const activeList = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(activeList, /c-1 \[acknowledged\]/);
+
+    execFileSync(process.execPath, [SCRIPT, 'dismiss', 'c-1', '--note', 'Intentional overlap', '--store', storePath], { encoding: 'utf8' });
+    const afterDismiss = execFileSync(process.execPath, [SCRIPT, 'list', '--store', storePath], { encoding: 'utf8' });
+    assert.match(afterDismiss, /No comments to act on/);
+    const allList = execFileSync(process.execPath, [SCRIPT, 'list', '--all', '--store', storePath], { encoding: 'utf8' });
+    assert.match(allList, /c-1 \[dismissed\]/);
+  } finally {
+    sseReq?.destroy();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('wait ignores unsent comments and wakes strictly on Send; approve direction, top bar, unsent badge and tuner warning work', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-wait-send-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const htmlDir = path.join(dir, 'public');
+  mkdirSync(htmlDir, { recursive: true });
+  writeFileSync(path.join(htmlDir, 'index.html'), '<!doctype html><html><body><h1>Concept</h1></body></html>');
+
+  assert.equal(sanitizeSendInput({ direction: 'approve', mark: 8.5, note: 'Settled' }).direction, 'approve');
+  const formattedApprove = formatText([], 'store', { direction: 'approve', mark: 8.5, sendNote: 'Settled' });
+  assert.match(formattedApprove, /direction approve \(approved \/ settled: lock this direction and carry it forward\)/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  assert.match(shellHtml, /\.bar\s*\{[\s\S]*position:\s*sticky;[\s\S]*top:\s*0;/);
+
+  const server = createReviewServer({ dir: htmlDir, port: 0, store: storePath });
+  const { spawn } = await import('node:child_process');
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const overlayText = await (await fetch(`${base}/__review/overlay.js`)).text();
+    assert.match(overlayText, /class="top-vp-bar"/);
+    assert.match(overlayText, /_syncTopBarOffset\s*\(/);
+    assert.match(overlayText, /--br-drawer-top/);
+    assert.match(overlayText, /data-act="vp-full"/);
+    assert.match(overlayText, /data-unsent-count/);
+    assert.match(overlayText, /#review-tuner control ignored: missing valid "var"/);
+    assert.match(overlayText, /typeof item\.variable === 'string'/);
+    assert.match(overlayText, /const rawDefault = item\.default;/);
+    assert.match(overlayText, /if \(document\.getElementById\('review-tuner'\)\) readTunerManifest\(\);/);
+
+    // Spawn `design:review wait` and confirm posting a comment alone does NOT wake it
+    let waiterExited = false;
+    let waiterOut = '';
+    const waiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
+    waiter.on('exit', () => { waiterExited = true; });
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const cRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', selector: 'h1', text: 'Draft note before send' }),
+    });
+    assert.equal(cRes.status, 201);
+
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(waiterExited, false, 'wait must not exit on comment save alone before Send');
+
+    const sRes = await fetch(`${base}/__review/send`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/', direction: 'approve', mark: 8 }),
+    });
+    assert.equal(sRes.status, 200);
+
+    const exitCode = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('wait did not exit after Send')), 4000);
+      waiter.on('exit', (code) => { clearTimeout(t); resolve(code); });
+    });
+    assert.equal(exitCode, 0);
+    assert.match(waiterOut, /direction approve/);
+    assert.match(waiterOut, /Draft note before send/);
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeStore and readStore handle rapid back-to-back writes cleanly without leftover temp files', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-store-io-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  try {
+    for (let i = 1; i <= 25; i++) {
+      writeStore(storePath, {
+        version: 1,
+        nextId: i + 1,
+        revision: i,
+        lastSentAt: null,
+        direction: null,
+        mark: null,
+        sendNote: '',
+        comments: [],
+      });
+      const read = readStore(storePath);
+      assert.equal(read.revision, i);
+    }
+    const leftovers = readdirSync(dir).filter((name) => name.endsWith('.tmp'));
+    assert.deepEqual(leftovers, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('formatText prints resolved/dismissed count hint when no open comments remain and shell includes fit-to-stage wrappers', () => {
+  const withHeader = formatText([], 'store', {
+    mark: 9,
+    direction: 'approve',
+    comments: [
+      { id: 'c-1', status: 'resolved' },
+      { id: 'c-2', status: 'dismissed' },
+    ],
+  });
+  assert.match(withHeader, /\(No open comments; 2 resolved\/dismissed; pass --all to view\.\)/);
+
+  const withoutHeader = formatText([], 'store', {
+    comments: [{ id: 'c-1', status: 'resolved' }],
+  });
+  assert.match(withoutHeader, /No comments to act on in store \(1 resolved\/dismissed; pass --all to view\)\./);
+
+  const noCommentsWithHeader = formatText([], 'store', { mark: 6, direction: 'refine', comments: [] });
+  assert.match(noCommentsWithHeader, /\(No element comments\.\)/);
+
+  const noCommentsPlain = formatText([], 'store', { comments: [] });
+  assert.match(noCommentsPlain, /^No comments to act on in store\.$/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  assert.match(shellHtml, /id="stage-fit"/);
+  assert.match(shellHtml, /id="frame-wrap"/);
+  assert.match(shellHtml, /transform-origin: top left;/);
+  assert.match(shellHtml, /const syncFit = \(\) =>/);
+  assert.doesNotMatch(shellHtml, /\.stage\s*\{[^}]*justify-content:\s*center;/);
+});
+
+test('review overlay layers popovers above drawers and tuners so Send/Composer never hide behind open Notes', () => {
+  const overlaySrc = loadOverlayBundle();
+  const overlayCss = readFileSync(new URL('../scripts/lib/review-overlay.css', import.meta.url), 'utf8');
+  const vpZ = Number(overlayCss.match(/(?:^|\n)\s*\.top-vp-bar\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const drawerZ = Number(overlayCss.match(/(?:^|\n)\s*\.drawer,\s*\.tuner\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  const popoverZ = Number(overlayCss.match(/(?:^|\n)\s*\.popover\s*\{[^}]*\bz-index:\s*(\d+)/)?.[1]);
+  assert.ok(Number.isFinite(vpZ) && Number.isFinite(drawerZ) && Number.isFinite(popoverZ));
+  assert.ok(drawerZ > vpZ, `drawer z-index (${drawerZ}) should exceed top-vp-bar (${vpZ})`);
+  assert.ok(popoverZ > drawerZ, `popover z-index (${popoverZ}) should exceed drawer/tuner (${drawerZ})`);
+  assert.match(overlaySrc, /data-act="pick"\s+aria-label="Comment tool"/);
+  assert.match(overlaySrc, /btn\.setAttribute\('aria-label', `Pin \$\{idx \+ 1\}:/);
+  assert.match(overlaySrc, /this\.els\.topVpBar\.classList\.add\('is-yielding'\)/);
+  assert.match(overlaySrc, /data-send-mark\s+min="0"\s+max="10"\s+step="0\.1"/);
+});
+
+test('review shell v2 hoists dock outside iframe, supports dual mode, diagnostics, reduced motion, and validates --compare-url', () => {
+  const html = renderReviewShell({ path: '/', width: 390, dual: true, compareUrl: 'https://example.com' });
+  assert.match(html, /id="inspector-rail"/);
+  assert.match(html, /class="mode-pill"/);
+  assert.match(html, /id="inspect-pop"/);
+  assert.match(html, /id="dual-stage"/);
+  assert.match(html, /id="diag-btn"/);
+  assert.match(html, /data-cmd="reduced-motion"/);
+  assert.match(html, /id="compare-btn"/);
+  assert.match(html, /id="compare-stage"/);
+  assert.match(html, /id="review-frame" title="Review viewport" src="about:blank"/);
+  assert.match(html, /id="pane-chip" hidden>1440<\/span>/);
+  assert.match(html, /id="sync-btn" aria-pressed="true"\s+><span>Sync scroll \(Dual\)<\/span>/);
+
+  const single = renderReviewShell({ path: '/', width: 390, dual: false });
+  assert.match(single, /id="review-frame" title="Review viewport" src="\/"/);
+  assert.match(single, /id="pane-chip" hidden>/);
+  assert.match(single, /id="sync-btn" aria-pressed="true" hidden>/);
+
+  const parsed = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--compare-url', 'https://example.com']);
+  assert.equal(parsed.compareUrl, 'https://example.com');
+  assert.throws(
+    () => parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--compare-url', 'javascript:alert(1)']),
+    /--compare-url/,
+  );
+
+  const overlaySrc = loadOverlayBundle();
+  assert.match(overlaySrc, /baseline-review:shell-ready/);
+  assert.match(overlaySrc, /baseline-review:diagnostics/);
+  assert.match(overlaySrc, /baseline-review:scroll/);
+  assert.match(overlaySrc, /_setReducedMotion/);
+  assert.match(overlaySrc, /if \(vw < 100 \|\| vh < 100\) return;/);
+});
+
+test('phase 1 route discovery extracts same-origin sitemap and nav paths and skips internals/assets', async () => {
+  const xml = `<?xml version="1.0"?><urlset>
+    <url><loc>https://site.example/</loc></url>
+    <url><loc>https://site.example/about</loc></url>
+    <url><loc>https://site.example/media/hero.webp</loc></url>
+    <url><loc>https://site.example/_emdash/admin</loc></url>
+    <url><loc>https://site.example/index.html</loc></url>
+    <url><loc>https://site.example/contact/</loc></url>
+  </urlset>`;
+  assert.deepEqual(extractSitemapPaths(xml, 'http://127.0.0.1:4321'), ['/', '/about', '/contact/']);
+
+  const html = `<nav>
+    <a href="/">Home</a>
+    <a href="/work?ref=1#top">Work</a>
+    <a href="https://other.example/evil">External</a>
+    <a href="mailto:a@b.com">Mail</a>
+    <a href="/_astro/app.js">Asset</a>
+    <a href="/api/submit">API</a>
+    <a href="/pricing">Pricing</a>
+  </nav>`;
+  assert.deepEqual(extractNavPaths(html, 'http://127.0.0.1:4321'), ['/', '/work', '/pricing']);
+
+  const upstream = createServer((req, res) => {
+    if (req.url === '/sitemap.xml') {
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      res.end('<urlset><url><loc>http://127.0.0.1/services</loc></url></urlset>');
+      return;
+    }
+    if (req.url === '/_styleguide') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<h1>Styleguide</h1>');
+      return;
+    }
+    if (req.url === '/') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<nav><a href="/about">About</a><a href="/work">Work</a></nav>');
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-p1-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  let proxySrv = null;
+  try {
+    await listenLoopback(upstream);
+    const uPort = upstream.address().port;
+    proxySrv = createReviewServer({ proxy: `http://127.0.0.1:${uPort}`, port: 0, store: storePath, noCapture: true });
+    await new Promise((resolve) => proxySrv.on('listening', resolve));
+    const pPort = proxySrv.address().port;
+
+    const pagesRes = await fetch(`http://127.0.0.1:${pPort}/__review/pages`);
+    assert.equal(pagesRes.status, 200);
+    const payload = await pagesRes.json();
+    assert.equal(payload.source, 'proxy');
+    assert.deepEqual(payload.pages, ['/', '/_styleguide', '/about', '/services', '/work']);
+
+    const badCap = await fetch(`http://127.0.0.1:${pPort}/__review/captures/..secret.png`);
+    assert.equal(badCap.status, 400);
+
+    mkdirSync(path.join(dir, 'review-captures'), { recursive: true });
+    writeFileSync(path.join(dir, 'review-captures', 'c-1.png'), Buffer.from([137, 80, 78, 71]));
+    const goodCap = await fetch(`http://127.0.0.1:${pPort}/__review/captures/c-1.png`);
+    assert.equal(goodCap.status, 200);
+    assert.equal(goodCap.headers.get('content-type'), 'image/png');
+    assert.equal(goodCap.headers.get('x-content-type-options'), 'nosniff');
+  } finally {
+    proxySrv?.closeAllConnections?.();
+    proxySrv?.close();
+    upstream.closeAllConnections?.();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('phase 1 shell adds route switcher, Guides toggle, pin context metadata, capture sanitization, and snapshot CLI', () => {
+  const html = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'shell should emit inline script');
+  assert.doesNotThrow(() => new Function(scriptMatch[1]), 'inline shell script must parse cleanly');
+  assert.match(html, /id="route-pop"/);
+  assert.match(html, /id="route-list"/);
+  assert.match(html, /id="route-form"/);
+  assert.match(html, /data-cmd="guides"/);
+  assert.match(html, /type: 'baseline-review:shell-ready', pane:/);
+
+  const clean = sanitizeCommentInput({
+    page: '/',
+    selector: 'h2.title',
+    text: 'Tighten gap',
+    pane: 'phone',
+    sectionSelector: 'main > section:nth-of-type(2)',
+    sectionLabel: 'Services',
+    scrollY: 420.6,
+    capture: 'review-captures/c-1.png',
+  });
+  assert.equal(clean.pane, 'phone');
+  assert.equal(clean.sectionSelector, 'main > section:nth-of-type(2)');
+  assert.equal(clean.sectionLabel, 'Services');
+  assert.equal(clean.scrollY, 421);
+  assert.equal(clean.capture, 'review-captures/c-1.png');
+
+  assert.equal(sanitizeCapturePath('review-captures/../secret.png'), undefined);
+  assert.equal(sanitizeCapturePath('https://evil.example/a.png'), undefined);
+  assert.equal(sanitizeCapturePath('review-captures/c-42.png'), 'review-captures/c-42.png');
+
+  const formatted = formatText([{ id: 'c-1', status: 'open', viewport: { width: 390, height: 844 }, ...clean }]);
+  assert.match(formatted, /\[phone\] scrollY=421/);
+  assert.match(formatted, /section:\s+main > section:nth-of-type\(2\) \(Services\)/);
+  assert.match(formatted, /capture:\s+review-captures\/c-1\.png/);
+
+  assert.deepEqual(
+    computeCropRect({ viewport: { width: 390, height: 800 }, scrollY: 100, region: { x: 10, y: 200, width: 100, height: 60 }, padding: 20 }),
+    { x: 0, y: 80, width: 130, height: 100 },
+  );
+
+  const snapArgs = parseArgs(['snapshot', '--id', 'c-3', '--url', 'http://127.0.0.1:4410']);
+  assert.equal(snapArgs.command, 'snapshot');
+  assert.equal(snapArgs.id, 'c-3');
+  assert.throws(() => parseArgs(['snapshot', '--id', 'c-3', '--url', 'https://example.com']), /loopback/);
+  assert.equal(parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--no-capture']).noCapture, true);
+
+  const overlaySrc = loadOverlayBundle();
+  assert.match(overlaySrc, /function sectionContextFor\(/);
+  assert.match(overlaySrc, /_setGuides\(/);
+  assert.match(overlaySrc, /guidesOn:/);
+  assert.match(overlaySrc, /this\._paneName/);
+  assert.match(overlaySrc, /mkScopeBtn\('Block', 'block'\)/);
+  assert.match(overlaySrc, /↑ Parent/);
+});
+
+test('phase 3 Mood and Token Studio renders outer drawer, live WCAG contrast, macro dials, and mediaAssets on remix', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="tab-notes"[^>]*aria-selected="true"/);
+  assert.match(shellHtml, /id="tab-harness"/);
+  assert.match(shellHtml, /id="pane-harness"/);
+  assert.match(shellHtml, /id="tune-toggle"/);
+  assert.match(shellHtml, /id="pane-design"/);
+  assert.doesNotMatch(shellHtml, /Space Grotesk \+ Inter|Instrument Serif \+ Inter|Syne \+ DM Sans|Fraunces \+ Plus Jakarta Sans/);
+  assert.match(shellHtml, /id="mood-display"/);
+  assert.match(shellHtml, /id="mood-rhythm"/);
+  assert.match(shellHtml, /id="mood-radius"/);
+  assert.match(shellHtml, /id="mood-font"/);
+  assert.match(shellHtml, /id="mood-contrast"/);
+  assert.match(shellHtml, /id="mood-reset"/);
+  assert.match(shellHtml, /id="mood-send"/);
+  assert.match(shellHtml, /contrastRatio/);
+
+  const clean = sanitizeCommentInput({
+    kind: 'remix',
+    page: '/',
+    selector: '#hero',
+    intentTags: ['Bolder'],
+    mediaAssets: ['/images/brand/orbital-logo.webp', 'https://example.com/a.png', 'javascript:alert(1)'],
+    text: 'Remix hero',
+  });
+  assert.deepEqual(clean.mediaAssets, ['/images/brand/orbital-logo.webp', 'https://example.com/a.png']);
+  assert.match(formatText([{ id: 'c-12', status: 'open', ...clean }]), /media:\s+\/images\/brand\/orbital-logo\.webp \| https:\/\/example\.com\/a\.png/);
+
+  const overlaySrc = loadOverlayBundle();
+  assert.match(overlaySrc, /_postMoodBaseline\(/);
+  assert.match(overlaySrc, /_applyMood\(/);
+  assert.match(overlaySrc, /_resetMood\(/);
+  assert.match(overlaySrc, /_collectPageMedia\(/);
+});
+
+test('phase 2 review variants sanitize HTML, scope CSS with native @scope + @keyframes prefixing, and reject globals', () => {
+  const dirty = '<section onclick="evil()"><script>alert(1)</script><h2>Hi</h2><a href="javascript:alert(2)">Go</a><iframe src="https://x"></iframe></section>';
+  const clean = sanitizeVariantHtml(dirty);
+  assert.doesNotMatch(clean, /<script|<iframe|onclick|javascript:/i);
+  assert.match(clean, /<h2>Hi<\/h2>/);
+
+  const css = `
+    @keyframes floatUp { from { transform: translateY(8px); } to { transform: translateY(0); } }
+    .card { animation: floatUp 0.4s ease both; color: var(--color-text); }
+    .title { animation-name: floatUp; }
+  `;
+  const scoped = scopeVariantCss(css, 'r-1', 'b');
+  assert.match(scoped, /@keyframes br-r-1-b-floatUp/);
+  assert.match(scoped, /animation:\s*br-r-1-b-floatUp 0\.4s ease both/);
+  assert.match(scoped, /animation-name:\s*br-r-1-b-floatUp/);
+  assert.match(scoped, /@scope \(\[data-br-variant="r-1:b"\]\)/);
+
+  assert.throws(() => scopeVariantCss(':root { --x: 1; }', 'r-1', 'a'), /global selector/);
+  assert.throws(() => scopeVariantCss('body { background: red; }', 'r-1', 'a'), /global selector/);
+  assert.throws(() => scopeVariantCss('html.dark { color: white; }', 'r-1', 'a'), /global selector/);
+});
+
+test('phase 2 remix CLI, HTTP endpoints, decision wake-up, and shell switcher bar work end to end', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-p2-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const htmlA = '<section><h2>Layout A</h2></section>';
+  const cssA = '.card { display: grid; }';
+  const htmlB = '<section><h2>Layout B</h2></section>';
+  const cssB = '.card { display: flex; }';
+
+  publishVariant({
+    storeDir: dir,
+    id: 'r-services',
+    key: 'a',
+    label: 'A · Editorial',
+    summary: 'Hairline rows',
+    route: '/',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    html: htmlA,
+    css: cssA,
+  });
+  publishVariant({
+    storeDir: dir,
+    id: 'r-services',
+    key: 'b',
+    label: 'B · Split',
+    summary: 'Sticky intro left',
+    route: '/',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    html: htmlB,
+    css: cssB,
+  });
+
+  const manifests = listVariantManifests(dir);
+  assert.equal(manifests.length, 1);
+  assert.deepEqual(manifests[0].variants.map((v) => v.key), ['a', 'b']);
+  const bundleB = readVariantBundle(dir, 'r-services', 'b');
+  assert.match(bundleB.scopedCss, /@scope \(\[data-br-variant="r-services:b"\]\)/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="variant-bar"/);
+  assert.match(shellHtml, /id="variant-select"/);
+  assert.match(shellHtml, /id="remix-pending"/);
+  assert.doesNotMatch(shellHtml, /appearance:\s*none\b/);
+  assert.doesNotMatch(shellHtml, /background-image:\s*url\("data:image\/svg\+xml/);
+  assert.match(shellHtml, /p && p !== 'blank' && p\.startsWith\('\/'\)/);
+  assert.match(shellHtml, /data-cmd="remix"/);
+  assert.match(shellHtml, /id="variant-keep"/);
+  assert.match(shellHtml, /id="variant-iterate"/);
+  assert.match(shellHtml, /id="variant-discard"/);
+  assert.doesNotMatch(shellHtml, /window\.location\.assign\(currentPath\(\)\)/);
+  assert.match(shellHtml, /\.stage\[data-full="true"\]/);
+
+  const remixComment = sanitizeCommentInput({
+    kind: 'remix',
+    page: '/',
+    selector: '#services',
+    sectionSelector: '#services',
+    sectionLabel: 'Services',
+    intentTags: ['Bolder', 'Asymmetric', 'BogusTag'],
+    variantCount: 3,
+    text: '',
+  });
+  assert.equal(remixComment.kind, 'remix');
+  assert.deepEqual(remixComment.intentTags, ['Bolder', 'Asymmetric']);
+  assert.equal(remixComment.variantCount, 3);
+  assert.match(formatText([{ id: 'c-9', status: 'open', ...remixComment }]), /remix:\s+3 variants \[Bolder, Asymmetric\]/);
+  assert.match(formatText([{ id: 'c-9', status: 'open', ...remixComment }]), /guide:\s+read AGENTS\.md Art Direction Record.*section-remix\.md/);
+
+  const pubArgs = parseArgs(['variant-publish', '--id', 'r-1', '--key', 'a', '--html', 'a.html', '--css', 'a.css', '--label', 'A']);
+  assert.equal(pubArgs.command, 'variant-publish');
+  assert.throws(() => parseArgs(['variant-publish', '--id', '../bad', '--key', 'a', '--html', 'a.html']), /--id/);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'r-1', '--key', 'ab', '--html', 'a.html']), /--key/);
+  assert.equal(parseArgs(['variant-clean', '--all']).all, true);
+
+  const staticDir = path.join(dir, 'site');
+  mkdirSync(staticDir, { recursive: true });
+  writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><html><body><section id="services"><h2>Original</h2></section></body></html>');
+
+  const srv = createReviewServer({ dir: staticDir, port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => srv.on('listening', resolve));
+    const port = srv.address().port;
+    const base = `http://127.0.0.1:${port}`;
+
+    const listRes = await fetch(`${base}/__review/variants`);
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    assert.equal(listData.variants[0].id, 'r-services');
+
+    const badRes = await fetch(`${base}/__review/variants/..bad/a`);
+    assert.equal(badRes.status, 400);
+
+    const bRes = await fetch(`${base}/__review/variants/r-services/b`);
+    assert.equal(bRes.status, 200);
+    const bJson = await bRes.json();
+    assert.match(bJson.html, /Layout B/);
+
+    const decRes = await fetch(`${base}/__review/variants/r-services/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ action: 'keep', key: 'b', note: 'Love the split' }),
+    });
+    assert.equal(decRes.status, 200);
+    const decJson = await decRes.json();
+    assert.equal(decJson.manifest.status, 'accepted');
+    assert.equal(decJson.manifest.chosen, 'b');
+    assert.ok(decJson.store.lastVariantRequestAt, 'Keep must stamp scoped lastVariantRequestAt');
+    assert.ok(decJson.store.comments.at(-1).sentAt, 'Keep decision comment must carry sentAt');
+    assert.equal(decJson.store.lastSentAt, null, 'Keep must not advance global lastSentAt or flush unrelated drafts');
+    assert.match(decJson.store.comments.at(-1).text, /Keep variant B/);
+
+    assert.equal(recordVariantDecision({ storeDir: dir, id: 'r-services', action: 'discard' }).status, 'dismissed');
+    cleanVariants({ storeDir: dir, id: 'r-services' });
+    assert.equal(listVariantManifests(dir).length, 0);
+  } finally {
+    srv.closeAllConnections?.();
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('phase 4 fast-loop polish: hoisted Remix, Order, State, no-capture URL, and safe apply-token CLI', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="remix-composer"/);
+  assert.match(shellHtml, /id="pane-layers"/);
+  assert.match(shellHtml, /id="order-list"/);
+  assert.match(shellHtml, /id="inspect-pop"/);
+  assert.match(shellHtml, /id="comment-composer"/);
+  assert.match(shellHtml, /id="send-card"/);
+  assert.match(shellHtml, /id="tune-element-wrap"/);
+  assert.doesNotMatch(shellHtml, /refreshVariants\(/);
+
+  const reorder = sanitizeCommentInput({
+    kind: 'reorder',
+    page: '/',
+    selector: 'main',
+    sectionOrder: [
+      { selector: '#work', label: 'Work' },
+      { selector: '#hero', label: 'Hero' },
+    ],
+    text: 'Reorder sections',
+  });
+  assert.equal(reorder.kind, 'reorder');
+  assert.deepEqual(reorder.sectionOrder.map((s) => s.selector), ['#work', '#hero']);
+  assert.match(formatText([{ id: 'c-10', status: 'open', ...reorder }]), /order:\s+1\. Work -> 2\. Hero/);
+
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about'), 'http://127.0.0.1:4410/about?__br_nocap=1');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/?dual=1'), 'http://127.0.0.1:4410/?dual=1&__br_nocap=1');
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'br-token-'));
+  const cssFile = path.join(tmp, 'tokens.css');
+  writeFileSync(cssFile, ':root { --color-action: #b394ff; --color-page: #070612; }\n', 'utf8');
+  const dry = applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#14b8a6', write: false });
+  assert.equal(dry.before, '#b394ff');
+  assert.equal(dry.after, '#14b8a6');
+  assert.equal(dry.wrote, false);
+  assert.match(readFileSync(cssFile, 'utf8'), /#b394ff/);
+
+  const wet = applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#14b8a6', write: true });
+  assert.equal(wet.wrote, true);
+  assert.match(readFileSync(cssFile, 'utf8'), /--color-action: #14b8a6;/);
+
+  assert.throws(() => applyTokenToCssFile({ filePath: cssFile, varName: '--missing', value: '#fff' }), /not found/);
+  assert.throws(() => applyTokenToCssFile({ filePath: cssFile, varName: '--color-action', value: '#fff; color: red' }), /Invalid CSS value/);
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+test('insert section flow: kind:insert sanitization, formatText, CLI flags, and mode:insert manifest', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="add-section-btn"/);
+  assert.match(shellHtml, /id="insert-composer"/);
+  assert.match(shellHtml, /id="insert-types"/);
+  assert.match(shellHtml, /id="insert-submit"/);
+
+  const ins = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    selector: '#hero',
+    variantCount: 2,
+    insertSpec: {
+      position: 'after',
+      anchorSelector: '#hero',
+      anchorLabel: 'Hero',
+      sectionType: 'Testimonials',
+    },
+    text: '',
+  });
+  assert.equal(ins.kind, 'insert');
+  assert.equal(ins.insertSpec.position, 'after');
+  assert.equal(ins.insertSpec.sectionType, 'Testimonials');
+  const txt = formatText([{ id: 'c-11', status: 'open', ...ins }]);
+  assert.match(txt, /insert:\s+Testimonials \(2 variants\) after #hero \(Hero\)/);
+  assert.match(txt, /--mode insert --position after --section "#hero"/);
+
+  const fallback = sanitizeCommentInput({
+    kind: 'insert',
+    page: '/',
+    insertSpec: { position: 'sideways', anchorSelector: '#work', sectionType: '   ' },
+  });
+  assert.equal(fallback.insertSpec.position, 'after');
+  assert.equal(fallback.insertSpec.sectionType, 'Custom');
+
+  const pub = parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--mode', 'insert', '--position', 'before']);
+  assert.equal(pub.mode, 'insert');
+  assert.equal(pub.position, 'before');
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--mode', 'append']), /--mode/);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'ins-1', '--key', 'a', '--html', 'a.html', '--position', 'inside']), /--position/);
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'br-ins-'));
+  const m = publishVariant({
+    storeDir: tmp,
+    id: 'ins-1',
+    key: 'a',
+    label: 'A',
+    route: '/',
+    mode: 'insert',
+    insertPosition: 'before',
+    sectionSelector: '#contact',
+    html: '<section><p>New</p></section>',
+    css: 'p { margin: 0; }',
+  });
+  assert.equal(m.mode, 'insert');
+  assert.equal(m.insertPosition, 'before');
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+test('MVP polish fixes: unsent calculation, Dual tool broadcast, leaf copy guard, rich note cards, and ResizeObserver fit', () => {
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /lastSentMs/);
+  assert.match(shellHtml, /moodSending/);
+  assert.match(shellHtml, /fitRo = new ResizeObserver/);
+  assert.match(shellHtml, /isCanvasTool/);
+  assert.match(shellHtml, /Deselect<\/button>/);
+  assert.match(shellHtml, /Jump/);
+  assert.match(shellHtml, /Dismiss/);
+  assert.match(shellHtml, /id="mode-hint"/);
+
+  const overlaySrc = loadOverlayBundle();
+  assert.match(overlaySrc, /CONTAINER_TAGS = new Set/);
+  assert.match(overlaySrc, /BLOCK_CHILD_SEL/);
+  assert.match(overlaySrc, /action === 'pause-motion' \? .* :|act === 'pause-motion'\).*typeof data\.enabled/);
+  assert.match(overlaySrc, /this\._scrollToY\(top, \{ immediate: false \}\)/);
+});
+
+test('whole-site overview: --routes flag, /__review/overview, status probing, card filtering, and shared site notes', async () => {
+  const parsed = parseArgs(['serve', '--proxy', 'http://127.0.0.1:4321', '--routes', '/,/about,contact,//evil.example/x,https://bad.example/y']);
+  assert.deepEqual(parsed.routes, ['/', '/about', '/contact']);
+  assert.deepEqual(normalizeRoutesList(['/index.html', '/work/', '/work/']), ['/', '/work/']);
+  assert.equal(routeToUrlPath('index.html', 'dir'), '/');
+  assert.equal(routeToUrlPath('about.html', 'dir'), '/about.html');
+  assert.equal(routeToUrlPath('/pricing/', 'proxy'), '/pricing/');
+
+  const sampleCards = [
+    { path: '/', status: 200, openNotes: 0, errorCount: 0, warnCount: 0 },
+    { path: '/about', status: 200, openNotes: 2, errorCount: 0, warnCount: 0 },
+    { path: '/broken', status: 404, openNotes: 0, errorCount: 0, warnCount: 0 },
+    { path: '/warn', status: 200, openNotes: 1, errorCount: 0, warnCount: 1 },
+  ];
+  assert.equal(filterOverviewCards(sampleCards, 'all').length, 4);
+  assert.deepEqual(filterOverviewCards(sampleCards, 'notes').map((c) => c.path), ['/about', '/warn']);
+  assert.deepEqual(filterOverviewCards(sampleCards, 'issues').map((c) => c.path), ['/broken', '/warn']);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'br-overview-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const upstream = createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>Home · Demo</title></head><body><h1>Home</h1><a href="/about">About</a></body></html>');
+      return;
+    }
+    if (req.url === '/about') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>About · Demo</title></head><body><h1>About</h1></body></html>');
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><body>Not found</body></html>');
+  });
+  await listenLoopback(upstream);
+  const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`;
+  const server = createReviewServer({ proxy: upstreamOrigin, routes: ['/', '/about', '/missing'], port: 0, store: storePath, noCapture: true });
+  try {
+    await new Promise((resolve) => server.on('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const pagesBody = await (await fetch(`${base}/__review/pages`)).json();
+    assert.equal(pagesBody.source, 'flag');
+    assert.deepEqual(pagesBody.pages, ['/', '/about', '/missing']);
+
+    // Save one route note on /about and one shared cross-site note.
+    const routeNoteRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: '/about', selector: 'h1', text: 'Tighten heading measure' }),
+    });
+    assert.equal(routeNoteRes.status, 201);
+
+    const siteNoteRes = await fetch(`${base}/__review/comments`, {
+      method: 'POST',
+      headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'site', text: 'Shared header button feels cramped across pages' }),
+    });
+    assert.equal(siteNoteRes.status, 201);
+    const siteSaved = await siteNoteRes.json();
+    assert.equal(siteSaved.comment.kind, 'site');
+    assert.equal(siteSaved.comment.scope, 'shared');
+    assert.equal(siteSaved.comment.page, '*');
+    assert.equal(siteSaved.comment.selector, 'site');
+
+    const overview = await (await fetch(`${base}/__review/overview`)).json();
+    assert.equal(overview.source, 'flag');
+    assert.equal(overview.totalRoutes, 3);
+    assert.equal(overview.truncated, false);
+    assert.equal(overview.sharedNotes, 1);
+    const byPath = new Map(overview.routes.map((r) => [r.path, r]));
+    assert.equal(byPath.get('/').status, 200);
+    assert.equal(byPath.get('/').title, 'Home · Demo');
+    assert.equal(byPath.get('/').openNotes, 0);
+    assert.equal(byPath.get('/about').status, 200);
+    assert.equal(byPath.get('/about').openNotes, 1);
+    assert.equal(byPath.get('/missing').status, 404);
+
+    // Thumbnail endpoint honors --no-capture and blocks forged Host.
+    const thumbDisabled = await fetch(`${base}/__review/thumb?path=%2F&w=1440&stress=long-copy`);
+    assert.equal(thumbDisabled.status, 503);
+
+    const badHost = await new Promise((resolve, reject) => {
+      const req = httpRequest(`${base}/__review/overview`, { method: 'GET', headers: { Host: `evil.example:${server.address().port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(badHost, 403);
+  } finally {
+    server.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    server.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CMS stress-test metadata, no-capture stress URLs, shell controls, and overlay guards', () => {
+  assert.equal(normalizeStressPreset('LONG-COPY'), 'long-copy');
+  assert.equal(normalizeStressPreset('bogus'), 'real');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about', { stressPreset: 'real' }), 'http://127.0.0.1:4410/about?__br_nocap=1');
+  assert.equal(buildNoCaptureUrl('http://127.0.0.1:4410', '/about', { stressPreset: 'long-copy' }), 'http://127.0.0.1:4410/about?__br_nocap=1&__br_stress=long-copy');
+  assert.notEqual(thumbKeyFor('/', 1440, 'real'), thumbKeyFor('/', 1440, 'long-copy'));
+  assert.notEqual(thumbKeyFor('/', 1440, 'real'), thumbKeyFor('/', 390, 'real'));
+
+  const stressed = sanitizeCommentInput({
+    page: '/services',
+    selector: '.card > h3',
+    stressPreset: 'long-copy',
+    text: 'Card title overflows on 390px',
+  });
+  assert.equal(stressed.stressPreset, 'long-copy');
+
+  const realCleaned = sanitizeCommentInput({ page: '/', selector: 'h1', stressPreset: 'real', text: 'Real note' });
+  assert.equal(realCleaned.stressPreset, undefined);
+  const badCleaned = sanitizeCommentInput({ page: '/', selector: 'h1', stressPreset: 'unknown', text: 'Bad preset' });
+  assert.equal(badCleaned.stressPreset, undefined);
+
+  const formatted = formatText([{ id: 'c-12', status: 'open', ...stressed }]);
+  assert.match(formatted, /stress:\s+long-copy/);
+
+  const siteFormatted = formatText([{ id: 'c-13', status: 'open', kind: 'site', scope: 'shared', page: '*', selector: 'site', text: 'Header spacing' }]);
+  assert.match(siteFormatted, /\[shared\]/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 390, dual: true, view: 'site', density: 'both', stress: 'long-copy' });
+  const scriptMatch = shellHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.match(shellHtml, /id="view-page-btn"/);
+  assert.match(shellHtml, /id="view-site-btn"/);
+  assert.match(shellHtml, /id="site-density-seg"/);
+  assert.match(shellHtml, /data-density="both" aria-pressed="true"/);
+  assert.match(shellHtml, /data-stress="long-copy" aria-pressed="true"/);
+  assert.match(shellHtml, /data-stress-locked="true"/);
+  assert.match(shellHtml, /id="site-note-btn"/);
+  assert.match(shellHtml, /id="site-mode-seg"/);
+  assert.match(shellHtml, /id="site-mode-live"/);
+  assert.match(shellHtml, /id="site-mode-thumbs"/);
+  assert.match(shellHtml, /data-site-filter="notes"/);
+  assert.match(shellHtml, /data-site-filter="issues"/);
+  // PR #333 audit fixes: note card truncation, shimmer, mood baseline guard, Jump hidden on shared notes, dual fit guard.
+  assert.match(shellHtml, /\.note-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(shellHtml, /\.note-card\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/);
+  assert.match(shellHtml, /\.note-status\s*\{[^}]*flex:\s*0 0 auto;/);
+  assert.match(shellHtml, /overflow-wrap:\s*anywhere;/);
+  assert.match(shellHtml, /data-loading="true"/);
+  assert.match(shellHtml, /br-shimmer/);
+  assert.match(shellHtml, /moodInitialBaseline/);
+  assert.match(shellHtml, /moodBaselineFrozen/);
+  assert.match(shellHtml, /!isSharedNote && c\.selector/);
+  assert.match(shellHtml, /stage\.clientWidth < 100/);
+
+  const overlaySrc = loadOverlayBundle();
+  assert.doesNotThrow(() => new Function(overlaySrc));
+  assert.match(overlaySrc, /const STRESS_COPY = \{/);
+  assert.match(overlaySrc, /fr: \{/);
+  assert.doesNotMatch(overlaySrc, /lorem ipsum/i);
+  assert.match(overlaySrc, /__br_stress/);
+  assert.match(overlaySrc, /Switch Stress back to Real before editing copy/);
+  assert.match(overlaySrc, /restoreStressSnapshot/);
+  assert.match(overlaySrc, /data-br-stress-nomedia/);
+  assert.match(overlaySrc, /data-br-stress-clone/);
+  assert.match(overlaySrc, /data-br-stress-empty/);
+  // PR #333 audit fixes in overlay: word-boundary ellipsis, brand skip, CTA cluster skip, large SVG plate handling, CLS reset.
+  assert.match(overlaySrc, /function truncateWordBoundary/);
+  assert.match(overlaySrc, /allActionLinks/);
+  assert.match(overlaySrc, /isSvgAsset && Math\.max\(estW, estH\) < 120/);
+  assert.match(overlaySrc, /_clsIgnoreUntil/);
+  assert.match(overlaySrc, /takeRecords\?\.\(\)/);
+  assert.match(overlaySrc, /this\._clsValue = 0/);
+  assert.match(overlaySrc, /Keep site brand wordmark links intact/);
+  // PR #335 UX audit fixes: mutual exclusion, copy preview sync, command palette, pre-Send manifest, Dual math, Layers clipping.
+  assert.match(shellHtml, /grid-template-columns:\s*minmax\(0,\s*1fr\) 390px;/);
+  assert.match(shellHtml, /stage\.clientWidth - 28 - 16 - 390/);
+  assert.match(shellHtml, /\.order-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(shellHtml, /\.order-item\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/);
+  assert.match(shellHtml, /id="exit-stress-btn"/);
+  assert.match(shellHtml, /id="send-manifest"/);
+  assert.match(shellHtml, /id="cmd-backdrop"/);
+  assert.match(shellHtml, /id="shortcut-btn"/);
+  assert.match(shellHtml, /id="site-shared-banner"/);
+  assert.match(shellHtml, /Scope: Site-wide tokens/);
+  assert.match(shellHtml, /Advanced tokens/);
+  assert.match(shellHtml, /function truncatePreview|const truncatePreview/);
+  assert.match(shellHtml, /collectPendingDesignChanges/);
+  assert.match(shellHtml, /baseline-review:copy-applied/);
+  assert.match(shellHtml, /baseline-review:shortcut/);
+  assert.match(overlaySrc, /filter\(\(t\) => t\.property !== '--radius-card'\)/);
+  assert.match(overlaySrc, /act === 'apply-copy-preview'/);
+  assert.match(overlaySrc, /this\.state\.pickMode && this\._remixMode/);
+  assert.match(overlaySrc, /this\.state\.copyMode && this\._remixMode/);
+  assert.match(overlaySrc, /this\._shellHosted \|\| !\(this\.state\.pickMode/);
+  // In-place Remix A/B/C staging strip.
+  assert.match(shellHtml, /id="remix-strip-layer"/);
+  assert.match(shellHtml, /renderStagingStrips/);
+  assert.match(shellHtml, /set-variant-targets/);
+  assert.match(shellHtml, /baseline-review:variant-rects/);
+  assert.match(overlaySrc, /_postVariantRects/);
+  assert.match(overlaySrc, /act === 'set-variant-targets'/);
+  // Round 3 audit fixes: execute emitted truncatePreview to guarantee \s survives template literals!
+  const tpMatch = shellHtml.match(/const truncatePreview = \(raw, maxLen = 120\) => \{([\s\S]*?)\n\s*\};/);
+  assert.ok(tpMatch, 'truncatePreview should exist in emitted shell script');
+  const truncatePreviewFn = new Function('raw', 'maxLen = 120', tpMatch[1]);
+  assert.equal(truncatePreviewFn('Workshop & Press Notes'), 'Workshop & Press Notes');
+  assert.equal(truncatePreviewFn('  Workshop   & Press  Notes  '), 'Workshop & Press Notes');
+  assert.match(shellHtml, /1 \? ' applies' : 's apply'/);
+  assert.match(shellHtml, /const totalUnsent = unsent \+ designPending\.length/);
+  assert.match(shellHtml, /stickyHeaderBottom/);
+  assert.match(shellHtml, /max-width: 1180px/);
+  assert.match(shellHtml, /availStripW = Math\.max\(120, visRight - visLeft - 4\)/);
+  assert.match(overlaySrc, /if \(!entry\.nodes \|\| !entry\.nodes\.length\) continue;/);
+  assert.match(overlaySrc, /isContainer = target && \/\^\(SECTION\|MAIN/);
+  assert.match(overlaySrc, /stickyHeaderBottom/);
+  // Remix quality & responsiveness checks.
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); }').length, 1);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; }').length, 1);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }').length, 0);
+  assert.equal(checkVariantResponsiveness('.grid { display: grid; grid-template-columns: repeat(3, 1fr); } @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }').length, 0);
+  assert.ok(checkVariantQuality('.row { display: flex; gap: 1rem; }', '<section><article>1</article><article>2</article></section>').some((w) => /Unwrapped flex/.test(w)));
+  assert.ok(checkVariantQuality('.box { min-width: 600px; }').some((w) => /min-width: 600px/.test(w)));
+  assert.ok(checkVariantQuality('.pulse { animation: fade 1s ease; } @keyframes fade { from { opacity: 0; } to { opacity: 1; } }').some((w) => /prefers-reduced-motion/.test(w)));
+  assert.ok(checkVariantQuality('.box { background: #141418; color: #fff; }').some((w) => /var\(--color-\*\)/.test(w)));
+  assert.ok(checkVariantQuality('.box { background: oklch(24% 0.01 300); color: rgb(255, 255, 255); }').some((w) => /var\(--color-\*\)/.test(w)));
+  assert.ok(checkVariantQuality('.box { background: var(--color-surface); }', '<section class="hero"><h1>Hi</h1></section>').some((w) => /\.hero/.test(w)));
+  assert.deepEqual(checkVariantQuality('.box { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); background: var(--color-surface); }', '<section class="rmx-plates"><article>One</article></section>'), []);
+  const replyNoteArgs = parseArgs(['reply', 'c-1', '--note', 'Variants published']);
+  assert.equal(replyNoteArgs.id, 'c-1');
+  assert.equal(replyNoteArgs.text, 'Variants published');
+  const verifyArgs = parseArgs(['variant-publish', '--id', 'r-test', '--key', 'a', '--html', 'a.html', '--verify', '--strict', '--url', 'http://127.0.0.1:4321/']);
+  assert.equal(verifyArgs.verify, true);
+  assert.equal(verifyArgs.strict, true);
+  assert.throws(() => parseArgs(['variant-publish', '--id', 'r-test', '--key', 'a', '--html', 'a.html', '--url', 'https://evil.example/']), /loopback/);
+  // Round 4 Studio Shell v3 regression checks (Phase B stacked evaluation).
+  assert.match(shellHtml, /action: 'clear-tuner-changes'/);
+  assert.match(overlaySrc, /act === 'clear-tuner-changes'/);
+  assert.match(shellHtml, /lastVariantRects\.clear\(\);/);
+  assert.match(shellHtml, /stage\.scrollLeft = 0;/);
+  assert.match(shellHtml, /minmax\(min\(100%, 480px\), 1fr\)/);
+  assert.match(shellHtml, /data\.route && data\.route\.startsWith\('\/'\) && data\.route !== lastPath/);
+  assert.match(overlaySrc, /this\._postSections\(\);\s*window\.requestAnimationFrame\(\(\) => this\._runDiagnostics\(true\)\);/);
+  assert.match(overlaySrc, /if \(this\._activeCopyEdit && event\.key !== 'Escape'\)/);
+  assert.match(overlaySrc, /el\.addEventListener\('keydown', onKeyDown, true\)/);
+  assert.match(overlaySrc, /suppressClsForSwap/);
+  assert.match(overlaySrc, /img\.decoding = 'sync'/);
+  // Phase A + B review-loop polish regression checks (BRL-01..08, BRL-10).
+  assert.match(shellHtml, /body\[data-dragging-range="true"\] iframe \{\s*pointer-events: none;/);
+  assert.match(shellHtml, /const remixSurfaceActive = activeTab === 'remix'/);
+  assert.doesNotMatch(shellHtml, /@media \(max-width: 1120px\) \{ \.mode-badge \{ display: none; \} \}/);
+  assert.match(shellHtml, /id="mood-display" aria-label="Display scale" aria-valuetext="1\.00×"/);
+  assert.match(shellHtml, /inp\.setAttribute\('aria-valuetext', nextText\)/);
+  assert.match(shellHtml, /baseline-review:copy-editing/);
+  assert.match(shellHtml, /const frameMatchesPath = \(f, target\) =>/);
+  assert.match(overlaySrc, /_positionHoverTip\(r\)/);
+  assert.match(overlaySrc, /type: 'baseline-review:copy-editing'/);
+});
+
+test('applyApprovedLearning strips [guess] markers and import-findings reads UTF-8/UTF-16LE BOM JSON', async () => {
+  const { applyApprovedLearning } = await import('../scripts/lib/review-learnings.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-polish-'));
+  try {
+    writeFileSync(path.join(dir, 'PRODUCT.md'), '# Brief\n## Assumptions\n- [guess] Keep nav to 4 links\n');
+    writeFileSync(path.join(dir, 'AGENTS.md'), [
+      '## Art Direction Record',
+      '- **Aesthetic Lane:** Editorial Paper',
+      '- **Narrative Metaphor:** Press proof sheet',
+      '- **Typography Pairing:** Display: Instrument Serif, Body: DM Sans',
+      '- **Token Physics:**',
+      '  - Canvas: Warm paper',
+      '  - Action/Accent: Vermilion',
+      '  - Borders: 1px hairline',
+      '  - Spatial Density: Standard',
+      '- **Site Anti-Patterns:** No split hero; No generic cards',
+    ].join('\n'));
+    const res = applyApprovedLearning({
+      learning: {
+        id: 'l-1',
+        status: 'approved',
+        scope: 'section',
+        rule: 'Keep nav to 4 links [guess]',
+        why: 'Inferred [guess] recorded in PRODUCT.md; needs owner confirmation to become an active rule or be deleted.',
+        sourceGuess: 'Keep nav to 4 links',
+      },
+      projectRoot: dir,
+      date: '2026-12-26',
+    });
+    assert.equal(res.applied, true);
+    const agentsAfter = readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+    assert.match(agentsAfter, /Keep nav to 4 links/);
+    assert.doesNotMatch(agentsAfter, /\[guess\]/i);
+    const productAfter = readFileSync(path.join(dir, 'PRODUCT.md'), 'utf8');
+    assert.doesNotMatch(productAfter, /\[guess\]/i);
+
+    // UTF-16LE BOM (PowerShell `>` default) and UTF-8 BOM import-findings parsing.
+    const storePath = path.join(dir, 'audit', 'review-comments.json');
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    const payload = JSON.stringify({ findings: [{ severity: 'warn', rule: 'hero-fold-cut', route: '/', message: 'Check fold' }] });
+    const utf16Path = path.join(dir, 'findings-utf16.json');
+    writeFileSync(utf16Path, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(payload, 'utf16le')]));
+    const out16 = execFileSync(process.execPath, [
+      path.resolve('scripts/design-review.mjs'),
+      'import-findings',
+      '--file', utf16Path,
+      '--store', storePath,
+      '--source', 'audit:composition',
+    ], { encoding: 'utf8' });
+    assert.match(out16, /Imported 1 finding\(s\) from audit:composition/);
+
+    const utf8BomPath = path.join(dir, 'findings-utf8bom.json');
+    writeFileSync(utf8BomPath, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(payload, 'utf8')]));
+    const out8 = execFileSync(process.execPath, [
+      path.resolve('scripts/design-review.mjs'),
+      'import-findings',
+      '--file', utf8BomPath,
+      '--store', storePath,
+      '--source', 'audit:ui',
+    ], { encoding: 'utf8' });
+    assert.match(out8, /Imported 1 finding\(s\) from audit:ui/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on static/proxy, and malformed HTTP', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-hardening-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><h1>Hardened</h1></body></html>');
+  const upstream = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body><h1>Upstream</h1></body></html>');
+  });
+  await listenLoopback(upstream);
+  const staticServer = createReviewServer({ dir, port: 0, store: storePath });
+  const proxyServer = createReviewServer({ proxy: `http://127.0.0.1:${upstream.address().port}`, port: 0, store: storePath });
+  try {
+    await Promise.all([
+      staticServer.listening ? Promise.resolve() : new Promise((resolve) => staticServer.once('listening', resolve)),
+      proxyServer.listening ? Promise.resolve() : new Promise((resolve) => proxyServer.once('listening', resolve)),
+    ]);
+    const staticPort = staticServer.address().port;
+    const proxyPort = proxyServer.address().port;
+    const staticBase = `http://127.0.0.1:${staticPort}`;
+
+    // Security headers on /__review/shell, /__review/overlay.js, and JSON endpoints.
+    const shellRes = await fetch(`${staticBase}/__review/shell`);
+    assert.equal(shellRes.status, 200);
+    assert.equal(shellRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(shellRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(shellRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(shellRes.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+
+    const overlayRes = await fetch(`${staticBase}/__review/overlay.js`);
+    assert.equal(overlayRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(overlayRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(overlayRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    const commentsRes = await fetch(`${staticBase}/__review/comments`);
+    assert.equal(commentsRes.status, 200);
+    assert.equal(commentsRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(commentsRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(commentsRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    const staticHtmlRes = await fetch(`${staticBase}/`);
+    assert.equal(staticHtmlRes.headers.get('x-content-type-options'), 'nosniff');
+
+    // sec-fetch-site rejects cross-site across review, static, and proxy routes; allows same-origin / same-site / none / absent.
+    const crossSite = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(crossSite.status, 403);
+    assert.equal((await fetch(`${staticBase}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    for (const allowed of ['same-origin', 'same-site', 'none']) {
+      const ok = await fetch(`${staticBase}/__review/comments`, { headers: { 'Sec-Fetch-Site': allowed } });
+      assert.equal(ok.status, 200, `sec-fetch-site ${allowed} should be allowed`);
+    }
+
+    // WebSocket upgrade rejects forged Origin (CSWSH guard).
+    const badWsOrigin = await sendRawHttp(
+      proxyPort,
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nOrigin: https://evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+    );
+    assert.match(badWsOrigin, /^HTTP\/1\.1 403 /);
+
+    // Host check enforced on static and proxy paths, not only /__review/*.
+    const staticBadHost = await sendRawHttp(staticPort, `GET / HTTP/1.1\r\nHost: evil.example:${staticPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(staticBadHost, /^HTTP\/1\.1 403 /);
+    const proxyBadHost = await sendRawHttp(proxyPort, `GET / HTTP/1.1\r\nHost: evil.example:${proxyPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(proxyBadHost, /^HTTP\/1\.1 403 /);
+
+    // Malformed percent-encoding in handleApi returns 400 instead of 500.
+    const badVar = await fetch(`${staticBase}/__review/variants/%E0%A4%A/a`);
+    assert.equal(badVar.status, 400);
+    const badDecision = await fetch(`${staticBase}/__review/variants/%E0%A4%A/decision`, {
+      method: 'POST',
+      headers: { Origin: staticBase, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'discard' }),
+    });
+    assert.equal(badDecision.status, 400);
+    const badComment = await fetch(`${staticBase}/__review/comments/%E0%A4%A`, {
+      method: 'DELETE',
+      headers: { Origin: staticBase, 'Content-Type': 'application/json' },
+    });
+    assert.equal(badComment.status, 400);
+
+    // Raw malformed HTTP payloads must not crash the server or proxy to external origins.
+    const payloads = [
+      `GET // HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET ///x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET /\\evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET http://evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET http://[::1 HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `GET /%zz HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `OPTIONS * HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+      `CONNECT example.com:443 HTTP/1.1\r\nHost: 127.0.0.1:${staticPort}\r\nConnection: close\r\n\r\n`,
+    ];
+    for (const raw of payloads) {
+      const resp = await sendRawHttp(staticPort, raw);
+      assert.match(resp, /^HTTP\/1\.1 (?:400|404|405) /, `unexpected response for ${JSON.stringify(raw)}: ${resp.slice(0, 60)}`);
+    }
+    const proxyProtoRel = await sendRawHttp(proxyPort, `GET //evil.example/x HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nConnection: close\r\n\r\n`);
+    assert.match(proxyProtoRel, /^HTTP\/1\.1 400 /);
+
+    // Server remains healthy after malformed traffic.
+    assert.equal((await fetch(`${staticBase}/`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/`)).status, 200);
+  } finally {
+    staticServer.closeAllConnections?.();
+    proxyServer.closeAllConnections?.();
+    upstream.closeAllConnections?.();
+    staticServer.close();
+    proxyServer.close();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
