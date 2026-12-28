@@ -325,6 +325,8 @@
     if (viewMode === 'site') renderSiteGrid();
   };
 
+  const normDiagRoute = (p) => String(p || '/').replace(/\/+$/, '') || '/';
+
   const siteCardIssueSummary = (item) => {
     const diag = siteDiagByRoute.get(item.path) || {};
     const errors = [];
@@ -347,6 +349,13 @@
         if (si.code === 'overflow' && (diag.overflowPx || 0) > 1) continue;
         warns.push(si.code);
       }
+    }
+    const itemNorm = normDiagRoute(item.path);
+    const imp = (importedDiagnostics?.findings || []).filter((f) => !f.route || f.route === '*' || normDiagRoute(f.route) === itemNorm);
+    for (const f of imp) {
+      const tag = f.rule || f.source || 'audit';
+      if (f.severity === 'error') errors.push(tag);
+      else warns.push(tag);
     }
     const level = errors.length ? 'error' : (warns.length ? 'warn' : 'ok');
     const labelTxt = errors.length ? errors[0] : (warns.length ? warns[0] : (diag.cls > 0 ? 'OK · CLS ' + diag.cls : 'OK'));
@@ -767,6 +776,10 @@
       if (!res.ok) return;
       importedDiagnostics = await res.json();
       renderDiagnostics();
+      if (typeof viewMode !== 'undefined' && viewMode === 'site') renderSiteGrid();
+      if (typeof renderHarnessContext === 'function' && typeof reviewContext !== 'undefined') {
+        renderHarnessContext(reviewContext);
+      }
     } catch {}
   };
 
@@ -872,13 +885,14 @@
         }
       }
     }
-    const routeFindings = (importedDiagnostics?.findings || []).filter((f) => !f.route || f.route === '*' || f.route === lastPath);
+    const routeFindings = (importedDiagnostics?.findings || []).filter((f) => !f.route || f.route === '*' || normDiagRoute(f.route) === normDiagRoute(lastPath));
     for (const f of routeFindings.slice(0, 12)) {
       const lvl = f.severity === 'error' ? 'error' : 'warn';
       if (reviewMode === 'harden' || lvl === 'error') bump(lvl);
       rows.push({
         code: f.rule || 'audit',
         pane: f.viewport && Number(f.viewport) <= 480 ? 'phone' : 'desktop',
+        route: f.route || lastPath || '/',
         selector: f.selector || '',
         label: '[' + (f.source || 'audit') + '] ' + (f.message || f.rule),
         val: f.rule || lvl,
@@ -968,6 +982,38 @@
 
           acts.append(jumpBtn, pinBtn);
           foot.append(selEl, acts);
+          li.appendChild(foot);
+        } else {
+          const foot = document.createElement('div');
+          foot.className = 'diag-item__foot';
+
+          const routeEl = document.createElement('code');
+          routeEl.className = 'diag-item__sel';
+          routeEl.textContent = r.route || lastPath || '/';
+
+          const acts = document.createElement('div');
+          acts.className = 'diag-item__actions';
+
+          const pinRouteBtn = document.createElement('button');
+          pinRouteBtn.type = 'button';
+          pinRouteBtn.className = 'btn btn--sm btn--primary';
+          pinRouteBtn.dataset.diagAct = 'pin-route';
+          pinRouteBtn.textContent = 'Pin route note';
+          pinRouteBtn.addEventListener('click', () => {
+            if (dualMode && (r.pane === 'desktop' || r.pane === 'phone')) setActivePane(r.pane);
+            const target = frameForDiagPane(r.pane);
+            closePops();
+            postToFrame(target, {
+              type: 'baseline-review:cmd',
+              action: 'pin-diagnostic',
+              selector: 'main',
+              text: r.pinText || r.label,
+              code: r.code || '',
+            });
+          });
+
+          acts.appendChild(pinRouteBtn);
+          foot.append(routeEl, acts);
           li.appendChild(foot);
         }
         diagList.appendChild(li);

@@ -13,7 +13,7 @@ import type { ResponsiveImageProps } from '../lib/responsive-image';
 import type { ShaderPresetName } from '../lib/shader-surface';
 
 interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
-  /** Built-in atmospheric or optical preset (`caustics`, `wash`, `cloth`, `grain`, `refract`, `glass`, or `ripple`). */
+  /** Built-in atmospheric or optical preset (`caustics`, `wash`, `cloth`, `grain`, `refract`, `glass`, `ripple`, `rig`, or `wipe`). */
   preset?: ShaderPresetName;
   /** Optional custom GLSL fragment shader (GLSL 1.00 ES or `#version 300 es`). */
   fragment?: string;
@@ -43,6 +43,10 @@ interface Props extends Omit<HTMLAttributes<'div'>, 'title'> {
   speed?: number;
   /** Effect / accent strength multiplier (default `1`). */
   intensity?: number;
+  /** Rigged-photo sway amplitude (`0..2`, default `0.35`, used by `rig` preset). */
+  rigAmplitude?: number;
+  /** Explicit wipe progress (`0..1`, or `-1` to couple to scroll, used by `wipe` preset). */
+  wipeProgress?: number;
   /** Device pixel ratio cap (default `1.5` to protect 4K fill-rate). */
   maxDpr?: number;
   /** Span full viewport width (.bleed). */
@@ -73,6 +77,8 @@ const {
   colorAccent = '--color-action',
   speed = 1,
   intensity = 1,
+  rigAmplitude,
+  wipeProgress,
   maxDpr = 1.5,
   bleed = false,
   aspect,
@@ -106,6 +112,8 @@ const hasOverlay = Astro.slots.has('default');
   data-shader-color-accent={colorAccent}
   data-shader-speed={String(speed)}
   data-shader-intensity={String(intensity)}
+  data-shader-rig-amplitude={rigAmplitude !== undefined ? String(rigAmplitude) : undefined}
+  data-shader-wipe={wipeProgress !== undefined ? String(wipeProgress) : undefined}
   data-shader-max-dpr={String(maxDpr)}
   data-shader-persist={persistId ? 'true' : undefined}
   data-shader-has-image={hasImage ? 'true' : undefined}
@@ -215,6 +223,11 @@ const hasOverlay = Astro.slots.has('default');
       display: none;
     }
   }
+
+  :where(.shader-surface[data-shader-bypass="edit"][data-shader-has-image="true"] .shader-surface__canvas),
+  :where(.shader-surface[data-shader-reduced="static"] .shader-surface__canvas) {
+    display: none;
+  }
 }
 </style>
 
@@ -225,11 +238,21 @@ const hasOverlay = Astro.slots.has('default');
   const isEditMode = (): boolean =>
     new URLSearchParams(window.location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
 
+  const parseOptionalFloat = (raw: string | undefined): number | undefined => {
+    if (raw === undefined || raw === '') return undefined;
+    const n = Number.parseFloat(raw);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
   registerBehaviours([
     [
       '[data-shader-surface]',
       (host, { reducedMotion, signal }) => {
-        if (isEditMode()) return;
+        if (isEditMode()) {
+          host.dataset.shaderBypass = 'edit';
+          return;
+        }
+        delete host.dataset.shaderBypass;
         const fragmentNode = host.querySelector<HTMLScriptElement>('script[data-shader-fragment]');
         return mountShaderSurface(host, {
           preset: (host.dataset.shaderPreset as ShaderPresetName) || 'caustics',
@@ -237,9 +260,11 @@ const hasOverlay = Astro.slots.has('default');
           colorA: host.dataset.shaderColorA || '--color-page',
           colorB: host.dataset.shaderColorB || '--color-surface',
           colorAccent: host.dataset.shaderColorAccent || '--color-action',
-          speed: Number.parseFloat(host.dataset.shaderSpeed || '1') || 1,
-          intensity: Number.parseFloat(host.dataset.shaderIntensity || '1') || 1,
-          maxDpr: Number.parseFloat(host.dataset.shaderMaxDpr || '1.5') || 1.5,
+          speed: parseOptionalFloat(host.dataset.shaderSpeed) ?? 1,
+          intensity: parseOptionalFloat(host.dataset.shaderIntensity) ?? 1,
+          rigAmplitude: parseOptionalFloat(host.dataset.shaderRigAmplitude),
+          wipeProgress: parseOptionalFloat(host.dataset.shaderWipe),
+          maxDpr: parseOptionalFloat(host.dataset.shaderMaxDpr) ?? 1.5,
           persist: host.dataset.shaderPersist === 'true',
           hasImage: host.dataset.shaderHasImage === 'true',
           focus: host.dataset.shaderFocus,

@@ -473,6 +473,7 @@
             clearTimeout(this._settleDiagTimer);
             this._settleDiagTimer = window.setTimeout(() => this._runDiagnostics(), 420);
             this._postMotionInfo();
+            this._postOutline();
           }
           return;
         }
@@ -520,7 +521,9 @@
         else if (act === 'remix-clear') this._clearRemixHover();
         else if (act === 'state-preview') this._setStatePreview(data.state || {});
         else if (act === 'read-sections') this._postSections();
+        else if (act === 'read-outline') this._postOutline();
         else if (act === 'read-motion-info') this._postMotionInfo();
+        else if (act === 'set-shader-preset') this._setShaderPreset(data.preset, data.selector || '');
         else if (act === 'capture-section-dna') this._postSectionDna(data.selector, data.label || '');
         else if (act === 'apply-order') this._applySectionOrder(data.order || []);
         else if (act === 'reset-order') this._resetSectionOrder();
@@ -578,7 +581,10 @@
           this._suppressScrollEcho = true;
           this._scrollToY(clampedRatio * max, { immediate: true });
           if (document.querySelector('[data-shader-surface]')) {
-            try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
+            const detail = Number.isFinite(Number(data.time))
+              ? { scroll: clampedRatio, time: Number(data.time) }
+              : { scroll: clampedRatio };
+            try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail })); } catch {}
           }
           window.requestAnimationFrame(() => {
             window.requestAnimationFrame(() => { this._suppressScrollEcho = false; });
@@ -670,6 +676,25 @@
       };
 
       try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
+    },
+
+    _setShaderPreset(rawPreset, selector = '') {
+      const cleanPreset = String(rawPreset ?? '').trim();
+      if (!SHADER_PRESET_NAMES.includes(cleanPreset)) return;
+      let targets = [];
+      if (selector) {
+        try { targets = Array.from(document.querySelectorAll(selector)); } catch { targets = []; }
+      }
+      if (!targets.length) {
+        targets = Array.from(document.querySelectorAll('[data-shader-surface]')).filter((el) => !el.closest?.('baseline-review-overlay'));
+      }
+      for (const el of targets) {
+        if (el.dataset) el.dataset.shaderPreset = cleanPreset;
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { preset: cleanPreset } }));
+      } catch {}
+      if (this._shellHosted) this._postTunerData();
     },
 
     _positionHoverTip(r) {

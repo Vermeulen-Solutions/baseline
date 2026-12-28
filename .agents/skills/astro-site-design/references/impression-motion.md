@@ -368,7 +368,7 @@ Mount `<ClientRouter slot="head" />` and `<PageCurtain slot="body-start" />` in 
 
 ### Extended WebGL budget (`--webgl`) and pure-CSS sticky stages (`--css-scene`)
 
-- **`--webgl`:** when a showcase layers 3D meshes or custom OGL geometry beyond zero-dependency `<ShaderSurface>`, run `npm run setup:impression -- --target . --webgl --apply` to install `ogl@1.0.11` and raise `page-budget.json` `scriptKB` from `240` to `300`.
+- **`--webgl`:** when a showcase layers 3D meshes or custom OGL geometry beyond zero-dependency `<ShaderSurface>`, run `npm run setup:impression -- --target . --webgl --apply` to install `ogl@1.0.11` and raise `page-budget.json` `scriptKB` from `240` to `300`. Multi-card 3D showcases keep to **one** shared offscreen `WebGLRenderer` blitted (`ctx.drawImage(offscreenCanvas, ...)`) to visible 2D `<canvas>` targets inside `IntersectionObserver` + `astro:before-swap` disposal so pages stay under browser WebGL context caps (8–16 contexts). For scroll-guided software/product showcase stages, follow [live-product.md](live-product.md).
 - **`--css-scene`:** when a section prefers a zero-JS CSS scroll-timeline sticky stage (`@supports (animation-timeline: view())`), run `npm run setup:impression -- --target . --css-scene --apply` to scaffold `PinnedScene.astro` using separate `animation-*` longhands.
 
 ## Verification before handoff
@@ -376,3 +376,4 @@ Mount `<ClientRouter slot="head" />` and `<PageCurtain slot="body-start" />` in 
 1. Run `audit:motion` across **every built route** (`node scripts/audit-motion.mjs --base <origin> --routes <all-routes>`), and capture a 12-frame full-page wheel filmstrip on primary routes (`npm run record:motion -- --base <origin> --route / --wheel --filmstrip audit/motion/full-strip.png --filmstrip-frames 12`) to confirm five-act continuity from the hero through the Act V Closing Curtain.
 2. Run `npm run audit:composition -- --base <origin> --routes <routes>` (`STUDIO_LEVEL` element-count targets are retired on `impression`, while active scroll-driven deltas, `[data-z-sandwich]` legibility, `<dl>` ledger restraint, and Act V Closing Curtain craft are verified).
 3. Run `npm run check:quality -- --base <origin> --routes <routes> --only script-weight,first-viewport-hidden,first-viewport-scroll-motion` to confirm the `240 KB` (`300 KB` with `--webgl`) decoded script budget and `2200ms` opening paint guarantees hold.
+4. Run a 4× CPU throttle check on primary interactive routes via `npm run audit:page -- --cpu-rate 4 --url <origin>/ --out <dir>` (or Playwright CDP `Emulation.setCPUThrottlingRate({ rate: 4 })`) to verify scroll and stage transitions stay responsive under load.

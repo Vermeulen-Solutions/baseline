@@ -81,11 +81,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
+import { DEFAULT_BLANK_STDEV_THRESHOLD, analyzeScreenshotVariance } from './lib/blank-screen.mjs';
 import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
 export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
 
 export function parseArgs(argv) {
-  const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false };
+  const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false, blankCheck: true };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
     if (flag === '--help' || flag === '-h') out.help = true;
@@ -116,6 +117,7 @@ export function parseArgs(argv) {
     }
     else if (flag === '--reduced-motion') out.reducedMotion = true;
     else if (flag === '--noscript') out.noscript = true;
+    else if (flag === '--no-blank-check') out.blankCheck = false;
     else if (flag === '--out') out.out = msysToNative(value());
     else throw Error('Unknown option: ' + flag);
   }
@@ -867,30 +869,34 @@ export async function audit(options, hooks = {}) {
   const closedDetails = { count: 0, selectors: [] };
   const deadArbitraryNoSelectors = { count: 0, selectors: [] };
   let hoverTruncated = 0;
-  const currentNotChecked = () => buildNotChecked({
-    contrast: options.contrast,
-    maxHover: options.maxHover,
-    tabs: options.tabs,
-    openDetails: options.openDetails,
-    textScaleCount: options.textScale.length,
-    sweep: Boolean(options.sweep),
-    reducedMotion: options.reducedMotion,
-    noscript: options.noscript,
-    hide: options.hide,
-    widest,
-    hasLargeWidth: widths.some(w => w >= 1024),
-    hasPhoneWidth: widths.some(w => phoneWidths.has(w)),
-    nonWidestWidths: widths.filter(w => w !== widest),
-    sampledOutRoutes,
-    failedLoads,
-    redirectedDupes,
-    contrastSkipped,
-    hoverContrastSkipped,
-    hoverTruncated,
-    hoverFailed,
-    closedDetails,
-    deadArbitraryNoSelectors,
-  });
+  const currentNotChecked = () => {
+    const list = buildNotChecked({
+      contrast: options.contrast,
+      maxHover: options.maxHover,
+      tabs: options.tabs,
+      openDetails: options.openDetails,
+      textScaleCount: options.textScale.length,
+      sweep: Boolean(options.sweep),
+      reducedMotion: options.reducedMotion,
+      noscript: options.noscript,
+      hide: options.hide,
+      widest,
+      hasLargeWidth: widths.some(w => w >= 1024),
+      hasPhoneWidth: widths.some(w => phoneWidths.has(w)),
+      nonWidestWidths: widths.filter(w => w !== widest),
+      sampledOutRoutes,
+      failedLoads,
+      redirectedDupes,
+      contrastSkipped,
+      hoverContrastSkipped,
+      hoverTruncated,
+      hoverFailed,
+      closedDetails,
+      deadArbitraryNoSelectors,
+    });
+    if (options.blankCheck === false) list.push({ check: 'blank-screen', reason: '--no-blank-check' });
+    return list;
+  };
   try {
     if (options.autoWidths) {
       const page = await browser.newPage({ viewport: { width: options.widths[0], height: 900 } }), texts = [];
@@ -938,6 +944,19 @@ export async function audit(options, hooks = {}) {
         }
         await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 60)); } window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); window.__baselineMotion?.ScrollTrigger?.update?.(); });
         await page.waitForTimeout(350);
+        if (options.blankCheck !== false) {
+          const shot = await page.screenshot({ type: 'png', animations: 'allow' }).catch(() => null);
+          if (shot) {
+            const blankRes = await analyzeScreenshotVariance(shot);
+            if (blankRes.blank) {
+              note('blank-screen', {
+                sig: 'viewport',
+                detail: `${width}px`,
+                note: `channel max stdev ${blankRes.maxStdev.toFixed(2)} (< ${DEFAULT_BLANK_STDEV_THRESHOLD}) · mean luma ${blankRes.meanLuma.toFixed(1)}`,
+              });
+            }
+          }
+        }
         for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge })) note('edge-at-rest', hit);
         const overflow = await page.evaluate(overflowCheck);
         if (overflow) note('overflow-x', { sig: overflow.selectors.slice(0, 3).join(' ') || 'document' });
@@ -1221,7 +1240,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
-    if (options.help) console.log('Usage: audit:ui -- --base <origin> (--routes /,/contact | --routes-file <file> | --sitemap) [--widths 390,768,1440|auto|auto,320,390,1440] [--sample "^/news/.+=3"] [--hide "#dev-panel"] [--open-details] [--edge 8] [--badge 3] [--max-hover 80] [--tabs 45] [--text-scale root:1.6,root:2,text:1.5,text:2|off] [--contrast] [--sweep [min-max:step]] [--reduced-motion] [--noscript] [--crop 15] [--band <px>] [--out report.json]\n"auto" adds one width on each side of the site\'s own breakpoints to the given (or default) widths. Enlarged-text checks run at the given widths up to 500px; hover, focus, contrast, --reduced-motion and --noscript run at the widest given width. --sweep steps one loaded page per route across a width range (default 320-1440:16) to catch intermediate horizontal overflow. Mark images meant to be cropped with data-audit-crop-ok. --contrast also measures hovered elements. Progress is printed to stderr and --out is rewritten after every route, so an interrupted run keeps its findings; allow about half a minute per route and phone width. Mark deliberate exceptions in markup with data-audit-ignore. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
+    if (options.help) console.log('Usage: audit:ui -- --base <origin> (--routes /,/contact | --routes-file <file> | --sitemap) [--widths 390,768,1440|auto|auto,320,390,1440] [--sample "^/news/.+=3"] [--hide "#dev-panel"] [--open-details] [--edge 8] [--badge 3] [--max-hover 80] [--tabs 45] [--text-scale root:1.6,root:2,text:1.5,text:2|off] [--contrast] [--sweep [min-max:step]] [--reduced-motion] [--noscript] [--no-blank-check] [--crop 15] [--band <px>] [--out report.json]\n"auto" adds one width on each side of the site\'s own breakpoints to the given (or default) widths. Enlarged-text checks run at the given widths up to 500px; hover, focus, contrast, --reduced-motion and --noscript run at the widest given width. --sweep steps one loaded page per route across a width range (default 320-1440:16) to catch intermediate horizontal overflow. Mark images meant to be cropped with data-audit-crop-ok. --contrast also measures hovered elements. Progress is printed to stderr and --out is rewritten after every route, so an interrupted run keeps its findings; allow about half a minute per route and phone width. Mark deliberate exceptions in markup with data-audit-ignore. Git Bash: MSYS_NO_PATHCONV=1 when a route is "/".');
     else {
       let chosen = options.widths;
       const { audited, widths, breakpoints, entries, notChecked } = await audit(options, {

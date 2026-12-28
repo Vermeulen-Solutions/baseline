@@ -4699,3 +4699,40 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   });
 
 }
+
+test('R4 motionSpec preserves valid pathSpec and rejects invalid characters', () => {
+  const valid = sanitizeMotionSpec({
+    progressPct: 35,
+    speed: 0.5,
+    paused: true,
+    pathSpec: '0,35,85',
+    frames: ['review-captures/c-1-f1.png'],
+  });
+  assert.equal(valid.pathSpec, '0,35,85');
+
+  const invalid = sanitizeMotionSpec({
+    progressPct: 35,
+    pathSpec: '0;rm -rf /',
+  });
+  assert.equal(invalid.pathSpec, undefined);
+
+  const motionText = formatText([{
+    id: 'c-mot',
+    kind: 'motion',
+    page: '/work',
+    selector: '#stage',
+    text: 'Check wipe curve',
+    motionSpec: valid,
+    status: 'open',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }]);
+  assert.match(motionText, /frames:/);
+
+  // Regression: checkVariantQuality warns on <script> without scanning CTA/heading text inside <script>...</script>
+  const scriptCleanWarnings = checkVariantQuality(
+    '.cta { color: var(--color-action); }',
+    '<section><script>const s = "<h2>Ignored Title Case Heading</h2><a href=\\"#\\">Learn more</a>";</script><h2>How we cast bronze plates</h2><a href="/work">Inspect recent castings</a></section>',
+  );
+  assert.equal(scriptCleanWarnings.length, 1);
+  assert.match(scriptCleanWarnings[0], /Inline <script> tags/);
+});

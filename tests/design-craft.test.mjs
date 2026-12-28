@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { runSign, runGradient, runIso, runAperture } from '../scripts/design-craft.mjs';
 import {
+  applyEdgeFade,
   buildCheckStrip,
+  buildPairStrip,
+  computeCutoutPairDiff,
   computeHaloScore,
   detectRingHoles,
   opticalFit,
@@ -610,6 +613,116 @@ test('aperture matting supports lazy ONNX, GEMINI_API_KEY grayscale masks with s
     assert.equal(isolatedRes.ok, true, isolatedRes.reason);
     assert.equal(isolatedRes.backend, 'onnx');
     assert.ok(isolatedRes.percent > 15 && isolatedRes.percent < 60);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('aperture applyEdgeFade feathers boundary pixels while preserving interior and background alpha', () => {
+  const w = 64;
+  const h = 64;
+  const rgba = makeSyntheticRgba(w, h, [0, 0, 0, 0]);
+  for (let y = 12; y < 52; y++) {
+    for (let x = 12; x < 52; x++) {
+      setPx(rgba, x, y, 60, 80, 110, 255);
+    }
+  }
+  applyEdgeFade(rgba.data, w, h, 6);
+  // Outside transparent background remains strictly 0.
+  assert.equal(rgba.data[(5 * w + 5) * 4 + 3], 0);
+  // 1px inside boundary is feathered (> 0 and < 255).
+  const rimAlpha = rgba.data[(12 * w + 32) * 4 + 3];
+  assert.ok(rimAlpha > 0 && rimAlpha < 255, `expected feathered rim alpha, got ${rimAlpha}`);
+  // 3px inside boundary is mid-feathered and higher than 1px inside.
+  const midAlpha = rgba.data[(14 * w + 32) * 4 + 3];
+  assert.ok(midAlpha > rimAlpha && midAlpha < 255, `expected increasing feather alpha, got ${midAlpha}`);
+  // Deep interior (> 6px inside) remains untouched at 255.
+  assert.equal(rgba.data[(32 * w + 32) * 4 + 3], 255);
+
+  const mask = new Uint8Array(w * h);
+  for (let y = 12; y < 52; y++) {
+    for (let x = 12; x < 52; x++) mask[y * w + x] = 255;
+  }
+  const src = makeSyntheticRgba(w, h, [240, 240, 240, 255]);
+  for (let y = 12; y < 52; y++) {
+    for (let x = 12; x < 52; x++) setPx(src, x, y, 40, 50, 70, 255);
+  }
+  const refined = refineCutout(src, mask, { edgeFadePx: 5, holeCheck: false, closeRadius: 0 });
+  assert.equal(refined.edgeFadePx, 5);
+  assert.equal(refined.cutout.data[(32 * w + 32) * 4 + 3], 255);
+  assert.ok(refined.cutout.data[(12 * w + 32) * 4 + 3] < 255);
+});
+
+test('aperture --edge-fade and --pair diffing write cutout.pair.png, reject mismatched sizes, and record stats', async () => {
+  const dir = makeTempDir('baseline-craft-pair-');
+  try {
+    const w = 80;
+    const h = 64;
+    const scene = makeSyntheticRgba(w, h, [230, 225, 220, 255]);
+    for (let y = 14; y < 50; y++) {
+      for (let x = 20; x < 60; x++) setPx(scene, x, y, 36, 48, 68, 255);
+    }
+    const photoPath = path.join(dir, 'subject.png');
+    const photoPng = await sharp(Buffer.from(scene.data.buffer), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+    fs.writeFileSync(photoPath, photoPng);
+
+    const maskA = makeSyntheticRgba(w, h, [0, 0, 0, 0]);
+    for (let y = 14; y < 50; y++) {
+      for (let x = 20; x < 60; x++) setPx(maskA, x, y, 36, 48, 68, 255);
+    }
+    const maskAPng = await sharp(Buffer.from(maskA.data.buffer), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+
+    const baseOut = path.join(dir, 'baseline');
+    const baseRes = await runAperture(
+      [photoPath, '--mode', 'room', '--backend', 'onnx', '--edge-fade', '0', '--out', baseOut],
+      { env: {}, loaders: { loadOnnxModule: async () => async () => new Blob([maskAPng], { type: 'image/png' }) } },
+    );
+    assert.equal(baseRes.edgeFadePx, 0);
+
+    // Bare --edge-fade defaults to 6px (even when followed by another flag) and --pair <dir> writes cutout.pair.png.
+    const fadeOut = path.join(dir, 'faded');
+    const fadeRes = await runAperture(
+      [photoPath, '--mode', 'room', '--backend', 'onnx', '--edge-fade', '--pair', baseOut, '--out', fadeOut],
+      { env: {}, loaders: { loadOnnxModule: async () => async () => new Blob([maskAPng], { type: 'image/png' }) } },
+    );
+    assert.equal(fadeRes.edgeFadePx, 6);
+    assert.ok(fadeRes.pair);
+    assert.equal(fadeRes.pair.pairStrip, 'cutout.pair.png');
+    assert.ok(fadeRes.pair.meanAlphaDiff > 0);
+    assert.ok(fadeRes.pair.changedAlphaPct > 0);
+    assert.ok(fs.existsSync(path.join(fadeOut, 'cutout.pair.png')));
+
+    const fadeJson = JSON.parse(fs.readFileSync(path.join(fadeOut, 'aperture.json'), 'utf8'));
+    assert.equal(fadeJson.report.edgeFadePx, 6);
+    assert.equal(fadeJson.report.pair.pairStrip, 'cutout.pair.png');
+
+    // --edge-fade=8 parsing works too.
+    const eqOut = path.join(dir, 'faded-eq');
+    const eqRes = await runAperture(
+      ['--edge-fade=8', photoPath, '--mode', 'room', '--backend', 'onnx', '--out', eqOut],
+      { env: {}, loaders: { loadOnnxModule: async () => async () => new Blob([maskAPng], { type: 'image/png' }) } },
+    );
+    assert.equal(eqRes.edgeFadePx, 8);
+
+    // Direct 3-channel vs 4-channel pair diff & 4-panel strip dimensions.
+    const rgbPng = await sharp(Buffer.from(scene.data.buffer), { raw: { width: w, height: h, channels: 4 } }).removeAlpha().png().toBuffer();
+    const diff = await computeCutoutPairDiff(rgbPng, fs.readFileSync(path.join(fadeOut, 'cutout.png')));
+    assert.equal(diff.width, w);
+    assert.equal(diff.height, h);
+    assert.ok(diff.changedAlphaPct > 0);
+    const pairStripBuf = await buildPairStrip(rgbPng, fs.readFileSync(path.join(fadeOut, 'cutout.png')), diff);
+    const pairMeta = await sharp(pairStripBuf).metadata();
+    assert.equal(pairMeta.width, w * 4);
+    assert.equal(pairMeta.height, h);
+
+    // Mismatched dimensions fail deterministically with both WxH named.
+    const wrongSizePng = await sharp({
+      create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    }).png().toBuffer();
+    await assert.rejects(
+      () => computeCutoutPairDiff(wrongSizePng, fs.readFileSync(path.join(fadeOut, 'cutout.png'))),
+      /40x30 vs 80x64/,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

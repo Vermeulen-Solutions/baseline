@@ -659,6 +659,72 @@
     return sec;
   };
 
+  let latestRouteOutline = { route: '', headings: [], controls: [] };
+
+  const buildOutlineSpineSection = (openDetails) => {
+    const det = document.createElement('details');
+    det.className = 'brief-details';
+    det.id = 'harness-outline-card';
+    det.dataset.briefDetails = 'outline-spine';
+    if (openDetails.has('outline-spine')) det.open = true;
+
+    const sum = document.createElement('summary');
+    const headings = Array.isArray(latestRouteOutline.headings) ? latestRouteOutline.headings : [];
+    sum.textContent = 'Heading & Claim Spine' + (headings.length ? ' (' + headings.length + ')' : '');
+    det.appendChild(sum);
+
+    const body = document.createElement('div');
+    body.className = 'harness-stack';
+
+    const normRoute = (p) => String(p || '/').replace(/\/+$/, '') || '/';
+    const curRoute = normRoute(latestRouteOutline.route || (typeof lastPath === 'string' ? lastPath : '/'));
+    const findings = (typeof importedDiagnostics === 'object' && Array.isArray(importedDiagnostics?.findings))
+      ? importedDiagnostics.findings.filter((f) => !f.route || f.route === '*' || normRoute(f.route) === curRoute)
+      : [];
+    const copyTellCount = findings.filter((f) => String(f.rule || '').includes('copy-tell')).length;
+    const claimCount = findings.filter((f) => String(f.rule || '').includes('unverified-claim')).length;
+    const p0Count = findings.filter((f) => f.severity === 'error' || /^(blank-screen|text-clipped|surface-opacity-zero|no-horizontal-overflow|asset-404)$/.test(String(f.rule || ''))).length;
+
+    const countsRow = document.createElement('div');
+    countsRow.className = 'harness-kv';
+    const ck = document.createElement('span'); ck.className = 'harness-k'; ck.textContent = curRoute;
+    const cv = document.createElement('span'); cv.className = 'harness-v';
+    cv.textContent = 'P0: ' + p0Count + ' · Tells: ' + copyTellCount + ' · Claims: ' + claimCount;
+    countsRow.append(ck, cv);
+    body.appendChild(countsRow);
+
+    if (!headings.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-hint';
+      empty.textContent = 'No heading outline reported for ' + curRoute + ' yet.';
+      body.appendChild(empty);
+    } else {
+      let prevLevel = 0;
+      const list = document.createElement('div');
+      list.className = 'harness-stack';
+      for (const h of headings) {
+        const lvl = Number(h.level) || 1;
+        const skipped = prevLevel > 0 && lvl > prevLevel + 1;
+        prevLevel = lvl;
+        const row = document.createElement('div');
+        row.className = 'harness-kv';
+        row.style.paddingLeft = String(Math.max(0, lvl - 1) * 10) + 'px';
+        const tag = document.createElement('span');
+        tag.className = 'harness-k';
+        tag.textContent = 'H' + lvl + (skipped ? ' !skip' : '');
+        const txt = document.createElement('span');
+        txt.className = 'harness-v';
+        txt.textContent = h.text || '(empty)';
+        row.append(tag, txt);
+        list.appendChild(row);
+      }
+      body.appendChild(list);
+    }
+
+    det.appendChild(body);
+    return det;
+  };
+
   const renderHarnessContext = (ctx) => {
     if (!harnessContent) return;
     const openDetails = new Set(
@@ -675,6 +741,7 @@
       empty.textContent = 'No ## Art Direction Record found in AGENTS.md yet. Save one before visual rollout so intent, decisions, and settled rules appear here.';
       stack.appendChild(empty);
       stack.appendChild(buildBriefSection(ctx, openDetails));
+      stack.appendChild(buildOutlineSpineSection(openDetails));
       harnessContent.appendChild(stack);
       return;
     }
@@ -714,6 +781,7 @@
     }
 
     stack.appendChild(buildBriefSection(ctx, openDetails));
+    stack.appendChild(buildOutlineSpineSection(openDetails));
 
     if (Array.isArray(rec.decisions) && rec.decisions.length) {
       const sec = document.createElement('div');
@@ -887,8 +955,23 @@
       populateFontOptions(reviewContext.fontOptions);
       syncCmsToggles();
       if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
+      if (typeof activeFrame === 'function') {
+        postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-outline' });
+      }
     } catch {}
   };
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const d = event.data;
+    if (!d || d.type !== 'baseline-review:outline') return;
+    latestRouteOutline = {
+      route: d.route || '',
+      headings: Array.isArray(d.headings) ? d.headings : [],
+      controls: Array.isArray(d.controls) ? d.controls : [],
+    };
+    if (harnessContent) renderHarnessContext(reviewContext);
+  });
   if (harnessRefresh) harnessRefresh.addEventListener('click', () => loadReviewContext());
   loadReviewContext();
   const renderInsertAnchorSelect = () => {

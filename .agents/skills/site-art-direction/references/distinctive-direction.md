@@ -120,6 +120,14 @@ Owner photographs are often phone pictures of different ages, light and colour. 
 - **Let type carry it.** When no photograph can be large, the page's big moment is a fitted line, and the photographs stay honest at their size.
 - **Ask for the few that matter.** Name the three photographs the site needs (the team, the building, the best work) in the handoff, and why.
 
+### Sensitive-subject visual guardrails
+
+Apply these visual guardrails whenever the brief involves healthcare or medical care, bereavement, legal or crisis support, minors, debt or finance, or accessibility support:
+
+- **Zero generic stock smiles on clinical or crisis pages:** replace posed stock warmth with documentary photography of real spaces, materials, and practitioners (or clean typographic calm when no real photograph is cleared for publication).
+- **Spatial calm and generous reading rhythm:** favor unhurried ground separation, calm surface contrast (`>= 4.5:1` body text, `>= 3:1` large text), and clear section breathing room over stacked urgency strips or visual theatrics.
+- **Legible support actions at enlarged text:** verify intake buttons, phone numbers, and eligibility steps at `200%` text scaling without sticky chrome obscuring the primary path (`site-copy/references/copy-voice.md` covers the matching copy guardrails).
+
 ## 7. Check for the template look
 
 Before broad implementation, and on every rendered primary route, run `npm run audit:composition` (which enforces hard legibility and photo-resolution floors by default; pass `--editorial-hints` when auditing an editorial or world-built layout for template tells) and look at the page from across the room:

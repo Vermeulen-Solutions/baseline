@@ -13,7 +13,8 @@ Read only the inputs a copy task depends on:
 
 1. **Voice, audience, and verified facts:** `PRODUCT.md` (`Users`, `Positioning`, `Brand Commitments`, `Evidence on Hand`, `Facts`, `Placeholders`, `Terminology`), or `AGENTS.md` when `PRODUCT.md` is not adopted.
 2. **Copy rules and checks:** `page-budget.json` when present (inspect only `copy`, `copyAllow`, `copyTerms` or `glossary`, and `copyTells`), plus [references/copy-voice.md](references/copy-voice.md).
-3. **Target text:** only the content file, locale dictionary, or template that owns the words being changed.
+3. **Hero opening arc (conditional):** read [references/hero-narrative-arc.md](references/hero-narrative-arc.md) only on routes whose brief declares `Opening: hero`; leave it unread on `Opening: content` routes (docs, blogs, directories, dashboards, schedules).
+4. **Target text:** only the content file, locale dictionary, or template that owns the words being changed.
 
 Leave `new-site-workflow`, `site-art-direction`, `astro-site-design`, `src/styles/global.css`, `DESIGN.md`, and CMS schema/setup skills unread for a pure copy edit. Unrelated layout and infrastructure context crowds out the client's voice and tempts unrequested markup changes.
 
@@ -67,7 +68,7 @@ Turn every mechanically checkable voice or terminology rule into `page-budget.js
 ### 6. Verify and hand off
 
 1. Run the human editing tests in [copy-voice.md](references/copy-voice.md#8-check-before-handoff): the rival's-name swap on headings, cross-page heading scan, the hide-the-paragraph test, and reading aloud as the owner.
-2. Check `package.json` `scripts`. When `check:quality` is installed, run `npm run check:quality -- --base <preview origin> --routes <changed routes>` against a built preview and fix every `copy-tell`, `copy-glossary`, `copy-rule`, `title`/`description`, and `placeholder` finding (or add an explained `copyAllow` entry). When editing French rendered routes and `audit:composition` is installed, run it to confirm zero `text-stranded` findings. On older sites without those scripts, check tells, glossary terms, and French non-breaking spaces manually and report the check as manual.
+2. Check `package.json` `scripts`. When `check:quality` is installed, run `npm run check:quality -- --base <preview origin> --routes <changed routes>` against a built preview and fix every `copy-tell`, `copy-glossary`, `copy-rule`, `title`/`description`, and `placeholder` finding (or add an explained `copyAllow` entry). Add `--copy-outline` to inspect the semantic `H1`–`H6` heading spine across routes, and review any advisory unverified-claim warnings against `PRODUCT.md` (`--strict-claims` enforces them as errors). When editing French rendered routes and `audit:composition` is installed, run it to confirm zero `text-stranded` findings. On older sites without those scripts, check tells, glossary terms, and French non-breaking spaces manually and report the check as manual.
 3. Present the revised copy (with the owner's working-language gloss when locales differ) and the exact checks run. A saved draft is not owner approval; record approved wording and its source in `PRODUCT.md` or page notes once the owner confirms it.
 
 ## When to hand off to another skill

@@ -6,6 +6,7 @@ import {
   DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, resolveEffectiveBudget,
   SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, parseArgs, parseBudget, normalRoute,
   limitsFor, largestShiftWindow, jsonLdTypes, crowdedTargets, weightIssues, initBudget, budgetIssues,
+  advisoryCopyIssues, formatCopyOutlines, measureResponseSizes, summarizeTransferBytes,
   formatIssue, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, jsonLdGraphIssues, metadataIssues, duplicateIssues,
   artifactTextIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches,
   runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, shareImageIssues,
@@ -257,6 +258,77 @@ test('weight issues name the measure, the value and the limit', () => {
   assert.deepEqual(kinds, ['html-weight', 'image-weight', 'lcp-image-weight', 'font-preload-format', 'font-preload-weight']);
   assert.match(formatIssue({ kind: 'html-weight', route: '/', value: 160, limit: 150, detail: 'HTML document, decoded KB' }), /html-weight\s+\/ 160 > 150/);
   assert.match(formatIssue({ kind: 'target-size', route: '/', width: 390, value: 'a.x 16x16' }), /\/ @390 a\.x 16x16/);
+});
+
+test('firstScreenKB ceiling defaults to 1000 KB, flags first-screen-kb when exceeded, and preserves legacy budgets without firstScreenKB', () => {
+  assert.equal(DEFAULT_LIMITS.firstScreenKB, 1000);
+  const legacyBudget = parseBudget(JSON.stringify({ limits: { htmlKB: 180 } }));
+  assert.equal(limitsFor(legacyBudget, '/').firstScreenKB, 1000);
+
+  const over = weightIssues('/', { htmlKB: 20, inlineCssKB: 1, scriptKB: 10, imagesKB: 100, firstScreenKB: 1250, fontPreloads: [] }, limitsFor(legacyBudget, '/'));
+  assert.deepEqual(over.map(i => [i.kind, i.value, i.limit]), [['first-screen-kb', 1250, 1000]]);
+
+  // initBudget excludes firstScreenKB when synthetic measurements omit it, and derives it when present.
+  const withoutFirstScreen = initBudget([{ route: '/', htmlKB: 10, inlineCssKB: 1, scriptKB: 1, imagesKB: 10, largestImage: null, lcpImage: null, fontPreloads: [] }]);
+  assert.equal('firstScreenKB' in withoutFirstScreen.limits, false);
+  const withFirstScreen = initBudget([{ route: '/', htmlKB: 10, inlineCssKB: 1, scriptKB: 1, imagesKB: 10, firstScreenKB: 900, largestImage: null, lcpImage: null, fontPreloads: [] }]);
+  assert.equal(withFirstScreen.limits.firstScreenKB, 1150);
+});
+
+test('measureResponseSizes and summarizeTransferBytes split pre-scroll vs post-scroll bytes safely', async () => {
+  const mkResp = (url, status, bytes, fail = false) => ({
+    url: () => url,
+    request: () => ({ resourceType: () => 'image' }),
+    status: () => status,
+    body: async () => {
+      if (fail) throw new Error('Response body unavailable for 304/aborted');
+      return Buffer.alloc(bytes);
+    },
+  });
+  const preSizes = await measureResponseSizes([
+    mkResp('http://127.0.0.1:4321/', 200, 10240),
+    mkResp('http://127.0.0.1:4321/cached.js', 304, 0, true),
+    mkResp('data:image/png;base64,AAAA', 200, 4096),
+  ]);
+  const postSizes = await measureResponseSizes([
+    mkResp('http://127.0.0.1:4321/lazy.webp', 200, 51200),
+    mkResp('http://127.0.0.1:4321/aborted.webp', 200, 0, true),
+  ]);
+  const split = summarizeTransferBytes(preSizes, postSizes);
+  assert.equal(split.firstScreenKB, 10);
+  assert.equal(split.scrolledKB, 50);
+  assert.equal(split.totalTransferredKB, 60);
+});
+
+test('--copy-outline, --strict-claims, formatCopyOutlines, and pure advisoryCopyIssues work cleanly', () => {
+  const outlineOpts = parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--copy-outline', '--only', 'copy-outline', '--strict-claims']);
+  assert.equal(outlineOpts.copyOutline, true);
+  assert.equal(outlineOpts.strictClaims, true);
+  assert.deepEqual(outlineOpts.only, ['copy-outline']);
+
+  const formatted = formatCopyOutlines([
+    { route: '/', lang: 'en', headings: [{ level: 1, text: 'Home' }, { level: 2, text: 'Craft' }, { level: 3, text: 'Details' }] },
+    { route: '/empty', lang: '', headings: [] },
+  ]);
+  assert.match(formatted, /Copy outline: \/ \(lang: en\)/);
+  assert.match(formatted, /  - H1: Home/);
+  assert.match(formatted, /    - H2: Craft/);
+  assert.match(formatted, /      - H3: Details/);
+  assert.match(formatted, /\(no headings\)/);
+
+  const measurement = {
+    route: '/',
+    copyText: 'Rated #1 studio with zero downtime and 50% faster delivery.',
+    copyLang: 'en',
+    copyHeadings: [],
+    jsonLdTypes: [],
+  };
+  const blocking = budgetIssues(measurement, null);
+  assert.equal(blocking.some(i => i.kind === 'unverified-claim'), false);
+  const advisories = advisoryCopyIssues(measurement, null);
+  assert.ok(advisories.length >= 2);
+  assert.ok(advisories.every(a => a.kind === 'unverified-claim' && a.advisory === true));
+  assert.equal('advisories' in measurement, false, 'advisoryCopyIssues does not mutate measurement');
 });
 
 test('budget issues cover layout shift, islands and required JSON-LD types', () => {
@@ -603,6 +675,54 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const limited = await checkQuality(parseArgs(['--base', base, '--routes', '/', '--tabs', '0', '--only', 'title-pixels']));
       assert.ok(limited.notChecked.some(n => n.check === 'other-checks' && /--only/.test(n.reason)));
       assert.ok(limited.notChecked.some(n => n.check === 'focus-obscured' && /--tabs 0/.test(n.reason)));
+
+      // --copy-outline and --only copy-outline + firstScreenKB/scrolledKB split + advisories vs --strict-claims
+      const outlineRes = await checkQuality(parseArgs(['--base', base, '--routes', '/,/glitches', '--only', 'copy-outline']));
+      assert.equal(outlineRes.issues.length, 0);
+      assert.equal(outlineRes.outlines.length, 2);
+      assert.deepEqual(outlineRes.outlines[0].headings, [{ level: 1, text: 'Home' }]);
+      assert.deepEqual(outlineRes.outlines[1].headings, [{ level: 1, text: 'Glitches' }, { level: 4, text: 'Skipped heading' }]);
+    } finally { server.close(); }
+  });
+
+  test('browser run splits pre-scroll vs post-scroll bytes and separates advisory unverified-claim unless --strict-claims', { timeout: 120000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { checkQuality } = await import('../scripts/check-quality.mjs');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const lazyPayload = Buffer.alloc(40 * 1024, 65);
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Split Test</title>
+      <meta name="description" content="A clean page testing pre-scroll versus post-scroll decoded transfer weight and advisory claims.">
+      <meta property="og:image" content="/og.png">
+      <style>body{margin:0;font:16px/1.5 sans-serif}</style></head>
+      <body><main><h1>Split test</h1><p>Rated #1 studio with zero downtime.</p><div style="height:2600px"></div>
+      <img id="lazy" alt="Lazy plate" width="100" height="100"></main>
+      <script>
+        let loaded = false;
+        addEventListener('scroll', () => {
+          if (!loaded && scrollY > 400) { loaded = true; fetch('/lazy.bin').catch(() => {}); }
+        });
+      </script></body></html>`;
+    const server = createServer((req, res) => {
+      if (req.url === '/og.png') { res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return; }
+      if (req.url === '/lazy.bin') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(lazyPayload); return; }
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(html);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const advisoryRun = await checkQuality(parseArgs(['--base', base, '--routes', '/', '--tabs', '0', '--no-axe', '--copy-outline']));
+      const m = advisoryRun.measurements[0];
+      assert.ok(m.firstScreenKB > 0 && m.firstScreenKB < 10, `expected small firstScreenKB, got ${m.firstScreenKB}`);
+      assert.ok(m.scrolledKB >= 39, `expected lazy fetch in scrolledKB, got ${m.scrolledKB}`);
+      assert.equal(Math.round((m.firstScreenKB + m.scrolledKB) * 10) / 10, m.totalTransferredKB);
+      assert.equal(advisoryRun.issues.some(i => i.kind === 'unverified-claim'), false);
+      assert.ok(advisoryRun.advisories.some(a => a.kind === 'unverified-claim'));
+      assert.deepEqual(advisoryRun.outlines[0].headings, [{ level: 1, text: 'Split test' }]);
+
+      const strictRun = await checkQuality(parseArgs(['--base', base, '--routes', '/', '--tabs', '0', '--no-axe', '--strict-claims']));
+      assert.ok(strictRun.issues.some(i => i.kind === 'unverified-claim'));
+      assert.equal(strictRun.advisories.length, 0);
     } finally { server.close(); }
   });
 }

@@ -554,7 +554,7 @@ export function formatText(comments, label = 'review store', storeMeta = null) {
           ? 'dark'
           : (/light/i.test(target)
             ? 'light'
-            : ((item.property === '--color-link' || item.property.startsWith('--layout-') || item.property.startsWith('--measure-')) ? 'root' : 'theme'));
+            : ((item.property === '--color-link' || item.property.startsWith('--layout-') || item.property.startsWith('--measure-') || item.property.startsWith('--shader-')) ? 'root' : 'theme'));
         cmds.push(`npm run design:review -- apply-token --var ${item.property} --value ${JSON.stringify(val)} --file src/styles/global.css --scope ${scope} --write`);
       }
       if (!cmds.length) return null;
@@ -1128,21 +1128,37 @@ export const DIAGNOSTICS_FILE_NAME = 'review-diagnostics.json';
 export function normalizeImportedFindings(raw, source = 'audit') {
   const src = String(source ?? 'audit').trim().slice(0, 60) || 'audit';
   const rows = [];
-  const push = (item, fallbackRoute = '/') => {
+  const cleanSelector = (rawSel) => {
+    const s = String(rawSel ?? '').trim().slice(0, 200);
+    if (!s || s === 'viewport' || s === 'document' || /^stage:/i.test(s) || /^https?:\/\//i.test(s)) return '';
+    return s;
+  };
+  const push = (item, fallbackRoute = '/', overrides = {}) => {
     if (!item || typeof item !== 'object') return;
-    const msg = String(item.message ?? item.detail ?? item.summary ?? item.issue ?? item.description ?? '').trim().slice(0, 260);
-    const rule = String(item.rule ?? item.code ?? item.check ?? item.id ?? 'finding').trim().slice(0, 80);
-    if (!msg && !rule) return;
-    const rawSev = String(item.severity ?? item.level ?? 'warn').toLowerCase();
+    const parts = [item.message, item.detail, item.summary, item.issue, item.description, item.note]
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean);
+    const valStr = String(item.value ?? '').trim();
+    const rawMsg = parts.length
+      ? (valStr && !parts[0].includes(valStr) ? `${valStr}: ${parts.join(' · ')}` : parts.join(' · '))
+      : valStr;
+    const msg = String(overrides.message ?? rawMsg).trim().slice(0, 260);
+    const explicitRule = String(overrides.rule ?? item.rule ?? item.kind ?? item.code ?? item.check ?? item.id ?? '').trim().slice(0, 80);
+    if (!msg && !explicitRule) return;
+    const rule = explicitRule || 'finding';
+    const rawSev = String(overrides.severity ?? item.severity ?? item.level ?? (item.advisory ? 'warn' : 'warn')).toLowerCase();
     const severity = /^(?:error|fail|p0|p1|high|critical)$/.test(rawSev) ? 'error' : 'warn';
-    const route = normalizeRoute(item.route ?? item.path ?? item.page ?? fallbackRoute);
-    const selector = String(item.selector ?? item.element ?? '').trim().slice(0, 200);
+    const route = normalizeRoute(overrides.route ?? item.route ?? item.path ?? item.page ?? fallbackRoute);
+    const selector = cleanSelector(overrides.selector ?? item.selector ?? item.element ?? '');
+    const vpNum = Number(overrides.viewport ?? item.viewport ?? item.width);
+    const viewport = Number.isInteger(vpNum) && vpNum > 0 ? vpNum : undefined;
     rows.push({
       id: `f-${rows.length + 1}`,
       source: String(item.source ?? src).trim().slice(0, 60),
       severity,
       rule,
       route,
+      ...(viewport ? { viewport } : {}),
       ...(selector ? { selector } : {}),
       message: msg || rule,
     });
@@ -1154,7 +1170,57 @@ export function normalizeImportedFindings(raw, source = 'audit') {
       for (const item of raw.findings) push(item, raw.route || '/');
     }
     if (Array.isArray(raw.issues)) {
-      for (const item of raw.issues) push(item, raw.route || '/');
+      for (const item of raw.issues) {
+        if (!item || typeof item !== 'object') continue;
+        const sev = item?.severity ?? item?.level ?? (item?.kind ? 'error' : undefined);
+        push(item, raw.route || '/', sev ? { severity: sev } : {});
+      }
+    }
+    if (Array.isArray(raw.advisories)) {
+      for (const item of raw.advisories) {
+        if (!item || typeof item !== 'object') continue;
+        const advRule = String(item?.kind ?? item?.rule ?? item?.code ?? item?.check ?? item?.id ?? '').trim();
+        const advHasMsg = Boolean(item?.message || item?.detail || item?.summary || item?.issue || item?.description || item?.note || item?.value);
+        if (!advRule && !advHasMsg) continue;
+        push(item, raw.route || '/', { severity: 'warn', rule: advRule || 'advisory' });
+      }
+    }
+    if (Array.isArray(raw.entries)) {
+      for (const entry of raw.entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const selector = cleanSelector(entry.sig);
+        const rawRule = String(entry.kind ?? entry.rule ?? entry.code ?? entry.check ?? '').trim().slice(0, 80);
+        const rawMsg = [entry.message, entry.detail, entry.note, entry.text].map((v) => String(v ?? '').trim()).filter(Boolean).join(' · ');
+        if (!rawRule && !rawMsg && !selector) continue;
+        const rule = rawRule || 'ui-issue';
+        const msg = rawMsg || selector || rule;
+        const sev = entry.severity ?? 'error';
+        const whereList = Array.isArray(entry.where)
+          ? (entry.where.length ? entry.where : null)
+          : (typeof entry.where === 'string' && entry.where.trim() ? [entry.where] : null);
+        if (whereList) {
+          for (const w of whereList) {
+            const m = /^\s*(\d+)\s+(.+)$/.exec(String(w ?? ''));
+            const viewport = m ? Number(m[1]) : (entry.width ?? entry.viewport);
+            const route = m ? m[2].trim() : (entry.route || raw.route || '/');
+            push(entry, route, { severity: sev, rule, selector, viewport, message: msg });
+          }
+        } else {
+          push(entry, entry.route || raw.route || '/', { severity: sev, rule, selector, viewport: entry.width ?? entry.viewport, message: msg });
+        }
+      }
+    }
+    if (Array.isArray(raw.glitches)) {
+      for (const g of raw.glitches) {
+        if (!g || typeof g !== 'object') continue;
+        const selector = cleanSelector(g.target ?? g.selector);
+        const rawRule = String(g.kind ?? g.rule ?? g.code ?? g.check ?? '').trim().slice(0, 80);
+        const rawMsg = String(g.detail ?? g.message ?? g.note ?? '').trim() || (g.stage ? `${rawRule || 'motion-glitch'} at ${g.stage}` : '');
+        if (!rawRule && !rawMsg && !selector) continue;
+        const rule = rawRule || 'motion-glitch';
+        const msg = rawMsg || selector || rule;
+        push(g, g.route || raw.route || '/', { severity: g.severity ?? 'error', rule, selector, viewport: g.width ?? g.viewport, message: msg });
+      }
     }
     if (Array.isArray(raw.routes)) {
       for (const r of raw.routes) {
@@ -1406,6 +1472,79 @@ function scanCssTokenDeclarations(source, varName) {
   return matches;
 }
 
+const SHADER_ROOT_TOKENS = new Set([
+  '--shader-speed',
+  '--shader-intensity',
+  '--shader-rig-amplitude',
+  '--shader-wipe',
+]);
+
+function findRootBlockInsertOffset(source) {
+  const stack = [];
+  let preludeStart = 0;
+  let preludeParenDepth = 0;
+  let preludeBracketDepth = 0;
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i += 1;
+      while (i < len && source[i] !== quote) {
+        if (source[i] === '\\') i += 1;
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '(') { preludeParenDepth += 1; i += 1; continue; }
+    if (ch === ')') { if (preludeParenDepth > 0) preludeParenDepth -= 1; i += 1; continue; }
+    if (ch === '[') { preludeBracketDepth += 1; i += 1; continue; }
+    if (ch === ']') { if (preludeBracketDepth > 0) preludeBracketDepth -= 1; i += 1; continue; }
+    if (ch === '{') {
+      const rawPrelude = source.slice(preludeStart, i).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+      const ancestors = stack.map((b) => b.prelude);
+      stack.push({
+        prelude: rawPrelude,
+        scopes: classifyCssBlockScopes(rawPrelude, ancestors),
+        openIndex: i,
+      });
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    if (ch === '}') {
+      const closed = stack.pop();
+      if (closed && closed.scopes.has('root')) {
+        return { openIndex: closed.openIndex, closeIndex: i };
+      }
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    if (ch === ';') {
+      i += 1;
+      preludeStart = i;
+      preludeParenDepth = 0;
+      preludeBracketDepth = 0;
+      continue;
+    }
+    i += 1;
+  }
+  return null;
+}
+
 export function applyTokenToCssFile({ filePath, varName, value, scope = null, write = false, projectRoot = null }) {
   if (!/^--[a-z0-9-]+$/i.test(String(varName || ''))) {
     throw Error(`Invalid CSS custom property name: ${varName}`);
@@ -1425,7 +1564,43 @@ export function applyTokenToCssFile({ filePath, varName, value, scope = null, wr
   if (!existsSync(abs)) throw Error(`CSS file not found: ${abs}`);
   const source = readFileSync(abs, 'utf8');
   const allMatches = scanCssTokenDeclarations(source, varName);
-  if (!allMatches.length) throw Error(`Token ${varName} not found in ${filePath}`);
+  if (!allMatches.length) {
+    if (cleanScope === 'root' && SHADER_ROOT_TOKENS.has(varName)) {
+      const eol = /\r\n/.test(source) ? '\r\n' : '\n';
+      const rootBlock = findRootBlockInsertOffset(source);
+      let next;
+      if (rootBlock) {
+        const beforeClose = source.slice(rootBlock.openIndex + 1, rootBlock.closeIndex);
+        const lineIndentMatch = /\n([ \t]+)--[a-z0-9-]+/i.exec(beforeClose);
+        const closeLineStart = source.lastIndexOf('\n', rootBlock.closeIndex - 1);
+        const closeIndent = closeLineStart >= 0 ? (/^[ \t]*/.exec(source.slice(closeLineStart + 1, rootBlock.closeIndex))?.[0] || '') : '';
+        const declIndent = lineIndentMatch ? lineIndentMatch[1] : `${closeIndent}  `;
+        const trimmedBefore = beforeClose.trimEnd();
+        const needsSemicolon = Boolean(trimmedBefore) && !trimmedBefore.endsWith(';') && !trimmedBefore.endsWith('{');
+        const semiPrefix = needsSemicolon ? ';' : '';
+        const insertBody = `${semiPrefix}${eol}${declIndent}${varName}: ${cleanVal};${eol}${closeIndent}`;
+        const insertAt = rootBlock.openIndex + 1 + trimmedBefore.length;
+        next = source.slice(0, insertAt) + insertBody + source.slice(rootBlock.closeIndex);
+      } else {
+        const prefix = source.length && !source.endsWith('\n') ? eol : '';
+        next = `${source}${prefix}:root {${eol}  ${varName}: ${cleanVal};${eol}}${eol}`;
+      }
+      if (write && next !== source) {
+        writeFileSync(abs, next, 'utf8');
+      }
+      return {
+        file: abs,
+        varName,
+        scope: 'root',
+        before: '(unset)',
+        after: cleanVal,
+        inserted: true,
+        changed: next !== source,
+        wrote: Boolean(write && next !== source),
+      };
+    }
+    throw Error(`Token ${varName} not found in ${filePath}`);
+  }
 
   const availableScopes = Array.from(new Set(allMatches.flatMap((m) => [...m.scopes])));
   let targetMatches = allMatches;
@@ -2357,6 +2532,8 @@ export function sanitizeMotionSpec(raw) {
   const speed = Number.isFinite(sNum) && sNum >= 0.1 && sNum <= 4 ? Math.round(sNum * 100) / 100 : 1;
   const paused = raw.paused === true;
   const motionTier = parseMotionTierKeyword(raw.motionTier);
+  const rawPathSpec = typeof raw.pathSpec === 'string' ? raw.pathSpec.trim() : '';
+  const pathSpec = rawPathSpec && /^[0-9.,:]{1,120}$/.test(rawPathSpec) ? rawPathSpec : undefined;
   const sectionSelector = cleanDnaStr(raw.sectionSelector, 260);
   const sectionLabel = cleanDnaStr(raw.sectionLabel, 80);
   const rawFrames = Array.isArray(raw.frames) && raw.frames.length
@@ -2396,6 +2573,7 @@ export function sanitizeMotionSpec(raw) {
     speed,
     ...(paused ? { paused: true } : {}),
     ...(motionTier ? { motionTier } : {}),
+    ...(pathSpec ? { pathSpec } : {}),
     ...(sectionSelector ? { sectionSelector } : {}),
     ...(sectionLabel ? { sectionLabel } : {}),
     frames: finalFrames,

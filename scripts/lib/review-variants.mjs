@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { detectMotionTier, selectLayouts } from '../design-layout.mjs';
+import { VAGUE_CONTROL_LABELS } from '../copy-tells.mjs';
 import { patterns as SECTION_PATTERNS } from './layout-grammars/story-sequence.mjs';
 
 export const VARIANTS_DIR_NAME = 'review-variants';
@@ -396,7 +397,39 @@ export function detectMojibake(raw, label = 'input') {
   return null;
 }
 
-export function checkVariantQuality(rawCss, rawHtml = '') {
+const MINOR_VARIANT_TITLE_WORDS = new Set([
+  'of', 'the', 'and', 'for', 'in', 'on', 'to', 'a', 'an', 'at', 'by', 'or', 'vs',
+  'de', 'du', 'des', 'et', 'la', 'le', 'les', 'à', 'en', 'pour', 'au', 'aux', 'un', 'une', 'ou', 'par', 'sur', 'avec', 'sans',
+]);
+
+function isVariantTitleCaseHeading(heading) {
+  const rawTokens = String(heading ?? '').trim().split(/[\s/]+/u).filter(Boolean);
+  if (rawTokens.length < 3) return false;
+  let eligible = 0;
+  let capitalized = 0;
+  for (const rawToken of rawTokens) {
+    let token = rawToken.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '');
+    token = token.replace(/^(?:[dlcmnstj]|qu)'/iu, '');
+    if (!token) continue;
+    if (/^[\d.,:%+-]+$/u.test(token)) continue;
+    if (/^[\p{Lu}\d]{2,}$/u.test(token) && /\p{Lu}{2}/u.test(token)) continue;
+    if (/\p{Ll}\p{Lu}/u.test(token)) continue;
+    if (MINOR_VARIANT_TITLE_WORDS.has(token.toLowerCase())) continue;
+    eligible += 1;
+    if (/^\p{Lu}\p{Ll}/u.test(token)) capitalized += 1;
+  }
+  return eligible >= 3 && capitalized >= 3 && (capitalized / eligible) >= 0.8;
+}
+
+function stripTagsAndSpaces(raw) {
+  return String(raw ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[‘’ʼ]/gu, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function checkVariantQuality(rawCss, rawHtml = '', options = {}) {
   const warnings = [];
   const cleaned = stripCssComments(String(rawCss ?? ''));
   const html = String(rawHtml ?? '');
@@ -404,6 +437,12 @@ export function checkVariantQuality(rawCss, rawHtml = '') {
   if (htmlMojibake) warnings.push(htmlMojibake.message);
   const cssMojibake = detectMojibake(rawCss, 'Variant CSS');
   if (cssMojibake) warnings.push(cssMojibake.message);
+  if (options?.strippedScripts === true || /<script\b/i.test(html)) {
+    warnings.push('Inline <script> tags are stripped from variant HTML; use CSS or host behaviours instead.');
+  }
+  const htmlSafe = html
+    .replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, ' ')
+    .replace(/<style\b[\s\S]*?(?:<\/style\s*>|$)/gi, ' ');
   const hasResponsiveRule = /@(?:media|container)\s*\(/i.test(cleaned) || /\bauto-(?:fit|fill)\b/i.test(cleaned);
 
   if (cleaned.trim()) {
@@ -416,7 +455,7 @@ export function checkVariantQuality(rawCss, rawHtml = '') {
 
     // 2. Unwrapped display:flex row without responsive fallback.
     const hasFlexRow = /display\s*:\s*flex\b/i.test(cleaned) && !/flex-wrap\s*:\s*wrap\b/i.test(cleaned) && !/flex-direction\s*:\s*column\b/i.test(cleaned);
-    if (hasFlexRow && !hasResponsiveRule && /<(?:article|li|div|a)\b/i.test(html)) {
+    if (hasFlexRow && !hasResponsiveRule && /<(?:article|li|div|a)\b/i.test(htmlSafe)) {
       warnings.push('Unwrapped flex layout detected without flex-wrap: wrap, flex-direction: column, or @media/@container fallback.');
     }
 
@@ -442,13 +481,47 @@ export function checkVariantQuality(rawCss, rawHtml = '') {
   }
 
   // 6. Reused common site class names on root element can collide with parent rules over @scope.
-  const rootClassMatch = html.match(/^\s*<[a-z][a-z0-9-]*\b[^>]*\bclass\s*=\s*["']([^"']+)["']/i);
+  const rootClassMatch = htmlSafe.match(/^\s*<[a-z][a-z0-9-]*\b[^>]*\bclass\s*=\s*["']([^"']+)["']/i);
   if (rootClassMatch) {
     const classes = rootClassMatch[1].split(/\s+/).filter(Boolean);
     const collision = classes.find((c) => /^(?:hero|features|services|pricing|cards|testimonials|faq|cta|site-header|site-footer)$/i.test(c));
     if (collision) {
       warnings.push(`Root wrapper class ".${collision}" may collide with the host stylesheet over @scope; prefer a prefixed class.`);
     }
+  }
+
+  // 7. Vague CTA labels on buttons and links (shared EN/FR label sets from copy-tells.mjs).
+  const seenVague = new Set();
+  for (const m of htmlSafe.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const rawLabel = stripTagsAndSpaces(m[2]);
+    const stripped = rawLabel.replace(/[\s→›»➜↗.!?:;,…]+$/gu, '').replace(/\s+/g, ' ').trim();
+    const key = stripped.toLowerCase();
+    if (!key || seenVague.has(key)) continue;
+    if (VAGUE_CONTROL_LABELS.en.has(key) || VAGUE_CONTROL_LABELS.fr.has(key)) {
+      seenVague.add(key);
+      warnings.push(`Vague CTA label "${stripped}" in variant HTML; name the specific verb and object.`);
+    }
+  }
+
+  // 8. Title Case headings (h1-h3 with >= 3 major words).
+  const seenHeadings = new Set();
+  for (const m of htmlSafe.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/gi)) {
+    const headingText = stripTagsAndSpaces(m[1]);
+    if (!headingText || seenHeadings.has(headingText)) continue;
+    if (isVariantTitleCaseHeading(headingText)) {
+      seenHeadings.add(headingText);
+      warnings.push(`Title Case heading "${headingText}" in variant HTML; use sentence case.`);
+    }
+  }
+
+  // 9. Shader surfaces with custom shader/motion CSS must declare prefers-reduced-motion handling.
+  if (
+    /\bdata-shader-surface\b/i.test(htmlSafe)
+    && cleaned.trim()
+    && /(?:--shader-[a-z0-9-]+|@(?:-webkit-)?keyframes\b|\banimation(?:-name)?\s*:|\btransition\s*:)/i.test(cleaned)
+    && !/prefers-reduced-motion\s*:\s*reduce/i.test(cleaned)
+  ) {
+    warnings.push('Variant uses data-shader-surface with custom shader or motion CSS without @media (prefers-reduced-motion: reduce) handling.');
   }
 
   return warnings;
@@ -585,6 +658,7 @@ export function publishVariant({
   const cleanPos = insertPosition === 'before' ? 'before' : 'after';
   const cleanGrammar = typeof grammar === 'string' && GRAMMAR_ID_RE.test(grammar.trim()) ? grammar.trim() : '';
   const rawHtmlStr = String(html ?? '');
+  const strippedScripts = /<script\b/i.test(rawHtmlStr);
   const cleanHtml = sanitizeVariantHtml(rawHtmlStr);
   if (!cleanHtml) throw Error('Variant HTML cannot be empty.');
   const cleanCss = String(css ?? '');
@@ -593,7 +667,7 @@ export function publishVariant({
     if (issue?.fatal) throw Error(issue.message);
   }
   scopeVariantCss(cleanCss, id, key);
-  const warnings = checkVariantQuality(cleanCss, cleanHtml);
+  const warnings = checkVariantQuality(cleanCss, cleanHtml, { strippedScripts });
 
   const dir = path.join(variantsRootFor(storeDir), id);
   mkdirSync(dir, { recursive: true });

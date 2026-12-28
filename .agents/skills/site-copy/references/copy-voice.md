@@ -1,6 +1,6 @@
 # Copy voice and the tells of model copy
 
-Read before drafting or rewriting site copy (Stage 3, Stage 5, or any standalone copy edit), and again before handing copy to the owner. [SKILL.md](../SKILL.md) owns the standalone copy loop, content homes, translation rules, and `page-budget.json` enforcement. This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell` and glossary violations as `copy-glossary`. For concrete before-and-after interface microcopy and voice pairs, see [composition-and-copy-contrast.md](../../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
+Read before drafting or rewriting site copy (Stage 3, Stage 5, or any standalone copy edit), and again before handing copy to the owner. [SKILL.md](../SKILL.md) owns the standalone copy loop, content homes, translation rules, and `page-budget.json` enforcement. On routes whose brief declares `Opening: hero`, also read [hero-narrative-arc.md](hero-narrative-arc.md) before drafting the opening screen (leave it unread on `Opening: content` routes). This file decides what the words say and how they sound, so two sites for two clients never read as one writer, and lists what gives model-written copy away. `npm run check:quality` reports the tells it can count as `copy-tell` and glossary violations as `copy-glossary`. For concrete before-and-after interface microcopy and voice pairs, see [composition-and-copy-contrast.md](../../astro-site-design/examples/composition-and-copy-contrast.md#3-interface-microcopy-and-copy-voice-before-vs-after).
 
 ## Why model copy reads as model copy
 
@@ -77,6 +77,15 @@ Keep *vous* or *tu* (and *je* or *nous*) consistent with the client's voice card
 - **Distinct verbs:** use `delete` / `supprimer` for permanent removal, `remove` / `retirer` for taking an item out of a container, and `archive` / `archiver` for reversible hiding. Pick one term per concept across the whole site and record it under `copyTerms` (or `glossary`) in `page-budget.json`.
 - **Casing and punctuation:** write all UI labels in source sentence case (keep German noun capitalization intact). Apply `text-transform: uppercase` in CSS only for short metadata labels, skip `text-transform: capitalize` (it breaks minor words and French particles such as `de` and `la`), and pass an explicit locale to `toLocaleUpperCase(locale)` / `toLocaleLowerCase(locale)`. Buttons, tabs, titles, and labels take no trailing period; full-sentence errors and toasts take one.
 
+## 4c. Sensitive-subject copy guardrails
+
+Apply these guardrails whenever the brief involves healthcare or medical care, bereavement, legal or crisis support, minors, debt or finance, or accessibility support:
+
+- **Zero countdown or scarcity pressure:** omit urgency timers, limited-slot pressure, and artificial deadlines around care, legal help, financial recovery, or support intake.
+- **Zero gamified streaks or upbeat exclamation padding:** omit milestone badges, celebration copy, and exclamation marks around difficult or high-stakes tasks.
+- **Plain reading register for eligibility and intake:** state who qualifies, what documents or steps are required, how long each step takes when confirmed, and who sees submitted information in plain, unambiguous sentences.
+- **Attributed sources for medical, legal, or financial facts:** cite the clinical, statutory, or institutional source and date alongside any medical, legal, or financial figure, omitting unverified superlatives and invented benchmarks (`site-art-direction/references/distinctive-direction.md` covers the matching visual guardrails).
+
 ## 5. The device budget, per page
 
 None of these is banned; each works once.
@@ -104,6 +113,7 @@ None of these is banned; each works once.
 - *Stock lines:* in today's fast-paced world, look no further, say goodbye to, whether you're X or Y, join thousands of, at your fingertips, where X meets Y, in the heart of; *dans un monde en constante évolution*, *ne cherchez plus*, *n'attendez plus*, *que vous soyez X ou Y*, *bien plus qu'un*, *laissez-vous séduire*, *en quelques clics*, *votre partenaire de confiance*, *n'hésitez pas à*, *au cœur de*, *alliant X et Y*, *nous vous accompagnons*.
 - *Residue:* lorem ipsum, [Company Name], `{{ tokens }}`, "Certainly!", markdown asterisks or `##` on the page.
 - *The design process's own words:* source object, signature moment, governing idea, pinned scene, named motion, made world, the world's objects, working feature, easy version, first screen; *objet source*, *moment signature*, *idée directrice*, *scène épinglée*, *objets du monde*, *premier écran*. A page built from a recorded world can start naming its machinery: a heading that repeats a rule, a caption that calls a photograph "the source object". Name the thing as the client and their customers would (the enamel sign, the boathouse board, tonight's programme). A design studio that uses such a phrase about its own work allows it in `copyAllow`.
+- *Structural and claim tells:* vague single-verb or filler button labels (`Submit`, `Learn more`, `En savoir plus`), Title Case multi-word headings, uniform sentence-length monotony across paragraphs, repeated three-part staccato triads (`tricolon`), and unsourced superlatives or performance claims (reported as advisory unverified-claim warnings unless `--strict-claims` promotes them).
 - *A copyright year older than this year.*
 
 A word the trade uses literally (bespoke tailoring, a climbing harness, *au cœur de la vieille ville* when that is the address) goes in the budget's `copyAllow` list; the owner's or a customer's own words go in `<blockquote>`, `<q>` or `[data-copy-ignore]`.
@@ -136,7 +146,7 @@ Every rule breeds a habit; check for it after fixing.
 
 ## 8. Check before handoff
 
-1. `npm run check:quality` and fix every `copy-tell`, or allow the word with the reason in the brief.
+1. `npm run check:quality` (add `--copy-outline` to audit the `H1`–`H6` heading flow per route) and fix every `copy-tell`, or allow the word with the reason in the brief; inspect advisory unverified-claim warnings against `PRODUCT.md`.
 2. **French spacing:** in French copy, the space before `?`, `!`, `:`, `;` and `%` and the spaces inside `« »` are non-breaking ones (U+00A0, or the narrow U+202F), so a mark never opens a line without its word. Type them in copy written in the code; for text an editor types in the CMS or in Markdown, replace the ordinary space where the text is rendered. `npm run audit:composition` reports a mark that wrapped away from its word as `text-stranded`, at 390px and at 1440px.
 3. **A rival's name:** put a competitor, or the same trade in another town, into the h1, the line under it and each heading. A line that still reads true says nothing about this client; rewrite it from the fact sheet.
 4. **Sameness across pages:** read the headings of every page side by side. A cadence or joke that repeats is a habit; break it.

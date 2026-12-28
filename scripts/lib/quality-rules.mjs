@@ -7,6 +7,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   imagesKB: 600,
   imageKB: 400,
   lcpImageKB: 250,
+  firstScreenKB: 1000,
   fontPreloads: 3,
   fontFileKB: 120,
   layoutShift: 0.05,
@@ -554,6 +555,9 @@ export function weightIssues(route, m, limits) {
   over('inline-css-weight', m.inlineCssKB, limits.inlineCssKB, 'inline <style> blocks together, KB');
   over('script-weight', m.scriptKB, limits.scriptKB, 'scripts loaded, decoded KB');
   over('images-weight', m.imagesKB, limits.imagesKB, 'images loaded before scrolling, decoded KB');
+  if (Number.isFinite(m.firstScreenKB) && Number.isFinite(limits.firstScreenKB)) {
+    over('first-screen-kb', m.firstScreenKB, limits.firstScreenKB, 'initial decoded transfer before scroll, KB');
+  }
   if (m.largestImage) over('image-weight', m.largestImage.kb, limits.imageKB, m.largestImage.url);
   if (m.lcpImage) over('lcp-image-weight', m.lcpImage.kb, limits.lcpImageKB, m.lcpImage.url);
   over('font-preloads', m.fontPreloads.length, limits.fontPreloads, m.fontPreloads.map(f => f.url).join(', '));
@@ -567,14 +571,30 @@ export function weightIssues(route, m, limits) {
 // A budget written from measurements: the median route plus 25% (never below the defaults), with an
 // entry for each route above that.
 export function initBudget(measurements, existing = null) {
-  const step = { htmlKB: 10, inlineCssKB: 5, scriptKB: 10, imagesKB: 50, imageKB: 50, lcpImageKB: 25 };
+  const hasFirstScreen = measurements.some(m => Number.isFinite(m.firstScreenKB));
+  const step = {
+    htmlKB: 10,
+    inlineCssKB: 5,
+    scriptKB: 10,
+    imagesKB: 50,
+    imageKB: 50,
+    lcpImageKB: 25,
+    ...(hasFirstScreen ? { firstScreenKB: 50 } : {}),
+  };
   const valueOf = (m, key) => key === 'imageKB' ? m.largestImage?.kb ?? 0 : key === 'lcpImageKB' ? m.lcpImage?.kb ?? 0 : m[key];
   const limits = { ...DEFAULT_LIMITS };
-  for (const key of Object.keys(step)) limits[key] = Math.max(DEFAULT_LIMITS[key], roundUp(median(measurements.map(m => valueOf(m, key))) * 1.25, step[key]));
+  if (!hasFirstScreen) delete limits.firstScreenKB;
+  for (const key of Object.keys(step)) {
+    const values = measurements.map(m => valueOf(m, key)).filter(Number.isFinite);
+    limits[key] = Math.max(DEFAULT_LIMITS[key], roundUp(median(values) * 1.25, step[key]));
+  }
   const pages = {};
   for (const m of measurements) {
     const own = {};
-    for (const key of Object.keys(step)) { const value = valueOf(m, key); if (value > limits[key]) own[key] = roundUp(value * 1.25, step[key]); }
+    for (const key of Object.keys(step)) {
+      const value = valueOf(m, key);
+      if (Number.isFinite(value) && value > limits[key]) own[key] = roundUp(value * 1.25, step[key]);
+    }
     if (Object.keys(own).length) pages[m.route] = { _why: `Set by --init from what this page weighed (${Object.entries(own).map(([k]) => `${k} ${valueOf(m, k)}`).join(', ')}). Say why it must be heavier, or make it lighter.`, ...own };
   }
   return {

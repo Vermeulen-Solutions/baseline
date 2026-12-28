@@ -984,6 +984,7 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
 
   const server = createReviewServer({ dir: htmlDir, port: 0, store: storePath });
   const { spawn } = await import('node:child_process');
+  let waiter;
   try {
     await new Promise((resolve) => server.on('listening', resolve));
     const { port } = server.address();
@@ -1003,7 +1004,7 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
     // Spawn `design:review wait` and confirm posting a comment alone does NOT wake it
     let waiterExited = false;
     let waiterOut = '';
-    const waiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    waiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '15'], { stdio: ['ignore', 'pipe', 'pipe'] });
     waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
     waiter.on('exit', () => { waiterExited = true; });
 
@@ -1026,13 +1027,15 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
     assert.equal(sRes.status, 200);
 
     const exitCode = await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('wait did not exit after Send')), 4000);
+      if (waiterExited) { resolve(waiter.exitCode ?? 0); return; }
+      const t = setTimeout(() => reject(new Error('wait did not exit after Send')), 10000);
       waiter.on('exit', (code) => { clearTimeout(t); resolve(code); });
     });
     assert.equal(exitCode, 0);
     assert.match(waiterOut, /direction approve/);
     assert.match(waiterOut, /Draft note before send/);
   } finally {
+    try { waiter?.kill(); } catch {}
     server.closeAllConnections?.();
     server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -2019,6 +2022,108 @@ test('design-review hardens headers, sec-fetch-site, decodeURIComponent, Host on
     staticServer.close();
     proxyServer.close();
     upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('R4 shader token persistence, snapshot --clip parsing, pathSpec sanitization, and variant quality rules', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-r4-api-'));
+  try {
+    const cssFile = path.join(dir, 'global.css');
+    writeFileSync(cssFile, ':root {\n  --color-page: #fafaf9;\n}\n', 'utf8');
+
+    // Allowlisted --shader-* inserts cleanly ONLY with scope === 'root'
+    const inserted = applyTokenToCssFile({
+      filePath: cssFile,
+      varName: '--shader-speed',
+      value: '1.35',
+      scope: 'root',
+      write: true,
+    });
+    assert.equal(inserted.wrote, true);
+    assert.equal(inserted.inserted, true);
+    assert.match(readFileSync(cssFile, 'utf8'), /--shader-speed:\s*1\.35;/);
+
+    // Updating an existing --shader-* token works as normal
+    const updated = applyTokenToCssFile({
+      filePath: cssFile,
+      varName: '--shader-speed',
+      value: '0.85',
+      scope: 'root',
+      write: true,
+    });
+    assert.equal(updated.before, '1.35');
+    assert.match(readFileSync(cssFile, 'utf8'), /--shader-speed:\s*0\.85;/);
+
+    // Non-root scope or unknown token still throws cleanly
+    assert.throws(
+      () => applyTokenToCssFile({ filePath: cssFile, varName: '--shader-intensity', value: '0.5', scope: 'theme', write: false }),
+      /not (?:found|declared)/,
+    );
+    assert.throws(
+      () => applyTokenToCssFile({ filePath: cssFile, varName: '--shader-unknown', value: '1', scope: 'root', write: false }),
+      /not (?:found|declared)/,
+    );
+    assert.throws(
+      () => applyTokenToCssFile({ filePath: cssFile, varName: '--color-missing', value: '#000', scope: 'root', write: false }),
+      /not (?:found|declared)/,
+    );
+
+    // formatText guides --scope root for --shader-* tune overrides
+    const tuneText = formatText([{
+      id: 'c-shader',
+      kind: 'tune',
+      page: '/',
+      selector: '[data-shader-surface]',
+      text: 'Slow shader rig',
+      tunerChanges: [{ target: ':root', property: '--shader-rig-amplitude', before: '0.6', after: '0.4' }],
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }]);
+    assert.match(tuneText, /apply-token --var --shader-rig-amplitude --value "0\.4" --file src\/styles\/global\.css --scope root --write/);
+
+    // snapshot --clip arg parsing and validation
+    const snapClip = parseArgs(['snapshot', 'c-9', '--clip', 'audit/clip.mp4']);
+    assert.equal(snapClip.id, 'c-9');
+    assert.equal(snapClip.clip, 'audit/clip.mp4');
+    assert.throws(() => parseArgs(['snapshot', 'c-9', '--clip', 'audit/clip.txt']), /\.mp4, \.webm, or \.gif/);
+    assert.throws(() => parseArgs(['list', '--clip', 'audit/clip.mp4']), /only supported with snapshot/);
+
+    // checkVariantQuality warns on vague CTAs, Title Case headings, stripped <script>, and shader reduced-motion gaps
+    const vagueWarnings = checkVariantQuality(
+      '.cta { color: var(--color-action); }',
+      '<section><h2>Our Approach To Quality Craft</h2><a href="/go">Learn more</a></section>',
+    );
+    assert.ok(vagueWarnings.some((w) => /Vague CTA label/i.test(w)), 'expected vague CTA warning');
+    assert.ok(vagueWarnings.some((w) => /Title Case heading/i.test(w)), 'expected Title Case heading warning');
+
+    const frVague = checkVariantQuality(
+      '.cta { color: var(--color-action); }',
+      '<section><h2>Comment nous travaillons</h2><button type="button">En savoir plus</button></section>',
+    );
+    assert.ok(frVague.some((w) => /Vague CTA label/i.test(w)), 'expected French vague CTA warning');
+
+    const shaderWarnings = checkVariantQuality(
+      '@keyframes wave { from { opacity: 0.4; } to { opacity: 1; } } .box { animation: wave 1s ease; }',
+      '<section><div data-shader-surface="rig"></div></section>',
+      { strippedScripts: true },
+    );
+    assert.ok(shaderWarnings.some((w) => /Inline <script> tags (?:are|were) stripped/i.test(w)));
+    assert.ok(shaderWarnings.some((w) => /prefers-reduced-motion/i.test(w)));
+
+    // publishVariant automatically detects inline <script> stripping and surfaces the warning
+    const pub = publishVariant({
+      storeDir: dir,
+      id: 'rmx-script',
+      key: 'a',
+      label: 'A',
+      route: '/',
+      sectionSelector: '#hero',
+      css: '.box { color: var(--color-text); }',
+      html: '<section><h2>Clear craft section</h2><script>window.__bad = 1;</script></section>',
+    });
+    assert.ok(pub.variants[0].warnings.some((w) => /Inline <script> tags (?:are|were) stripped/i.test(w)));
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

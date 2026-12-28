@@ -515,6 +515,26 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.ok(notChecked.some(n => n.check === 'closed-details' && n.count === 1));
     } finally { server.close(); }
   });
+
+  test('blank-screen detection flags opaque blank viewports in Chromium unless --no-blank-check is set', { timeout: 60000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { audit } = await import('../scripts/audit-ui.mjs');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Blank</title><style>
+      body { margin: 0; background: #faf8f5; }
+      main { opacity: 0; }
+    </style></head><body><main><h1>Unrevealed hero</h1></main></body></html>`;
+    const server = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const flagged = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0']));
+      assert.ok(flagged.entries.some(e => e.kind === 'blank-screen' && e.where.includes('1440 /')));
+
+      const skipped = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0', '--no-blank-check']));
+      assert.equal(skipped.entries.some(e => e.kind === 'blank-screen'), false);
+      assert.ok(skipped.notChecked.some(n => n.check === 'blank-screen' && n.reason === '--no-blank-check'));
+    } finally { server.close(); }
+  });
 }
 
 test('notChecked summarizes skipped contrast, widths, routes, hover and folds in JSON and console report', async () => {
@@ -739,4 +759,20 @@ test('isContainerFittedDisplay exempts >= 48px container-fitted display wordmark
 
   const source = readFileSync(new URL('../scripts/audit-ui.mjs', import.meta.url), 'utf8');
   assert.match(source, /size >= 48 && \(Boolean\(el\.closest\('\.display-fit, \[data-display-fit\]'\)\) \|\| hasInlineContainer\(el\)\)/);
+});
+
+test('--no-blank-check defaults on and blank-screen findings aggregate cleanly per viewport and route', () => {
+  const base = ['--base', 'http://127.0.0.1:4321', '--routes', '/'];
+  assert.equal(parseArgs(base).blankCheck, true);
+  assert.equal(parseArgs([...base, '--no-blank-check']).blankCheck, false);
+
+  const entries = aggregate([
+    { kind: 'blank-screen', sig: 'viewport', detail: '1440px', note: 'channel max stdev 0.00 (< 1.5) · mean luma 255.0', route: '/', width: 1440 },
+    { kind: 'blank-screen', sig: 'viewport', detail: '1440px', note: 'channel max stdev 0.00 (< 1.5) · mean luma 255.0', route: '/about', width: 1440 },
+  ]);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0].where, ['1440 /', '1440 /about']);
+  const report = formatReport(entries, 2);
+  assert.match(report, /== blank-screen: 1/);
+  assert.match(report, /viewport 1440px \[channel max stdev 0\.00/);
 });

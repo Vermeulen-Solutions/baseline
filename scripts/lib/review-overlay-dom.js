@@ -197,6 +197,25 @@
     { property: '--lenis-lerp', label: 'Lenis lerp', min: 0.02, max: 0.25, step: 0.005, defaultValue: 0.095 },
   ];
   const MOTION_TUNER_BY_PROP = new Map(MOTION_TUNER_SPECS.map((spec) => [spec.property, spec]));
+  const SHADER_PRESET_NAMES = ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple', 'rig', 'wipe'];
+  const SHADER_TUNER_SPECS = [
+    { property: '--shader-speed', label: 'Shader speed', min: 0, max: 3, step: 0.05, defaultValue: 1, dataKey: 'shaderSpeed' },
+    { property: '--shader-intensity', label: 'Shader intensity', min: 0, max: 2, step: 0.05, defaultValue: 1, dataKey: 'shaderIntensity' },
+    { property: '--shader-rig-amplitude', label: 'Rig amplitude', min: 0, max: 1.5, step: 0.05, defaultValue: 0.35, dataKey: 'shaderRigAmplitude' },
+    { property: '--shader-wipe', label: 'Wipe progress', min: -1, max: 1, step: 0.02, defaultValue: -1, dataKey: 'shaderWipe' },
+  ];
+  const SHADER_TUNER_BY_PROP = new Map(SHADER_TUNER_SPECS.map((spec) => [spec.property, spec]));
+
+  function discoverShaderSurfaces() {
+    const els = typeof document.querySelectorAll === 'function'
+      ? Array.from(document.querySelectorAll('[data-shader-surface]')).filter((el) => !el.closest?.('baseline-review-overlay'))
+      : [];
+    if (!els.length) return { present: false, count: 0, activePreset: 'caustics', presets: SHADER_PRESET_NAMES };
+    const first = els[0];
+    const rawPreset = String(first?.dataset?.shaderPreset || 'caustics').trim();
+    const activePreset = SHADER_PRESET_NAMES.includes(rawPreset) ? rawPreset : 'caustics';
+    return { present: true, count: els.length, activePreset, presets: SHADER_PRESET_NAMES, firstEl: first };
+  }
 
   function parseNumericCss(raw) {
     const m = TUNER_ANY_NUM_RE.exec(String(raw || '').trim());
@@ -298,10 +317,10 @@
       document.documentElement?.dataset?.motionReady === 'true' ||
       document.documentElement?.classList?.contains('lenis'),
     );
+    const rootComputed = typeof window.getComputedStyle === 'function' && document.documentElement
+      ? window.getComputedStyle(document.documentElement)
+      : null;
     if (hasMotionRuntime) {
-      const rootComputed = typeof window.getComputedStyle === 'function'
-        ? window.getComputedStyle(document.documentElement)
-        : null;
       for (const spec of MOTION_TUNER_SPECS) {
         if (excludeNames.has(spec.property)) continue;
         const raw = rootComputed ? rootComputed.getPropertyValue(spec.property).trim() : '';
@@ -318,6 +337,32 @@
           unit: '',
           value,
           initialDisplay: raw || String(value),
+        });
+      }
+    }
+    const shaderInfo = discoverShaderSurfaces();
+    if (shaderInfo.present) {
+      const hostComputed = typeof window.getComputedStyle === 'function' && shaderInfo.firstEl
+        ? window.getComputedStyle(shaderInfo.firstEl)
+        : null;
+      for (const spec of SHADER_TUNER_SPECS) {
+        if (excludeNames.has(spec.property)) continue;
+        const cssRaw = (hostComputed?.getPropertyValue(spec.property).trim()) || (rootComputed?.getPropertyValue(spec.property).trim()) || '';
+        const dataRaw = shaderInfo.firstEl?.dataset?.[spec.dataKey] ?? '';
+        const parsed = parseNumericCss(cssRaw) || parseNumericCss(dataRaw);
+        const value = parsed ? Math.min(spec.max, Math.max(spec.min, parsed.num)) : spec.defaultValue;
+        found.set(spec.property, {
+          targetEl: document.documentElement,
+          targetSelector: ':root',
+          property: spec.property,
+          label: spec.label,
+          group: 'shader',
+          min: spec.min,
+          max: spec.max,
+          step: spec.step,
+          unit: '',
+          value,
+          initialDisplay: cssRaw || (dataRaw !== '' ? String(dataRaw) : String(value)),
         });
       }
     }
@@ -345,6 +390,26 @@
                   step: motionSpec.step,
                   unit: '',
                   value: Math.min(Math.max(motionSpec.min, parsed.num), Math.max(motionSpec.max, parsed.num)),
+                  initialDisplay: raw,
+                });
+                continue;
+              }
+              const shaderSpec = SHADER_TUNER_BY_PROP.get(name);
+              if (shaderSpec) {
+                const raw = rule.style.getPropertyValue(name).trim();
+                const parsed = parseNumericCss(raw);
+                if (!parsed) continue;
+                found.set(name, {
+                  targetEl: document.documentElement,
+                  targetSelector: ':root',
+                  property: name,
+                  label: shaderSpec.label,
+                  group: 'shader',
+                  min: shaderSpec.min,
+                  max: Math.max(shaderSpec.max, parsed.num),
+                  step: shaderSpec.step,
+                  unit: '',
+                  value: Math.min(Math.max(shaderSpec.min, parsed.num), Math.max(shaderSpec.max, parsed.num)),
                   initialDisplay: raw,
                 });
                 continue;
@@ -384,7 +449,10 @@
         // Cross-origin stylesheet; skip safely
       }
     }
-    return Array.from(found.values()).filter((t) => t.property !== '--radius-card').slice(0, 16);
+    const all = Array.from(found.values()).filter((t) => t.property !== '--radius-card');
+    const shaderItems = all.filter((t) => t.group === 'shader');
+    const otherItems = all.filter((t) => t.group !== 'shader').slice(0, 16);
+    return [...otherItems, ...shaderItems];
   }
 
   const SCALE_TOKEN_SPECS = {

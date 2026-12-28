@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, ffmpegArgs, mp4Args, partPathFor, probeOutput, filmstripLayout } from '../scripts/record-motion.mjs';
+import {
+  parseArgs,
+  ffmpegArgs,
+  mp4Args,
+  partPathFor,
+  probeOutput,
+  filmstripLayout,
+  parsePathSpec,
+  computeSteppedPathStops,
+  record,
+  recordMotion,
+} from '../scripts/record-motion.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -103,4 +114,45 @@ test('MP4 preset uses H.264 yuv420p faststart with even dimensions, atomic .part
   assert.equal(empty.verified, false);
   assert.equal(empty.skipped, false);
   assert.match(empty.reason, /invalid duration/);
+});
+
+test('record:motion exports record/recordMotion and computes deterministic stepped --path stops', () => {
+  assert.equal(typeof record, 'function');
+  assert.equal(recordMotion, record);
+
+  assert.deepEqual(parsePathSpec('linear'), [{ t: 0, pct: 0 }, { t: 1, pct: 100 }]);
+  assert.deepEqual(parsePathSpec('scrub'), [
+    { t: 0, pct: 0 },
+    { t: 0.25, pct: 25 },
+    { t: 0.5, pct: 50 },
+    { t: 0.75, pct: 75 },
+    { t: 1, pct: 100 },
+  ]);
+
+  const listStops = computeSteppedPathStops('0,25,65,100', { totalFrames: 4, seconds: 3 });
+  assert.deepEqual(listStops.map((s) => s.progressPct), [0, 25, 65, 100]);
+  assert.deepEqual(listStops.map((s) => s.timeSec), [0, 1, 2, 3]);
+
+  const kfStops = computeSteppedPathStops('0:0,50:40,100:100', { totalFrames: 5, seconds: 4 });
+  assert.deepEqual(kfStops.map((s) => s.progressPct), [0, 20, 40, 70, 100]);
+  assert.deepEqual(kfStops.map((s) => s.timeSec), [0, 1, 2, 3, 4]);
+
+  assert.throws(() => parsePathSpec(''), /--path requires/);
+  assert.throws(() => parsePathSpec('50'), /at least two/);
+  assert.throws(() => parsePathSpec('0,120'), /between 0 and 100/);
+  assert.throws(() => parsePathSpec('0,50:40'), /cannot mix/);
+  assert.throws(() => parsePathSpec('50:20,50:80'), /conflicting scroll values/);
+
+  const parsedPath = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'stepped.mp4', '--path', '0,25,65,100', '--filmstrip', 'strip.png']);
+  assert.equal(parsedPath.path, '0,25,65,100');
+  assert.equal(parsedPath.skip, 0);
+  assert.equal(parsedPath.filmstrip, 'strip.png');
+  assert.throws(
+    () => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--wheel', '--path', 'linear']),
+    /Cannot combine --path with --wheel/,
+  );
+  assert.throws(
+    () => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--path', '0,200']),
+    /between 0 and 100/,
+  );
 });
