@@ -286,6 +286,15 @@
       this._bindEvents(shadow);
       this._installRuntimeCapture();
       this._installShellBridge();
+      const isCurtainFrame = (() => {
+        try { return Boolean(isFramed && new URLSearchParams(window.location.search).has('__br_cur')); } catch { return false; }
+      })();
+      if (isCurtainFrame) {
+        this.els.toolbar.hidden = true;
+        this.els.collapsedPill.hidden = true;
+        if (this.els.pins) this.els.pins.hidden = true;
+        this.style.setProperty('--br-toolbar-h', '0px');
+      }
       this._loadPages();
       this._syncToolbarHeight();
       this._syncTopBarOffset();
@@ -424,6 +433,7 @@
       this._focalPickMode = false;
       this._focalTarget = null;
       this._focalOverlayEl = null;
+      this._focalMutationObserver = null;
       this._focalOriginals = new Map();
       this._focalContrastTimer = 0;
       this._paneName = 'single';
@@ -1180,6 +1190,7 @@
           if (existingStyle) existingStyle.remove();
         }, { preserveScroll: true, revealScope: () => record?.origNode || document });
         if (this._guidesOn) this._renderGuides();
+        this._reconcileFocalTarget();
         this._scheduleLayout();
         if (this._shellHosted) {
           window.requestAnimationFrame(() => {
@@ -1251,6 +1262,7 @@
         } catch {}
         try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
         if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+        this._reconcileFocalTarget();
         this._scheduleLayout();
         window.requestAnimationFrame(() => this._postVariantRects());
         return;
@@ -1310,6 +1322,7 @@
 
       try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
+      this._reconcileFocalTarget();
       this._scheduleLayout();
       if (this._shellHosted) {
         window.requestAnimationFrame(() => {
@@ -2179,9 +2192,10 @@
       return { x, y, raw: `${x}% ${y}%` };
     }
 
-    _resolveImageTarget(rawEl, clientX = NaN, clientY = NaN, { strictClick = false } = {}) {
+    _resolveImageTarget(rawEl, clientX = NaN, clientY = NaN, { strictClick = false, allowSmall = false } = {}) {
       const isValidImg = (node) => {
         if (!node || node.tagName !== 'IMG' || node.closest?.('baseline-review-overlay')) return false;
+        if (allowSmall) return true;
         const r = node.getBoundingClientRect();
         return r.width >= 24 && r.height >= 24;
       };
@@ -2252,6 +2266,8 @@
       const cs = window.getComputedStyle(imgEl);
       const rawSrc = imgEl.getAttribute('data-original-src') || imgEl.getAttribute('src') || imgEl.currentSrc || '';
       const resolvedSrc = imgEl.currentSrc || imgEl.src || rawSrc;
+      const pageImgs = Array.from(document.querySelectorAll('img')).filter((n) => !n.closest?.('baseline-review-overlay'));
+      const imgIndex = pageImgs.indexOf(imgEl);
       return {
         imgEl,
         hostEl,
@@ -2261,6 +2277,7 @@
         label: labelFor(hostEl || imgEl),
         src: rawSrc.slice(0, 320),
         resolvedSrc: resolvedSrc.slice(0, 512),
+        imgIndex,
         objectFit: cs.objectFit || 'fill',
         naturalWidth: imgEl.naturalWidth || 0,
         naturalHeight: imgEl.naturalHeight || 0,
@@ -2273,31 +2290,53 @@
       };
     }
 
-    _findMatchingImage({ selector = '', hostSelector = '', src = '' } = {}) {
+    _findMatchingImage({ selector = '', hostSelector = '', src = '', resolvedSrc = '', imgIndex = -1 } = {}) {
       const resolveImg = (node) => {
         if (!node || node.closest?.('baseline-review-overlay')) return null;
         if (node.tagName === 'IMG') return node;
         return node.querySelector?.('img') || null;
       };
+      const allImgs = Array.from(document.querySelectorAll('img')).filter((n) => !n.closest?.('baseline-review-overlay'));
+      const needles = [String(src || '').trim(), String(resolvedSrc || '').trim()].filter(Boolean);
+      const matchesSrc = (img) => {
+        if (!needles.length) return false;
+        const candidates = [img.getAttribute('data-original-src'), img.getAttribute('src'), img.currentSrc, img.src].filter(Boolean);
+        return needles.some((needle) => candidates.some((c) => c === needle || c.endsWith(needle) || (needle.length >= 40 && c.startsWith(needle))));
+      };
+      const pickBest = (nodes) => {
+        const imgs = [];
+        for (const n of nodes) {
+          const hit = resolveImg(n);
+          if (hit && !imgs.includes(hit)) imgs.push(hit);
+        }
+        if (!imgs.length) return null;
+        if (imgs.length === 1) return imgs[0];
+        if (Number.isInteger(imgIndex) && imgIndex >= 0 && imgIndex < allImgs.length && imgs.includes(allImgs[imgIndex])) {
+          return allImgs[imgIndex];
+        }
+        const bySrc = imgs.filter(matchesSrc);
+        if (bySrc.length === 1) return bySrc[0];
+        if (bySrc.length > 1) return bySrc[0];
+        return imgs[0];
+      };
       if (selector) {
         try {
-          const hit = resolveImg(document.querySelector(selector));
+          const hit = pickBest(document.querySelectorAll(selector));
           if (hit) return hit;
         } catch {}
       }
       if (hostSelector) {
         try {
-          const hit = resolveImg(document.querySelector(hostSelector));
+          const hit = pickBest(document.querySelectorAll(hostSelector));
           if (hit) return hit;
         } catch {}
       }
-      if (src) {
-        const cleanSrc = String(src).trim();
-        for (const img of document.querySelectorAll('img')) {
-          if (img.closest?.('baseline-review-overlay')) continue;
-          const candidates = [img.getAttribute('data-original-src'), img.getAttribute('src'), img.currentSrc].filter(Boolean);
-          if (candidates.some((c) => c === cleanSrc || c.endsWith(cleanSrc))) return img;
-        }
+      if (needles.length) {
+        const hit = pickBest(allImgs.filter(matchesSrc));
+        if (hit) return hit;
+      }
+      if (Number.isInteger(imgIndex) && imgIndex >= 0 && imgIndex < allImgs.length) {
+        return allImgs[imgIndex];
       }
       return null;
     }
@@ -2316,7 +2355,7 @@
         });
       }
       const focusVal = `${cx}% ${cy}%`;
-      imgEl.style.objectPosition = focusVal;
+      imgEl.style.setProperty('object-position', focusVal, 'important');
       if (hostEl?.classList?.contains('media-stage')) {
         hostEl.style.setProperty('--stage-focus', focusVal);
       } else if (hostEl?.classList?.contains('photo-set__frame')) {
@@ -2328,7 +2367,10 @@
 
     _restoreFocalOriginals() {
       for (const [imgEl, orig] of this._focalOriginals.entries()) {
-        if (imgEl?.isConnected) imgEl.style.objectPosition = orig.imgPos || '';
+        if (imgEl?.isConnected) {
+          if (orig.imgPos) imgEl.style.objectPosition = orig.imgPos;
+          else imgEl.style.removeProperty('object-position');
+        }
         if (orig.hostEl?.isConnected) {
           if (orig.hostEl.classList.contains('media-stage')) {
             if (orig.stageFocus) orig.hostEl.style.setProperty('--stage-focus', orig.stageFocus);
@@ -2982,6 +3024,7 @@
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
+          try { window.getSelection()?.removeAllRanges?.(); } catch {}
           dragging = true;
           try { box.setPointerCapture(e.pointerId); } catch {}
           updateFromEvent(e);
@@ -3004,11 +3047,44 @@
       this._layoutFocalOverlay();
     }
 
+    _observeFocalDisconnection() {
+      if (this._focalMutationObserver || typeof MutationObserver !== 'function') return;
+      const root = document.body || document.documentElement;
+      if (!root) return;
+      try {
+        const mo = new MutationObserver(() => {
+          if (this._focalTarget && !this._focalTarget.imgEl?.isConnected) {
+            this._reconcileFocalTarget();
+          }
+        });
+        mo.observe(root, { childList: true, subtree: true });
+        this._focalMutationObserver = mo;
+      } catch {}
+    }
+
+    _reconcileFocalTarget() {
+      if (!this._focalTarget) return;
+      if (this._focalTarget.imgEl?.isConnected) return;
+      const prevSelector = this._focalTarget.selector || '';
+      this._clearFocalOverlay(false);
+      if (this._shellHosted) {
+        try {
+          window.parent.postMessage({
+            type: 'baseline-review:focal-cancel',
+            reason: 'disconnected',
+            pane: this._paneName || 'single',
+            selector: prevSelector,
+          }, window.location.origin);
+        } catch {}
+      }
+    }
+
     _layoutFocalOverlay() {
       if (!this._focalOverlayEl) return;
       const t = this._focalTarget;
       if (!t || !t.imgEl?.isConnected) {
-        this._focalOverlayEl.hidden = true;
+        this._reconcileFocalTarget();
+        if (this._focalOverlayEl) this._focalOverlayEl.hidden = true;
         return;
       }
       const r = t.imgEl.getBoundingClientRect();
@@ -3033,6 +3109,7 @@
     _activateFocalTarget(target, { notifyShell = true } = {}) {
       if (!target || !target.imgEl?.isConnected) return;
       this._focalTarget = target;
+      this._observeFocalDisconnection();
       this._renderFocalOverlay();
       const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
       if (notifyShell && this._shellHosted) {
@@ -3048,6 +3125,7 @@
             component: target.component,
             src: target.src,
             resolvedSrc: target.resolvedSrc || target.src,
+            imgIndex: Number.isInteger(target.imgIndex) ? target.imgIndex : -1,
             objectFit: target.objectFit,
             naturalWidth: target.naturalWidth,
             naturalHeight: target.naturalHeight,
@@ -3067,20 +3145,41 @@
 
     _applyFocalCommand(data) {
       if (!data) return;
-      const imgEl = this._findMatchingImage({
-        selector: data.selector || '',
-        hostSelector: data.hostSelector || '',
-        src: data.src || '',
-      });
-      if (!imgEl) return;
+      this._reconcileFocalTarget();
+      const wantedIndex = Number.isInteger(data.imgIndex) ? data.imgIndex : -1;
+      let imgEl = null;
+      if (
+        this._focalTarget?.imgEl?.isConnected
+        && (!data.selector || this._focalTarget.selector === data.selector)
+        && (wantedIndex < 0 || this._focalTarget.imgIndex === wantedIndex)
+      ) {
+        imgEl = this._focalTarget.imgEl;
+      }
+      if (!imgEl) {
+        imgEl = this._findMatchingImage({
+          selector: data.selector || '',
+          hostSelector: data.hostSelector || '',
+          src: data.src || '',
+          resolvedSrc: data.resolvedSrc || '',
+          imgIndex: wantedIndex,
+        });
+      }
+      if (!imgEl) {
+        if (this._focalTarget && (!data.selector || this._focalTarget.selector === data.selector)) {
+          this._clearFocalOverlay(false);
+        }
+        return;
+      }
       const target = this._focalTarget?.imgEl === imgEl
         ? this._focalTarget
-        : this._resolveImageTarget(imgEl);
+        : this._resolveImageTarget(imgEl, NaN, NaN, { allowSmall: true });
       if (!target) return;
       if (Number.isFinite(Number(data.x))) target.x = Math.max(0, Math.min(100, Math.round(Number(data.x))));
       if (Number.isFinite(Number(data.y))) target.y = Math.max(0, Math.min(100, Math.round(Number(data.y))));
-      this._focalTarget = target;
       this._applyFocalPosition(target.imgEl, target.hostEl, target.x, target.y);
+      if (data.hideOverlay) return;
+      this._focalTarget = target;
+      this._observeFocalDisconnection();
       this._renderFocalOverlay();
       const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
       if (this._shellHosted) {
@@ -3101,6 +3200,10 @@
 
     _clearFocalOverlay(resetStyles = false) {
       clearTimeout(this._focalContrastTimer);
+      if (this._focalMutationObserver) {
+        try { this._focalMutationObserver.disconnect(); } catch {}
+        this._focalMutationObserver = null;
+      }
       if (resetStyles) this._restoreFocalOriginals();
       if (this._focalOverlayEl) {
         this._focalOverlayEl.remove();
@@ -3145,6 +3248,7 @@
             if (e.composedPath().some((n) => n?.tagName?.toLowerCase?.() === 'baseline-review-overlay')) return;
             e.preventDefault();
             e.stopPropagation();
+            try { window.getSelection()?.removeAllRanges?.(); } catch {}
           };
           this._focalClickHandler = (e) => {
             if (!this._focalPickMode) return;
@@ -3152,6 +3256,7 @@
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
+            try { window.getSelection()?.removeAllRanges?.(); } catch {}
             const raw = document.elementFromPoint(e.clientX, e.clientY);
             const target = this._resolveImageTarget(raw, e.clientX, e.clientY);
             if (!target) return;
