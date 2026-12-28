@@ -8,7 +8,11 @@ const demo = (path = '') => process.env.VISUAL_ORIGIN + '/_expressive' + path;
 async function open(page, path = '') {
   const response = await page.goto(demo(path), { waitUntil: 'load' });
   expect(response.status()).toBe(200);
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([document.fonts.load('400 16px "Noto Sans"'), document.fonts.load('700 16px "Noto Sans"')]);
+  });
+  expect(await page.evaluate(() => [...document.fonts].filter((font) => font.family.replaceAll('"', '') === 'Noto Sans' && font.status === 'loaded').length), 'required local font faces').toBeGreaterThanOrEqual(2);
   await expect(page.locator('[data-expressive-demo]')).toBeVisible();
 }
 

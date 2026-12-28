@@ -969,7 +969,7 @@
   {
     "path": "src/components/dev/ExpressiveDemo.astro",
     "reason": "Development-only demo of the expressive layer (injected /_expressive routes, absent from release builds); synthetic plates and neutral copy, no client material. Exact LF-normalized source hash.",
-    "sha256": "a747ceff77d6b75ff5b3b2a071da468876d07bfcbff1731f5b28b5e6a07155c0"
+    "sha256": "79808b9f4057aa5ac60d7f5cb7159d4e1bbb9fa24e7a172a3f1d63f275819d39"
   },
   {
     "path": "src/dev/ExpressiveFixture.astro",
@@ -999,7 +999,7 @@
   {
     "path": "src/components/dev/ExpressiveCompare.astro",
     "reason": "Development-only comparison for the expressive layer (injected /_expressive-before and /_expressive-after routes, absent from release builds): the same synthetic content composed as a template and as a directed page. No client material. Exact LF-normalized source hash.",
-    "sha256": "0718e05945108bfa88513ce7526cb9112c17c5e235ec139590be3be6b12cb2ea"
+    "sha256": "c24c08e2136d0e088210691c9c83c1cf3e21e667cec07db4d7875c18569149d5"
   },
   {
     "path": "src/dev/ExpressiveCompareBefore.astro",
