@@ -286,8 +286,8 @@ The stage has five parts, each with its own reference under
 .agents/skills/site-art-direction/references/:
 1. Reference research (reference-research.md): candidates found, captured and judged (including at least one live kinetic showcase benchmark from `https://gsap.com/showcase/` or a motion gallery when `Motion Tier` is `impression`, measured with `design:world -- digest` and a wheel filmstrip), the selected ones saved in audit/references/references.md.
 2. The distinctive direction (distinctive-direction.md): the governing idea, Motion Tier, and the signature moments.
-3. The world (world-building.md, with `npm run design:world`, for tactile lanes and briefs declaring a physical world; non-tactile briefs omit `World` and keep the three anti-template `Decisions`): what the site is made of, taken from this client's own things, and the one working feature.
-4. Two or three structurally distinct concepts side by side (`audit/visual-concepts/` on `task` and `editorial`, or two live Stage 4.5 Kinetic Sandbox Astro variants on `impression`), held against the selected references, with your recommendation.
+3. The world (world-building.md, with `npm run design:world`, for tactile lanes and briefs declaring a physical world; non-tactile briefs omit `World` and keep the three anti-template `Decisions`): what the site is made of, taken from this client's own things, procedural craft visuals where earned (`npm run design:craft` `sign`, `gradient`, `ink`, `layout`, `aperture`, `iso`), and the one working feature.
+4. Two or three structurally distinct concepts side by side (`audit/visual-concepts/` on `task` and `editorial`, or two live Stage 4.5 Kinetic Sandbox Astro variants on `impression`), held against the selected references (with Studio Shell's 4-up Taste Compass available to steer mood without CSS jargon), with your recommendation.
 5. Once we agree: the complete Art Direction Record in AGENTS.md with its Decisions, Motion Tier, and optional World, and the tokens in src/styles/global.css.
 
 The gate: `npm run check:art-direction -- --require-record --require-references` passes.
@@ -322,9 +322,9 @@ Use this prompt to seed an Aesthetic Lane preset or brand hex color, customize t
 ```markdown
 Let's calibrate our design tokens in src/styles/global.css to match our Art Direction Record in AGENTS.md:
 
-1. Initialize or update from the closest Aesthetic Lane preset or brand seed (`npm run design:tokens -- --init-client --lane <lane-id>` or `--seed-accent <hex> --type-scale <ratio> --write`).
-2. Customize the `@theme`, `:root`, and `[data-surface="dark"]` tokens in `src/styles/global.css` for our brand palette, loaded font families, and spatial density.
-3. Run `npm run design:tokens -- --write-calibration` and `npm run verify` to verify the 14 built-in WCAG AA contrast pairs (plus any `@contrast-pair` comments the site declares) across light and dark surfaces, fluid `clamp()` bounds, custom font loading, EmDash edit proxies, and `/_styleguide` swatch coverage.
+1. Initialize or update from the closest Aesthetic Lane preset or brand seed (`npm run design:tokens -- --init-client --lane <lane-id>` — add `--dark-first` for dark-first sites — or `--seed-accent <hex> --type-scale <ratio> --write`).
+2. Customize the `@theme`, `:root`, `[data-surface="dark"]`, and any site-declared `[data-ground]` or `[data-palette]` tokens in `src/styles/global.css` for our brand palette, loaded font families, display scale (`--text-display*`), quiet structural ink (`--color-subtle`), and spatial density.
+3. Run `npm run design:tokens -- --write-calibration` and `npm run verify` to verify WCAG AA contrast pairs (plus any `@contrast-pair` comments and curated `[data-palette]` presets), APCA `Lc` on `--color-subtle`, seed-to-CSS `[data-ground]` parity, fluid `clamp()` bounds, custom font loading, EmDash edit proxies, and `/_styleguide` swatch coverage.
 ```
 
 ### Stage 4.5 Kinetic Sandbox & Motion Glitch Audit

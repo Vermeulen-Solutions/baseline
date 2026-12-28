@@ -118,6 +118,7 @@ Each question a change raises has a minimum check. A check from another row is n
 | Is the copy right for the visitor? | `check:quality` on the changed routes |
 | Is an endpoint safe? | invalid, unauthenticated, honeypot and rate-limited requests refused ([Day-2 hygiene rules](#day-2-hygiene-rules)) |
 | Did data survive a migration? | row counts and sample records compared before and after, on a local copy first |
+| Did a non-markup refactor leave rendered HTML unchanged? | `npm run parity:html -- capture` before and `-- compare` after against the built preview |
 
 ### Record a rollback anchor before the first edit
 
@@ -321,7 +322,7 @@ When a commit lands after the table, rerun the rows whose files it touches and u
 
 ### Read your own diff before pushing
 
-Before each commit or push, read `git diff <base>...HEAD` once from top to bottom and check four things:
+Before each commit or push, run `npm run check:pr` (for head-SHA merge-readiness checks when installed; use `npm run code:map` to trace `scripts/` or `src/lib/` callers before refactoring), then read `git diff <base>...HEAD` once from top to bottom and check four things:
 
 1. Every changed file belongs to the agreed scope; no stray debug output, temporary files or unrelated reformatting.
 2. The empty, error and missing-field states of the changed code are handled.
