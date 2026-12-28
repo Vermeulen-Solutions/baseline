@@ -37,6 +37,7 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 
 ## 5.5 Phase A Studio UX & Ergonomics, Cross-Feature Journey, Shell Chrome, Handoff, and Footprint Telemetry
 - **Studio UX & Ergonomics Rubric (1–5):** Canvas craft & chrome `<n>/5` · Live activity & wait clarity `<n>/5` · Cross-feature isolation `<n>/5` · Spatial fit (`1440`/`1024`) `<n>/5` · Direct manipulation `<n>/5`
+- **Silent Defect Recall Check (`#diag-pop` vs. `review:capture-sections` / `audit:ui`):** `clipped-text` `<detected/clean>`, `stuck-invisible` `<detected/clean>`, `squeezed-column` `<detected/clean>`, `upscaled-image` / `unready-canvas` `<detected/clean>`, `#diag-pop` `Jump`/`Pin` `<pass/findings>`, false positives on clean controls (`ellipsis`/`.sr-only`/closed `<details>`/off-screen slides) `<0/findings>`, cross-check parity with `capture-sections` & `audit:ui` `<match/gaps>`
 - **Cross-Feature Journey (`#1`, `#2`, `#3`, `#4`, `#5`, `#7`):**
   - `#1` Taste Compass: `<pass/findings>`
   - `#2` Settle & Carry DNA: `<pass/findings>`
@@ -52,7 +53,7 @@ Notable cropped defects inspected visually (`<crop.png>`): ...
 - Worktree branch: `fix/<slug>` (tests updated: ..., standards note: `standards/changes/<slug>.md`)
 
 ## 7. Harness meta-audit (proposed, awaiting owner approval)
-- **Owner Persona recall vs. objective audits:** <defects caught by `review:capture-sections` / `audit:ui` / design critique that Owner Persona missed, or noisy low-value pins>
+- **Owner Persona & live `Checks` recall vs. objective audits:** <defects caught by `review:capture-sections` (`clipped-text`, `squeezed-column`, `stuck-invisible`) / `audit:ui` / design critique that live `Checks` or Owner Persona missed, or noisy low-value pins>
 - **Metric gaps in `scripts/capture-sections.mjs`:** <missing automated flags worth adding to `evaluateSectionMetrics()`>
 - **Orchestrator & fixture friction:** <server PID, port, fixture setup, or `wait` timing snags>
 - **Role-isolation integrity:** <verified blind Implementer + browser-only Owner Persona>

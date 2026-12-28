@@ -703,12 +703,15 @@
       window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
     }
     window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
+    if (typeof renderDiagnostics === 'function') renderDiagnostics();
     window.setTimeout(() => {
       syncFit();
       pushVariantTargets();
       renderStagingStrips();
       refreshDesignSnapData();
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+      const diagFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      for (const df of diagFrames) postToFrame(df, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
     }, 180);
     syncUrl(pathOverride);
   };
@@ -765,6 +768,13 @@
     if ((diag.consoleErrors || 0) > 0) warns.push(diag.consoleErrors + ' err');
     if ((diag.h1Lines || 0) > 4) warns.push('h1 ' + diag.h1Lines + 'L');
     if ((diag.cls || 0) >= 0.1) warns.push('CLS ' + diag.cls);
+    if (Array.isArray(diag.issues) && diag.issues.length) {
+      for (const iss of diag.issues) {
+        if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
+        if (iss.severity === 'error') errors.push(iss.code);
+        else warns.push(iss.code);
+      }
+    }
     if (Array.isArray(diag.stressIssues) && diag.stressIssues.length) {
       for (const si of diag.stressIssues) {
         if (si.code === 'overflow' && (diag.overflowPx || 0) > 1) continue;
@@ -1156,6 +1166,8 @@
     lastPath = p;
     label.textContent = p;
     closePops();
+    diagByFrame.clear();
+    if (typeof renderDiagnostics === 'function') renderDiagnostics();
     if (dualMode) {
       dualDeskFrame.src = p;
       dualPhoneFrame.src = p;
@@ -1192,6 +1204,14 @@
   };
 
   // Diagnostics
+  const frameForDiagPane = (pane) => {
+    if (dualMode) {
+      if (pane === 'phone') return dualPhoneFrame;
+      if (pane === 'desktop') return dualDeskFrame;
+    }
+    return activeFrame();
+  };
+
   const renderDiagnostics = () => {
     const rows = [];
     let worst = 'ok';
@@ -1200,23 +1220,88 @@
       else if (lvl === 'warn' && worst === 'ok') worst = 'warn';
     };
     for (const d of diagByFrame.values()) {
-      if ((d.overflowPx || 0) > 1) { bump('error'); rows.push({ label: d.frameName + ': overflow', val: '+' + d.overflowPx + 'px', lvl: 'error' }); }
-      if ((d.brokenImages || 0) > 0) { bump('error'); rows.push({ label: d.frameName + ': broken images', val: String(d.brokenImages), lvl: 'error' }); }
-      if ((d.consoleErrors || 0) > 0) { bump('warn'); rows.push({ label: d.frameName + ': console errors', val: String(d.consoleErrors), lvl: 'warn' }); }
-      if ((d.h1Lines || 0) > 4) { bump('warn'); rows.push({ label: d.frameName + ': h1 wrap', val: d.h1Lines + ' lines', lvl: 'warn' }); }
-      if ((d.cls || 0) >= 0.1) { bump('warn'); rows.push({ label: d.frameName + ': layout shift', val: 'CLS ' + d.cls, lvl: 'warn' }); }
+      const pane = d.pane || d.frameName || 'single';
+      const paneIssues = Array.isArray(d.issues) ? d.issues : [];
+      if ((d.overflowPx || 0) > 1) {
+        const ovfIssue = paneIssues.find((iss) => iss.code === 'overflow');
+        bump('error');
+        rows.push({
+          code: 'overflow',
+          pane,
+          selector: ovfIssue?.selector || '',
+          label: ovfIssue?.label || ('Horizontal overflow +' + d.overflowPx + 'px'),
+          val: '+' + d.overflowPx + 'px',
+          lvl: 'error',
+          pinText: '[' + pane + ' · overflow] Horizontal overflow +' + d.overflowPx + 'px at ' + (d.width || '') + 'px viewport',
+        });
+      }
+      const brokenItems = paneIssues.filter((iss) => iss.code === 'broken-images' && iss.selector);
+      if (brokenItems.length) {
+        for (const bi of brokenItems) {
+          bump('error');
+          rows.push({
+            code: 'broken-images',
+            pane: bi.pane || pane,
+            selector: bi.selector,
+            label: bi.label,
+            val: bi.detail || '0px',
+            lvl: 'error',
+            pinText: '[' + (bi.pane || pane) + ' · broken-images] ' + bi.label,
+          });
+        }
+      } else if ((d.brokenImages || 0) > 0) {
+        bump('error');
+        rows.push({ code: 'broken-images', pane, selector: '', label: 'Broken images', val: String(d.brokenImages), lvl: 'error' });
+      }
+      if ((d.consoleErrors || 0) > 0) {
+        bump('warn');
+        rows.push({ code: 'console-errors', pane, selector: '', label: 'Console errors', val: String(d.consoleErrors), lvl: 'warn' });
+      }
+      if ((d.h1Lines || 0) > 4) {
+        bump('warn');
+        rows.push({
+          code: 'h1-wrap',
+          pane,
+          selector: d.h1Selector || '',
+          label: 'Heading wraps across ' + d.h1Lines + ' lines',
+          val: d.h1Lines + ' lines',
+          lvl: 'warn',
+          pinText: '[' + pane + ' · h1-wrap] Primary heading wraps across ' + d.h1Lines + ' lines',
+        });
+      }
+      if ((d.cls || 0) >= 0.1) {
+        bump('warn');
+        rows.push({ code: 'cls', pane, selector: '', label: 'Layout shift', val: 'CLS ' + d.cls, lvl: 'warn' });
+      }
+      for (const iss of paneIssues) {
+        if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
+        const lvl = iss.severity === 'error' ? 'error' : 'warn';
+        const itemPane = iss.pane || pane;
+        bump(lvl);
+        rows.push({
+          code: iss.code || 'check',
+          pane: itemPane,
+          selector: iss.selector || '',
+          label: iss.label,
+          val: iss.detail || iss.code || lvl,
+          lvl,
+          pinText: '[' + itemPane + ' · ' + (iss.code || 'check') + '] ' + iss.label,
+        });
+      }
       if (Array.isArray(d.stressIssues)) {
         for (const si of d.stressIssues.slice(0, 4)) {
           if (si.code === 'overflow' && (d.overflowPx || 0) > 1) continue;
+          const itemPane = si.pane || pane;
           bump('warn');
-          rows.push({ label: d.frameName + ': ' + si.label, val: d.stressPreset || stressPreset, lvl: 'warn' });
-        }
-      }
-      if (Array.isArray(d.issues)) {
-        for (const iss of d.issues) {
-          if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
-          bump('warn');
-          rows.push({ label: d.frameName + ': ' + iss.label, val: iss.code, lvl: 'warn' });
+          rows.push({
+            code: si.code || 'stress',
+            pane: itemPane,
+            selector: si.selector || '',
+            label: si.label,
+            val: d.stressPreset || stressPreset,
+            lvl: 'warn',
+            pinText: '[' + itemPane + ' · ' + (si.code || 'stress') + '] ' + si.label,
+          });
         }
       }
     }
@@ -1224,7 +1309,15 @@
     for (const f of routeFindings.slice(0, 12)) {
       const lvl = f.severity === 'error' ? 'error' : 'warn';
       if (reviewMode === 'harden' || lvl === 'error') bump(lvl);
-      rows.push({ label: '[' + (f.source || 'audit') + '] ' + (f.message || f.rule), val: f.rule || lvl, lvl });
+      rows.push({
+        code: f.rule || 'audit',
+        pane: f.viewport && Number(f.viewport) <= 480 ? 'phone' : 'desktop',
+        selector: f.selector || '',
+        label: '[' + (f.source || 'audit') + '] ' + (f.message || f.rule),
+        val: f.rule || lvl,
+        lvl,
+        pinText: '[' + (f.source || 'audit') + ' · ' + (f.rule || 'check') + '] ' + (f.message || f.rule),
+      });
     }
     diagBtn.dataset.level = worst;
     diagBtn.textContent = worst === 'ok'
@@ -1232,17 +1325,84 @@
       : (worst === 'error' ? rows.length + ' issue' + (rows.length === 1 ? '' : 's') : rows.length + ' warning' + (rows.length === 1 ? '' : 's'));
     diagList.innerHTML = '';
     if (!rows.length) {
-      diagList.innerHTML = '<li><span class="ok">No overflow, broken images, or console errors.</span></li>';
+      diagList.innerHTML = '<li><span class="ok">No overflow, clipped text, broken images, or console errors.</span></li>';
     } else {
       for (const r of rows) {
         const li = document.createElement('li');
+        li.className = 'diag-item';
+        if (r.code) li.dataset.code = r.code;
+        if (r.pane) li.dataset.pane = r.pane;
+        if (r.selector) li.dataset.selector = r.selector;
+
+        const top = document.createElement('div');
+        top.className = 'diag-item__head';
+
+        const left = document.createElement('div');
+        left.className = 'diag-item__title';
+        if (r.pane) {
+          const pb = document.createElement('span');
+          pb.className = 'diag-pane';
+          pb.textContent = r.pane;
+          left.appendChild(pb);
+        }
         const lbl = document.createElement('span');
+        lbl.className = 'diag-item__label';
         lbl.textContent = r.label;
+        left.appendChild(lbl);
+
         const val = document.createElement('span');
-        val.className = 'size';
+        val.className = 'size diag-item__val';
         val.style.color = r.lvl === 'error' ? '#fca5a5' : '#fcd34d';
         val.textContent = r.val;
-        li.append(lbl, val);
+
+        top.append(left, val);
+        li.appendChild(top);
+
+        if (r.selector) {
+          const foot = document.createElement('div');
+          foot.className = 'diag-item__foot';
+
+          const selEl = document.createElement('code');
+          selEl.className = 'diag-item__sel';
+          selEl.textContent = r.selector;
+          selEl.title = r.selector;
+
+          const acts = document.createElement('div');
+          acts.className = 'diag-item__actions';
+
+          const jumpBtn = document.createElement('button');
+          jumpBtn.type = 'button';
+          jumpBtn.className = 'btn btn--sm btn--ghost';
+          jumpBtn.dataset.diagAct = 'jump';
+          jumpBtn.textContent = 'Jump';
+          jumpBtn.addEventListener('click', () => {
+            if (dualMode && (r.pane === 'desktop' || r.pane === 'phone')) setActivePane(r.pane);
+            const target = frameForDiagPane(r.pane);
+            postToFrame(target, { type: 'baseline-review:cmd', action: 'jump-section', selector: r.selector, label: r.label });
+          });
+
+          const pinBtn = document.createElement('button');
+          pinBtn.type = 'button';
+          pinBtn.className = 'btn btn--sm btn--primary';
+          pinBtn.dataset.diagAct = 'pin';
+          pinBtn.textContent = 'Pin';
+          pinBtn.addEventListener('click', () => {
+            if (dualMode && (r.pane === 'desktop' || r.pane === 'phone')) setActivePane(r.pane);
+            const target = frameForDiagPane(r.pane);
+            closePops();
+            postToFrame(target, {
+              type: 'baseline-review:cmd',
+              action: 'pin-diagnostic',
+              selector: r.selector,
+              text: r.pinText || r.label,
+              code: r.code || '',
+            });
+          });
+
+          acts.append(jumpBtn, pinBtn);
+          foot.append(selEl, acts);
+          li.appendChild(foot);
+        }
         diagList.appendChild(li);
       }
     }
@@ -7454,9 +7614,26 @@
       return;
     }
     if (data.type === 'baseline-review:diagnostics') {
+      const expectedFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      if (srcFrame && !expectedFrames.includes(srcFrame)) return;
       diagByFrame.set(frameName, { ...data, frameName });
       if (data.route) {
-        siteDiagByRoute.set(data.route, data);
+        const matching = Array.from(diagByFrame.values()).filter((entry) => entry.route === data.route);
+        if (matching.length > 1) {
+          const merged = {
+            ...data,
+            overflowPx: Math.max(...matching.map((m) => m.overflowPx || 0)),
+            brokenImages: matching.reduce((sum, m) => sum + (m.brokenImages || 0), 0),
+            consoleErrors: Math.max(...matching.map((m) => m.consoleErrors || 0)),
+            h1Lines: Math.max(...matching.map((m) => m.h1Lines || 0)),
+            cls: Math.max(...matching.map((m) => m.cls || 0)),
+            issues: matching.flatMap((m) => (Array.isArray(m.issues) ? m.issues : [])),
+            stressIssues: matching.flatMap((m) => (Array.isArray(m.stressIssues) ? m.stressIssues : [])),
+          };
+          siteDiagByRoute.set(data.route, merged);
+        } else {
+          siteDiagByRoute.set(data.route, data);
+        }
         if (viewMode === 'site') updateSiteCardBadges(data.route);
       }
       renderDiagnostics();
@@ -7706,6 +7883,7 @@
       syncRemixEmpty();
       setModeHint('');
       commentTarget.textContent = data.title || data.draft.selector || '';
+      commentText.value = typeof data.prefillText === 'string' ? data.prefillText : '';
       syncCmsToggles();
       commentComposer.hidden = false;
       selectTab('notes');
@@ -7756,7 +7934,10 @@
     closePops();
     diagPop.hidden = !open;
     diagBtn.setAttribute('aria-expanded', String(open));
-    if (open) postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+    if (open) {
+      const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      for (const t of targets) postToFrame(t, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+    }
   });
   inspectBtn.addEventListener('click', () => {
     const open = inspectPop.hidden;

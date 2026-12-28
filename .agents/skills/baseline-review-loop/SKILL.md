@@ -11,7 +11,7 @@ Run autonomous, bounded evaluation iterations against `npm run design:review` an
 
 | Read when | Reference |
 | --- | --- |
-| Running Phase A: Studio Shell v3 controls, Studio UX & Ergonomics Rubric, Cross-Feature Real Designer Journey (`#1`, `#2`, `#3`, `#4`, `#5`, `#7`), Shell Chrome Screenshots, Agent Handoff Clarity Audit, Footprint Telemetry, SSE `/__review/events` sync, and `wait` protocol verification | [references/phase-a-workflow-script.md](references/phase-a-workflow-script.md) |
+| Running Phase A: Studio Shell v3 controls, Silent Defect Recall Check (`clipped-text`, `stuck-invisible`, `squeezed-column`, `upscaled-image`, `unready-canvas`, and `#diag-pop` `Jump` / `Pin`), Studio UX & Ergonomics Rubric, Cross-Feature Real Designer Journey (`#1`, `#2`, `#3`, `#4`, `#5`, `#7`), Shell Chrome Screenshots, Agent Handoff Clarity Audit, Footprint Telemetry, SSE `/__review/events` sync, and `wait` protocol verification | [references/phase-a-workflow-script.md](references/phase-a-workflow-script.md) |
 | Running Phase B: design quality, per-section screenshots, design critiques, and Owner feedback fidelity | [references/phase-b-design-evaluation.md](references/phase-b-design-evaluation.md) |
 | Compiling the end-of-iteration findings report before opening a fix pull request | [references/report-template.md](references/report-template.md) |
 
@@ -50,7 +50,7 @@ Do not replay Stages 1 through 7 from scratch unless the iteration goal explicit
 
 At the end of every iteration, before finishing the report and opening the PR gate, the Orchestrator audits the harness itself across four areas without modifying `baseline-review-loop` automatically (harness updates stay proposed in the report so the rubric never silently weakens itself):
 
-1. **Owner Persona recall vs. objective audits:** compare what the browser Owner Persona pinned against what `npm run review:capture-sections`, `audit:ui`, `audit:composition`, `check:quality`, and the design critique caught, noting both missed defects (false negatives) and low-value churn (false positives).
+1. **Owner Persona & live `Checks` recall vs. objective audits (Silent Defect Recall Check):** compare what Studio Shell's live `Checks` pill (`#diag-pop`) and the browser Owner Persona flagged against `npm run review:capture-sections` (`clipped-text`, `squeezed-column`, `stuck-invisible`, `horizontal-overflow`, `broken-image`, `shader-not-ready`), `audit:ui`, `audit:composition`, `check:quality`, and the design critique, noting any silent defect where `Checks OK` stayed green while a defect existed (false negatives) as well as any low-value churn (false positives).
 2. **Metric gaps in `capture-sections.mjs`:** record any visual or structural defect noticed in crops or design critique that `evaluateSectionMetrics()` inside `scripts/capture-sections.mjs` does not measure yet.
 3. **Orchestrator and fixture friction:** record server startup/shutdown snags, Windows PID cleanup issues, port collisions, slow fixture copies, or `design:review -- wait` timing hiccups.
 4. **Role-isolation integrity:** confirm the Implementer saw only the trial directory and checked-in skills and that the Owner Persona operated strictly through the browser UI.
