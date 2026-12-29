@@ -560,20 +560,13 @@
       postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'apply-order', order: orderCurrent.map((s) => s.selector) });
     }
     for (const tc of tunerChanges || []) {
-      if (tc && tc.target && tc.property && tc.after !== undefined) {
-        postToFrame(roundFrameAfter, {
-          type: 'baseline-review:cmd',
-          action: 'apply-tuner',
-          edit: {
-            targetSelector: tc.target,
-            property: tc.property,
-            value: tc.after,
-            unit: '',
-            token: tc.token || '',
-            cssValue: tc.token ? String(tc.after) : '',
-          },
-        });
+      const edit = buildTunerEditPayload(tc);
+      if (edit) {
+        postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'apply-tuner', edit });
       }
+    }
+    if (shaderPresetOverride) {
+      postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderPresetOverride });
     }
     const curRoundRoute = selectedRoundObj()?.route || lastPath || '/';
     if (focalState && (!focalState.route || focalState.route === curRoundRoute)) {
@@ -614,7 +607,7 @@
     }
     roundAfterPendingVariants.clear();
     for (const [rid, vkey] of selectedByRemix.entries()) {
-      if (vkey) {
+      if (vkey && (typeof isMountableVariant !== 'function' || isMountableVariant(rid, vkey))) {
         roundAfterPendingVariants.add(rid);
         postToFrame(roundFrameAfter, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
       }
@@ -685,23 +678,32 @@
     }
   };
 
+  const teardownRoundCurtain = () => {
+    const prevFocus = roundPrevFocus;
+    roundPrevFocus = null;
+    roundCompareMode = false;
+    roundAfterLoadedRoute = '';
+    roundAfterSyncedSeq = 0;
+    roundAfterPendingVariants.clear();
+    if (roundFrameBefore) roundFrameBefore.src = 'about:blank';
+    if (roundFrameAfter) roundFrameAfter.src = 'about:blank';
+    if (roundStage) roundStage.hidden = true;
+    restoreStageFocus(prevFocus, roundsBtn, roundStage);
+  };
+
   const setRoundCompareMode = (on, roundIdOverride = null) => {
     const enable = Boolean(on) && Array.isArray(storedRounds) && storedRounds.length > 0;
     if (!enable) {
       if (!roundCompareMode) return;
-      roundCompareMode = false;
-      roundAfterLoadedRoute = '';
-      roundAfterSyncedSeq = 0;
-      roundAfterPendingVariants.clear();
-      if (roundFrameBefore) roundFrameBefore.src = 'about:blank';
-      if (roundFrameAfter) roundFrameAfter.src = 'about:blank';
-      if (roundStage) roundStage.hidden = true;
+      teardownRoundCurtain();
       setMode({ dual: dualMode, compare: compareMode, full: fullMode });
       return;
     }
+    if (!roundCompareMode) roundPrevFocus = document.activeElement;
     disarmTunePick();
     disarmFocalPick();
     closePops();
+    teardownSiteGrid();
     teardownRemixCompareGrid();
     if (compassMode) teardownCompassGrid();
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();

@@ -697,13 +697,43 @@
       };
       const onRouteChange = () => {
         this.state.activeId = null;
+        this._sectionSnapshot = null;
+        if (this.state.tuneTargetEl && !this.state.tuneTargetEl.isConnected) {
+          this.state.tuneTargetEl = null;
+        }
         this._cancelActiveCopyEdit(true);
         this._setCopyMode(false);
         this._setSendPopover(false);
         this._closeComposer();
+        if (this._tunerEdits && this._tunerEdits.size > 0) {
+          for (const [editKey, entry] of Array.from(this._tunerEdits.entries())) {
+            if (entry.target === ':root' || entry.target === 'html') {
+              try { document.documentElement.style.setProperty(entry.property, entry.after); } catch {}
+            } else {
+              let alive = false;
+              try { alive = Boolean(entry.target && document.querySelector(entry.target)); } catch { alive = false; }
+              if (!alive) this._tunerEdits.delete(editKey);
+            }
+          }
+        }
+        if (this._lastMood) {
+          this._moodHeadBaselines = null;
+          this._moodSecBaselines = null;
+          this._applyMood(this._lastMood);
+        }
+        if (this._activeShaderPreset) {
+          this._setShaderPreset(this._activeShaderPreset);
+        }
         this._renderAll();
         scheduleMotionInfo(true);
         this._postOutline?.();
+        if (this._shellHosted) {
+          this._postShellState();
+          if (!this._clientMode) {
+            this._postSections?.();
+            this._runDiagnostics?.(true);
+          }
+        }
       };
 
       window.addEventListener('pointermove', onPointerMove, true);

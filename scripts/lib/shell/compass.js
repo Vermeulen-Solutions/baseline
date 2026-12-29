@@ -445,7 +445,7 @@
     if (!compassGrid) return;
     if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
     compassFrames.clear();
-    compassGrid.innerHTML = '';
+    neutralizeAndClearIframes(compassGrid);
     computeCompassCandidates();
     compassResizeObserver = createRafResizeObserver((target) => scaleCompassPreview(target));
     const routeSrc = lastPath || '/';
@@ -512,6 +512,7 @@
           meta.initialized = true;
           postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: compassWidth === 390 ? 'phone' : 'desktop', hidePins: true });
           if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
+          replayRootTunerEditsToFrame(ifr);
           const curCand = compassState.candidates[meta.candidateIdx];
           if (curCand) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: curCand.moodPayload });
         },
@@ -549,11 +550,14 @@
   };
 
   const teardownCompassGrid = () => {
+    const prevFocus = compassPrevFocus;
+    compassPrevFocus = null;
     compassMode = false;
     if (compassResizeObserver) { compassResizeObserver.disconnect(); compassResizeObserver = null; }
     compassFrames.clear();
-    if (compassGrid) compassGrid.innerHTML = '';
+    if (compassGrid) neutralizeAndClearIframes(compassGrid);
     if (compassStage) compassStage.hidden = true;
+    restoreStageFocus(prevFocus, compassOpenBtn, compassStage);
   };
 
   const setCompassMode = (on) => {
@@ -564,13 +568,16 @@
       setMode({ dual: dualMode, compare: compareMode, full: fullMode });
       return;
     }
+    if (!compassMode) compassPrevFocus = document.activeElement;
     disarmTunePick();
     disarmFocalPick();
     closePops();
     if (activeTab === 'design') selectTab(lastMainTab || 'notes');
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     viewMode = 'page';
-    roundCompareMode = false;
+    if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();
+    else roundCompareMode = false;
+    teardownSiteGrid();
     teardownRemixCompareGrid();
     stageFit.hidden = true;
     dualStage.hidden = true;

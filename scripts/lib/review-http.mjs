@@ -14,7 +14,7 @@ import {
   recordVariantDecision,
   variantsRootFor,
 } from './review-variants.mjs';
-import { safeShellPath, renderReviewShell, normalizeClientLang, renderClientAccessDeniedPage } from './review-shell.mjs';
+import { safeShellPath, renderReviewShell, normalizeClientLang, renderClientAccessDeniedPage, loadReviewProtocolBrowserSource } from './review-shell.mjs';
 import { readReviewContext, resolveContextAsset } from './review-context.mjs';
 import {
   LEARNING_DECISIONS,
@@ -30,6 +30,7 @@ const OVERLAY_TAG = `<script src="${OVERLAY_URL}" defer></script>`;
 const OVERLAY_DIR = fileURLToPath(new URL('./', import.meta.url));
 
 const OVERLAY_CSS_MARKER = '/*__BR_OVERLAY_CSS__*/\'\'';
+const OVERLAY_PROTOCOL_MARKER = '/*__BR_OVERLAY_PROTOCOL__*/';
 const OVERLAY_MODULES = Object.freeze([
   ['/*__BR_OVERLAY_DOM__*/', 'review-overlay-dom.js'],
   ['/*__BR_OVERLAY_STRESS__*/', 'review-overlay-stress.js'],
@@ -51,6 +52,10 @@ export function loadOverlayBundle() {
     throw new Error(`review-overlay.js is missing CSS placeholder ${OVERLAY_CSS_MARKER}`);
   }
   bundle = bundle.replace(OVERLAY_CSS_MARKER, () => JSON.stringify(css));
+  if (!bundle.includes(OVERLAY_PROTOCOL_MARKER)) {
+    throw new Error(`review-overlay.js is missing protocol placeholder ${OVERLAY_PROTOCOL_MARKER}`);
+  }
+  bundle = bundle.replace(OVERLAY_PROTOCOL_MARKER, () => loadReviewProtocolBrowserSource());
   for (const [marker, rel] of OVERLAY_MODULES) {
     if (!bundle.includes(marker)) {
       throw new Error(`review-overlay.js is missing module placeholder ${marker} for ${rel}`);
@@ -626,8 +631,11 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       try { client.write(entry.isClient ? clientPayload : ownerPayload); } catch { sseClients.delete(entry); }
     }
   };
-  const broadcastVariants = () => {
-    const payload = `event: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`;
+  let lastVariantsDigest = JSON.stringify(listVariantManifests(storeDir));
+  const broadcastVariants = (manifestsOverride = null) => {
+    const manifests = Array.isArray(manifestsOverride) ? manifestsOverride : listVariantManifests(storeDir);
+    lastVariantsDigest = JSON.stringify(manifests);
+    const payload = `event: variants\ndata: ${JSON.stringify({ variants: manifests })}\n\n`;
     for (const entry of sseClients) {
       if (entry.isClient) continue;
       const client = entry.res;
@@ -644,48 +652,93 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   let variantWatcher = null;
   let watchTimer = null;
   let variantWatchTimer = null;
+  const closeVariantWatcher = () => {
+    if (!variantWatcher) return;
+    try { variantWatcher.close(); } catch {}
+    variantWatcher = null;
+  };
+  const scheduleVariantsCheck = () => {
+    clearTimeout(variantWatchTimer);
+    variantWatchTimer = setTimeout(() => {
+      ensureVariantWatcher();
+      const manifests = listVariantManifests(storeDir);
+      const digest = JSON.stringify(manifests);
+      if (digest !== lastVariantsDigest) {
+        broadcastVariants(manifests);
+      }
+    }, 60);
+  };
+  const ensureVariantWatcher = () => {
+    if (!existsSync(variantsDir)) {
+      closeVariantWatcher();
+      return;
+    }
+    if (variantWatcher) return;
+    try {
+      variantWatcher = watch(variantsDir, { recursive: true }, () => {
+        scheduleVariantsCheck();
+      });
+      variantWatcher.on?.('error', () => {
+        closeVariantWatcher();
+        scheduleVariantsCheck();
+      });
+      variantWatcher.unref?.();
+    } catch {
+      variantWatcher = null;
+    }
+  };
+  const checkStoreAndBroadcast = () => {
+    try {
+      const latest = readStore(resolvedStore);
+      const listeningNow = readWaitHeartbeat(resolvedStore).listening;
+      const activityJson = JSON.stringify(latest.agentActivity || null);
+      if (
+        latest.revision !== lastBroadcastRevision
+        || listeningNow !== lastBroadcastListening
+        || activityJson !== lastBroadcastActivity
+      ) {
+        broadcastStore(latest);
+      }
+    } catch {}
+  };
   try {
     mkdirSync(storeDir, { recursive: true });
     storeWatcher = watch(storeDir, (_eventType, filename) => {
       const changed = filename ? String(filename) : '';
-      if (changed && changed === path.basename(variantsDir)) {
-        clearTimeout(variantWatchTimer);
-        variantWatchTimer = setTimeout(broadcastVariants, 80);
-        return;
+      if (!changed || changed === path.basename(variantsDir) || changed.startsWith(path.basename(variantsDir))) {
+        scheduleVariantsCheck();
+        if (changed) return;
       }
       const isStoreFile = !changed || changed === storeName || changed.startsWith('.review-comments.');
       const isHeartbeatFile = changed === WAIT_HEARTBEAT_FILE || changed.startsWith('.review-wait.');
       if (!isStoreFile && !isHeartbeatFile) return;
       clearTimeout(watchTimer);
-      watchTimer = setTimeout(() => {
-        try {
-          const latest = readStore(resolvedStore);
-          const listeningNow = readWaitHeartbeat(resolvedStore).listening;
-          if (latest.revision !== lastBroadcastRevision || listeningNow !== lastBroadcastListening) {
-            broadcastStore(latest);
-          }
-        } catch {}
-      }, 50);
+      watchTimer = setTimeout(checkStoreAndBroadcast, 50);
     });
+    storeWatcher.on?.('error', () => {});
     storeWatcher.unref?.();
-    if (existsSync(variantsDir)) {
-      variantWatcher = watch(variantsDir, { recursive: true }, () => {
-        clearTimeout(variantWatchTimer);
-        variantWatchTimer = setTimeout(broadcastVariants, 80);
-      });
-      variantWatcher.unref?.();
-    }
+    ensureVariantWatcher();
   } catch {
     storeWatcher = null;
   }
   const heartbeatPoll = setInterval(() => {
     try {
-      const listeningNow = readWaitHeartbeat(resolvedStore).listening;
-      if (listeningNow !== lastBroadcastListening) {
-        broadcastStore(readStore(resolvedStore));
+      ensureVariantWatcher();
+      if (sseClients.size > 0) {
+        checkStoreAndBroadcast();
+        const manifests = listVariantManifests(storeDir);
+        const digest = JSON.stringify(manifests);
+        if (digest !== lastVariantsDigest) {
+          broadcastVariants(manifests);
+        }
+      } else {
+        const listeningNow = readWaitHeartbeat(resolvedStore).listening;
+        if (listeningNow !== lastBroadcastListening) {
+          broadcastStore(readStore(resolvedStore));
+        }
       }
     } catch {}
-  }, 1000);
+  }, 400);
   heartbeatPoll.unref?.();
   const sseKeepalive = setInterval(() => {
     for (const entry of sseClients) {
@@ -758,7 +811,13 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(redacted)}\n\n`);
       } else {
         const initialStore = withLiveStatus(rawStore);
-        res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: listVariantManifests(storeDir) })}\n\n`);
+        const initialVariants = listVariantManifests(storeDir);
+        lastBroadcastRevision = initialStore.revision;
+        lastBroadcastListening = initialStore.agentListening;
+        lastBroadcastActivity = JSON.stringify(initialStore.agentActivity || null);
+        lastVariantsDigest = JSON.stringify(initialVariants);
+        ensureVariantWatcher();
+        res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: initialVariants })}\n\n`);
       }
       const entry = { res, isClient: sseIsClient };
       sseClients.add(entry);
@@ -1719,6 +1778,8 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     clearInterval(heartbeatPoll);
     clearInterval(sseKeepalive);
     clearTimeout(watchTimer);
+    clearTimeout(variantWatchTimer);
+    closeVariantWatcher();
     try { storeWatcher?.close(); } catch {}
     for (const entry of sseClients) {
       try { entry.res.end(); } catch {}

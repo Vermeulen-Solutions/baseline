@@ -507,6 +507,10 @@
     "tier": "unit",
     "reason": "Client Review Mode unit redaction, --client-share token/cookie/proxy/WebSocket security boundaries, and optional Chromium EN/FR Client Review Mode browser checks"
   },
+  "design-review-protocol-e2e.test.mjs": {
+    "tier": "unit",
+    "reason": "Unified Shell <-> Overlay postMessage contract parity, payload/client-firewall validators, dynamic SSE variant watcher lifecycle, and optional Chromium state-machine E2E checks"
+  },
   "commands-contract.test.mjs": {
     "tier": "unit",
     "reason": "Cross-check script references across docs/skills, Parse/validate CSS snippets in skills, and enforce stable lockfile ranges on core packages; reads checked-in files only"

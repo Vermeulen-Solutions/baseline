@@ -7,6 +7,8 @@
 
   const OVERLAY_CSS = /*__BR_OVERLAY_CSS__*/'';
 
+  /*__BR_OVERLAY_PROTOCOL__*/
+
   /*__BR_OVERLAY_DOM__*/
 
   /*__BR_OVERLAY_STRESS__*/

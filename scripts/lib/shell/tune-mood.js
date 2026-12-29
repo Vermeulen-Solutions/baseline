@@ -23,9 +23,21 @@
   let scaleTokens = { spacing: [], text: [], radius: [] };
   let elementSnapUpdaters = [];
   let moodBaselineFrozen = false;
-  let tunerChanges = [];
-  let latestShaderMeta = null;
-  let shaderPresetOverride = null;
+  const collectRootTunerTargets = () => {
+    const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+    if (typeof remixCompareFrames !== 'undefined') {
+      for (const cmpFrame of remixCompareFrames.keys()) {
+        if (cmpFrame && !targets.includes(cmpFrame)) targets.push(cmpFrame);
+      }
+    }
+    for (const sf of allSiteFrames()) {
+      if (sf && !targets.includes(sf)) targets.push(sf);
+    }
+    if (roundCompareMode && roundFrameAfter && !targets.includes(roundFrameAfter)) {
+      targets.push(roundFrameAfter);
+    }
+    return targets.filter(Boolean);
+  };
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
@@ -33,6 +45,9 @@
     const af = activeFrame();
     if (af && event.source && event.source !== af.contentWindow) return;
     if (data.shader && typeof data.shader === 'object') {
+      if (!shaderPresetOverride && data.shader.present && data.shader.activePreset) {
+        shaderBaselinePreset = data.shader.activePreset;
+      }
       latestShaderMeta = {
         ...data.shader,
         ...(shaderPresetOverride ? { activePreset: shaderPresetOverride } : {}),
@@ -372,7 +387,7 @@
           valEl.textContent = nextText;
           inp.setAttribute('aria-valuetext', nextText);
           upsertLocalTunerChange(nextText, nearest.name);
-          const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+          const targets = c.targetSelector === ':root' ? collectRootTunerTargets() : [activeFrame()];
           for (const f of targets) {
             postToFrame(f, {
               type: 'baseline-review:cmd',
@@ -400,12 +415,7 @@
       valEl.textContent = nextText;
       inp.setAttribute('aria-valuetext', nextText);
       upsertLocalTunerChange(nextText, null);
-      const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
-      if (String(c.property || '').startsWith('--shader-') && typeof remixCompareFrames !== 'undefined') {
-        for (const cmpFrame of remixCompareFrames.keys()) {
-          if (!targets.includes(cmpFrame)) targets.push(cmpFrame);
-        }
-      }
+      const targets = c.targetSelector === ':root' ? collectRootTunerTargets() : [activeFrame()];
       for (const f of targets) {
         postToFrame(f, {
           type: 'baseline-review:cmd',
@@ -478,17 +488,15 @@
       }
       presetSel.addEventListener('change', () => {
         const nextPreset = presetSel.value;
-        shaderPresetOverride = nextPreset;
-        if (latestShaderMeta) latestShaderMeta.activePreset = nextPreset;
-        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
-        if (typeof remixCompareFrames !== 'undefined') {
-          for (const cmpFrame of remixCompareFrames.keys()) {
-            if (!targets.includes(cmpFrame)) targets.push(cmpFrame);
-          }
+        if (!shaderBaselinePreset && latestShaderMeta?.activePreset) {
+          shaderBaselinePreset = latestShaderMeta.activePreset;
         }
-        for (const f of targets) {
+        shaderPresetOverride = (shaderBaselinePreset && nextPreset === shaderBaselinePreset) ? null : nextPreset;
+        if (latestShaderMeta) latestShaderMeta.activePreset = nextPreset;
+        for (const f of collectRootTunerTargets()) {
           postToFrame(f, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: nextPreset });
         }
+        renderSendManifest();
       });
       presetRow.append(presetTop, presetSel);
       shaderSec.appendChild(presetRow);
@@ -606,10 +614,22 @@
     for (const f of allPreviewFrames()) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
+      if (shaderPresetOverride) {
+        postToFrame(f, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderBaselinePreset || '' });
+      }
     }
-    for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
+    for (const f of allSiteFrames()) {
+      postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
+      postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
+      if (shaderPresetOverride) {
+        postToFrame(f, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderBaselinePreset || '' });
+      }
+    }
     tunerChanges = [];
     shaderPresetOverride = null;
+    if (latestShaderMeta && shaderBaselinePreset) latestShaderMeta.activePreset = shaderBaselinePreset;
+    const presetSelEl = document.getElementById('tune-shader-preset');
+    if (presetSelEl && shaderBaselinePreset) presetSelEl.value = shaderBaselinePreset;
     updateAllSnapHints();
     renderSendManifest();
   });
@@ -663,6 +683,7 @@
         moodState.radiusToken = null;
         moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
         tunerChanges = [];
+        if (shaderPresetOverride) shaderBaselinePreset = shaderPresetOverride;
         shaderPresetOverride = null;
         elementSnapUpdaters = [];
         tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;

@@ -487,6 +487,7 @@
     async _applyVariant(remixId, key, opts = null) {
       if (!remixId) return;
       const focusSection = Boolean(opts && opts.focusSection);
+      const evictCache = Boolean(opts && opts.evictCache);
       const styleId = `__br-variant-${remixId}`;
       const existingStyle = document.getElementById(styleId);
       const record = this._variantOriginals.get(remixId);
@@ -515,6 +516,12 @@
           }
           if (existingStyle) existingStyle.remove();
         }, { preserveScroll: true, revealScope: () => record?.origNode || document });
+        if (evictCache) {
+          this._variantOriginals.delete(remixId);
+          for (const ck of Array.from(this._variantCache.keys())) {
+            if (ck.startsWith(`${remixId}:`)) this._variantCache.delete(ck);
+          }
+        }
         if (this._guidesOn) this._renderGuides();
         this._reconcileFocalTarget();
         this._scheduleLayout();
@@ -534,10 +541,14 @@
       if (!bundle) {
         try {
           const res = await fetch(`/__review/variants/${encodeURIComponent(remixId)}/${encodeURIComponent(key)}`, { cache: 'no-store' });
-          if (!res.ok) return this._notify('Variant load failed');
+          if (!res.ok) {
+            try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true, notFound: res.status === 404 }, window.location.origin); } catch {}
+            return this._notify('Variant load failed');
+          }
           bundle = await res.json();
           this._variantCache.set(cacheKey, bundle);
         } catch {
+          try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
           return this._notify('Variant load failed');
         }
       }

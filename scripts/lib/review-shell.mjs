@@ -22,19 +22,31 @@ const SHELL_CLIENT_PARTS = Object.freeze([
   'shell/events-boot.js',
 ]);
 
+export function loadReviewProtocolBrowserSource() {
+  const src = fs.readFileSync(new URL('./review-protocol.mjs', import.meta.url), 'utf8');
+  return src.replace(/^export\s+(?=(?:const|function)\b)/gm, '');
+}
+
 export function loadShellCssBundle() {
   return SHELL_CSS_PARTS.map((rel) => fs.readFileSync(new URL(`./${rel}`, import.meta.url), 'utf8')).join('\n\n');
 }
 
 export function loadShellClientBundle() {
+  const protocol = loadReviewProtocolBrowserSource();
   const body = SHELL_CLIENT_PARTS.map((rel) => fs.readFileSync(new URL(`./${rel}`, import.meta.url), 'utf8')).join('\n\n');
-  return `(() => {\n${body}\n})();\n`;
+  return `(() => {\n${protocol}\n\n${body}\n})();\n`;
+}
+
+export function loadClientModeBundle() {
+  const protocol = loadReviewProtocolBrowserSource();
+  const raw = fs.readFileSync(new URL('./review-client-mode.js', import.meta.url), 'utf8');
+  return raw.replace('(() => {', () => `(() => {\n${protocol}\n`);
 }
 
 const SHELL_CSS = loadShellCssBundle();
 const CLIENT_SHELL_CSS = SHELL_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
 const SHELL_CLIENT_JS = loadShellClientBundle();
-const CLIENT_MODE_JS = fs.readFileSync(new URL('./review-client-mode.js', import.meta.url), 'utf8');
+const CLIENT_MODE_JS = loadClientModeBundle();
 const safeInlineJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 export function safeShellPath(value) {

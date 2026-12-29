@@ -176,9 +176,24 @@
   if (remixSubmit) remixSubmit.addEventListener('click', () => submitRemixRequest(true));
   if (remixQueue) remixQueue.addEventListener('click', () => submitRemixRequest(false));
 
-  const broadcastVariant = (remixId, key) => {
-    for (const f of allPreviewFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
-    for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId, key });
+  const isMountableVariant = (remixId, key) => {
+    if (!remixId || !key) return false;
+    if (!variantsInitialized) return true;
+    const m = allVariants.find((item) => item && item.id === remixId);
+    if (!m || (m.status !== 'ready' && m.status !== 'accepted')) return false;
+    return Array.isArray(m.variants) && m.variants.some((v) => v && v.key === key);
+  };
+  const broadcastVariant = (remixId, key, { evictCache = false } = {}) => {
+    if (key && !isMountableVariant(remixId, key)) return;
+    const payload = {
+      type: 'baseline-review:cmd',
+      action: 'set-variant',
+      remixId,
+      key: key ?? null,
+      ...(evictCache ? { evictCache: true } : {}),
+    };
+    for (const f of allPreviewFrames()) postToFrame(f, payload);
+    for (const f of allSiteFrames()) postToFrame(f, payload);
   };
   let lastVariantRects = new Map();
   const primaryStripFrame = () => {
@@ -523,7 +538,7 @@
       const keyUpper = v.key.toUpperCase();
       const baseLbl = blind ? keyUpper : (v.label || keyUpper);
       const pillBtn = makePill(baseLbl, v.key, blind ? ('Candidate ' + keyUpper) : (v.label || keyUpper));
-      if (pillBtn && Array.isArray(v.warnings) && v.warnings.length > 0) {
+      if (!blind && pillBtn && Array.isArray(v.warnings) && v.warnings.length > 0) {
         const wBadge = document.createElement('span');
         wBadge.className = 'badge badge--warn';
         wBadge.textContent = String(v.warnings.length) + ' warn';
@@ -648,7 +663,7 @@
     if (!m || !remixCompareGrid) return;
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
-    remixCompareGrid.innerHTML = '';
+    neutralizeAndClearIframes(remixCompareGrid);
     remixCompareSignature = remixCompareSigFor(m);
 
     const keysUpper = m.variants.map((v) => v.key.toUpperCase()).join('/');
@@ -672,6 +687,7 @@
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: remixCompareWidth === 390 ? 'phone' : 'desktop', hidePins: true });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
       if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+      replayRootTunerEditsToFrame(ifr);
       if (meta.key) {
         postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: meta.remixId, key: meta.key, focusSection: true });
       } else if (meta.sectionSelector) {
@@ -775,11 +791,14 @@
       renderVariantBar();
       return;
     }
+    if (!remixCompareMode) remixComparePrevFocus = document.activeElement;
     disarmTunePick();
     disarmFocalPick();
     closePops();
     viewMode = 'page';
-    roundCompareMode = false;
+    if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();
+    else roundCompareMode = false;
+    teardownSiteGrid();
     if (compassMode) teardownCompassGrid();
     if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
     remixCompareMode = true;
@@ -865,7 +884,8 @@
           selectedByRemix.set(targetRemixId, targetKey);
           broadcastVariant(targetRemixId, targetKey);
         } else if (action === 'discard') {
-          broadcastVariant(targetRemixId, null);
+          selectedByRemix.delete(targetRemixId);
+          broadcastVariant(targetRemixId, null, { evictCache: true });
         }
         if (remixCompareMode) setRemixCompareMode(false);
         await loadVariants();
@@ -879,7 +899,9 @@
 
   const syncVariantSelectionToFrames = (f) => {
     for (const [rid, vkey] of selectedByRemix.entries()) {
-      if (vkey) postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+      if (vkey && isMountableVariant(rid, vkey)) {
+        postToFrame(f, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+      }
     }
   };
   const loadVariants = async () => {
@@ -888,13 +910,18 @@
       if (!res.ok) return;
       const data = await res.json();
       const incoming = Array.isArray(data.variants) ? data.variants : [];
-      const liveIds = new Set(incoming.filter((v) => v && v.status === 'ready' && Array.isArray(v.variants) && v.variants.length).map((v) => v.id));
-      for (const rid of Array.from(selectedByRemix.keys())) {
-        if (!liveIds.has(rid)) {
+      const mountableById = new Map(
+        incoming
+          .filter((v) => v && (v.status === 'ready' || v.status === 'accepted') && Array.isArray(v.variants) && v.variants.length)
+          .map((v) => [v.id, new Set(v.variants.map((item) => item.key))]),
+      );
+      for (const [rid, selKey] of Array.from(selectedByRemix.entries())) {
+        const validKeys = mountableById.get(rid);
+        if (!validKeys || (selKey && !validKeys.has(selKey))) {
           selectedByRemix.delete(rid);
           knownRemixIds.delete(rid);
           lastVariantRects.delete(rid);
-          broadcastVariant(rid, null);
+          broadcastVariant(rid, null, { evictCache: true });
           if (activeRemixId === rid) {
             activeRemixId = null;
             activeVariantKey = null;

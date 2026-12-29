@@ -1,7 +1,24 @@
+  const syncDualPeerToRoute = (originFrame, nextRoute) => {
+    if (!dualMode) return;
+    const norm = normalizeFrameRoute(nextRoute);
+    if (!norm) return;
+    const peer = originFrame === dualDeskFrame
+      ? dualPhoneFrame
+      : (originFrame === dualPhoneFrame ? dualDeskFrame : null);
+    if (!peer || frameMatchesPath(peer, norm)) return;
+    pendingNavTarget = norm;
+    pendingNavAt = Date.now();
+    peer.src = norm;
+  };
+
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || typeof data !== 'object') return;
+    const protoCheck = validateOverlayMessage(data);
+    if (!protoCheck.ok) {
+      if (!protoCheck.ignored) recordProtocolRejection('shell-recv', data, protoCheck.reason);
+      return;
+    }
     for (const [cFrame, cMeta] of compassFrames.entries()) {
       if (cFrame.contentWindow === event.source) {
         if (data.type === 'baseline-review:overlay-ready') {
@@ -25,8 +42,11 @@
         postToFrame(siteFrame, { type: 'baseline-review:shell-ready', pane: Number(siteFrame.parentElement?.dataset?.vw) === 390 ? 'phone' : 'desktop' });
         if (stressPreset !== 'real') postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
         if (hasAnyLiveMood()) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+        replayRootTunerEditsToFrame(siteFrame);
         for (const [rid, vkey] of selectedByRemix.entries()) {
-          if (vkey) postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+          if (vkey && isMountableVariant(rid, vkey)) {
+            postToFrame(siteFrame, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+          }
         }
       } else if (data.type === 'baseline-review:diagnostics') {
         siteDiagByRoute.set(rPath, data);
@@ -45,30 +65,6 @@
       }
       return;
     }
-    const replayRootTunerEditsToFrame = (targetFrame) => {
-      if (!targetFrame) return;
-      for (const tc of (tunerChanges || [])) {
-        if (!tc || tc.target !== ':root' || !tc.property) continue;
-        const rawAfter = String(tc.after ?? '').trim();
-        const m = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i.exec(rawAfter);
-        postToFrame(targetFrame, {
-          type: 'baseline-review:cmd',
-          action: 'apply-tuner',
-          edit: {
-            targetSelector: ':root',
-            property: tc.property,
-            value: m ? Number(m[1]) : rawAfter,
-            unit: m ? m[2] : '',
-            cssValue: rawAfter,
-            initialDisplay: tc.before || '',
-            ...(tc.token ? { token: tc.token } : {}),
-          },
-        });
-      }
-      if (shaderPresetOverride) {
-        postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderPresetOverride });
-      }
-    };
     const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
     const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
     if (data.type === 'baseline-review:overlay-ready') {
@@ -96,11 +92,31 @@
       syncActiveToolsToFrame(srcFrame, { active: activeSet.has(srcFrame) });
       syncVariantSelectionToFrames(srcFrame);
       if (srcFrame === primaryStripFrame()) pushVariantTargets();
-      if (data.route && data.route.startsWith('/')) {
-        lastPath = data.route;
-        label.textContent = data.route;
-        syncUrl(data.route);
-        renderVariantBar();
+      const readyRoute = normalizeFrameRoute(data.route);
+      if (readyRoute) {
+        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
+        if (navStillPending) {
+          if (readyRoute === pendingNavTarget) {
+            const allAligned = dualMode
+              ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+              : true;
+            if (allAligned) pendingNavTarget = null;
+            lastPath = pendingNavTarget || readyRoute;
+            label.textContent = lastPath;
+            syncUrl(lastPath);
+            renderVariantBar();
+          }
+        } else {
+          const changedRoute = readyRoute !== normalizeFrameRoute(lastPath);
+          lastPath = readyRoute;
+          label.textContent = readyRoute;
+          syncUrl(readyRoute);
+          if (changedRoute) {
+            diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
+            syncDualPeerToRoute(srcFrame, readyRoute);
+          }
+          renderVariantBar();
+        }
       }
       if (srcFrame === activeFrame()) {
         postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
@@ -112,18 +128,26 @@
       return;
     }
     if (data.type === 'baseline-review:state') {
-      if (srcFrame === activeFrame()) {
+      const isVisiblePane = dualMode
+        ? (srcFrame === dualDeskFrame || srcFrame === dualPhoneFrame)
+        : (srcFrame === activeFrame());
+      if (isVisiblePane) {
+        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
         if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
-          stopScrubberPlay();
-          lastPath = data.route;
-          label.textContent = data.route;
-          syncUrl(data.route);
-          renderVariantBar();
-          postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
-          postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
-          if (srcFrame === primaryStripFrame()) pushVariantTargets();
+          const stateRoute = normalizeFrameRoute(data.route);
+          if (stateRoute && stateRoute !== normalizeFrameRoute(lastPath) && (!navStillPending || stateRoute === pendingNavTarget)) {
+            stopScrubberPlay();
+            lastPath = stateRoute;
+            label.textContent = stateRoute;
+            syncUrl(stateRoute);
+            syncDualPeerToRoute(srcFrame, stateRoute);
+            renderVariantBar();
+            postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
+            postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+            if (srcFrame === primaryStripFrame()) pushVariantTargets();
+          }
         }
-        applyDockState(data);
+        if (srcFrame === activeFrame()) applyDockState(data);
       }
       return;
     }
@@ -328,10 +352,24 @@
       return;
     }
     if (data.type === 'baseline-review:motion-info') {
+      const infoRoute = normalizeFrameRoute(data.route);
+      if (infoRoute && infoRoute !== normalizeFrameRoute(lastPath)) return;
       if (data.hasMotionRuntime || data.hasMotionTokens) {
         frameMotionDetected = true;
       } else if (srcFrame === activeFrame()) {
         frameMotionDetected = false;
+      }
+      if (srcFrame && pendingScrubPct !== null && pendingScrubFrames.has(srcFrame)) {
+        pendingScrubFrames.delete(srcFrame);
+        const jumpTo = pendingScrubPct;
+        if (pendingScrubFrames.size === 0) pendingScrubPct = null;
+        const ratio = Math.max(0, Math.min(1, jumpTo / 100));
+        const time = Math.round(jumpTo * 0.06 * 1000) / 1000;
+        postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio, time });
+        if (srcFrame === activeFrame()) {
+          scrubberPct = Math.max(0, Math.min(100, Math.round(Number(jumpTo) * 10) / 10));
+          syncScrubberDisplay();
+        }
       }
       if (srcFrame === activeFrame()) {
         scrubberMotionInfoLoaded = true;
@@ -349,11 +387,11 @@
             .filter((s) => s.selector);
           renderScrubberMarkers();
         }
-        if (pendingScrubPct !== null) {
+        if (pendingScrubPct !== null && pendingScrubFrames.size === 0) {
           const jumpTo = pendingScrubPct;
           pendingScrubPct = null;
           scrubToPercent(jumpTo, { broadcast: true });
-        } else if (Number.isFinite(Number(data.ratio)) && !scrubberPlayRaf) {
+        } else if (pendingScrubPct === null && Number.isFinite(Number(data.ratio)) && !scrubberPlayRaf) {
           scrubberPct = Math.max(0, Math.min(100, Math.round(Number(data.ratio) * 1000) / 10));
           syncScrubberDisplay();
         }
@@ -448,7 +486,27 @@
     f.addEventListener('load', () => {
       const paneName = f === dualPhoneFrame ? 'phone' : (f === dualDeskFrame ? 'desktop' : 'single');
       postToFrame(f, { type: 'baseline-review:shell-ready', pane: paneName });
-      syncUrl();
+      const loadedRoute = readLoadedFrameRoute(f);
+      const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
+      if (navStillPending) {
+        if (loadedRoute === pendingNavTarget) {
+          const allAligned = dualMode
+            ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+            : true;
+          if (allAligned) pendingNavTarget = null;
+        }
+        syncUrl(pendingNavTarget || lastPath);
+      } else if (loadedRoute) {
+        const changedRoute = loadedRoute !== normalizeFrameRoute(lastPath);
+        lastPath = loadedRoute;
+        syncUrl(loadedRoute);
+        if (changedRoute) {
+          syncDualPeerToRoute(f, loadedRoute);
+          renderVariantBar();
+        }
+      } else {
+        syncUrl(lastPath);
+      }
       syncFit();
     });
   }
@@ -567,6 +625,7 @@
   };
   const openPalette = () => {
     if (!cmdBackdrop || !cmdInput) return;
+    if (cmdBackdrop.hidden) palettePrevFocus = document.activeElement;
     closePops();
     cmdBackdrop.hidden = false;
     if (shortcutBtn) shortcutBtn.setAttribute('aria-expanded', 'true');
@@ -577,8 +636,17 @@
   };
   const closePalette = () => {
     if (!cmdBackdrop) return;
+    const prevFocus = palettePrevFocus;
+    palettePrevFocus = null;
+    const hadFocusInside = cmdBackdrop.contains(document.activeElement);
     cmdBackdrop.hidden = true;
     if (shortcutBtn) shortcutBtn.setAttribute('aria-expanded', 'false');
+    if (hadFocusInside) {
+      const next = (prevFocus && prevFocus.isConnected && !prevFocus.hidden) ? prevFocus : shortcutBtn;
+      if (next && typeof next.focus === 'function') {
+        try { next.focus(); } catch {}
+      }
+    }
   };
   if (shortcutBtn) shortcutBtn.addEventListener('click', () => { if (cmdBackdrop && !cmdBackdrop.hidden) closePalette(); else openPalette(); });
   if (cmdClose) cmdClose.addEventListener('click', closePalette);

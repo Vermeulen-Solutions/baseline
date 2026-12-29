@@ -1656,6 +1656,10 @@
       "disposition": "shared",
       "static": "copy"
     },
+    "scripts/lib/review-protocol.mjs": {
+      "disposition": "shared",
+      "static": "copy"
+    },
     "scripts/lib/review-store.mjs": {
       "disposition": "shared",
       "static": "copy"
@@ -1800,6 +1804,11 @@
       "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "tests/design-review-features.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
+    "tests/design-review-protocol-e2e.test.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
