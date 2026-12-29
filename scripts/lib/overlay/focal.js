@@ -848,18 +848,16 @@
         if (!this._focalTarget?.imgEl?.isConnected) return;
         const t = this._focalTarget;
         const contrast = this._sampleImageOverlayContrast(t.imgEl, t.hostEl, t.x, t.y);
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:focal-contrast',
-            pane: this._paneName || 'single',
-            viewport: { width: window.innerWidth, height: window.innerHeight },
-            selector: t.selector,
-            x: t.x,
-            y: t.y,
-            focus: `${t.x}% ${t.y}%`,
-            contrast,
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:focal-contrast',
+          pane: this._paneName || 'single',
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          selector: t.selector,
+          x: t.x,
+          y: t.y,
+          focus: `${t.x}% ${t.y}%`,
+          contrast,
+        });
       }, 45);
     },
 
@@ -887,18 +885,16 @@
           this._applyFocalPosition(this._focalTarget.imgEl, this._focalTarget.hostEl, nx, ny);
           this._layoutFocalOverlay();
           this._scheduleFocalContrastSample();
-          try {
-            window.parent.postMessage({
-              type: 'baseline-review:focal-move',
-              pane: this._paneName || 'single',
-              selector: this._focalTarget.selector,
-              hostSelector: this._focalTarget.hostSelector,
-              src: this._focalTarget.src,
-              x: nx,
-              y: ny,
-              focus: `${nx}% ${ny}%`,
-            }, window.location.origin);
-          } catch {}
+          this._postToShell({
+            type: 'baseline-review:focal-move',
+            pane: this._paneName || 'single',
+            selector: this._focalTarget.selector,
+            hostSelector: this._focalTarget.hostSelector,
+            src: this._focalTarget.src,
+            x: nx,
+            y: ny,
+            focus: `${nx}% ${ny}%`,
+          });
         };
         box.addEventListener('pointerdown', (e) => {
           if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -950,16 +946,14 @@
       const prevImgIndex = Number.isInteger(this._focalTarget.imgIndex) ? this._focalTarget.imgIndex : -1;
       this._clearFocalOverlay(false);
       if (this._shellHosted) {
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:focal-cancel',
-            reason: 'disconnected',
-            pane: this._paneName || 'single',
-            selector: prevSelector,
-            src: prevSrc,
-            imgIndex: prevImgIndex,
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:focal-cancel',
+          reason: 'disconnected',
+          pane: this._paneName || 'single',
+          selector: prevSelector,
+          src: prevSrc,
+          imgIndex: prevImgIndex,
+        });
       }
     },
 
@@ -997,33 +991,31 @@
       this._renderFocalOverlay();
       const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
       if (notifyShell && this._shellHosted) {
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:focal-data',
-            pane: this._paneName || 'single',
-            route: currentRoute(),
-            viewport: { width: window.innerWidth, height: window.innerHeight },
-            selector: target.selector,
-            hostSelector: target.hostSelector,
-            label: target.label,
-            component: target.component,
-            src: target.src,
-            resolvedSrc: target.resolvedSrc || target.src,
-            imgIndex: Number.isInteger(target.imgIndex) ? target.imgIndex : -1,
-            objectFit: target.objectFit,
-            naturalWidth: target.naturalWidth,
-            naturalHeight: target.naturalHeight,
-            x: target.x,
-            y: target.y,
-            focus: `${target.x}% ${target.y}%`,
-            beforeFocus: target.beforeFocus,
-            box: target.box,
-            source: target.source,
-            sectionSelector: target.sectionSelector,
-            sectionLabel: target.sectionLabel,
-            contrast,
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:focal-data',
+          pane: this._paneName || 'single',
+          route: currentRoute(),
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          selector: target.selector,
+          hostSelector: target.hostSelector,
+          label: target.label,
+          component: target.component,
+          src: target.src,
+          resolvedSrc: target.resolvedSrc || target.src,
+          imgIndex: Number.isInteger(target.imgIndex) ? target.imgIndex : -1,
+          objectFit: target.objectFit,
+          naturalWidth: target.naturalWidth,
+          naturalHeight: target.naturalHeight,
+          x: target.x,
+          y: target.y,
+          focus: `${target.x}% ${target.y}%`,
+          beforeFocus: target.beforeFocus,
+          box: target.box,
+          source: target.source,
+          sectionSelector: target.sectionSelector,
+          sectionLabel: target.sectionLabel,
+          contrast,
+        });
       }
     },
 
@@ -1067,18 +1059,16 @@
       this._renderFocalOverlay();
       const contrast = this._sampleImageOverlayContrast(target.imgEl, target.hostEl, target.x, target.y);
       if (this._shellHosted) {
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:focal-contrast',
-            pane: this._paneName || 'single',
-            viewport: { width: window.innerWidth, height: window.innerHeight },
-            selector: target.selector,
-            x: target.x,
-            y: target.y,
-            focus: `${target.x}% ${target.y}%`,
-            contrast,
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:focal-contrast',
+          pane: this._paneName || 'single',
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          selector: target.selector,
+          x: target.x,
+          y: target.y,
+          focus: `${target.x}% ${target.y}%`,
+          contrast,
+        });
       }
     },
 

@@ -1986,7 +1986,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       });
       await page.waitForSelector('.brief-guess-card[data-assumption-text="Keep header navigation to four links"][data-status="applied"]');
       await page.click('#harness-refresh');
-      await page.waitForFunction(() => /Confirmed assumptions \(1\)/.test(document.getElementById('harness-brief-card')?.textContent || ''));
+      await page.waitForFunction(() => {
+        const txt = document.getElementById('harness-brief-card')?.textContent || '';
+        return /Confirmed assumptions \(2\)/.test(txt) && txt.includes('Keep header navigation to four links');
+      });
 
       // 2. Missing PRODUCT.md graceful fallback
       await page.goto(`${emptyBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });

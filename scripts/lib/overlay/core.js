@@ -423,6 +423,20 @@
       this._postShellState();
     },
 
+    _postToShell(msg) {
+      const check = validateOverlayMessage(msg);
+      if (!check.ok) {
+        if (!check.ignored) recordProtocolRejection('overlay-send', msg, check.reason);
+        return false;
+      }
+      try {
+        window.parent.postMessage(msg, window.location.origin);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
     _installShellBridge() {
       this._shellHosted = false;
       this._reducedMotion = false;
@@ -613,7 +627,7 @@
             if (this._shellHosted && !this._suppressScrollEcho) {
               const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
               const ratio = max > 0 ? window.scrollY / max : 0;
-              try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
+              this._postToShell({ type: 'baseline-review:scroll', ratio });
             }
           });
           return;
@@ -630,7 +644,7 @@
           this._layoutRemixHighlight();
           const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const ratio = max > 0 ? window.scrollY / max : 0;
-          try { window.parent.postMessage({ type: 'baseline-review:scroll', ratio }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:scroll', ratio });
         });
       };
 
@@ -676,7 +690,7 @@
         this._clearFocalOverlay(false);
       };
 
-      try { window.parent.postMessage({ type: 'baseline-review:overlay-ready', route: currentRoute() }, window.location.origin); } catch {}
+      this._postToShell({ type: 'baseline-review:overlay-ready', route: currentRoute() });
     },
 
     _setShaderPreset(rawPreset, selector = '') {

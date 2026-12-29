@@ -3,26 +3,24 @@
       if (!this._shellHosted) return;
       const openCount = this.state?.comments ? this.state.comments.filter((c) => isActiveStatus(c.status)).length : 0;
       const unsent = this.els?.unsentCountBadge && !this.els.unsentCountBadge.hidden ? (parseInt(this.els.unsentCountBadge.textContent, 10) || 0) : 0;
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:state',
-          route: currentRoute(),
-          sseStatus: this._sseStatus || 'live',
-          pickMode: Boolean(this.state?.pickMode),
-          copyMode: Boolean(this.state?.copyMode),
-          motionPaused: Boolean(this.state?.motionPaused),
-          motionSpeed: this.state?.motionSpeed ?? 1,
-          reducedMotion: Boolean(this._reducedMotion),
-          guidesOn: Boolean(this._guidesOn),
-          remixMode: Boolean(this._remixMode),
-          stressPreset: this._stressPreset || 'real',
-          drawerOpen: Boolean(this.state?.drawerOpen),
-          tunerOpen: Boolean(this.state?.tunerOpen),
-          sendOpen: Boolean(this.state?.sendOpen),
-          openCount,
-          unsent,
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:state',
+        route: currentRoute(),
+        sseStatus: this._sseStatus || 'live',
+        pickMode: Boolean(this.state?.pickMode),
+        copyMode: Boolean(this.state?.copyMode),
+        motionPaused: Boolean(this.state?.motionPaused),
+        motionSpeed: this.state?.motionSpeed ?? 1,
+        reducedMotion: Boolean(this._reducedMotion),
+        guidesOn: Boolean(this._guidesOn),
+        remixMode: Boolean(this._remixMode),
+        stressPreset: this._stressPreset || 'real',
+        drawerOpen: Boolean(this.state?.drawerOpen),
+        tunerOpen: Boolean(this.state?.tunerOpen),
+        sendOpen: Boolean(this.state?.sendOpen),
+        openCount,
+        unsent,
+      });
     },
 
     _connectSse() {
@@ -92,6 +90,9 @@
     },
 
     _setPickStylesheet(on) {
+      if (this._pickStyleEl && !this._pickStyleEl.isConnected) {
+        this._pickStyleEl = null;
+      }
       if (on) {
         if (!this._pickStyleEl && document.head) {
           const style = document.createElement('style');
@@ -568,13 +569,13 @@
             event.preventDefault();
             this._setFocalPickMode(false);
             if (this._shellHosted) {
-              try { window.parent.postMessage({ type: 'baseline-review:focal-cancel', reason: 'escape-pick' }, window.location.origin); } catch {}
+              this._postToShell({ type: 'baseline-review:focal-cancel', reason: 'escape-pick' });
             }
           } else if (this._focalTarget) {
             event.preventDefault();
             this._clearFocalOverlay(false);
             if (this._shellHosted) {
-              try { window.parent.postMessage({ type: 'baseline-review:focal-cancel', reason: 'escape-active' }, window.location.origin); } catch {}
+              this._postToShell({ type: 'baseline-review:focal-cancel', reason: 'escape-active' });
             }
           } else if (this._remixMode) {
             event.preventDefault();
@@ -596,13 +597,13 @@
             this._setPickMode(false);
           }
           if (this._shellHosted) {
-            try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'Escape' }, window.location.origin); } catch {}
+            this._postToShell({ type: 'baseline-review:shortcut', key: 'Escape' });
           }
           return;
         }
         if (this._shellHosted && !this._clientMode && !typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
           event.preventDefault();
-          try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'palette' }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:shortcut', key: 'palette' });
           return;
         }
         if (!typing && !this.els.composer.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
@@ -622,7 +623,7 @@
             if (lower === 'c' || lower === 'e') {
               event.preventDefault();
               if (this._shellHosted) {
-                try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: lower }, window.location.origin); } catch {}
+                this._postToShell({ type: 'baseline-review:shortcut', key: lower });
               } else if (lower === 'c') {
                 this._setPickMode(!this.state.pickMode);
               } else {
@@ -633,7 +634,7 @@
           }
           if (this._shellHosted && (['c', 'r', 'e', 'g', 'p', 't', '1', '2', '3', '4', '5', '[', ']'].includes(lower) || event.key === '?')) {
             event.preventDefault();
-            try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: event.key === '?' ? '?' : lower }, window.location.origin); } catch {}
+            this._postToShell({ type: 'baseline-review:shortcut', key: event.key === '?' ? '?' : lower });
             return;
           }
           if (lower === 'c') {
@@ -695,20 +696,52 @@
         }
         scheduleMotionInfo(true);
       };
+      const onBeforeSwap = (rawEvent) => {
+        const nextRoot = rawEvent?.newDocument?.documentElement;
+        if (!nextRoot) return;
+        if (this._tunerEdits && this._tunerEdits.size > 0) {
+          for (const entry of this._tunerEdits.values()) {
+            if (entry && (entry.target === ':root' || entry.target === 'html') && entry.property) {
+              try { nextRoot.style.setProperty(entry.property, entry.after); } catch {}
+            }
+          }
+        }
+        if (this._reducedMotion) {
+          try { nextRoot.dataset.baselineReducedMotion = 'true'; } catch {}
+        }
+        if (this.state?.motionPaused) {
+          try { nextRoot.dataset.baselineMotionPaused = 'true'; } catch {}
+        }
+        if (Math.abs((this.state?.motionSpeed ?? 1) - 1) > 0.005) {
+          try { nextRoot.dataset.baselineMotionSpeed = String(this.state.motionSpeed); } catch {}
+        }
+      };
       const onRouteChange = () => {
         this.state.activeId = null;
         this._sectionSnapshot = null;
         if (this.state.tuneTargetEl && !this.state.tuneTargetEl.isConnected) {
           this.state.tuneTargetEl = null;
         }
+        if (this._variantOriginals && this._variantOriginals.size > 0) {
+          for (const [rid, rec] of Array.from(this._variantOriginals.entries())) {
+            if (!rec?.hostNode?.isConnected && !rec?.origNode?.isConnected) {
+              this._variantOriginals.delete(rid);
+            }
+          }
+        }
+        this._reconcileFocalTarget?.();
         this._cancelActiveCopyEdit(true);
         this._setCopyMode(false);
         this._setSendPopover(false);
         this._closeComposer();
+        let hadRootEdits = false;
         if (this._tunerEdits && this._tunerEdits.size > 0) {
           for (const [editKey, entry] of Array.from(this._tunerEdits.entries())) {
             if (entry.target === ':root' || entry.target === 'html') {
-              try { document.documentElement.style.setProperty(entry.property, entry.after); } catch {}
+              try {
+                document.documentElement.style.setProperty(entry.property, entry.after);
+                hadRootEdits = true;
+              } catch {}
             } else {
               let alive = false;
               try { alive = Boolean(entry.target && document.querySelector(entry.target)); } catch { alive = false; }
@@ -721,8 +754,33 @@
           this._moodSecBaselines = null;
           this._applyMood(this._lastMood);
         }
+        if (this._reducedMotion) {
+          this._setReducedMotion(true);
+        }
+        if (Math.abs((this.state?.motionSpeed ?? 1) - 1) > 0.005) {
+          this._setMotionSpeed(this.state.motionSpeed);
+        }
+        if (this.state?.motionPaused) {
+          this._setMotionPaused(true);
+        }
+        this._setPickStylesheet(Boolean(this.state?.pickMode || this.state?.tunePickMode || this._focalPickMode));
+        if (this._focusRingsOn) {
+          this._setStatePreview({ focusRings: true });
+        }
+        if (this._stressPreset && this._stressPreset !== 'real') {
+          try {
+            const res = applyStressTransform(document, this._stressPreset, null);
+            this._stressSnapshot = res.snapshot;
+          } catch {}
+        }
         if (this._activeShaderPreset) {
           this._setShaderPreset(this._activeShaderPreset);
+        }
+        if (hadRootEdits) {
+          try { window.dispatchEvent(new CustomEvent('baseline:tune', { detail: { property: ':root', routeSwap: true } })); } catch {}
+          if (document.querySelector('[data-shader-surface]')) {
+            try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: {} })); } catch {}
+          }
         }
         this._renderAll();
         scheduleMotionInfo(true);
@@ -751,6 +809,7 @@
       window.addEventListener('baseline:lenis', onScrollOrResize);
       window.addEventListener('baseline:motion-ready', onMotionReady);
       window.addEventListener('popstate', onRouteChange);
+      document.addEventListener('astro:before-swap', onBeforeSwap);
       document.addEventListener('astro:page-load', onRouteChange);
 
       let ro = null;
@@ -776,6 +835,7 @@
         window.removeEventListener('baseline:lenis', onScrollOrResize);
         window.removeEventListener('baseline:motion-ready', onMotionReady);
         window.removeEventListener('popstate', onRouteChange);
+        document.removeEventListener('astro:before-swap', onBeforeSwap);
         document.removeEventListener('astro:page-load', onRouteChange);
         if (ro) ro.disconnect();
       };

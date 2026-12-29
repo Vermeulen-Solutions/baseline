@@ -235,6 +235,8 @@
   let lastPath = __BR_CFG__.path || '/';
   let pendingNavTarget = null;
   let pendingNavAt = 0;
+  const pendingNavAligned = new Set();
+  let peerSync = null;
   let railOpen = window.innerWidth >= 820;
   let allRoutes = [];
   let siteRoutes = [];
@@ -342,6 +344,9 @@
   const currentPath = () => {
     if (pendingNavTarget && (Date.now() - pendingNavAt) < 8000) {
       return pendingNavTarget;
+    }
+    if (peerSync && (Date.now() - peerSync.at) < 8000) {
+      return peerSync.route;
     }
     const p = readLoadedFrameRoute(activeFrame());
     if (p) return p;
@@ -619,6 +624,8 @@
     if (startedNav) {
       pendingNavTarget = p;
       pendingNavAt = Date.now();
+      pendingNavAligned.clear();
+      peerSync = null;
     }
     syncSize();
     syncFit();
@@ -1220,10 +1227,52 @@
     const peer = originFrame === dualDeskFrame
       ? dualPhoneFrame
       : (originFrame === dualPhoneFrame ? dualDeskFrame : null);
-    if (!peer || frameMatchesPath(peer, norm)) return;
-    pendingNavTarget = norm;
-    pendingNavAt = Date.now();
+    if (!peer) return;
+    const hasInFlightMismatch = Boolean(peerSync && peerSync.frame === peer && peerSync.route !== norm);
+    if (!hasInFlightMismatch && frameMatchesPath(peer, norm)) {
+      if (peerSync && peerSync.frame === peer && peerSync.route === norm) peerSync = null;
+      return;
+    }
+    peerSync = { frame: peer, route: norm, at: Date.now() };
     peer.src = norm;
+  };
+
+  const reconcileClientFrameRoute = (srcFrame, rawRoute) => {
+    const incoming = normalizeFrameRoute(rawRoute);
+    if (!incoming) return { accepted: false, targetRoute: '', changed: false };
+    if (peerSync && (Date.now() - peerSync.at) < 8000) {
+      if (srcFrame === peerSync.frame) {
+        if (incoming === peerSync.route) peerSync = null;
+        else return { accepted: false, targetRoute: peerSync.route, changed: false };
+      }
+    } else if (peerSync) {
+      peerSync = null;
+    }
+    const navStillPending = Boolean(pendingNavTarget && (Date.now() - pendingNavAt) < 8000);
+    if (navStillPending) {
+      if (incoming === pendingNavTarget) {
+        if (srcFrame) pendingNavAligned.add(srcFrame);
+        const allAligned = dualMode
+          ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+          : true;
+        const settledTarget = pendingNavTarget;
+        if (allAligned) {
+          pendingNavTarget = null;
+          pendingNavAligned.clear();
+        }
+        return { accepted: true, targetRoute: settledTarget, changed: false };
+      }
+      if (srcFrame && pendingNavAligned.has(srcFrame)) {
+        pendingNavTarget = null;
+        pendingNavAligned.clear();
+      } else {
+        return { accepted: false, targetRoute: pendingNavTarget, changed: false };
+      }
+    } else if (pendingNavTarget) {
+      pendingNavTarget = null;
+      pendingNavAligned.clear();
+    }
+    return { accepted: true, targetRoute: incoming, changed: incoming !== normalizeFrameRoute(lastPath) };
   };
 
   // Frame bridge
@@ -1250,19 +1299,10 @@
         if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
         const readyRoute = normalizeFrameRoute(data.route);
         if (readyRoute) {
-          const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
-          if (navStillPending) {
-            if (readyRoute === pendingNavTarget) {
-              const allAligned = dualMode
-                ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
-                : true;
-              if (allAligned) pendingNavTarget = null;
-              syncUrl(pendingNavTarget || readyRoute);
-            }
-          } else {
-            const changedRoute = readyRoute !== normalizeFrameRoute(lastPath);
-            syncUrl(readyRoute);
-            if (changedRoute) syncDualPeerToRoute(srcFrame, readyRoute);
+          const res = reconcileClientFrameRoute(srcFrame, readyRoute);
+          if (res.accepted) {
+            syncUrl(res.targetRoute);
+            if (res.changed) syncDualPeerToRoute(srcFrame, res.targetRoute);
           }
         }
         if (pendingJump && srcFrame === activeFrame()) {
@@ -1280,12 +1320,11 @@
       const isVisiblePane = dualMode
         ? (srcFrame === dualDeskFrame || srcFrame === dualPhoneFrame)
         : (srcFrame === activeFrame());
-      if (isVisiblePane) {
-        const stateRoute = normalizeFrameRoute(data.route);
-        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
-        if (stateRoute && stateRoute !== normalizeFrameRoute(lastPath) && (!navStillPending || stateRoute === pendingNavTarget)) {
-          syncUrl(stateRoute);
-          syncDualPeerToRoute(srcFrame, stateRoute);
+      if (isVisiblePane && data.route) {
+        const res = reconcileClientFrameRoute(srcFrame, data.route);
+        if (res.accepted && res.changed) {
+          syncUrl(res.targetRoute);
+          syncDualPeerToRoute(srcFrame, res.targetRoute);
         }
       }
       return;
@@ -1342,19 +1381,14 @@
         authorName: clientAuthorName,
       });
       const loadedRoute = readLoadedFrameRoute(f);
-      const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
-      if (navStillPending) {
-        if (loadedRoute === pendingNavTarget) {
-          const allAligned = dualMode
-            ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
-            : true;
-          if (allAligned) pendingNavTarget = null;
+      if (loadedRoute) {
+        const res = reconcileClientFrameRoute(f, loadedRoute);
+        if (res.accepted) {
+          syncUrl(res.targetRoute);
+          if (res.changed) syncDualPeerToRoute(f, res.targetRoute);
+        } else if (res.targetRoute) {
+          syncUrl(res.targetRoute);
         }
-        syncUrl(pendingNavTarget || lastPath);
-      } else if (loadedRoute) {
-        const changedRoute = loadedRoute !== normalizeFrameRoute(lastPath);
-        syncUrl(loadedRoute);
-        if (changedRoute) syncDualPeerToRoute(f, loadedRoute);
       } else {
         syncUrl(lastPath);
       }

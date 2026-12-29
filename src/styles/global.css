@@ -504,15 +504,25 @@
 	   settings declare html[data-palette="<name>"] (or [data-palette="<name>"]) blocks overriding --color-*
 	   tokens in global.css (plus optional html[data-palette="<name>"][data-surface="dark"] overrides).
 	   design:tokens detects and WCAG-audits every declared palette automatically without raw colour pickers. */
-	:where(:root:not([data-ground])),
-	:where([data-palette]:not([data-ground])) {
+	:where(:root),
+	:where([data-palette]:not([data-ground]):not(body)) {
 		--_root-action: var(--color-action);
 		--_root-on-action: var(--color-on-action);
 	}
 
-	:where([data-ground]) {
-		--color-action: var(--ground-action, var(--_root-action));
-		--color-on-action: var(--ground-on-action, var(--_root-on-action));
+	:where(:root[data-ground]) {
+		--_html-ground-action: var(--ground-action);
+		--_html-ground-on-action: var(--ground-on-action);
+	}
+
+	:where(:root[data-ground]) > :where(body:not([data-ground])) {
+		--color-action: var(--_html-ground-action, var(--_root-action));
+		--color-on-action: var(--_html-ground-on-action, var(--_root-on-action));
+	}
+
+	:where([data-ground]:not(:root)) {
+		--color-action: var(--ground-action, var(--_html-ground-action, var(--_root-action)));
+		--color-on-action: var(--ground-on-action, var(--_html-ground-on-action, var(--_root-on-action)));
 	}
 
 	[data-ground] {

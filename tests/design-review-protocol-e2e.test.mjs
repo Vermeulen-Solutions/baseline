@@ -17,6 +17,7 @@ import {
   validateShellMessage,
 } from '../scripts/design-review.mjs';
 import { publishVariant } from '../scripts/lib/review-variants.mjs';
+import { settleLayoutFrames } from './lib/design-review-helpers.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SCRIPT = path.join(ROOT, 'scripts', 'design-review.mjs');
@@ -74,9 +75,17 @@ test('protocol contract: every Shell, Client Mode, and Overlay postMessage type 
     for (const m of src.matchAll(/['"](baseline-review:[a-z0-9-]+)['"]/g)) {
       assert.equal(allKnownTypes.has(m[1]), true, `Unregistered message type "${m[1]}" in ${rel}`);
     }
-    for (const m of src.matchAll(/window\.parent\.postMessage\(\s*\{\s*type:\s*['"](baseline-review:[a-z0-9-]+)['"]/g)) {
+    for (const m of src.matchAll(/(?:window\.parent\.postMessage|this\._postToShell)\(\s*\{\s*type:\s*['"](baseline-review:[a-z0-9-]+)['"]/g)) {
       assert.equal(overlayTypeSet.has(m[1]), true, `Overlay posts unregistered event type "${m[1]}" in ${rel}`);
     }
+    if (file !== path.join(overlayDir, 'core.js')) {
+      assert.equal(/window\.parent\.postMessage/.test(src), false, `Raw window.parent.postMessage bypasses _postToShell validation in ${rel}`);
+    }
+  }
+  for (const file of readdirSync(shellDir).filter((f) => f.endsWith('.js')).map((f) => path.join(shellDir, f))) {
+    if (path.basename(file) === 'events-boot.js') continue;
+    const src = readFileSync(file, 'utf8');
+    assert.equal(/addEventListener\(\s*['"]message['"]/.test(src), false, `Unvalidated window message listener bypasses events-boot.js in ${path.basename(file)}`);
   }
 
   const overlayCoreSrc = readFileSync(path.join(overlayDir, 'core.js'), 'utf8');
@@ -179,6 +188,12 @@ test('protocol validators: reject malformed, unknown, and client-forbidden paylo
   assert.equal(validateOverlayMessage({ type: 'baseline-review:open-rail', tab: '' }).ok, false);
   assert.equal(validateOverlayMessage({ type: 'baseline-review:copy-applied', selector: 'h1' }).ok, false);
   assert.equal(validateOverlayMessage({ type: 'baseline-review:comment-draft' }).ok, false);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:outline', headings: 'bad', controls: [] }).ok, false);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:outline', headings: [], controls: [] }).ok, true);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:section-dna' }).ok, false);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:section-dna', payload: {} }).ok, true);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:diagnostics', issues: null }).ok, false);
+  assert.equal(validateOverlayMessage({ type: 'baseline-review:diagnostics', issues: [] }).ok, true);
   assert.equal(validateOverlayMessage({ type: 'baseline-review:overlay-ready', route: '/' }).ok, true);
 });
 
@@ -812,7 +827,20 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       // Part 1: Live Checks on / (clean .bleed + overflow-x: clip) -> Checks OK (0 false positives) across BOTH 1440px and 390px panes!
       await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'networkidle' });
       await page.waitForFunction(() => /Checked 2 pane\(s\)/.test(document.getElementById('diag-meta')?.textContent || ''), { timeout: 10000 });
-      await page.waitForTimeout(550);
+      await settleLayoutFrames(page);
+      await page.evaluate(async () => {
+        const frames = [document.getElementById('dual-frame-desktop'), document.getElementById('dual-frame-phone')];
+        await Promise.all(frames.map((f) => new Promise((resolve) => {
+          const onMsg = (ev) => {
+            if (ev.source === f.contentWindow && ev.data?.type === 'baseline-review:diagnostics') {
+              window.removeEventListener('message', onMsg);
+              resolve();
+            }
+          };
+          window.addEventListener('message', onMsg);
+          f.contentWindow.postMessage({ type: 'baseline-review:cmd', action: 'run-diagnostics' }, window.location.origin);
+        })));
+      });
       const cleanStatus = await page.evaluate(() => ({
         level: document.getElementById('diag-btn')?.dataset.level,
         text: document.getElementById('diag-btn')?.textContent?.trim(),
@@ -882,6 +910,270 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForSelector('#client-sent-banner:not([hidden])');
       const saved = readStore(storePath);
       assert.equal(saved.direction, 'approve');
+
+      assert.deepEqual(badResponses, []);
+      assert.deepEqual(pageErrors, []);
+    } finally {
+      await browser?.close();
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('Chromium E2E: rapid Dual-pane <ClientRouter /> swaps with persistId ShaderSurface + PageCurtain + active Tune + mid-transition Reduced Motion + Harness outline isolation', async () => {
+    const { chromium } = await import('@playwright/test');
+    const ts = (await import('typescript')).default;
+    const { setupImpression } = await import('../scripts/setup-impression.mjs');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'br-client-router-e2e-'));
+    const storePath = path.join(dir, 'review-comments.json');
+    const scaffoldDir = mkdtempSync(path.join(os.tmpdir(), 'br-curtain-scaffold-'));
+    setupImpression({ target: scaffoldDir, transitions: true, apply: true });
+    const curtainAstro = readFileSync(path.join(scaffoldDir, 'src', 'components', 'PageCurtain.astro'), 'utf8');
+    rmSync(scaffoldDir, { recursive: true, force: true });
+    const curtainScriptRaw = /<script>([\s\S]*?)<\/script>/.exec(curtainAstro)?.[1] ?? '';
+    const curtainJs = ts
+      .transpileModule(curtainScriptRaw, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText;
+    const shaderJs = ts
+      .transpileModule(readFileSync(path.join(ROOT, 'src', 'lib', 'shader-surface.ts'), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+
+    writeFileSync(path.join(dir, 'PRODUCT.md'), [
+      '# Studio Brief',
+      '## Lead Message',
+      '- Architectural light instruments for public rooms (approved)',
+      '## Assumptions',
+      '- Confirmed brass hardware tolerance',
+    ].join('\n'));
+
+    const buildClientRouterRoute = (routePath, headingId, headingText) => `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${headingText}</title>
+  <style data-route-head="${routePath}">
+    :root {
+      --color-page: #0c0e14;
+      --color-surface: #161a24;
+      --color-text: #f4f6fa;
+      --color-action: #58a6ff;
+      --shader-intensity: 1;
+      --motion-scrub: 1;
+    }
+    body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: system-ui, sans-serif; }
+    main { padding: 32px; }
+    .page-curtain { position: fixed; inset: 0; z-index: 9999; pointer-events: none; background: #f4f6fa; opacity: 0; transform: scaleY(0); }
+    html[data-baseline-reduced-motion="true"] .page-curtain { display: none !important; }
+    .shader-host { position: relative; width: 320px; height: 180px; }
+    .shader-host canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <div class="page-curtain" data-page-curtain data-mode="curtain" data-duration="0.46" data-state="idle" aria-hidden="true"></div>
+  <header style="padding:16px 32px;display:flex;gap:16px;">
+    <a id="nav-home" href="/">Home</a>
+    <a id="nav-about" href="/about.html">About</a>
+    <a id="nav-contact" href="/contact.html">Contact</a>
+  </header>
+  <main>
+    <section id="stage">
+      <h1 id="${headingId}">${headingText}</h1>
+      <div id="persist-shader" class="shader-host" data-shader-surface data-shader-preset="caustics" data-shader-persist="true">
+        <canvas data-astro-transition-persist="hero-shader"></canvas>
+      </div>
+    </section>
+  </main>
+  <script id="review-tuner" type="application/json">${JSON.stringify([
+    { targetSelector: ':root', property: '--shader-intensity', label: 'Shader intensity', min: 0, max: 3, step: 0.1, unit: '' },
+    { targetSelector: ':root', property: '--motion-scrub', label: 'Motion scrub', min: 0, max: 3, step: 0.1, unit: '' },
+  ])}</script>
+  <script type="module">
+    ${curtainJs}
+    ${shaderJs}
+    const mountPersisted = () => {
+      const host = document.getElementById('persist-shader');
+      if (host) mountShaderSurface(host, { preset: 'caustics', persist: true });
+    };
+    mountPersisted();
+    if (!window.__clientRouterSimBound) {
+      window.__clientRouterSimBound = true;
+      window.__clientRouterNavigate = async (targetPath, { holdMs = 0 } = {}) => {
+        const html = await (await fetch(targetPath)).text();
+        const nextDoc = new DOMParser().parseFromString(html, 'text/html');
+        const prepEv = new Event('astro:before-preparation', { cancelable: true });
+        prepEv.loader = async () => {
+          if (holdMs > 0) await new Promise((r) => setTimeout(r, holdMs));
+        };
+        document.dispatchEvent(prepEv);
+        await prepEv.loader();
+
+        const swapEv = new Event('astro:before-swap');
+        swapEv.newDocument = nextDoc;
+        document.dispatchEvent(swapEv);
+
+        // Simulate Astro swapRootAttributes + swapHeadElements + transition:persistswapBody
+        for (const attr of Array.from(document.documentElement.attributes)) {
+          document.documentElement.removeAttribute(attr.name);
+        }
+        for (const attr of Array.from(nextDoc.documentElement.attributes)) {
+          document.documentElement.setAttribute(attr.name, attr.value);
+        }
+        for (const headChild of Array.from(document.head.querySelectorAll('style'))) {
+          headChild.remove();
+        }
+        for (const nextStyle of Array.from(nextDoc.head.querySelectorAll('style'))) {
+          document.head.appendChild(nextStyle.cloneNode(true));
+        }
+
+        const persistedCurtain = document.querySelector('[data-page-curtain]');
+        const persistedCanvas = document.querySelector('canvas[data-astro-transition-persist="hero-shader"]');
+        document.body.innerHTML = nextDoc.body.innerHTML;
+        if (persistedCurtain) {
+          const freshCurtain = document.querySelector('[data-page-curtain]');
+          if (freshCurtain) freshCurtain.replaceWith(persistedCurtain);
+        }
+        if (persistedCanvas) {
+          const freshCanvas = document.querySelector('canvas[data-astro-transition-persist="hero-shader"]');
+          if (freshCanvas) freshCanvas.replaceWith(persistedCanvas);
+        }
+        history.pushState({}, '', targetPath);
+        document.dispatchEvent(new Event('astro:after-swap'));
+        mountPersisted();
+        document.dispatchEvent(new Event('astro:page-load'));
+      };
+    }
+  </script>
+</body>
+</html>`;
+
+    writeFileSync(path.join(dir, 'index.html'), buildClientRouterRoute('/', 'h1-home', 'Home Kinetic Monument'));
+    writeFileSync(path.join(dir, 'about.html'), buildClientRouterRoute('/about.html', 'h1-about', 'About Optical Bench'));
+    writeFileSync(path.join(dir, 'contact.html'), buildClientRouterRoute('/contact.html', 'h1-contact', 'Contact Foundry Desk'));
+
+    const server = createReviewServer({ dir, port: 0, store: storePath, projectRoot: dir, noCapture: true });
+    let browser;
+    try {
+      await new Promise((resolve) => server.on('listening', resolve));
+      const base = `http://127.0.0.1:${server.address().port}`;
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const pageErrors = [];
+      const badResponses = [];
+      page.on('pageerror', (e) => pageErrors.push(String(e)));
+      page.on('response', (res) => {
+        if (res.status() >= 400 && !res.url().includes('favicon')) badResponses.push(`${res.status()} ${res.url()}`);
+      });
+
+      await page.goto(`${base}/__review/shell?path=/&dual=1`, { waitUntil: 'networkidle' });
+      await page.waitForFunction(() => Boolean(
+        document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('h1-home')
+        && document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('h1-home')
+      ));
+
+      // Tag persisted WebGL canvas identity on Desktop before ClientRouter swaps
+      await page.evaluate(() => {
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        const c = dDoc.querySelector('canvas[data-astro-transition-persist="hero-shader"]');
+        c.__e2ePersistTag = 'persisted-hero-gl';
+      });
+
+      // Open Tune panel and set :root Tune --shader-intensity = 2.4
+      await page.click('#tune-toggle');
+      await page.waitForSelector('#tune-root-wrap input[aria-label="Shader intensity"]');
+      await page.evaluate(() => {
+        const slider = document.querySelector('#tune-root-wrap input[aria-label="Shader intensity"]');
+        slider.value = '2.4';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForFunction(() => (
+        document.getElementById('dual-frame-desktop')?.contentDocument?.documentElement?.style?.getPropertyValue('--shader-intensity')?.trim() === '2.4'
+      ));
+
+      // Rapid back-and-forth <ClientRouter /> swaps in Desktop pane (/ -> /about.html -> / -> /contact.html)
+      // BEFORE Phone pane can settle, then start a held swap to /about.html and toggle Inspect -> Reduced motion mid-curtain!
+      await page.evaluate(async () => {
+        const dWin = document.getElementById('dual-frame-desktop').contentWindow;
+        await dWin.__clientRouterNavigate('/about.html');
+        await dWin.__clientRouterNavigate('/');
+        await dWin.__clientRouterNavigate('/contact.html');
+        const midNav = dWin.__clientRouterNavigate('/about.html', { holdMs: 140 });
+        await new Promise((r) => setTimeout(r, 45));
+        // Toggle Inspect -> Reduced motion mid-PageCurtain covering transition!
+        document.querySelector('[data-cmd="reduced-motion"]').click();
+        await midNav;
+      });
+
+      // Both Dual panes, #route-label, and URL ?path= MUST converge on /about.html with 0 desync!
+      await page.waitForFunction(() => {
+        const dDoc = document.getElementById('dual-frame-desktop')?.contentDocument;
+        const pDoc = document.getElementById('dual-frame-phone')?.contentDocument;
+        const pOverlay = pDoc?.querySelector('baseline-review-overlay');
+        return Boolean(
+          dDoc?.getElementById('h1-about')
+          && pDoc?.getElementById('h1-about')
+          && pOverlay?._shellHosted === true
+          && document.getElementById('route-label')?.textContent === '/about.html'
+        );
+      }, { timeout: 10000 });
+      await settleLayoutFrames(page);
+
+      const postSwapState = await page.evaluate(() => {
+        const dWin = document.getElementById('dual-frame-desktop').contentWindow;
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        const pWin = document.getElementById('dual-frame-phone').contentWindow;
+        const pDoc = document.getElementById('dual-frame-phone').contentDocument;
+        const canvas = dDoc.querySelector('canvas[data-astro-transition-persist="hero-shader"]');
+        const curtain = dDoc.querySelector('[data-page-curtain]');
+        return {
+          urlPath: new URL(window.location.href).searchParams.get('path'),
+          deskShaderIntensity: dDoc.documentElement.style.getPropertyValue('--shader-intensity').trim(),
+          phoneShaderIntensity: pDoc.documentElement.style.getPropertyValue('--shader-intensity').trim(),
+          deskReducedAttr: dDoc.documentElement.dataset.baselineReducedMotion || '',
+          deskReducedStyle: Boolean(dDoc.getElementById('__br-reduced-motion')?.isConnected),
+          phoneReducedAttr: pDoc.documentElement.dataset.baselineReducedMotion || '',
+          curtainState: curtain?.dataset?.state || '',
+          curtainDisplay: curtain ? dWin.getComputedStyle(curtain).display : '',
+          persistedTag: canvas?.__e2ePersistTag || '',
+          shaderReady: dDoc.getElementById('persist-shader')?.dataset?.shaderReady || '',
+          shellRejections: window.__brProtocolRejections || [],
+          deskRejections: dWin.__brProtocolRejections || [],
+          phoneRejections: pWin.__brProtocolRejections || [],
+        };
+      });
+
+      assert.equal(postSwapState.urlPath, '/about.html', 'Shell URL ?path= must settle on final rapid ClientRouter route');
+      assert.equal(postSwapState.deskShaderIntensity, '2.4', 'Desktop :root Tune --shader-intensity must survive ClientRouter root swap');
+      assert.equal(postSwapState.phoneShaderIntensity, '2.4', 'Phone :root Tune --shader-intensity must replay onto synced peer route');
+      assert.equal(postSwapState.deskReducedAttr, 'true', 'Desktop data-baseline-reduced-motion must survive ClientRouter swap');
+      assert.equal(postSwapState.deskReducedStyle, true, 'Desktop #__br-reduced-motion stylesheet must re-attach after ClientRouter head swap');
+      assert.equal(postSwapState.phoneReducedAttr, 'true', 'Phone must inherit active reduced-motion toggle across route sync');
+      assert.equal(postSwapState.curtainState, 'idle', 'PageCurtain must abort and reset to idle when reduced-motion engages mid-transition');
+      assert.equal(postSwapState.curtainDisplay, 'none', 'PageCurtain must hide under html[data-baseline-reduced-motion="true"]');
+      assert.equal(postSwapState.persistedTag, 'persisted-hero-gl', 'persistId ShaderSurface must retain persisted canvas across ClientRouter swaps');
+      assert.equal(postSwapState.shaderReady, 'true');
+      assert.deepEqual(postSwapState.shellRejections, []);
+      assert.deepEqual(postSwapState.deskRejections, []);
+      assert.deepEqual(postSwapState.phoneRejections, []);
+
+      // Open Site view (mounting /, /about.html, /contact.html cards) and Harness tab:
+      // background Site cards must NOT clobber active route's Heading & Claim Spine (/about.html -> "About Optical Bench")!
+      await page.click('#tune-close');
+      await page.click('#tab-harness');
+      await page.waitForFunction(() => (document.getElementById('harness-content')?.textContent || '').includes('About Optical Bench'));
+      await page.click('#view-site-btn');
+      await page.waitForSelector('#site-grid .site-card iframe');
+      await settleLayoutFrames(page);
+      const harnessAfterSiteCards = (await page.locator('#harness-content').textContent()) || '';
+      assert.match(harnessAfterSiteCards, /About Optical Bench/, 'Harness Heading & Claim Spine must preserve active route outline while Site cards load');
+      assert.doesNotMatch(harnessAfterSiteCards, /Contact Foundry Desk/, 'Background Site view cards must not clobber active route outline');
+      await page.click('#view-page-btn');
+      assert.equal(await page.locator('#site-grid iframe').count(), 0);
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(pageErrors, []);

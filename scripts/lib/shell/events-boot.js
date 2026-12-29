@@ -5,10 +5,53 @@
     const peer = originFrame === dualDeskFrame
       ? dualPhoneFrame
       : (originFrame === dualPhoneFrame ? dualDeskFrame : null);
-    if (!peer || frameMatchesPath(peer, norm)) return;
-    pendingNavTarget = norm;
-    pendingNavAt = Date.now();
+    if (!peer) return;
+    const hasInFlightMismatch = Boolean(peerSync && peerSync.frame === peer && peerSync.route !== norm);
+    if (!hasInFlightMismatch && frameMatchesPath(peer, norm)) {
+      if (peerSync && peerSync.frame === peer && peerSync.route === norm) peerSync = null;
+      return;
+    }
+    peerSync = { frame: peer, route: norm, at: Date.now() };
     peer.src = norm;
+  };
+
+  const reconcileFrameRoute = (srcFrame, rawRoute) => {
+    const incoming = normalizeFrameRoute(rawRoute);
+    if (!incoming) return { accepted: false, targetRoute: '', changed: false };
+    if (peerSync && (Date.now() - peerSync.at) < 8000) {
+      if (srcFrame === peerSync.frame) {
+        if (incoming === peerSync.route) peerSync = null;
+        else return { accepted: false, targetRoute: peerSync.route, changed: false };
+      }
+    } else if (peerSync) {
+      peerSync = null;
+    }
+    const navStillPending = Boolean(pendingNavTarget && (Date.now() - pendingNavAt) < 8000);
+    if (navStillPending) {
+      if (incoming === pendingNavTarget) {
+        if (srcFrame) pendingNavAligned.add(srcFrame);
+        const allAligned = dualMode
+          ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+          : true;
+        const settledTarget = pendingNavTarget;
+        if (allAligned) {
+          pendingNavTarget = null;
+          pendingNavAligned.clear();
+        }
+        return { accepted: true, targetRoute: settledTarget, changed: false, fromPending: true };
+      }
+      if (srcFrame && pendingNavAligned.has(srcFrame)) {
+        pendingNavTarget = null;
+        pendingNavAligned.clear();
+      } else {
+        return { accepted: false, targetRoute: pendingNavTarget, changed: false };
+      }
+    } else if (pendingNavTarget) {
+      pendingNavTarget = null;
+      pendingNavAligned.clear();
+    }
+    const changed = incoming !== normalizeFrameRoute(lastPath);
+    return { accepted: true, targetRoute: incoming, changed, fromPending: false };
   };
 
   window.addEventListener('message', (event) => {
@@ -109,26 +152,14 @@
       if (srcFrame === primaryStripFrame()) pushVariantTargets();
       const readyRoute = normalizeFrameRoute(data.route);
       if (readyRoute) {
-        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
-        if (navStillPending) {
-          if (readyRoute === pendingNavTarget) {
-            const allAligned = dualMode
-              ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
-              : true;
-            if (allAligned) pendingNavTarget = null;
-            lastPath = pendingNavTarget || readyRoute;
-            label.textContent = lastPath;
-            syncUrl(lastPath);
-            renderVariantBar();
-          }
-        } else {
-          const changedRoute = readyRoute !== normalizeFrameRoute(lastPath);
-          lastPath = readyRoute;
-          label.textContent = readyRoute;
-          syncUrl(readyRoute);
-          if (changedRoute) {
+        const res = reconcileFrameRoute(srcFrame, readyRoute);
+        if (res.accepted) {
+          lastPath = res.targetRoute;
+          label.textContent = lastPath;
+          syncUrl(lastPath);
+          if (res.changed) {
             diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
-            syncDualPeerToRoute(srcFrame, readyRoute);
+            syncDualPeerToRoute(srcFrame, res.targetRoute);
           }
           renderVariantBar();
         }
@@ -147,18 +178,26 @@
         ? (srcFrame === dualDeskFrame || srcFrame === dualPhoneFrame)
         : (srcFrame === activeFrame());
       if (isVisiblePane) {
-        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
         if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
-          const stateRoute = normalizeFrameRoute(data.route);
-          if (stateRoute && stateRoute !== normalizeFrameRoute(lastPath) && (!navStillPending || stateRoute === pendingNavTarget)) {
+          const res = reconcileFrameRoute(srcFrame, data.route);
+          if (res.accepted && res.changed) {
             stopScrubberPlay();
-            lastPath = stateRoute;
-            label.textContent = stateRoute;
-            syncUrl(stateRoute);
-            syncDualPeerToRoute(srcFrame, stateRoute);
+            lastPath = res.targetRoute;
+            label.textContent = res.targetRoute;
+            syncUrl(res.targetRoute);
+            diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
+            syncDualPeerToRoute(srcFrame, res.targetRoute);
+            syncVariantSelectionToFrames(srcFrame);
             renderVariantBar();
+            if (focalState && focalState.route && normalizeFrameRoute(focalState.route) !== res.targetRoute) {
+              closeFocalInspector({ resetStyles: false });
+            }
             postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-sections' });
             postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'run-diagnostics' });
+            if (srcFrame === activeFrame() && activeTab === 'design') {
+              postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-mood' });
+              postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'read-tuner' });
+            }
             if (srcFrame === primaryStripFrame()) pushVariantTargets();
           }
         }
@@ -251,7 +290,18 @@
         if (srcFrame === dualPhoneFrame && activePane !== 'phone') setActivePane('phone');
         else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
       }
-      if (srcFrame && srcFrame !== activeFrame()) return;
+      if (!srcFrame || srcFrame !== activeFrame()) return;
+      if (data.shader && typeof data.shader === 'object') {
+        if (!shaderPresetOverride && data.shader.present && data.shader.activePreset) {
+          shaderBaselinePreset = data.shader.activePreset;
+        }
+        latestShaderMeta = {
+          ...data.shader,
+          ...(shaderPresetOverride ? { activePreset: shaderPresetOverride } : {}),
+        };
+      } else {
+        latestShaderMeta = null;
+      }
       const incomingChanges = Array.isArray(data.changes) ? data.changes : [];
       if (incomingChanges.length) {
         tunerChanges = incomingChanges;
@@ -500,6 +550,16 @@
       renderStagingStrips();
       return;
     }
+    if (data.type === 'baseline-review:outline') {
+      if (!srcFrame || srcFrame !== activeFrame()) return;
+      latestRouteOutline = {
+        route: data.route || '',
+        headings: Array.isArray(data.headings) ? data.headings : [],
+        controls: Array.isArray(data.controls) ? data.controls : [],
+      };
+      if (harnessContent) renderHarnessContext(reviewContext);
+      return;
+    }
     if (data.type === 'baseline-review:scroll' && typeof data.ratio === 'number') {
       if (srcFrame === activeFrame() && !scrubberPlayRaf) {
         scrubberPct = Math.max(0, Math.min(100, Math.round(Math.max(0, Math.min(1, data.ratio)) * 1000) / 10));
@@ -517,22 +577,17 @@
       const paneName = f === dualPhoneFrame ? 'phone' : (f === dualDeskFrame ? 'desktop' : 'single');
       postToFrame(f, { type: 'baseline-review:shell-ready', pane: paneName });
       const loadedRoute = readLoadedFrameRoute(f);
-      const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
-      if (navStillPending) {
-        if (loadedRoute === pendingNavTarget) {
-          const allAligned = dualMode
-            ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
-            : true;
-          if (allAligned) pendingNavTarget = null;
-        }
-        syncUrl(pendingNavTarget || lastPath);
-      } else if (loadedRoute) {
-        const changedRoute = loadedRoute !== normalizeFrameRoute(lastPath);
-        lastPath = loadedRoute;
-        syncUrl(loadedRoute);
-        if (changedRoute) {
-          syncDualPeerToRoute(f, loadedRoute);
-          renderVariantBar();
+      if (loadedRoute) {
+        const res = reconcileFrameRoute(f, loadedRoute);
+        if (res.accepted) {
+          lastPath = res.targetRoute;
+          syncUrl(res.targetRoute);
+          if (res.changed) {
+            syncDualPeerToRoute(f, res.targetRoute);
+            renderVariantBar();
+          }
+        } else if (res.targetRoute) {
+          syncUrl(res.targetRoute);
         }
       } else {
         syncUrl(lastPath);

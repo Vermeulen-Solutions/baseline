@@ -245,6 +245,18 @@ export function validateOverlayMessage(msg) {
     if (!msg.draft || typeof msg.draft !== 'object') {
       return { ok: false, ignored: false, reason: 'comment-draft:missing-draft' };
     }
+  } else if (msg.type === 'baseline-review:outline') {
+    if (!Array.isArray(msg.headings) || !Array.isArray(msg.controls)) {
+      return { ok: false, ignored: false, reason: 'outline:invalid-payload' };
+    }
+  } else if (msg.type === 'baseline-review:section-dna') {
+    if (!msg.payload || typeof msg.payload !== 'object') {
+      return { ok: false, ignored: false, reason: 'section-dna:missing-payload' };
+    }
+  } else if (msg.type === 'baseline-review:diagnostics') {
+    if (!Array.isArray(msg.issues)) {
+      return { ok: false, ignored: false, reason: 'diagnostics:invalid-issues' };
+    }
   }
   return { ok: true };
 }

@@ -650,22 +650,27 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const hasImage = Boolean(options.hasImage || host.dataset?.shaderHasImage === 'true');
   const focusUv = parseFocusUv(options.focus ?? host.dataset?.shaderFocus);
-  const reducedMotion =
-    options.reducedMotion ??
-    (typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const readShellReducedMotion = (): boolean =>
+    Boolean(typeof document !== 'undefined' && document.documentElement?.dataset?.baselineReducedMotion === 'true');
+  const readMediaReducedMotion = (): boolean =>
+    Boolean(
+      typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    );
+  const reducedMotion = Boolean(
+    readShellReducedMotion() || (options.reducedMotion ?? readMediaReducedMotion()),
+  );
 
-  // Zero-WebGL-context fast path when an image poster is present under prefers-reduced-motion: reduce.
+  // Zero-WebGL-context fast path while an image poster is under reduced motion; listeners stay attached
+  // so disabling reduced motion (or toggling Studio Shell Inspect -> Reduced motion) dynamically hydrates WebGL.
   if (reducedMotion && hasImage) {
     if (host.dataset) {
       delete host.dataset.shaderTextureReady;
       host.dataset.shaderReduced = 'static';
     }
     canvas.__baselineShaderState?.disposeGpu?.();
-    return () => {};
-  }
-  if (host.dataset) {
+  } else if (host.dataset) {
     delete host.dataset.shaderReduced;
   }
 
@@ -1163,7 +1168,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
 
   const ensureGpu = (): boolean => {
-    if (hostDetached) return false;
+    if (hostDetached || (liveReduced && hasImage)) return false;
     if (gpu && !gpu.disposed) return true;
 
     const { frag: fragmentSrc, vert: vertexSrc, is300: needs300 } = shaderSourcesFor(activePreset);
@@ -1328,7 +1333,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     return true;
   };
 
-  if (inView) {
+  if (inView && !(liveReduced && hasImage)) {
     if (!ensureGpu()) return () => {};
     drawFrame(0);
   }
@@ -1510,23 +1515,53 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   document.addEventListener('visibilitychange', updateLoop, { signal: activeSignal });
 
-  if (options.reducedMotion === undefined && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    const rmMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
-    rmMedia.addEventListener?.(
-      'change',
-      () => {
-        liveReduced = rmMedia.matches;
-        if (liveReduced && hasImage) {
-          delete host.dataset.shaderTextureReady;
-          host.dataset.shaderReduced = 'static';
-        } else {
-          delete host.dataset.shaderReduced;
-          if (hasImage && gpu && !gpu.disposed) syncPosterTexture();
-        }
-        updateLoop();
+  const applyReducedMotionState = (nextReduced: boolean) => {
+    if (hostDetached || liveReduced === nextReduced) return;
+    liveReduced = nextReduced;
+    if (liveReduced && hasImage) {
+      if (host.dataset) {
+        delete host.dataset.shaderTextureReady;
+        host.dataset.shaderReduced = 'static';
+      }
+      updateLoop();
+      return;
+    }
+    if (host.dataset) {
+      delete host.dataset.shaderReduced;
+    }
+    if (!liveReduced && (!gpu || gpu.disposed) && (!canDeferOffscreen || isNearViewport())) {
+      inView = true;
+      ensureGpu();
+    }
+    if (gpu && !gpu.disposed) {
+      if (hasImage) syncPosterTexture();
+      drawFrame(0);
+    }
+    updateLoop();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener(
+      'baseline:reduced-motion',
+      (event: Event) => {
+        const detail = (event as CustomEvent<{ reduced?: boolean }>).detail;
+        const shellForced =
+          detail && typeof detail.reduced === 'boolean' ? detail.reduced : readShellReducedMotion();
+        const baseReduced = options.reducedMotion !== undefined ? Boolean(options.reducedMotion) : readMediaReducedMotion();
+        applyReducedMotionState(Boolean(shellForced || baseReduced));
       },
       { signal: activeSignal },
     );
+    if (typeof window.matchMedia === 'function') {
+      const rmMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+      rmMedia.addEventListener?.(
+        'change',
+        () => {
+          applyReducedMotionState(Boolean(readShellReducedMotion() || rmMedia.matches));
+        },
+        { signal: activeSignal },
+      );
+    }
   }
 
   const resizeObserver = typeof ResizeObserver === 'function'

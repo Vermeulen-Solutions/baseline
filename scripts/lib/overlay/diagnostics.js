@@ -94,19 +94,26 @@
     },
 
     _setReducedMotion(on) {
-      this._reducedMotion = Boolean(on);
+      const next = Boolean(on);
       const id = '__br-reduced-motion';
       let style = document.getElementById(id);
+      if (style && !style.isConnected) style = null;
+      this._reducedMotion = next;
       if (this._reducedMotion) {
+        try { document.documentElement.dataset.baselineReducedMotion = 'true'; } catch {}
         if (!style && document.head) {
           style = document.createElement('style');
           style.id = id;
           style.textContent = '*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }';
           document.head.appendChild(style);
         }
-      } else if (style) {
-        style.remove();
+      } else {
+        try { delete document.documentElement.dataset.baselineReducedMotion; } catch {}
+        if (style) style.remove();
       }
+      try {
+        window.dispatchEvent(new CustomEvent('baseline:reduced-motion', { detail: { reduced: this._reducedMotion } }));
+      } catch {}
       this._postShellState();
     },
 
@@ -761,24 +768,22 @@
       const key = `${vw}x${vh}:${stressPreset}:${overflowPx}:${brokenImages}:${consoleErrors}:${h1Lines}:${cls}:${loadedFonts}:${issues.map((i) => i.code + i.label + (i.selector || '')).join('|')}:${stressIssues.map((i) => i.code + i.label).join('|')}`;
       if (!force && key === this._lastDiagnosticsKey) return;
       this._lastDiagnosticsKey = key;
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:diagnostics',
-          route: currentRoute(),
-          pane,
-          width: vw,
-          height: vh,
-          overflowPx,
-          brokenImages,
-          consoleErrors,
-          h1Lines,
-          h1Selector,
-          cls,
-          loadedFonts,
-          stressPreset,
-          stressIssues,
-          issues,
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:diagnostics',
+        route: currentRoute(),
+        pane,
+        width: vw,
+        height: vh,
+        overflowPx,
+        brokenImages,
+        consoleErrors,
+        h1Lines,
+        h1Selector,
+        cls,
+        loadedFonts,
+        stressPreset,
+        stressIssues,
+        issues,
+      });
     }
   });

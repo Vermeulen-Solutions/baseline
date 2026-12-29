@@ -38,7 +38,7 @@
               e.preventDefault();
               this._setRemixMode(false);
               if (this._shellHosted) {
-                try { window.parent.postMessage({ type: 'baseline-review:shortcut', key: 'Escape' }, window.location.origin); } catch {}
+                this._postToShell({ type: 'baseline-review:shortcut', key: 'Escape' });
               }
             }
           };
@@ -109,22 +109,20 @@
       const info = this._describeRemixTarget(st.targetEl);
       const r = st.targetEl.getBoundingClientRect();
       this._layoutRemixHighlight();
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:remix-target',
-          scopeMode: st.scopeMode,
-          selector: info.selector,
-          label: info.label,
-          canParent: Boolean(st.targetEl.parentElement && st.targetEl.parentElement !== document.body && st.targetEl.parentElement !== document.documentElement),
-          canInner: Boolean(st.targetEl !== st.blockEl && st.targetEl.contains(st.blockEl)),
-          route: currentRoute(),
-          pane: this._paneName || 'single',
-          scrollY: Math.round(window.scrollY),
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-          box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
-          mediaAssets: this._collectPageMedia(),
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:remix-target',
+        scopeMode: st.scopeMode,
+        selector: info.selector,
+        label: info.label,
+        canParent: Boolean(st.targetEl.parentElement && st.targetEl.parentElement !== document.body && st.targetEl.parentElement !== document.documentElement),
+        canInner: Boolean(st.targetEl !== st.blockEl && st.targetEl.contains(st.blockEl)),
+        route: currentRoute(),
+        pane: this._paneName || 'single',
+        scrollY: Math.round(window.scrollY),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        mediaAssets: this._collectPageMedia(),
+      });
     },
 
     _stepRemixTarget(op) {
@@ -542,13 +540,13 @@
         try {
           const res = await fetch(`/__review/variants/${encodeURIComponent(remixId)}/${encodeURIComponent(key)}`, { cache: 'no-store' });
           if (!res.ok) {
-            try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true, notFound: res.status === 404 }, window.location.origin); } catch {}
+            this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: true, notFound: res.status === 404 });
             return this._notify('Variant load failed');
           }
           bundle = await res.json();
           this._variantCache.set(cacheKey, bundle);
         } catch {
-          try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: true });
           return this._notify('Variant load failed');
         }
       }
@@ -589,7 +587,7 @@
           return host;
         }, { preserveScroll: false, revealScope: () => mountedHost || document });
         if (missingAnchor || !mountedHost) {
-          try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: true });
           return;
         }
         try {
@@ -597,7 +595,7 @@
           const offset = focusSection ? 0 : window.innerHeight / 3;
           this._scrollToY(Math.max(0, Math.round(hr.top + window.scrollY - offset)), { immediate: focusSection });
         } catch {}
-        try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
+        this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: false });
         if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
         this._reconcileFocalTarget();
         this._scheduleLayout();
@@ -646,7 +644,7 @@
       }, { preserveScroll: true, revealScope: () => mountedHost || document });
 
       if (missingTarget) {
-        try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: true }, window.location.origin); } catch {}
+        this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: true });
         return;
       }
 
@@ -657,7 +655,7 @@
         } catch {}
       }
 
-      try { window.parent.postMessage({ type: 'baseline-review:variant-status', remixId, missing: false }, window.location.origin); } catch {}
+      this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: false });
       if (this._guidesOn) window.requestAnimationFrame(() => this._renderGuides());
       this._reconcileFocalTarget();
       this._scheduleLayout();
@@ -746,8 +744,6 @@
           },
         });
       }
-      try {
-        window.parent.postMessage({ type: 'baseline-review:variant-rects', rects }, window.location.origin);
-      } catch {}
+      this._postToShell({ type: 'baseline-review:variant-rects', rects });
     }
   });

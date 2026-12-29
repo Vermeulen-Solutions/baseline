@@ -977,6 +977,9 @@ export function teardownMotion(): void {
   }
 }
 
+const isShellReducedMotion = (): boolean =>
+  typeof document !== 'undefined' && document.documentElement.dataset.baselineReducedMotion === 'true';
+
 export function initMotion(options: { retune?: boolean } = {}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const isRetune = Boolean(options.retune);
@@ -1005,7 +1008,7 @@ export function initMotion(options: { retune?: boolean } = {}): void {
         reduce: '(prefers-reduced-motion: reduce)',
       },
       (context: gsap.Context) => {
-        const reducedMotion = Boolean(context.conditions?.reduce);
+        const reducedMotion = Boolean(context.conditions?.reduce) || isShellReducedMotion();
         const cleanups: Array<() => void> = [];
 
         const beforeReducedChildren = reducedMotion
@@ -1202,13 +1205,18 @@ function bindLifecycle(): void {
     const newDoc = (rawEvent as Event & { newDocument?: Document }).newDocument;
     if (newDoc?.documentElement) {
       const reduced =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        isShellReducedMotion() ||
+        Boolean(newDoc.documentElement.dataset.baselineReducedMotion === 'true') ||
+        (typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       if (!reduced && !isEditMode()) {
         delete newDoc.documentElement.dataset.motionReady;
         newDoc.documentElement.classList.add('motion-prep');
       }
     }
+  });
+  window.addEventListener('baseline:reduced-motion', () => {
+    initMotion({ retune: true });
   });
   document.addEventListener('astro:page-load', () => {
     if (currentDocumentMounted) {
@@ -1255,6 +1263,8 @@ export const SMOOTH_SCROLL_ASTRO = `---
     __baselineMotion?: { gsap?: { ticker?: GsapTicker } };
   };
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const isReducedMotion = () =>
+    reducedMotion.matches || document.documentElement.dataset.baselineReducedMotion === 'true';
 
   const readLerp = () => {
     const raw = Number.parseFloat(
@@ -1330,6 +1340,7 @@ export const SMOOTH_SCROLL_ASTRO = `---
 
   function start() {
     if (reducedMotion.matches) return;
+    if (document.documentElement.dataset.baselineReducedMotion === 'true') return;
     // The visual editor scrolls natively (check _edit client-side too, because Astro.cache ignores query strings).
     if (new URLSearchParams(location.search).has('_edit') || document.getElementById('emdash-toolbar')) return;
     stopInstance();
@@ -1349,15 +1360,17 @@ export const SMOOTH_SCROLL_ASTRO = `---
   }
 
   const isExternallyPaused = () => document.documentElement.dataset.baselineMotionPaused === 'true';
-
-  start();
-  reducedMotion.addEventListener?.('change', () => {
+  const syncReducedMotion = () => {
     stopInstance();
-    if (!reducedMotion.matches) {
+    if (!isReducedMotion()) {
       start();
       if (isExternallyPaused()) w.smoothScroll?.stop();
     }
-  });
+  };
+
+  start();
+  reducedMotion.addEventListener?.('change', syncReducedMotion);
+  window.addEventListener('baseline:reduced-motion', syncReducedMotion);
   window.addEventListener('baseline:tune', () => {
     if (w.smoothScroll?.options) {
       w.smoothScroll.options.lerp = readLerp();
@@ -1384,7 +1397,7 @@ export const SMOOTH_SCROLL_ASTRO = `---
   });
   window.addEventListener('pagehide', stopInstance);
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted && !reducedMotion.matches) {
+    if (event.persisted && !isReducedMotion()) {
       if (!w.smoothScroll) start();
       if (!covered() && !isExternallyPaused()) w.smoothScroll?.start();
       else if (isExternallyPaused()) w.smoothScroll?.stop();
@@ -1467,6 +1480,10 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         display: none !important;
       }
     }
+
+    html[data-baseline-reduced-motion="true"] .page-curtain {
+      display: none !important;
+    }
   }
 </style>
 
@@ -1487,6 +1504,8 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
   if (!w.__baselinePageCurtainBound) {
     w.__baselinePageCurtainBound = true;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const isReducedMotion = () =>
+      reducedMotion.matches || document.documentElement.dataset.baselineReducedMotion === 'true';
     let activeNavId = 0;
     let activeTweenController: AbortController | null = null;
 
@@ -1655,7 +1674,7 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         !event.loader ||
         event.defaultPrevented ||
         inEditMode() ||
-        reducedMotion.matches ||
+        isReducedMotion() ||
         isMorphSource(event.sourceElement) ||
         isReverseMorphNavigation(event)
       ) {
@@ -1755,7 +1774,7 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
     document.addEventListener('astro:after-swap', () => {
       const swapNavId = activeNavId;
       const layer = getLayer();
-      if (!layer || layer.dataset.state === 'idle' || inEditMode() || reducedMotion.matches) {
+      if (!layer || layer.dataset.state === 'idle' || inEditMode() || isReducedMotion()) {
         resetLayer(layer);
         return;
       }
@@ -1785,6 +1804,15 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         }
       });
     });
+
+    const abortIfReduced = () => {
+      if (isReducedMotion()) {
+        activeNavId += 1;
+        resetLayer(getLayer());
+      }
+    };
+    reducedMotion.addEventListener?.('change', abortIfReduced);
+    window.addEventListener('baseline:reduced-motion', abortIfReduced);
 
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) {

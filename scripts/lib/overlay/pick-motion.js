@@ -129,7 +129,7 @@
       let finished = false;
       const notifyShellEditing = (active) => {
         if (!this._shellHosted) return;
-        try { window.parent.postMessage({ type: 'baseline-review:copy-editing', active: Boolean(active) }, window.location.origin); } catch {}
+        this._postToShell({ type: 'baseline-review:copy-editing', active: Boolean(active) });
       };
       notifyShellEditing(true);
       const cleanup = () => {
@@ -162,7 +162,7 @@
         this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 600;
         this._lastDiagnosticsKey = '';
         if (this._shellHosted) {
-          try { window.parent.postMessage({ type: 'baseline-review:copy-applied', selector, before, after }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:copy-applied', selector, before, after });
         }
         const src = sourceFor(el);
         const rt = this._runtimeContextFor(el);
@@ -312,6 +312,9 @@
 
     _setMotionPaused(paused) {
       const next = Boolean(paused);
+      if (this._pauseStyleEl && !this._pauseStyleEl.isConnected) {
+        this._pauseStyleEl = null;
+      }
       if (next === this.state.motionPaused && (next ? Boolean(this._pauseStyleEl) : !this._pauseStyleEl)) return;
       this.state.motionPaused = next;
       if (next) {
@@ -627,7 +630,7 @@
       if (this._shellHosted) {
         this._setPickMode(false);
         this._layoutTargetBoxes();
-        try { window.parent.postMessage({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `region (${docBox.width}×${docBox.height})` }, window.location.origin); } catch {}
+        this._postToShell({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `region (${docBox.width}×${docBox.height})` });
         return;
       }
       this.els.composerTarget.textContent = `region (${docBox.width}×${docBox.height})`;
@@ -701,7 +704,7 @@
       if (this._shellHosted) {
         this._setPickMode(false);
         this._layoutTargetBoxes();
-        try { window.parent.postMessage({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `${group[0].selector} (+${group.length - 1} more)` }, window.location.origin); } catch {}
+        this._postToShell({ type: 'baseline-review:comment-draft', draft: this.state.draft, title: `${group[0].selector} (+${group.length - 1} more)` });
         return;
       }
       this.els.composerTarget.textContent = `${group[0].selector} (+${group.length - 1} more)`;

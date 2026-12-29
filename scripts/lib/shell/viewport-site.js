@@ -18,6 +18,9 @@
     if (pendingNavTarget && (Date.now() - pendingNavAt) < 8000) {
       return pendingNavTarget;
     }
+    if (peerSync && (Date.now() - peerSync.at) < 8000) {
+      return peerSync.route;
+    }
     if (fullMode && frame.getAttribute('src') && frame.getAttribute('src') !== 'about:blank') {
       const p = readLoadedFrameRoute(frame);
       if (p) return p;
@@ -295,6 +298,8 @@
     if (startedNav) {
       pendingNavTarget = p;
       pendingNavAt = Date.now();
+      pendingNavAligned.clear();
+      peerSync = null;
     }
     stage.scrollLeft = 0;
     stageFit.scrollLeft = 0;
@@ -791,6 +796,8 @@
     lastPath = p;
     pendingNavTarget = p;
     pendingNavAt = Date.now();
+    pendingNavAligned.clear();
+    peerSync = null;
     pendingScrubFrames.clear();
     if (pendingScrubPct !== null) {
       for (const tf of (dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()])) {

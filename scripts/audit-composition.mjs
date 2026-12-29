@@ -722,10 +722,10 @@ export const STUDIO_LEVEL = Object.freeze({ motion: 136, layers: 26, surfaces: 8
  */
 export function assessAgainst(craft, references, { studio: useStudio = true, tier = null } = {}) {
   if (!references.length) return [];
-  const effectiveStudio = Boolean(useStudio) && tier !== 'impression';
+  const effectiveStudio = Boolean(useStudio) && tier !== 'impression' && tier !== 'custom';
   return GAP_MEASURES.map(([key, label]) => {
     const ref = median(references.map((r) => measureOf(r, key)));
-    // STUDIO_LEVEL is retired on Motion Tier: impression so restrained 140-element showcase pages are
+    // STUDIO_LEVEL is retired on Motion Tier: impression and custom so restrained showcase/WebGL pages are
     // compared strictly against their selected kinetic benchmarks rather than a 654-element / 24-typeSize quota.
     const studio = effectiveStudio && Object.hasOwn(STUDIO_LEVEL, key) ? STUDIO_LEVEL[key] : null;
     const target = Math.max(ref, studio ?? 0);
@@ -1397,6 +1397,14 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
     }
     // Motion first, with motion allowed: animations running and live scroll-driven transform/opacity/clip-path deltas.
     const motion = await page.evaluate(async () => {
+      const motionDeadline = Date.now() + 2000;
+      while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < motionDeadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const jump = (y) => {
+        try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+        scrollTo({ top: y, left: 0, behavior: 'instant' });
+      };
       const height = document.documentElement.scrollHeight;
       const vh = innerHeight;
       const maxScroll = Math.max(0, height - vh);
@@ -1456,7 +1464,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       let most = 0;
       const names = new Set(window.__animationsStarted ?? []);
       for (const y of stops) {
-        scrollTo({ top: y, left: 0, behavior: 'instant' });
+        jump(y);
         window.__baselineMotion?.ScrollTrigger?.update?.();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 80))));
         const running = document.getAnimations();
@@ -1488,7 +1496,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         const diffY = Math.max(...entry.relYs) - Math.min(...entry.relYs);
         return diffX >= Math.max(48, entry.peakOpaqueW * 0.45) || diffY >= Math.max(64, entry.peakOpaqueH * 0.45);
       });
-      scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      jump(0);
       const stickyStages = [...document.querySelectorAll('body *')].filter((el) => {
         if (getComputedStyle(el).position !== 'sticky') return false;
         const stage = el.getBoundingClientRect();
@@ -1537,12 +1545,20 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       const samples = 4;
       for (let step = 1; step <= samples; step++) {
         const progress = step / (samples + 1);
-        await page.evaluate((y) => scrollTo({ top: y, left: 0, behavior: 'instant' }), Math.round(top + span * progress));
+        await page.evaluate((y) => {
+          try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+          scrollTo({ top: y, left: 0, behavior: 'instant' });
+          window.__baselineMotion?.ScrollTrigger?.update?.();
+        }, Math.round(top + span * progress));
         await page.waitForTimeout(200);
         for (const pair of collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))) over.set(`${pair.over}|${pair.under}`, pair);
       }
       motion.impression.sceneCollisions = [...over.values()];
-      await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+      await page.evaluate(() => {
+        try { window.smoothScroll?.scrollTo?.(0, { immediate: true, force: true }); } catch {}
+        scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        window.__baselineMotion?.ScrollTrigger?.update?.();
+      });
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(loadPendingImages);
@@ -1616,7 +1632,7 @@ async function main() {
       }
     }
     for (const route of options.routes) {
-      const model = await measureWide(browser, options.base + route, wide, { scene: tier === 'impression', legibility: true });
+      const model = await measureWide(browser, options.base + route, wide, { scene: tier === 'impression' || tier === 'custom', legibility: true });
       for (const name of model.craft.motionNames) ran.add(name);
       if (options.laptop && wide >= 1366) {
         const laptop = await browser.newPage({ viewport: { width: 1366, height: 768 } });
@@ -1673,8 +1689,12 @@ async function main() {
             }
             return { zHost, back, subject: img || subject, uBounds, relXs: [], relYs: [], peakOpaqueW: 0, peakOpaqueH: 0 };
           });
-          for (const y of stops) {
+          const jump = (y) => {
+            try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
             scrollTo({ top: y, left: 0, behavior: 'instant' });
+          };
+          for (const y of stops) {
+            jump(y);
             window.__baselineMotion?.ScrollTrigger?.update?.();
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 40))));
             for (const entry of entries) {
@@ -1694,7 +1714,7 @@ async function main() {
               entry.relYs.push((br.top + br.height / 2) - ((opT + opB) / 2));
             }
           }
-          scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          jump(0);
           return entries.map((entry) => {
             if (entry.relXs.length < 2) return false;
             const diffX = Math.max(...entry.relXs) - Math.min(...entry.relXs);
