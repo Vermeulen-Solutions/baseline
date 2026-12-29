@@ -46,13 +46,13 @@ function makeInterludeFixture(root) {
   fs.writeFileSync(path.join(root, 'src/transitions/columns.ts'), 'export const columns = 1;\n', 'utf8');
 }
 
-test('dry run plans GSAP runtime, FOUC-free head gate, Lenis SmoothScroll by default, and 240 KB page-budget.json with zero warnings', () => {
+test('dry run plans GSAP runtime, FOUC-free head gate, Lenis SmoothScroll by default, and 260 KB page-budget.json with zero warnings', () => {
   const target = makeTempDir('impression-dry-');
   try {
     const res = setupImpression({ target });
     assert.equal(res.apply, false);
     assert.equal(res.lenis, true);
-    assert.equal(IMPRESSION_SCRIPT_BUDGET_KB, 240);
+    assert.equal(IMPRESSION_SCRIPT_BUDGET_KB, 260);
     assert.equal(IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, 300);
     assert.deepEqual(res.warnings, []);
     assert.deepEqual(
@@ -74,7 +74,7 @@ test('dry run plans GSAP runtime, FOUC-free head gate, Lenis SmoothScroll by def
   }
 });
 
-test('apply writes GSAP Astro runtime, MotionHead gate (2200ms + VT morph exemption), ticker-synced SmoothScroll, and 240 KB page-budget.json idempotently', () => {
+test('apply writes GSAP Astro runtime, MotionHead gate (2200ms + VT morph exemption), ticker-synced SmoothScroll, and 260 KB page-budget.json idempotently', () => {
   const target = makeTempDir('impression-apply-');
   try {
     const first = setupImpression({ target, apply: true });
@@ -129,7 +129,7 @@ test('apply writes GSAP Astro runtime, MotionHead gate (2200ms + VT morph exempt
 
     const budgetText = fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8');
     const parsedBudget = parseBudget(budgetText);
-    assert.equal(parsedBudget.limits.scriptKB, 240);
+    assert.equal(parsedBudget.limits.scriptKB, 260);
 
     // Optional PinnedScene and PageCurtain are not written by default.
     assert.equal(fs.existsSync(path.join(target, 'src/components/PinnedScene.astro')), false);
@@ -146,7 +146,7 @@ test('apply writes GSAP Astro runtime, MotionHead gate (2200ms + VT morph exempt
   }
 });
 
-test('merges existing page-budget.json preserving site rules while raising scriptKB to 240 (or 300 with --webgl)', () => {
+test('merges existing page-budget.json preserving site rules while raising scriptKB to 260 (or 300 with --webgl)', () => {
   const target = makeTempDir('impression-budget-');
   try {
     const existing = {
@@ -161,12 +161,12 @@ test('merges existing page-budget.json preserving site rules while raising scrip
 
     const merged = parseBudget(fs.readFileSync(path.join(target, 'page-budget.json'), 'utf8'));
     assert.equal(merged.limits.htmlKB, 120);
-    assert.equal(merged.limits.scriptKB, 240);
+    assert.equal(merged.limits.scriptKB, 260);
     assert.deepEqual(merged.islands, ['/contact']);
     assert.deepEqual(merged.copyAllow, ['atelier']);
 
-    // Already above 240 skips without lowering unless --force.
-    const higher = mergePageBudget(JSON.stringify({ limits: { scriptKB: 260 } }));
+    // Already above 260 skips without lowering unless --force.
+    const higher = mergePageBudget(JSON.stringify({ limits: { scriptKB: 280 } }));
     assert.equal(higher.action, 'skip-existing');
 
     // Explicit --webgl raises scriptKB tier to 300.

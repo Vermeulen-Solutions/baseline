@@ -8,10 +8,10 @@ Build every scroll-guided product takeover on HTML-first structure and explicit 
 
 - **HTML-first `.ui-specimen` or stepped panels (zero `<iframe>` loops, zero fake cursors):** render each product state as real HTML/CSS/SVG UI inside `.ui-specimen` or discrete panel elements (or prepared `<ResponsiveImage>` captures for rich data views). Omit self-referential `<iframe>` embeds of the site itself and omit fake animated mouse cursors sliding across screenshots.
 - **Explicit keyboard and click step controls:** expose visible step triggers alongside scroll progress — either `role="tablist"` (`role="tab"`, `aria-selected`, `aria-controls`, Left/Right/Home/End arrow keys) paired with `role="tabpanel"` regions, or crisp step buttons with `aria-pressed` — so visitors and keyboard/screen-reader users can inspect any state directly without scroll-hunting.
-- **CSS `view()` or ScrollTrigger `--step` driver:** bind scroll progression to a `--step` custom property or discrete `stageBeats()` thresholds inside `@media (prefers-reduced-motion: no-preference)`. Keep manual tab/button clicks authoritative (`userLocked` or direct scroll-to-anchor sync) so scroll updates never overwrite a step the visitor explicitly selected.
+- **CSS `view()` or ScrollTrigger `--step` driver:** bind scroll progression to a `--step` custom property or discrete `stageBeats()` thresholds inside `@media (min-width: 64rem) and (prefers-reduced-motion: no-preference)` (where the stage is pinned; skip scroll auto-switching on unpinned `< 64rem` mobile stacks so varying panel heights never cause mid-scroll layout jumps). Keep manual tab/button clicks authoritative (`userLocked` or direct scroll-to-anchor sync) so scroll updates never overwrite a step the visitor explicitly selected.
 - **Reduced-motion static stepped layout (`prefers-reduced-motion: reduce`):** bypass sticky scroll pinning and motion choreography when `prefers-reduced-motion: reduce` matches; keep the interactive tab/step switcher active so every panel switches cleanly in place with zero scroll traps.
 - **EmDash `?_edit` neutral rest view:** check `new URLSearchParams(location.search).has('_edit')` or `#emdash-toolbar` before mounting scroll takeover scripts, setting `data-live-product-bypass="edit"` and showing the default panel at rest so inline CMS editing stays stable.
-- **Script budget and clean teardown:** stay inside the route's `page-budget.json` `scriptKB` ceiling (`120 KB` default, `240 KB` on `impression`), avoid heavy framework runtimes for simple panel switches, mount inside `astro:page-load`, and clean up observers/listeners/triggers on `astro:before-swap`.
+- **Script budget and clean teardown:** stay inside the route's `page-budget.json` `scriptKB` ceiling (`120 KB` default, `260 KB` on `impression`), avoid heavy framework runtimes for simple panel switches, mount inside `astro:page-load`, and clean up observers/listeners/triggers on `astro:before-swap`.
 
 ## Reference pattern
 
@@ -60,12 +60,14 @@ Build every scroll-guided product takeover on HTML-first structure and explicit 
     --step: 0;
   }
 
-  @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+  @media (min-width: 64rem) {
     .live-product[data-live-product]:not([data-live-product-bypass="edit"]) {
       grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.4fr);
       align-items: start;
     }
+  }
 
+  @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
     .live-product__stage {
       position: sticky;
       inset-block-start: var(--spacing-section-s, 2rem);

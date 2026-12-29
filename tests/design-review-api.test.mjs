@@ -1909,6 +1909,21 @@ test('applyApprovedLearning strips [guess] markers and import-findings reads UTF
       '--source', 'audit:ui',
     ], { encoding: 'utf8' });
     assert.match(out8, /Imported 1 finding\(s\) from audit:ui/);
+
+    // Multi-source merge: importing audit:ui and an empty audit:motion preserves earlier audit:composition findings.
+    const emptyMotionPath = path.join(dir, 'motion-empty.json');
+    writeFileSync(emptyMotionPath, JSON.stringify({ findings: [] }), 'utf8');
+    execFileSync(process.execPath, [
+      path.resolve('scripts/design-review.mjs'),
+      'import-findings',
+      '--file', emptyMotionPath,
+      '--store', storePath,
+      '--source', 'audit-motion',
+    ], { encoding: 'utf8' });
+    const mergedDiag = JSON.parse(readFileSync(path.join(dir, 'audit', 'review-diagnostics.json'), 'utf8'));
+    assert.equal(mergedDiag.findings.length, 2);
+    assert.ok(mergedDiag.findings.some((f) => f.source === 'audit:composition'));
+    assert.ok(mergedDiag.findings.some((f) => f.source === 'audit:ui'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

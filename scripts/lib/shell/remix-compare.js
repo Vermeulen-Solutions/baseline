@@ -59,9 +59,11 @@
     return null;
   };
   const isBlindForRemix = (m) => {
-    if (!m || !Array.isArray(m.variants) || m.variants.length < 2) return false;
+    if (!m || !Array.isArray(m.variants) || !m.variants.length) return false;
     if (blindByRemix.has(m.id)) return Boolean(blindByRemix.get(m.id));
-    if (m.blind === true || m.variants.length >= 3) return true;
+    if (m.blind === true) return true;
+    if (m.variants.length < 2) return false;
+    if (m.variants.length >= 3) return true;
     return Boolean(findLinkedRequestComment(m));
   };
   const grammarForVariant = (m, v) => {
@@ -886,6 +888,19 @@
       if (!res.ok) return;
       const data = await res.json();
       const incoming = Array.isArray(data.variants) ? data.variants : [];
+      const liveIds = new Set(incoming.filter((v) => v && v.status === 'ready' && Array.isArray(v.variants) && v.variants.length).map((v) => v.id));
+      for (const rid of Array.from(selectedByRemix.keys())) {
+        if (!liveIds.has(rid)) {
+          selectedByRemix.delete(rid);
+          knownRemixIds.delete(rid);
+          lastVariantRects.delete(rid);
+          broadcastVariant(rid, null);
+          if (activeRemixId === rid) {
+            activeRemixId = null;
+            activeVariantKey = null;
+          }
+        }
+      }
       let newlyAdded = null;
       for (const v of incoming) {
         if (v.status === 'ready' && Array.isArray(v.variants) && v.variants.length && !knownRemixIds.has(v.id)) {

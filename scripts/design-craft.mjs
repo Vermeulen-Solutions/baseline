@@ -533,7 +533,15 @@ export async function runAperture(args, runtimeHooks = {}) {
     let pairReport = null;
     if (pairInfo) {
       const baselineBuf = readFileSync(pairInfo.baselinePngPath);
-      const diffStats = await computeCutoutPairDiff(baselineBuf, files['cutout.png']);
+      let diffStats;
+      try {
+        diffStats = await computeCutoutPairDiff(baselineBuf, files['cutout.png']);
+      } catch (err) {
+        if (!pairInfo.baselineJsonPath && /dimensions must match/i.test(err?.message || '')) {
+          throw new Error(`${err.message} Pass a previous aperture cutout.png (or output folder), not an uncropped source photo.`);
+        }
+        throw err;
+      }
       let haloDelta = diffStats.haloDelta;
       if (pairInfo.baselineJsonPath) {
         try {
@@ -687,7 +695,7 @@ export function runIso(args) {
 
 async function main() {
   const [tool, ...rest] = process.argv.slice(2);
-  if (!tool || tool === '--help' || tool === '-h') {
+  if (!tool || tool === '--help' || tool === '-h' || rest.includes('--help') || rest.includes('-h')) {
     console.log(usage());
     return;
   }

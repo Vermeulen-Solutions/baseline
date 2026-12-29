@@ -1253,11 +1253,33 @@ export function readDiagnostics(storeDir) {
   }
 }
 
-export function writeDiagnostics(storeDir, payload) {
+export function writeDiagnostics(storeDir, payload, { merge = true } = {}) {
   const dir = path.resolve(storeDir);
   mkdirSync(dir, { recursive: true });
   const filePath = path.join(dir, DIAGNOSTICS_FILE_NAME);
-  writeFileSync(filePath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  const src = typeof payload?.source === 'string' && payload.source.trim() ? payload.source.trim() : null;
+  const incomingFindings = Array.isArray(payload?.findings) ? payload.findings : [];
+  let nextPayload = payload;
+  if (merge && src) {
+    const existing = readDiagnostics(dir);
+    const kept = (existing.findings || []).filter((f) => {
+      const fSrc = typeof f?.source === 'string' && f.source.trim() ? f.source.trim() : existing.source;
+      return fSrc !== src;
+    });
+    const mergedFindings = [...kept, ...incomingFindings].slice(0, 400);
+    const sources = Array.from(new Set([
+      ...mergedFindings.map((f) => (typeof f?.source === 'string' && f.source.trim() ? f.source.trim() : src)),
+      src,
+    ]));
+    nextPayload = {
+      version: 1,
+      updatedAt: payload?.updatedAt || new Date().toISOString(),
+      source: src,
+      sources,
+      findings: mergedFindings,
+    };
+  }
+  writeFileSync(filePath, JSON.stringify(nextPayload, null, 2) + '\n', 'utf8');
   return filePath;
 }
 

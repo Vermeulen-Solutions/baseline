@@ -17,7 +17,7 @@ export const PINNED_LENIS = 'lenis@1.3.28';
 export const PINNED_GSAP = 'gsap@3.15.1';
 export const PINNED_OGL = 'ogl@1.0.11';
 export const TESTED_INTERLUDE_COMMIT = '9754ce545a1528fdb73f7e10fdcceb29527d094f';
-export const IMPRESSION_SCRIPT_BUDGET_KB = 240;
+export const IMPRESSION_SCRIPT_BUDGET_KB = 260;
 export const IMPRESSION_WEBGL_SCRIPT_BUDGET_KB = 300;
 
 const VALID_TRANSITION_RE = /^[a-z0-9-]+$/;
@@ -1840,7 +1840,7 @@ const titleId = \`\${id}-title\`;
           position: absolute;
           inset-block-start: var(--spacing-content, 2rem);
           inset-inline-start: var(--spacing-container, 1.5rem);
-          z-index: 4;
+          z-index: var(--z-layer-4, 4);
         }
 
         .impression-scene__plate {
@@ -1855,20 +1855,20 @@ const titleId = \`\${id}-title\`;
         }
 
         .impression-scene__plate[data-plate="1"] {
-          z-index: 1;
+          z-index: var(--z-layer-1, 1);
           animation-name: impression-plate-first;
           animation-range: contain 0% contain 26%;
         }
 
         .impression-scene__plate[data-plate="2"] {
-          z-index: 2;
+          z-index: var(--z-layer-2, 2);
           animation-name: impression-plate-mid;
           animation-range: contain 28% contain 54%;
         }
 
         /* Non-overlapping ranges prevent brief double-caption collisions; plate 3 holds past 74%. */
         .impression-scene__plate[data-plate="3"] {
-          z-index: 3;
+          z-index: var(--z-layer-3, 3);
           animation-name: impression-plate-last;
           animation-range: contain 56% contain 74%;
         }
@@ -2017,7 +2017,7 @@ export function setupImpression(options = {}) {
   const actions = [];
   const warnings = [];
 
-  // Default scaffold: GSAP Astro runtime, FOUC-free head gate, and page-budget.json (scriptKB: 240, or 300 with --webgl).
+  // Default scaffold: GSAP Astro runtime, FOUC-free head gate, and page-budget.json (scriptKB: 260, or 300 with --webgl).
   writeOrPlan(actions, target, 'src/lib/motion.ts', MOTION_RUNTIME_TS, { apply, force });
   writeOrPlan(actions, target, 'src/components/MotionHead.astro', MOTION_HEAD_ASTRO, { apply, force });
 

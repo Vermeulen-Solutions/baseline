@@ -233,6 +233,27 @@
           pane,
         });
         stressIssues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px` });
+      } else {
+        // Also catch section-level horizontal overflow clipped behind html/body overflow-x: clip
+        let clippedSectionCount = 0;
+        for (const sec of document.querySelectorAll('main > section')) {
+          if (clippedSectionCount >= 2 || isDiagHidden(sec)) continue;
+          const scs = window.getComputedStyle(sec);
+          if (scs.overflowX === 'auto' || scs.overflowX === 'scroll') continue;
+          const secOverflow = Math.round(sec.scrollWidth - sec.clientWidth);
+          if (secOverflow > 4) {
+            clippedSectionCount += 1;
+            issues.push({
+              code: 'overflow',
+              severity: 'error',
+              label: `Section horizontal overflow +${secOverflow}px in ${labelFor(sec)} @ ${vw}px`,
+              detail: `+${secOverflow}px`,
+              selector: selectorFor(sec),
+              pane,
+            });
+            stressIssues.push({ code: 'overflow', label: `Section overflow +${secOverflow}px` });
+          }
+        }
       }
 
       let brokenImages = 0;

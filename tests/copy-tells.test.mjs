@@ -180,6 +180,22 @@ test('headings support both string and { level, text } objects and flag Title Ca
   assert.ok(frHits.includes(`title-case-heading "L'Atelier du Pain Artisanal"`));
   assert.ok(frHits.includes(`title-case-heading "Côte d'Or Vineyards"`));
   assert.ok(!frHits.some(t => t.includes('Les étapes')));
+
+  // Proper-noun entity names in h3+ list items (ampersand, parenthetical, or St./Dr. cues) are not false-flagged.
+  const entityHits = tells({
+    lang: 'en',
+    text: 'Programme list.',
+    headings: [
+      { level: 3, text: 'Klara Tobler & Basel String Consort' },
+      { level: 3, text: 'Lukas Haldimann (Buchla & Ribbon Mics)' },
+      { level: 3, text: 'St. Johann Acoustic Workshop' },
+      { level: 2, text: 'Why Our Concert Hall Matters Most' },
+    ],
+  });
+  assert.ok(!entityHits.some(t => t.includes('Klara Tobler')));
+  assert.ok(!entityHits.some(t => t.includes('Lukas Haldimann')));
+  assert.ok(!entityHits.some(t => t.includes('St. Johann')));
+  assert.ok(entityHits.includes('title-case-heading "Why Our Concert Hall Matters Most"'));
 });
 
 test('sentence-length monotony flags uniform >= 6 sentences and passes varied rhythm', () => {

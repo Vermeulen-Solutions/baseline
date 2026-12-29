@@ -201,9 +201,13 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
   // Typographic apostrophes and quotes read as plain ones, so one rule matches both.
   const plain = s => String(s ?? '').replace(/[‘’ʼ]/gu, "'").replace(/[“”]/gu, '"');
   const text = plain(raw);
-  const headings = rawHeadings
-    .map(h => plain(typeof h === 'string' ? h : h?.text ?? '').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+  const headingEntries = rawHeadings
+    .map(h => {
+      if (typeof h === 'string') return { level: null, text: plain(h).replace(/\s+/g, ' ').trim() };
+      return { level: Number.isInteger(h?.level) ? h.level : null, text: plain(h?.text ?? '').replace(/\s+/g, ' ').trim() };
+    })
+    .filter(h => Boolean(h.text));
+  const headings = headingEntries.map(h => h.text);
   const language = languageOf(lang);
   const allowed = new Set(allow.map(a => plain(a).toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean));
   const found = [];
@@ -240,11 +244,14 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
   if (copyright.length && Math.max(...copyright) < year) found.push({ tell: 'stale year', value: `© ${Math.max(...copyright)}`, count: 1, detail: `the copyright line is older than ${year}` });
   if (!language) return found;
 
-  // Title Case headings
+  // Title Case headings (skip proper-noun/entity titles in h3+ list items such as ensemble/event names with &, parentheses, or honorifics)
+  const ENTITY_NAME_CUE_RE = /(?:\s&\s|\([^)]+\)|\b(?:St|Ste|Dr|Mr|Mrs|Ms|Prof)\.\s)/u;
   const titleCaseHits = new Map();
-  for (const h of headings) {
+  for (const entryObj of headingEntries) {
+    const h = entryObj.text;
     const hLower = h.toLowerCase();
     if (allowed.has(hLower) || [...allowed].some(a => hLower.includes(a))) continue;
+    if (entryObj.level !== null && entryObj.level >= 3 && ENTITY_NAME_CUE_RE.test(h)) continue;
     if (isTitleCaseHeading(h)) {
       const entry = titleCaseHits.get(h) ?? { count: 0 };
       entry.count++;

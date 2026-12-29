@@ -13,7 +13,7 @@ Shape an `Opening: hero` screen around four linked beats so the headline, stage 
 
 ## Budgets, claims, and heading outline
 
-- **Lead copy budget (`<= 25` words):** keep supporting copy under the hero `<h1>` to at most 25 words on monumental openings so `390px` and `1440px` screens preserve visual breathing room and above-the-fold action clearance.
+- **Lead copy budget (`<= 25` words):** keep all `<p>` elements inside the hero `<section>` combined to at most 25 words on monumental openings (`audit:composition` `hero-copy` counts every `<p>` in the hero; render short eyebrows or micro-captions with `<span>` so `390px` and `1440px` screens preserve breathing room and above-the-fold action clearance).
 - **Zero rival-swap clichés:** test the `<h1>` and subheadline by substituting a competitor's name or neighboring town; rewrite any line that still holds unchanged from the `PRODUCT.md` fact sheet.
 - **Zero unverified claims:** keep unsourced superlatives (`#1`, `best-in-class`, `revolutionary`, `inégalé`), uncited speed/savings multipliers, and placeholder guarantees out of hero headlines and subheadlines (`check:quality` reports unverified claims and copy tells).
 - **Inspect the heading spine with `--copy-outline`:** after drafting or revising hero and section headings, run `npm run check:quality -- --base <preview origin> --copy-outline` to inspect the full `H1`–`H6` story progression across every route without opening each page manually.
