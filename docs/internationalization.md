@@ -151,6 +151,8 @@ export default defineConfig({
 > [!IMPORTANT]
 > Always set `prefixDefaultLocale: false`. If the default locale is prefixed (e.g. `/fr/`), the EmDash Admin UI (`/_emdash/admin`) and internal API endpoints can be incorrectly rewritten or blocked by Astro routing.
 
+On generated `static` and `static-sveltia` profiles, `site.language` in `src/config/site.ts` sets the default locale metadata, and localized route templates pass `language={Astro.currentLocale ?? 'fr'}` (or `lang="fr"`) directly to `<Base>` (`PageMetadata` in `src/lib/metadata.ts`) so `<html lang>`, JSON-LD `inLanguage`, and `og:locale` match each page's locale without duplicating the layout.
+
 ---
 
 ## 5. Querying and Rendering in Astro

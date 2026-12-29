@@ -303,8 +303,9 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
     } else if (status === 'unverified') {
       // A token that is simply absent is a contract gap, not a syntax problem (found in a real-site rehearsal).
       const absent = [[pair.fg, fgValue], [pair.bg, bgValue]].filter(([, value]) => !String(value ?? '').trim()).map(([name]) => name);
+      const missingHint = pair.id.startsWith('ground ') ? contrastHint(pair, allDefaults) : '';
       errors.push(absent.length
-        ? `Could not compute contrast (${pair.id}): missing token ${absent.join(' and ')}.`
+        ? `Could not compute contrast (${pair.id}): missing token ${absent.join(' and ')}.${missingHint}`
         : `Could not compute contrast (${pair.id}): unsupported color syntax for ${pair.fg} (${fgValue}) or ${pair.bg} (${bgValue}).`);
     }
   }
