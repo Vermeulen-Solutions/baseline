@@ -363,6 +363,23 @@ export function createHandoverPolicyPlugin(
       ? {
           entry: options.adminEntry,
           pages: [{ path: '/', label: text.navLabel, icon: 'lock', ...(navGroup ? { group: navGroup } : {}) }],
+          fieldWidgets: [
+            {
+              name: 'locked-text',
+              label: text.widgets.lockedTextLabel,
+              fieldTypes: ['string', 'slug', 'url', 'text'],
+            },
+            {
+              name: 'locked-choice',
+              label: text.widgets.lockedChoiceLabel,
+              fieldTypes: ['select', 'string'],
+            },
+            {
+              name: 'read-only',
+              label: text.widgets.readOnlyLabel,
+              fieldTypes: ['string', 'slug', 'url', 'text', 'number', 'integer', 'boolean', 'select', 'json'],
+            },
+          ],
         }
       : {},
   });

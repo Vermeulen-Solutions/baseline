@@ -208,6 +208,24 @@ export interface HandoverPolicyText {
   blockEditableFields: (fields: string) => string;
   draftOnlyHint: (sources: string) => string;
   draftOnlyActorsHint: (actors: string) => string;
+  chooseOption: string;
+  emptyFieldValue: string;
+  lockedFieldBadge: (minRole: string) => string;
+  lockedFieldNote: (minRole: string) => string;
+  adminEditableBadge: (minRole: string) => string;
+  draftWarningHeading: string;
+  draftWarningLead: string;
+  draftSlugPinnedWarning: (savedSlug: string, draftSlug: string, minRole: string) => string;
+  revertLockedButton: string;
+  revertSuccessNote: string;
+  revertStaleError: string;
+  revertReadOnlyError: string;
+  revertFailedError: string;
+  widgets: {
+    lockedTextLabel: string;
+    lockedChoiceLabel: string;
+    readOnlyLabel: string;
+  };
   roleNames: Readonly<Record<RoleName, string>>;
   reasons: {
     fieldLocked: (field: string, minRole: string) => string;
@@ -259,6 +277,24 @@ export const TEXT: HandoverPolicyText = {
   blockEditableFields: fields => `Editable fields: ${fields}`,
   draftOnlyHint: sources => `Draft-only guard active for: ${sources}.`,
   draftOnlyActorsHint: actors => `Draft-only accounts: ${actors}.`,
+  chooseOption: 'Choose an option',
+  emptyFieldValue: 'Not set',
+  lockedFieldBadge: minRole => `Locked (${minRole}+)`,
+  lockedFieldNote: minRole => `Managed by ${minRole}. Your role cannot edit this field.`,
+  adminEditableBadge: minRole => `${minRole}+ lock`,
+  draftWarningHeading: 'Locked changes detected',
+  draftWarningLead: 'Unsaved edits touch protected fields or sections. Revert the locked changes below to save your other copy and media edits.',
+  draftSlugPinnedWarning: (savedSlug, draftSlug, minRole) => `URL slug is locked to "${savedSlug}" (${minRole}+). Saving will discard "${draftSlug}" unless an ${minRole} updates it.`,
+  revertLockedButton: 'Revert locked changes',
+  revertSuccessNote: 'Locked changes reverted. Your unlocked edits were kept.',
+  revertStaleError: 'The form changed while reverting. Select Revert locked changes again.',
+  revertReadOnlyError: 'The editor is currently read-only.',
+  revertFailedError: 'Could not revert one or more locked fields automatically. Undo the locked field edit manually.',
+  widgets: {
+    lockedTextLabel: 'Locked text (role-gated)',
+    lockedChoiceLabel: 'Locked select (role-gated)',
+    readOnlyLabel: 'Read-only display (role-gated)',
+  },
   roleNames: {
     SUBSCRIBER: 'Subscriber',
     CONTRIBUTOR: 'Contributor',

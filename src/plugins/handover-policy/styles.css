@@ -15,14 +15,36 @@
   .site-handover-rule-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem; }
   .site-handover-badges { display: flex; flex-wrap: wrap; gap: .3rem; }
   .site-handover-badge { display: inline-flex; align-items: center; padding: .15rem .45rem; border: 1px solid var(--color-kumo-line); border-radius: .25rem; font-size: .75rem; color: var(--text-color-kumo-subtle); }
+  .site-handover-badge.is-locked { border-color: var(--color-kumo-accent); color: var(--text-color-kumo-default); font-weight: 500; }
   .site-handover-list { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; font-size: .825rem; }
   .site-handover-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem; }
   .site-handover-muted { color: var(--text-color-kumo-subtle); font-size: .8rem; }
   .site-handover-panel { container-type: inline-size; display: grid; gap: .6rem; font-size: .85rem; color: var(--text-color-kumo-default); line-height: 1.45; }
   .site-handover-panel h3 { margin: 0; font-size: .8rem; font-weight: 600; color: var(--text-color-kumo-subtle); }
+  .site-handover-panel p { margin: 0; }
   .site-handover-panel-section { display: grid; gap: .3rem; padding-top: .5rem; border-top: 1px solid var(--color-kumo-line); }
   .site-handover-panel-section:first-child { padding-top: 0; border-top: 0; }
-  .site-handover :is(a, button):focus-visible, .site-handover-panel :is(a, button):focus-visible { outline: 2px solid var(--color-kumo-accent); outline-offset: 2px; }
+  .site-handover-alert { display: grid; gap: .4rem; padding: .6rem .7rem; border: 1px solid var(--color-kumo-accent); border-radius: .375rem; background: var(--color-kumo-base); }
+  .site-handover-alert-title { font-size: .825rem; font-weight: 600; color: var(--text-color-kumo-default); }
+  .site-handover-alert-text, .site-handover-alert-slug { font-size: .775rem; color: var(--text-color-kumo-subtle); }
+  .site-handover-alert-slug { color: var(--text-color-kumo-default); font-weight: 500; }
+  .site-handover-alert-list { display: grid; gap: .2rem; margin: 0; padding-inline-start: var(--spacing-s, .95rem); font-size: .775rem; color: var(--text-color-kumo-default); }
+  .site-handover-revert-btn { justify-self: start; padding: .35rem .65rem; border: 1px solid var(--color-kumo-accent); border-radius: .3rem; background: var(--color-kumo-base); color: var(--text-color-kumo-default); font: inherit; font-size: .775rem; font-weight: 600; cursor: pointer; }
+  @media (hover: hover) {
+    .site-handover-revert-btn:hover { background: var(--color-kumo-tint, var(--color-kumo-base)); }
+  }
+  .site-handover-feedback { padding: .4rem .55rem; border: 1px solid var(--color-kumo-line); border-radius: .3rem; font-size: .775rem; color: var(--text-color-kumo-subtle); }
+  .site-handover-feedback.is-error { border-color: var(--color-kumo-accent); color: var(--text-color-kumo-default); }
+  .site-handover-field { container-type: inline-size; display: grid; gap: .35rem; color: var(--text-color-kumo-default); }
+  .site-handover-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; }
+  .site-handover-field :is(label, .site-handover-field-label) { font-size: .875rem; font-weight: 500; }
+  .site-handover-field :is(input, textarea, select) { width: 100%; padding: .5rem .6rem; border: 1px solid var(--color-kumo-line); border-radius: .375rem; background: var(--color-kumo-base); color: inherit; font: inherit; }
+  .site-handover-field.is-locked :is(input, textarea, select) { color: var(--text-color-kumo-subtle); cursor: not-allowed; opacity: .88; }
+  .site-handover-readonly-box { display: block; width: 100%; padding: .5rem .6rem; border: 1px dashed var(--color-kumo-line); border-radius: .375rem; background: var(--color-kumo-base); color: var(--text-color-kumo-subtle); font-size: .875rem; overflow-wrap: anywhere; }
+  .site-handover-field-note { margin: 0; font-size: .775rem; color: var(--text-color-kumo-subtle); }
+  .site-handover :is(a, button):focus-visible,
+  .site-handover-panel :is(a, button):focus-visible,
+  .site-handover-field :is(input, textarea, select):focus-visible { outline: 2px solid var(--color-kumo-accent); outline-offset: 2px; }
   @container (max-width: 34rem) {
     .site-handover-dl { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
     .site-handover-dl dd { margin-bottom: .35rem; }
