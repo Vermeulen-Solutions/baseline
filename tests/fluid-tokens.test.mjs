@@ -2,11 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import postcss from 'postcss';
 import {
-  AESTHETIC_LANES, TYPE_SCALE_RATIOS, applyTokenOverrides, auditDesignTokens,
-  buildFluidClamp, diagnoseFluidToken, evaluateFluidClamp, generateSpaceScale,
+  AESTHETIC_LANES, DARK_FIRST_LANE_SEEDS, TYPE_SCALE_RATIOS, applyTokenOverrides, auditDesignTokens,
+  buildFluidClamp, diagnoseFluidToken, evaluateFluidClamp, generateSeededPalette, generateSpaceScale,
   generateTypeScale, isDisplayTextToken, parseFluidClamp, validateClampToken,
 } from '../scripts/design-system.mjs';
+
+function stripSiteGroundsAndPalettes(css) {
+  const root = postcss.parse(css);
+  root.walkRules(rule => {
+    if (/\[data-(?:ground|palette)\s*=/.test(rule.selector)) {
+      rule.remove();
+    }
+  });
+  return root.toString();
+}
 
 const close = (actual, expected, tolerance = 0.002) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected} (tolerance ${tolerance})`);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -70,13 +81,25 @@ test('all generated scales interpolate requested bounds monotonically within rou
 
 test('authored presets retain their own transition domains and diagnostic samples', () => {
   const rawCss = readFileSync('src/styles/global.css', 'utf8');
-  const clientDisplayCss = applyTokenOverrides(rawCss, {
+  const siteAudit = auditDesignTokens(rawCss);
+  assert.equal(siteAudit.valid, true, siteAudit.errors.join('\n'));
+
+  // Site-authored [data-ground="<name>"] and [data-palette="<name>"] blocks are audited on rawCss
+  // above against the site's own polarity; isolate them before sweeping all built-in light/dark lanes.
+  const laneBaseCss = stripSiteGroundsAndPalettes(rawCss);
+  const clientDisplayCss = applyTokenOverrides(laneBaseCss, {
     theme: { '--text-display-hero': 'clamp(3rem, 9.2cqi, 7.5rem)' },
   });
-  for (const css of [rawCss, clientDisplayCss]) {
+  for (const css of [laneBaseCss, clientDisplayCss]) {
     for (const lane of Object.keys(AESTHETIC_LANES)) {
-      const audit = auditDesignTokens(applyTokenOverrides(css, lane));
+      const lightApplied = applyTokenOverrides(css, lane);
+      const audit = auditDesignTokens(lightApplied);
       assert.equal(audit.valid, true, audit.errors.join('\n'));
+      const darkSeed = DARK_FIRST_LANE_SEEDS[lane] ?? DARK_FIRST_LANE_SEEDS.neutral;
+      const darkAudit = auditDesignTokens(
+        applyTokenOverrides(lightApplied, generateSeededPalette({ ...darkSeed, darkFirst: true })),
+      );
+      assert.equal(darkAudit.valid, true, darkAudit.errors.join('\n'));
       assert.equal(audit.fluid.tokens.length, Object.keys(audit.tokens.theme).filter(key => key.startsWith('--text-step-') || isDisplayTextToken(key) || key.startsWith('--spacing-')).length);
       assert.ok(audit.fluid.tokens.length >= 12);
       for (const token of audit.fluid.tokens) {
@@ -174,7 +197,7 @@ test('text tokens above 2.5 x their minimum fail unless a reviewed exception pre
   // An older stylesheet (no --text-step-3, no strict theme) gets a warning instead of a failure.
   // Windows checkouts with core.autocrlf=true read the stylesheet with CRLF line endings.
   // A site whose tokens were initialised for a client already has the strict theme; drop it too.
-  const withoutStep3 = wide.replace(/\t--text-step-3: [^;]+;\r?\n/, '').replace(/^\s*--(?:color|text|radius|shadow)-\*: initial;\r?\n/gm, '');
+  const withoutStep3 = wide.replace(/^[ \t]*--text-step-3:\s*[^;]+;\r?\n/m, '').replace(/^\s*--(?:color|text|radius|shadow)-\*: initial;\r?\n/gm, '');
   assert.notEqual(withoutStep3, wide);
   const older = auditDesignTokens(withoutStep3);
   assert.equal(older.valid, true, older.errors.join('\n'));
@@ -242,5 +265,62 @@ test('optional --text-display* tokens are exempt from MAX_TEXT_RATIO and allow c
     assert.ok(validateClampToken('--text-display-hero', bad), `Expected error for ${bad}`);
     const invalidCss = applyTokenOverrides(css, { theme: { '--text-display-hero': bad } });
     assert.equal(auditDesignTokens(invalidCss).valid, false, `Audit must reject ${bad}`);
+  }
+});
+
+test('dark-first stylesheets with dark and daylight [data-ground] rules enforce action + on-action contrast and survive lane preset sweeps', () => {
+  const baseCss = stripSiteGroundsAndPalettes(readFileSync('src/styles/global.css', 'utf8'));
+  const darkFirstBase = applyTokenOverrides(
+    applyTokenOverrides(baseCss, 'technical-systems'),
+    generateSeededPalette({ ...DARK_FIRST_LANE_SEEDS['technical-systems'], darkFirst: true }),
+  );
+
+  // 1. Dark ground inherits dark-first bright --color-action; daylight ground sets --ground-action + --ground-on-action.
+  const validDarkSiteCss = `${darkFirstBase}
+@layer base {
+  [data-ground="obsidian"] {
+    --ground-bg: oklch(15% 0.02 250);
+    --ground-text: oklch(95% 0.008 250);
+    --ground-scheme: dark;
+  }
+  [data-ground="paper"] {
+    --ground-bg: oklch(96% 0.012 85);
+    --ground-text: oklch(20% 0.02 60);
+    --ground-action: oklch(40% 0.14 250);
+    --ground-on-action: oklch(99% 0.004 250);
+    --ground-scheme: light;
+  }
+}
+`;
+  const validReport = auditDesignTokens(validDarkSiteCss);
+  assert.equal(validReport.valid, true, validReport.errors.join('\n'));
+  assert.equal(validReport.contrast.find(p => p.id === 'ground obsidian:action-on-ground')?.status, 'pass');
+  assert.equal(validReport.contrast.find(p => p.id === 'ground paper:action-on-ground')?.status, 'pass');
+  assert.equal(validReport.contrast.find(p => p.id === 'ground paper:on-action-on-action')?.status, 'pass');
+
+  // 2. Omitting --ground-on-action when darkening --ground-action on a dark-first site is caught by on-action-on-action.
+  const missingOnActionCss = `${darkFirstBase}
+@layer base {
+  [data-ground="paper-broken"] {
+    --ground-bg: oklch(96% 0.012 85);
+    --ground-text: oklch(20% 0.02 60);
+    --ground-action: oklch(38% 0.14 250);
+    --ground-scheme: light;
+  }
+}
+`;
+  const brokenReport = auditDesignTokens(missingOnActionCss);
+  assert.equal(brokenReport.valid, false);
+  const onActionErr = brokenReport.errors.find(e => e.includes('ground paper-broken:on-action-on-action'));
+  assert.ok(onActionErr, `Expected ground paper-broken:on-action-on-action failure, got:\n${brokenReport.errors.join('\n')}`);
+  assert.match(onActionErr, /--ground-action and --ground-on-action/);
+
+  // 3. Switching a dark-first stylesheet back to every light-first Aesthetic Lane rebalances color-scheme and --color-subtle cleanly.
+  const strippedFromDarkSite = stripSiteGroundsAndPalettes(validDarkSiteCss);
+  for (const lane of Object.keys(AESTHETIC_LANES)) {
+    const switched = applyTokenOverrides(strippedFromDarkSite, lane);
+    const switchedAudit = auditDesignTokens(switched);
+    assert.equal(switchedAudit.valid, true, `Switching dark-first -> ${lane} failed:\n${switchedAudit.errors.join('\n')}`);
+    assert.match(switched, /:root\s*\{[^}]*color-scheme:\s*light;/);
   }
 });

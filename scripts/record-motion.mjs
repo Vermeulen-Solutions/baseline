@@ -417,8 +417,11 @@ export async function record(rawOptions) {
         }
       }
 
-      // Freeze wall-clock drift so every frame seeks deterministically to its exact timestamp.
+      // Freeze wall-clock drift (including WebGL ShaderSurface & AmbientVideo rAF loops) so every frame seeks deterministically to its exact timestamp.
       await page.evaluate(() => {
+        document.documentElement.dataset.baselineMotionPaused = 'true';
+        window.dispatchEvent(new CustomEvent('baseline:motion-pause', { detail: { paused: true } }));
+        try { window.smoothScroll?.stop?.(); } catch {}
         window.__baselineMotion?.gsap?.globalTimeline?.pause?.();
         window.gsap?.globalTimeline?.pause?.();
         if (typeof document.getAnimations === 'function') {
@@ -433,11 +436,15 @@ export async function record(rawOptions) {
           try { window.smoothScroll?.stop?.(); } catch {}
           const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const targetY = maxScroll * (progressPct / 100);
+          try { window.smoothScroll?.scrollTo?.(targetY, { immediate: true, force: true }); } catch {}
           window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
           window.__baselineMotion?.gsap?.globalTimeline?.time?.(timeSec);
           window.gsap?.globalTimeline?.time?.(timeSec);
-          window.__baselineMotion?.ScrollTrigger?.update?.();
-          window.ScrollTrigger?.update?.();
+          const stApi = window.__baselineMotion?.ScrollTrigger || window.ScrollTrigger;
+          stApi?.update?.();
+          for (const st of stApi?.getAll?.() ?? []) {
+            try { st.getTween?.()?.progress?.(1); } catch {}
+          }
           if (typeof document.getAnimations === 'function') {
             for (const anim of document.getAnimations()) {
               try {

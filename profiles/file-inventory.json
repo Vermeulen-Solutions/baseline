@@ -1813,6 +1813,11 @@
       "static": "omit-until-explicitly-allowlisted",
       "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
+    "tests/shader-motion-foundation-e2e.test.mjs": {
+      "disposition": "maintainer-only",
+      "static": "omit-until-explicitly-allowlisted",
+      "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
+    },
     "tests/design-review-client.test.mjs": {
       "disposition": "maintainer-only",
       "static": "omit-until-explicitly-allowlisted",

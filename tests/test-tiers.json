@@ -579,6 +579,10 @@
     "tier": "unit",
     "reason": "AmbientVideo, ShaderSurface WebGL2/WebGL1 shader runtime, token color conversion, and IndexList floating preview contracts with mocked GL; no browser"
   },
+  "shader-motion-foundation-e2e.test.mjs": {
+    "tier": "unit",
+    "reason": "behaviours.ts error isolation, ShaderSurface tall-page wipe and reduced-motion observers, setup:impression PinnedScene/PageCurtain and live-product CSS guardrails, and optional Chromium WebGL pixel + lifecycle E2E checks"
+  },
   "mega-menu.test.mjs": {
     "tier": "unit",
     "reason": "MegaMenu WAI-ARIA Disclosure Navigation labels, safe-triangle geometry, viewport-clamped panel positioning, controller state machine, View Transitions teardown, and strict CSS guardrails; no browser"

@@ -1380,6 +1380,13 @@ function installMotionCollector() {
     running: true,
   };
 
+  const isStaticShaderHost = (shaderHost) => {
+    if (!shaderHost) return false;
+    if (document.documentElement?.dataset?.baselineMotionPaused === 'true') return true;
+    if (shaderHost.dataset?.shaderReduced === 'static' || shaderHost.dataset?.shaderBypass === 'edit') return true;
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  };
+
   const sampleGpuSurfaces = (nowTs) => {
     let activeWebgl = 0;
     for (const c of document.querySelectorAll('canvas')) {
@@ -1389,7 +1396,8 @@ function installMotionCollector() {
       if (effectiveOpacity(c) <= 0.05) continue;
       const lastDraw = activeDrawCanvases.get(c);
       const shaderHost = c.closest('[data-shader-surface]');
-      if ((lastDraw !== undefined && nowTs - lastDraw <= 240) || shaderHost?.dataset?.shaderReady === 'true') {
+      const shaderAnimating = shaderHost?.dataset?.shaderReady === 'true' && !isStaticShaderHost(shaderHost);
+      if ((lastDraw !== undefined && nowTs - lastDraw <= 240) || shaderAnimating) {
         activeWebgl += 1;
       }
     }
@@ -1420,7 +1428,8 @@ function installMotionCollector() {
       if (!canvas || !webglCanvases.has(canvas)) return false;
       const lastDraw = activeDrawCanvases.get(canvas);
       if (lastDraw !== undefined && performance.now() - lastDraw <= 600) return true;
-      return canvas.closest('[data-shader-surface]')?.dataset?.shaderReady === 'true';
+      const shaderHost = canvas.closest('[data-shader-surface]');
+      return shaderHost?.dataset?.shaderReady === 'true' && !isStaticShaderHost(shaderHost);
     },
     captureBefore() {
       if (!state.beforeMount.length) state.beforeMount = captureAboveFold();
