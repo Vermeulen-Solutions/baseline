@@ -4,7 +4,7 @@
         this.state.drawerOpen = Boolean(open);
         this.els.drawer.hidden = true;
         if (this.state.drawerOpen) {
-          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'notes' }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:open-rail', tab: 'notes' });
         }
         return;
       }
@@ -26,7 +26,7 @@
         this.state.tunerOpen = Boolean(open);
         this.els.tuner.hidden = true;
         if (this.state.tunerOpen) {
-          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'design' }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:open-rail', tab: 'design' });
           this._postTunerData();
         }
         return;
@@ -393,15 +393,13 @@
       if (this._shellHosted) {
         this._setPickMode(false);
         this._layoutTargetBoxes();
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:comment-draft',
-            draft: this.state.draft,
-            title: shortSrc ? `${selector} · ${shortSrc}` : selector,
-            ...(prefillText ? { prefillText } : {}),
-            ...(diagnosticCode ? { diagnosticCode } : {}),
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:comment-draft',
+          draft: this.state.draft,
+          title: shortSrc ? `${selector} · ${shortSrc}` : selector,
+          ...(prefillText ? { prefillText } : {}),
+          ...(diagnosticCode ? { diagnosticCode } : {}),
+        });
         return;
       }
       this.els.composerTarget.textContent = shortSrc ? `${selector} · ${shortSrc}` : selector;
@@ -491,7 +489,7 @@
         this.state.sendOpen = Boolean(open);
         this.els.sendPopover.hidden = true;
         if (this.state.sendOpen) {
-          try { window.parent.postMessage({ type: 'baseline-review:open-rail', tab: 'notes', focusSend: true }, window.location.origin); } catch {}
+          this._postToShell({ type: 'baseline-review:open-rail', tab: 'notes', focusSend: true });
         }
         return;
       }

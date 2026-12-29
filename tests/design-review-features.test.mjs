@@ -65,6 +65,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
 
   const server = createReviewServer({ dir: htmlDir, port: 0, store: storePath });
   const { spawn } = await import('node:child_process');
+  const spawnedChildren = [];
   try {
     await new Promise((resolve) => server.on('listening', resolve));
     const { port } = server.address();
@@ -84,6 +85,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     let waiterExited = false;
     let waiterOut = '';
     const waiter = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    spawnedChildren.push(waiter);
     waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
     waiter.on('exit', () => { waiterExited = true; });
 
@@ -147,6 +149,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     // 4. Text-mode wait wakes on remix Generate now and names only the dispatched remix comment
     let textOut = '';
     const textWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    spawnedChildren.push(textWaiter);
     textWaiter.stdout.on('data', (chunk) => { textOut += chunk; });
     await waitForWaitListening(storePath);
 
@@ -224,6 +227,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     // 6. If a newly dispatched Generate now is dismissed before wait polls, wait must NOT re-dispatch older pre-wait variant requests.
     let transientWaitExited = false;
     const transientWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '3'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    spawnedChildren.push(transientWaiter);
     transientWaiter.on('exit', () => { transientWaitExited = true; });
     await waitForWaitListening(storePath);
     const transientRes = await fetch(`${base}/__review/comments`, {
@@ -249,6 +253,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     assert.equal(transientWaitExited, false, 'wait must not wake with stale pre-wait variant requests when a transient Generate now was already dismissed');
     await stopChildProcess(transientWaiter);
   } finally {
+    await Promise.all(spawnedChildren.map((child) => stopChildProcess(child)));
     server.closeAllConnections?.();
     server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -2517,7 +2522,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => {
         const txt = document.getElementById('focal-coord')?.textContent || '';
         const m = /focus="(\d+)% (\d+)%"/.exec(txt);
-        return Boolean(m && Number(m[1]) >= 70 && Number(m[2]) >= 60);
+        if (!(m && Number(m[1]) >= 70 && Number(m[2]) >= 60)) return false;
+        const deskPos = document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('weak-img')?.style?.objectPosition || '';
+        const phonePos = document.getElementById('dual-frame-phone')?.contentDocument?.getElementById('weak-img')?.style?.objectPosition || '';
+        return Boolean(deskPos && deskPos === phonePos);
       });
       const syncedPos = await page.evaluate(() => ({
         desk: document.getElementById('dual-frame-desktop').contentDocument.getElementById('weak-img').style.objectPosition,
@@ -4554,8 +4562,20 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       }, undefined, { timeout: 10000 });
       await page.click('#diag-btn');
       await page.waitForSelector('#diag-pop:not([hidden])');
-      // Wait past the post-mount settle diagnostics check so any delayed false positives would have fired
-      await page.waitForTimeout(600);
+      await settleLayoutFrames(page);
+      await page.evaluate(async () => {
+        const frames = [document.getElementById('dual-frame-desktop'), document.getElementById('dual-frame-phone')];
+        await Promise.all(frames.map((f) => new Promise((resolve) => {
+          const onMsg = (ev) => {
+            if (ev.source === f.contentWindow && ev.data?.type === 'baseline-review:diagnostics') {
+              window.removeEventListener('message', onMsg);
+              resolve();
+            }
+          };
+          window.addEventListener('message', onMsg);
+          f.contentWindow.postMessage({ type: 'baseline-review:cmd', action: 'run-diagnostics' }, window.location.origin);
+        })));
+      });
       const cleanDiag = await page.evaluate(() => ({
         level: document.getElementById('diag-btn')?.dataset.level || '',
         btnText: document.getElementById('diag-btn')?.textContent?.trim() || '',

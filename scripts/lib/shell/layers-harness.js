@@ -960,18 +960,6 @@
       }
     } catch {}
   };
-
-  window.addEventListener('message', (event) => {
-    if (event.origin !== window.location.origin) return;
-    const d = event.data;
-    if (!d || d.type !== 'baseline-review:outline') return;
-    latestRouteOutline = {
-      route: d.route || '',
-      headings: Array.isArray(d.headings) ? d.headings : [],
-      controls: Array.isArray(d.controls) ? d.controls : [],
-    };
-    if (harnessContent) renderHarnessContext(reviewContext);
-  });
   if (harnessRefresh) harnessRefresh.addEventListener('click', () => loadReviewContext());
   loadReviewContext();
   const renderInsertAnchorSelect = () => {

@@ -936,6 +936,10 @@ test('showcase ceiling rules: STUDIO_LEVEL retired on impression, [data-z-sandwi
   assert.ok(impressionGap.every((m) => m.studio === null), 'STUDIO_LEVEL is null across all gap measures on impression');
   assert.ok(impressionGap.every((m) => m.short === false), '148-element showcase page matching 165-180-element references is not marked short');
 
+  const customGap = assessAgainst(restrainedCraft, kineticRefs, { studio: true, tier: 'custom' });
+  assert.ok(customGap.every((m) => m.studio === null), 'STUDIO_LEVEL is null across all gap measures on custom');
+  assert.ok(customGap.every((m) => m.short === false), 'custom 2.5D/WebGL page is compared strictly against selected references');
+
   // 2. [data-z-sandwich] exempts >= 72px display monuments (including light-serif / tracked wordmarks with ~9% ink density)
   // when >= 35% of the span stays uncovered, while flagging 100% buried, > 65% occluded, < 72px, or unmarked text.
   const sandwichThinSerifOk = coveredText(

@@ -274,7 +274,10 @@
         }
         continue;
       }
-      const selector = typeof item.selector === 'string' && item.selector.trim() ? item.selector.trim().slice(0, 200) : (varName ? ':root' : 'body');
+      const rawSelector = typeof item.selector === 'string' && item.selector.trim()
+        ? item.selector
+        : (typeof item.targetSelector === 'string' && item.targetSelector.trim() ? item.targetSelector : '');
+      const selector = rawSelector ? rawSelector.trim().slice(0, 200) : (property.startsWith('--') ? ':root' : 'body');
       let targetEl = null;
       try { targetEl = document.querySelector(selector); } catch { targetEl = null; }
       if (!targetEl) continue;

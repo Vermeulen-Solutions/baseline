@@ -822,6 +822,9 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     .canvas-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #090d16; }
     .direct-overlay { position: relative; z-index: 1; color: #f8fafc; }
     .bad-scrim { position: relative; z-index: 1; background: #f8fafc; color: #cbd5e1; padding: 12px; }
+    .sticky-track { position: relative; min-height: 180vh; background: #f7f4ec; }
+    .sticky-stage { position: sticky; top: 0; min-height: 90vh; display: grid; align-items: end; padding: 32px; }
+    .after-sticky { padding: 32px; background: #f7f4ec; }
   </style>
 </head>
 <body>
@@ -843,6 +846,13 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <canvas width="600" height="180"></canvas>
       <p class="bad-scrim">Low-contrast text on an opaque light scrim over canvas</p>
     </div>
+    <section class="sticky-track">
+      <div class="sticky-stage"><h2>Sticky scroll-runway stage</h2></div>
+    </section>
+    <section class="after-sticky">
+      <h2>Same-ground section after sticky runway</h2>
+      <p>Should not trigger empty-band across the sticky stage scroll runway.</p>
+    </section>
   </main>
 </body>
 </html>`;
@@ -867,6 +877,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(contrastHits.some((i) => i.sig.includes('direct-overlay')), false, 'Un-scrimmed text over <canvas> must be skipped as media underlay, not mis-scored against body');
       assert.ok(contrastHits.some((i) => i.sig.includes('p.bad-scrim')), 'Opaque scrim over <canvas> must still be contrast-checked');
       assert.ok(res.notChecked.some((n) => n.check === 'low-contrast' && n.reason === 'text sits over a canvas or media underlay'));
+      const emptyBandHits = res.entries.filter((i) => i.kind === 'empty-band');
+      assert.equal(emptyBandHits.some((i) => i.sig.includes('sticky-track')), false, 'Sticky scroll-runway stage must not false-positive as empty-band on same-ground handoff');
     } finally {
       server.closeAllConnections?.();
       server.close();

@@ -710,6 +710,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           <body>
             ${buildStage('rm-photo', 'glass', { withPhoto: true })}
             ${buildStage('rm-atmo', 'wash', { withPhoto: false })}
+            ${buildStage('rm-wipe', 'wipe', { withPhoto: false })}
             <script type="module">
               ${shaderJs}
               const photoHost = document.getElementById('rm-photo');
@@ -718,10 +719,13 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
               const origGet = photoCanvas.getContext.bind(photoCanvas);
               photoCanvas.getContext = (...a) => { photoCtxCalls += 1; return origGet(...a); };
               mountShaderSurface(photoHost, { preset: 'glass', hasImage: true });
-              window.__rmPhotoCtxCalls = photoCtxCalls;
+              window.__getRmPhotoCtxCalls = () => photoCtxCalls;
 
               const atmoHost = document.getElementById('rm-atmo');
               mountShaderSurface(atmoHost, { preset: 'wash', hasImage: false });
+
+              const wipeHost = document.getElementById('rm-wipe');
+              mountShaderSurface(wipeHost, { preset: 'wipe', hasImage: false });
             </script>
           </body>
         </html>`);
@@ -745,7 +749,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         await new Promise((r) => setTimeout(r, 60));
         const resizedLuma = sampleCenterLuma();
         return {
-          photoCtxCalls: window.__rmPhotoCtxCalls,
+          photoCtxCalls: window.__getRmPhotoCtxCalls(),
           photoReducedAttr: document.getElementById('rm-photo').dataset.shaderReduced,
           darkLuma,
           lightLuma,
@@ -757,6 +761,41 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.equal(rmCheck.photoReducedAttr, 'static');
       assert.ok(rmCheck.lightLuma > rmCheck.darkLuma + 80, `reduced-motion theme switch must repaint dark->light ground (${rmCheck.darkLuma} -> ${rmCheck.lightLuma})`);
       assert.ok(rmCheck.resizedWidth >= 360 && rmCheck.resizedLuma > 120, 'reduced-motion ResizeObserver repaints resized canvas');
+
+      // Reversible reduced-motion toggle: switching reducedMotion -> no-preference dynamically hydrates photo WebGL + texture,
+      // and toggling Studio Shell baseline:reduced-motion ON settles photo back to static and wipe back to 0.5 rest frame!
+      await rmPage.emulateMedia({ reducedMotion: 'no-preference' });
+      const rmRehydrated = await rmPage.evaluate(async () => {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const photoHost = document.getElementById('rm-photo');
+        const wipeHost = document.getElementById('rm-wipe');
+        const hydratedCalls = window.__getRmPhotoCtxCalls();
+        const hydratedReducedAttr = photoHost.dataset.shaderReduced || null;
+        const hydratedTexReady = photoHost.dataset.shaderTextureReady || null;
+
+        document.documentElement.dataset.baselineReducedMotion = 'true';
+        window.dispatchEvent(new CustomEvent('baseline:reduced-motion', { detail: { reduced: true } }));
+        await new Promise((r) => requestAnimationFrame(r));
+        const shellReducedAttr = photoHost.dataset.shaderReduced || null;
+        const wipeCanvas = wipeHost.querySelector('canvas');
+        const wgl = wipeCanvas.getContext('webgl2') || wipeCanvas.getContext('webgl');
+        const leftPx = new Uint8Array(4);
+        const rightPx = new Uint8Array(4);
+        wgl.readPixels(8, Math.floor(wipeCanvas.height / 2), 1, 1, wgl.RGBA, wgl.UNSIGNED_BYTE, leftPx);
+        wgl.readPixels(wipeCanvas.width - 8, Math.floor(wipeCanvas.height / 2), 1, 1, wgl.RGBA, wgl.UNSIGNED_BYTE, rightPx);
+        return {
+          hydratedCalls,
+          hydratedReducedAttr,
+          hydratedTexReady,
+          shellReducedAttr,
+          wipeSplitDiff: Math.abs(leftPx[0] - rightPx[0]) + Math.abs(leftPx[1] - rightPx[1]) + Math.abs(leftPx[2] - rightPx[2]),
+        };
+      });
+      assert.ok(rmRehydrated.hydratedCalls >= 1, 'disabling reduced-motion dynamically hydrates photo WebGL context');
+      assert.equal(rmRehydrated.hydratedReducedAttr, null);
+      assert.equal(rmRehydrated.hydratedTexReady, 'true', 'disabling reduced-motion uploads poster photo texture');
+      assert.equal(rmRehydrated.shellReducedAttr, 'static', 'Studio Shell baseline:reduced-motion returns photo shader to static poster');
+      assert.ok(rmRehydrated.wipeSplitDiff > 8, `atmospheric wipe settles to 50% split frame under baseline:reduced-motion (diff=${rmRehydrated.wipeSplitDiff})`);
       await rmCtx.close();
 
       assert.deepEqual(pageErrors, [], `Chromium ShaderSurface E2E runtime errors: ${pageErrors.join('; ')}`);
@@ -780,7 +819,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       // Extract @property --ground-* and [data-ground] / .btn rules without @import "tailwindcss".
       const propertyLines = globalCss.match(/@property --ground-[^\n]+/g)?.join('\n') ?? '';
       const groundSlice = globalCss.slice(
-        globalCss.indexOf(':where(:root:not([data-ground]))'),
+        globalCss.indexOf('/* Named grounds:'),
         globalCss.indexOf('/* Root-level daylight/dark mode'),
       );
       const btnSlice = globalCss.slice(
@@ -937,9 +976,22 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
             const heightStep1 = stage.getBoundingClientRect().height;
             const p0VisAfter = getComputedStyle(p0).visibility;
 
-            // 3. [data-ground] --ground-action remaps .btn on paper and does NOT leak into nested-dark ground!
+            // 3. [data-ground] --ground-action remaps .btn on paper, does NOT leak into nested-dark ground,
+            // AND root <html data-ground="..."> preserves :root --color-action when --ground-action is omitted!
             const paperBtnStyle = getComputedStyle(document.getElementById('btn-paper'));
             const nestedBtnStyle = getComputedStyle(document.getElementById('btn-nested'));
+            const prevTransition = cta1.style.transition;
+            cta1.style.transition = 'none';
+            document.documentElement.setAttribute('data-ground', 'nested-dark');
+            const rootGroundNoActionBtn = getComputedStyle(cta1);
+            const rootGroundNoActionBg = rootGroundNoActionBtn.backgroundColor;
+            const rootGroundNoActionColor = rootGroundNoActionBtn.color;
+            document.documentElement.setAttribute('data-ground', 'paper');
+            const rootGroundWithActionBtn = getComputedStyle(cta1);
+            const rootGroundWithActionBg = rootGroundWithActionBtn.backgroundColor;
+            const rootGroundWithActionColor = rootGroundWithActionBtn.color;
+            document.documentElement.removeAttribute('data-ground');
+            cta1.style.transition = prevTransition;
 
             return {
               hdrBottom,
@@ -955,6 +1007,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
               paperColor: paperBtnStyle.color,
               nestedBg: nestedBtnStyle.backgroundColor,
               nestedColor: nestedBtnStyle.color,
+              rootGroundNoActionBg,
+              rootGroundNoActionColor,
+              rootGroundWithActionBg,
+              rootGroundWithActionColor,
             };
           });
 
@@ -971,6 +1027,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           assert.equal(checks.paperColor, 'rgb(252, 250, 246)', '[data-ground="paper"] --ground-on-action remaps .btn ink');
           assert.equal(checks.nestedBg, 'rgb(110, 190, 255)', 'nested [data-ground] without --ground-action resets to root --color-action without inheritance leak');
           assert.equal(checks.nestedColor, 'rgb(16, 20, 28)');
+          assert.equal(checks.rootGroundNoActionBg, 'rgb(110, 190, 255)', '<html data-ground="nested-dark"> without --ground-action must preserve :root --color-action');
+          assert.equal(checks.rootGroundNoActionColor, 'rgb(16, 20, 28)');
+          assert.equal(checks.rootGroundWithActionBg, 'rgb(32, 84, 182)', '<html data-ground="paper"> with --ground-action must remap body .btn background');
+          assert.equal(checks.rootGroundWithActionColor, 'rgb(252, 250, 246)');
         } finally {
           await browser.close();
         }

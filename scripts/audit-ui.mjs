@@ -589,6 +589,24 @@ function bandBlocks() {
       const painted = ['Top', 'Right', 'Bottom', 'Left'].some(k => edge(cs, k)) || cs.backgroundImage !== 'none' || (alpha(cs.backgroundColor) > 0 && cs.backgroundColor !== own) || (cs.boxShadow !== 'none' && !/^(rgba\(0, 0, 0, 0\)|transparent)/.test(cs.boxShadow));
       if (media.test(n.tagName) || painted) take(n.getBoundingClientRect());
     }
+    // A sticky/pinned scroll-runway stage (position: sticky viewport riding a taller scroll track,
+    // PinnedScene.astro, or GSAP .pin-spacer / [data-pinned]) occupies the bottom of its track as the
+    // visitor scrolls through it; counting its rest-scroll runway as an empty band false-positives on same-ground handoffs.
+    if (top !== Infinity) {
+      const blockRect = block.getBoundingClientRect();
+      const stickyRects = [...block.querySelectorAll('*')]
+        .filter(el => {
+          const ecs = getComputedStyle(el);
+          if (ecs.position !== 'sticky' || ecs.display === 'none' || ecs.visibility === 'hidden') return false;
+          const er = el.getBoundingClientRect();
+          return er.height >= innerHeight * 0.45 && blockRect.height >= er.height * 1.15;
+        })
+        .map(el => el.getBoundingClientRect());
+      if (stickyRects.length || block.classList.contains('pin-spacer') || block.hasAttribute('data-pinned')) {
+        for (const sr of stickyRects) top = Math.min(top, sr.top + scrollY);
+        bottom = Math.max(bottom, blockRect.bottom + scrollY - (parseFloat(s.paddingBottom) || 0));
+      }
+    }
     // Sections often share their classes: the first heading tells the joins apart.
     const heading = block.querySelector('h1, h2, h3, h4')?.textContent.trim().replace(/\s+/g, ' ').slice(0, 24);
     return { sig: block.tagName.toLowerCase() + [...block.classList].slice(0, 2).map(c => '.' + c).join('') + (heading ? ` "${heading}"` : ''), top: top === Infinity ? null : top, bottom: top === Infinity ? null : bottom, ground: own, edgeTop: edge(s, 'Top'), edgeBottom: edge(s, 'Bottom'), pause: block.hasAttribute('data-pause'), ignored: !!block.closest('[data-audit-ignore]') };

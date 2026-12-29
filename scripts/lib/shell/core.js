@@ -234,6 +234,8 @@
   let lastPath = __BR_CFG__.path;
   let pendingNavTarget = null;
   let pendingNavAt = 0;
+  const pendingNavAligned = new Set();
+  let peerSync = null;
   let tunerChanges = [];
   let latestShaderMeta = null;
   let shaderBaselinePreset = null;

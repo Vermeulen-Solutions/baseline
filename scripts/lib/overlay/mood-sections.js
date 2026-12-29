@@ -102,9 +102,7 @@
         if (moodStyle) moodStyle.disabled = prevMoodDisabled;
       }
       const scaleTokens = measureScaleTokens();
-      try {
-        window.parent.postMessage({ type: 'baseline-review:mood-data', colors, radiusPx, displayBasePx, rhythmBasePx, scaleTokens }, window.location.origin);
-      } catch {}
+      this._postToShell({ type: 'baseline-review:mood-data', colors, radiusPx, displayBasePx, rhythmBasePx, scaleTokens });
     },
 
     _applyMood(mood) {
@@ -325,10 +323,14 @@
     },
 
     _setStatePreview(opts = {}) {
+      if (opts.focusRings !== undefined) {
+        this._focusRingsOn = Boolean(opts.focusRings);
+      }
       const focusId = '__br-focus-preview';
       let focusStyle = document.getElementById(focusId);
+      if (focusStyle && !focusStyle.isConnected) focusStyle = null;
       if (opts.focusRings) {
-        if (!focusStyle) {
+        if (!focusStyle && document.head) {
           focusStyle = document.createElement('style');
           focusStyle.id = focusId;
           focusStyle.textContent = 'a:not([data-br-ignore]),button:not([data-br-ignore]),summary,input,select,textarea,[tabindex]:not([tabindex="-1"]){outline:2px solid var(--color-focus, #f59e0b) !important;outline-offset:3px !important;}';
@@ -395,9 +397,7 @@
 
     _postSections() {
       const sections = this._collectSectionEntries();
-      try {
-        window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
-      } catch {}
+      this._postToShell({ type: 'baseline-review:sections', sections, route: currentRoute() });
       this._postMotionInfo(sections);
       this._postOutline();
     },
@@ -424,14 +424,12 @@
         controls.push(label.slice(0, 80));
         if (controls.length >= 60) break;
       }
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:outline',
-          route: currentRoute(),
-          headings,
-          controls,
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:outline',
+        route: currentRoute(),
+        headings,
+        controls,
+      });
     },
 
     _postMotionInfo(precomputedSections = null) {
@@ -459,23 +457,21 @@
       const scrollY = Math.max(0, Math.round(window.scrollY || 0));
       const ratio = maxScrollY > 0 ? Math.max(0, Math.min(1, scrollY / maxScrollY)) : 0;
       const sections = Array.isArray(precomputedSections) ? precomputedSections : this._collectSectionEntries();
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:motion-info',
-          route: currentRoute(),
-          pane: this._paneName || 'single',
-          hasMotionRuntime,
-          hasMotionTokens,
-          motionTokens,
-          maxScrollY,
-          scrollY,
-          ratio,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-          motionSpeed: this.state?.motionSpeed || 1,
-          motionPaused: Boolean(this.state?.motionPaused),
-          sections,
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:motion-info',
+        route: currentRoute(),
+        pane: this._paneName || 'single',
+        hasMotionRuntime,
+        hasMotionTokens,
+        motionTokens,
+        maxScrollY,
+        scrollY,
+        ratio,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        motionSpeed: this.state?.motionSpeed || 1,
+        motionPaused: Boolean(this.state?.motionPaused),
+        sections,
+      });
     },
 
     _extractSectionDna(selector, fallbackLabel = '') {
@@ -641,9 +637,7 @@
     _postSectionDna(selector, fallbackLabel = '') {
       const payload = this._extractSectionDna(selector, fallbackLabel);
       if (!payload) return;
-      try {
-        window.parent.postMessage({ type: 'baseline-review:section-dna', payload }, window.location.origin);
-      } catch {}
+      this._postToShell({ type: 'baseline-review:section-dna', payload });
     },
 
     _applySectionOrder(orderedSelectors) {
@@ -724,22 +718,20 @@
         return;
       }
       if (this._shellHosted) {
-        try {
-          window.parent.postMessage({
-            type: 'baseline-review:comment-draft',
-            draft: {
-              kind: 'element',
-              page: currentRoute(),
-              selector,
-              pane: this._paneName || 'single',
-              scrollY: Math.round(window.scrollY),
-              viewport: { width: window.innerWidth, height: window.innerHeight },
-            },
-            title: selector,
-            prefillText: String(prefillText || ''),
-            diagnosticCode: String(code || ''),
-          }, window.location.origin);
-        } catch {}
+        this._postToShell({
+          type: 'baseline-review:comment-draft',
+          draft: {
+            kind: 'element',
+            page: currentRoute(),
+            selector,
+            pane: this._paneName || 'single',
+            scrollY: Math.round(window.scrollY),
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+          },
+          title: selector,
+          prefillText: String(prefillText || ''),
+          diagnosticCode: String(code || ''),
+        });
       }
     },
 
@@ -797,18 +789,16 @@
         ...(e.token ? { token: e.token } : {}),
       }));
       const scaleTokens = measureScaleTokens();
-      try {
-        window.parent.postMessage({
-          type: 'baseline-review:tuner-data',
-          controls: manifest.map(serializeCtrl),
-          rootTokens,
-          shader,
-          element,
-          changes,
-          scaleTokens,
-          tunePickMode: Boolean(this.state.tunePickMode),
-          ...(extra && typeof extra === 'object' ? extra : {}),
-        }, window.location.origin);
-      } catch {}
+      this._postToShell({
+        type: 'baseline-review:tuner-data',
+        controls: manifest.map(serializeCtrl),
+        rootTokens,
+        shader,
+        element,
+        changes,
+        scaleTokens,
+        tunePickMode: Boolean(this.state.tunePickMode),
+        ...(extra && typeof extra === 'object' ? extra : {}),
+      });
     }
   });

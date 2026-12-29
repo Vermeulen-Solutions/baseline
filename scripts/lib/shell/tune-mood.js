@@ -38,24 +38,6 @@
     }
     return targets.filter(Boolean);
   };
-  window.addEventListener('message', (event) => {
-    if (event.origin !== window.location.origin) return;
-    const data = event.data;
-    if (!data || typeof data !== 'object' || data.type !== 'baseline-review:tuner-data') return;
-    const af = activeFrame();
-    if (af && event.source && event.source !== af.contentWindow) return;
-    if (data.shader && typeof data.shader === 'object') {
-      if (!shaderPresetOverride && data.shader.present && data.shader.activePreset) {
-        shaderBaselinePreset = data.shader.activePreset;
-      }
-      latestShaderMeta = {
-        ...data.shader,
-        ...(shaderPresetOverride ? { activePreset: shaderPresetOverride } : {}),
-      };
-    } else {
-      latestShaderMeta = null;
-    }
-  });
 
   const findNearestToken = (valuePx, candidates) => {
     const num = Number(valuePx);
