@@ -19,7 +19,7 @@ function fixture(fn, { prebuild = 'node scripts/prepare-assets.mjs' } = {}) {
   put('.gitignore', 'node_modules/\ndata.db*\n*.marker\n');
   put('scripts/prepare-assets.mjs', "import fs from 'node:fs';fs.writeFileSync('prepared.marker','prepared');\n");
   for (const file of ['check-schema-budget.mjs', 'schema-column-budget.mjs']) put('scripts/' + file, fs.readFileSync(new URL('../scripts/' + file, import.meta.url)));
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '-q', '-b', 'codex/schema-preflight-fixture'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
   try { return fn({ root, parent, put, git, pkg: () => fs.readFileSync(path.join(root, 'package.json')) }); }
   finally { assert.equal(path.dirname(parent), path.resolve(os.tmpdir())); assert.match(path.basename(parent), /^baseline-recipe-/); fs.rmSync(parent, { recursive: true, force: true }); }

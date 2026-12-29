@@ -434,6 +434,7 @@
 
     _postMotionInfo(precomputedSections = null) {
       if (!this._shellHosted) return;
+      if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
       const rootEl = document.documentElement;
       const cs = typeof window.getComputedStyle === 'function' && rootEl ? window.getComputedStyle(rootEl) : null;
       const motionTokens = [];

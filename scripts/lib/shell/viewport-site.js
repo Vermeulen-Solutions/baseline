@@ -317,9 +317,22 @@
       renderFocalInspector();
       window.setTimeout(() => { if (focalState) broadcastFocalUpdate(focalState.x, focalState.y); }, 80);
     }
-    window.requestAnimationFrame(() => { syncFit(); pushVariantTargets(); renderStagingStrips(); });
+    window.requestAnimationFrame(() => {
+      syncFit();
+      pushVariantTargets();
+      renderStagingStrips();
+      if (viewMode === 'page' && !compassMode && !remixCompareMode && !roundCompareMode) {
+        postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
+      }
+    });
     if (typeof renderDiagnostics === 'function') renderDiagnostics();
-    window.setTimeout(() => {
+    if (modeSettleTimer) {
+      window.clearTimeout(modeSettleTimer);
+      modeSettleTimer = 0;
+    }
+    modeSettleTimer = window.setTimeout(() => {
+      modeSettleTimer = 0;
+      if (viewMode !== 'page' || compassMode || remixCompareMode || roundCompareMode) return;
       syncFit();
       pushVariantTargets();
       renderStagingStrips();
@@ -336,6 +349,10 @@
     viewMode = next;
     closePops();
     if (next === 'site') {
+      if (modeSettleTimer) {
+        window.clearTimeout(modeSettleTimer);
+        modeSettleTimer = 0;
+      }
       disarmTunePick();
       disarmFocalPick();
       if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();

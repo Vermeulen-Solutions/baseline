@@ -451,10 +451,12 @@
           syncScrubberDisplay();
         }
       }
-      if (srcFrame === activeFrame()) {
+      const hasLiveViewport = Number(data.viewport?.width) > 0 && Number(data.viewport?.height) > 0;
+      const pageStageActive = viewMode === 'page' && !compassMode && !remixCompareMode && !roundCompareMode;
+      if (srcFrame === activeFrame() && hasLiveViewport && pageStageActive) {
         scrubberMotionInfoLoaded = true;
         if (Number.isFinite(Number(data.maxScrollY))) scrubberMaxScrollY = Number(data.maxScrollY);
-        if (data.viewport?.width && data.viewport?.height) scrubberViewport = data.viewport;
+        scrubberViewport = data.viewport;
         if (typeof data.motionPaused === 'boolean') scrubberMotionPaused = data.motionPaused;
         if (Array.isArray(data.sections) && data.sections.length) {
           scrubberSections = data.sections

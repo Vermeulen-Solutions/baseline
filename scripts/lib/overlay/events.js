@@ -671,6 +671,13 @@
       let motionInfoTimer = 0;
       const scheduleMotionInfo = (force = false) => {
         if (!this._shellHosted) return;
+        if (window.innerWidth <= 0 || window.innerHeight <= 0) {
+          if (motionInfoTimer) {
+            window.clearTimeout(motionInfoTimer);
+            motionInfoTimer = 0;
+          }
+          return;
+        }
         const rootEl = document.documentElement;
         const sig = `${window.innerWidth}x${window.innerHeight}:${rootEl?.scrollHeight || 0}`;
         if (!force && sig === lastMotionMetrics) return;

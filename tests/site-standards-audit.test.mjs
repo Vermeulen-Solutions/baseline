@@ -127,7 +127,7 @@ test('normalized skill drift never becomes an upstream/membership pass and linke
 test('CLI strict policy fails required unknowns, rejects malformed flags and records Git state without mutations', () => fixture((root) => {
   current(root); execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['add', 'package.json', 'package-lock.json', 'astro.config.mjs'], { cwd: root });
-  execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture'], { cwd: root });
+  execFileSync('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture'], { cwd: root });
   fs.appendFileSync(path.join(root, 'astro.config.mjs'), '\n'); const before = tree(root);
   const result = spawnSync(process.execPath, [fileURLToPath(script), '--root', root, '--strict'], { encoding: 'utf8' });
   assert.equal(result.status, 1, result.stderr); assert.equal(JSON.parse(result.stdout).target.git.trackedDirty, true); assert.deepEqual(tree(root), before);

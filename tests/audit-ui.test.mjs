@@ -477,6 +477,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const options = parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0']);
       const { entries } = await audit(options);
       const of = kind => entries.filter(e => e.kind === kind);
+      assert.deepEqual(of('load-failed'), []);
       assert.deepEqual(of('dead-arbitrary-class').map(e => e.detail), ['bg-[#123456]']);
       assert.deepEqual(of('nav-weight-mismatch').map(e => e.detail), ['400 vs 700']);
       assert.equal(of('control-misaligned').length, 1);
