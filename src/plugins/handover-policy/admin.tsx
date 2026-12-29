@@ -47,6 +47,7 @@ export type LockFieldWidgetProps = {
   collection?: string | null;
   entrySlug?: string | null;
   entryId?: string | null;
+  isNew?: boolean;
   minRole?: RoleName;
   userRole?: number | RoleName | null;
   policy?: HandoverPolicyConfig;
@@ -119,11 +120,157 @@ function useCurrentAdminRole(explicitRole: number | RoleName | null | undefined)
   return explicitLevel !== null ? explicitLevel : fetchedRole;
 }
 
-function detectCollectionFromLocation(explicitCollection?: string | null): string | null {
-  if (explicitCollection) return explicitCollection;
+interface ActiveEditorEntryContext {
+  collection: string;
+  entryId: string | null;
+  entrySlug: string | null;
+}
+
+let activeEditorEntry: ActiveEditorEntryContext | null = null;
+const activeEditorEntryListeners = new Set<() => void>();
+const cachedEntrySlugs = new Map<string, { slug: string | null; expiresAt: number }>();
+const inflightEntrySlugs = new Map<string, Promise<string | null>>();
+const ENTRY_SLUG_CACHE_TTL_MS = 3000;
+
+function publishActiveEditorEntry(next: ActiveEditorEntryContext | null): void {
+  const unchanged = activeEditorEntry?.collection === next?.collection
+    && activeEditorEntry?.entryId === next?.entryId
+    && activeEditorEntry?.entrySlug === next?.entrySlug;
+  if (unchanged) return;
+  activeEditorEntry = next;
+  for (const listener of activeEditorEntryListeners) listener();
+}
+
+function resolveApiBasePrefix(): string {
+  if (typeof window === 'undefined') return '';
+  const pathname = window.location?.pathname ?? '';
+  const idx = pathname.indexOf('/_emdash/');
+  return idx > 0 ? pathname.slice(0, idx) : '';
+}
+
+function fetchEntrySlug(collection: string, entryId: string): Promise<string | null> {
+  const cacheKey = `${collection}:${entryId}`;
+  const now = Date.now();
+  const cached = cachedEntrySlugs.get(cacheKey);
+  if (cached && now < cached.expiresAt) return Promise.resolve(cached.slug);
+  const inflight = inflightEntrySlugs.get(cacheKey);
+  if (inflight) return inflight;
+
+  const url = `${resolveApiBasePrefix()}/_emdash/api/content/${encodeURIComponent(collection)}/${encodeURIComponent(entryId)}`;
+  const req = fetch(url, { credentials: 'same-origin' })
+    .then(async res => {
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      const rawSlug = body?.data?.item?.slug ?? body?.data?.slug ?? null;
+      const slug = typeof rawSlug === 'string' && rawSlug.length > 0 ? rawSlug : null;
+      cachedEntrySlugs.set(cacheKey, { slug, expiresAt: Date.now() + ENTRY_SLUG_CACHE_TTL_MS });
+      return slug;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inflightEntrySlugs.delete(cacheKey);
+    });
+  inflightEntrySlugs.set(cacheKey, req);
+  return req;
+}
+
+function detectEditorLocation(): { collection: string | null; entryId: string | null; isNew: boolean } | null {
   if (typeof window === 'undefined') return null;
-  const match = /\/_emdash\/admin\/content\/([^/?#]+)/.exec(window.location?.pathname ?? '');
-  return match ? decodeURIComponent(match[1]) : null;
+  const pathname = window.location?.pathname ?? '';
+  const match = /\/_emdash\/admin\/content\/([^/?#]+)(?:\/([^/?#]+))?/.exec(pathname);
+  if (!match) return null;
+  const collection = decodeURIComponent(match[1]);
+  const second = match[2] ? decodeURIComponent(match[2]) : null;
+  if (second === 'new') return { collection, entryId: null, isNew: true };
+  return { collection, entryId: second, isNew: false };
+}
+
+function useActiveWidgetEntryContext(explicit: {
+  collection?: string | null;
+  entrySlug?: string | null;
+  entryId?: string | null;
+  isNew?: boolean;
+}): {
+  collection: string | null;
+  entrySlug: string | null;
+  entryId: string | null;
+  isNew: boolean;
+  entryContextPending: boolean;
+} {
+  const [, bump] = React.useState(0);
+  const loc = detectEditorLocation();
+  const resolvedCollection = explicit.collection ?? loc?.collection ?? activeEditorEntry?.collection ?? null;
+  const resolvedIsNew = explicit.isNew ?? loc?.isNew ?? false;
+  const resolvedEntryId = resolvedIsNew
+    ? null
+    : (explicit.entryId ?? loc?.entryId ?? (
+      !explicit.collection && !loc && activeEditorEntry?.collection === resolvedCollection
+        ? activeEditorEntry.entryId
+        : null
+    ));
+
+  const panelMatchedSlug = !resolvedIsNew
+    && activeEditorEntry
+    && activeEditorEntry.collection === resolvedCollection
+    && (!resolvedEntryId || !activeEditorEntry.entryId || activeEditorEntry.entryId === resolvedEntryId)
+    ? activeEditorEntry.entrySlug
+    : null;
+
+  const cachedSlug = !resolvedIsNew && resolvedCollection && resolvedEntryId
+    ? (() => {
+        const hit = cachedEntrySlugs.get(`${resolvedCollection}:${resolvedEntryId}`);
+        return hit && Date.now() < hit.expiresAt ? hit.slug : undefined;
+      })()
+    : undefined;
+
+  const [fetchedSlug, setFetchedSlug] = React.useState<string | null | undefined>(cachedSlug);
+
+  React.useEffect(() => {
+    const onStoreChange = () => bump(n => n + 1);
+    activeEditorEntryListeners.add(onStoreChange);
+    return () => {
+      activeEditorEntryListeners.delete(onStoreChange);
+    };
+  }, []);
+
+  const hasKnownSlug = explicit.entrySlug !== undefined
+    || panelMatchedSlug !== null
+    || cachedSlug !== undefined;
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || resolvedIsNew || hasKnownSlug || !resolvedCollection || !resolvedEntryId) {
+      return;
+    }
+    let active = true;
+    void fetchEntrySlug(resolvedCollection, resolvedEntryId).then(slug => {
+      if (active) setFetchedSlug(slug);
+    });
+    return () => {
+      active = false;
+    };
+  }, [resolvedIsNew, hasKnownSlug, resolvedCollection, resolvedEntryId]);
+
+  const resolvedSlug = resolvedIsNew
+    ? (explicit.entrySlug ?? null)
+    : (explicit.entrySlug ?? panelMatchedSlug ?? (cachedSlug !== undefined ? cachedSlug : (fetchedSlug ?? null)));
+
+  const entryContextPending = Boolean(
+    !resolvedIsNew
+    && explicit.entrySlug === undefined
+    && panelMatchedSlug === null
+    && resolvedCollection
+    && resolvedEntryId
+    && cachedSlug === undefined
+    && fetchedSlug === undefined,
+  );
+
+  return {
+    collection: resolvedCollection,
+    entrySlug: resolvedSlug,
+    entryId: resolvedEntryId,
+    isNew: resolvedIsNew,
+    entryContextPending,
+  };
 }
 
 function normalizeChoiceOptions(
@@ -186,24 +333,28 @@ export function LockedTextField({
   collection,
   entrySlug,
   entryId,
+  isNew,
   minRole,
   userRole,
   policy = POLICY,
   text = TEXT,
 }: LockFieldWidgetProps) {
   const resolvedRole = useCurrentAdminRole(userRole);
-  const resolvedCollection = detectCollectionFromLocation(collection);
-  const lock = resolveFieldWidgetLock(policy, {
+  const entryCtx = useActiveWidgetEntryContext({ collection, entrySlug, entryId, isNew });
+  const lockInput = {
     fieldSlug,
     id,
     label,
-    collection: resolvedCollection,
-    entrySlug,
-    entryId,
+    collection: entryCtx.collection,
+    entrySlug: entryCtx.entrySlug,
+    entryId: entryCtx.entryId,
+    isNew: entryCtx.isNew,
+    entryContextPending: entryCtx.entryContextPending,
     minRole,
     options,
-    actorRole: resolvedRole,
-  });
+  };
+  const lock = resolveFieldWidgetLock(policy, { ...lockInput, actorRole: resolvedRole });
+  const hasActiveLock = lock.locked || resolveFieldWidgetLock(policy, { ...lockInput, actorRole: 0 }).locked;
   const minRoleDisplay = roleText(lock.minRole, text);
   const strValue = value === null || value === undefined ? '' : String(value);
   const noteId = `${id}-lock-note`;
@@ -212,9 +363,11 @@ export function LockedTextField({
   return <div className={`site-handover-field${lock.locked ? ' is-locked' : ''}`} data-locked={lock.locked ? 'true' : 'false'}>
     <div className="site-handover-field-head">
       <label htmlFor={id}>{label}{required ? ' *' : ''}</label>
-      <span className={`site-handover-badge${lock.locked ? ' is-locked' : ''}`}>
-        {lock.locked ? text.lockedFieldBadge(minRoleDisplay) : text.adminEditableBadge(minRoleDisplay)}
-      </span>
+      {hasActiveLock && (
+        <span className={`site-handover-badge${lock.locked ? ' is-locked' : ''}`}>
+          {lock.locked ? text.lockedFieldBadge(minRoleDisplay) : text.adminEditableBadge(minRoleDisplay)}
+        </span>
+      )}
     </div>
     {multiline ? (
       <textarea
@@ -264,24 +417,28 @@ export function LockedChoiceField({
   collection,
   entrySlug,
   entryId,
+  isNew,
   minRole,
   userRole,
   policy = POLICY,
   text = TEXT,
 }: LockFieldWidgetProps) {
   const resolvedRole = useCurrentAdminRole(userRole);
-  const resolvedCollection = detectCollectionFromLocation(collection);
-  const lock = resolveFieldWidgetLock(policy, {
+  const entryCtx = useActiveWidgetEntryContext({ collection, entrySlug, entryId, isNew });
+  const lockInput = {
     fieldSlug,
     id,
     label,
-    collection: resolvedCollection,
-    entrySlug,
-    entryId,
+    collection: entryCtx.collection,
+    entrySlug: entryCtx.entrySlug,
+    entryId: entryCtx.entryId,
+    isNew: entryCtx.isNew,
+    entryContextPending: entryCtx.entryContextPending,
     minRole,
     options,
-    actorRole: resolvedRole,
-  });
+  };
+  const lock = resolveFieldWidgetLock(policy, { ...lockInput, actorRole: resolvedRole });
+  const hasActiveLock = lock.locked || resolveFieldWidgetLock(policy, { ...lockInput, actorRole: 0 }).locked;
   const minRoleDisplay = roleText(lock.minRole, text);
   const current = value === null || value === undefined ? '' : String(value);
   const choices = normalizeChoiceOptions(options, validation);
@@ -293,9 +450,11 @@ export function LockedChoiceField({
   return <div className={`site-handover-field${lock.locked ? ' is-locked' : ''}`} data-locked={lock.locked ? 'true' : 'false'}>
     <div className="site-handover-field-head">
       <label htmlFor={id}>{label}{required ? ' *' : ''}</label>
-      <span className={`site-handover-badge${lock.locked ? ' is-locked' : ''}`}>
-        {lock.locked ? text.lockedFieldBadge(minRoleDisplay) : text.adminEditableBadge(minRoleDisplay)}
-      </span>
+      {hasActiveLock && (
+        <span className={`site-handover-badge${lock.locked ? ' is-locked' : ''}`}>
+          {lock.locked ? text.lockedFieldBadge(minRoleDisplay) : text.adminEditableBadge(minRoleDisplay)}
+        </span>
+      )}
     </div>
     <select
       id={id}
@@ -332,24 +491,28 @@ export function ReadOnlyField({
   collection,
   entrySlug,
   entryId,
+  isNew,
   minRole,
   userRole,
   policy = POLICY,
   text = TEXT,
 }: LockFieldWidgetProps) {
   const resolvedRole = useCurrentAdminRole(userRole);
-  const resolvedCollection = detectCollectionFromLocation(collection);
-  const lock = resolveFieldWidgetLock(policy, {
+  const entryCtx = useActiveWidgetEntryContext({ collection, entrySlug, entryId, isNew });
+  const lockInput = {
     fieldSlug,
     id,
     label,
-    collection: resolvedCollection,
-    entrySlug,
-    entryId,
+    collection: entryCtx.collection,
+    entrySlug: entryCtx.entrySlug,
+    entryId: entryCtx.entryId,
+    isNew: entryCtx.isNew,
+    entryContextPending: entryCtx.entryContextPending,
     minRole,
     options,
-    actorRole: resolvedRole,
-  });
+  };
+  const lock = resolveFieldWidgetLock(policy, { ...lockInput, actorRole: resolvedRole });
+  const hasActiveLock = lock.locked || resolveFieldWidgetLock(policy, { ...lockInput, actorRole: 0 }).locked;
   const minRoleDisplay = roleText(lock.minRole, text);
   const canEditAsString = !lock.locked && (value === null || value === undefined || typeof value === 'string');
   const noteId = `${id}-lock-note`;
@@ -358,7 +521,7 @@ export function ReadOnlyField({
     return <div className="site-handover-field" data-locked="false">
       <div className="site-handover-field-head">
         <label htmlFor={id}>{label}{required ? ' *' : ''}</label>
-        <span className="site-handover-badge">{text.adminEditableBadge(minRoleDisplay)}</span>
+        {hasActiveLock && <span className="site-handover-badge">{text.adminEditableBadge(minRoleDisplay)}</span>}
       </div>
       <input
         id={id}
@@ -575,6 +738,28 @@ export function HandoverLockPanel({
   const [, setDraftTick] = React.useState(0);
   const lastRevisionRef = React.useRef<string | undefined>(undefined);
   const [feedback, setFeedback] = React.useState<{ kind: 'ok' | 'error'; message: string } | null>(null);
+
+  publishActiveEditorEntry({
+    collection,
+    entryId: entry.id ?? null,
+    entrySlug: entry.slug ?? null,
+  });
+
+  React.useEffect(() => {
+    publishActiveEditorEntry({
+      collection,
+      entryId: entry.id ?? null,
+      entrySlug: entry.slug ?? null,
+    });
+    return () => {
+      if (
+        activeEditorEntry?.collection === collection
+        && activeEditorEntry?.entryId === (entry.id ?? null)
+      ) {
+        publishActiveEditorEntry(null);
+      }
+    };
+  }, [collection, entry.id, entry.slug]);
 
   React.useEffect(() => {
     if (!editorDraft || typeof window === 'undefined') return;

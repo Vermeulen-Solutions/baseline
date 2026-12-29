@@ -465,8 +465,9 @@ Against that origin run:
 - on Motion Tier: impression sites, npm run audit:motion -- --base <origin>
   --routes <all routes>;
 - on EmDash, npm run audit:html on the fresh build (and confirm handover-policy
-  locks / MCP draft-only guards and editor-ui SectionMapPanel if adopted); on
-  static sites, npm run check:dev-tools.
+  locks, revision-restore guards, role-gated lock widgets, draft-only sources /
+  actors, and editor-ui SectionMapPanel if adopted); on static sites, npm run
+  check:dev-tools.
 - If a client or stakeholder needs final copy/visual sign-off before launch,
   offer a stripped EN/FR preview via npm run design:review -- serve --proxy
   <origin> --client-share (docs/design-canvas.md).
@@ -988,7 +989,7 @@ Use this prompt when wiring editor-assembled landing pages with token-bound sect
 
 ```markdown
 Read docs/site-section-kit.md and docs/editor-experience.md.
-Wire only the [2 to 6 section archetypes needed by this site] using `SectionBlock.astro` and `src/lib/section-blocks.ts`, verify seed-to-CSS `[data-ground]` parity with `npm run design:tokens`, enable `SECTION_MAP` (`SectionMapPanel`) in `src/plugins/editor-ui/`, and configure `src/plugins/handover-policy/` to lock structural fields (`slug`, `ground`, `spacing`), protect key pages/blocks from deletion, and enforce draft-only MCP publishing and scheduling. Rehearse editor permissions on a disposable database and report verification results.
+Wire only the [2 to 6 section archetypes needed by this site] using `SectionBlock.astro` and `src/lib/section-blocks.ts`, verify seed-to-CSS `[data-ground]` parity with `npm run design:tokens`, enable `SECTION_MAP` (`SectionMapPanel`) in `src/plugins/editor-ui/`, and configure `src/plugins/handover-policy/` (plus role-gated `site-handover-policy:locked-text` / `locked-choice` / `read-only` widgets via `cms:admin-metadata`) to lock structural fields (`slug`, `ground`, `spacing`) across save, publish, schedule, and revision restores, protect key pages/blocks from deletion, and enforce draft-only publishing and scheduling across `draftOnlySources` (`mcp`) and `draftOnlyActors` (`CONTRIBUTOR` primary tokens or elevated automation accounts). Rehearse editor permissions on a disposable database and report verification results.
 ```
 
 ### Agency Pattern Packs (`patterns:sync`)

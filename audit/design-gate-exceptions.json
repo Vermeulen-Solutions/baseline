@@ -794,7 +794,7 @@
   {
     "path": "src/plugins/handover-policy/admin.tsx",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; overview page and contentEditorPanels lock summary; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "babd59217b0ce05a0019d9fedd56627a373fd8b373c5c69fddd84586f540ffad"
+    "sha256": "2e33f3ef3eb7175d8e70c71ba09a4ec41d2c444793dfda2185978c09ed99d478"
   },
   {
     "path": "src/plugins/handover-policy/config.ts",
@@ -809,12 +809,12 @@
   {
     "path": "src/plugins/handover-policy/policy.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): pure role, field, block-diff, editedBy, delete and publish/schedule policy engine; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "b67047bcffe484f50ca8e3042b74006c52ff654098fe4873d0803c1ff5323e50"
+    "sha256": "1aec2f5d355a10e3f67e4db540f0e1472850b4a1cc803389053dbab6520c151b"
   },
   {
     "path": "src/plugins/handover-policy/runtime.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): EmDash 1.8 definePlugin hooks for content:beforeSave, content:beforePublish, content:beforeSchedule and content:beforeDelete; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "75ee89c2d7cca9132426fce89fe95815ff513496528db43c1488b5035242e0c4"
+    "sha256": "a66f61d1dfc2eb32a100d323b730a6d24aad477cd78b10902b5a8443b57bb32c"
   },
   {
     "path": "src/plugins/handover-policy/styles.css",

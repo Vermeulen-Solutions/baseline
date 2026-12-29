@@ -1,6 +1,7 @@
 import { ContentSaveRejectedError, definePlugin, type PluginContext } from 'emdash';
 import { NAV_GROUP, PLUGIN_ID, POLICY, TEXT, type HandoverPolicyConfig, type HandoverPolicyText } from './config.ts';
 import {
+  effectiveRoleLevel,
   evaluateDeletePolicy,
   evaluatePublishPolicy,
   evaluateSavePolicy,
@@ -10,6 +11,7 @@ import {
   type EditorRoleEntry,
   type PolicyActor,
   type PublishEvaluationInput,
+  type ScheduleApprovalSnapshot,
 } from './policy.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -18,7 +20,63 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 interface LoadedEntryBaseline {
   slug: string | null;
+  scheduledAt: string | null;
   data: Record<string, unknown>;
+}
+
+const scheduleApprovalKey = (collection: string, id: string) => `schedule-approval:${collection}:${id}`;
+
+async function readScheduleApproval(
+  ctx: PluginContext,
+  fallbackMap: Map<string, ScheduleApprovalSnapshot>,
+  collection: string,
+  id: string,
+): Promise<ScheduleApprovalSnapshot | null> {
+  const key = scheduleApprovalKey(collection, id);
+  if (typeof ctx.kv?.get === 'function') {
+    try {
+      const stored = await ctx.kv.get<ScheduleApprovalSnapshot>(key);
+      if (stored && isRecord(stored)) return stored;
+    } catch {
+      // Fall back to in-memory map if KV read fails.
+    }
+  }
+  return fallbackMap.get(key) ?? null;
+}
+
+async function writeScheduleApproval(
+  ctx: PluginContext,
+  fallbackMap: Map<string, ScheduleApprovalSnapshot>,
+  collection: string,
+  id: string,
+  value: ScheduleApprovalSnapshot,
+): Promise<void> {
+  const key = scheduleApprovalKey(collection, id);
+  fallbackMap.set(key, value);
+  if (typeof ctx.kv?.set === 'function') {
+    try {
+      await ctx.kv.set(key, value);
+    } catch (error) {
+      ctx.log.warn('Handover policy could not persist schedule approval to kv', { collection, id, error: String(error) });
+    }
+  }
+}
+
+async function deleteScheduleApproval(
+  ctx: PluginContext,
+  fallbackMap: Map<string, ScheduleApprovalSnapshot>,
+  collection: string,
+  id: string,
+): Promise<void> {
+  const key = scheduleApprovalKey(collection, id);
+  fallbackMap.delete(key);
+  if (typeof ctx.kv?.delete === 'function') {
+    try {
+      await ctx.kv.delete(key);
+    } catch {
+      // Ignore cleanup errors.
+    }
+  }
 }
 
 type BaselineLoadResult =
@@ -71,7 +129,14 @@ async function loadEntryBaseline(
     }
   }
 
-  return { status: 'ok', baseline: { slug, data } };
+  return {
+    status: 'ok',
+    baseline: {
+      slug,
+      scheduledAt: typeof existing.scheduledAt === 'string' ? existing.scheduledAt : null,
+      data,
+    },
+  };
 }
 
 /**
@@ -114,6 +179,7 @@ async function buildPublishEvaluationInput(
   },
   ctx: PluginContext,
   policy: HandoverPolicyConfig,
+  fallbackApprovals: Map<string, ScheduleApprovalSnapshot>,
   scheduledAt?: string,
 ): Promise<PublishEvaluationInput> {
   const entryId = typeof event.content.id === 'string' && event.content.id.length > 0 ? event.content.id : undefined;
@@ -123,29 +189,32 @@ async function buildPublishEvaluationInput(
 
   let live: { slug: string | null; data?: Record<string, unknown> } | null = null;
   let liveLookupFailed = false;
-  if (event.origin.source !== 'scheduler') {
-    if (!entryId || !ctx.content) {
+  if (!entryId || !ctx.content) {
+    liveLookupFailed = true;
+  } else {
+    try {
+      live = await ctx.content.get(event.collection, entryId);
+    } catch (error) {
       liveLookupFailed = true;
-    } else {
-      try {
-        live = await ctx.content.get(event.collection, entryId);
-      } catch (error) {
-        liveLookupFailed = true;
-        ctx.log.warn(`Handover policy could not read live entry before ${action}`, {
-          collection: event.collection,
-          id: entryId,
-          error: String(error),
-        });
-      }
+      ctx.log.warn(`Handover policy could not read live entry before ${action}`, {
+        collection: event.collection,
+        id: entryId,
+        error: String(error),
+      });
     }
-    if (!liveLookupFailed && !live && !fallbackLiveData) {
-      liveLookupFailed = true;
-    }
+  }
+  if (!liveLookupFailed && !live && !fallbackLiveData) {
+    liveLookupFailed = true;
   }
 
   const liveData = live
     ? (isRecord(live.data) ? live.data : (fallbackLiveData ?? {}))
     : fallbackLiveData;
+
+  let scheduleApproval: ScheduleApprovalSnapshot | null = null;
+  if (event.origin.source === 'scheduler' && entryId) {
+    scheduleApproval = await readScheduleApproval(ctx, fallbackApprovals, event.collection, entryId);
+  }
 
   let actor: PolicyActor | undefined = event.actor;
   let actorLookupFailed = false;
@@ -185,6 +254,7 @@ async function buildPublishEvaluationInput(
     currentData,
     liveLookupFailed,
     actorLookupFailed,
+    scheduleApproval,
     origin: event.origin,
     actor,
     ...(scheduledAt === undefined ? {} : { scheduledAt }),
@@ -205,6 +275,7 @@ export function createHandoverPolicyPlugin(
   const id = options.id ?? PLUGIN_ID;
   const text = options.text ?? TEXT;
   const navGroup = options.navGroup !== undefined ? options.navGroup : NAV_GROUP;
+  const fallbackApprovals = new Map<string, ScheduleApprovalSnapshot>();
 
   return definePlugin({
     id,
@@ -262,6 +333,43 @@ export function createHandoverPolicyPlugin(
             throw new ContentSaveRejectedError(decision.reason);
           }
 
+          if (!event.isNew && event.id) {
+            const existingApproval = await readScheduleApproval(ctx, fallbackApprovals, event.collection, event.id);
+            if (baseline?.scheduledAt || existingApproval) {
+              let saveActor: PolicyActor | undefined = event.actor;
+              if (saveActor?.id && !matchDraftOnlyActor(policy, saveActor) && hasEmailDraftOnlyActors(policy) && ctx.users) {
+                const user = await ctx.users.get(saveActor.id).catch(() => null);
+                if (user && typeof user.email === 'string') {
+                  saveActor = { ...saveActor, email: user.email };
+                }
+              }
+              const actorSource = (saveActor as { readonly source?: PublishEvaluationInput['origin']['source'] } | undefined)?.source;
+              const taintedSource = actorSource && policy.publish.draftOnlySources.includes(actorSource)
+                ? actorSource
+                : undefined;
+              const taintedActor = matchDraftOnlyActor(policy, saveActor);
+              const mergedPostData: Record<string, unknown> = {
+                ...(baseline?.data ?? {}),
+                ...Object.fromEntries(Object.entries(event.content).filter(([key]) => key !== 'slug')),
+              };
+              const effective = effectiveRoleLevel(
+                event.actor,
+                policy.publish.checkEditedBy === false ? undefined : editedByRoles,
+              );
+              await writeScheduleApproval(ctx, fallbackApprovals, event.collection, event.id, {
+                ...(existingApproval ?? {
+                  approvedSlug: baseline?.slug ?? null,
+                  approvedData: baseline?.data ?? {},
+                  approvedActor: null,
+                }),
+                postScheduleData: mergedPostData,
+                postScheduleRole: effective.role,
+                ...(taintedSource ? { taintedByDraftOnlySource: taintedSource } : {}),
+                ...(taintedActor ? { taintedByDraftOnlyActor: taintedActor } : {}),
+              });
+            }
+          }
+
           if (decision.pinSlug !== undefined) {
             return { ...event.content, slug: decision.pinSlug };
           }
@@ -272,7 +380,7 @@ export function createHandoverPolicyPlugin(
         priority: 10,
         errorPolicy: 'abort',
         handler: async (event, ctx) => {
-          const input = await buildPublishEvaluationInput('publish', event, ctx, policy);
+          const input = await buildPublishEvaluationInput('publish', event, ctx, policy, fallbackApprovals);
           const decision = evaluatePublishPolicy(policy, input, text);
 
           if (!decision.allowed) {
@@ -285,6 +393,10 @@ export function createHandoverPolicyPlugin(
             });
             return { cancel: true as const, reason: sanitizePolicyReason(decision.reason) };
           }
+
+          if (input.id) {
+            await deleteScheduleApproval(ctx, fallbackApprovals, event.collection, input.id);
+          }
         },
       },
 
@@ -292,7 +404,7 @@ export function createHandoverPolicyPlugin(
         priority: 10,
         errorPolicy: 'abort',
         handler: async (event, ctx) => {
-          const input = await buildPublishEvaluationInput('schedule', event, ctx, policy, event.scheduledAt);
+          const input = await buildPublishEvaluationInput('schedule', event, ctx, policy, fallbackApprovals, event.scheduledAt);
           const decision = evaluatePublishPolicy(policy, input, text);
 
           if (!decision.allowed) {
@@ -305,6 +417,16 @@ export function createHandoverPolicyPlugin(
               violations: decision.violations.map(v => v.kind),
             });
             return { cancel: true as const, reason: sanitizePolicyReason(decision.reason) };
+          }
+
+          if (input.id) {
+            await writeScheduleApproval(ctx, fallbackApprovals, event.collection, input.id, {
+              approvedSlug: input.currentSlug ?? null,
+              approvedData: input.currentData ?? {},
+              approvedActor: input.actor
+                ? { id: input.actor.id, email: input.actor.email ?? null, role: input.actor.role ?? null }
+                : null,
+            });
           }
         },
       },

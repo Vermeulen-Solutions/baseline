@@ -4,7 +4,7 @@ import { compareByListThenTitle, compareByTermRankThenName, compareByWeekdayAndT
 import { dropIndex, move, orderChanges, orderImageUrl, orderRows } from '../src/plugins/editorial-order/order.ts';
 import { TEXT as ORDER_TEXT } from '../src/plugins/editorial-order/config.ts';
 import { choiceLabel, choiceOptions, entryLocale } from '../src/plugins/editor-ui/labels.ts';
-import { loopbackOrigins, parseArgs, parseCustomHeaders, planChanges, readbackMatches, resolveAuthConfigPath, resolveSessionAuth, validatePlan } from '../scripts/cms-admin-metadata.mjs';
+import { isLoopbackConnectError, loopbackOrigins, parseArgs, parseCustomHeaders, planChanges, readbackMatches, resolveAuthConfigPath, resolveSessionAuth, validatePlan } from '../scripts/cms-admin-metadata.mjs';
 
 const entry = data => ({ data });
 const titles = list => list.map(item => item.data.title);
@@ -349,6 +349,136 @@ test('cms:admin-metadata fails over from IPv4 127.0.0.1 to IPv6 [::1] loopback o
       /Cannot connect to http:\/\/127\.0\.0\.1:\d+ \(tried .*\[::1\].*\): start the EmDash dev server first/,
     );
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('isLoopbackConnectError covers unavailable loopback families and audit:cms-roundtrip fails over from 127.0.0.1 to IPv6 [::1]', async (t) => {
+  assert.equal(isLoopbackConnectError(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), true);
+  assert.equal(isLoopbackConnectError(Object.assign(new Error('fetch failed'), { cause: { code: 'EADDRNOTAVAIL' } })), true);
+  assert.equal(isLoopbackConnectError(Object.assign(new Error('fetch failed'), { cause: { code: 'EAFNOSUPPORT' } })), true);
+  assert.equal(isLoopbackConnectError(Object.assign(new Error('fetch failed'), { cause: { code: 'ENETUNREACH' } })), true);
+  assert.equal(
+    isLoopbackConnectError(Object.assign(new Error('fetch failed'), {
+      cause: { errors: [{ code: 'ECONNREFUSED' }, { code: 'EADDRNOTAVAIL' }] },
+    })),
+    true,
+  );
+  assert.equal(isLoopbackConnectError(Object.assign(new Error('socket hang up'), { cause: { code: 'ECONNRESET' } })), false);
+
+  const http = await import('node:http');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-roundtrip-ipv6-'));
+  const disposableDb = path.join(tmpDir, 'disposable.db');
+  const workingDb = path.join(tmpDir, 'working.db');
+
+  let currentTitle = 'About Our Studio';
+  fs.writeFileSync(workingDb, currentTitle, 'utf8');
+  fs.writeFileSync(disposableDb, currentTitle, 'utf8');
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://[::1]');
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/auth/dev-bypass') {
+      res.writeHead(200, { 'Set-Cookie': 'emdash_session=roundtrip_ipv6; Path=/; HttpOnly' });
+      res.end('ok');
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/content/pages') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        data: { items: [{ id: 'p-about', slug: 'about', data: { title: currentTitle } }] },
+      }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/content/pages/p-about') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        data: { _rev: 'rev-1', item: { id: 'p-about', slug: 'about', data: { title: currentTitle } } },
+      }));
+      return;
+    }
+    if (req.method === 'PUT' && url.pathname === '/_emdash/api/content/pages/p-about') {
+      const expectedOrigin = `http://${req.headers.host}`;
+      if (req.headers.origin !== expectedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: { message: `Origin mismatch: ${req.headers.origin}` } }));
+        return;
+      }
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body);
+        if (typeof parsed?.data?.title === 'string') {
+          currentTitle = parsed.data.title;
+          fs.writeFileSync(disposableDb, currentTitle, 'utf8');
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, data: { _rev: 'rev-2' } }));
+      });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/_emdash/api/content/pages/p-about/publish') {
+      const expectedOrigin = `http://${req.headers.host}`;
+      if (req.headers.origin !== expectedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: { message: 'Origin mismatch on publish' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, data: {} }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/about') {
+      const isEdit = String(req.headers.cookie || '').includes('emdash-edit-mode=true');
+      const refAttr = isEdit
+        ? ' data-emdash-ref="{&quot;collection&quot;:&quot;pages&quot;,&quot;id&quot;:&quot;p-about&quot;,&quot;field&quot;:&quot;title&quot;}"'
+        : '';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html><body><main><h1${refAttr}>${currentTitle}</h1></main></body></html>`);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const listenPort = await new Promise((resolve) => {
+    server.once('error', () => resolve(null));
+    server.listen(0, '::1', () => {
+      const addr = server.address();
+      resolve(typeof addr === 'object' && addr ? addr.port : null);
+    });
+  });
+  if (!listenPort) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    t.skip('IPv6 loopback ::1 is unavailable on this host');
+    return;
+  }
+
+  try {
+    const scriptPath = path.resolve('scripts/cms-roundtrip.mjs');
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [
+        scriptPath,
+        '--base', `http://127.0.0.1:${listenPort}`,
+        '--db', disposableDb,
+        '--working-db', workingDb,
+        '--check', 'pages/about/title@/about',
+      ],
+    );
+    assert.match(stdout, /CMS save and reload: all checks passed on the disposable copy/);
+    assert.equal(currentTitle, 'About Our Studio');
+    assert.equal(fs.readFileSync(workingDb, 'utf8'), 'About Our Studio');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

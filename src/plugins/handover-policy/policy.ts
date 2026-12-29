@@ -74,6 +74,16 @@ export interface SaveEvaluationInput {
   editedByRoles?: readonly EditorRoleEntry[];
 }
 
+export interface ScheduleApprovalSnapshot {
+  readonly approvedSlug?: string | null;
+  readonly approvedData?: Record<string, unknown> | null;
+  readonly approvedActor?: PolicyActor | null;
+  readonly postScheduleData?: Record<string, unknown> | null;
+  readonly postScheduleRole?: number | null;
+  readonly taintedByDraftOnlySource?: ActionSource;
+  readonly taintedByDraftOnlyActor?: string;
+}
+
 export interface PublishEvaluationInput {
   action: 'publish' | 'schedule';
   collection: string;
@@ -93,6 +103,8 @@ export interface PublishEvaluationInput {
   liveLookupFailed?: boolean;
   /** Set when resolving `actor.email` for email-based `draftOnlyActors` failed; fails closed. */
   actorLookupFailed?: boolean;
+  /** Snapshot recorded on `content:beforeSchedule` so `scheduler` runs catch post-schedule revision restores or draft-only taints. */
+  scheduleApproval?: ScheduleApprovalSnapshot | null;
   origin: { readonly source: ActionSource; readonly pluginId?: string };
   actor?: PolicyActor | null;
   editedByRoles?: readonly EditorRoleEntry[];
@@ -803,8 +815,91 @@ export function evaluatePublishPolicy(
     return { allowed: false, reason: sanitizePolicyReason(message), violations };
   }
 
-  // Scheduled execution firing later on time is already approved when it was scheduled.
+  // Scheduled execution firing later on time: verify no post-schedule draft-only taint or
+  // unapproved revision restore mutated locked fields/blocks after `content:beforeSchedule` ran.
+  const resolvedLiveData = input.liveData !== undefined ? input.liveData : input.previousData;
+  const resolvedCurrentData = input.currentData !== undefined ? input.currentData : input.nextData;
+
   if (source === 'scheduler') {
+    const approval = input.scheduleApproval;
+    if (approval?.taintedByDraftOnlySource) {
+      const message = text.reasons.draftOnlyPublish(approval.taintedByDraftOnlySource);
+      violations.push({ kind: 'draft-only-origin', source: approval.taintedByDraftOnlySource, message });
+      return { allowed: false, reason: sanitizePolicyReason(message), violations };
+    }
+    if (approval?.taintedByDraftOnlyActor) {
+      const message = text.reasons.draftOnlyActorPublish(approval.taintedByDraftOnlyActor);
+      violations.push({ kind: 'draft-only-actor', actor: approval.taintedByDraftOnlyActor, message });
+      return { allowed: false, reason: sanitizePolicyReason(message), violations };
+    }
+
+    if (approval) {
+      const approvedEffective = approval.approvedActor
+        ? effectiveRoleLevel(approval.approvedActor)
+        : { role: 0, hasAuthenticatedPrincipal: true, unresolvedEditorIds: [] as const };
+      const legA = evaluatePublishLockDiff(
+        policy,
+        {
+          collection: input.collection,
+          id: input.id,
+          slug: input.slug,
+          previousSlug: input.previousSlug,
+          currentSlug: approval.approvedSlug !== undefined ? approval.approvedSlug : input.currentSlug,
+          liveData: resolvedLiveData,
+          currentData: approval.approvedData !== undefined ? approval.approvedData : resolvedCurrentData,
+          liveLookupFailed: input.liveLookupFailed,
+          effective: approvedEffective,
+        },
+        text,
+      );
+      if (!legA.allowed) return legA;
+
+      const matchesPostScheduleSave = approval.postScheduleData != null
+        && resolvedCurrentData != null
+        && deepEqual(approval.postScheduleData, resolvedCurrentData);
+      const postScheduleEffective: EffectiveRoleResult = {
+        role: matchesPostScheduleSave ? (approval.postScheduleRole ?? 0) : 0,
+        hasAuthenticatedPrincipal: true,
+        unresolvedEditorIds: [],
+      };
+      return evaluatePublishLockDiff(
+        policy,
+        {
+          collection: input.collection,
+          id: input.id,
+          slug: input.slug,
+          previousSlug: approval.approvedSlug !== undefined ? approval.approvedSlug : input.previousSlug,
+          currentSlug: input.currentSlug,
+          liveData: approval.approvedData !== undefined ? approval.approvedData : resolvedLiveData,
+          currentData: resolvedCurrentData,
+          liveLookupFailed: input.liveLookupFailed,
+          effective: postScheduleEffective,
+        },
+        text,
+      );
+    }
+
+    if (input.liveLookupFailed || resolvedLiveData !== undefined || resolvedCurrentData !== undefined) {
+      const fallbackEffective = input.actor
+        ? effectiveRoleLevel(input.actor)
+        : { role: 0, hasAuthenticatedPrincipal: true, unresolvedEditorIds: [] as const };
+      return evaluatePublishLockDiff(
+        policy,
+        {
+          collection: input.collection,
+          id: input.id,
+          slug: input.slug,
+          previousSlug: input.previousSlug,
+          currentSlug: input.currentSlug,
+          liveData: resolvedLiveData,
+          currentData: resolvedCurrentData,
+          liveLookupFailed: input.liveLookupFailed,
+          effective: fallbackEffective,
+        },
+        text,
+      );
+    }
+
     return { allowed: true, violations: [] };
   }
 
@@ -841,158 +936,192 @@ export function evaluatePublishPolicy(
   // 4. Revision-restore & publish lock enforcement: diff the staged/restored data and slug being
   // published against the current live entry across all locked fields, allowlists, and block rules.
   if (effective.hasAuthenticatedPrincipal || policy.allowInternalWrites !== true) {
-    const resolvedLiveData = input.liveData !== undefined ? input.liveData : input.previousData;
-    const resolvedCurrentData = input.currentData !== undefined ? input.currentData : input.nextData;
-
-    if (input.liveLookupFailed || (resolvedCurrentData !== undefined && resolvedLiveData == null)) {
-      const requiredRole = highestSaveLockRoleForCollection(policy, input.collection, effective.role);
-      if (requiredRole) {
-        const message = text.reasons.baselineUnavailable(input.collection, roleDisplay(requiredRole, text));
-        violations.push({ kind: 'baseline-unavailable', minRole: requiredRole, message });
-        return {
-          allowed: false,
-          reason: formatReasons(violations, effective.unresolvedEditorIds.length > 0, requiredRole, text),
-          violations,
-        };
-      }
-    }
-
-    const ruleSet = new Set<EntryLockRule>();
-    const candidateSlugs = new Set<string | null | undefined>([
-      input.previousSlug,
-      input.currentSlug,
-      input.slug,
-    ]);
-    for (const candidateSlug of candidateSlugs) {
-      for (const rule of matchingEntryRules(policy, {
+    return evaluatePublishLockDiff(
+      policy,
+      {
         collection: input.collection,
-        slug: candidateSlug,
         id: input.id,
-      })) {
-        ruleSet.add(rule);
-      }
-    }
-    if (candidateSlugs.size === 0) {
-      for (const rule of matchingEntryRules(policy, {
-        collection: input.collection,
-        slug: null,
-        id: input.id,
-      })) {
-        ruleSet.add(rule);
-      }
-    }
+        slug: input.slug,
+        previousSlug: input.previousSlug,
+        currentSlug: input.currentSlug,
+        liveData: resolvedLiveData,
+        currentData: resolvedCurrentData,
+        liveLookupFailed: input.liveLookupFailed,
+        effective,
+      },
+      text,
+    );
+  }
 
-    const rules = [...ruleSet];
-    if (rules.length === 0) return { allowed: true, violations: [] };
+  return { allowed: true, violations: [] };
+}
 
-    const hasSlugPair = input.previousSlug !== undefined && input.currentSlug !== undefined;
-    const slugChangedByTopLevel = hasSlugPair && input.previousSlug !== input.currentSlug;
-    const baselineSlug = input.previousSlug
-      ?? input.slug
-      ?? (typeof resolvedLiveData?.slug === 'string' ? resolvedLiveData.slug : null);
-    const slugChangedByData = resolvedCurrentData != null
-      && Object.prototype.hasOwnProperty.call(resolvedCurrentData, 'slug')
-      && !deepEqual(resolvedCurrentData.slug, baselineSlug);
-    const slugChanged = slugChangedByTopLevel || slugChangedByData;
+function evaluatePublishLockDiff(
+  policy: HandoverPolicyConfig,
+  input: {
+    collection: string;
+    id?: string | null;
+    slug?: string | null;
+    previousSlug?: string | null;
+    currentSlug?: string | null;
+    liveData?: Record<string, unknown> | null;
+    currentData?: Record<string, unknown> | null;
+    liveLookupFailed?: boolean;
+    effective: EffectiveRoleResult;
+  },
+  text: HandoverPolicyText,
+): PolicyDecision {
+  const violations: PolicyViolation[] = [];
+  const { effective, liveData: resolvedLiveData, currentData: resolvedCurrentData } = input;
 
-    let highestRequiredRole: RoleName | undefined;
-    const trackRole = (role: RoleName) => {
-      if (!highestRequiredRole || ROLE_LEVELS[role] > ROLE_LEVELS[highestRequiredRole]) {
-        highestRequiredRole = role;
-      }
-    };
-
-    for (const rule of rules) {
-      if (rule.lockedFields) {
-        for (const fieldRule of rule.lockedFields) {
-          if (meetsRole(effective.role, fieldRule.minRole)) continue;
-          const label = fieldRule.label || fieldRule.field;
-
-          if (fieldRule.field === 'slug') {
-            if (slugChanged) {
-              trackRole(fieldRule.minRole);
-              violations.push({
-                kind: 'field-locked',
-                field: 'slug',
-                minRole: fieldRule.minRole,
-                message: text.reasons.fieldLocked(label, roleDisplay(fieldRule.minRole, text)),
-              });
-            }
-            continue;
-          }
-
-          if (resolvedLiveData != null && resolvedCurrentData != null) {
-            if (!deepEqual(resolvedCurrentData[fieldRule.field], resolvedLiveData[fieldRule.field])) {
-              trackRole(fieldRule.minRole);
-              violations.push({
-                kind: 'field-locked',
-                field: fieldRule.field,
-                minRole: fieldRule.minRole,
-                message: text.reasons.fieldLocked(label, roleDisplay(fieldRule.minRole, text)),
-              });
-            }
-          }
-        }
-      }
-
-      if (rule.editableFields && !meetsRole(effective.role, rule.editableFields.minRole)) {
-        const allowed = new Set(rule.editableFields.fields);
-        if (!allowed.has('slug') && slugChanged) {
-          trackRole(rule.editableFields.minRole);
-          violations.push({
-            kind: 'field-locked',
-            field: 'slug',
-            minRole: rule.editableFields.minRole,
-            message: text.reasons.fieldLocked('slug', roleDisplay(rule.editableFields.minRole, text)),
-          });
-        }
-        if (resolvedLiveData != null && resolvedCurrentData != null) {
-          const allKeys = new Set([...Object.keys(resolvedLiveData), ...Object.keys(resolvedCurrentData)]);
-          for (const key of allKeys) {
-            if (key === 'slug' || allowed.has(key)) continue;
-            if (!deepEqual(resolvedCurrentData[key], resolvedLiveData[key])) {
-              trackRole(rule.editableFields.minRole);
-              violations.push({
-                kind: 'field-locked',
-                field: key,
-                minRole: rule.editableFields.minRole,
-                message: text.reasons.fieldLocked(key, roleDisplay(rule.editableFields.minRole, text)),
-              });
-            }
-          }
-        }
-      }
-
-      if (rule.blocks && resolvedLiveData != null && resolvedCurrentData != null) {
-        for (const blockPolicy of rule.blocks) {
-          const hasLiveBlocks = Object.prototype.hasOwnProperty.call(resolvedLiveData, blockPolicy.field)
-            && resolvedLiveData[blockPolicy.field] !== undefined;
-          const hasCurrentBlocks = Object.prototype.hasOwnProperty.call(resolvedCurrentData, blockPolicy.field)
-            && resolvedCurrentData[blockPolicy.field] !== undefined;
-          if (!hasLiveBlocks && !hasCurrentBlocks) continue;
-          const blockViolations = evaluateBlocksDiff(
-            blockPolicy.field,
-            resolvedLiveData[blockPolicy.field],
-            resolvedCurrentData[blockPolicy.field],
-            blockPolicy,
-            effective.role,
-            text,
-          );
-          for (const violation of blockViolations) {
-            if (violation.minRole) trackRole(violation.minRole);
-            violations.push(violation);
-          }
-        }
-      }
-    }
-
-    if (violations.length > 0) {
+  if (input.liveLookupFailed || (resolvedCurrentData !== undefined && resolvedLiveData == null)) {
+    const requiredRole = highestSaveLockRoleForCollection(policy, input.collection, effective.role);
+    if (requiredRole) {
+      const message = text.reasons.baselineUnavailable(input.collection, roleDisplay(requiredRole, text));
+      violations.push({ kind: 'baseline-unavailable', minRole: requiredRole, message });
       return {
         allowed: false,
-        reason: formatReasons(violations, effective.unresolvedEditorIds.length > 0, highestRequiredRole, text),
+        reason: formatReasons(violations, effective.unresolvedEditorIds.length > 0, requiredRole, text),
         violations,
       };
     }
+  }
+
+  const ruleSet = new Set<EntryLockRule>();
+  const candidateSlugs = new Set<string | null | undefined>([
+    input.previousSlug,
+    input.currentSlug,
+    input.slug,
+  ]);
+  for (const candidateSlug of candidateSlugs) {
+    for (const rule of matchingEntryRules(policy, {
+      collection: input.collection,
+      slug: candidateSlug,
+      id: input.id,
+    })) {
+      ruleSet.add(rule);
+    }
+  }
+  if (candidateSlugs.size === 0) {
+    for (const rule of matchingEntryRules(policy, {
+      collection: input.collection,
+      slug: null,
+      id: input.id,
+    })) {
+      ruleSet.add(rule);
+    }
+  }
+
+  const rules = [...ruleSet];
+  if (rules.length === 0) return { allowed: true, violations: [] };
+
+  const hasSlugPair = input.previousSlug !== undefined && input.currentSlug !== undefined;
+  const slugChangedByTopLevel = hasSlugPair && input.previousSlug !== input.currentSlug;
+  const baselineSlug = input.previousSlug
+    ?? input.slug
+    ?? (typeof resolvedLiveData?.slug === 'string' ? resolvedLiveData.slug : null);
+  const slugChangedByData = resolvedCurrentData != null
+    && Object.prototype.hasOwnProperty.call(resolvedCurrentData, 'slug')
+    && !deepEqual(resolvedCurrentData.slug, baselineSlug);
+  const slugChanged = slugChangedByTopLevel || slugChangedByData;
+
+  let highestRequiredRole: RoleName | undefined;
+  const trackRole = (role: RoleName) => {
+    if (!highestRequiredRole || ROLE_LEVELS[role] > ROLE_LEVELS[highestRequiredRole]) {
+      highestRequiredRole = role;
+    }
+  };
+
+  for (const rule of rules) {
+    if (rule.lockedFields) {
+      for (const fieldRule of rule.lockedFields) {
+        if (meetsRole(effective.role, fieldRule.minRole)) continue;
+        const label = fieldRule.label || fieldRule.field;
+
+        if (fieldRule.field === 'slug') {
+          if (slugChanged) {
+            trackRole(fieldRule.minRole);
+            violations.push({
+              kind: 'field-locked',
+              field: 'slug',
+              minRole: fieldRule.minRole,
+              message: text.reasons.fieldLocked(label, roleDisplay(fieldRule.minRole, text)),
+            });
+          }
+          continue;
+        }
+
+        if (resolvedLiveData != null && resolvedCurrentData != null) {
+          if (!deepEqual(resolvedCurrentData[fieldRule.field], resolvedLiveData[fieldRule.field])) {
+            trackRole(fieldRule.minRole);
+            violations.push({
+              kind: 'field-locked',
+              field: fieldRule.field,
+              minRole: fieldRule.minRole,
+              message: text.reasons.fieldLocked(label, roleDisplay(fieldRule.minRole, text)),
+            });
+          }
+        }
+      }
+    }
+
+    if (rule.editableFields && !meetsRole(effective.role, rule.editableFields.minRole)) {
+      const allowed = new Set(rule.editableFields.fields);
+      if (!allowed.has('slug') && slugChanged) {
+        trackRole(rule.editableFields.minRole);
+        violations.push({
+          kind: 'field-locked',
+          field: 'slug',
+          minRole: rule.editableFields.minRole,
+          message: text.reasons.fieldLocked('slug', roleDisplay(rule.editableFields.minRole, text)),
+        });
+      }
+      if (resolvedLiveData != null && resolvedCurrentData != null) {
+        const allKeys = new Set([...Object.keys(resolvedLiveData), ...Object.keys(resolvedCurrentData)]);
+        for (const key of allKeys) {
+          if (key === 'slug' || allowed.has(key)) continue;
+          if (!deepEqual(resolvedCurrentData[key], resolvedLiveData[key])) {
+            trackRole(rule.editableFields.minRole);
+            violations.push({
+              kind: 'field-locked',
+              field: key,
+              minRole: rule.editableFields.minRole,
+              message: text.reasons.fieldLocked(key, roleDisplay(rule.editableFields.minRole, text)),
+            });
+          }
+        }
+      }
+    }
+
+    if (rule.blocks && resolvedLiveData != null && resolvedCurrentData != null) {
+      for (const blockPolicy of rule.blocks) {
+        const hasLiveBlocks = Object.prototype.hasOwnProperty.call(resolvedLiveData, blockPolicy.field)
+          && resolvedLiveData[blockPolicy.field] !== undefined;
+        const hasCurrentBlocks = Object.prototype.hasOwnProperty.call(resolvedCurrentData, blockPolicy.field)
+          && resolvedCurrentData[blockPolicy.field] !== undefined;
+        if (!hasLiveBlocks && !hasCurrentBlocks) continue;
+        const blockViolations = evaluateBlocksDiff(
+          blockPolicy.field,
+          resolvedLiveData[blockPolicy.field],
+          resolvedCurrentData[blockPolicy.field],
+          blockPolicy,
+          effective.role,
+          text,
+        );
+        for (const violation of blockViolations) {
+          if (violation.minRole) trackRole(violation.minRole);
+          violations.push(violation);
+        }
+      }
+    }
+  }
+
+  if (violations.length > 0) {
+    return {
+      allowed: false,
+      reason: formatReasons(violations, effective.unresolvedEditorIds.length > 0, highestRequiredRole, text),
+      violations,
+    };
   }
 
   return { allowed: true, violations: [] };
@@ -1188,6 +1317,8 @@ export interface FieldWidgetLockInput {
   collection?: string | null;
   entrySlug?: string | null;
   entryId?: string | null;
+  isNew?: boolean;
+  entryContextPending?: boolean;
   minRole?: RoleName;
   options?: unknown;
   actorRole?: number | RoleName | null;
@@ -1208,6 +1339,26 @@ function cloneJsonValue<T>(value: T): T {
   }
 }
 
+function ruleLockRoleForField(
+  rule: EntryLockRule,
+  fieldSlug: string,
+  label: string | undefined,
+  includeEditableAllowlist: boolean,
+): RoleName | null {
+  let highest: RoleName | null = null;
+  for (const fl of rule.lockedFields ?? []) {
+    if ((fieldSlug && fl.field === fieldSlug) || (label && fl.label === label)) {
+      if (!highest || ROLE_LEVELS[fl.minRole] > ROLE_LEVELS[highest]) highest = fl.minRole;
+    }
+  }
+  if (includeEditableAllowlist && rule.editableFields && fieldSlug && !rule.editableFields.fields.includes(fieldSlug)) {
+    if (!highest || ROLE_LEVELS[rule.editableFields.minRole] > ROLE_LEVELS[highest]) {
+      highest = rule.editableFields.minRole;
+    }
+  }
+  return highest;
+}
+
 export function resolveFieldWidgetLock(
   policy: HandoverPolicyConfig,
   input: FieldWidgetLockInput,
@@ -1218,40 +1369,84 @@ export function resolveFieldWidgetLock(
     || (optObj && typeof optObj.field === 'string' ? optObj.field : '')
     || (typeof input.id === 'string' ? input.id.replace(/^field-/, '') : '')
   ).trim();
+  const alwaysReadOnly = optObj?.alwaysReadOnly === true;
 
-  let resolvedMinRole: RoleName | null = null;
+  let explicitMinRole: RoleName | null = null;
   if (input.minRole && input.minRole in ROLE_LEVELS) {
-    resolvedMinRole = input.minRole;
+    explicitMinRole = input.minRole;
   } else if (optObj && typeof optObj.minRole === 'string' && optObj.minRole in ROLE_LEVELS) {
-    resolvedMinRole = optObj.minRole as RoleName;
+    explicitMinRole = optObj.minRole as RoleName;
   }
 
-  if (!resolvedMinRole) {
-    const candidateRules = input.collection
-      ? (input.entrySlug || input.entryId
-          ? matchingEntryRules(policy, { collection: input.collection, slug: input.entrySlug, id: input.entryId })
-          : policy.entries.filter(r => r.collection === '*' || r.collection === input.collection))
-      : policy.entries;
+  if (explicitMinRole || alwaysReadOnly) {
+    const minRole: RoleName = explicitMinRole ?? 'ADMIN';
+    const locked = alwaysReadOnly || !meetsRole(roleLevel(input.actorRole), minRole);
+    return { locked, minRole, fieldSlug };
+  }
 
-    for (const rule of candidateRules) {
-      for (const fl of rule.lockedFields ?? []) {
-        if ((fieldSlug && fl.field === fieldSlug) || (input.label && fl.label === input.label)) {
-          if (!resolvedMinRole || ROLE_LEVELS[fl.minRole] > ROLE_LEVELS[resolvedMinRole]) {
-            resolvedMinRole = fl.minRole;
-          }
-        }
-      }
-      if (rule.editableFields && fieldSlug && !rule.editableFields.fields.includes(fieldSlug)) {
-        if (!resolvedMinRole || ROLE_LEVELS[rule.editableFields.minRole] > ROLE_LEVELS[resolvedMinRole]) {
-          resolvedMinRole = rule.editableFields.minRole;
-        }
-      }
+  const collectionRules = input.collection
+    ? policy.entries.filter(r => r.collection === '*' || r.collection === input.collection)
+    : policy.entries;
+
+  let highestPolicyRole: RoleName | null = null;
+  for (const rule of collectionRules) {
+    const r = ruleLockRoleForField(rule, fieldSlug, input.label, true);
+    if (r && (!highestPolicyRole || ROLE_LEVELS[r] > ROLE_LEVELS[highestPolicyRole])) {
+      highestPolicyRole = r;
     }
   }
 
-  const minRole: RoleName = resolvedMinRole ?? 'ADMIN';
-  const alwaysReadOnly = optObj?.alwaysReadOnly === true;
-  const locked = alwaysReadOnly || !meetsRole(roleLevel(input.actorRole), minRole);
+  let applicableRules: readonly EntryLockRule[];
+  if (input.isNew === true) {
+    applicableRules = collectionRules.filter(rule => {
+      if (!rule.lockOnCreate) return false;
+      const hasSlugs = Array.isArray(rule.slugs) && rule.slugs.length > 0;
+      const hasIds = Array.isArray(rule.ids) && rule.ids.length > 0;
+      if (!hasSlugs && !hasIds) return true;
+      const slugMatch = hasSlugs && typeof input.entrySlug === 'string' && rule.slugs!.includes(input.entrySlug);
+      const idMatch = hasIds && typeof input.entryId === 'string' && rule.ids!.includes(input.entryId);
+      return Boolean(slugMatch || idMatch);
+    });
+  } else if (input.entryContextPending === true) {
+    // While an existing entry's slug is still resolving, fail safe across rules that could match it.
+    applicableRules = collectionRules.filter(rule => {
+      const hasSlugs = Array.isArray(rule.slugs) && rule.slugs.length > 0;
+      const hasIds = Array.isArray(rule.ids) && rule.ids.length > 0;
+      if (!hasSlugs && !hasIds) return true;
+      if (hasSlugs) return true;
+      return Boolean(hasIds && typeof input.entryId === 'string' && rule.ids!.includes(input.entryId));
+    });
+  } else if (input.collection && (input.entrySlug || input.entryId)) {
+    applicableRules = matchingEntryRules(policy, {
+      collection: input.collection,
+      slug: input.entrySlug,
+      id: input.entryId,
+    });
+  } else {
+    applicableRules = collectionRules;
+  }
+
+  let resolvedMinRole: RoleName | null = null;
+  for (const rule of applicableRules) {
+    const r = ruleLockRoleForField(rule, fieldSlug, input.label, input.isNew !== true);
+    if (r && (!resolvedMinRole || ROLE_LEVELS[r] > ROLE_LEVELS[resolvedMinRole])) {
+      resolvedMinRole = r;
+    }
+  }
+
+  if (resolvedMinRole !== null) {
+    const locked = !meetsRole(roleLevel(input.actorRole), resolvedMinRole);
+    return { locked, minRole: resolvedMinRole, fieldSlug };
+  }
+
+  if (highestPolicyRole !== null) {
+    // Policy governs this field in this collection, and no active rule locks this entry (or isNew without lockOnCreate).
+    return { locked: false, minRole: highestPolicyRole, fieldSlug };
+  }
+
+  // Standalone widget attached to a field not listed in policy.entries defaults to ADMIN.
+  const minRole: RoleName = 'ADMIN';
+  const locked = !meetsRole(roleLevel(input.actorRole), minRole);
   return { locked, minRole, fieldSlug };
 }
 
@@ -1534,26 +1729,29 @@ export function inspectDraftLocks(
   let slugModified = false;
   let slugMinRole: RoleName | null = null;
 
-  // Merge block policies per field across all matching rules so revert honors combined constraints.
+  // Merge block policies per field across all matching rules for this actor's effectiveRole so
+  // revert honors each rule's own container minRole instead of escalating lower-role constraints.
   const mergedBlockPolicies = new Map<string, BlocksFieldLockPolicy>();
   for (const rule of rules) {
     for (const bp of rule.blocks ?? []) {
       const existing = mergedBlockPolicies.get(bp.field);
       const bpRole: RoleName = bp.minRole ?? 'ADMIN';
+      const blocksAddForActor = bp.allowAddBlocks === false && !meetsRole(effectiveRole, bpRole);
+      const blocksReorderForActor = bp.allowReorderAll === false && !meetsRole(effectiveRole, bpRole);
       if (!existing) {
         mergedBlockPolicies.set(bp.field, {
           field: bp.field,
-          minRole: bpRole,
-          allowAddBlocks: bp.allowAddBlocks,
-          allowReorderAll: bp.allowReorderAll,
+          minRole: 'ADMIN',
+          allowAddBlocks: blocksAddForActor ? false : true,
+          allowReorderAll: blocksReorderForActor ? false : true,
           rules: [...bp.rules],
         });
       } else {
         mergedBlockPolicies.set(bp.field, {
           field: bp.field,
-          minRole: ROLE_LEVELS[bpRole] > ROLE_LEVELS[existing.minRole ?? 'ADMIN'] ? bpRole : existing.minRole,
-          allowAddBlocks: existing.allowAddBlocks === false || bp.allowAddBlocks === false ? false : true,
-          allowReorderAll: existing.allowReorderAll === false || bp.allowReorderAll === false ? false : true,
+          minRole: 'ADMIN',
+          allowAddBlocks: existing.allowAddBlocks === false || blocksAddForActor ? false : true,
+          allowReorderAll: existing.allowReorderAll === false || blocksReorderForActor ? false : true,
           rules: [...existing.rules, ...bp.rules],
         });
       }
