@@ -261,17 +261,22 @@
     let startedNav = false;
     if (dualMode) {
       diagByFrame.delete('single');
+      frameLoadErrorByPane.delete('single');
       if (pathOverride || !frameMatchesPath(dualDeskFrame, p)) {
+        frameLoadErrorByPane.delete('desktop');
         dualDeskFrame.src = p;
         startedNav = true;
       }
       if (pathOverride || !frameMatchesPath(dualPhoneFrame, p)) {
+        frameLoadErrorByPane.delete('phone');
         dualPhoneFrame.src = p;
         startedNav = true;
       }
     } else if (compareMode && compareLeft && compareRight) {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
+      frameLoadErrorByPane.delete('desktop'); frameLoadErrorByPane.delete('phone');
       if (pathOverride || !frameMatchesPath(compareLeft, p)) {
+        frameLoadErrorByPane.delete('single');
         compareLeft.src = p;
         startedNav = true;
       }
@@ -279,7 +284,9 @@
       if (compareRight.getAttribute('src') !== cmpTarget) compareRight.src = cmpTarget;
     } else {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
+      frameLoadErrorByPane.delete('desktop'); frameLoadErrorByPane.delete('phone');
       if (pathOverride || !frameMatchesPath(frame, p)) {
+        frameLoadErrorByPane.delete('single');
         frame.src = p;
         startedNav = true;
       }
@@ -793,6 +800,7 @@
     label.textContent = p;
     closePops();
     diagByFrame.clear();
+    frameLoadErrorByPane.clear();
     if (typeof renderDiagnostics === 'function') renderDiagnostics();
     if (dualMode) {
       dualDeskFrame.src = p;
@@ -842,7 +850,243 @@
     return activeFrame();
   };
 
+  const paneNameForFrame = (targetFrame) => {
+    if (targetFrame === dualPhoneFrame) return 'phone';
+    if (targetFrame === dualDeskFrame) return 'desktop';
+    return 'single';
+  };
+
+  const reloadActivePreviewFrames = () => {
+    const targetRoute = currentPath() || '/';
+    frameLoadErrorByPane.clear();
+    diagByFrame.clear();
+    if (upstreamHealth.reachable === false) upstreamHealth.reachable = null;
+    renderDiagnostics();
+    const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+    for (const f of targets) {
+      if (!f) continue;
+      try {
+        const curSrc = f.getAttribute('src') || '';
+        if (!curSrc || curSrc === 'about:blank') f.src = targetRoute;
+        else f.contentWindow.location.reload();
+      } catch {
+        f.src = targetRoute;
+      }
+    }
+  };
+  if (stageRecoveryRetry) {
+    stageRecoveryRetry.addEventListener('click', () => reloadActivePreviewFrames());
+  }
+
+  const formatFrameRecoveryCopy = (err) => {
+    const route = err.route || lastPath || '/';
+    const upstreamUrl = err.upstream || upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '';
+    if (err.kind === 'proxy-error') {
+      const shownTarget = upstreamUrl || 'configured loopback proxy';
+      return {
+        badge: 'Proxy error',
+        title: 'Proxy error · cannot reach ' + shownTarget,
+        detail: 'Start your dev server for ' + shownTarget + ' (for example "npm run dev"). Studio reconnects automatically across IPv4 and IPv6 loopback, or select Retry now.',
+      };
+    }
+    const statusLabel = err.status && Number(err.status) >= 400 ? ('HTTP ' + err.status) : 'unavailable response';
+    const targetNote = upstreamUrl ? (' on ' + upstreamUrl) : '';
+    return {
+      badge: 'Unavailable',
+      title: 'Unavailable · ' + route + ' returned ' + statusLabel,
+      detail: 'Verify that "' + route + '" exists' + targetNote + ' and returns an HTML 200 page, or switch routes from the top bar.',
+    };
+  };
+
+  const inspectPreviewFrameHealth = async (targetFrame) => {
+    if (!targetFrame) return;
+    const expectedFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+    if (!expectedFrames.includes(targetFrame)) return;
+    const srcAttr = targetFrame.getAttribute('src') || '';
+    if (!srcAttr || srcAttr === 'about:blank') return;
+    const pane = paneNameForFrame(targetFrame);
+    const loadedRoute = readLoadedFrameRoute(targetFrame) || normalizeFrameRoute(srcAttr) || lastPath || '/';
+
+    let inlineStatus = 0;
+    let hasOverlayTag = false;
+    let bodySnippet = '';
+    try {
+      inlineStatus = Number(targetFrame.contentWindow?.__BR_HTTP_STATUS__) || 0;
+      const overlayGlobal = Boolean(targetFrame.contentWindow?.__baselineReviewLoaded);
+      const doc = targetFrame.contentDocument;
+      if (doc) {
+        hasOverlayTag = overlayGlobal || Array.from(doc.scripts || []).some((s) => (s.getAttribute('src') || '').endsWith('/overlay.js'));
+        bodySnippet = String(doc.body?.textContent || '').trim().slice(0, 160);
+      } else {
+        hasOverlayTag = overlayGlobal;
+      }
+    } catch {}
+
+    if (inlineStatus >= 400) {
+      const kind = inlineStatus === 502 || inlineStatus === 504 ? 'proxy-error' : 'unavailable';
+      frameLoadErrorByPane.set(pane, {
+        kind,
+        status: inlineStatus,
+        route: loadedRoute,
+        upstream: upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '',
+        message: 'HTTP ' + inlineStatus,
+      });
+      diagByFrame.delete(pane);
+      renderDiagnostics();
+      return;
+    }
+
+    if (diagByFrame.has(pane) && hasOverlayTag) {
+      frameLoadErrorByPane.delete(pane);
+      return;
+    }
+
+    if (/^Upstream proxy error\b/i.test(bodySnippet)) {
+      const matchOrigin = /\((http:\/\/[^)]+)\)/.exec(bodySnippet);
+      frameLoadErrorByPane.set(pane, {
+        kind: 'proxy-error',
+        status: 502,
+        route: loadedRoute,
+        upstream: (matchOrigin && matchOrigin[1]) || upstreamHealth.configuredOrigin || '',
+        message: bodySnippet,
+      });
+      diagByFrame.delete(pane);
+      renderDiagnostics();
+      return;
+    }
+
+    try {
+      const res = await fetch('/__review/status?path=' + encodeURIComponent(loadedRoute));
+      if (res.ok) {
+        const statusData = await res.json();
+        if (statusData.proxy) {
+          upstreamHealth = {
+            configuredOrigin: statusData.proxy.configuredOrigin || upstreamHealth.configuredOrigin,
+            activeOrigin: statusData.proxy.activeOrigin || upstreamHealth.activeOrigin,
+            reachable: statusData.proxy.reachable,
+            error: statusData.proxy.lastError || '',
+          };
+        }
+        const rs = statusData.routeStatus;
+        if (rs && rs.kind === 'proxy-error') {
+          frameLoadErrorByPane.set(pane, {
+            kind: 'proxy-error',
+            status: rs.status || 502,
+            route: loadedRoute,
+            upstream: statusData.proxy?.configuredOrigin || rs.upstream || '',
+            message: rs.message || '',
+          });
+          diagByFrame.delete(pane);
+          renderDiagnostics();
+          return;
+        }
+        if (statusData.proxy && statusData.proxy.reachable === false && !hasOverlayTag) {
+          frameLoadErrorByPane.set(pane, {
+            kind: 'proxy-error',
+            status: 502,
+            route: loadedRoute,
+            upstream: statusData.proxy.configuredOrigin || statusData.proxy.activeOrigin || '',
+            message: statusData.proxy.lastError || 'ECONNREFUSED',
+          });
+          diagByFrame.delete(pane);
+          renderDiagnostics();
+          return;
+        }
+        if (rs && Number(rs.status) >= 400) {
+          frameLoadErrorByPane.set(pane, {
+            kind: 'unavailable',
+            status: Number(rs.status),
+            route: loadedRoute,
+            upstream: statusData.proxy?.activeOrigin || statusData.proxy?.configuredOrigin || '',
+            message: rs.message || ('HTTP ' + rs.status),
+          });
+          diagByFrame.delete(pane);
+          renderDiagnostics();
+          return;
+        }
+      }
+    } catch {}
+
+    if (!hasOverlayTag && !diagByFrame.has(pane)) {
+      frameLoadErrorByPane.set(pane, {
+        kind: 'unavailable',
+        status: 0,
+        route: loadedRoute,
+        upstream: upstreamHealth.activeOrigin || upstreamHealth.configuredOrigin || '',
+        message: 'Preview overlay did not mount on this response.',
+      });
+      renderDiagnostics();
+    }
+  };
+
+  const schedulePreviewFrameHealthCheck = (targetFrame) => {
+    window.setTimeout(() => { void inspectPreviewFrameHealth(targetFrame); }, 90);
+  };
+
   const renderDiagnostics = () => {
+    const expectedPanes = dualMode ? ['desktop', 'phone'] : ['single'];
+    const stageShowsPreview = viewMode !== 'site' && !roundCompareMode && !remixCompareMode && !compassMode;
+
+    let activeFailure = null;
+    if (upstreamHealth.reachable === false) {
+      activeFailure = {
+        kind: 'proxy-error',
+        status: 502,
+        route: lastPath || '/',
+        upstream: upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '',
+        message: upstreamHealth.error || 'ECONNREFUSED',
+      };
+    }
+    for (const pName of expectedPanes) {
+      const candidateErr = frameLoadErrorByPane.get(pName);
+      if (!candidateErr) continue;
+      if (!activeFailure || (candidateErr.kind === 'proxy-error' && activeFailure.kind !== 'proxy-error')) {
+        activeFailure = candidateErr;
+      }
+    }
+
+    if (activeFailure) {
+      const copy = formatFrameRecoveryCopy(activeFailure);
+      diagBtn.dataset.level = 'error';
+      diagBtn.dataset.diagState = activeFailure.kind;
+      diagBtn.textContent = copy.badge;
+      if (stageRecovery) {
+        stageRecovery.hidden = !stageShowsPreview;
+        if (stageRecoveryTitle) stageRecoveryTitle.textContent = copy.title;
+        if (stageRecoveryDetail) stageRecoveryDetail.textContent = copy.detail;
+      }
+      diagList.innerHTML = '';
+      const li = document.createElement('li');
+      li.className = 'diag-item';
+      li.dataset.code = activeFailure.kind;
+      const head = document.createElement('div');
+      head.className = 'diag-item__head';
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'diag-item__title';
+      const lbl = document.createElement('span');
+      lbl.className = 'diag-item__label';
+      lbl.textContent = copy.title + '. ' + copy.detail;
+      titleWrap.appendChild(lbl);
+      head.appendChild(titleWrap);
+      li.appendChild(head);
+      diagList.appendChild(li);
+      diagMeta.textContent = copy.title;
+      return;
+    }
+
+    if (stageRecovery) stageRecovery.hidden = true;
+
+    const hasReportedPane = expectedPanes.some((pName) => diagByFrame.has(pName));
+    if (!hasReportedPane) {
+      diagBtn.dataset.level = 'connecting';
+      diagBtn.dataset.diagState = 'connecting';
+      diagBtn.textContent = 'Connecting';
+      diagList.innerHTML = '<li><span class="size">Waiting for preview overlay to report checks...</span></li>';
+      diagMeta.textContent = 'Connecting to ' + (lastPath || '/') + '...';
+      return;
+    }
+
+    diagBtn.dataset.diagState = 'ready';
     const rows = [];
     let worst = 'ok';
     const bump = (lvl) => {

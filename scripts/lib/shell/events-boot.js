@@ -68,6 +68,21 @@
     const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
     const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
     if (data.type === 'baseline-review:overlay-ready') {
+      let readyHttpStatus = 200;
+      try { readyHttpStatus = Number(srcFrame?.contentWindow?.__BR_HTTP_STATUS__) || 200; } catch {}
+      if (readyHttpStatus >= 400) {
+        frameLoadErrorByPane.set(frameName, {
+          kind: readyHttpStatus === 502 || readyHttpStatus === 504 ? 'proxy-error' : 'unavailable',
+          status: readyHttpStatus,
+          route: data.route || lastPath || '/',
+          upstream: upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '',
+          message: 'HTTP ' + readyHttpStatus,
+        });
+        diagByFrame.delete(frameName);
+        renderDiagnostics();
+      } else {
+        frameLoadErrorByPane.delete(frameName);
+      }
       postToFrame(srcFrame, { type: 'baseline-review:shell-ready', pane: frameName });
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
@@ -159,6 +174,21 @@
     if (data.type === 'baseline-review:diagnostics') {
       const expectedFrames = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
       if (srcFrame && !expectedFrames.includes(srcFrame)) return;
+      let diagHttpStatus = 200;
+      try { diagHttpStatus = Number(srcFrame?.contentWindow?.__BR_HTTP_STATUS__) || 200; } catch {}
+      if (diagHttpStatus >= 400) {
+        frameLoadErrorByPane.set(frameName, {
+          kind: diagHttpStatus === 502 || diagHttpStatus === 504 ? 'proxy-error' : 'unavailable',
+          status: diagHttpStatus,
+          route: data.route || lastPath || '/',
+          upstream: upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '',
+          message: 'HTTP ' + diagHttpStatus,
+        });
+        diagByFrame.delete(frameName);
+        renderDiagnostics();
+        return;
+      }
+      frameLoadErrorByPane.delete(frameName);
       diagByFrame.set(frameName, { ...data, frameName });
       if (data.route) {
         const matching = Array.from(diagByFrame.values()).filter((entry) => entry.route === data.route);
@@ -985,8 +1015,17 @@
     else if (e.key === 'Escape' && dragState) { e.preventDefault(); e.stopPropagation(); endDrag(null, { restore: true }); }
   });
 
+  for (const pf of [frame, dualDeskFrame, dualPhoneFrame, compareLeft].filter(Boolean)) {
+    pf.addEventListener('load', () => schedulePreviewFrameHealthCheck(pf));
+    const initSrc = pf.getAttribute('src') || '';
+    if (initSrc && initSrc !== 'about:blank') {
+      schedulePreviewFrameHealthCheck(pf);
+    }
+  }
+
   syncStressUi();
   if (viewMode === 'site') setViewMode('site');
   else if (fullMode && !dualMode) setMode({ dual: false, compare: false, full: true });
   else { syncFit(); syncSize(); }
+  renderDiagnostics();
   loadVariants();

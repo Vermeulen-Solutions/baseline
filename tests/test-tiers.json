@@ -511,6 +511,10 @@
     "tier": "unit",
     "reason": "Unified Shell <-> Overlay postMessage contract parity, payload/client-firewall validators, dynamic SSE variant watcher lifecycle, and optional Chromium state-machine E2E checks"
   },
+  "design-review-loopback.test.mjs": {
+    "tier": "unit",
+    "reason": "Loopback IPv4/IPv6 proxy candidate ordering and failover (HTTP, POST body, WebSocket, route discovery, upfront CLI probe) plus honest Studio Shell Connecting / Proxy error / Unavailable / Checks OK badge state machine and optional Chromium recovery E2E"
+  },
   "commands-contract.test.mjs": {
     "tier": "unit",
     "reason": "Cross-check script references across docs/skills, Parse/validate CSS snippets in skills, and enforce stable lockfile ranges on core packages; reads checked-in files only"

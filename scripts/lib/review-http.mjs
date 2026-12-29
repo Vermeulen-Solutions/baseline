@@ -22,7 +22,17 @@ import {
   sanitizeLearningInput,
   sanitizeRetirementInput,
 } from './review-learnings.mjs';
-import { resolveRequest, listHtmlPages, MAX_OVERVIEW_ROUTES, normalizeRoutesList, probeRouteStatuses, discoverProxyPages } from './review-overview.mjs';
+import {
+  resolveRequest,
+  listHtmlPages,
+  MAX_OVERVIEW_ROUTES,
+  normalizeRoutesList,
+  probeRouteStatuses,
+  discoverProxyPages,
+  isLoopbackProxyUrl,
+  loopbackProxyCandidates,
+  isRetryableLoopbackError,
+} from './review-overview.mjs';
 import { ALLOWED_STATUSES, CLIENT_ALLOWED_COMMENT_KINDS, CLIENT_ALLOWED_DIRECTIONS, WAIT_HEARTBEAT_FILE, isActiveStatus, nextStoreTimestamp, readStore, writeStore, sanitizeSendInput, sanitizeCommentInput, sanitizeSettledInput, sanitizeRoundInput, readWaitHeartbeat, normalizeRoute, readDiagnostics, redactCommentForClient, redactStoreForClient } from './review-store.mjs';
 
 const OVERLAY_URL = '/__review/overlay.js';
@@ -75,12 +85,71 @@ export const TYPES = Object.freeze({
   '.xml': 'application/xml', '.ics': 'text/calendar; charset=utf-8', '.mp4': 'video/mp4', '.webm': 'video/webm',
 });
 
-export function isLoopbackProxyUrl(value) {
-  let url;
-  try { url = new URL(String(value)); } catch { return false; }
-  if (url.protocol !== 'http:') return false;
-  const host = url.hostname.toLowerCase();
-  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+export { isLoopbackProxyUrl, loopbackProxyCandidates, isRetryableLoopbackError };
+
+function probeSingleLoopbackOrigin(originUrl, timeoutMs = 800) {
+  return new Promise((resolve) => {
+    let parsed;
+    try { parsed = new URL(originUrl); } catch {
+      resolve({ ok: false, origin: originUrl, code: 'EINVAL', message: 'Invalid URL' });
+      return;
+    }
+    const rawHost = parsed.hostname.replace(/^\[|\]$/g, '');
+    const port = Number(parsed.port) || 80;
+    let settled = false;
+    const sock = netConnect({ host: rawHost, port });
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!sock.destroyed) sock.destroy();
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      done({ ok: false, origin: originUrl, code: 'ETIMEDOUT', message: `Timed out after ${timeoutMs}ms` });
+    }, timeoutMs);
+    timer.unref?.();
+    sock.once('connect', () => done({ ok: true, origin: originUrl }));
+    sock.once('error', (err) => done({
+      ok: false,
+      origin: originUrl,
+      code: err?.code || 'PROXY_ERROR',
+      message: err?.message || String(err),
+    }));
+  });
+}
+
+export async function probeLoopbackProxy(proxyUrl, { timeoutMs = 800, preferredOrigin = null } = {}) {
+  const candidates = loopbackProxyCandidates(proxyUrl);
+  const configuredOrigin = candidates[0];
+  const ordered = preferredOrigin && candidates.includes(preferredOrigin)
+    ? [preferredOrigin, ...candidates.filter((c) => c !== preferredOrigin)]
+    : candidates;
+  const tried = [];
+  let lastError = null;
+  for (const candidate of ordered) {
+    tried.push(candidate);
+    const res = await probeSingleLoopbackOrigin(candidate, timeoutMs);
+    if (res.ok) {
+      return {
+        reachable: true,
+        configuredOrigin,
+        resolvedOrigin: candidate,
+        failedOver: candidate !== configuredOrigin,
+        tried,
+        lastError: null,
+      };
+    }
+    lastError = { code: res.code, message: res.message };
+  }
+  return {
+    reachable: false,
+    configuredOrigin,
+    resolvedOrigin: null,
+    failedOver: false,
+    tried,
+    lastError,
+  };
 }
 
 export function isLoopbackHost(hostHeader, port) {
@@ -276,15 +345,23 @@ export function stripAstroDevToolbar(html) {
     .replace(/<astro-dev-toolbar\b[^>]*>[\s\S]*?<\/astro-dev-toolbar>/gi, '');
 }
 
-export function injectOverlay(html) {
+export function injectOverlay(html, { httpStatus = null } = {}) {
   const source = String(html);
-  if (source.includes(OVERLAY_URL)) return source;
+  const statusScript = Number.isInteger(httpStatus) && httpStatus >= 400
+    ? `<script>window.__BR_HTTP_STATUS__=${httpStatus};</script>`
+    : '';
+  if (source.includes(OVERLAY_URL)) {
+    return statusScript && !source.includes('__BR_HTTP_STATUS__')
+      ? statusScript + source
+      : source;
+  }
+  const tag = statusScript + OVERLAY_TAG;
   const lower = source.toLowerCase();
   const bodyIdx = lower.lastIndexOf('</body>');
-  if (bodyIdx !== -1) return source.slice(0, bodyIdx) + OVERLAY_TAG + source.slice(bodyIdx);
+  if (bodyIdx !== -1) return source.slice(0, bodyIdx) + tag + source.slice(bodyIdx);
   const headIdx = lower.lastIndexOf('</head>');
-  if (headIdx !== -1) return source.slice(0, headIdx) + OVERLAY_TAG + source.slice(headIdx);
-  return source + OVERLAY_TAG;
+  if (headIdx !== -1) return source.slice(0, headIdx) + tag + source.slice(headIdx);
+  return source + tag;
 }
 
 export function relaxLoopbackCsp(cspHeader) {
@@ -353,60 +430,157 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   });
 }
 
-function proxyRequest(req, res, targetOrigin, parsedUrl = null, { stripClientCookie = false } = {}) {
-  const originUrl = new URL(targetOrigin);
-  let target;
-  if (parsedUrl) {
-    target = new URL(parsedUrl.pathname + parsedUrl.search, originUrl);
-  } else {
-    target = new URL(req.url || '/', originUrl);
-  }
-  if (target.origin !== originUrl.origin) {
+const MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024;
+
+function bufferProxyBody(req, maxBytes = MAX_PROXY_BODY_BYTES) {
+  const method = String(req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    req.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        settled = true;
+        req.resume();
+        const err = Error('Proxy request payload too large');
+        err.status = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(chunks.length ? Buffer.concat(chunks) : Buffer.alloc(0));
+    });
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClientCookie = false, onOutcome = null } = {}) {
+  const candidates = typeof proxyTarget === 'string'
+    ? (isLoopbackProxyUrl(proxyTarget) ? loopbackProxyCandidates(proxyTarget) : [proxyTarget])
+    : proxyTarget.orderedCandidates();
+  const configuredOrigin = typeof proxyTarget === 'string'
+    ? candidates[0]
+    : proxyTarget.configuredOrigin;
+
+  const firstOriginUrl = new URL(candidates[0]);
+  const initialTarget = parsedUrl
+    ? new URL(parsedUrl.pathname + parsedUrl.search, firstOriginUrl)
+    : new URL(req.url || '/', firstOriginUrl);
+  if (initialTarget.origin !== firstOriginUrl.origin) {
     res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
     res.end('Bad request');
     return;
   }
-  const headers = { ...req.headers, host: target.host };
-  delete headers['accept-encoding'];
-  delete headers.connection;
-  if (stripClientCookie && typeof headers.cookie === 'string') {
-    const cleaned = stripClientTokenCookie(headers.cookie);
-    if (cleaned) headers.cookie = cleaned;
-    else delete headers.cookie;
+
+  let bodyBuf = null;
+  try {
+    bodyBuf = await bufferProxyBody(req);
+  } catch (err) {
+    if (!res.headersSent) {
+      const sc = err?.status || 400;
+      res.writeHead(sc, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
+      res.end(err?.message || 'Bad request');
+    }
+    return;
   }
 
-  const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
-    const contentType = String(upstreamRes.headers['content-type'] ?? '');
-    const isHtml = /\btext\/html\b/i.test(contentType);
-    const outHeaders = { 'x-content-type-options': 'nosniff', ...upstreamRes.headers, 'cache-control': 'no-store' };
-    for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
-      if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
-    }
-    if (!isHtml || req.method === 'HEAD') {
-      if (isHtml) delete outHeaders['content-length'];
-      res.writeHead(upstreamRes.statusCode ?? 502, outHeaders);
-      upstreamRes.pipe(res);
-      return;
-    }
-    const chunks = [];
-    upstreamRes.on('data', (chunk) => chunks.push(chunk));
-    upstreamRes.on('end', () => {
-      const injected = injectOverlay(stripAstroDevToolbar(Buffer.concat(chunks).toString('utf8')));
-      delete outHeaders['content-length'];
-      delete outHeaders['content-encoding'];
-      res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
-      res.end(injected);
+  const baseHeaders = { ...req.headers };
+  delete baseHeaders['accept-encoding'];
+  delete baseHeaders.connection;
+  if (stripClientCookie && typeof baseHeaders.cookie === 'string') {
+    const cleaned = stripClientTokenCookie(baseHeaders.cookie);
+    if (cleaned) baseHeaders.cookie = cleaned;
+    else delete baseHeaders.cookie;
+  }
+
+  const tryCandidate = (index) => {
+    const candidateOrigin = candidates[index];
+    const originUrl = new URL(candidateOrigin);
+    const target = parsedUrl
+      ? new URL(parsedUrl.pathname + parsedUrl.search, originUrl)
+      : new URL(req.url || '/', originUrl);
+    const headers = { ...baseHeaders, host: target.host };
+
+    const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
+      if (typeof proxyTarget === 'object' && proxyTarget && typeof proxyTarget.onResolved === 'function') {
+        proxyTarget.onResolved(candidateOrigin);
+      }
+      const statusCode = upstreamRes.statusCode ?? 502;
+      const contentType = String(upstreamRes.headers['content-type'] ?? '');
+      const isHtml = /\btext\/html\b/i.test(contentType);
+      if (typeof onOutcome === 'function') {
+        onOutcome({
+          status: statusCode,
+          kind: statusCode === 502 || statusCode === 504 ? 'proxy-error' : (statusCode >= 400 ? 'http-error' : 'ok'),
+          upstream: candidateOrigin,
+          isHtml,
+        });
+      }
+      const outHeaders = { 'x-content-type-options': 'nosniff', ...upstreamRes.headers, 'cache-control': 'no-store' };
+      for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
+        if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
+      }
+      if (!isHtml || req.method === 'HEAD') {
+        if (isHtml) delete outHeaders['content-length'];
+        res.writeHead(statusCode, outHeaders);
+        upstreamRes.pipe(res);
+        return;
+      }
+      const chunks = [];
+      upstreamRes.on('data', (chunk) => chunks.push(chunk));
+      upstreamRes.on('end', () => {
+        const injected = injectOverlay(
+          stripAstroDevToolbar(Buffer.concat(chunks).toString('utf8')),
+          { httpStatus: statusCode },
+        );
+        delete outHeaders['content-length'];
+        delete outHeaders['content-encoding'];
+        res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
+        res.end(injected);
+      });
     });
-  });
 
-  upstream.on('error', (error) => {
-    if (!res.headersSent) {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
-      res.end(`Upstream proxy error: ${error.message}`);
-    }
-  });
+    upstream.on('error', (error) => {
+      if (!res.headersSent && isRetryableLoopbackError(error) && index + 1 < candidates.length) {
+        tryCandidate(index + 1);
+        return;
+      }
+      if (typeof onOutcome === 'function') {
+        onOutcome({
+          status: 502,
+          kind: 'proxy-error',
+          upstream: configuredOrigin,
+          errorCode: error?.code || 'PROXY_ERROR',
+          message: error?.message || String(error),
+          isHtml: false,
+        });
+      }
+      if (!res.headersSent) {
+        res.writeHead(502, {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        res.end(`Upstream proxy error (${configuredOrigin}): ${error.message}`);
+      }
+    });
 
-  req.pipe(upstream);
+    if (bodyBuf && bodyBuf.length > 0) upstream.end(bodyBuf);
+    else upstream.end();
+  };
+
+  tryCandidate(0);
 }
 
 const DYNAMIC_PORT_MIN = 49152;
@@ -442,7 +616,7 @@ function resolveEphemeralPort(nextPort) {
   return candidate;
 }
 
-export function createReviewServer({ dir = null, proxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null, clientShare = false, clientToken = '', clientHost = '', clientRateLimit = null, nextPort = nextEphemeralLoopbackPort }) {
+export function createReviewServer({ dir = null, proxy = null, initialResolvedProxy = null, routes = null, compareUrl = '', port = 4410, store: storePath, noCapture = false, fallbackPort = false, maxPortOffset = 20, projectRoot = process.cwd(), reviewMode = null, clientShare = false, clientToken = '', clientHost = '', clientRateLimit = null, nextPort = nextEphemeralLoopbackPort }) {
   if (Boolean(dir) === Boolean(proxy)) throw Error('Specify exactly one of dir or proxy.');
   if (proxy && !isLoopbackProxyUrl(proxy)) throw Error('Proxy target must be a loopback http:// URL.');
   const shareEnabled = Boolean(clientShare);
@@ -470,6 +644,84 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   const resolvedStore = path.resolve(storePath);
   const storeDir = path.dirname(resolvedStore);
   const sseClients = new Set();
+  const routeOutcomes = new Map();
+  const recordRouteOutcome = (rawPath, outcome) => {
+    const key = safeShellPath(rawPath || '/');
+    if (routeOutcomes.size >= 128 && !routeOutcomes.has(key)) {
+      const oldest = routeOutcomes.keys().next().value;
+      if (oldest !== undefined) routeOutcomes.delete(oldest);
+    }
+    routeOutcomes.set(key, { path: key, ...outcome, at: Date.now() });
+  };
+  let proxyState = null;
+  let upstreamMonitorTimer = null;
+  let upstreamProbeInFlight = false;
+  const broadcastUpstream = () => {
+    if (!proxyState) return;
+    const payload = JSON.stringify({
+      reachable: proxyState.reachable,
+      configuredOrigin: proxyState.configuredOrigin,
+      activeOrigin: proxyState.activeOrigin,
+      error: proxyState.lastError,
+    });
+    for (const entry of sseClients) {
+      if (entry.isClient) continue;
+      try { entry.res.write(`event: upstream\ndata: ${payload}\n\n`); } catch {}
+    }
+  };
+  if (proxy) {
+    const candidates = loopbackProxyCandidates(proxy);
+    const configuredOrigin = candidates[0];
+    const startOrigin = initialResolvedProxy && candidates.includes(initialResolvedProxy)
+      ? initialResolvedProxy
+      : configuredOrigin;
+    proxyState = {
+      configuredOrigin,
+      candidates,
+      activeOrigin: startOrigin,
+      reachable: initialResolvedProxy ? true : null,
+      lastError: null,
+      orderedCandidates() {
+        return [this.activeOrigin, ...this.candidates.filter((c) => c !== this.activeOrigin)];
+      },
+      onResolved(resolvedOrigin) {
+        const changedReachable = this.reachable !== true;
+        this.activeOrigin = resolvedOrigin;
+        this.reachable = true;
+        this.lastError = null;
+        if (changedReachable) broadcastUpstream();
+      },
+      onFailed(errorCode) {
+        const changedReachable = this.reachable !== false;
+        this.reachable = false;
+        this.lastError = errorCode || 'ECONNREFUSED';
+        if (changedReachable) broadcastUpstream();
+      },
+    };
+    upstreamMonitorTimer = setInterval(() => {
+      if (!proxyState || upstreamProbeInFlight) return;
+      let hasShellClient = false;
+      for (const entry of sseClients) {
+        if (!entry.isClient) { hasShellClient = true; break; }
+      }
+      if (!hasShellClient) return;
+      upstreamProbeInFlight = true;
+      probeLoopbackProxy(proxyState.configuredOrigin, {
+        timeoutMs: 450,
+        preferredOrigin: proxyState.activeOrigin,
+      }).then((probe) => {
+        if (!proxyState) return;
+        if (probe.reachable && probe.resolvedOrigin) {
+          proxyState.onResolved(probe.resolvedOrigin);
+        } else {
+          proxyState.onFailed(probe.lastError?.code || 'ECONNREFUSED');
+        }
+      }).catch(() => {}).finally(() => {
+        upstreamProbeInFlight = false;
+      });
+    }, 1000);
+    upstreamMonitorTimer.unref?.();
+  }
   let pageCache = { at: 0, pages: [] };
   let captureQueue = Promise.resolve();
   let thumbQueue = Promise.resolve();
@@ -817,7 +1069,10 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         lastBroadcastActivity = JSON.stringify(initialStore.agentActivity || null);
         lastVariantsDigest = JSON.stringify(initialVariants);
         ensureVariantWatcher();
-        res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: initialVariants })}\n\n`);
+        const upstreamInit = proxyState && proxyState.reachable !== null
+          ? `event: upstream\ndata: ${JSON.stringify({ reachable: proxyState.reachable, configuredOrigin: proxyState.configuredOrigin, activeOrigin: proxyState.activeOrigin, error: proxyState.lastError })}\n\n`
+          : '';
+        res.write(`: connected\n\nevent: store\ndata: ${JSON.stringify(initialStore)}\n\nevent: progress\ndata: ${JSON.stringify({ agentActivity: initialStore.agentActivity || null, revision: initialStore.revision })}\n\nevent: variants\ndata: ${JSON.stringify({ variants: initialVariants })}\n\n${upstreamInit}`);
       }
       const entry = { res, isClient: sseIsClient };
       sseClients.add(entry);
@@ -883,13 +1138,15 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         return sendJson(res, 200, isClientSession ? { pages } : { pages, source: 'dir' });
       }
       const now = Date.now();
+      const activeProxyOrigin = proxyState ? proxyState.activeOrigin : proxy;
       if (now - pageCache.at > 10000 || !pageCache.pages.length) {
-        pageCache = { at: now, pages: await discoverProxyPages(proxy) };
+        pageCache = { at: now, pages: await discoverProxyPages(activeProxyOrigin) };
       }
       return sendJson(res, 200, isClientSession ? { pages: pageCache.pages } : { pages: pageCache.pages, source: 'proxy' });
     }
     if (req.method === 'GET' && pathname === '/__review/overview') {
       const clientView = isClientSession || url.searchParams.get('mode') === 'client';
+      const activeProxyOrigin = proxyState ? proxyState.activeOrigin : proxy;
       let pages = [];
       let source = 'proxy';
       if (explicitRoutes) {
@@ -901,14 +1158,14 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       } else {
         const now = Date.now();
         if (now - pageCache.at > 10000 || !pageCache.pages.length) {
-          pageCache = { at: now, pages: await discoverProxyPages(proxy) };
+          pageCache = { at: now, pages: await discoverProxyPages(activeProxyOrigin) };
         }
         pages = pageCache.pages;
       }
       const totalRoutes = pages.length;
       const truncated = totalRoutes > MAX_OVERVIEW_ROUTES;
       const sliced = pages.slice(0, MAX_OVERVIEW_ROUTES);
-      const probed = await probeRouteStatuses(sliced, { dir: root, proxy, source });
+      const probed = await probeRouteStatuses(sliced, { dir: root, proxy: activeProxyOrigin, source });
       const store = readStore(resolvedStore);
       const activeComments = store.comments.filter((c) => isActiveStatus(c.status) && (!clientView || CLIENT_ALLOWED_KIND_SET.has(c.kind)));
       const sharedNotes = activeComments.filter((c) => c.kind === 'site' || c.scope === 'shared').length;
@@ -993,10 +1250,20 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       return sendJson(res, 200, bundle);
     }
     if (req.method === 'GET' && pathname === '/__review/status') {
+      const queryPath = url.searchParams.has('path') ? safeShellPath(url.searchParams.get('path')) : null;
       return sendJson(res, 200, {
         sseClients: sseClients.size,
         revision: readStore(resolvedStore).revision,
         agentListening: readWaitHeartbeat(resolvedStore).listening,
+        ...(!isClientSession ? {
+          proxy: proxyState ? {
+            configuredOrigin: proxyState.configuredOrigin,
+            activeOrigin: proxyState.activeOrigin,
+            reachable: proxyState.reachable,
+            lastError: proxyState.lastError,
+          } : null,
+          ...(queryPath ? { routeStatus: routeOutcomes.get(queryPath) || null } : {}),
+        } : {}),
       });
     }
     if (req.method === 'GET' && pathname === '/__review/comments') {
@@ -1682,11 +1949,24 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
       }
     }
 
-    if (proxy) return proxyRequest(req, res, proxy, url, { stripClientCookie: shareEnabled });
+    if (proxy) {
+      return proxyRequest(req, res, proxyState || proxy, url, {
+        stripClientCookie: shareEnabled,
+        onOutcome: (outcome) => {
+          if (outcome.kind === 'proxy-error') {
+            proxyState?.onFailed(outcome.errorCode || 'PROXY_ERROR');
+            recordRouteOutcome(url.pathname, outcome);
+          } else if (outcome.isHtml || outcome.status >= 400 || req.headers['sec-fetch-dest'] === 'iframe') {
+            recordRouteOutcome(url.pathname, outcome);
+          }
+        },
+      });
+    }
 
     let file = resolveRequest(root, url.pathname);
     if (file && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
+      recordRouteOutcome(url.pathname, { status: 404, kind: 'http-error', upstream: null, message: 'Not found' });
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
       res.end('Not found');
       return;
@@ -1694,6 +1974,7 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
     const ext = path.extname(file).toLowerCase();
     const contentType = TYPES[ext] ?? 'application/octet-stream';
     if (ext === '.html' || ext === '.htm') {
+      recordRouteOutcome(url.pathname, { status: 200, kind: 'ok', upstream: null });
       const html = injectOverlay(readFileSync(file, 'utf8'));
       res.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
       res.end(html);
@@ -1715,7 +1996,6 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
   });
 
   if (proxy) {
-    const upstreamTarget = new URL(proxy);
     const upgradeSockets = new Set();
     server.on('close', () => {
       for (const s of upgradeSockets) s.destroy();
@@ -1741,40 +2021,68 @@ export function createReviewServer({ dir = null, proxy = null, routes = null, co
         }
       }
       upgradeSockets.add(socket);
-      const upstreamSocket = netConnect(Number(upstreamTarget.port) || 80, upstreamTarget.hostname, () => {
-        let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
-        for (let i = 0; i < req.rawHeaders.length; i += 2) {
-          const name = req.rawHeaders[i];
-          const lowerName = name.toLowerCase();
-          if (shareEnabled && lowerName === 'cookie') {
-            const cleaned = stripClientTokenCookie(req.rawHeaders[i + 1]);
-            if (cleaned) raw += `${name}: ${cleaned}\r\n`;
-            continue;
-          }
-          const val = lowerName === 'host' ? upstreamTarget.host : req.rawHeaders[i + 1];
-          raw += `${name}: ${val}\r\n`;
-        }
-        raw += '\r\n';
-        upstreamSocket.write(raw);
-        if (head && head.length) upstreamSocket.write(head);
-        socket.pipe(upstreamSocket);
-        upstreamSocket.pipe(socket);
-      });
-      upgradeSockets.add(upstreamSocket);
+      const candidates = proxyState ? proxyState.orderedCandidates() : loopbackProxyCandidates(proxy);
+      let activeUpstreamSocket = null;
       const cleanup = () => {
         upgradeSockets.delete(socket);
-        upgradeSockets.delete(upstreamSocket);
+        if (activeUpstreamSocket) {
+          upgradeSockets.delete(activeUpstreamSocket);
+          if (!activeUpstreamSocket.destroyed) activeUpstreamSocket.destroy();
+        }
         if (!socket.destroyed) socket.destroy();
-        if (!upstreamSocket.destroyed) upstreamSocket.destroy();
       };
       socket.on('error', cleanup);
       socket.on('close', cleanup);
-      upstreamSocket.on('error', cleanup);
-      upstreamSocket.on('close', cleanup);
+
+      const dialUpgradeCandidate = (index) => {
+        if (socket.destroyed) return;
+        const candidateOrigin = candidates[index];
+        const targetUrl = new URL(candidateOrigin);
+        const dialHost = targetUrl.hostname.replace(/^\[|\]$/g, '');
+        const dialPort = Number(targetUrl.port) || 80;
+        let connected = false;
+        const candidateSock = netConnect({ port: dialPort, host: dialHost }, () => {
+          connected = true;
+          activeUpstreamSocket = candidateSock;
+          upgradeSockets.add(candidateSock);
+          proxyState?.onResolved(candidateOrigin);
+          let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
+          for (let i = 0; i < req.rawHeaders.length; i += 2) {
+            const name = req.rawHeaders[i];
+            const lowerName = name.toLowerCase();
+            if (shareEnabled && lowerName === 'cookie') {
+              const cleaned = stripClientTokenCookie(req.rawHeaders[i + 1]);
+              if (cleaned) raw += `${name}: ${cleaned}\r\n`;
+              continue;
+            }
+            const val = lowerName === 'host' ? targetUrl.host : req.rawHeaders[i + 1];
+            raw += `${name}: ${val}\r\n`;
+          }
+          raw += '\r\n';
+          candidateSock.write(raw);
+          if (head && head.length) candidateSock.write(head);
+          socket.pipe(candidateSock);
+          candidateSock.pipe(socket);
+        });
+        candidateSock.on('error', (err) => {
+          if (!connected && isRetryableLoopbackError(err) && index + 1 < candidates.length) {
+            candidateSock.destroy();
+            dialUpgradeCandidate(index + 1);
+            return;
+          }
+          cleanup();
+        });
+        candidateSock.on('close', () => {
+          if (connected) cleanup();
+        });
+      };
+
+      dialUpgradeCandidate(0);
     });
   }
 
   server.on('close', () => {
+    clearInterval(upstreamMonitorTimer);
     clearInterval(heartbeatPoll);
     clearInterval(sseKeepalive);
     clearTimeout(watchTimer);

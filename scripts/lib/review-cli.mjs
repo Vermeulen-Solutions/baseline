@@ -22,7 +22,24 @@ import {
 } from './review-learnings.mjs';
 import { normalizeRoutesList } from './review-overview.mjs';
 import { TOKEN_SCOPES, isActiveStatus, nextStoreTimestamp, readStore, formatText, sanitizeCommentInput, sanitizeAgentActivity, writeWaitHeartbeat, clearWaitHeartbeat, updateComments, applyCommentStatusTransition, applyTokenToCssFile, applyCopyFromComment, applyFocalFromComment, normalizeImportedFindings, writeDiagnostics } from './review-store.mjs';
-import { createReviewServer, isLoopbackProxyUrl, normalizeClientHost } from './review-http.mjs';
+import { createReviewServer, isLoopbackProxyUrl, normalizeClientHost, probeLoopbackProxy } from './review-http.mjs';
+
+export function formatUpstreamProbeMessage(proxyUrl, probe) {
+  const configured = probe?.configuredOrigin || proxyUrl;
+  if (probe?.reachable && probe.failedOver && probe.resolvedOrigin) {
+    return `Upstream loopback failover: ${configured} refused connection; forwarding to ${probe.resolvedOrigin}`;
+  }
+  if (probe?.reachable && probe.resolvedOrigin) {
+    return `Upstream reachable at ${probe.resolvedOrigin}`;
+  }
+  let portHint = '';
+  try {
+    const p = new URL(String(configured)).port;
+    if (p) portHint = ` on port ${p}`;
+  } catch {}
+  const triedList = Array.isArray(probe?.tried) && probe.tried.length ? ` (probed ${probe.tried.join(', ')})` : '';
+  return `Upstream not reachable at ${configured}${triedList}. Start your dev server${portHint} (for example "npm run dev") and Studio will connect automatically across IPv4 and IPv6 loopback.`;
+}
 
 export function parseArgs(argv) {
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) return { help: true };
@@ -430,7 +447,12 @@ export async function runDesignReviewCli() {
     if (options.dir && (!existsSync(options.dir) || !statSync(options.dir).isDirectory())) {
       throw Error(`--dir ${options.dir} is not a folder.`);
     }
-    const server = createReviewServer({ ...options, fallbackPort: !options.strictPort });
+    const upstreamProbe = options.proxy ? await probeLoopbackProxy(options.proxy) : null;
+    const server = createReviewServer({
+      ...options,
+      initialResolvedProxy: upstreamProbe?.resolvedOrigin || null,
+      fallbackPort: !options.strictPort,
+    });
     const shutdown = () => {
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 1500).unref();
@@ -439,7 +461,9 @@ export async function runDesignReviewCli() {
     process.on('SIGTERM', shutdown);
     server.on('listening', () => {
       const boundPort = server.address()?.port ?? options.port;
-      const target = options.dir ? path.resolve(options.dir) : options.proxy;
+      const target = options.dir
+        ? path.resolve(options.dir)
+        : (upstreamProbe?.resolvedOrigin || options.proxy);
       const reviewUrl = options.clientShare
         ? `http://127.0.0.1:${boundPort}/__review/shell?mode=client&token=${encodeURIComponent(server.clientToken)}`
         : (options.reviewMode === 'client'
@@ -447,6 +471,11 @@ export async function runDesignReviewCli() {
           : `http://127.0.0.1:${boundPort}/`);
       const portNote = boundPort !== options.port ? ` (requested ${options.port} was busy)` : '';
       console.log(`Serving review for ${target} on ${reviewUrl}${portNote} (store: ${path.resolve(options.store)}, pid: ${process.pid})`);
+      if (upstreamProbe) {
+        const msg = formatUpstreamProbeMessage(options.proxy, upstreamProbe);
+        if (upstreamProbe.reachable) console.log(msg);
+        else console.warn(msg);
+      }
       if (options.clientShare) {
         if (options.clientHost) {
           console.log(`Client share URL: https://${options.clientHost}/__review/shell?mode=client&token=${encodeURIComponent(server.clientToken)}`);

@@ -179,6 +179,13 @@ ${CLIENT_SHELL_CSS}
   <div class="workspace">
     <div class="stage-col" id="stage-col">
       <main class="stage" id="stage">
+        <div class="stage-recovery" id="stage-recovery" role="alert" hidden>
+          <div class="stage-recovery__body">
+            <strong class="stage-recovery__title" id="stage-recovery-title">Proxy error</strong>
+            <span class="stage-recovery__detail" id="stage-recovery-detail"></span>
+          </div>
+          <button type="button" class="btn btn--sm btn--primary" id="stage-recovery-retry">Retry now</button>
+        </div>
         <div class="stage-fit" id="stage-fit" ${isDual || initView === 'site' ? 'hidden' : ''}>
           <div class="frame-wrap" id="frame-wrap">
             <iframe id="review-frame" title="${fr ? 'Aperçu de la page' : 'Page preview'}" src="${isDual || initView === 'site' ? 'about:blank' : escHtml(targetPath)}"></iframe>
@@ -316,7 +323,7 @@ ${SHELL_CSS}
         <button type="button" class="wbtn" id="view-site-btn" aria-pressed="${initView === 'site'}" title="Whole-site bird's-eye overview">Site</button>
       </div>
       <button type="button" class="route" id="route-label" aria-expanded="false" aria-controls="route-pop" title="Switch route">${escHtml(targetPath)}</button>
-      <button type="button" class="diag-pill" id="diag-btn" data-level="ok" aria-expanded="false" title="Live viewport checks">Checks OK</button>
+      <button type="button" class="diag-pill" id="diag-btn" data-level="connecting" data-diag-state="connecting" aria-expanded="false" title="Live viewport checks">Connecting</button>
     </div>
     <div class="bar-center">
       <div class="seg" id="page-vp-seg" role="group" aria-label="Viewport mode" ${initView === 'site' ? 'hidden' : ''}>
@@ -394,6 +401,13 @@ ${SHELL_CSS}
   <div class="workspace">
     <div class="stage-col" id="stage-col" data-scrubber="closed">
       <main class="stage" id="stage">
+        <div class="stage-recovery" id="stage-recovery" role="alert" hidden>
+          <div class="stage-recovery__body">
+            <strong class="stage-recovery__title" id="stage-recovery-title">Proxy error</strong>
+            <span class="stage-recovery__detail" id="stage-recovery-detail"></span>
+          </div>
+          <button type="button" class="btn btn--sm btn--primary" id="stage-recovery-retry">Retry now</button>
+        </div>
         <div class="stage-fit" id="stage-fit" ${isDual || initView === 'site' ? 'hidden' : ''}>
           <div class="frame-wrap" id="frame-wrap">
             <iframe id="review-frame" title="Review viewport" src="${isDual || initView === 'site' ? 'about:blank' : escHtml(targetPath)}"></iframe>
