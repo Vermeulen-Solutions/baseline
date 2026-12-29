@@ -320,7 +320,7 @@
   },
   {
     "path": "src/components/PartnersPanel.astro",
-    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Use a standalone presentation-data type rather than importing the collection mapper; forward optional intrinsic width/height on partner marks to eliminate pre-decode layout shift; retain panel markup and styles. No client theme/content. Any edit invalidates this exact LF-normalized exception. Fixed logo backplate recorded as a token-exempt exception.",
+    "reason": "Issue #5 approved Steps 1Ã¢â‚¬â€œ2 reusable starter infrastructure: Use a standalone presentation-data type rather than importing the collection mapper; forward optional intrinsic width/height on partner marks to eliminate pre-decode layout shift; retain panel markup and styles. No client theme/content. Any edit invalidates this exact LF-normalized exception. Fixed logo backplate recorded as a token-exempt exception.",
     "sha256": "d6d82a90cb3727b715bc4be8b23499e483ab81a7b699d28349da301d5d4952e1"
   },
   {
@@ -452,7 +452,7 @@
   },
   {
     "path": "src/lib/partner.ts",
-    "reason": "Issue #5 approved Steps 1–2 reusable starter infrastructure: Platform-neutral resolved partner presentation contract (including optional intrinsic width/height) extracted for shared panel typing. No client theme/content. Any edit invalidates this exact LF-normalized exception.",
+    "reason": "Issue #5 approved Steps 1Ã¢â‚¬â€œ2 reusable starter infrastructure: Platform-neutral resolved partner presentation contract (including optional intrinsic width/height) extracted for shared panel typing. No client theme/content. Any edit invalidates this exact LF-normalized exception.",
     "sha256": "747865b16a341a08e7ebefc57fec3baf30a62ccb824c8a5d173a3558ee0bdad6"
   },
   {
@@ -573,7 +573,7 @@
   {
     "path": "profiles/static/project/src/lib/metadata.ts",
     "reason": "Functional static starter metadata infrastructure: single metadata owner, safe data serialization, actual post/image facts and consistent deploy-base URL policy. Existing neutral visual system and content schema preserved; not a client implementation. Any edit invalidates this exact LF-normalized exception.",
-    "sha256": "8e6b14692627af7312c0f70cd01500cdbb4000ea96a6e6745c755171e77cb278"
+    "sha256": "a7174b581093b80748e68c1f971b0c9f736750d478549c07f744d1214a22eded"
   },
   {
     "path": "profiles/static/project/src/lib/json-ld.ts",
@@ -1034,7 +1034,7 @@
   {
     "path": "src/lib/shader-surface.ts",
     "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 9 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple, rig, wipe) with u_speed, u_rig_amplitude, u_wipe_progress, and u_tex_focus uniforms, --shader-* CSS custom property refreshTokens() with baseline:shader-redraw detail precedence and preset hot-swap, reachable tall-page bottom wipe completion, lazy off-screen WebGL hydration and 10-context LRU hibernation, script-lost canvas clone recovery across BFCache pageshow and baseline:behaviours-refresh, reduced-motion resize/theme/tune/context-restore repaints, ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes, CSS/OKLCH token RGB resolver, DPR cap, preserveDrawingBuffer screenshot readiness, baseline:motion-pause review hooks, prefers-reduced-motion zero-GL poster bypass, webglcontextlost/webglcontextrestored recovery, and astro:before-swap / unmount WebGL resource + WEBGL_lose_context disposal. Exact LF-normalized source hash.",
-    "sha256": "cb13c0c5f271adbc0c0a53167569110649f1d414ece5b8b973e318d709deada2"
+    "sha256": "0a7d3c454c4be581575cb105cdf39b26123249088a9a8d4f2975a2c33925926d"
   },
   {
     "path": "src/lib/section-blocks.ts",

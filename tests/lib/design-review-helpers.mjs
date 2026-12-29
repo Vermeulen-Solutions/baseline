@@ -1,7 +1,46 @@
 import { connect as netConnect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { readWaitHeartbeat } from '../../scripts/design-review.mjs';
 
 export const SCRIPT = fileURLToPath(new URL('../../scripts/design-review.mjs', import.meta.url));
+
+/**
+ * Deterministically waits until a spawned `design:review wait` process has written
+ * its active heartbeat and established its baseline timestamp, replacing blind startup sleeps.
+ */
+export async function waitForWaitListening(storePath, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (readWaitHeartbeat(storePath).listening) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Timed out waiting for design:review wait heartbeat on ${storePath}`);
+}
+
+/**
+ * Terminates a spawned child process and awaits its OS exit event before temp directory
+ * cleanup, preventing Windows EPERM/EBUSY file-handle races on rmSync.
+ */
+export async function stopChildProcess(proc, timeoutMs = 2000) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise((resolve) => proc.once('exit', resolve));
+  try {
+    proc.kill();
+  } catch {
+    return;
+  }
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+}
+
+/**
+ * Settles two animation/layout frames inside a Playwright page (plus any active Dual-pane
+ * or single-pane child frames) without arbitrary fixed wall-clock sleeps.
+ */
+export async function settleLayoutFrames(page) {
+  await page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+}
 
 export async function sendRawHttp(port, rawRequest) {
   return new Promise((resolve, reject) => {

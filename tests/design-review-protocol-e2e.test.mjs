@@ -531,7 +531,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         return cols.every((col) => {
           const k = col.dataset.variantKey;
           const doc = col.querySelector('iframe')?.contentDocument;
-          if (!doc?.querySelector(`[data-br-variant="r-hero:${k}"]`)) return false;
+          if (!doc?.documentElement || !doc.body || !doc.defaultView || !doc.querySelector(`[data-br-variant="r-hero:${k}"]`)) return false;
           const intVal = doc.documentElement.style.getPropertyValue('--shader-intensity').trim();
           const bg = doc.defaultView.getComputedStyle(doc.body).backgroundColor;
           return intVal === '0.85' && bg === 'rgb(26, 20, 35)';
@@ -566,7 +566,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => {
         const aDoc = document.getElementById('round-frame-after')?.contentDocument;
         return Boolean(
-          aDoc?.getElementById('kept-hero-b')
+          aDoc?.documentElement
+          && aDoc.body
+          && aDoc.defaultView
+          && aDoc.getElementById('kept-hero-b')
           && aDoc.documentElement.style.getPropertyValue('--shader-intensity').trim() === '0.85'
           && aDoc.getElementById('kept-b-shader')?.dataset?.shaderPreset === 'grain'
           && aDoc.defaultView.getComputedStyle(aDoc.body).backgroundColor === 'rgb(26, 20, 35)'
@@ -600,7 +603,9 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => {
         const doc = document.querySelector('#site-grid .site-card[data-route="/about"] iframe')?.contentDocument;
         return Boolean(
-          doc
+          doc?.documentElement
+          && doc.body
+          && doc.defaultView
           && doc.documentElement.style.getPropertyValue('--shader-intensity').trim() === '0.85'
           && doc.getElementById('shader-stage')?.dataset?.shaderPreset === 'grain'
           && doc.defaultView.getComputedStyle(doc.body).backgroundColor === 'rgb(26, 20, 35)'

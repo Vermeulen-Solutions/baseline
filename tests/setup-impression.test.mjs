@@ -352,6 +352,23 @@ test('PageCurtain unconditionally skips View Transitions when active, suppresses
   }
 });
 
+test('PinnedScene fades stage title before release and motion.ts settles accidental reduced-motion registrar tweens', () => {
+  const target = makeTempDir('impression-release-reduced-');
+  try {
+    setupImpression({ target, cssScene: true, apply: true });
+    const pinned = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
+    assert.match(pinned, /animation-name:\s*impression-scene-title;/);
+    assert.match(pinned, /animation-range:\s*contain 88% exit-crossing 6%;/);
+    assert.match(pinned, /@keyframes impression-scene-title[\s\S]*?100%\s*\{\s*opacity:\s*0;\s*visibility:\s*hidden;\s*\}/);
+
+    const motionTs = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
+    assert.match(motionTs, /const beforeReducedChildren = reducedMotion/);
+    assert.match(motionTs, /if \(reducedMotion && beforeReducedChildren\) \{[\s\S]*?st\.kill\(\);[\s\S]*?anim\.progress\(1\);[\s\S]*?clearProps:\s*'opacity,transform,visibility,clipPath'/);
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
+});
+
 // Local multi-engine (Chromium, Firefox, WebKit) PageCurtain VT + non-VT suppression, SPA motion-prep swap, overlapping click race, and spatial/tactile MotionKit probe.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {

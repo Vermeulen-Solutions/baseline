@@ -63,7 +63,7 @@ import {
   sanitizeVariantHtml,
   scopeVariantCss,
 } from '../scripts/lib/review-variants.mjs';
-import { SCRIPT, sendRawHttp } from './lib/design-review-helpers.mjs';
+import { SCRIPT, sendRawHttp, stopChildProcess, waitForWaitListening } from './lib/design-review-helpers.mjs';
 
 test('parseArgs validates serve modes, loopback proxy, ports and CLI subcommands', () => {
   const dirArgs = parseArgs(['serve', '--dir', 'audit/visual-concepts/r1']);
@@ -1008,7 +1008,7 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
     waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
     waiter.on('exit', () => { waiterExited = true; });
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await waitForWaitListening(storePath);
     const cRes = await fetch(`${base}/__review/comments`, {
       method: 'POST',
       headers: { Origin: base, 'Content-Type': 'application/json' },
@@ -1035,7 +1035,7 @@ test('wait ignores unsent comments and wakes strictly on Send; approve direction
     assert.match(waiterOut, /direction approve/);
     assert.match(waiterOut, /Draft note before send/);
   } finally {
-    try { waiter?.kill(); } catch {}
+    await stopChildProcess(waiter);
     server.closeAllConnections?.();
     server.close();
     rmSync(dir, { recursive: true, force: true });

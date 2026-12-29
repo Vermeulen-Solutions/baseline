@@ -260,7 +260,10 @@ export async function captureSections(options) {
                 });
               }
             }
-            const shaders = [...document.querySelectorAll('[data-shader-surface]')];
+            const shaders = [...document.querySelectorAll('[data-shader-surface]')].filter((s) => {
+              const sr = s.getBoundingClientRect();
+              return sr.width > 0 && sr.height > 0 && sr.bottom >= -260 && sr.top <= window.innerHeight + 260;
+            });
             if (shaders.length) {
               const probe = document.createElement('canvas');
               const webglOk = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
@@ -402,7 +405,7 @@ export async function captureSections(options) {
               }
               return { clipLeft, clipRight, clipTop, clipBottom, hasClipX, hasClipY, scrollableX, hasEllipsisAncestor, hasLineClampAncestor };
             };
-            const TEXT_CAND_SEL = 'h1, h2, h3, h4, h5, h6, p, li, a, blockquote, figcaption, dt, dd';
+            const TEXT_CAND_SEL = 'h1, h2, h3, h4, h5, h6, p, li, a, button, summary, blockquote, figcaption, dt, dd';
 
             for (const old of document.querySelectorAll('[data-baseline-crop-target]')) {
               old.removeAttribute('data-baseline-crop-target');
@@ -459,10 +462,13 @@ export async function captureSections(options) {
               let horizontalOverflowPx = Math.max(0, Math.round(el.scrollWidth - el.clientWidth));
               if (horizontalOverflowPx > 1 && hasBleedDescendant && document.documentElement.scrollWidth <= window.innerWidth + 1) {
                 const elRect = el.getBoundingClientRect();
+                const allowedLeft = el.matches('.bleed') ? Math.min(0, elRect.left) : elRect.left;
+                const allowedRight = el.matches('.bleed') ? Math.max(window.innerWidth, elRect.right) : elRect.right;
                 const nonBleedOverflow = [...el.querySelectorAll('*')].some((node) => {
-                  if (node.closest('.bleed')) return false;
+                  const bleedHost = node.closest('.bleed');
+                  if (bleedHost && bleedHost !== el) return false;
                   const nr = node.getBoundingClientRect();
-                  return nr.width > 0 && nr.height > 0 && (nr.left < elRect.left - 1.5 || nr.right > elRect.right + 1.5);
+                  return nr.width > 0 && nr.height > 0 && (nr.left < allowedLeft - 1.5 || nr.right > allowedRight + 1.5);
                 });
                 if (!nonBleedOverflow) horizontalOverflowPx = 0;
               }
@@ -554,7 +560,7 @@ export async function captureSections(options) {
                 }
               }
               const vertRoots = [];
-              const vertCandidates = [el, ...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, a, blockquote, figcaption, dt, dd, div, article, section')];
+              const vertCandidates = [el, ...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, a, button, summary, blockquote, figcaption, dt, dd, div, article, section')];
               for (const node of vertCandidates) {
                 if (clippedSet.has(node) || vertRoots.some((vr) => vr.contains(node))) continue;
                 if (node.classList.contains('split-line-mask') || isHiddenNode(node) || isMarqueeNode(node)) continue;
@@ -872,28 +878,60 @@ export async function captureSections(options) {
                   }, item.order);
                 }
                 if (item.hasWebglCanvas || (options.motion && (item.isGroundShift || item.isApertureExpand))) {
-                  await page.evaluate(async ({ ord, settleMotion, redrawShader }) => {
+                  const liveShaderPending = await page.evaluate(async ({ ord, settleMotion, redrawShader }) => {
                     const target = document.querySelector(`[data-baseline-crop-target="${ord}"]`);
-                    if (target) {
-                      const r = target.getBoundingClientRect();
-                      const centerY = Math.max(0, Math.round(r.top + window.scrollY - Math.max(0, (window.innerHeight - r.height) / 2)));
-                      try { window.smoothScroll?.scrollTo?.(centerY, { immediate: true, force: true }); } catch {}
-                      window.scrollTo({ top: centerY, left: 0, behavior: 'instant' });
-                      if (settleMotion) {
-                        try {
-                          window.__baselineMotion?.ScrollTrigger?.update?.();
-                          for (const st of window.__baselineMotion?.ScrollTrigger?.getAll?.() || []) {
-                            const tween = st.getTween?.();
-                            if (tween) tween.progress(1);
-                          }
-                        } catch {}
-                      }
-                      if (redrawShader) {
-                        window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
-                      }
-                      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    if (!target) return null;
+                    const r = target.getBoundingClientRect();
+                    const centerY = Math.max(0, Math.round(r.top + window.scrollY - Math.max(0, (window.innerHeight - r.height) / 2)));
+                    try { window.smoothScroll?.scrollTo?.(centerY, { immediate: true, force: true }); } catch {}
+                    window.scrollTo({ top: centerY, left: 0, behavior: 'instant' });
+                    if (settleMotion) {
+                      try {
+                        window.__baselineMotion?.ScrollTrigger?.update?.();
+                        for (const st of window.__baselineMotion?.ScrollTrigger?.getAll?.() || []) {
+                          const tween = st.getTween?.();
+                          if (tween) tween.progress(1);
+                        }
+                      } catch {}
                     }
+                    let pending = null;
+                    if (redrawShader) {
+                      window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+                      const shaderNodes = target.matches('[data-shader-surface]')
+                        ? [target]
+                        : [...target.querySelectorAll('[data-shader-surface]')];
+                      if (shaderNodes.length > 0) {
+                        const probe = document.createElement('canvas');
+                        const webglOk = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
+                        if (webglOk) {
+                          const deadline = Date.now() + 1400;
+                          while (Date.now() < deadline) {
+                            const allReady = shaderNodes.every((s) => {
+                              const hasImg = s.dataset.shaderHasImage === 'true';
+                              if (hasImg && !settleMotion) return true;
+                              return hasImg ? s.dataset.shaderTextureReady === 'true' : s.dataset.shaderReady === 'true';
+                            });
+                            if (allReady) break;
+                            window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+                            await new Promise((resolve) => setTimeout(resolve, 40));
+                          }
+                          pending = shaderNodes.filter((s) => {
+                            const hasImg = s.dataset.shaderHasImage === 'true';
+                            if (hasImg && !settleMotion) return false;
+                            return !(hasImg ? s.dataset.shaderTextureReady === 'true' : s.dataset.shaderReady === 'true');
+                          }).length;
+                        } else {
+                          pending = 0;
+                        }
+                      }
+                      window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+                    }
+                    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    return pending;
                   }, { ord: item.order, settleMotion: options.motion, redrawShader: item.hasWebglCanvas });
+                  if (typeof liveShaderPending === 'number') {
+                    item.shaderPendingCount = liveShaderPending;
+                  }
                 }
                 const useFullPageClip = item.hasBleedDescendant || item.isCurtainStack || item.isGroundShift || item.isApertureExpand;
                 if (useFullPageClip) {

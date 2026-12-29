@@ -1147,7 +1147,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
 
   const liveEntry: LiveContextEntry = {
-    isInView: () => inView,
+    isInView: () => (canDeferOffscreen ? isNearViewport() : inView),
     hibernate: () => {
       if (options.persist || !gpu || gpu.disposed) return;
       savedElapsed = gpu.elapsed;
@@ -1354,7 +1354,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     if (!gpu || gpu.disposed) {
       activePreset = requestedPreset;
       if (!canDeferOffscreen || isNearViewport()) {
+        inView = true;
         ensureGpu();
+        updateLoop();
       }
     }
     if (!gpu || gpu.disposed) return;
@@ -1444,6 +1446,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         if (Number.isFinite(detail.velocity)) targetVelocity = Number(detail.velocity);
         if (Number.isFinite(detail.progress)) scrollProgress = Number(detail.progress);
       }
+      if ((!gpu || gpu.disposed) && isNearViewport()) {
+        inView = true;
+        if (ensureGpu() && !rafId) drawFrame(0);
+        updateLoop();
+      }
     },
     { signal: activeSignal },
   );
@@ -1454,6 +1461,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     () => {
       const smooth = (window as Window & { smoothScroll?: { isStopped?: boolean } }).smoothScroll;
       if (sawLenis && smooth && !smooth.isStopped) return;
+      if ((!gpu || gpu.disposed) && isNearViewport()) {
+        inView = true;
+        if (ensureGpu() && !rafId) drawFrame(0);
+        updateLoop();
+      }
       if (liveReduced) return;
       const dy = window.scrollY - lastY;
       lastY = window.scrollY;

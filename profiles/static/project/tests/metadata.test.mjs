@@ -96,3 +96,18 @@ test('JSON-LD serialization preserves adversarial text in exactly one inert scri
   assert.equal(scripts.length, 1); assert.equal(nodes.filter(n => n.tagName === 'img').length, 0);
   assert.deepEqual(JSON.parse(scripts[0].childNodes.map(n => n.value ?? '').join('')), graph);
 });
+
+test('per-page language and lang overrides propagate to html lang, JSON-LD inLanguage and openGraphLocale on multilingual routes', () => {
+  const frPage = resolveStaticMetadata({ title: 'Banc Optique', language: 'fr-CH', pageType: 'article', publishedAt: new Date('2026-04-01T00:00:00Z') }, site, context({ url: new URL('https://build-preview.example.test/fr/') }));
+  assert.equal(frPage.language, 'fr-CH');
+  assert.equal(frPage.openGraphLocale, 'fr_CH');
+  assert.equal(frPage.graphs[0].inLanguage, 'fr-CH');
+
+  const aliasPage = resolveStaticMetadata({ title: 'Accueil', lang: 'fr' }, site, context({ url: new URL('https://build-preview.example.test/fr/') }));
+  assert.equal(aliasPage.language, 'fr');
+  assert.equal(aliasPage.openGraphLocale, undefined);
+  assert.equal(aliasPage.graphs[0].inLanguage, 'fr');
+
+  const blankFallback = resolveStaticMetadata({ title: 'Fallback', language: '   ' }, site, context());
+  assert.equal(blankFallback.language, 'en-GB');
+});

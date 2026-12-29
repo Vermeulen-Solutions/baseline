@@ -723,4 +723,99 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('captureSections rehydrates LRU-hibernated multi-shader sections in view and catches clipped buttons + .bleed child overflow', { timeout: 60000 }, async () => {
+    const { createServer } = await import('node:http');
+    const ts = (await import('typescript')).default;
+    const shaderRuntimeJs = ts
+      .transpileModule(readFileSync(new URL('../src/lib/shader-surface.ts', import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+
+    const presets = ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple', 'caustics', 'wash', 'cloth', 'grain', 'refract', 'wipe'];
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0d1017; color: #f1f5f9; overflow-x: clip; }
+    main > section { position: relative; min-height: 480px; padding: 40px 28px; overflow: clip; }
+    main > section.bleed { overflow: visible; width: 100vw; margin-inline: calc(50% - 50vw); min-height: 180px; }
+    .shader-surface { position: absolute; inset: 0; }
+    .shader-surface canvas { width: 100%; height: 100%; display: block; }
+    .scrim { position: relative; z-index: 1; background: #151a24; padding: 18px; border-radius: 8px; max-width: 480px; }
+  </style>
+</head>
+<body>
+  <main>
+    ${presets.map((p, idx) => `<section id="shader-sec-${idx + 1}">
+      <div class="shader-surface" data-shader-surface data-shader-preset="${p}"><canvas class="shader-surface__canvas"></canvas></div>
+      <div class="scrim">
+        <h2>Optical Bench ${idx + 1}</h2>
+        <p>Readable telemetry prose for stage ${idx + 1}.</p>
+      </div>
+    </section>`).join('\n')}
+    <section id="button-clip-sec">
+      <h2>Control Clip Probe</h2>
+      <button type="button" style="display:inline-block;max-width:100px;white-space:nowrap;overflow-x:clip;padding:8px 12px;">Download Full Calibration Report PDF</button>
+    </section>
+    <section id="bleed-clean-sec" class="bleed">
+      <h2>Clean Bleed Stage</h2>
+      <p>Fits cleanly inside viewport width.</p>
+    </section>
+    <section id="bleed-overflow-sec" class="bleed">
+      <h2>Overflowing Bleed Stage</h2>
+      <div style="width:1700px;padding:12px;">Uncontained wide child inside .bleed section</div>
+    </section>
+  </main>
+  <script>
+    ${shaderRuntimeJs}
+    for (const host of document.querySelectorAll('[data-shader-surface]')) {
+      mountShaderSurface(host, { preset: host.dataset.shaderPreset || 'caustics' });
+    }
+  </script>
+</body>
+</html>`;
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'capture-lru-shaders-'));
+    try {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      const manifest = await captureSections({
+        base: `http://127.0.0.1:${port}`,
+        routes: ['/'],
+        widths: [1440],
+        selectors: ['main > section'],
+        maxCrops: 20,
+        out: dir,
+        motion: false,
+      });
+
+      const shaderCrops = manifest.crops.filter((c) => c.label.includes('shader-sec-'));
+      assert.equal(shaderCrops.length, 13);
+      for (const crop of shaderCrops) {
+        assert.equal(crop.flags.includes('shader-not-ready'), false, `Unexpected shader-not-ready on ${crop.label}: ${JSON.stringify(crop.flags)}`);
+        assert.equal(crop.shaderPendingCount, 0, `Expected 0 pending shaders on ${crop.label}`);
+      }
+
+      const btnClipCrop = manifest.crops.find((c) => c.label.includes('button-clip-sec'));
+      assert.ok(btnClipCrop?.flags.includes('clipped-text'), `Expected clipped-text on self-clipped <button>, got ${JSON.stringify(btnClipCrop?.flags)}`);
+
+      const bleedClean = manifest.crops.find((c) => c.label.includes('bleed-clean-sec'));
+      assert.equal(bleedClean?.flags.includes('horizontal-overflow'), false, `Clean .bleed section must not flag horizontal-overflow: ${JSON.stringify(bleedClean?.flags)}`);
+
+      const bleedOverflow = manifest.crops.find((c) => c.label.includes('bleed-overflow-sec'));
+      assert.ok(bleedOverflow?.flags.includes('horizontal-overflow'), `Overflowing child inside .bleed must flag horizontal-overflow, got ${JSON.stringify(bleedOverflow?.flags)}`);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }

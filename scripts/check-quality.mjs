@@ -529,9 +529,14 @@ async function settle(page, ms = 600) {
 
 async function scrollThrough(page) {
   await page.evaluate(async () => {
+    const jump = y => {
+      try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+      scrollTo({ top: y, left: 0, behavior: 'instant' });
+      try { window.__baselineMotion?.ScrollTrigger?.update?.(); } catch {}
+    };
     const step = Math.max(200, Math.round(innerHeight * 0.8));
-    for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 120)); }
-    scrollTo({ top: document.documentElement.scrollHeight, left: 0, behavior: 'instant' });
+    for (let y = 0; y < document.documentElement.scrollHeight; y += step) { jump(y); await new Promise(r => setTimeout(r, 120)); }
+    jump(document.documentElement.scrollHeight);
     await new Promise(r => setTimeout(r, 400));
   });
 }
@@ -614,7 +619,7 @@ function loadAxe() {
 
 export async function resolveFirstViewportHidden(page, {
   readHidden = () => page.evaluate(firstViewportHidden),
-  isMotionReady = () => page.evaluate(() => document.documentElement.dataset.motionReady === 'true'),
+  isMotionReady = () => page.evaluate(() => document.documentElement.dataset.motionReady === 'true' || document.documentElement.classList.contains('motion-prep')),
   settlePage = (ms) => settle(page, ms),
   openingSettleMs = 2200,
 } = {}) {

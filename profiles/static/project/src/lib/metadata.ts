@@ -18,6 +18,10 @@ export interface MetadataSite {
 export interface PageMetadata {
   title: string;
   description?: string;
+  /** Optional per-page BCP-47 language override for multilingual static routes (defaults to `site.language`). */
+  language?: string;
+  /** Alias for `language` matching `<SiteShell lang="...">`. */
+  lang?: string;
   canonical?: string | null;
   image?: MetadataImage | null;
   pageType?: 'website' | 'article';
@@ -117,6 +121,7 @@ export function resolveStaticMetadata(input: PageMetadata, site: MetadataSite, c
   const canonical = canonicalUrl(input, context, root);
   const pageType = input.pageType ?? 'website';
   const description = input.description ?? site.description;
+  const language = (input.language ?? input.lang ?? site.language).trim() || site.language;
   const image = resolvedImage(input.image === null ? undefined : input.image ?? site.image, root);
   const article = pageType === 'article' ? {
     publishedTime: iso(input.publishedAt), modifiedTime: iso(input.modifiedAt), author: (input.author ?? site.author)?.trim() || undefined,
@@ -125,7 +130,7 @@ export function resolveStaticMetadata(input: PageMetadata, site: MetadataSite, c
   if (canonical && article) {
     graphs.push({
       '@context': 'https://schema.org', '@type': 'BlogPosting',
-      headline: input.title, description, url: canonical, inLanguage: site.language,
+      headline: input.title, description, url: canonical, inLanguage: language,
       mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
       ...(image && { image: image.url }),
       ...(article.publishedTime && { datePublished: article.publishedTime }),
@@ -133,13 +138,13 @@ export function resolveStaticMetadata(input: PageMetadata, site: MetadataSite, c
       ...(article.author && { author: { '@type': 'Person', name: article.author } }),
     });
   } else if (canonical && root) {
-    graphs.push({ '@context': 'https://schema.org', '@type': 'WebSite', name: site.title, url: root.href, inLanguage: site.language });
+    graphs.push({ '@context': 'https://schema.org', '@type': 'WebSite', name: site.title, url: root.href, inLanguage: language });
   }
   return {
     // The site name is added only when it is not already present and the whole title fits the 60 characters search results show.
     title: input.title.includes(site.title) || `${input.title} — ${site.title}`.length > 60 ? input.title : `${input.title} — ${site.title}`,
-    pageTitle: input.title, siteName: site.title, description, language: site.language,
-    openGraphLocale: /^[a-z]{2,3}-[A-Z]{2}$/.test(site.language) ? site.language.replace('-', '_') : undefined,
+    pageTitle: input.title, siteName: site.title, description, language,
+    openGraphLocale: /^[a-z]{2,3}-[A-Z]{2}$/.test(language) ? language.replace('-', '_') : undefined,
     canonical, pageType, image, article, graphs, robots: input.robots,
   };
 }
