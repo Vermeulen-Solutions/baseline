@@ -306,6 +306,32 @@ test('applyStrictTheme preserves CRLF endings and groundContrastPairs respects g
   const report = auditDesignTokens(groundCss);
   const actionPair = report.contrast.find(p => p.id === 'ground dark-band:action-on-ground');
   assert.equal(actionPair?.status, 'pass', JSON.stringify(actionPair));
+  const onActionPair = report.contrast.find(p => p.id === 'ground dark-band:on-action-on-action');
+  assert.equal(onActionPair?.status, 'pass', JSON.stringify(onActionPair));
+
+  const badGroundActionCss = `${addMissingContractTokens(olderSite)}
+[data-ground="obsidian"] {
+  --ground-bg: #0b0d12;
+  --ground-text: #f4f6fb;
+  --ground-action: #1a2130;
+  --ground-on-action: #0b0d12;
+}
+`;
+  const badActionReport = auditDesignTokens(badGroundActionCss);
+  assert.equal(badActionReport.valid, false);
+  assert.ok(badActionReport.errors.some(err => err.includes('ground obsidian:on-action-on-action')));
+
+  const missingGroundBgCss = `${addMissingContractTokens(olderSite)}
+[data-ground="obsidian"] {
+  --ground-surface: #0b0d12;
+  --ground-text: #f4f6fb;
+}
+`;
+  const missingBgReport = auditDesignTokens(missingGroundBgCss);
+  assert.equal(missingBgReport.valid, false);
+  const missingBgErr = missingBgReport.errors.find(err => err.includes('ground obsidian:text-on-ground'));
+  assert.ok(missingBgErr, missingBgReport.errors.join('\n'));
+  assert.match(missingBgErr, /--ground-bg and --ground-text.*\[data-ground="obsidian"\]/);
 });
 
 test('solveContrastLightness preserves C/H, picks minimal |deltaL|, and returns null when unreachable', () => {

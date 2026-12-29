@@ -34,7 +34,7 @@ Record the requested change, source/target mapping, reviewed CSS diff, actual ch
 
 ## A site whose ground is dark
 
-`--seed-accent` and `--seed-canvas` make a light palette, and refuse a dark canvas. A site that is dark from top to bottom sets its colours itself, in one command:
+Pass `--dark-first` (or a dark `--seed-canvas` with OKLCH lightness `< 60`) to `design:tokens` to synthesize a dark-first palette, flip `:root` to `color-scheme: dark`, rebalance lane polarity on `--init-client --lane <id> --dark-first`, and populate `--surface-light-*` tokens for nested light bands. To set explicit brand colours manually in one command:
 
 ```bash
 npm run design:tokens -- --set "--color-page=<ground>" --set "--color-surface=<raised ground>" --set "--color-text=<ink>" --set "--color-muted=<quiet ink>" --set "--color-border=<line>" --set "--color-action=<accent>" --set "--color-on-action=<ink on the accent>" --set "--color-focus=<focus ring>" --set "--root:--surface-light-bg=<pale ground>" --set "--root:--surface-light-link=<link on the pale ground>"

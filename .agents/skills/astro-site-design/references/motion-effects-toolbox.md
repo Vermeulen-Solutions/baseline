@@ -4,7 +4,7 @@ Copy-ready CSS and progressive-enhancement mechanics for sites on any motion tie
 
 Every pattern below belongs to `@layer components`, reads Baseline `@theme` tokens (`--duration-entrance`, `--duration-dramatic`, `--ease-snappy`, `--ease-smooth`), keeps content readable without JavaScript, and stands still under `prefers-reduced-motion: reduce`.
 
-Register interactive behaviours once from a site script using `registerBehaviours` in `src/lib/behaviours.ts`: it sets `html[data-behaviours-ready="true"]`, passes `{ reducedMotion, signal }`, tears down cleanly on `astro:before-swap` and `pagehide`, and remounts on `astro:page-load` and BFCache `pageshow`.
+Register interactive behaviours once from a site script using `registerBehaviours` in `src/lib/behaviours.ts`: it sets `html[data-behaviours-ready="true"]`, passes `{ reducedMotion, signal }`, isolates individual handler failures so sibling behaviours keep mounting, mounts newly registered entries onto dynamically inserted partials or remix previews without re-running mounted pairs, tears down cleanly on `astro:before-swap` and `pagehide`, and remounts on `astro:page-load` and BFCache `pageshow`.
 
 ## 1. Masked headline or line rise
 
