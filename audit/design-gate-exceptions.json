@@ -623,7 +623,7 @@
   {
     "path": "src/plugins/README.md",
     "reason": "Starter infrastructure documentation for the site-owned metadata hook and the inactive editor and handover-policy admin templates; no client visual design. Any source edit invalidates this LF-normalized exception.",
-    "sha256": "ca60727fa844bf41be3ffb31f6b95d64ea92eb4ec5e24dd34c616606dbe92c0a"
+    "sha256": "845bdc49d3d909d841ee7d85993b756650df0dc52650b70ed658ac27eb90b11c"
   },
   {
     "path": "src/styles/photoswipe.css",

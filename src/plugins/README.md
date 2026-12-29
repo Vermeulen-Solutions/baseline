@@ -26,10 +26,15 @@ the IDs to override these fallbacks, or disable the relevant baseline output.
 `editorial-order/`, `editor-ui/` and `handover-policy/` are inactive templates
 for non-technical editors and post-handover governance: a drag-and-drop order
 page; a select-label widget, list columns, a "where this appears" panel, an
-opt-in Section Map panel for `blocks`-composed entries, a help page and a
-dashboard card; and a declarative handover lock policy with per-collection,
-per-entry and per-block field locks, delete protection and an AI/MCP draft-only
-publishing and scheduling guard. Set their `config.ts`, translate their text
+opt-in Section Map panel for `blocks`-composed entries, a help page (including
+revision-restore lock guidance) and a dashboard card; and a declarative
+handover lock policy with per-collection, per-entry and per-block field locks
+enforced across save, publish and schedule (closing revision-restore bypasses),
+role-gated lock field widgets (`locked-text`, `locked-choice`, `read-only`),
+live `HandoverLockPanel` lock alerts with selective one-click draft revert
+(`editorDraft.patch()`), delete protection, and source- plus actor-level
+(`draftOnlySources` and `draftOnlyActors` / `draftOnlyUserIds`) draft-only
+publishing and scheduling guards. Set their `config.ts`, translate their text
 and import them explicitly; see `docs/editor-experience.md`.
 
 The future media guard can use the typed `media:beforeUpload` and

@@ -12,7 +12,7 @@ The examples below describe the CMS foundation. Static projects use their file-o
 
 ## Make the admin fit the editor
 
-Before handoff, remove what the editor would need to ask about: display-order numbers, select values in another language, a crowded sidebar, lists that do not say what an entry is for. [Editor experience](editor-experience.md) has the steps, templates (including `SectionMapPanel` in `src/plugins/editor-ui/` for `blocks`-composed pages and `src/plugins/handover-policy/` for field/block/delete locks and AI/MCP draft-only enforcement), and a reviewed metadata script. For editor-assembled landing pages built from predefined token-bound sections, see [Bounded Site Section Kit](site-section-kit.md).
+Before handoff, remove what the editor would need to ask about: display-order numbers, select values in another language, a crowded sidebar, lists that do not say what an entry is for. [Editor experience](editor-experience.md) has the steps, templates (including `SectionMapPanel` in `src/plugins/editor-ui/` for `blocks`-composed pages and `src/plugins/handover-policy/` for field, block, revision-restore, and delete locks, role-gated lock widgets, live draft revert, and AI/MCP/actor draft-only enforcement), and a reviewed metadata script. For editor-assembled landing pages built from predefined token-bound sections, see [Bounded Site Section Kit](site-section-kit.md).
 
 ---
 
@@ -23,10 +23,11 @@ EmDash defines five built-in roles (**Administrator**, **Editor**, **Author**, *
 | Role | Permitted Actions | Restricted Actions |
 |---|---|---|
 | **Administrator** | Manage users, configure system settings, modify content models/schemas, manage redirects, install/configure plugins, view audit logs. | None |
-| **Editor** | Create, edit, schedule, and publish Pages and Posts; upload and organize media assets; view and export form submissions. | Cannot modify collections, schema settings, system environment, or administrative credentials. |
+| **Editor** | Create, edit, schedule, and publish Pages and Posts; upload and organize media assets; view and export form submissions. | Cannot modify collections, schema settings, system environment, or administrative credentials (or fields and sections locked to Administrator via `handover-policy`). |
+| **Contributor** | Create and edit draft entries and upload media for human review; primary defense-in-depth role for draft-only AI, CLI, and REST automation tokens. | Cannot publish, schedule, or overwrite entries owned by other authors. |
 
 > [!TIP]
-> Always grant client content managers the **Editor** role for daily work. Reserve the **Administrator** role for technical site owners or developers to avoid accidental structural changes. To lock structural fields (such as `slug`, `ground`, or `spacing`), protect key pages or blocks from accidental deletion, and keep AI/MCP edits in draft until a human publishes them, enable the `src/plugins/handover-policy/` plugin template ([editor experience](editor-experience.md#9-lock-layout-structure-and-keep-aimcp-edits-in-draft)).
+> Always grant client content managers the **Editor** role for daily work, and reserve **Administrator** for technical site owners or developers. Issue **Contributor** accounts for draft-only automation tokens where possible; when an automation account needs **Editor** access to stage drafts on existing entries created by others, list its user ID or email in `POLICY.publish.draftOnlyActors` alongside `POLICY.publish.draftOnlySources: ['mcp']` in `src/plugins/handover-policy/`, and assign `site-handover-policy:locked-text`, `locked-choice`, or `read-only` widgets to locked fields so non-admin editors get read-only controls and one-click draft revert ([editor experience](editor-experience.md#9-lock-layout-structure-and-keep-aimcp-edits-in-draft)).
 
 ---
 
@@ -46,6 +47,7 @@ EmDash uses **Portable Text** instead of messy visual page builders (like Elemen
 - **Save Draft:** Saves ongoing work without updating the public website.
 - **Publish Now:** Updates the live website immediately.
 - **Schedule:** Set a future date/time. The post remains queued until the scheduled time.
+- **Revisions & Restore:** Restoring an older version loads it as a draft first. If `handover-policy` locks fields or layout sections that an Administrator updated since that version, non-admin **Publish** and **Schedule** will be refused until an Administrator reviews it or only the unlocked copy is pasted into the current entry.
 
 ### Reviewing Form Submissions
 If using the native form workflow or a forms plugin:

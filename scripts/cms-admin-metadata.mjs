@@ -23,8 +23,31 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const isLoopback = origin => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]', 'localhost'];
+const isLoopback = origin => LOOPBACK_HOSTS.includes(new URL(origin).hostname);
 const normalizeWidget = value => (value === undefined || value === null || value === '' ? null : value);
+
+export function loopbackOrigins(origin) {
+  const parsed = new URL(origin);
+  if (!LOOPBACK_HOSTS.includes(parsed.hostname)) return [parsed.origin];
+  const portSuffix = parsed.port ? `:${parsed.port}` : '';
+  const candidates = [parsed.origin];
+  for (const host of LOOPBACK_HOSTS) {
+    const candidate = `${parsed.protocol}//${host}${portSuffix}`;
+    if (!candidates.includes(candidate)) candidates.push(candidate);
+  }
+  return candidates;
+}
+
+function isConnectionRefused(error) {
+  if (!error || typeof error !== 'object') return false;
+  const cause = error.cause;
+  if (error.code === 'ECONNREFUSED' || cause?.code === 'ECONNREFUSED') return true;
+  if (Array.isArray(cause?.errors) && cause.errors.length > 0 && cause.errors.every(item => item?.code === 'ECONNREFUSED')) {
+    return true;
+  }
+  return /ECONNREFUSED/i.test(String(cause?.message ?? error.message ?? ''));
+}
 
 export function resolveAuthConfigPath(env = process.env, home = os.homedir()) {
   const xdg = env.XDG_CONFIG_HOME;
@@ -45,7 +68,8 @@ export function parseCustomHeaders(raw = process.env.EMDASH_HEADERS) {
 const RESERVED_HEADERS = new Set(['authorization', 'cookie', 'origin', 'content-type', 'x-emdash-request']);
 
 export function resolveSessionAuth(base, { env = process.env, authStore = {} } = {}) {
-  const stored = authStore && typeof authStore === 'object' ? authStore[base] : undefined;
+  const storeObj = authStore && typeof authStore === 'object' ? authStore : {};
+  const stored = storeObj[base] ?? (isLoopback(base) ? loopbackOrigins(base).map(origin => storeObj[origin]).find(Boolean) : undefined);
   const storedHeaders = stored?.customHeaders && typeof stored.customHeaders === 'object' ? stored.customHeaders : {};
   const merged = { ...storedHeaders, ...parseCustomHeaders(env.EMDASH_HEADERS) };
   const customHeaders = Object.fromEntries(
@@ -137,21 +161,56 @@ export function readbackMatches(change, schema) {
 }
 
 async function session(base) {
-  const headers = { 'X-EmDash-Request': '1', 'Content-Type': 'application/json', Origin: base };
+  let activeBase = base;
+  const headers = { 'X-EmDash-Request': '1', 'Content-Type': 'application/json', Origin: activeBase };
   const file = resolveAuthConfigPath();
   const authStore = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const authConfig = resolveSessionAuth(base, { env: process.env, authStore });
   Object.assign(headers, authConfig.customHeaders);
+
+  const fetchLoopbackAware = async (pathname, buildOptions) => {
+    const candidates = loopbackOrigins(activeBase);
+    let lastError = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      try {
+        const response = await fetch(`${candidate}${pathname}`, buildOptions(candidate));
+        if (candidate !== activeBase) {
+          activeBase = candidate;
+          headers.Origin = activeBase;
+        }
+        return response;
+      } catch (error) {
+        lastError = error;
+        if (!isLoopback(activeBase) || !isConnectionRefused(error) || i === candidates.length - 1) {
+          if (isLoopback(base) && isConnectionRefused(error)) {
+            throw Error(`Cannot connect to ${base} (tried ${loopbackOrigins(base).join(', ')}): start the EmDash dev server first (npm run dev).`);
+          }
+          throw error;
+        }
+      }
+    }
+    throw lastError ?? Error(`Cannot connect to ${base}`);
+  };
+
   if (authConfig.mode === 'dev-bypass') {
-    const auth = await fetch(`${base}/_emdash/api/auth/dev-bypass`, { redirect: 'manual' });
-    const cookie = (auth.headers.getSetCookie?.() ?? []).map(value => value.split(';')[0]).join('; ');
+    const auth = await fetchLoopbackAware('/_emdash/api/auth/dev-bypass', () => ({ redirect: 'manual' }));
+    const setCookies = auth.headers.getSetCookie?.() ?? [];
+    const cookie = (setCookies.length ? setCookies : [auth.headers.get('set-cookie')].filter(Boolean))
+      .map(value => value.split(';')[0])
+      .join('; ');
     if (!cookie) throw Error('No dev-bypass session: is this an EmDash dev server (astro dev)? For a built local server, set EMDASH_TOKEN.');
     headers.Cookie = cookie;
   } else {
     headers.Authorization = `Bearer ${authConfig.token}`;
   }
   return async (route, method = 'GET', body) => {
-    const response = await fetch(`${base}/_emdash/api${route}`, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}) });
+    const response = await fetchLoopbackAware(`/_emdash/api${route}`, candidate => ({
+      method,
+      headers: { ...headers, Origin: candidate },
+      redirect: 'error',
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    }));
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw Error(`${method} ${route}: HTTP ${response.status} ${result.error?.message ?? ''}`.trim());
     return result.data;
