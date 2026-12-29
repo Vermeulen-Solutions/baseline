@@ -201,6 +201,7 @@
   let scrubberMotionInfoLoaded = false;
   let scrubberDragging = false;
   let pendingScrubPct = null;
+  const pendingScrubFrames = new Set();
   let scrubberViewport = { width: 1440, height: 900 };
   let scrubberPlayRaf = 0;
   let scrubberPlayLastTs = 0;
@@ -227,6 +228,16 @@
   let activePane = 'desktop';
   let syncScroll = true;
   let lastPath = __BR_CFG__.path;
+  let pendingNavTarget = null;
+  let pendingNavAt = 0;
+  let tunerChanges = [];
+  let latestShaderMeta = null;
+  let shaderBaselinePreset = null;
+  let shaderPresetOverride = null;
+  let remixComparePrevFocus = null;
+  let compassPrevFocus = null;
+  let roundPrevFocus = null;
+  let palettePrevFocus = null;
   let activeTab = 'notes';
   let lastMainTab = 'notes';
   let reviewContext = null;
@@ -301,7 +312,60 @@
   };
   const postToFrame = (f, msg) => {
     if (!f || !f.contentWindow) return;
+    const check = validateShellMessage(msg, { clientMode: false });
+    if (!check.ok) {
+      if (!check.ignored) recordProtocolRejection('shell-send', msg, check.reason);
+      return;
+    }
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
+  };
+  const neutralizeAndClearIframes = (containerEl) => {
+    if (!containerEl) return;
+    for (const ifr of Array.from(containerEl.querySelectorAll('iframe'))) {
+      try { ifr.src = 'about:blank'; } catch {}
+      ifr.remove();
+    }
+    containerEl.innerHTML = '';
+  };
+  const restoreStageFocus = (prevEl, fallbackEl, stageEl) => {
+    const active = document.activeElement;
+    const lostFocus = !active || active === document.body || (stageEl && stageEl.contains(active));
+    if (!lostFocus) return;
+    const next = (prevEl && prevEl.isConnected && !prevEl.hidden) ? prevEl : fallbackEl;
+    if (next && next.isConnected && typeof next.focus === 'function') {
+      try { next.focus(); } catch {}
+    }
+  };
+  const hasAnyLiveRootTune = () => Boolean(
+    (tunerChanges || []).some((tc) => tc && tc.target === ':root' && tc.property)
+    || (shaderPresetOverride && shaderPresetOverride !== shaderBaselinePreset),
+  );
+  const buildTunerEditPayload = (tc) => {
+    if (!tc || !tc.target || !tc.property || tc.after === undefined) return null;
+    const rawAfter = String(tc.after ?? '').trim();
+    const m = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i.exec(rawAfter);
+    return {
+      targetSelector: tc.target,
+      property: tc.property,
+      value: m ? Number(m[1]) : rawAfter,
+      unit: m ? m[2] : '',
+      cssValue: rawAfter,
+      initialDisplay: tc.before || '',
+      ...(tc.token ? { token: tc.token } : {}),
+    };
+  };
+  const replayRootTunerEditsToFrame = (targetFrame) => {
+    if (!targetFrame) return;
+    for (const tc of (tunerChanges || [])) {
+      if (!tc || tc.target !== ':root' || !tc.property) continue;
+      const edit = buildTunerEditPayload(tc);
+      if (edit) {
+        postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'apply-tuner', edit });
+      }
+    }
+    if (shaderPresetOverride) {
+      postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderPresetOverride });
+    }
   };
   const clearWindowSelection = (win) => {
     try { win?.getSelection?.()?.removeAllRanges?.(); } catch {}

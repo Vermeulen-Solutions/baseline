@@ -1,16 +1,29 @@
   const clampWidth = (n) => Math.min(1600, Math.max(320, Math.round(Number(n) || 390)));
-  const currentPath = () => {
-    if (fullMode && frame.getAttribute('src') && frame.getAttribute('src') !== 'about:blank') {
-      try {
-        const p = frame.contentWindow.location.pathname;
-        if (p && p !== 'blank' && p.startsWith('/')) return p;
-      } catch {}
-    }
+  const normalizeFrameRoute = (rawPath) => {
+    const p = String(rawPath || '').trim().split('#')[0].split('?')[0];
+    if (!(p && p !== 'blank' && p.startsWith('/'))) return '';
+    return /^\/index\.html?$/i.test(p) ? '/' : p;
+  };
+  const readLoadedFrameRoute = (f) => {
+    if (!f) return '';
+    const src = f.getAttribute('src') || '';
+    if (!src || src === 'about:blank') return '';
     try {
-      const f = activeFrame();
-      const p = f.contentWindow.location.pathname;
-      if (p && p !== 'blank' && p.startsWith('/')) return p;
+      const p = normalizeFrameRoute(f.contentWindow?.location?.pathname);
+      if (p) return p;
     } catch {}
+    return '';
+  };
+  const currentPath = () => {
+    if (pendingNavTarget && (Date.now() - pendingNavAt) < 8000) {
+      return pendingNavTarget;
+    }
+    if (fullMode && frame.getAttribute('src') && frame.getAttribute('src') !== 'about:blank') {
+      const p = readLoadedFrameRoute(frame);
+      if (p) return p;
+    }
+    const p = readLoadedFrameRoute(activeFrame());
+    if (p) return p;
     return lastPath || '/';
   };
   const syncUrl = (pathOverride = null) => {
@@ -194,17 +207,37 @@
     return ro;
   };
 
+  const teardownSiteGrid = () => {
+    if (siteObserver) { siteObserver.disconnect(); siteObserver = null; }
+    if (siteResizeObserver) { siteResizeObserver.disconnect(); siteResizeObserver = null; }
+    siteFrameToRoute.clear();
+    if (siteGrid) neutralizeAndClearIframes(siteGrid);
+  };
+
   const teardownRemixCompareGrid = () => {
+    const prevFocus = remixComparePrevFocus;
+    remixComparePrevFocus = null;
     remixCompareMode = false;
     remixCompareSignature = '';
     if (remixCompareResizeObserver) { remixCompareResizeObserver.disconnect(); remixCompareResizeObserver = null; }
     remixCompareFrames.clear();
-    if (remixCompareGrid) remixCompareGrid.innerHTML = '';
+    if (remixCompareGrid) neutralizeAndClearIframes(remixCompareGrid);
     if (remixCompareStage) remixCompareStage.hidden = true;
+    restoreStageFocus(prevFocus, variantCompareBtn, remixCompareStage);
+  };
+
+  const frameMatchesPath = (f, target) => {
+    if (!f) return true;
+    const normTarget = normalizeFrameRoute(target) || '/';
+    const src = f.getAttribute('src') || '';
+    if (!src || src === 'about:blank') return false;
+    const cur = readLoadedFrameRoute(f);
+    if (cur) return cur === normTarget;
+    return (normalizeFrameRoute(src) || '/') === normTarget;
   };
 
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
-    const p = pathOverride || currentPath();
+    const p = pathOverride ? (normalizeFrameRoute(pathOverride) || '/') : currentPath();
     const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || compassMode || Boolean(pathOverride);
     if (layoutChanged) {
       disarmTunePick();
@@ -212,7 +245,9 @@
     }
     lastPath = p;
     viewMode = 'page';
-    roundCompareMode = false;
+    if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();
+    else roundCompareMode = false;
+    teardownSiteGrid();
     teardownRemixCompareGrid();
     if (compassMode) teardownCompassGrid();
     dualMode = Boolean(nextDual);
@@ -223,35 +258,36 @@
     stageFit.hidden = dualMode || compareMode;
     dualStage.hidden = !dualMode;
     if (compareStage) compareStage.hidden = !compareMode;
-    const frameMatchesPath = (f, target) => {
-      if (!f) return true;
-      const src = f.getAttribute('src') || '';
-      if (!src || src === 'about:blank') return false;
-      try {
-        const cur = f.contentWindow?.location?.pathname;
-        if (cur && cur !== 'blank' && cur.startsWith('/')) return cur === target;
-      } catch {}
-      return src === target;
-    };
+    let startedNav = false;
     if (dualMode) {
       diagByFrame.delete('single');
       if (pathOverride || !frameMatchesPath(dualDeskFrame, p)) {
         dualDeskFrame.src = p;
+        startedNav = true;
       }
       if (pathOverride || !frameMatchesPath(dualPhoneFrame, p)) {
         dualPhoneFrame.src = p;
+        startedNav = true;
       }
     } else if (compareMode && compareLeft && compareRight) {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
-      if (pathOverride || !frameMatchesPath(compareLeft, p)) compareLeft.src = p;
+      if (pathOverride || !frameMatchesPath(compareLeft, p)) {
+        compareLeft.src = p;
+        startedNav = true;
+      }
       const cmpTarget = compareUrl.replace(/\/$/, '') + p;
       if (compareRight.getAttribute('src') !== cmpTarget) compareRight.src = cmpTarget;
     } else {
       diagByFrame.delete('desktop'); diagByFrame.delete('phone');
       if (pathOverride || !frameMatchesPath(frame, p)) {
         frame.src = p;
+        startedNav = true;
       }
       frame.style.width = fullMode ? '100%' : curWidth + 'px';
+    }
+    if (startedNav) {
+      pendingNavTarget = p;
+      pendingNavAt = Date.now();
     }
     stage.scrollLeft = 0;
     stageFit.scrollLeft = 0;
@@ -290,7 +326,8 @@
     if (next === 'site') {
       disarmTunePick();
       disarmFocalPick();
-      roundCompareMode = false;
+      if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();
+      else roundCompareMode = false;
       teardownRemixCompareGrid();
       if (compassMode) teardownCompassGrid();
       if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
@@ -339,14 +376,15 @@
     if ((diag.cls || 0) >= 0.1) warns.push('CLS ' + diag.cls);
     if (Array.isArray(diag.issues) && diag.issues.length) {
       for (const iss of diag.issues) {
-        if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
+        if ((iss.code === 'overflow' && (diag.overflowPx || 0) > 1) || iss.code === 'broken-images') continue;
         if (iss.severity === 'error') errors.push(iss.code);
         else warns.push(iss.code);
       }
     }
-    if (Array.isArray(diag.stressIssues) && diag.stressIssues.length) {
+    if (stressPreset !== 'real' && Array.isArray(diag.stressIssues) && diag.stressIssues.length) {
+      const hasOverflowIssue = Array.isArray(diag.issues) && diag.issues.some((iss) => iss.code === 'overflow');
       for (const si of diag.stressIssues) {
-        if (si.code === 'overflow' && (diag.overflowPx || 0) > 1) continue;
+        if (si.code === 'overflow' && ((diag.overflowPx || 0) > 1 || hasOverflowIssue)) continue;
         warns.push(si.code);
       }
     }
@@ -377,7 +415,7 @@
   const hydrateSiteLiveFrame = (previewEl, routeItem, vw, forceLive = false) => {
     if (!previewEl || previewEl.querySelector('iframe')) return;
     const urlPath = routeItem.url || routeItem.path || '/';
-    const useThumb = siteThumbMode && !forceLive && !hasAnyLiveMood() && !Array.from(selectedByRemix.values()).some(Boolean);
+    const useThumb = siteThumbMode && !forceLive && !hasAnyLiveMood() && !hasAnyLiveRootTune() && !Array.from(selectedByRemix.values()).some(Boolean);
     if (useThumb) {
       if (previewEl.querySelector('img')) return;
       previewEl.dataset.loading = 'true';
@@ -414,8 +452,11 @@
       postToFrame(ifr, { type: 'baseline-review:shell-ready', pane: vw === 390 ? 'phone' : 'desktop' });
       if (stressPreset !== 'real') postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
       if (hasAnyLiveMood()) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+      replayRootTunerEditsToFrame(ifr);
       for (const [rid, vkey] of selectedByRemix.entries()) {
-        if (vkey) postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+        if (vkey && (typeof isMountableVariant !== 'function' || isMountableVariant(rid, vkey))) {
+          postToFrame(ifr, { type: 'baseline-review:cmd', action: 'set-variant', remixId: rid, key: vkey });
+        }
       }
       scaleSitePreview(previewEl);
     });
@@ -459,7 +500,7 @@
     if (siteResizeObserver) { siteResizeObserver.disconnect(); siteResizeObserver = null; }
     siteFrameToRoute.clear();
     siteGrid.dataset.density = siteDensity;
-    siteGrid.innerHTML = '';
+    neutralizeAndClearIframes(siteGrid);
     updateSiteCountsAndSummary();
     for (const fb of siteFilterBtns) fb.setAttribute('aria-pressed', String(fb.dataset.siteFilter === siteFilter));
     if (siteModeLiveBtn) siteModeLiveBtn.setAttribute('aria-pressed', String(!siteThumbMode));
@@ -729,6 +770,7 @@
   const navigateRoute = (raw) => {
     let p = String(raw || '/').trim();
     if (!p.startsWith('/')) p = '/' + p;
+    p = normalizeFrameRoute(p) || '/';
     disarmTunePick();
     if (focalState) closeFocalInspector({ resetStyles: false });
     if (remixCompareMode) setRemixCompareMode(false);
@@ -740,6 +782,14 @@
     if (typeof syncScrubberDisplay === 'function') syncScrubberDisplay();
     if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
     lastPath = p;
+    pendingNavTarget = p;
+    pendingNavAt = Date.now();
+    pendingScrubFrames.clear();
+    if (pendingScrubPct !== null) {
+      for (const tf of (dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()])) {
+        if (tf) pendingScrubFrames.add(tf);
+      }
+    }
     label.textContent = p;
     closePops();
     diagByFrame.clear();
@@ -753,7 +803,7 @@
     } else {
       frame.src = p;
     }
-    syncUrl();
+    syncUrl(p);
     renderVariantBar();
   };
 
@@ -853,8 +903,9 @@
         bump('warn');
         rows.push({ code: 'cls', pane, selector: '', label: 'Layout shift', val: 'CLS ' + d.cls, lvl: 'warn' });
       }
+      const hasDocOverflow = (d.overflowPx || 0) > 1;
       for (const iss of paneIssues) {
-        if (iss.code === 'overflow' || iss.code === 'broken-images') continue;
+        if ((iss.code === 'overflow' && hasDocOverflow) || iss.code === 'broken-images') continue;
         const lvl = iss.severity === 'error' ? 'error' : 'warn';
         const itemPane = iss.pane || pane;
         bump(lvl);
@@ -868,9 +919,10 @@
           pinText: '[' + itemPane + ' · ' + (iss.code || 'check') + '] ' + iss.label,
         });
       }
-      if (Array.isArray(d.stressIssues)) {
+      if (stressPreset !== 'real' && Array.isArray(d.stressIssues)) {
+        const hasOverflowIssue = hasDocOverflow || paneIssues.some((iss) => iss.code === 'overflow');
         for (const si of d.stressIssues.slice(0, 4)) {
-          if (si.code === 'overflow' && (d.overflowPx || 0) > 1) continue;
+          if (si.code === 'overflow' && hasOverflowIssue) continue;
           const itemPane = si.pane || pane;
           bump('warn');
           rows.push({

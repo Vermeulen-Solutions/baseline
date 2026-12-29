@@ -136,6 +136,14 @@
       });
     }
     if (moodState.fontPair) changes.push({ target: ':root', property: 'font-pairing', before: 'site-default', after: moodState.fontPair });
+    if (shaderPresetOverride && shaderPresetOverride !== shaderBaselinePreset) {
+      changes.push({
+        target: '[data-shader-surface]',
+        property: 'data-shader-preset',
+        before: shaderBaselinePreset || 'default',
+        after: shaderPresetOverride,
+      });
+    }
     return changes;
   };
   const isOrderDirty = () => {
@@ -237,6 +245,8 @@
           moodState.radiusToken = null;
           moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
           tunerChanges = [];
+          if (shaderPresetOverride) shaderBaselinePreset = shaderPresetOverride;
+          shaderPresetOverride = null;
           elementSnapUpdaters = [];
           tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
           disarmTunePick();
@@ -1072,7 +1082,7 @@
             if (typeof syncMotionScrubberVisibility === 'function') syncMotionScrubberVisibility();
             if (c.page && c.page !== (lastPath || '/')) {
               pendingScrubPct = fr.progressPct;
-              navigateTo(c.page);
+              navigateRoute(c.page);
               return;
             }
             scrubToPercent(fr.progressPct, { broadcast: true });

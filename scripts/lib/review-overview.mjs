@@ -13,18 +13,50 @@ export function resolveRequest(root, urlPath) {
   return target;
 }
 
+const SKIP_STATIC_WALK_DIRS = new Set([
+  '_astro',
+  '_emdash',
+  '_image',
+  '__review',
+  'api',
+  'node_modules',
+  'review-captures',
+  'review-rounds',
+  'review-variants',
+  'settled',
+]);
+
 export function listHtmlPages(dir) {
   if (!dir || !existsSync(dir)) return [];
-  const pages = readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.html?$/i.test(entry.name))
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
-  const idx = pages.indexOf('index.html');
+  const topFiles = [];
+  const nestedRoutes = [];
+  const walk = (currentDir, relPrefix, depth) => {
+    if (depth > 4) return;
+    let entries = [];
+    try { entries = readdirSync(currentDir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.name || entry.name.startsWith('.')) continue;
+      if (depth === 0 && entry.isFile() && /\.html?$/i.test(entry.name)) {
+        topFiles.push(entry.name);
+      } else if (entry.isDirectory() && !SKIP_STATIC_WALK_DIRS.has(entry.name)) {
+        const subRel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+        const subDir = path.join(currentDir, entry.name);
+        if (existsSync(path.join(subDir, 'index.html')) || existsSync(path.join(subDir, 'index.htm'))) {
+          nestedRoutes.push(`/${subRel}`);
+        }
+        walk(subDir, subRel, depth + 1);
+      }
+    }
+  };
+  walk(dir, '', 0);
+  topFiles.sort((a, b) => a.localeCompare(b));
+  const idx = topFiles.indexOf('index.html');
   if (idx > 0) {
-    pages.splice(idx, 1);
-    pages.unshift('index.html');
+    topFiles.splice(idx, 1);
+    topFiles.unshift('index.html');
   }
-  return pages;
+  nestedRoutes.sort((a, b) => a.localeCompare(b));
+  return [...topFiles, ...nestedRoutes].slice(0, MAX_DISCOVERED_ROUTES);
 }
 
 const SKIP_ROUTE_PREFIX_RE = /^\/(?:_emdash|_astro|_image|api|__review)\b/i;

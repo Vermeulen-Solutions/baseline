@@ -235,26 +235,38 @@
         stressIssues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px` });
       } else {
         // Also catch unclipped section-level horizontal overflow hidden behind html/body overflow-x: clip
-        // while skipping intentionally clipped/scrollable sections, .bleed elements, and transformed planes.
+        // while skipping intentionally clipped/scrollable wrappers, .bleed full-viewport bands, and transformed planes.
         let clippedSectionCount = 0;
+        const docClientW = document.documentElement.clientWidth || vw;
+        const scrollbarSlack = Math.max(0, vw - docClientW);
         for (const sec of document.querySelectorAll('main > section')) {
           if (clippedSectionCount >= 2 || isDiagHidden(sec)) continue;
           const scs = window.getComputedStyle(sec);
           if (scs.overflowX === 'auto' || scs.overflowX === 'scroll' || scs.overflowX === 'clip' || scs.overflowX === 'hidden') continue;
+          const secIsBleed = sec.matches('.bleed, [data-bleed]');
           const secOverflow = Math.round(sec.scrollWidth - sec.clientWidth);
-          if (secOverflow <= 4) continue;
+          if (!secIsBleed && secOverflow <= 4) continue;
+          if (secIsBleed && secOverflow <= scrollbarSlack + 4 && sec.scrollWidth <= vw + 4) continue;
           const secRect = sec.getBoundingClientRect();
-          const rightLimit = Math.max(secRect.right, vw) + 4;
+          const baseRightLimit = Math.max(secRect.right, vw) + 4;
           let culprit = null;
           let culpritOverflow = 0;
           for (const child of sec.querySelectorAll('*')) {
-            if (child.closest('.bleed, [data-bleed], [data-z-plane], baseline-review-overlay, astro-dev-toolbar')) continue;
-            if (isDiagHidden(child)) continue;
+            if (child.closest('[data-z-plane], baseline-review-overlay, astro-dev-toolbar')) continue;
+            if (isDiagHidden(child) || isMarqueeOrTicker(child)) continue;
             const ccs = window.getComputedStyle(child);
             if (ccs.transform && ccs.transform !== 'none') continue;
+            const clip = clipBoundsFor(child);
+            if (clip.scrollableX) continue;
             const cr = child.getBoundingClientRect();
-            if (cr.width > 0 && cr.height > 0 && cr.right > rightLimit) {
-              const over = Math.round(cr.right - Math.max(secRect.right, vw));
+            if (cr.width <= 0 || cr.height <= 0) continue;
+            const bleedAnc = child.closest('.bleed, [data-bleed]');
+            const rightLimit = bleedAnc
+              ? Math.max(bleedAnc.getBoundingClientRect().right, vw) + 4
+              : baseRightLimit;
+            const visibleRight = clip.hasClipX ? Math.min(cr.right, clip.clipRight) : cr.right;
+            if (visibleRight > rightLimit) {
+              const over = Math.round(visibleRight - (rightLimit - 4));
               if (over > culpritOverflow) {
                 culpritOverflow = over;
                 culprit = child;
@@ -367,7 +379,7 @@
       }
 
       // Clipped text inside overflow: hidden|clip containers or viewport right edge (horizontal + vertical)
-      const TEXT_CANDIDATE_SEL = 'h1, h2, h3, h4, h5, h6, p, li, a, blockquote, figcaption, dt, dd';
+      const TEXT_CANDIDATE_SEL = 'h1, h2, h3, h4, h5, h6, p, li, a, button, summary, label, blockquote, figcaption, dt, dd';
       const flaggedClipEls = new Set();
       let clippedTextReported = 0;
       const measureOwnedTextBounds = (el) => {

@@ -211,6 +211,7 @@
     "scripts/lib/review-http.mjs",
     "scripts/lib/review-learnings.mjs",
     "scripts/lib/review-overview.mjs",
+    "scripts/lib/review-protocol.mjs",
     "scripts/lib/review-store.mjs",
     "scripts/lib/review-overlay.js",
     "scripts/lib/review-overlay.css",

@@ -16,6 +16,15 @@ import { pathToFileURL } from 'node:url';
 import { runDesignReviewCli } from './lib/review-cli.mjs';
 
 export { dealVariantGrammars } from './lib/review-variants.mjs';
+export {
+  BR_PROTOCOL_PREFIX,
+  BR_SHELL_MESSAGE_TYPES,
+  BR_CMD_ACTIONS,
+  BR_CLIENT_ALLOWED_ACTIONS,
+  BR_OVERLAY_MESSAGE_TYPES,
+  validateShellMessage,
+  validateOverlayMessage,
+} from './lib/review-protocol.mjs';
 export { safeShellPath, renderReviewShell, normalizeClientLang, renderClientAccessDeniedPage, loadShellCssBundle, loadShellClientBundle } from './lib/review-shell.mjs';
 export { readReviewContext, resolveContextAsset, parseDeclaredGrounds, detectPlatformProfile, findNearestToken, SCALE_TOKEN_NAMES, DEFAULT_SECTION_SUGGESTIONS } from './lib/review-context.mjs';
 export {

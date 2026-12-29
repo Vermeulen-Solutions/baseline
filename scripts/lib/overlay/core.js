@@ -447,7 +447,11 @@
       const onMessage = (event) => {
         if (event.origin !== window.location.origin) return;
         const data = event.data;
-        if (!data || typeof data !== 'object') return;
+        const protoCheck = validateShellMessage(data, { clientMode: Boolean(this._clientMode) });
+        if (!protoCheck.ok) {
+          if (!protoCheck.ignored) recordProtocolRejection('overlay-recv', data, protoCheck.reason);
+          return;
+        }
         if (data.type === 'baseline-review:client-meta') {
           if (data.clientMode === true) this._clientMode = true;
           if (data.lang === 'fr' || data.lang === 'en') this._clientLang = data.lang;
@@ -479,15 +483,12 @@
         }
         if (data.type !== 'baseline-review:cmd') return;
         const act = data.action;
-        if (this._clientMode && !['pick', 'copy-edit', 'apply-copy-preview', 'apply-store', 'clear-highlight', 'jump-section', 'clear-draft', 'scroll-ratio'].includes(act)) {
-          return;
-        }
         if (act === 'pick') this._setPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this.state.pickMode);
         else if (act === 'remix') this._setRemixMode(typeof data.enabled === 'boolean' ? data.enabled : !this._remixMode);
         else if (act === 'focal-pick') this._setFocalPickMode(typeof data.enabled === 'boolean' ? data.enabled : !this._focalPickMode);
         else if (act === 'apply-focal') this._applyFocalCommand(data);
         else if (act === 'clear-focal') this._clearFocalOverlay(Boolean(data.reset));
-        else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null, { focusSection: Boolean(data.focusSection) });
+        else if (act === 'set-variant') this._applyVariant(data.remixId, data.key ?? null, { focusSection: Boolean(data.focusSection), evictCache: Boolean(data.evictCache) });
         else if (act === 'focus-section') this._focusSectionTarget(data.remixId || '', data.selector || '');
         else if (act === 'set-variant-targets') {
           this._variantTargets = Array.isArray(data.targets) ? data.targets : [];
@@ -680,7 +681,6 @@
 
     _setShaderPreset(rawPreset, selector = '') {
       const cleanPreset = String(rawPreset ?? '').trim();
-      if (!SHADER_PRESET_NAMES.includes(cleanPreset)) return;
       let targets = [];
       if (selector) {
         try { targets = Array.from(document.querySelectorAll(selector)); } catch { targets = []; }
@@ -688,8 +688,30 @@
       if (!targets.length) {
         targets = Array.from(document.querySelectorAll('[data-shader-surface]')).filter((el) => !el.closest?.('baseline-review-overlay'));
       }
+      if (!cleanPreset) {
+        this._activeShaderPreset = '';
+        let restoredPreset = '';
+        for (const el of targets) {
+          if (el.dataset && el.dataset.brInitialShaderPreset) {
+            el.dataset.shaderPreset = el.dataset.brInitialShaderPreset;
+            if (!restoredPreset) restoredPreset = el.dataset.brInitialShaderPreset;
+          }
+        }
+        if (restoredPreset) {
+          try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { preset: restoredPreset } })); } catch {}
+        }
+        if (this._shellHosted) this._postTunerData();
+        return;
+      }
+      if (!SHADER_PRESET_NAMES.includes(cleanPreset)) return;
+      if (!selector) this._activeShaderPreset = cleanPreset;
       for (const el of targets) {
-        if (el.dataset) el.dataset.shaderPreset = cleanPreset;
+        if (el.dataset) {
+          if (!el.dataset.brInitialShaderPreset) {
+            el.dataset.brInitialShaderPreset = el.dataset.shaderPreset || 'caustics';
+          }
+          el.dataset.shaderPreset = cleanPreset;
+        }
       }
       try {
         window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { preset: cleanPreset } }));

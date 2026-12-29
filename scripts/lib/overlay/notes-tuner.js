@@ -242,6 +242,15 @@
         try { entry.restore(); } catch {}
       }
       this._tunerEdits.clear();
+      if (this._activeShaderPreset) {
+        this._activeShaderPreset = '';
+        for (const el of document.querySelectorAll('[data-shader-surface]')) {
+          if (el.dataset && el.dataset.brInitialShaderPreset) {
+            el.dataset.shaderPreset = el.dataset.brInitialShaderPreset;
+            hadShaderEdit = true;
+          }
+        }
+      }
       if (hadMotionEdit || hadShaderEdit) {
         try {
           window.dispatchEvent(new CustomEvent('baseline:tune', { detail: { reset: true } }));

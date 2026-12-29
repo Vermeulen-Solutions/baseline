@@ -233,6 +233,8 @@
   let siteFilter = 'all';
   let activePane = 'desktop';
   let lastPath = __BR_CFG__.path || '/';
+  let pendingNavTarget = null;
+  let pendingNavAt = 0;
   let railOpen = window.innerWidth >= 820;
   let allRoutes = [];
   let siteRoutes = [];
@@ -257,7 +259,35 @@
   const activeFrame = () => (dualMode ? (activePane === 'phone' ? dualPhoneFrame : dualDeskFrame) : frame);
   const postToFrame = (f, msg) => {
     if (!f || !f.contentWindow) return;
+    const check = validateShellMessage(msg, { clientMode: true });
+    if (!check.ok) {
+      if (!check.ignored) recordProtocolRejection('client-send', msg, check.reason);
+      return;
+    }
     try { f.contentWindow.postMessage(msg, window.location.origin); } catch {}
+  };
+  const neutralizeAndClearIframes = (containerEl) => {
+    if (!containerEl) return;
+    for (const ifr of Array.from(containerEl.querySelectorAll('iframe'))) {
+      try { ifr.src = 'about:blank'; } catch {}
+      ifr.remove();
+    }
+    containerEl.innerHTML = '';
+  };
+  const normalizeFrameRoute = (rawPath) => {
+    const clean = String(rawPath || '').trim().split('#')[0].split('?')[0];
+    if (!clean || clean === 'blank' || !clean.startsWith('/')) return '';
+    return /^\/index\.html?$/i.test(clean) ? '/' : clean;
+  };
+  const readLoadedFrameRoute = (f) => {
+    if (!f) return '';
+    const src = f.getAttribute('src') || '';
+    if (!src || src === 'about:blank') return '';
+    try {
+      const p = normalizeFrameRoute(f.contentWindow?.location?.pathname);
+      if (p) return p;
+    } catch {}
+    return '';
   };
 
   const broadcastClientMeta = () => {
@@ -310,11 +340,11 @@
   };
 
   const currentPath = () => {
-    try {
-      const f = activeFrame();
-      const p = f?.contentWindow?.location?.pathname;
-      if (p && p !== 'blank' && p.startsWith('/')) return p;
-    } catch {}
+    if (pendingNavTarget && (Date.now() - pendingNavAt) < 8000) {
+      return pendingNavTarget;
+    }
+    const p = readLoadedFrameRoute(activeFrame());
+    if (p) return p;
     return lastPath || '/';
   };
 
@@ -545,35 +575,55 @@
 
   const frameMatchesPath = (f, target) => {
     if (!f) return true;
+    const normTarget = normalizeFrameRoute(target) || '/';
     const src = f.getAttribute('src') || '';
     if (!src || src === 'about:blank') return false;
-    try {
-      const cur = f.contentWindow?.location?.pathname;
-      if (cur && cur !== 'blank' && cur.startsWith('/')) return cur === target;
-    } catch {}
-    return src === target;
+    const cur = readLoadedFrameRoute(f);
+    if (cur) return cur === normTarget;
+    return (normalizeFrameRoute(src) || '/') === normTarget;
+  };
+
+  const teardownSiteGrid = () => {
+    if (siteObserver) { siteObserver.disconnect(); siteObserver = null; }
+    if (siteResizeObserver) { siteResizeObserver.disconnect(); siteResizeObserver = null; }
+    if (siteGrid) neutralizeAndClearIframes(siteGrid);
   };
 
   const setViewport = ({ dual: nextDual, width: nextWidth = curWidth, pathOverride = null }) => {
-    const p = pathOverride || currentPath();
+    const p = pathOverride ? (normalizeFrameRoute(pathOverride) || '/') : currentPath();
     lastPath = p;
     viewMode = 'page';
+    teardownSiteGrid();
     dualMode = Boolean(nextDual);
     if (!dualMode) curWidth = nextWidth === 390 ? 390 : 1440;
     if (siteStage) siteStage.hidden = true;
     if (stageFit) stageFit.hidden = dualMode;
     if (dualStage) dualStage.hidden = !dualMode;
+    let startedNav = false;
     if (dualMode) {
-      if (pathOverride || !frameMatchesPath(dualDeskFrame, p)) dualDeskFrame.src = p;
-      if (pathOverride || !frameMatchesPath(dualPhoneFrame, p)) dualPhoneFrame.src = p;
+      if (pathOverride || !frameMatchesPath(dualDeskFrame, p)) {
+        dualDeskFrame.src = p;
+        startedNav = true;
+      }
+      if (pathOverride || !frameMatchesPath(dualPhoneFrame, p)) {
+        dualPhoneFrame.src = p;
+        startedNav = true;
+      }
     } else if (frame) {
-      if (pathOverride || !frameMatchesPath(frame, p)) frame.src = p;
+      if (pathOverride || !frameMatchesPath(frame, p)) {
+        frame.src = p;
+        startedNav = true;
+      }
       frame.style.width = `${curWidth}px`;
+    }
+    if (startedNav) {
+      pendingNavTarget = p;
+      pendingNavAt = Date.now();
     }
     syncSize();
     syncFit();
     syncActiveToolsAcrossFrames();
-    syncUrl(pathOverride);
+    syncUrl(p);
   };
 
   if (dualBtn) dualBtn.addEventListener('click', () => setViewport({ dual: true }));
@@ -633,7 +683,7 @@
     if (siteObserver) { siteObserver.disconnect(); siteObserver = null; }
     if (siteResizeObserver) { siteResizeObserver.disconnect(); siteResizeObserver = null; }
     siteGrid.dataset.density = siteDensity;
-    siteGrid.innerHTML = '';
+    neutralizeAndClearIframes(siteGrid);
     updateSiteSummary();
     for (const fb of siteFilterBtns) fb.setAttribute('aria-pressed', String(fb.dataset.siteFilter === siteFilter));
 
@@ -1163,11 +1213,28 @@
     });
   }
 
+  const syncDualPeerToRoute = (originFrame, nextRoute) => {
+    if (!dualMode) return;
+    const norm = normalizeFrameRoute(nextRoute);
+    if (!norm) return;
+    const peer = originFrame === dualDeskFrame
+      ? dualPhoneFrame
+      : (originFrame === dualPhoneFrame ? dualDeskFrame : null);
+    if (!peer || frameMatchesPath(peer, norm)) return;
+    pendingNavTarget = norm;
+    pendingNavAt = Date.now();
+    peer.src = norm;
+  };
+
   // Frame bridge
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || typeof data !== 'object') return;
+    const protoCheck = validateOverlayMessage(data);
+    if (!protoCheck.ok) {
+      if (!protoCheck.ignored) recordProtocolRejection('client-recv', data, protoCheck.reason);
+      return;
+    }
     const srcFrame = allPreviewFrames().find((f) => f && f.contentWindow === event.source) || null;
     if (data.type === 'baseline-review:overlay-ready') {
       if (srcFrame) {
@@ -1181,13 +1248,44 @@
         });
         syncActiveToolsToFrame(srcFrame, { active: dualMode || srcFrame === activeFrame() });
         if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
+        const readyRoute = normalizeFrameRoute(data.route);
+        if (readyRoute) {
+          const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
+          if (navStillPending) {
+            if (readyRoute === pendingNavTarget) {
+              const allAligned = dualMode
+                ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+                : true;
+              if (allAligned) pendingNavTarget = null;
+              syncUrl(pendingNavTarget || readyRoute);
+            }
+          } else {
+            const changedRoute = readyRoute !== normalizeFrameRoute(lastPath);
+            syncUrl(readyRoute);
+            if (changedRoute) syncDualPeerToRoute(srcFrame, readyRoute);
+          }
+        }
         if (pendingJump && srcFrame === activeFrame()) {
-          const readyRoute = data.route === '/index.html' ? '/' : (data.route || currentPath());
-          if (readyRoute === pendingJump.page) {
+          const jumpRoute = readyRoute || currentPath();
+          if (jumpRoute === pendingJump.page) {
             const msg = pendingJump.msg;
             pendingJump = null;
             window.setTimeout(() => postToFrame(srcFrame, msg), 40);
           }
+        }
+      }
+      return;
+    }
+    if (data.type === 'baseline-review:state') {
+      const isVisiblePane = dualMode
+        ? (srcFrame === dualDeskFrame || srcFrame === dualPhoneFrame)
+        : (srcFrame === activeFrame());
+      if (isVisiblePane) {
+        const stateRoute = normalizeFrameRoute(data.route);
+        const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
+        if (stateRoute && stateRoute !== normalizeFrameRoute(lastPath) && (!navStillPending || stateRoute === pendingNavTarget)) {
+          syncUrl(stateRoute);
+          syncDualPeerToRoute(srcFrame, stateRoute);
         }
       }
       return;
@@ -1243,7 +1341,23 @@
         lang: curLang,
         authorName: clientAuthorName,
       });
-      syncUrl();
+      const loadedRoute = readLoadedFrameRoute(f);
+      const navStillPending = pendingNavTarget && (Date.now() - pendingNavAt) < 8000;
+      if (navStillPending) {
+        if (loadedRoute === pendingNavTarget) {
+          const allAligned = dualMode
+            ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+            : true;
+          if (allAligned) pendingNavTarget = null;
+        }
+        syncUrl(pendingNavTarget || lastPath);
+      } else if (loadedRoute) {
+        const changedRoute = loadedRoute !== normalizeFrameRoute(lastPath);
+        syncUrl(loadedRoute);
+        if (changedRoute) syncDualPeerToRoute(f, loadedRoute);
+      } else {
+        syncUrl(lastPath);
+      }
       syncFit();
     });
   }
