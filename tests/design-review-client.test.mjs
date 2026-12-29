@@ -28,7 +28,7 @@ import {
   redactCommentForClient,
   redactStoreForClient,
 } from '../scripts/design-review.mjs';
-import { SCRIPT } from './lib/design-review-helpers.mjs';
+import { SCRIPT, settleLayoutFrames } from './lib/design-review-helpers.mjs';
 
 test('Pass C unit: parseArgs client mode/share flags, authorName formatting, redaction, and token/host/origin guards', () => {
   // CLI args
@@ -791,7 +791,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const previewFrame = page.frameLocator('#review-frame');
       const heroBox = await previewFrame.locator('#hero-title').boundingBox();
       await page.mouse.move(heroBox.x + heroBox.width / 2, heroBox.y + heroBox.height / 2);
-      await page.waitForTimeout(100);
+      await page.waitForFunction(() => {
+        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
+        return Boolean(ov?.shadowRoot?.querySelector('.hover-tip')?.textContent?.trim());
+      });
       const hoverTip = await page.evaluate(() => {
         const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
         return ov?.shadowRoot?.querySelector('.hover-tip')?.textContent || '';
@@ -843,7 +846,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       // Narrow outer viewports (768px and 390px) in FR stay free of horizontal overflow
       for (const vp of [{ width: 768, height: 900 }, { width: 390, height: 844 }]) {
         await page.setViewportSize(vp);
-        await page.waitForTimeout(100);
+        await page.waitForFunction((w) => window.innerWidth === w, vp.width);
+        await settleLayoutFrames(page);
         const layout = await page.evaluate(() => {
           const bar = document.querySelector('header.bar');
           const pill = document.getElementById('mode-pill');

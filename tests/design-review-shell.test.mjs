@@ -43,7 +43,7 @@ import {
 } from '../scripts/design-review.mjs';
 import { validateRecord } from '../scripts/check-art-direction.mjs';
 import { publishVariant, recordVariantDecision } from '../scripts/lib/review-variants.mjs';
-import { SCRIPT, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
+import { SCRIPT, settleLayoutFrames, waitForRoundSnapshotFrames } from './lib/design-review-helpers.mjs';
 
 test('review shell splitters and overlay expose keyboard, IME, cancel and scroll-coord contracts', () => {
   const shellHtml = renderReviewShell({ path: '/', width: 768, compareUrl: 'http://127.0.0.1:4321' });
@@ -1451,7 +1451,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('#route-form button[type="submit"]');
       await page.waitForFunction(() => document.getElementById('route-label')?.textContent?.trim() === '/commands/');
       await page.click('#dual-btn');
-      await page.waitForTimeout(250);
+      await page.waitForFunction(() => !document.getElementById('dual-stage')?.hidden && /\/commands\/$/.test(document.getElementById('dual-frame-desktop')?.getAttribute('src') || ''));
       assert.equal(await page.locator('#route-label').innerText(), '/commands/');
       assert.match(await page.locator('#dual-frame-desktop').getAttribute('src') || '', /\/commands\/$/);
       await page.click('#route-label');
@@ -1697,7 +1697,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       page.on('pageerror', (err) => errors.push(err.message));
 
       await page.goto(`${base}/`, { waitUntil: 'load' });
-      await page.waitForTimeout(120);
+      await page.waitForFunction(() => Boolean(
+        document.querySelector('baseline-review-overlay')
+        && document.getElementById('hero-shader')?.dataset.shaderReady === 'true'
+      ));
 
       // 1. Pause Motion freezes CSS, GSAP, Lenis, WebGL ShaderSurface, and AmbientVideo with zero scrollY jump
       const pauseCheck = await page.evaluate(async () => {
@@ -2365,7 +2368,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       const padSlider = page.locator('#tune-element-wrap input[type="range"][aria-label="padding"]');
       await padSlider.focus();
       await page.keyboard.press('ArrowRight');
-      await page.waitForTimeout(80);
+      await settleLayoutFrames(page);
       await page.keyboard.press('ArrowRight');
       const focusKept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'padding');
       assert.equal(focusKept, true, 'Element tune slider must keep keyboard focus across ArrowRight presses');
@@ -2888,26 +2891,30 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       // Dual -> 1440 -> Dual must recalculate cleanly and NEVER get stuck at 17%
       await page.click('button[data-w="1440"]');
-      await page.waitForTimeout(220);
+      await page.waitForFunction(() => document.getElementById('dual-stage')?.hidden === true);
       await page.click('#dual-btn');
-      await page.waitForTimeout(250);
+      await page.waitForFunction(() => !document.getElementById('dual-stage')?.hidden && parseInt(document.getElementById('dual-desk-scale')?.textContent || '0', 10) >= 28);
+      await settleLayoutFrames(page);
       const afterToggle1024 = await readDualMetrics();
       assert.equal(afterToggle1024.deskScale, at1024.deskScale, 'Dual -> 1440 -> Dual must restore identical Desktop scale');
       assert.ok(afterToggle1024.deskScale >= 28);
 
       await page.setViewportSize({ width: 960, height: 860 });
-      await page.waitForTimeout(180);
+      await page.waitForFunction(() => window.innerWidth === 960);
+      await settleLayoutFrames(page);
       const at960 = await readDualMetrics();
       assert.ok(at960.deskScale >= 28, `Desktop scale at 960px must avoid 17% trap (>= 28%), got ${at960.deskScale}%`);
 
       await page.setViewportSize({ width: 820, height: 860 });
-      await page.waitForTimeout(180);
+      await page.waitForFunction(() => window.innerWidth === 820 && document.getElementById('dual-stage')?.dataset.layout === 'stacked');
+      await settleLayoutFrames(page);
       const at820 = await readDualMetrics();
       assert.equal(at820.layout, 'stacked', 'Ultra-narrow Dual stage should stack cleanly');
       assert.ok(at820.deskScale >= 30, `Stacked Desktop scale at 820px should stay readable (>= 30%), got ${at820.deskScale}%`);
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForTimeout(200);
+      await page.waitForFunction(() => window.innerWidth === 1440 && document.getElementById('dual-stage')?.dataset.layout !== 'stacked' && parseInt(document.getElementById('dual-desk-scale')?.textContent || '0', 10) >= 45);
+      await settleLayoutFrames(page);
       const at1440 = await readDualMetrics();
       assert.ok(at1440.barHeight <= 48);
       assert.ok(at1440.deskScale >= 45, `Desktop scale at 1440px should be >= 45%, got ${at1440.deskScale}%`);
@@ -2960,8 +2967,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       await page.click('#send-submit');
       await page.waitForFunction(() => document.getElementById('send-submit')?.textContent === 'Sent!');
-      // Wait past the 1.4s button flash to prove persistent post-send status remains visible!
-      await page.waitForTimeout(1600);
+      // Wait past the button flash to prove persistent post-send status remains visible!
+      await page.waitForFunction(() => document.getElementById('send-submit')?.textContent?.trim() === 'Send review', undefined, { timeout: 5000 });
       assert.equal(await page.locator('#send-submit').innerText(), 'Send review');
       assert.equal(await page.locator('#send-status').isVisible(), true);
       assert.equal(await page.locator('#send-status').getAttribute('data-state'), 'waiting');

@@ -744,3 +744,27 @@ test('budgetIssues preserves heading levels from outlineHeadings so h3 entity ti
   }, null);
   assert.equal(issues.some(i => i.kind === 'copy-tell' && i.value.includes('title-case-heading')), false);
 });
+
+test('resolveFirstViewportHidden grants opening settle window when html.motion-prep is active before data-motion-ready stamps', async () => {
+  const { resolveFirstViewportHidden } = await import('../scripts/check-quality.mjs');
+  let settledMs = 0;
+  let callCount = 0;
+  const fakePage = {
+    evaluate(fn) {
+      const src = String(fn);
+      if (src.includes('motion-prep')) {
+        // Simulate load-time race: motion-prep class is present while dataset.motionReady is not yet 'true'.
+        return Promise.resolve(true);
+      }
+      callCount += 1;
+      return Promise.resolve(callCount === 1 ? ['h1#hero'] : []);
+    },
+  };
+  const res = await resolveFirstViewportHidden(fakePage, {
+    settlePage: async (ms) => { settledMs = ms; },
+    openingSettleMs: 1800,
+  });
+  assert.equal(res.settledOpening, true);
+  assert.equal(settledMs, 1800);
+  assert.deepEqual(res.hidden, []);
+});

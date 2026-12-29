@@ -776,3 +776,100 @@ test('--no-blank-check defaults on and blank-screen findings aggregate cleanly p
   assert.match(report, /== blank-screen: 1/);
   assert.match(report, /viewport 1440px \[channel max stdev 0\.00/);
 });
+
+test('buildNotChecked reports canvas/media underlay skips separately from video and gradients', async () => {
+  const { buildNotChecked } = await import('../scripts/audit-ui.mjs');
+  const list = buildNotChecked({
+    contrast: true,
+    maxHover: 40,
+    tabs: 20,
+    openDetails: true,
+    textScaleCount: 4,
+    widest: 1440,
+    hasLargeWidth: true,
+    hasPhoneWidth: true,
+    nonWidestWidths: [],
+    sweep: true,
+    reducedMotion: true,
+    noscript: true,
+    contrastSkipped: { media: { count: 2, selectors: ['h2.stage-title'] } },
+    hoverContrastSkipped: { media: { count: 1, selectors: ['a.stage-cta'] } },
+  });
+  assert.ok(list.some((i) => i.check === 'low-contrast' && i.reason === 'text sits over a canvas or media underlay' && i.count === 2));
+  assert.ok(list.some((i) => i.check === 'hover-low-contrast' && i.reason === 'hovered text sits over a canvas or media underlay' && i.count === 1));
+});
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('browser: audit catches self-clipped non-ellipsis buttons and opacity:0 focus leaks while skipping un-scrimmed canvas text underlays', { timeout: 60000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { audit, parseArgs } = await import('../scripts/audit-ui.mjs');
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Audit UI Recall Fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f7f4ec; color: #18181b; overflow-x: clip; }
+    main { padding: 32px; display: grid; gap: 24px; }
+    .clipped-btn { display: inline-block; max-width: 110px; white-space: nowrap; overflow-x: clip; padding: 10px 14px; border: 1px solid #3f3f46; background: #fff; color: #18181b; }
+    .ellipsis-btn { display: inline-block; max-width: 140px; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; padding: 10px 14px; border: 1px solid #3f3f46; background: #fff; color: #18181b; }
+    .stack { display: grid; }
+    .stack > [role="tabpanel"] { grid-area: 1 / 1; padding: 16px; }
+    .leaked-panel { opacity: 0; pointer-events: none; }
+    .safe-panel { opacity: 0; pointer-events: none; visibility: hidden; }
+    .canvas-stage { position: relative; min-height: 180px; padding: 24px; display: grid; align-items: end; }
+    .canvas-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #090d16; }
+    .direct-overlay { position: relative; z-index: 1; color: #f8fafc; }
+    .bad-scrim { position: relative; z-index: 1; background: #f8fafc; color: #cbd5e1; padding: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div>
+      <button type="button" class="clipped-btn">Download Full Interferometric Calibration Certificate PDF</button>
+      <button type="button" class="ellipsis-btn">Intentional Ellipsis Truncation Button Label</button>
+    </div>
+    <div class="stack">
+      <div role="tabpanel"><p>Active tab panel</p></div>
+      <div role="tabpanel" class="leaked-panel"><button type="button" class="leaked-btn">Hidden tabbable</button></div>
+      <div role="tabpanel" class="safe-panel"><button type="button">Properly hidden</button></div>
+    </div>
+    <div class="canvas-stage">
+      <canvas width="600" height="180"></canvas>
+      <h2 class="direct-overlay">Direct luminous heading over dark WebGL canvas</h2>
+    </div>
+    <div class="canvas-stage">
+      <canvas width="600" height="180"></canvas>
+      <p class="bad-scrim">Low-contrast text on an opaque light scrim over canvas</p>
+    </div>
+  </main>
+</body>
+</html>`;
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const res = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440,390', '--contrast', '--text-scale', 'off', '--tabs', '0', '--max-hover', '0']));
+      const clippedHits = res.entries.filter((i) => i.kind === 'text-offscreen');
+      assert.ok(clippedHits.some((i) => i.sig.includes('button.clipped-btn')), `Expected text-offscreen on .clipped-btn, got ${JSON.stringify(clippedHits)}`);
+      assert.equal(clippedHits.some((i) => i.sig.includes('ellipsis-btn')), false, 'Intentional ellipsis button must not flag text-offscreen');
+
+      const focusLeaks = res.entries.filter((i) => i.kind === 'collapsed-focus-leak');
+      assert.ok(focusLeaks.some((i) => i.sig.includes('div.leaked-panel') && i.detail === 'opacity: 0; pointer-events: none'), `Expected collapsed-focus-leak on .leaked-panel, got ${JSON.stringify(focusLeaks)}`);
+      assert.equal(focusLeaks.some((i) => i.sig.includes('safe-panel')), false, 'visibility: hidden panel must not flag collapsed-focus-leak');
+
+      const contrastHits = res.entries.filter((i) => i.kind === 'low-contrast');
+      assert.equal(contrastHits.some((i) => i.sig.includes('direct-overlay')), false, 'Un-scrimmed text over <canvas> must be skipped as media underlay, not mis-scored against body');
+      assert.ok(contrastHits.some((i) => i.sig.includes('p.bad-scrim')), 'Opaque scrim over <canvas> must still be contrast-checked');
+      assert.ok(res.notChecked.some((n) => n.check === 'low-contrast' && n.reason === 'text sits over a canvas or media underlay'));
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  });
+}

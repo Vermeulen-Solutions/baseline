@@ -47,7 +47,7 @@ import {
   createReviewServer,
 } from '../scripts/design-review.mjs';
 import { checkVariantQuality, publishVariant } from '../scripts/lib/review-variants.mjs';
-import { SCRIPT } from './lib/design-review-helpers.mjs';
+import { SCRIPT, settleLayoutFrames, stopChildProcess, waitForWaitListening } from './lib/design-review-helpers.mjs';
 
 test('scoped realtime Generate now wakes wait without flushing draft comments; Queue with review stays unsent until Send', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-scoped-wait-'));
@@ -87,7 +87,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     waiter.stdout.on('data', (chunk) => { waiterOut += chunk; });
     waiter.on('exit', () => { waiterExited = true; });
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await waitForWaitListening(storePath);
     const queuedRes = await fetch(`${base}/__review/comments`, {
       method: 'POST',
       headers: { Origin: base, 'Content-Type': 'application/json' },
@@ -148,10 +148,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     let textOut = '';
     const textWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
     textWaiter.stdout.on('data', (chunk) => { textOut += chunk; });
-    const waitDeadline = Date.now() + 3000;
-    while (!readWaitHeartbeat(storePath).listening && Date.now() < waitDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
+    await waitForWaitListening(storePath);
 
     const remixNowRes = await fetch(`${base}/__review/comments`, {
       method: 'POST',
@@ -228,7 +225,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     let transientWaitExited = false;
     const transientWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--json', '--store', storePath, '--timeout', '3'], { stdio: ['ignore', 'pipe', 'pipe'] });
     transientWaiter.on('exit', () => { transientWaitExited = true; });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await waitForWaitListening(storePath);
     const transientRes = await fetch(`${base}/__review/comments`, {
       method: 'POST',
       headers: { Origin: base, 'Content-Type': 'application/json' },
@@ -250,7 +247,7 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     });
     await new Promise((resolve) => setTimeout(resolve, 750));
     assert.equal(transientWaitExited, false, 'wait must not wake with stale pre-wait variant requests when a transient Generate now was already dismissed');
-    transientWaiter.kill();
+    await stopChildProcess(transientWaiter);
   } finally {
     server.closeAllConnections?.();
     server.close();
@@ -1116,7 +1113,7 @@ test('Master Polish: parseArgs --var/--progress, UTF-8 mojibake guard, motionTie
       let waitErr = '';
       waitProc.stdout.on('data', (d) => { waitOut += String(d); });
       waitProc.stderr.on('data', (d) => { waitErr += String(d); });
-      await new Promise((r) => setTimeout(r, 1200));
+      await waitForWaitListening(storePath);
       const keepRes = await fetch(`${base}/__review/variants/r-keep-iso/decision`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: base },
@@ -1326,7 +1323,7 @@ test('Pass B responsiveness: wait heartbeat, server agentListening SSE/API, and 
     assert.ok(finalStore.turnaround.sendToResolveMs >= 0);
     assert.equal(finalStore.agentActivity, null);
   } finally {
-    try { waitProc?.kill(); } catch {}
+    await stopChildProcess(waitProc);
     server.closeAllConnections?.();
     server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -2808,7 +2805,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       // 1. Ordinary editorial site: scrubber stays hidden by default, can be toggled via Inspect
       await page.goto(`${quietBase}/__review/shell?path=%2F&dual=1`, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(200);
+      await page.waitForFunction(() => Boolean(document.getElementById('dual-frame-desktop')?.contentDocument?.body));
+      await settleLayoutFrames(page);
       assert.equal(await page.locator('#motion-scrubber').isHidden(), true, 'Scrubber must stay hidden by default on ordinary editorial site');
       await page.click('#inspect-btn');
       await page.click('#inspect-scrubber-btn');
@@ -3215,7 +3213,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         el.value = '1.08';
         el.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      await page.waitForTimeout(100);
+      await settleLayoutFrames(page);
       const heroBgAfterTune = await page.evaluate(() => {
         const f = document.getElementById('dual-frame-desktop');
         return f.contentWindow.getComputedStyle(f.contentDocument.getElementById('hero')).backgroundColor;
@@ -3234,7 +3232,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('[data-motion-speed="0.25"]');
       await page.click('[data-w="390"]');
       await page.waitForFunction(() => document.getElementById('review-frame')?.contentWindow?.__hardenDiag?.timeScale === 0.25, { timeout: 6000 });
-      await page.waitForTimeout(260);
+      await settleLayoutFrames(page);
       // Focus scrubber range, then scroll the iframe programmatically -> range value must still track scroll live!
       await page.locator('#scrubber-range').focus();
       await page.evaluate(() => {
@@ -3433,7 +3431,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       // 2. Motion Scrubber auto-opened from prose Motion Tier ("impression — \"...\""), zero marker clipping at 1024px, clean keyword motionTier on Pin
       await page.waitForSelector('#motion-scrubber:not([hidden])');
       await page.setViewportSize({ width: 1024, height: 860 });
-      await page.waitForTimeout(160);
+      await page.waitForFunction(() => window.innerWidth === 1024 && document.querySelectorAll('#scrubber-markers .scrubber-mark').length >= 4);
+      await settleLayoutFrames(page);
       const scrub1024 = await page.evaluate(() => {
         const scrubber = document.getElementById('motion-scrubber');
         const markers = Array.from(document.querySelectorAll('#scrubber-markers .scrubber-mark'));
@@ -3591,7 +3590,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.evaluate(() => {
         document.getElementById('dual-frame-desktop').contentDocument.getElementById('card-photo').scrollIntoView({ block: 'center' });
       });
-      await page.waitForTimeout(100);
+      await settleLayoutFrames(page);
       const cardPhotoBox = await page.frameLocator('#dual-frame-desktop').locator('#card-photo').boundingBox();
       await page.mouse.click(cardPhotoBox.x + cardPhotoBox.width / 2, cardPhotoBox.y + cardPhotoBox.height / 2);
       await page.waitForSelector('#focal-card:not([hidden])');
@@ -3622,7 +3621,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.evaluate(() => {
         document.getElementById('dual-frame-desktop').contentDocument.getElementById('work').scrollIntoView({ block: 'center' });
       });
-      await page.waitForTimeout(100);
+      await settleLayoutFrames(page);
       const workBox = await page.frameLocator('#dual-frame-desktop').locator('#work').boundingBox();
       await page.mouse.click(workBox.x + 60, workBox.y + 40);
       await page.waitForSelector('#remix-composer:not([hidden])');
@@ -3917,7 +3916,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => document.querySelectorAll('#scrubber-markers .scrubber-mark').length >= 10);
       for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
         await page.setViewportSize(vp);
-        await page.waitForTimeout(180);
+        await page.waitForFunction((w) => window.innerWidth === w, vp.width);
+        await settleLayoutFrames(page);
         const spacing = await page.evaluate(() => {
           const scrubber = document.getElementById('motion-scrubber');
           const pill = document.getElementById('mode-pill');
@@ -3941,7 +3941,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         assert.equal(spacing.clipped, 0, `Scrubber markers must not clip horizontally at ${vp.width}x${vp.height}`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForTimeout(120);
+      await page.waitForFunction(() => window.innerWidth === 1440);
+      await settleLayoutFrames(page);
 
       // 2. Focal presets reliably update inline object-position in BOTH 1440px and 390px panes on deeply-nested 2nd card photo,
       //    Save focal note clears stray text selection, and Keep B / DOM replacement removes .focal-overlay & closes #focal-card!
@@ -3952,7 +3953,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         const imgs = document.getElementById('dual-frame-desktop').contentDocument.querySelectorAll('#cards img');
         imgs[1]?.scrollIntoView({ block: 'center' });
       });
-      await page.waitForTimeout(100);
+      await settleLayoutFrames(page);
       const secondCardImgBox = await page.frameLocator('#dual-frame-desktop').locator('#cards img').nth(1).boundingBox();
       await page.mouse.click(secondCardImgBox.x + secondCardImgBox.width / 2, secondCardImgBox.y + secondCardImgBox.height / 2);
       await page.waitForSelector('#focal-card:not([hidden])');
@@ -4042,7 +4043,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.evaluate(() => {
         document.getElementById('dual-frame-desktop').contentDocument.getElementById('hero-photo').scrollIntoView({ block: 'center' });
       });
-      await page.waitForTimeout(80);
+      await settleLayoutFrames(page);
       const heroImgBox = await page.frameLocator('#dual-frame-desktop').locator('#hero-photo').boundingBox();
       await page.mouse.click(heroImgBox.x + heroImgBox.width / 2, heroImgBox.y + heroImgBox.height / 2);
       await page.waitForSelector('#focal-card:not([hidden])');
@@ -4072,7 +4073,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       });
       for (const vp of [{ width: 1180, height: 768 }, { width: 1024, height: 768 }]) {
         await page.setViewportSize(vp);
-        await page.waitForTimeout(120);
+        await page.waitForFunction((w) => window.innerWidth === w, vp.width);
+        await settleLayoutFrames(page);
         const headerGeom = await page.evaluate(() => {
           const bar = document.querySelector('header.bar');
           const barRect = bar.getBoundingClientRect();
@@ -4125,7 +4127,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         document.getElementById('inspect-btn-label').textContent = 'Inspect';
       });
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForTimeout(120);
+      await page.waitForFunction(() => window.innerWidth === 1440);
+      await settleLayoutFrames(page);
 
       // 4. Round Wipe Curtain: unobstructed footer badges below iframes (zero hero copy overlap with diff tray open)
       //    AND #round-frame-after (Current) reflects live page state (mounted Keep B variant + post-variant copy & focal edits + live Tune dark --color-page + fresh disk edit)!
@@ -4136,7 +4139,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         inp.value = '#18181b';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      await page.waitForTimeout(120);
+      await page.waitForFunction(() => {
+        const f = document.getElementById('dual-frame-desktop');
+        const doc = f?.contentDocument;
+        const win = f?.contentWindow;
+        return Boolean(doc && win && win.getComputedStyle(doc.documentElement).getPropertyValue('--color-page').trim().toLowerCase() === '#18181b');
+      });
       await page.click('#tune-close');
 
       // Also pick focal on #kept-b-photo inside Variant B and add an open copy edit on #kept-b-heading inside Variant B
@@ -4146,12 +4154,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.evaluate(() => {
         document.getElementById('dual-frame-desktop').contentDocument.getElementById('kept-b-photo')?.scrollIntoView({ block: 'center' });
       });
-      await page.waitForTimeout(80);
+      await settleLayoutFrames(page);
       const keptBPhotoBox = await page.frameLocator('#dual-frame-desktop').locator('#kept-b-photo').boundingBox();
       await page.mouse.click(keptBPhotoBox.x + keptBPhotoBox.width / 2, keptBPhotoBox.y + keptBPhotoBox.height / 2);
       await page.waitForSelector('#focal-card:not([hidden])');
       await page.click('#focal-presets button[data-focal-preset="25,50"]');
-      await page.waitForTimeout(100);
+      await page.waitForFunction(() => document.getElementById('dual-frame-desktop')?.contentDocument?.getElementById('kept-b-photo')?.style?.objectPosition === '25% 50%');
       await page.evaluate(async () => {
         await fetch('/__review/comments', {
           method: 'POST',
@@ -4407,6 +4415,9 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       <div class="ready-shader" data-shader-surface data-shader-ready="true">
         <canvas width="240" height="120"></canvas>
       </div>
+      <div class="ready-shader" data-shader-surface style="margin-top: 2200px;">
+        <canvas width="300" height="150"></canvas>
+      </div>
     </section>
   </main>
 </body>
@@ -4480,7 +4491,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       // Verify #diag-pop fits cleanly inside a narrow 1024px shell viewport without clipping Jump/Pin buttons
       await page.setViewportSize({ width: 1024, height: 760 });
-      await page.waitForTimeout(150);
+      await page.waitForFunction(() => window.innerWidth === 1024);
+      await settleLayoutFrames(page);
       const popNarrow = await page.evaluate(() => {
         const pop = document.getElementById('diag-pop');
         const r = pop?.getBoundingClientRect();
@@ -4490,7 +4502,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       });
       assert.equal(popNarrow.ok, true, '#diag-pop must stay inside 1024px viewport without clipping Jump/Pin buttons');
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForTimeout(150);
+      await page.waitForFunction(() => window.innerWidth === 1440);
+      await settleLayoutFrames(page);
 
       // Verify toggling Dual -> 1440 -> Dual refreshes BOTH panes instead of leaving diagByFrame stale/empty
       await page.click('#diag-btn'); // close pop
@@ -4693,7 +4706,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 
       assert.deepEqual(pageErrors, [], `Unexpected pageerror: ${pageErrors.join('; ')}`);
     } finally {
-      try { waitProc?.kill(); } catch {}
+      await stopChildProcess(waitProc);
       await browser?.close();
       server.closeAllConnections?.();
       server.close();

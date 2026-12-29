@@ -365,6 +365,8 @@
         if (hasImg && reducedMotionActive && !canvasVisible) continue;
         const ready = hasImg ? (reducedMotionActive || surface.dataset.shaderTextureReady === 'true') : surface.dataset.shaderReady === 'true';
         const zeroBacking = Boolean(canvasVisible && (canvas.width === 0 || canvas.height === 0));
+        // Off-screen ShaderSurface hosts intentionally defer/hibernate WebGL contexts until scrolled near the viewport.
+        if (!ready && !zeroBacking && (r.bottom < -200 || r.top > vh + 200)) continue;
         if (!ready || zeroBacking) {
           unreadyCanvasReported += 1;
           issues.push({

@@ -386,6 +386,7 @@ export function buildNotChecked(stats = {}) {
     if (skip.gradient?.count) push('low-contrast', 'text sits over a gradient', skip.gradient.count, skip.gradient.selectors);
     if (skip.backgroundImage?.count) push('low-contrast', 'text sits over a background image', skip.backgroundImage.count, skip.backgroundImage.selectors);
     if (skip.video?.count) push('low-contrast', 'text sits over a video', skip.video.count, skip.video.selectors);
+    if (skip.media?.count) push('low-contrast', 'text sits over a canvas or media underlay', skip.media.count, skip.media.selectors);
     if (stats.maxHover === 0) push('hover-low-contrast', '--max-hover 0 (hover checks skipped)');
     else {
       const hskip = stats.hoverContrastSkipped ?? {};
@@ -393,6 +394,7 @@ export function buildNotChecked(stats = {}) {
       if (hskip.gradient?.count) push('hover-low-contrast', 'hovered text sits over a gradient', hskip.gradient.count, hskip.gradient.selectors);
       if (hskip.backgroundImage?.count) push('hover-low-contrast', 'hovered text sits over a background image', hskip.backgroundImage.count, hskip.backgroundImage.selectors);
       if (hskip.video?.count) push('hover-low-contrast', 'hovered text sits over a video', hskip.video.count, hskip.video.selectors);
+      if (hskip.media?.count) push('hover-low-contrast', 'hovered text sits over a canvas or media underlay', hskip.media.count, hskip.media.selectors);
     }
   }
   if (stats.maxHover === 0) push('edge-on-hover', '--max-hover 0');

@@ -1008,6 +1008,10 @@ export function initMotion(options: { retune?: boolean } = {}): void {
         const reducedMotion = Boolean(context.conditions?.reduce);
         const cleanups: Array<() => void> = [];
 
+        const beforeReducedChildren = reducedMotion
+          ? new Set(gsap.globalTimeline.getChildren(false, true, true))
+          : null;
+
         if (reducedMotion) {
           gsap.set('[data-motion-opening]', { clearProps: 'opacity,transform,visibility,clipPath' });
         }
@@ -1066,6 +1070,24 @@ export function initMotion(options: { retune?: boolean } = {}): void {
         for (const setup of registrars) {
           const cleanup = setup(kit);
           if (typeof cleanup === 'function') cleanups.push(cleanup);
+        }
+
+        if (reducedMotion && beforeReducedChildren) {
+          for (const st of ScrollTrigger.getAll()) {
+            st.kill();
+          }
+          for (const child of gsap.globalTimeline.getChildren(false, true, true)) {
+            if (!beforeReducedChildren.has(child)) {
+              const anim = child as gsap.core.Animation & { repeat?: () => number };
+              if (typeof anim.repeat === 'function' && anim.repeat() === -1) {
+                anim.pause(0);
+              } else {
+                anim.progress(1);
+                anim.pause();
+              }
+            }
+          }
+          gsap.set('[data-motion-opening]', { clearProps: 'opacity,transform,visibility,clipPath' });
         }
 
         return () => {
@@ -1847,6 +1869,11 @@ const titleId = \`\${id}-title\`;
           inset-block-start: calc(var(--header-height, 0px) + var(--spacing-content));
           inset-inline-start: var(--spacing-container);
           z-index: var(--z-layer-10, 10);
+          animation-name: impression-scene-title;
+          animation-timing-function: linear;
+          animation-fill-mode: both;
+          animation-timeline: --impression-scene;
+          animation-range: contain 88% exit-crossing 6%;
         }
 
         :root:not(:has(#emdash-toolbar)) .impression-scene__plate {
@@ -1879,6 +1906,11 @@ const titleId = \`\${id}-title\`;
           animation-range: contain 56% contain 74%;
         }
       }
+    }
+
+    @keyframes impression-scene-title {
+      0% { opacity: 1; visibility: visible; }
+      100% { opacity: 0; visibility: hidden; }
     }
 
     @keyframes impression-plate-first {

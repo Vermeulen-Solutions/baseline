@@ -177,33 +177,50 @@ function edgeCheck({ min, badge, scope }) {
   return out;
 }
 
-// Runs in the page. Text that leaves the viewport, and columns squeezed to a few characters.
-// Skips fixed and hidden elements, screen-reader-only text, and content inside its own
-// horizontal scroll box (code blocks, wide tables), where sideways scrolling is the design.
+// Runs in the page. Text that leaves the viewport, self-clipped non-ellipsis controls/headings,
+// and columns squeezed to a few characters. Skips fixed and hidden elements, screen-reader-only
+// text, and content inside its own horizontal scroll box (code blocks, wide tables), where
+// sideways scrolling is the design.
 function textFitCheck() {
   const vw = document.documentElement.clientWidth, off = [], squeezed = [];
   const sig = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const leafTextTag = /^(?:BUTTON|A|SUMMARY|LABEL|H[1-6]|P|SPAN|STRONG|EM|SMALL|TH|TD|DT|DD|FIGCAPTION|LI)$/;
   for (const el of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
-    if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
+    if (el.closest('[data-audit-ignore], [aria-hidden="true"], .sr-only')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 1)) continue;
-    const isStrip = (node, style) => /auto|scroll/.test(style.overflowX) || (/clip|hidden/.test(style.overflowX) && node.clientWidth > 0 && node.scrollWidth > node.clientWidth * 1.5);
+    const isStrip = (node, style) => /auto|scroll/.test(style.overflowX) || (!leafTextTag.test(node.tagName) && /clip|hidden/.test(style.overflowX) && node.clientWidth > 0 && node.scrollWidth > node.clientWidth * 1.5);
     let scroller = isStrip(el, cs);
     for (let a = el.parentElement; a && a !== document.body && !scroller; a = a.parentElement) scroller = isStrip(a, getComputedStyle(a));
     if (scroller) continue;
     const text = el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40);
     // The text itself, not only the box: a no-wrap line or a long word overflows its own box while
-    // the box stays on screen. An element that clips its own text (an ellipsis) is left alone.
+    // the box stays on screen. Intentional ellipsis or line-clamp truncation is exempted; accidental
+    // non-ellipsis overflow-x: hidden|clip truncation on the element itself is flagged.
+    const selfClipsX = /hidden|clip/.test(cs.overflowX);
+    const intentionalTruncation = (selfClipsX && cs.textOverflow === 'ellipsis')
+      || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none')
+      || (cs.lineClamp && cs.lineClamp !== 'none');
     let left = r.left, right = r.right;
-    if (!/hidden|clip/.test(cs.overflowX)) for (const n of el.childNodes) {
-      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
-      const range = document.createRange(); range.selectNodeContents(n);
-      for (const t of range.getClientRects()) if (t.width) { left = Math.min(left, t.left); right = Math.max(right, t.right); }
+    if (!intentionalTruncation) {
+      for (const n of el.childNodes) {
+        if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        for (const t of range.getClientRects()) if (t.width) { left = Math.min(left, t.left); right = Math.max(right, t.right); }
+      }
     }
-    if (right > vw + 1 || left < -1) off.push({ sig: sig(el), text, note: `spans ${Math.round(left)}..${Math.round(right)} of ${vw}px` });
+    const bl = selfClipsX ? (parseFloat(cs.borderLeftWidth) || 0) : 0;
+    const br = selfClipsX ? (parseFloat(cs.borderRightWidth) || 0) : 0;
+    const selfClipLeft = r.left + bl;
+    const selfClipRight = r.right - br;
+    if (right > vw + 1 || left < -1) {
+      off.push({ sig: sig(el), text, note: `spans ${Math.round(left)}..${Math.round(right)} of ${vw}px` });
+    } else if (selfClipsX && !intentionalTruncation && selfClipRight - selfClipLeft >= 16 && (right > selfClipRight + 3 || left < selfClipLeft - 3)) {
+      off.push({ sig: sig(el), text, note: `clipped inside ${Math.round(selfClipRight - selfClipLeft)}px box (text spans ${Math.round(left)}..${Math.round(right)})` });
+    }
     // Body text needs about four ems of width; large headings get by with a little over two.
     const font = parseFloat(cs.fontSize);
     if (el.textContent.trim().length > 12 && cs.display !== 'inline' && r.width < font * (font >= 40 ? 2.2 : 4)) squeezed.push({ sig: sig(el), text, note: `${Math.round(r.width)}px wide at ${Math.round(font)}px text` });
@@ -336,10 +353,18 @@ function contrastCheck({ scope } = {}) {
   const videos = [...document.querySelectorAll('video')]
     .map(v => ({ el: v, rect: v.getBoundingClientRect() }))
     .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
+  const mediaUnderlays = [...document.querySelectorAll('canvas, img')]
+    .filter(m => {
+      const mcs = getComputedStyle(m);
+      return mcs.display !== 'none' && mcs.visibility !== 'hidden' && parseFloat(mcs.opacity) > 0.05;
+    })
+    .map(m => ({ el: m, tag: m.tagName.toLowerCase(), rect: m.getBoundingClientRect() }))
+    .filter(({ tag, rect }) => (tag === 'canvas' ? rect.width >= 4 && rect.height >= 4 : rect.width >= 40 && rect.height >= 40));
   const skipped = {
     gradient: { count: 0, selectors: [] },
     backgroundImage: { count: 0, selectors: [] },
     video: { count: 0, selectors: [] },
+    media: { count: 0, selectors: [] },
   };
   const recordSkip = (kind, sig) => {
     const bucket = skipped[kind];
@@ -374,6 +399,16 @@ function contrastCheck({ scope } = {}) {
         const vr = v.rect;
         if (r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top && (!opaqueEl || opaqueEl.contains(v.el))) {
           unknown = 'video';
+          break;
+        }
+      }
+    }
+    if (!unknown && mediaUnderlays.length) {
+      for (const m of mediaUnderlays) {
+        if (m.el === el || m.el.contains(el)) { unknown = 'media'; break; }
+        const mr = m.rect;
+        if (r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top && (!opaqueEl || opaqueEl.contains(m.el))) {
+          unknown = 'media';
           break;
         }
       }
@@ -754,12 +789,22 @@ function singleLineControls() {
   return out;
 }
 
-// Runs in the page. Finds collapsed panels whose focusable descendants remain tabbable.
+// Runs in the page. Finds collapsed or visually hidden panels whose focusable descendants remain tabbable.
 function collapsedPanelFocusData() {
   const out = [];
   const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
   const focusableSel = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
-  const candidates = [...document.querySelectorAll('[data-open="false"], [data-state="closed"], [aria-hidden="true"]')];
+  const explicitCollapsed = [...document.querySelectorAll('[data-open="false"], [data-state="closed"], [aria-hidden="true"]')];
+  const hiddenStacked = [];
+  for (const el of document.querySelectorAll('[role="tabpanel"], [data-plate], [data-panel], section, article, div')) {
+    if (el.closest('[data-audit-ignore], [inert]')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if (parseFloat(cs.opacity) === 0 && cs.pointerEvents === 'none' && el.querySelector(focusableSel)) {
+      hiddenStacked.push(el);
+    }
+  }
+  const candidates = [...new Set([...explicitCollapsed, ...hiddenStacked])];
   const candidateSet = new Set(candidates);
   for (const panel of candidates) {
     if (panel.tagName.toLowerCase() === 'svg') continue;
@@ -769,7 +814,13 @@ function collapsedPanelFocusData() {
     if (ancestorCollapsed) continue;
     const pcs = getComputedStyle(panel);
     if (pcs.display === 'none' || pcs.visibility === 'hidden') continue;
-    const reason = panel.getAttribute('data-open') === 'false' ? 'data-open="false"' : panel.getAttribute('data-state') === 'closed' ? 'data-state="closed"' : 'aria-hidden="true"';
+    const reason = panel.getAttribute('data-open') === 'false'
+      ? 'data-open="false"'
+      : panel.getAttribute('data-state') === 'closed'
+        ? 'data-state="closed"'
+        : panel.getAttribute('aria-hidden') === 'true'
+          ? 'aria-hidden="true"'
+          : 'opacity: 0; pointer-events: none';
     const leaked = [];
     for (const node of panel.querySelectorAll(focusableSel)) {
       if (node.closest('[inert]')) continue;
@@ -854,9 +905,10 @@ export async function audit(options, hooks = {}) {
     gradient: { count: 0, selectors: [] },
     backgroundImage: { count: 0, selectors: [] },
     video: { count: 0, selectors: [] },
+    media: { count: 0, selectors: [] },
   });
   const mergeSkip = (target, incoming) => {
-    for (const key of ['gradient', 'backgroundImage', 'video']) {
+    for (const key of ['gradient', 'backgroundImage', 'video', 'media']) {
       const src = incoming?.[key];
       if (!src?.count) continue;
       target[key].count += src.count;
@@ -942,7 +994,19 @@ export async function audit(options, hooks = {}) {
             for (const sel of folds.selectors) if (closedDetails.selectors.length < 5 && !closedDetails.selectors.includes(sel)) closedDetails.selectors.push(sel);
           }
         }
-        await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 60)); } window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); window.__baselineMotion?.ScrollTrigger?.update?.(); });
+        await page.evaluate(async () => {
+          const motionDeadline = Date.now() + 2000;
+          while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < motionDeadline) {
+            await new Promise(r => setTimeout(r, 50));
+          }
+          const jump = y => {
+            try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+            window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+          };
+          for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { jump(y); await new Promise(r => setTimeout(r, 60)); }
+          jump(0);
+          window.__baselineMotion?.ScrollTrigger?.update?.();
+        });
         await page.waitForTimeout(350);
         if (options.blankCheck !== false) {
           const shot = await page.screenshot({ type: 'png', animations: 'allow' }).catch(() => null);
@@ -981,7 +1045,15 @@ export async function audit(options, hooks = {}) {
         for (const c of [...new Set(consoleErrors)]) note('console-error', { sig: c.slice(0, 140) });
         for (const f of [...new Set(failed)]) note('failed-request', { sig: f.slice(0, 160) });
         // Text fit at the normal size, measured per element so a clipping shell cannot hide it.
-        const walkPage = () => page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); await new Promise(r => setTimeout(r, 40)); } window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); window.__baselineMotion?.ScrollTrigger?.update?.(); });
+        const walkPage = () => page.evaluate(async () => {
+          const jump = y => {
+            try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+            window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+          };
+          for (let y = 0; y < document.documentElement.scrollHeight; y += 700) { jump(y); await new Promise(r => setTimeout(r, 40)); }
+          jump(0);
+          window.__baselineMotion?.ScrollTrigger?.update?.();
+        });
         const fit = await page.evaluate(textFitCheck);
         for (const hit of fit.off) note('text-offscreen', hit);
         for (const hit of fit.squeezed) note('text-squeezed', hit);

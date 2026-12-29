@@ -290,4 +290,17 @@ test('advisory unverified-claim warnings catch EN and accented FR boasts while r
   assert.ok(frPlurals.some(t => t.tell === 'slop word' && t.value === '"inégalées"'));
   assert.ok(frPlurals.some(t => t.tell === 'unverified-claim' && t.value === '"inégalés"'));
   assert.ok(frPlurals.some(t => t.tell === 'unverified-claim' && t.value === '"inégalées"'));
+
+  // Enumerated #1 labels (Bench #1 ... Bench #2, Banc #1, Step #1, Issue #1) are not superlative claims.
+  const enumeratedEn = copyTells({
+    lang: 'en',
+    text: 'WebGL Shader Surface matrix: Bench #1 (caustics) at 520 nm and Bench #2 (wash) at 535 nm.',
+  });
+  assert.deepEqual(enumeratedEn.filter(t => t.tell === 'unverified-claim'), []);
+
+  const enumeratedSingle = copyTells({
+    lang: 'fr',
+    text: 'Calibration du Banc #1 terminée à 293 K; passez à la salle suivante.',
+  });
+  assert.deepEqual(enumeratedSingle.filter(t => t.tell === 'unverified-claim'), []);
 });

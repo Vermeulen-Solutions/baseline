@@ -188,6 +188,7 @@ function splitProseBody(text, headings) {
 }
 
 const SUPERLATIVE_CLAIM_RE = /(?<![\p{L}\p{N}])(?:#\s*1|number\s+one|numéro\s+1|world's\s+(?:fastest|leading|best)|best[\s-]+in[\s-]+class|industry[\s-]+leading|unmatched|revolutionary|award[\s-]+winning|100\s*%\s*guaranteed|zero\s+downtime|révolutionnaire|inégalée?s?|garanti(?:e|es|s)?\s+à\s+100\s*%|le\s+meilleur|la\s+meilleure)(?![\p{L}\p{N}])/giu;
+const ENUMERATED_HASH_PREFIX_RE = /\b(?:step|item|issue|episode|part|track|bench|banc|lot|phase|stage|round|rule|finding|slide|plate|card|row|col|column|chapter|volume|vol|no|num|etape|étape|chapitre|partie|salle|chambre|poste|ticket|case|note|sample|specimen|prototype|channel|canal)\s*$/iu;
 const METRIC_CLAIM_RE = /(?<![\p{L}\p{N}])(?:\d{1,3}\s*%\s+(?:faster|cheaper|more|less|plus\s+rapide|moins\s+cher)|\d+x\s+(?:faster|better|more|plus\s+rapide)|trusted\s+by\s+\d+[+,kKmM]?)(?![\p{L}\p{N}])/giu;
 const AWARD_CUE_RE = /(?:19|20)\d{2}|(?<![\p{L}\p{N}])(?:prize|prix|red\s+dot|d&ad|webby|aiga|architizer|dezeen|michelin|gault|academy|pulitzer|nobel|cannes|jury|federation|association|institute)(?![\p{L}\p{N}])/iu;
 const SOURCE_CUE_RE = /(?:according\s+to|source\s*:|study|benchmark|report|survey|20\d{2}|audit|mesuré|selon|étude|rapport)/iu;
@@ -361,9 +362,14 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
 
   // Advisory unverified claims
   const claimHits = new Map();
+  const hasHashSeries = /(?<![\p{L}\p{N}])#\s*2(?![\p{L}\p{N}])/u.test(text);
   const recordClaim = (match, requireSourceCue, requireAwardCue) => {
     const key = match[0].toLowerCase().replace(/\s+/g, ' ').trim();
     if (allowed.has(key)) return;
+    if (/^#\s*1$/.test(key)) {
+      const before = text.slice(Math.max(0, match.index - 24), match.index);
+      if (hasHashSeries || ENUMERATED_HASH_PREFIX_RE.test(before)) return;
+    }
     const start = Math.max(0, match.index - 120);
     const end = Math.min(text.length, match.index + match[0].length + 120);
     const windowText = text.slice(start, end);
