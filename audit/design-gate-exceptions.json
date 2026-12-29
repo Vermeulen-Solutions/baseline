@@ -794,12 +794,12 @@
   {
     "path": "src/plugins/handover-policy/admin.tsx",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; overview page and contentEditorPanels lock summary; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "217d8e36f059374cfc1065ceb224a65e5404398de85b30cb2f132fba5b274fba"
+    "sha256": "a5ebf8d95a9675f80a5251905633ef9cac2f7c1d9e3f88d119575a7b1b11a3f8"
   },
   {
     "path": "src/plugins/handover-policy/config.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): declarative typed policy and localized copy; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "782f61ea4d392c72946a1a121ac9b2c55bb35d8a15b06b6716d574f2be481ff4"
+    "sha256": "0344cdb8286a1127bea0b78ceac1aa280122d89495ca6c6eee871fcdb6b5bc8e"
   },
   {
     "path": "src/plugins/handover-policy/index.ts",
@@ -809,12 +809,12 @@
   {
     "path": "src/plugins/handover-policy/policy.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): pure role, field, block-diff, editedBy, delete and publish/schedule policy engine; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "a7e896f632cbc939eb16282af0033b25e1e691103258499b9910cdff4034e9b2"
+    "sha256": "9cfc4eab0dadaaa6a708db80a7421506a3adde4c56060ebae8dec1438aea9b1c"
   },
   {
     "path": "src/plugins/handover-policy/runtime.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): EmDash 1.8 definePlugin hooks for content:beforeSave, content:beforePublish, content:beforeSchedule and content:beforeDelete; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "d8c63477a6587f0f33c2ddfab04b0383e02d03c63abc6974de73a6ede8053f82"
+    "sha256": "7964162d511c60ec6c10befd92173a5d2017bfb5879b0861147a985ace0db832"
   },
   {
     "path": "src/plugins/handover-policy/styles.css",

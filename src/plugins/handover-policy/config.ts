@@ -91,9 +91,24 @@ export interface EntryLockRule {
 export interface PublishPolicyConfig {
   /**
    * Action origins limited to drafts: both `content:beforePublish` and `content:beforeSchedule`
-   * are cancelled when `origin.source` appears here. Default `['mcp']` keeps AI/MCP edits in draft.
+   * are cancelled when `origin.source` or `actor.source` appears here. Default `['mcp']` keeps
+   * MCP edits in draft. Because EmDash labels CLI and REST API requests as `'api'` (the same
+   * origin as the admin UI), use `CONTRIBUTOR` accounts as the primary defense-in-depth contract
+   * for draft-only agents across MCP, CLI, and REST API, and list elevated `EDITOR`/`ADMIN`
+   * automation accounts in `draftOnlyActors` or `draftOnlyUserIds`.
    */
   draftOnlySources: readonly ActionSource[];
+  /**
+   * User IDs or email addresses (case-insensitive) of automation or agent accounts restricted
+   * to drafts across every origin (`api`, `mcp`, `visual-editor`, `plugin`, `system`), blocking
+   * publish and schedule via MCP, EmDash CLI, REST API, and admin UI even when the account holds
+   * `EDITOR` or `ADMIN` role to update existing entries.
+   */
+  draftOnlyActors?: readonly string[];
+  /**
+   * Explicit user IDs restricted to drafts across every origin. Merged with `draftOnlyActors`.
+   */
+  draftOnlyUserIds?: readonly string[];
   /** Optional minimum role required for user-initiated publishing. */
   minPublishRole?: RoleName;
   /**
@@ -124,6 +139,9 @@ export interface HandoverPolicyConfig {
  * Active handover policy for this site.
  *
  * Out of the box, MCP origins are restricted to drafts (publish and schedule are both refused).
+ * For agent tokens used via CLI or REST API (`origin.source === 'api'`), issue `CONTRIBUTOR`
+ * accounts as primary defense in depth (they cannot publish or schedule), or add elevated
+ * automation user IDs / emails to `publish.draftOnlyActors` / `publish.draftOnlyUserIds`.
  * Add entry/collection rules under `entries` to lock layout fields, URL slugs, delete actions,
  * or specific blocks while leaving copy and media editable for lower roles.
  *
@@ -155,6 +173,7 @@ export const POLICY: HandoverPolicyConfig = {
   allowInternalWrites: false,
   publish: {
     draftOnlySources: ['mcp'],
+    draftOnlyActors: [],
     checkEditedBy: true,
   },
   entries: [],
@@ -168,6 +187,7 @@ export interface HandoverPolicyText {
   publishSectionHeading: string;
   entriesSectionHeading: string;
   draftOnlyLabel: string;
+  draftOnlyActorsLabel: string;
   publishRoleLabel: string;
   scheduleRoleLabel: string;
   editedByLabel: string;
@@ -187,6 +207,7 @@ export interface HandoverPolicyText {
   blockLockedFields: (fields: string) => string;
   blockEditableFields: (fields: string) => string;
   draftOnlyHint: (sources: string) => string;
+  draftOnlyActorsHint: (actors: string) => string;
   roleNames: Readonly<Record<RoleName, string>>;
   reasons: {
     fieldLocked: (field: string, minRole: string) => string;
@@ -199,6 +220,9 @@ export interface HandoverPolicyText {
     baselineUnavailable: (collection: string, minRole: string) => string;
     draftOnlyPublish: (source: string) => string;
     draftOnlySchedule: (source: string) => string;
+    draftOnlyActorPublish: (actor: string) => string;
+    draftOnlyActorSchedule: (actor: string) => string;
+    actorLookupFailed: string;
     minPublishRole: (minRole: string) => string;
     minScheduleRole: (minRole: string) => string;
     authRequiredPublish: string;
@@ -214,6 +238,7 @@ export const TEXT: HandoverPolicyText = {
   publishSectionHeading: 'Publishing and automation guard',
   entriesSectionHeading: 'Collection and block locks',
   draftOnlyLabel: 'Draft-only sources (publish and schedule blocked)',
+  draftOnlyActorsLabel: 'Draft-only accounts (blocked across MCP, CLI, REST, and admin)',
   publishRoleLabel: 'Minimum publish role',
   scheduleRoleLabel: 'Minimum schedule role',
   editedByLabel: 'Check all collaborative editors (editedBy)',
@@ -233,6 +258,7 @@ export const TEXT: HandoverPolicyText = {
   blockLockedFields: fields => `Locked fields: ${fields}`,
   blockEditableFields: fields => `Editable fields: ${fields}`,
   draftOnlyHint: sources => `Draft-only guard active for: ${sources}.`,
+  draftOnlyActorsHint: actors => `Draft-only accounts: ${actors}.`,
   roleNames: {
     SUBSCRIBER: 'Subscriber',
     CONTRIBUTOR: 'Contributor',
@@ -251,6 +277,9 @@ export const TEXT: HandoverPolicyText = {
     baselineUnavailable: (collection, minRole) => `Unable to verify existing "${collection}" entry against handover locks. ${minRole} role is required.`,
     draftOnlyPublish: source => `Publishing from "${source}" is disabled by handover policy. Save a draft for human review.`,
     draftOnlySchedule: source => `Scheduling from "${source}" is disabled by handover policy. Save a draft for human review.`,
+    draftOnlyActorPublish: actor => `Publishing by draft-only account "${actor}" is disabled by handover policy. Save a draft for human review.`,
+    draftOnlyActorSchedule: actor => `Scheduling by draft-only account "${actor}" is disabled by handover policy. Save a draft for human review.`,
+    actorLookupFailed: 'Unable to verify account identity against handover draft-only rules.',
     minPublishRole: minRole => `Publishing requires ${minRole} role.`,
     minScheduleRole: minRole => `Scheduling publication requires ${minRole} role.`,
     authRequiredPublish: 'Publishing requires an authenticated user.',
