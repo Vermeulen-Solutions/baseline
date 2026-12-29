@@ -1029,12 +1029,12 @@
   {
     "path": "src/components/ShaderSurface.astro",
     "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, optional ResponsiveImage photo textures (refract, glass, ripple, rig, wipe) with zero-LCP-penalty underlay and zero-WebGL reduced-motion/edit-mode poster fallback (?_edit / #emdash-toolbar bypass with data-shader-bypass=\"edit\", data-shader-reduced=\"static\"), rigAmplitude and wipeProgress props, pointer proximity/velocity, and Lenis/native scroll velocity, with offscreen pause, optional ClientRouter transition:persist continuity, @layer components styles, and CSS token gradient fallback. Exact LF-normalized source hash.",
-    "sha256": "f796b9eacf752a5d21c46e355efa002f0a1de9f3e399d9bac3965605a752dad9"
+    "sha256": "e393a252cdaec2a7adccb3fa10c9826a33c448c7567ddf95c24455a45b2ab30d"
   },
   {
     "path": "src/lib/shader-surface.ts",
     "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 9 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple, rig, wipe) with u_speed, u_rig_amplitude, u_wipe_progress, and u_tex_focus uniforms, --shader-* CSS custom property refreshTokens() with baseline:shader-redraw detail precedence and preset hot-swap, ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes and baseline:behaviours-refresh, CSS/OKLCH token RGB resolver, DPR cap, preserveDrawingBuffer screenshot readiness, baseline:motion-pause review hooks, offscreen/visibility pause, prefers-reduced-motion zero-GL poster bypass, webglcontextlost/webglcontextrestored recovery, and astro:before-swap / unmount WebGL resource + WEBGL_lose_context disposal. Exact LF-normalized source hash.",
-    "sha256": "bb51de64110330b002d7f067cd67dd3df2755fd331776495655643f739491eb6"
+    "sha256": "beed957be6658bd05d1828fd4cce2976db79a50a9757155a4d0980cca9d73667"
   },
   {
     "path": "src/lib/section-blocks.ts",

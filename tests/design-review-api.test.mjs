@@ -1924,6 +1924,22 @@ test('applyApprovedLearning strips [guess] markers and import-findings reads UTF
     assert.equal(mergedDiag.findings.length, 2);
     assert.ok(mergedDiag.findings.some((f) => f.source === 'audit:composition'));
     assert.ok(mergedDiag.findings.some((f) => f.source === 'audit:ui'));
+
+    // BH-09: applyTokenToCssFile --scope root ignores @media :root blocks, supports :root, :host, and preserves trailing comments.
+    const cssMediaPath = path.join(dir, 'media-root.css');
+    writeFileSync(
+      cssMediaPath,
+      '@media (min-width: 64rem) {\n  :root {\n    --spacing-section: 8rem;\n  }\n}\n:root, :host {\n  --spacing-section: 4rem;\n  /* trailing comment */\n}\n',
+      'utf8',
+    );
+    const updMedia = applyTokenToCssFile({ filePath: cssMediaPath, varName: '--spacing-section', value: '5rem', scope: 'root', write: true });
+    assert.equal(updMedia.after, '5rem');
+    const insShader = applyTokenToCssFile({ filePath: cssMediaPath, varName: '--shader-speed', value: '1.25', scope: 'root', write: true });
+    assert.equal(insShader.inserted, true);
+    const finalCss = readFileSync(cssMediaPath, 'utf8');
+    assert.match(finalCss, /@media \(min-width: 64rem\) \{\s*:root \{\s*--spacing-section: 8rem;/);
+    assert.match(finalCss, /:root, :host \{[\s\S]*--spacing-section: 5rem;[\s\S]*\/\* trailing comment \*\/\r?\n\s*--shader-speed: 1\.25;/);
+    assert.doesNotMatch(finalCss, /trailing comment \*\/;/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

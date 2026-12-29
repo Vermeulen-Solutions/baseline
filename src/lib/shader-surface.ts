@@ -241,7 +241,7 @@ void main() {
   vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
   float dist = length((v_uv - u_tex_focus) * aspect);
   float lockMask = smoothstep(0.14, 0.62, dist);
-  float t = u_time * max(0.0, u_speed);
+  float t = u_time;
   float vel = clamp(abs(u_velocity) * 0.02 + u_pointer_velocity * 0.25, 0.0, 0.8);
   float swayX = sin(v_uv.y * 5.2 + t * 0.85 + u_scroll * 1.4) * 0.012 + cos(v_uv.x * 3.6 - t * 0.55) * 0.007;
   float swayY = cos(v_uv.x * 4.4 + t * 0.72) * 0.010 + sin(v_uv.y * 2.9 + t * 0.45 + vel) * 0.005;
@@ -265,7 +265,7 @@ void main() {
   wipe: `${COMMON_HEADER}
 void main() {
   vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
-  float t = u_time * 0.08 * max(0.0, u_speed);
+  float t = u_time * 0.08;
   float n1 = bNoise(v_uv * aspect * 3.2 + vec2(0.0, t));
   float n2 = bNoise(v_uv * aspect * 6.4 - vec2(t * 0.7, t * 0.4));
   float n = n1 * 0.65 + n2 * 0.35;
@@ -869,7 +869,13 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     activeIntensity = readCssNumber('--shader-intensity') ?? readDataNumber('shaderIntensity') ?? defaultIntensity;
     activeRigAmplitude =
       readCssNumber('--shader-rig-amplitude') ?? readDataNumber('shaderRigAmplitude') ?? defaultRigAmplitude;
-    activeWipeProgress = readCssNumber('--shader-wipe') ?? readDataNumber('shaderWipe') ?? defaultWipeProgress;
+    const cssWipe = readCssNumber('--shader-wipe');
+    const dataWipe = readDataNumber('shaderWipe');
+    // A root-level auto sentinel (--shader-wipe: -1) must not clobber an explicit static component prop (wipeProgress >= 0).
+    activeWipeProgress =
+      cssWipe !== undefined && (cssWipe >= 0 || dataWipe === undefined || dataWipe < 0)
+        ? cssWipe
+        : (dataWipe ?? defaultWipeProgress);
   };
   refreshTokens();
 
@@ -953,21 +959,20 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       ? Number(overrides!.wipeProgress)
       : activeWipeProgress;
     let resolvedWipeProgress = effectiveWipeProgress;
-    if (
-      activePreset === 'wipe'
-      && effectiveWipeProgress < 0
-      && !Number.isFinite(overrides?.scroll)
-      && typeof host.getBoundingClientRect === 'function'
-    ) {
-      const vh = Math.max(1, window.innerHeight || 900);
-      const rect = host.getBoundingClientRect();
-      if (rect && Number.isFinite(rect.top) && rect.height > 0) {
-        if (hasImage) {
-          const startY = vh * 1.02;
-          const endY = vh * 0.42;
-          resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
-        } else {
-          resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height)));
+    if (activePreset === 'wipe' && effectiveWipeProgress < 0) {
+      if (reducedMotion) {
+        resolvedWipeProgress = hasImage ? 1 : 0.5;
+      } else if (typeof host.getBoundingClientRect === 'function') {
+        const vh = Math.max(1, window.innerHeight || 900);
+        const rect = host.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.top) && rect.height > 0) {
+          if (hasImage) {
+            const startY = vh * 1.02;
+            const endY = vh * 0.42;
+            resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
+          } else {
+            resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height)));
+          }
         }
       }
     }

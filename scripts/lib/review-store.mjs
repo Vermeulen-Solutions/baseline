@@ -1346,14 +1346,15 @@ function classifyCssBlockScopes(prelude, ancestorPreludes = []) {
   const scopes = new Set();
   const isTheme = /^@theme(?:\s+static)?$/i.test(norm);
   if (isTheme) scopes.add('theme');
-  const isPlainRoot = /^(?::where\(\s*)?:root(?:\s*\))?$/i.test(norm);
-  const hasOtherContext = /\[data-(?:ground|palette)/i.test(norm);
   const selectorParts = splitTopLevelSelectors(norm);
+  const isPlainRoot = selectorParts.length > 0 && selectorParts.some((p) => /^(?::where\(\s*)?:root(?:\s*\))?$/i.test(p));
+  const hasOtherContext = /\[data-(?:ground|palette)/i.test(norm);
   const allDarkContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'dark'));
   const allLightContainer = selectorParts.length > 0 && selectorParts.every((p) => isSurfaceContainerSelector(p, 'light'));
   const hasDarkMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*dark/i.test(a));
   const hasLightMedia = ancestors.some((a) => /^@media\b/i.test(a) && /prefers-color-scheme\s*:\s*light/i.test(a));
-  if (isPlainRoot && !hasDarkMedia && !hasLightMedia && !hasOtherContext) {
+  const hasMediaOrContainer = ancestors.some((a) => /^@(?:media|container)\b/i.test(a));
+  if (isPlainRoot && !hasMediaOrContainer && !hasDarkMedia && !hasLightMedia && !hasOtherContext) {
     scopes.add('root');
   }
   if (!hasOtherContext) {
@@ -1598,7 +1599,8 @@ export function applyTokenToCssFile({ filePath, varName, value, scope = null, wr
         const closeIndent = closeLineStart >= 0 ? (/^[ \t]*/.exec(source.slice(closeLineStart + 1, rootBlock.closeIndex))?.[0] || '') : '';
         const declIndent = lineIndentMatch ? lineIndentMatch[1] : `${closeIndent}  `;
         const trimmedBefore = beforeClose.trimEnd();
-        const needsSemicolon = Boolean(trimmedBefore) && !trimmedBefore.endsWith(';') && !trimmedBefore.endsWith('{');
+        const codeBefore = trimmedBefore.replace(/\/\*[\s\S]*?\*\//g, '').trimEnd();
+        const needsSemicolon = Boolean(codeBefore) && !codeBefore.endsWith(';') && !codeBefore.endsWith('{');
         const semiPrefix = needsSemicolon ? ';' : '';
         const insertBody = `${semiPrefix}${eol}${declIndent}${varName}: ${cleanVal};${eol}${closeIndent}`;
         const insertAt = rootBlock.openIndex + 1 + trimmedBefore.length;

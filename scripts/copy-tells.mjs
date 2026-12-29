@@ -292,7 +292,11 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
 
   // Sentence-length monotony & tricolon habit on normalized body prose
   const prose = splitProseBody(text, headings);
-  const rawSentences = prose
+  // Mask periods inside common abbreviations (Dr., St., p.m., e.g., etc.) so sentence splitters do not create false short fragments.
+  const maskedProse = prose
+    .replace(/\b(?:Dr|Mr|Mrs|Ms|Prof|St|Ste|Sr|Jr|vs|etc|No|Vol|Fig|ch)\.(?=\s)/giu, m => m.slice(0, -1) + '\u00b7')
+    .replace(/\b(?:a\.m|p\.m|e\.g|i\.e)\.(?=\s|$|[),;])/giu, m => m.replace(/\./g, '\u00b7'));
+  const rawSentences = maskedProse
     .split(/[.!?]+(?:\s+|$)/u)
     .map(s => s.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -314,7 +318,7 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
   }
 
   // Tricolon habit: staccato triad runs (3+ consecutive 1-4 word sentences ending in . or !) + paired rhetorical triads
-  const punctuatedSentences = [...prose.matchAll(/([^.!?\n][^.!?\n]*?)([.!?])(?=\s|$)/gu)]
+  const punctuatedSentences = [...maskedProse.matchAll(/([^.!?\n][^.!?\n]*?)([.!?])(?=\s|$)/gu)]
     .map(m => ({ text: m[1].replace(/\s+/g, ' ').trim(), punct: m[2], words: countWords(m[1]) }))
     .filter(s => s.words >= 1);
   let staccatoRuns = 0;

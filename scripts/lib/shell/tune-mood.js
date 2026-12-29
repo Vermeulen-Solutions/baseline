@@ -25,6 +25,7 @@
   let moodBaselineFrozen = false;
   let tunerChanges = [];
   let latestShaderMeta = null;
+  let shaderPresetOverride = null;
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
@@ -32,7 +33,10 @@
     const af = activeFrame();
     if (af && event.source && event.source !== af.contentWindow) return;
     if (data.shader && typeof data.shader === 'object') {
-      latestShaderMeta = data.shader;
+      latestShaderMeta = {
+        ...data.shader,
+        ...(shaderPresetOverride ? { activePreset: shaderPresetOverride } : {}),
+      };
     } else {
       latestShaderMeta = null;
     }
@@ -474,6 +478,7 @@
       }
       presetSel.addEventListener('change', () => {
         const nextPreset = presetSel.value;
+        shaderPresetOverride = nextPreset;
         if (latestShaderMeta) latestShaderMeta.activePreset = nextPreset;
         const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
         if (typeof remixCompareFrames !== 'undefined') {
@@ -604,6 +609,7 @@
     }
     for (const f of allSiteFrames()) postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
     tunerChanges = [];
+    shaderPresetOverride = null;
     updateAllSnapHints();
     renderSendManifest();
   });
@@ -657,6 +663,7 @@
         moodState.radiusToken = null;
         moodState.fontPair = ''; moodState.fontSpec = null; moodFont.value = '';
         tunerChanges = [];
+        shaderPresetOverride = null;
         elementSnapUpdaters = [];
         tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
         disarmTunePick();
