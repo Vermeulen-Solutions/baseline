@@ -399,6 +399,39 @@
         window.parent.postMessage({ type: 'baseline-review:sections', sections, route: currentRoute() }, window.location.origin);
       } catch {}
       this._postMotionInfo(sections);
+      this._postOutline();
+    },
+
+    _postOutline() {
+      if (!this._shellHosted || this._clientMode) return;
+      const isHidden = (el) => Boolean(
+        el.closest?.('baseline-review-overlay, astro-dev-toolbar, [hidden], [aria-hidden="true"]'),
+      );
+      const headings = [];
+      for (const h of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (isHidden(h)) continue;
+        const text = textFor(h);
+        if (!text) continue;
+        const level = Number(h.tagName.slice(1)) || 2;
+        headings.push({ level, text });
+        if (headings.length >= 60) break;
+      }
+      const controls = [];
+      for (const c of document.querySelectorAll('a, button, [role="button"], input[type="submit"], input[type="button"]')) {
+        if (isHidden(c)) continue;
+        const label = String(c.getAttribute('aria-label') || textFor(c) || c.getAttribute('value') || '').replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        controls.push(label.slice(0, 80));
+        if (controls.length >= 60) break;
+      }
+      try {
+        window.parent.postMessage({
+          type: 'baseline-review:outline',
+          route: currentRoute(),
+          headings,
+          controls,
+        }, window.location.origin);
+      } catch {}
     },
 
     _postMotionInfo(precomputedSections = null) {
@@ -728,6 +761,7 @@
         targetSelector: c.targetSelector,
         property: c.property,
         label: c.label || c.property,
+        ...(c.group ? { group: c.group } : {}),
         min: c.min,
         max: c.max,
         step: c.step,
@@ -739,6 +773,13 @@
       const manifest = readTunerManifest();
       const manifestVars = new Set(manifest.filter((c) => c.property.startsWith('--')).map((c) => c.property));
       const rootTokens = discoverRootTokens(manifestVars).map(serializeCtrl);
+      const shaderInfo = discoverShaderSurfaces();
+      const shader = {
+        present: Boolean(shaderInfo.present),
+        count: shaderInfo.count || 0,
+        activePreset: shaderInfo.activePreset || 'caustics',
+        presets: shaderInfo.presets || SHADER_PRESET_NAMES,
+      };
       let element = null;
       if (this.state.tuneTargetEl && this.state.tuneTargetEl.isConnected) {
         const elSel = selectorFor(this.state.tuneTargetEl);
@@ -761,6 +802,7 @@
           type: 'baseline-review:tuner-data',
           controls: manifest.map(serializeCtrl),
           rootTokens,
+          shader,
           element,
           changes,
           scaleTokens,

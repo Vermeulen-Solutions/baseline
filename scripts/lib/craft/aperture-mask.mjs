@@ -815,6 +815,191 @@ export function buildCheckStrip(img) {
   return { width: w * 3, height: h, data: out };
 }
 
+// Feather alpha only along the outer boundary (0 < dist <= fadePx) while leaving
+// deep interior pixels untouched and transparent background strictly 0.
+export function applyEdgeFade(rgba, width, height, fadePx) {
+  const fade = Number(fadePx);
+  if (!Number.isFinite(fade) || fade <= 0 || width <= 0 || height <= 0) return rgba;
+  const n = width * height;
+  const dist = new Float32Array(n);
+  const inf = fade + 2;
+  for (let i = 0; i < n; i++) {
+    dist[i] = rgba[i * 4 + 3] <= 12 ? 0 : inf;
+  }
+  const diag = Math.SQRT2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      let d = dist[i];
+      if (d === 0) continue;
+      if (x > 0) d = Math.min(d, dist[i - 1] + 1);
+      if (y > 0) {
+        d = Math.min(d, dist[i - width] + 1);
+        if (x > 0) d = Math.min(d, dist[i - width - 1] + diag);
+        if (x < width - 1) d = Math.min(d, dist[i - width + 1] + diag);
+      }
+      dist[i] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x;
+      let d = dist[i];
+      if (d === 0) continue;
+      if (x < width - 1) d = Math.min(d, dist[i + 1] + 1);
+      if (y < height - 1) {
+        d = Math.min(d, dist[i + width] + 1);
+        if (x < width - 1) d = Math.min(d, dist[i + width + 1] + diag);
+        if (x > 0) d = Math.min(d, dist[i + width - 1] + diag);
+      }
+      dist[i] = d;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const d = dist[i];
+    const o = i * 4;
+    if (d === 0) {
+      rgba[o + 3] = 0;
+    } else if (d <= fade) {
+      const t = Math.min(1, Math.max(0, d / fade));
+      const factor = t * t * (3 - 2 * t);
+      rgba[o + 3] = Math.round(rgba[o + 3] * factor);
+    }
+  }
+  return rgba;
+}
+
+async function decodeRgbaImage(input, targetSize = null) {
+  if (input && typeof input === 'object' && !Buffer.isBuffer(input) && !(input instanceof Uint8Array) && input.data) {
+    return { width: input.width, height: input.height, data: input.data };
+  }
+  const sharp = (await import('sharp')).default;
+  let pipeline = sharp(input).ensureAlpha();
+  if (targetSize) {
+    pipeline = pipeline.resize(targetSize.width, targetSize.height, { fit: 'fill' });
+  }
+  const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, data };
+}
+
+// Compare two same-dimension cutout PNGs without resizing so alpha/halo metrics remain exact.
+export async function computeCutoutPairDiff(bufA, bufB, { diffAlphaThreshold = 8 } = {}) {
+  const a = await decodeRgbaImage(bufA);
+  const b = await decodeRgbaImage(bufB);
+  if (a.width !== b.width || a.height !== b.height) {
+    throw new Error(`Cutout pair dimensions must match (${a.width}x${a.height} vs ${b.width}x${b.height}).`);
+  }
+  const n = a.width * a.height;
+  let sumAlphaDiff = 0;
+  let changedAlphaCount = 0;
+  let sumSqRgb = 0;
+  let activePixels = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const aA = a.data[o + 3];
+    const aB = b.data[o + 3];
+    const dA = Math.abs(aA - aB);
+    sumAlphaDiff += dA;
+    if (dA > diffAlphaThreshold) changedAlphaCount++;
+    if (aA > 0 || aB > 0) {
+      const dr = a.data[o] - b.data[o];
+      const dg = a.data[o + 1] - b.data[o + 1];
+      const db = a.data[o + 2] - b.data[o + 2];
+      sumSqRgb += dr * dr + dg * dg + db * db;
+      activePixels++;
+    }
+  }
+  const haloScoreA = computeHaloScore(a);
+  const haloScoreB = computeHaloScore(b);
+  return {
+    width: a.width,
+    height: a.height,
+    meanAlphaDiff: +(sumAlphaDiff / Math.max(1, n)).toFixed(4),
+    changedAlphaPct: +((changedAlphaCount / Math.max(1, n)) * 100).toFixed(3),
+    rmseRgb: activePixels ? +Math.sqrt(sumSqRgb / (activePixels * 3)).toFixed(3) : 0,
+    haloDelta: +(haloScoreB - haloScoreA).toFixed(2),
+    haloScoreA,
+    haloScoreB,
+  };
+}
+
+// Render a 4-panel horizontal proof strip PNG:
+// Baseline A | Current B | Alpha Delta Heatmap (cyan = added, amber = eroded) | Checkerboard Composite B.
+export async function buildPairStrip(bufA, bufB, _diffStats = null) {
+  const aRaw = await decodeRgbaImage(bufA);
+  const bRaw = await decodeRgbaImage(bufB);
+  if (aRaw.width !== bRaw.width || aRaw.height !== bRaw.height) {
+    throw new Error(`Cutout pair dimensions must match (${aRaw.width}x${aRaw.height} vs ${bRaw.width}x${bRaw.height}).`);
+  }
+  const maxPanelW = 480;
+  const scale = Math.min(1, maxPanelW / Math.max(1, aRaw.width));
+  const w = Math.max(1, Math.round(aRaw.width * scale));
+  const h = Math.max(1, Math.round(aRaw.height * scale));
+  const a = scale < 1 ? await decodeRgbaImage(bufA, { width: w, height: h }) : aRaw;
+  const b = scale < 1 ? await decodeRgbaImage(bufB, { width: w, height: h }) : bRaw;
+
+  const stripW = w * 4;
+  const out = new Uint8Array(stripW * h * 4);
+  const baseBg = [24, 24, 28];
+  const heatBg = [17, 17, 19];
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const s = (y * w + x) * 4;
+      const aA = a.data[s + 3] / 255;
+      const aB = b.data[s + 3] / 255;
+
+      // Panel 0: Baseline A on dark slate.
+      const d0 = (y * stripW + x) * 4;
+      out[d0] = Math.round(a.data[s] * aA + baseBg[0] * (1 - aA));
+      out[d0 + 1] = Math.round(a.data[s + 1] * aA + baseBg[1] * (1 - aA));
+      out[d0 + 2] = Math.round(a.data[s + 2] * aA + baseBg[2] * (1 - aA));
+      out[d0 + 3] = 255;
+
+      // Panel 1: Current B on dark slate.
+      const d1 = (y * stripW + w + x) * 4;
+      out[d1] = Math.round(b.data[s] * aB + baseBg[0] * (1 - aB));
+      out[d1 + 1] = Math.round(b.data[s + 1] * aB + baseBg[1] * (1 - aB));
+      out[d1 + 2] = Math.round(b.data[s + 2] * aB + baseBg[2] * (1 - aB));
+      out[d1 + 3] = 255;
+
+      // Panel 2: Alpha delta heatmap (cyan = added alpha, amber = eroded alpha).
+      const d2 = (y * stripW + w * 2 + x) * 4;
+      const delta = b.data[s + 3] - a.data[s + 3];
+      if (delta > 0) {
+        const k = Math.min(1, delta / 128);
+        out[d2] = Math.round(heatBg[0] * (1 - k) + 34 * k);
+        out[d2 + 1] = Math.round(heatBg[1] * (1 - k) + 211 * k);
+        out[d2 + 2] = Math.round(heatBg[2] * (1 - k) + 238 * k);
+      } else if (delta < 0) {
+        const k = Math.min(1, -delta / 128);
+        out[d2] = Math.round(heatBg[0] * (1 - k) + 245 * k);
+        out[d2 + 1] = Math.round(heatBg[1] * (1 - k) + 158 * k);
+        out[d2 + 2] = Math.round(heatBg[2] * (1 - k) + 11 * k);
+      } else {
+        const luma = (b.data[s] * 0.299 + b.data[s + 1] * 0.587 + b.data[s + 2] * 0.114) * aB * 0.28;
+        out[d2] = Math.round(Math.min(255, heatBg[0] + luma));
+        out[d2 + 1] = Math.round(Math.min(255, heatBg[1] + luma));
+        out[d2 + 2] = Math.round(Math.min(255, heatBg[2] + luma));
+      }
+      out[d2 + 3] = 255;
+
+      // Panel 3: Checkerboard composite B.
+      const d3 = (y * stripW + w * 3 + x) * 4;
+      const checker = ((Math.floor(x / 12) + Math.floor(y / 12)) & 1) === 0 ? 216 : 164;
+      out[d3] = Math.round(b.data[s] * aB + checker * (1 - aB));
+      out[d3 + 1] = Math.round(b.data[s + 1] * aB + checker * (1 - aB));
+      out[d3 + 2] = Math.round(b.data[s + 2] * aB + checker * (1 - aB));
+      out[d3 + 3] = 255;
+    }
+  }
+
+  const sharp = (await import('sharp')).default;
+  return sharp(Buffer.from(out.buffer, out.byteOffset, out.byteLength), {
+    raw: { width: stripW, height: h, channels: 4 },
+  }).png().toBuffer();
+}
+
 // Full pure-pixel cutout refinement pipeline on top of an RGBA image and its binary/alpha mask.
 export function refineCutout(img, rawMask, options = {}) {
   const {
@@ -829,7 +1014,11 @@ export function refineCutout(img, rawMask, options = {}) {
     opticalSize = null,
     pad = 0.1,
     closeRadius = 2,
+    edgeFadePx = 0,
   } = options;
+  const normalizedEdgeFade = Number.isFinite(Number(edgeFadePx))
+    ? Math.max(0, Math.min(32, Number(edgeFadePx)))
+    : 0;
 
   const { width: w, height: h, data } = img;
   const n = w * h;
@@ -896,6 +1085,10 @@ export function refineCutout(img, rawMask, options = {}) {
     optical = fitted.optical;
   }
 
+  if (normalizedEdgeFade > 0) {
+    applyEdgeFade(cutout.data, cutout.width, cutout.height, normalizedEdgeFade);
+  }
+
   return {
     cutout,
     background: bg,
@@ -906,5 +1099,6 @@ export function refineCutout(img, rawMask, options = {}) {
     scale,
     optical,
     shadowClipped,
+    edgeFadePx: normalizedEdgeFade,
   };
 }

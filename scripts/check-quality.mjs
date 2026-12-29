@@ -105,7 +105,7 @@ import { DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BU
 export { DEFAULT_LIMITS, IMPRESSION_SCRIPT_BUDGET_KB, IMPRESSION_WEBGL_SCRIPT_BUDGET_KB, PHONE, DESKTOP, BUDGET_FILE, SERP_TITLE_MAX_PX, SERP_DESCRIPTION_MAX_PX, PRE_CONSENT_KINDS, parseBudget, parseCopyRules, copyMatches, parseCopyTerms, glossaryIssues, normalRoute, limitsFor, resolveEffectiveBudget, largestShiftWindow, jsonLdTypes, crowdedTargets, jsonLdGraphIssues, descriptionMarkdownIssues, metadataIssues, duplicateIssues, serpPixelIssues, titleSuffixIssues, previewHostIssues, canonicalOgUrlIssues, hasNoindexMeta, runtimeGlitchMatches, runtimeGlitchIssues, isControlNamed, emptyControlIssues, headingOutlineIssues, preConsentCookieIssues, classifyThirdPartyRequests, consentBannerIssues, isAnalyticsUrl, privacyLinkIssues, weightIssues, initBudget, formatIssue } from './lib/quality-rules.mjs';
 
 export function parseArgs(argv) {
-  const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, allowOrigins: [], allowCookies: [] };
+  const out = { routes: [], samples: [], tabs: 40, budget: BUDGET_FILE, init: false, compliance: false, copyOutline: false, strictClaims: false, allowOrigins: [], allowCookies: [] };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw Error('Missing value for ' + flag); return v; };
     if (flag === '--help' || flag === '-h') out.help = true;
@@ -120,6 +120,8 @@ export function parseArgs(argv) {
     else if (flag === '--no-axe') out.axe = false;
     else if (flag === '--only') out.only = value().split(',').map(k => k.trim()).filter(Boolean);
     else if (flag === '--compliance') out.compliance = true;
+    else if (flag === '--copy-outline') out.copyOutline = true;
+    else if (flag === '--strict-claims') out.strictClaims = true;
     else if (flag === '--allow-origin') {
       for (const raw of value().split(',').map(s => s.trim()).filter(Boolean)) {
         let parsed;
@@ -233,13 +235,19 @@ function visibleCopy() {
 // The page language, its visible headings, and visible button/link labels for the copy tells.
 function copyFrame() {
   const skip = 'script, style, noscript, template, blockquote, q, [data-copy-ignore], [hidden], [aria-hidden="true"]';
-  const headings = [...document.querySelectorAll('h1, h2, h3, h4')]
-    .filter(h => !h.closest(skip) && (!h.checkVisibility || h.checkVisibility({ visibilityProperty: true })))
-    .map(h => (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const isVisible = el => !el.closest(skip) && (!el.checkVisibility || el.checkVisibility({ visibilityProperty: true }));
+  const outlineHeadings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+    .filter(isVisible)
+    .map(h => ({
+      level: Number(h.tagName.slice(1)),
+      text: (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim(),
+    }))
+    .filter(h => h.text);
+  const headings = outlineHeadings.filter(h => h.level <= 4).map(h => h.text);
   const controls = [...document.querySelectorAll('button, a[href], [role="button"]')]
-    .filter(c => !c.closest(skip) && (!c.checkVisibility || c.checkVisibility({ visibilityProperty: true })))
+    .filter(isVisible)
     .map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-  return { copyLang: document.documentElement.lang || '', copyHeadings: headings, copyControls: controls };
+  return { copyLang: document.documentElement.lang || '', copyHeadings: headings, outlineHeadings, copyControls: controls };
 }
 
 function runtimeGlitchData() {
@@ -617,12 +625,36 @@ export async function resolveFirstViewportHidden(page, {
   return { hidden: await readHidden(), settledOpening: true };
 }
 
-export async function measureRoute(browser, base, route, { tabs = 40, axe = null } = {}) {
+export async function measureResponseSizes(responses) {
+  return Promise.all((responses ?? []).map(async r => {
+    let bytes = 0;
+    try { bytes = (await r.body()).length; } catch {}
+    return {
+      url: typeof r.url === 'function' ? r.url() : String(r.url ?? ''),
+      type: typeof r.request === 'function' ? r.request().resourceType() : String(r.type ?? ''),
+      status: typeof r.status === 'function' ? r.status() : Number(r.status ?? 0),
+      bytes,
+    };
+  }));
+}
+
+export function summarizeTransferBytes(preSizes, postSizes) {
+  const isCounted = s => s.status >= 200 && s.status < 300 && !String(s.url ?? '').startsWith('data:');
+  const initialDecodedBytes = (preSizes ?? []).filter(isCounted).reduce((n, s) => n + s.bytes, 0);
+  const scrolledDecodedBytes = (postSizes ?? []).filter(isCounted).reduce((n, s) => n + s.bytes, 0);
+  return {
+    firstScreenKB: kb(initialDecodedBytes),
+    scrolledKB: kb(scrolledDecodedBytes),
+    totalTransferredKB: kb(initialDecodedBytes + scrolledDecodedBytes),
+  };
+}
+
+export async function measureRoute(browser, base, route, { tabs = 40, axe = null, skipDesktop = false } = {}) {
   const url = new URL(route, base).href;
   const issues = [];
   const notChecked = [];
   const measurement = { route };
-  for (const viewport of [PHONE, DESKTOP]) {
+  for (const viewport of (skipDesktop ? [PHONE] : [PHONE, DESKTOP])) {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
     const page = await context.newPage();
     const responses = [];
@@ -648,13 +680,12 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
     for (const hidden of hiddenElements) issues.push({ kind: 'first-viewport-hidden', route, width: viewport.width, value: hidden.sig, detail: hidden.cause });
     for (const moving of await page.evaluate(firstViewportScrollMotion)) issues.push({ kind: 'first-viewport-scroll-motion', route, width: viewport.width, value: moving.sig, detail: moving.cause });
     if (!settledOpening) await settle(page);
+    let preScrollCount = 0;
+    let preSizes = [];
     if (viewport === PHONE) {
-      const sizes = await Promise.all(responses.map(async r => {
-        let bytes = 0;
-        try { bytes = (await r.body()).length; } catch {}
-        return { url: r.url(), type: r.request().resourceType(), status: r.status(), bytes };
-      }));
-      const ok = sizes.filter(s => s.status >= 200 && s.status < 300 && !s.url.startsWith('data:'));
+      preScrollCount = responses.length;
+      preSizes = await measureResponseSizes(responses.slice(0, preScrollCount));
+      const ok = preSizes.filter(s => s.status >= 200 && s.status < 300 && !s.url.startsWith('data:'));
       const images = ok.filter(s => s.type === 'image');
       const largest = images.reduce((a, b) => (b.bytes > (a?.bytes ?? -1) ? b : a), null);
       const page_ = await page.evaluate(() => ({
@@ -677,6 +708,7 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
         inlineCssKB: kb(page_.inlineCss),
         scriptKB: kb(ok.filter(s => s.type === 'script').reduce((n, s) => n + s.bytes, 0)),
         imagesKB: kb(images.reduce((n, s) => n + s.bytes, 0)),
+        firstScreenKB: kb(ok.reduce((n, s) => n + s.bytes, 0)),
         largestImage: largest ? { url: largest.url, kb: kb(largest.bytes) } : null,
         lcpImage: lcpUrl ? { url: lcpUrl, kb: kb(sizeOf(lcpUrl)) } : null,
         fontPreloads: page_.fontPreloads.map(href => ({ url: href, kb: kb(sizeOf(href)) })),
@@ -723,6 +755,11 @@ export async function measureRoute(browser, base, route, { tabs = 40, axe = null
     await tabThrough(page, route, viewport.width, tabs, issues);
     await page.evaluate(() => { document.activeElement?.blur?.(); scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
     await scrollThrough(page);
+    if (viewport === PHONE) {
+      await settle(page, 300);
+      const postSizes = await measureResponseSizes(responses.slice(preScrollCount));
+      Object.assign(measurement, summarizeTransferBytes(preSizes, postSizes));
+    }
     const shift = largestShiftWindow(await page.evaluate(() => window.__qualityShifts ?? []));
     measurement[viewport === PHONE ? 'layoutShiftPhone' : 'layoutShiftDesktop'] = shift;
     await context.close();
@@ -802,7 +839,10 @@ export function budgetIssues(measurement, budget) {
     copyIssues.push({ kind: 'copy-glossary', route: measurement.route, value: `"${found.match}" -> "${found.preferred}"${found.count > 1 ? ` (${found.count}x)` : ''}`, detail: `use "${found.preferred}" consistently instead of "${found.avoided}": …${found.context}…` });
   }
   const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: measurement.copyHeadings, controls: measurement.copyControls, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
-  for (const found of tells) copyIssues.push({ kind: 'copy-tell', route: measurement.route, value: `${found.tell} ${found.value}${found.count > 1 && !found.value.endsWith('on the page') ? ` (${found.count}x)` : ''}`, detail: found.detail });
+  for (const found of tells) {
+    if (found.advisory) continue;
+    copyIssues.push({ kind: 'copy-tell', route: measurement.route, value: `${found.tell} ${found.value}${found.count > 1 && !found.value.endsWith('on the page') ? ` (${found.count}x)` : ''}`, detail: found.detail });
+  }
   for (const found of artifactTextIssues(measurement)) copyIssues.push(found);
   const limits = limitsFor(budget, measurement.route);
   const issues = measurement.htmlKB === undefined ? [] : [...weightIssues(measurement.route, measurement, limits), ...metadataIssues(measurement, limits)];
@@ -814,6 +854,43 @@ export function budgetIssues(measurement, budget) {
   const missing = required.filter(t => !measurement.jsonLdTypes?.includes(t));
   if (missing.length) issues.push({ kind: 'json-ld', route: measurement.route, value: `missing ${missing.join(', ')}`, detail: `found ${measurement.jsonLdTypes?.join(', ') || 'none'}` });
   return [...issues, ...copyIssues];
+}
+
+// Pure sibling helper returning advisory copy findings (e.g. unverified-claim) without mutating measurement.
+export function advisoryCopyIssues(measurement, budget) {
+  if (budget?.copyTells === false || !measurement?.copyText) return [];
+  const tells = copyTells({
+    text: measurement.copyText,
+    headings: measurement.copyHeadings,
+    controls: measurement.copyControls,
+    lang: measurement.copyLang,
+    allow: budget?.copyAllow ?? [],
+  });
+  return tells
+    .filter(found => found.advisory)
+    .map(found => ({
+      kind: found.tell,
+      route: measurement.route,
+      value: `${found.value}${found.count > 1 ? ` (${found.count}x)` : ''}`,
+      detail: found.detail,
+      advisory: true,
+    }));
+}
+
+export function formatCopyOutlines(outlines = []) {
+  const lines = [];
+  for (const entry of outlines) {
+    lines.push(`Copy outline: ${entry.route}${entry.lang ? ` (lang: ${entry.lang})` : ''}`);
+    if (!entry.headings?.length) {
+      lines.push('  (no headings)');
+      continue;
+    }
+    for (const h of entry.headings) {
+      const indent = '  '.repeat(Math.max(1, Number(h.level) || 1));
+      lines.push(`${indent}- H${h.level}: ${h.text}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 export async function checkQuality(options, hooks = {}) {
@@ -831,6 +908,8 @@ export async function checkQuality(options, hooks = {}) {
   const wantsPreConsent = Boolean(options.compliance || rawOnly?.has('pre-consent') || (rawOnly && PRE_CONSENT_KINDS.some(k => rawOnly.has(k))));
   const expandedOnly = rawOnly ? new Set([...rawOnly].flatMap(k => k === 'pre-consent' ? PRE_CONSENT_KINDS : [k])) : null;
   const preConsentOnly = Boolean(wantsPreConsent && (options.compliance || [...(rawOnly ?? [])].every(k => k === 'pre-consent' || PRE_CONSENT_KINDS.includes(k))));
+  const wantsCopyOutline = Boolean(options.copyOutline || expandedOnly?.has('copy-outline'));
+  const copyOutlineOnly = Boolean(expandedOnly && expandedOnly.size === 1 && expandedOnly.has('copy-outline'));
   const wantsRouteMeasure = !preConsentOnly;
 
   const budgetPath = options.budget ?? BUDGET_FILE;
@@ -856,6 +935,10 @@ export async function checkQuality(options, hooks = {}) {
   if (!wantsRouteMeasure) {
     addNotChecked('route-quality', 'limited to pre-consent mode');
     addNotChecked('axe', options.axe === false ? 'skipped by --no-axe' : 'skipped in pre-consent mode');
+  } else if (copyOutlineOnly) {
+    addNotChecked('other-checks', 'limited by --only (copy-outline)');
+    addNotChecked('axe', 'skipped by --only (copy-outline)');
+    addNotChecked('focus-obscured', 'skipped by --only (copy-outline)');
   } else {
     if (expandedOnly) addNotChecked('other-checks', `limited by --only (${[...rawOnly].join(', ')})`);
     const wantsAxe = options.axe !== false && (!expandedOnly || expandedOnly.has('axe'));
@@ -870,16 +953,40 @@ export async function checkQuality(options, hooks = {}) {
   }
 
   const browser = await chromium.launch();
-  const measurements = [], issues = [], allowedOriginsSeen = new Set();
+  const measurements = [], issues = [], advisories = [], outlines = [], allowedOriginsSeen = new Set();
   try {
     for (const [index, route] of routes.entries()) {
       if (wantsRouteMeasure) {
-        const result = await measureRoute(browser, options.base, route, { tabs: options.tabs, axe });
+        const result = await measureRoute(browser, options.base, route, {
+          tabs: copyOutlineOnly ? 0 : options.tabs,
+          axe,
+          skipDesktop: copyOutlineOnly,
+        });
         measurements.push(result.measurement);
-        issues.push(...result.issues, ...(options.init ? [] : budgetIssues(result.measurement, budget)));
+        if (wantsCopyOutline) {
+          outlines.push({
+            route,
+            lang: result.measurement.copyLang || '',
+            headings: result.measurement.outlineHeadings ?? [],
+          });
+        }
+        if (!copyOutlineOnly) {
+          issues.push(...result.issues, ...(options.init ? [] : budgetIssues(result.measurement, budget)));
+          if (!options.init) {
+            const routeAdvisories = advisoryCopyIssues(result.measurement, budget);
+            if (options.strictClaims) {
+              issues.push(...routeAdvisories.map(a => ({ ...a, advisory: false })));
+            } else {
+              advisories.push(...routeAdvisories);
+            }
+          }
+        } else {
+          issues.push(...result.issues.filter(i => i.kind === 'load-failed' || i.kind === 'http'));
+        }
         for (const item of result.notChecked ?? []) addNotChecked(item.check, item.reason);
         delete result.measurement.copyText; // page text stays out of the report
         delete result.measurement.copyHeadings;
+        delete result.measurement.outlineHeadings;
         delete result.measurement.copyControls;
         delete result.measurement.copyLang;
       }
@@ -893,17 +1000,23 @@ export async function checkQuality(options, hooks = {}) {
     }
   } finally { await browser.close(); }
 
-  if (wantsRouteMeasure && !options.init) {
+  if (wantsRouteMeasure && !options.init && !copyOutlineOnly) {
     const loaded = measurements.filter(m => m.htmlKB !== undefined);
     issues.push(...duplicateIssues(loaded), ...titleSuffixIssues(loaded));
   }
   const written = wantsRouteMeasure && options.init ? initBudget(measurements.filter(m => m.htmlKB !== undefined), budget) : null;
-  const filteredIssues = expandedOnly ? issues.filter(issue => expandedOnly.has(issue.kind) || issue.kind === 'load-failed' || issue.kind === 'http') : issues;
+  const filteredIssues = copyOutlineOnly
+    ? issues.filter(issue => issue.kind === 'load-failed' || issue.kind === 'http')
+    : expandedOnly
+      ? issues.filter(issue => expandedOnly.has(issue.kind) || issue.kind === 'load-failed' || issue.kind === 'http')
+      : issues;
   return {
     routes,
     budget: rawBudget ? budgetPath : null,
     measurements,
     issues: filteredIssues,
+    advisories,
+    ...(wantsCopyOutline ? { outlines } : {}),
     written,
     only: rawOnly ? [...rawOnly] : null,
     notChecked,
@@ -916,8 +1029,10 @@ async function main() {
   if (!options.help && options.base) options.base = await reachableBase(options.base);
   if (options.help) {
     console.log([
-      'Usage: npm run check:quality -- --base http://127.0.0.1:4321 (--sitemap | --routes /,/about | --routes-file routes.txt) [--sample "^/posts/=3"] [--budget page-budget.json] [--tabs 40] [--no-axe] [--only kind,kind] [--compliance] [--allow-origin origin] [--allow-cookie name] [--init] [--out report.json]',
+      'Usage: npm run check:quality -- --base http://127.0.0.1:4321 (--sitemap | --routes /,/about | --routes-file routes.txt) [--sample "^/posts/=3"] [--budget page-budget.json] [--tabs 40] [--no-axe] [--only kind,kind] [--copy-outline] [--strict-claims] [--compliance] [--allow-origin origin] [--allow-cookie name] [--init] [--out report.json]',
       'Modes & pre-consent flags:',
+      '  --copy-outline                     Extract and print the semantic H1-H6 heading outline per route (use --only copy-outline for outline only)',
+      '  --strict-claims                    Promote advisory unverified-claim warnings into blocking issues',
       '  --only pre-consent, --compliance   Run pre-consent checks on a fresh anonymous context (pre-consent-cookie, pre-consent-third-party, consent-no-refuse, missing-privacy-link)',
       '  --allow-origin <origin>            Repeatable origin exempted from pre-consent-third-party (seen origins are listed in the report)',
       '  --allow-cookie <name>              Repeatable or comma-separated cookie name exempted from pre-consent-cookie',
@@ -931,9 +1046,17 @@ async function main() {
     writeFileSync(target, JSON.stringify(result.written, null, 2) + '\n');
     console.log(`Wrote ${target} from ${result.measurements.length} routes. Fill in each "_why", then commit it.`);
   }
+  if (result.outlines?.length) {
+    console.log(formatCopyOutlines(result.outlines));
+  }
   const unique = [...new Map(result.issues.map(i => [formatIssue(i), i])).values()];
   console.log(`Quality: ${result.routes.length} routes${result.budget ? ` against ${result.budget}` : ' on the default limits'}${result.only ? `, only ${result.only.join(', ')}` : ''}, ${unique.length} issue${unique.length === 1 ? '' : 's'}.`);
   for (const issue of unique) console.log('  ' + formatIssue(issue));
+  const uniqueAdvisories = [...new Map((result.advisories ?? []).map(i => [formatIssue(i), i])).values()];
+  if (uniqueAdvisories.length) {
+    console.log(`Advisories (${uniqueAdvisories.length}):`);
+    for (const advisory of uniqueAdvisories) console.log('  ' + formatIssue(advisory));
+  }
   if (result.allowedOriginsSeen?.length) console.log(`Allowed third-party origins seen: ${result.allowedOriginsSeen.join(', ')}`);
   if (result.notChecked?.length) {
     console.log(`Not checked (${result.notChecked.length}):`);

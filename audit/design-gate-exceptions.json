@@ -948,8 +948,8 @@
   },
   {
     "path": "src/styles/expressive.css",
-    "reason": "Opt-in expressive layer: four more page-change styles on the root view-transition snapshots (iris, blinds, slide, stack) as clip paths and transforms, applied only when a site sets SiteShell transitionStyle; reduced motion stills them with the existing styles. Exposes optional --display-fit-max custom property on .display-fit while retaining calc(var(--display-fit-min, 3rem) * 2.5) as default WCAG 1.4.4 zoom ceiling. Adds opt-in spatial section-continuity primitives (.curtain-stack / [data-curtain-stack], .aperture-expand / [data-aperture-expand], .ground-shift / [data-ground-shift]) with EmDash editor resets and motion-prep / data-motion-ready guarded CSS view() fallbacks. Exact LF-normalized source hash.",
-    "sha256": "b3832bb7e64e722543d627ea5acfea5b017d97452b45ec7e618f40e0bffe268d"
+    "reason": "Opt-in expressive layer: four more page-change styles on the root view-transition snapshots (iris, blinds, slide, stack) as clip paths and transforms, applied only when a site sets SiteShell transitionStyle; reduced motion stills them with the existing styles. Exposes optional --display-fit-max custom property on .display-fit while retaining calc(var(--display-fit-min, 3rem) * 2.5) as default WCAG 1.4.4 zoom ceiling. Adds opt-in spatial section-continuity primitives (.curtain-stack / [data-curtain-stack], .aperture-expand / [data-aperture-expand], .ground-shift / [data-ground-shift]) with EmDash editor resets and motion-prep / data-motion-ready guarded CSS view() fallbacks, plus optional @layer components ShaderSurface recipes ([data-shader-recipe=\"subtle-rig\" | \"soft-wipe\"]) and #emdash-toolbar edit rest rule. Exact LF-normalized source hash.",
+    "sha256": "295ebed4f3fae736f3deea48f7d4468fc575528d2bd32adec3337d3c79330c9b"
   },
   {
     "path": "src/lib/page-transition-script.ts",
@@ -1028,13 +1028,13 @@
   },
   {
     "path": "src/components/ShaderSurface.astro",
-    "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, optional ResponsiveImage photo textures (refract, glass, ripple) with zero-LCP-penalty underlay and zero-WebGL reduced-motion poster fallback, pointer proximity/velocity, and Lenis/native scroll velocity, with offscreen pause, optional ClientRouter transition:persist continuity, and CSS token gradient fallback. Exact LF-normalized source hash.",
-    "sha256": "e8b032d00d3c0a12b651cd7271db52ffbf9f130c75a63c2cee9e44637b6486d0"
+    "reason": "Opt-in showcase primitive: zero-dependency WebGL2/WebGL1 fragment-shader surface coupled to CSS design tokens, optional ResponsiveImage photo textures (refract, glass, ripple, rig, wipe) with zero-LCP-penalty underlay and zero-WebGL reduced-motion/edit-mode poster fallback (?_edit / #emdash-toolbar bypass with data-shader-bypass=\"edit\", data-shader-reduced=\"static\"), rigAmplitude and wipeProgress props, pointer proximity/velocity, and Lenis/native scroll velocity, with offscreen pause, optional ClientRouter transition:persist continuity, @layer components styles, and CSS token gradient fallback. Exact LF-normalized source hash.",
+    "sha256": "f796b9eacf752a5d21c46e355efa002f0a1de9f3e399d9bac3965605a752dad9"
   },
   {
     "path": "src/lib/shader-surface.ts",
-    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 7 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple), ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes and baseline:behaviours-refresh, CSS/OKLCH token RGB resolver, DPR cap, preserveDrawingBuffer screenshot readiness, baseline:motion-pause / baseline:shader-redraw review hooks, offscreen/visibility pause, context-loss recovery, and WebGL resource disposal. Exact LF-normalized source hash.",
-    "sha256": "a0ccad6745530ec1a1300b80df3cb61a83f96f1409bd6d28291b6e2a65f56f26"
+    "reason": "Non-visual WebGL2/WebGL1 shader surface controller: 9 built-in GLSL 1.00 ES presets (caustics, wash, cloth, grain, refract, glass, ripple, rig, wipe) with u_speed, u_rig_amplitude, u_wipe_progress, and u_tex_focus uniforms, --shader-* CSS custom property refreshTokens() with baseline:shader-redraw detail precedence and preset hot-swap, ResponsiveImage texture upload with WebGL1 NPOT CLAMP_TO_EDGE + LINEAR and IntersectionObserver lazy-poster sync, CORS fallback, persisted VRAM release across routes and baseline:behaviours-refresh, CSS/OKLCH token RGB resolver, DPR cap, preserveDrawingBuffer screenshot readiness, baseline:motion-pause review hooks, offscreen/visibility pause, prefers-reduced-motion zero-GL poster bypass, webglcontextlost/webglcontextrestored recovery, and astro:before-swap / unmount WebGL resource + WEBGL_lose_context disposal. Exact LF-normalized source hash.",
+    "sha256": "bb51de64110330b002d7f067cd67dd3df2755fd331776495655643f739491eb6"
   },
   {
     "path": "src/lib/section-blocks.ts",

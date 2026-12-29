@@ -703,6 +703,7 @@
         this._closeComposer();
         this._renderAll();
         scheduleMotionInfo(true);
+        this._postOutline?.();
       };
 
       window.addEventListener('pointermove', onPointerMove, true);

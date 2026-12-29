@@ -20,7 +20,7 @@ const SLOP = {
     'reimagined', 'robust', 'nestled', 'unparalleled', 'unrivalled', 'unrivaled', 'bespoke', 'curated'],
   fr: ['sublimer', 'sublime', 'subliment', 'incontournable', 'incontournables', "d'exception", 'écrin', 'révolutionnaire',
     'révolutionnaires', 'innovant', 'innovante', 'innovants', 'innovantes', 'de pointe', 'unique en son genre', 'inégalé',
-    'inégalée', 'hors du commun', 'à la pointe', 'synergie', 'plongez', 'embarquez', 'redéfinir', 'redéfinit', 'magnifier',
+    'inégalée', 'inégalés', 'inégalées', 'hors du commun', 'à la pointe', 'synergie', 'plongez', 'embarquez', 'redéfinir', 'redéfinit', 'magnifier',
     'alliance parfaite', 'harmonie parfaite', 'véritable invitation', 'savoir-faire unique'],
 };
 
@@ -81,13 +81,26 @@ const MICROCOPY_PHRASES = {
 };
 
 // Vague labels checked only when matched against the full text of a button or link control.
-const VAGUE_CONTROL_LABELS = {
-  en: new Set(['ok', 'submit', 'click here', 'learn more']),
-  fr: new Set(['ok', 'cliquez ici', 'en savoir plus']),
-};
+export const VAGUE_CONTROL_LABELS = Object.freeze({
+  en: new Set([
+    'ok', 'submit', 'send', 'sign up', 'click here', 'learn more', 'read more',
+    'see more', 'find out more', 'discover more', 'get started', 'explore more',
+    'view more', 'more info', 'continue',
+  ]),
+  fr: new Set([
+    'ok', 'envoyer', 'valider', "s'inscrire", 'cliquez ici', 'en savoir plus',
+    'lire la suite', 'voir plus', 'découvrir', 'découvrir plus', 'commencer',
+    "plus d'infos", 'plus d’infos', 'continuer',
+  ]),
+});
 
 // Naive parenthesized plurals such as "file(s)", "fichier(s)", "inscrit(e)s".
 const NAIVE_PLURAL_PARENS = /(?<![\p{L}\p{N}])[\p{L}]{2,}(?:\((?:ies|es|s)\)|\(e\)s)(?![\p{L}\p{N}])/gu;
+
+const MINOR_TITLE_WORDS = new Set([
+  'of', 'the', 'and', 'for', 'in', 'on', 'to', 'a', 'an', 'at', 'by', 'or', 'vs',
+  'de', 'du', 'des', 'et', 'la', 'le', 'les', 'à', 'en', 'pour', 'au', 'aux', 'un', 'une', 'ou', 'par', 'sur', 'avec', 'sans',
+]);
 
 const NUMBERS = {
   en: '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|a hundred|\\d+)',
@@ -95,7 +108,16 @@ const NUMBERS = {
 };
 
 // How often a device may appear on one page before it reads as a habit.
-export const HABIT = Object.freeze({ 'two-fragment heading': 3, 'number-pair heading': 2, 'contrast frame': 5, 'negation run': 3, 'virtue word': 3, 'em dash': 6, exclamation: 3 });
+export const HABIT = Object.freeze({
+  'two-fragment heading': 3,
+  'number-pair heading': 2,
+  'contrast frame': 5,
+  'negation run': 3,
+  'virtue word': 3,
+  'em dash': 6,
+  exclamation: 3,
+  tricolon: 2,
+});
 
 export function languageOf(lang) {
   const code = String(lang ?? '').trim().toLowerCase().split('-')[0];
@@ -119,18 +141,75 @@ export function isNumberPair(heading, language) {
   return language !== 'fr' || ![match[1], match[2]].every(word => /^une?$/iu.test(word));
 }
 
+function isTitleCaseHeading(heading) {
+  const rawTokens = heading.trim().split(/[\s/]+/u).filter(Boolean);
+  if (rawTokens.length < 3) return false;
+  let eligible = 0;
+  let capitalized = 0;
+  for (const rawToken of rawTokens) {
+    let token = rawToken.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '');
+    const elided = /^(?:[dlcmnstj]|qu)'/iu.test(token);
+    token = token.replace(/^(?:[dlcmnstj]|qu)'/iu, '');
+    if (!token) continue;
+    if (/^[\d.,:%+-]+$/u.test(token)) continue;
+    if (/^[\p{Lu}\d]{2,}$/u.test(token) && /\p{Lu}{2}/u.test(token)) continue;
+    if (/\p{Ll}\p{Lu}/u.test(token)) continue;
+    const startsUpper = /^\p{Lu}/u.test(token);
+    if (MINOR_TITLE_WORDS.has(token.toLowerCase()) && !(elided && startsUpper)) continue;
+    eligible++;
+    if (/^\p{Lu}\p{Ll}/u.test(token)) capitalized++;
+  }
+  return eligible >= 3 && capitalized >= 3 && (capitalized / eligible) >= 0.8;
+}
+
+function hasConsecutiveCluster(counts, runLen = 5, tolerance = 2) {
+  if (counts.length < runLen) return false;
+  for (let i = 0; i <= counts.length - runLen; i++) {
+    const slice = counts.slice(i, i + runLen);
+    if (Math.max(...slice) - Math.min(...slice) <= tolerance) return true;
+  }
+  return false;
+}
+
+function countWords(s) {
+  return (s.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
+}
+
+function splitProseBody(text, headings) {
+  if (!headings.length) return text;
+  const headingSet = new Set(headings.map(h => h.toLowerCase()));
+  return text
+    .split(/\r?\n/u)
+    .filter(line => {
+      const trimmed = line.replace(/\s+/g, ' ').trim();
+      return trimmed && !headingSet.has(trimmed.toLowerCase());
+    })
+    .join('\n');
+}
+
+const SUPERLATIVE_CLAIM_RE = /(?<![\p{L}\p{N}])(?:#\s*1|number\s+one|numéro\s+1|world's\s+(?:fastest|leading|best)|best[\s-]+in[\s-]+class|industry[\s-]+leading|unmatched|revolutionary|award[\s-]+winning|100\s*%\s*guaranteed|zero\s+downtime|révolutionnaire|inégalée?s?|garanti(?:e|es|s)?\s+à\s+100\s*%|le\s+meilleur|la\s+meilleure)(?![\p{L}\p{N}])/giu;
+const METRIC_CLAIM_RE = /(?<![\p{L}\p{N}])(?:\d{1,3}\s*%\s+(?:faster|cheaper|more|less|plus\s+rapide|moins\s+cher)|\d+x\s+(?:faster|better|more|plus\s+rapide)|trusted\s+by\s+\d+[+,kKmM]?)(?![\p{L}\p{N}])/giu;
+const AWARD_CUE_RE = /(?:19|20)\d{2}|(?<![\p{L}\p{N}])(?:prize|prix|red\s+dot|d&ad|webby|aiga|architizer|dezeen|michelin|gault|academy|pulitzer|nobel|cannes|jury|federation|association|institute)(?![\p{L}\p{N}])/iu;
+const SOURCE_CUE_RE = /(?:according\s+to|source\s*:|study|benchmark|report|survey|20\d{2}|audit|mesuré|selon|étude|rapport)/iu;
+
 /**
  * The tells on one page.
- * @param {{ text: string, headings?: string[], controls?: string[], lang?: string, year?: number, allow?: string[] }} page
- * @returns {{ tell: string, value: string, count: number, detail: string }[]}
+ * @param {{ text: string, headings?: (string | { level?: number, text?: string })[], controls?: string[], lang?: string, year?: number, allow?: string[] }} page
+ * @returns {{ tell: string, value: string, count: number, detail: string, advisory?: boolean }[]}
  */
 export function copyTells({ text: raw, headings: rawHeadings = [], controls: rawControls = [], lang, year = new Date().getFullYear(), allow = [] }) {
   // Typographic apostrophes and quotes read as plain ones, so one rule matches both.
-  const plain = s => s.replace(/[‘’ʼ]/gu, "'").replace(/[“”]/gu, '"');
+  const plain = s => String(s ?? '').replace(/[‘’ʼ]/gu, "'").replace(/[“”]/gu, '"');
   const text = plain(raw);
-  const headings = rawHeadings.map(plain);
+  const headingEntries = rawHeadings
+    .map(h => {
+      if (typeof h === 'string') return { level: null, text: plain(h).replace(/\s+/g, ' ').trim() };
+      return { level: Number.isInteger(h?.level) ? h.level : null, text: plain(h?.text ?? '').replace(/\s+/g, ' ').trim() };
+    })
+    .filter(h => Boolean(h.text));
+  const headings = headingEntries.map(h => h.text);
   const language = languageOf(lang);
-  const allowed = new Set(allow.map(a => plain(a).toLowerCase().replace(/\s+/g, ' ').trim()));
+  const allowed = new Set(allow.map(a => plain(a).toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean));
   const found = [];
   const each = (tell, regex, fix) => {
     const hits = new Map();
@@ -153,16 +232,40 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
     const vagueSet = VAGUE_CONTROL_LABELS[language];
     const controlHits = new Map();
     for (const rawLabel of rawControls) {
-      const label = plain(String(rawLabel ?? '')).replace(/\s+/g, ' ').trim();
-      const key = label.toLowerCase();
-      if (!key || allowed.has(key) || !vagueSet.has(key)) continue;
-      controlHits.set(key, (controlHits.get(key) ?? 0) + 1);
+      const label = plain(rawLabel).replace(/\s+/g, ' ').trim();
+      const rawKey = label.toLowerCase();
+      const strippedKey = label.replace(/[\s→›»➜↗.!?:;,…]+$/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!strippedKey || allowed.has(rawKey) || allowed.has(strippedKey) || !vagueSet.has(strippedKey)) continue;
+      controlHits.set(strippedKey, (controlHits.get(strippedKey) ?? 0) + 1);
     }
     for (const [key, count] of controlHits) found.push({ tell: 'vague control', value: `"${key}"`, count, detail: `label the control with a verb and the real object instead of "${key}"` });
   }
   const copyright = [...text.matchAll(/(?:©|\(c\)|copyright)\s*(?:\d{4}\s*[–-]\s*)?(\d{4})/giu)].map(m => Number(m[1]));
   if (copyright.length && Math.max(...copyright) < year) found.push({ tell: 'stale year', value: `© ${Math.max(...copyright)}`, count: 1, detail: `the copyright line is older than ${year}` });
   if (!language) return found;
+
+  // Title Case headings (skip proper-noun/entity titles in h3+ list items such as ensemble/event names with &, parentheses, or honorifics)
+  const ENTITY_NAME_CUE_RE = /(?:\s&\s|\([^)]+\)|\b(?:St|Ste|Dr|Mr|Mrs|Ms|Prof)\.\s)/u;
+  const titleCaseHits = new Map();
+  for (const entryObj of headingEntries) {
+    const h = entryObj.text;
+    const hLower = h.toLowerCase();
+    if (allowed.has(hLower) || [...allowed].some(a => hLower.includes(a))) continue;
+    if (entryObj.level !== null && entryObj.level >= 3 && ENTITY_NAME_CUE_RE.test(h)) continue;
+    if (isTitleCaseHeading(h)) {
+      const entry = titleCaseHits.get(h) ?? { count: 0 };
+      entry.count++;
+      titleCaseHits.set(h, entry);
+    }
+  }
+  for (const [headingText, info] of titleCaseHits) {
+    found.push({
+      tell: 'title-case-heading',
+      value: `"${headingText}"`,
+      count: info.count,
+      detail: 'Use sentence case for headings instead of Title Case',
+    });
+  }
 
   const habit = (tell, count, examples, fix) => {
     if (count >= HABIT[tell]) found.push({ tell, value: `${count} on the page`, count, detail: `${fix}${examples.length ? `: ${examples.slice(0, 3).map(e => `"${e}"`).join(', ')}` : ''}` });
@@ -186,5 +289,102 @@ export function copyTells({ text: raw, headings: rawHeadings = [], controls: raw
   habit('virtue word', virtue.length, [...new Set(virtue)], 'show it with a fact or an admission; a page never calls itself honest or passionate');
   habit('em dash', (text.match(/—/gu) ?? []).length, [], 'use a colon, brackets or a full stop for most of them');
   habit('exclamation', (text.match(/[^\s!]\s?!(?!\S)/gu) ?? []).length, [], 'body copy states; it does not exclaim');
+
+  // Sentence-length monotony & tricolon habit on normalized body prose
+  const prose = splitProseBody(text, headings);
+  const rawSentences = prose
+    .split(/[.!?]+(?:\s+|$)/u)
+    .map(s => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const sentenceWordCounts = rawSentences.map(countWords).filter(n => n >= 2);
+  if (sentenceWordCounts.length >= 6) {
+    const n = sentenceWordCounts.length;
+    const mu = sentenceWordCounts.reduce((a, b) => a + b, 0) / n;
+    const variance = sentenceWordCounts.reduce((a, b) => a + (b - mu) ** 2, 0) / n;
+    const stdev = Math.sqrt(variance);
+    const cv = mu > 0 ? stdev / mu : 0;
+    if (mu >= 8 && mu <= 24 && (cv < 0.22 || hasConsecutiveCluster(sentenceWordCounts, 5, 2))) {
+      found.push({
+        tell: 'sentence-monotony',
+        value: `${n} uniform sentences`,
+        count: 1,
+        detail: `Sentences cluster tightly around ${Math.round(mu)} words (stdev ${stdev.toFixed(1)}); vary short and long beats`,
+      });
+    }
+  }
+
+  // Tricolon habit: staccato triad runs (3+ consecutive 1-4 word sentences ending in . or !) + paired rhetorical triads
+  const punctuatedSentences = [...prose.matchAll(/([^.!?\n][^.!?\n]*?)([.!?])(?=\s|$)/gu)]
+    .map(m => ({ text: m[1].replace(/\s+/g, ' ').trim(), punct: m[2], words: countWords(m[1]) }))
+    .filter(s => s.words >= 1);
+  let staccatoRuns = 0;
+  let runIdx = 0;
+  while (runIdx < punctuatedSentences.length) {
+    const s = punctuatedSentences[runIdx];
+    const isShort = s.words <= 4 && (s.punct === '.' || s.punct === '!') && !allowed.has(s.text.toLowerCase());
+    if (!isShort) { runIdx++; continue; }
+    let end = runIdx + 1;
+    while (
+      end < punctuatedSentences.length &&
+      punctuatedSentences[end].words <= 4 &&
+      (punctuatedSentences[end].punct === '.' || punctuatedSentences[end].punct === '!') &&
+      !allowed.has(punctuatedSentences[end].text.toLowerCase())
+    ) {
+      end++;
+    }
+    if (end - runIdx >= 3) staccatoRuns += Math.floor((end - runIdx) / 3);
+    runIdx = end;
+  }
+  const pairedRe = /(?<![\p{L}\p{N}])([^.!?\n,;()]{1,40}),\s+([^.!?\n,;()]{1,40}),?\s+(?:and|et)\s+([^.!?\n,;()]{1,40})(?=[.!?\n,;)]|$)/giu;
+  let pairedTriads = 0;
+  for (const m of prose.matchAll(pairedRe)) {
+    const full = m[0].toLowerCase().replace(/\s+/g, ' ').trim();
+    if (allowed.has(full)) continue;
+    const limbs = [m[1].trim(), m[2].trim(), m[3].trim()];
+    if (limbs.every(limb => { const wc = countWords(limb); return wc >= 1 && wc <= 4; })) {
+      pairedTriads++;
+    }
+  }
+  const tricolonCount = staccatoRuns + pairedTriads;
+  if (tricolonCount >= HABIT.tricolon) {
+    found.push({
+      tell: 'tricolon',
+      value: `${tricolonCount} three-part list(s)`,
+      count: tricolonCount,
+      detail: 'Break up repeated three-beat lists and staccato triads',
+    });
+  }
+
+  // Advisory unverified claims
+  const claimHits = new Map();
+  const recordClaim = (match, requireSourceCue, requireAwardCue) => {
+    const key = match[0].toLowerCase().replace(/\s+/g, ' ').trim();
+    if (allowed.has(key)) return;
+    const start = Math.max(0, match.index - 120);
+    const end = Math.min(text.length, match.index + match[0].length + 120);
+    const windowText = text.slice(start, end);
+    if (requireAwardCue && AWARD_CUE_RE.test(windowText)) return;
+    if (requireSourceCue && SOURCE_CUE_RE.test(windowText)) return;
+    const hit = claimHits.get(key) ?? { count: 0, first: match };
+    hit.count++;
+    claimHits.set(key, hit);
+  };
+  for (const match of text.matchAll(SUPERLATIVE_CLAIM_RE)) {
+    const isAward = /^award[\s-]+winning$/i.test(match[0]);
+    recordClaim(match, false, isAward);
+  }
+  for (const match of text.matchAll(METRIC_CLAIM_RE)) {
+    recordClaim(match, true, false);
+  }
+  for (const [key, hit] of claimHits) {
+    found.push({
+      tell: 'unverified-claim',
+      value: `"${key}"`,
+      count: hit.count,
+      detail: `attribute this claim to a source or replace with a specific measured figure: …${context(text, hit.first.index, hit.first[0].length)}…`,
+      advisory: true,
+    });
+  }
+
   return found;
 }

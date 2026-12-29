@@ -3889,3 +3889,72 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   });
 
 }
+
+test('R4 shell integration: normalizeImportedFindings handles P0 payloads and shell/overlay emit Spine, Shader Tune, Pin route note, and Blind warning hooks', () => {
+  const qualityFindings = normalizeImportedFindings({
+    issues: [{ severity: 'error', rule: 'blank-screen', route: '/', message: 'Hero opacity 0' }],
+    advisories: [{ severity: 'warn', rule: 'unverified-claim', route: '/about', message: 'Check 99% stat' }],
+  }, 'check:quality').findings;
+  assert.equal(qualityFindings.length, 2);
+  assert.equal(qualityFindings[0].rule, 'blank-screen');
+  assert.equal(qualityFindings[0].route, '/');
+  assert.equal(qualityFindings[1].rule, 'unverified-claim');
+  assert.equal(qualityFindings[1].route, '/about');
+
+  const uiFindings = normalizeImportedFindings({
+    entries: [{ severity: 'error', kind: 'text-clipped', where: ['390 /pricing'], sig: '#plan', detail: 'Clipped CTA' }],
+  }, 'audit:ui').findings;
+  assert.equal(uiFindings.length, 1);
+  assert.equal(uiFindings[0].viewport, 390);
+  assert.equal(uiFindings[0].route, '/pricing');
+  assert.equal(uiFindings[0].selector, '#plan');
+
+  const motionFindings = normalizeImportedFindings({
+    glitches: [{ severity: 'error', kind: 'blank-screen', route: '/work', width: 1440, detail: 'Pinned stage hole' }],
+  }, 'audit:motion').findings;
+  assert.equal(motionFindings.length, 1);
+  assert.equal(motionFindings[0].viewport, 1440);
+  assert.equal(motionFindings[0].route, '/work');
+  assert.match(motionFindings[0].message, /Pinned stage hole/);
+
+  const shellHtml = renderReviewShell({ path: '/', width: 1440 });
+  const overlaySrc = loadOverlayBundle();
+
+  // Diagnostics & Site integration
+  assert.match(shellHtml, /Pin route note/);
+  assert.match(shellHtml, /pin-route/);
+  assert.match(shellHtml, /normDiagRoute/);
+  // Harness Heading & Claim Spine
+  assert.match(shellHtml, /Heading & Claim Spine/);
+  assert.match(shellHtml, /harness-outline-card/);
+  assert.match(shellHtml, /action: 'read-outline'/);
+  assert.match(shellHtml, /baseline-review:outline/);
+  assert.match(overlaySrc, /_postOutline\(\)/);
+  assert.match(overlaySrc, /baseline-review:outline/);
+  // Remix quality warning badge & neutral Blind title
+  assert.match(shellHtml, /remix-compare-warn/);
+  assert.match(shellHtml, /warning\(s\)/);
+  // Shader Tune + preset switcher + scrubber time sync + pathSpec
+  assert.match(shellHtml, /tune-shader-preset/);
+  assert.match(shellHtml, /set-shader-preset/);
+  assert.match(shellHtml, /pathSpec:/);
+  assert.match(shellHtml, /action: 'scroll-ratio', ratio, time/);
+  assert.match(overlaySrc, /SHADER_TUNER_SPECS/);
+  assert.match(overlaySrc, /discoverShaderSurfaces/);
+  assert.match(overlaySrc, /baseline:shader-redraw/);
+  assert.match(overlaySrc, /baseline:tune/);
+
+  // Regression: makePill returns created button so warning badges append, and loadImportedDiagnostics refreshes Harness context
+  assert.match(shellHtml, /variantPills\.appendChild\(b\);\s*return b;/);
+  assert.match(shellHtml, /loadImportedDiagnostics[\s\S]*?renderHarnessContext\(reviewContext\)/);
+
+  // Regression: normalizeImportedFindings skips empty {} objects without emitting phantom findings
+  assert.deepEqual(normalizeImportedFindings([{}, null], 'audit:ui').findings, []);
+  assert.deepEqual(normalizeImportedFindings({
+    findings: [{}],
+    issues: [{}],
+    advisories: [{}],
+    entries: [{}, { sig: 'viewport' }],
+    glitches: [{}],
+  }, 'check:quality').findings, []);
+});

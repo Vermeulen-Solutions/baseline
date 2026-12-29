@@ -149,6 +149,7 @@
     "scripts/audit-page.mjs",
     "scripts/audit-ui.mjs",
     "scripts/lib/audit-ui-rules.mjs",
+    "scripts/lib/blank-screen.mjs",
     "scripts/audit-composition.mjs",
     "scripts/lib/composition-rules.mjs",
     "scripts/audit-motion.mjs",
@@ -399,6 +400,7 @@
     ".agents/skills/astro-site-design/references/data-tables.md",
     ".agents/skills/astro-site-design/references/baseline-utilities.md",
     ".agents/skills/astro-site-design/references/astro-primitives.md",
+    ".agents/skills/astro-site-design/references/live-product.md",
     ".agents/skills/astro-site-design/references/shipped-primitives.md",
     ".agents/skills/astro-site-design/references/native-platform.md",
     ".agents/skills/astro-site-design/references/component-quarantine.md",
@@ -464,6 +466,7 @@
     ".agents/skills/astro-site-design/examples/composition-and-copy-contrast.md",
     ".agents/skills/site-copy/SKILL.md",
     ".agents/skills/site-copy/agents/openai.yaml",
-    ".agents/skills/site-copy/references/copy-voice.md"
+    ".agents/skills/site-copy/references/copy-voice.md",
+    ".agents/skills/site-copy/references/hero-narrative-arc.md"
   ]
 }

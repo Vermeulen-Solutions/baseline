@@ -13,7 +13,9 @@ export type ShaderPresetName =
   | 'grain'
   | 'refract'
   | 'glass'
-  | 'ripple';
+  | 'ripple'
+  | 'rig'
+  | 'wipe';
 
 export interface ShaderSurfaceOptions {
   preset?: ShaderPresetName;
@@ -23,6 +25,8 @@ export interface ShaderSurfaceOptions {
   colorAccent?: string;
   speed?: number;
   intensity?: number;
+  rigAmplitude?: number;
+  wipeProgress?: number;
   maxDpr?: number;
   reducedMotion?: boolean;
   persist?: boolean;
@@ -62,6 +66,9 @@ uniform sampler2D u_texture;
 uniform vec2 u_tex_resolution;
 uniform vec2 u_tex_focus;
 uniform float u_has_texture;
+uniform float u_speed;
+uniform float u_rig_amplitude;
+uniform float u_wipe_progress;
 
 float bHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -227,6 +234,53 @@ void main() {
     col = mix(col, u_color_accent, glint * 0.28 * u_intensity);
     gl_FragColor = vec4(col, 1.0);
   }
+}`,
+
+  rig: `${COMMON_HEADER}
+void main() {
+  vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
+  float dist = length((v_uv - u_tex_focus) * aspect);
+  float lockMask = smoothstep(0.14, 0.62, dist);
+  float t = u_time * max(0.0, u_speed);
+  float vel = clamp(abs(u_velocity) * 0.02 + u_pointer_velocity * 0.25, 0.0, 0.8);
+  float swayX = sin(v_uv.y * 5.2 + t * 0.85 + u_scroll * 1.4) * 0.012 + cos(v_uv.x * 3.6 - t * 0.55) * 0.007;
+  float swayY = cos(v_uv.x * 4.4 + t * 0.72) * 0.010 + sin(v_uv.y * 2.9 + t * 0.45 + vel) * 0.005;
+  vec2 ptrShift = (u_pointer - 0.5) * (0.016 + vel * 0.012);
+  vec2 offset = (vec2(swayX, swayY) + ptrShift) * u_rig_amplitude * u_intensity * lockMask;
+  if (u_has_texture > 0.5) {
+    vec2 baseUv = bCoverUv(clamp(v_uv + offset, 0.001, 0.999));
+    vec3 col = texture2D(u_texture, baseUv).rgb;
+    float edgeSheen = pow(lockMask, 1.8) * (0.04 + vel * 0.05) * u_intensity;
+    col = mix(col, u_color_accent, clamp(edgeSheen, 0.0, 0.14));
+    gl_FragColor = vec4(col, 1.0);
+  } else {
+    float ribbon = sin((v_uv.y + offset.y * 6.0) * 6.2 + t * 0.6 + u_scroll * 1.8) * 0.5 + 0.5;
+    float wave = bNoise((v_uv + offset * 4.0) * 3.0 + vec2(t * 0.15, -t * 0.1));
+    vec3 col = mix(u_color_a, u_color_b, smoothstep(0.15, 0.85, ribbon * 0.55 + wave * 0.45));
+    col = mix(col, u_color_accent, pow(lockMask * wave, 2.0) * 0.26 * u_intensity);
+    gl_FragColor = vec4(col, 1.0);
+  }
+}`,
+
+  wipe: `${COMMON_HEADER}
+void main() {
+  vec2 aspect = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0);
+  float t = u_time * 0.08 * max(0.0, u_speed);
+  float n1 = bNoise(v_uv * aspect * 3.2 + vec2(0.0, t));
+  float n2 = bNoise(v_uv * aspect * 6.4 - vec2(t * 0.7, t * 0.4));
+  float n = n1 * 0.65 + n2 * 0.35;
+  float progress = u_wipe_progress >= 0.0 ? clamp(u_wipe_progress, 0.0, 1.0) : clamp(u_scroll, 0.0, 1.0);
+  float thresh = mix(-0.14, 1.14, progress);
+  float field = (1.0 - v_uv.y) * 0.68 + n * 0.32 + (u_pointer.x - 0.5) * 0.05 + clamp(u_velocity * 0.002, -0.04, 0.04);
+  float edge = 1.0 - smoothstep(thresh - 0.08, thresh + 0.08, field);
+  float band = smoothstep(thresh - 0.14, thresh, field) * (1.0 - smoothstep(thresh, thresh + 0.14, field));
+  vec3 col = mix(u_color_a, u_color_b, edge);
+  if (u_has_texture > 0.5) {
+    vec3 texCol = texture2D(u_texture, bCoverUv(v_uv)).rgb;
+    col = mix(u_color_a, texCol, edge);
+  }
+  col = mix(col, u_color_accent, clamp(band * 0.85 * u_intensity, 0.0, 1.0));
+  gl_FragColor = vec4(col, 1.0);
 }`,
 };
 
@@ -496,6 +550,7 @@ interface PersistedGpuState {
   removeSwapListener: (() => void) | null;
   disposeGpu: () => void;
   swapCheckBound: boolean;
+  disposed: boolean;
 }
 
 type PersistedCanvas = HTMLCanvasElement & {
@@ -567,9 +622,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   // Zero-WebGL-context fast path when an image poster is present under prefers-reduced-motion: reduce.
   if (reducedMotion && hasImage) {
-    if (host.dataset) delete host.dataset.shaderTextureReady;
+    if (host.dataset) {
+      delete host.dataset.shaderTextureReady;
+      host.dataset.shaderReduced = 'static';
+    }
     canvas.__baselineShaderState?.disposeGpu?.();
     return () => {};
+  }
+  if (host.dataset) {
+    delete host.dataset.shaderReduced;
   }
 
   const preset: ShaderPresetName =
@@ -689,7 +750,10 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       detachHost: null,
       removeSwapListener: null,
       swapCheckBound: false,
+      disposed: false,
       disposeGpu: () => {
+        if (state.disposed) return;
+        state.disposed = true;
         state.detachHost?.();
         state.detachHost = null;
         state.removeSwapListener?.();
@@ -719,6 +783,12 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         if (canvas.__baselineShaderState === state) {
           delete canvas.__baselineShaderState;
         }
+        try {
+          const lost = typeof state.gl.isContextLost === 'function' && state.gl.isContextLost();
+          if (!lost && typeof state.gl.getExtension === 'function') {
+            (state.gl.getExtension('WEBGL_lose_context') as { loseContext?: () => void } | null)?.loseContext?.();
+          }
+        } catch { /* ignore extension teardown errors */ }
       },
     };
     if (!isLost) {
@@ -750,13 +820,42 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   }
 
   const maxDpr = Math.min(2, Math.max(1, options.maxDpr ?? 1.5));
-  const baseSpeed = Number.isFinite(options.speed) ? Number(options.speed) : 1;
-  const baseIntensity = Number.isFinite(options.intensity) ? Number(options.intensity) : 1;
+  const defaultSpeed = Number.isFinite(options.speed) ? Number(options.speed) : 1;
+  const defaultIntensity = Number.isFinite(options.intensity) ? Number(options.intensity) : 1;
+  const defaultRigAmplitude = Number.isFinite(options.rigAmplitude) ? Number(options.rigAmplitude) : 0.35;
+  const defaultWipeProgress = Number.isFinite(options.wipeProgress) ? Number(options.wipeProgress) : -1;
+
+  const readCssNumber = (prop: string): number | undefined => {
+    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return undefined;
+    const readFrom = (target: Element | null | undefined): string => {
+      if (!target) return '';
+      try {
+        return window.getComputedStyle(target)?.getPropertyValue?.(prop)?.trim() || '';
+      } catch {
+        return '';
+      }
+    };
+    const raw = readFrom(host) || readFrom(typeof document !== 'undefined' ? document.documentElement : null);
+    if (!raw || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return undefined;
+    const n = Number.parseFloat(raw);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  const readDataNumber = (key: string): number | undefined => {
+    const raw = host.dataset?.[key];
+    if (raw === undefined || raw === '') return undefined;
+    const n = Number.parseFloat(raw);
+    return Number.isFinite(n) ? n : undefined;
+  };
 
   let colorA = resolveTokenRgb(host, options.colorA || '--color-page', [0.07, 0.07, 0.09]);
   let colorB = resolveTokenRgb(host, options.colorB || '--color-surface', [0.14, 0.14, 0.17]);
   let colorAccent = resolveTokenRgb(host, options.colorAccent || '--color-action', [0.76, 0.48, 0.28]);
   let parallaxScale = 1;
+  let activeSpeed = defaultSpeed;
+  let activeIntensity = defaultIntensity;
+  let activeRigAmplitude = defaultRigAmplitude;
+  let activeWipeProgress = defaultWipeProgress;
 
   const refreshTokens = () => {
     colorA = resolveTokenRgb(host, options.colorA || '--color-page', [0.07, 0.07, 0.09]);
@@ -766,8 +865,40 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       window.getComputedStyle(document.documentElement).getPropertyValue('--motion-parallax').trim(),
     );
     parallaxScale = Number.isFinite(rawParallax) ? Math.min(3, Math.max(0, rawParallax)) : 1;
+    activeSpeed = readCssNumber('--shader-speed') ?? readDataNumber('shaderSpeed') ?? defaultSpeed;
+    activeIntensity = readCssNumber('--shader-intensity') ?? readDataNumber('shaderIntensity') ?? defaultIntensity;
+    activeRigAmplitude =
+      readCssNumber('--shader-rig-amplitude') ?? readDataNumber('shaderRigAmplitude') ?? defaultRigAmplitude;
+    activeWipeProgress = readCssNumber('--shader-wipe') ?? readDataNumber('shaderWipe') ?? defaultWipeProgress;
   };
   refreshTokens();
+
+  let activePreset: ShaderPresetName = preset;
+  const resolveLivePreset = (): ShaderPresetName => {
+    const raw = host.dataset?.shaderPreset;
+    return raw && raw in SHADER_PRESETS ? (raw as ShaderPresetName) : preset;
+  };
+  const applyPreset = (nextPresetName: string | undefined) => {
+    if (options.fragment && options.fragment.trim()) return;
+    const target: ShaderPresetName =
+      nextPresetName && nextPresetName in SHADER_PRESETS ? (nextPresetName as ShaderPresetName) : preset;
+    if (target === activePreset || !gpu || gpu.disposed || contextLost) return;
+    const nextFrag = SHADER_PRESETS[target];
+    const nextNeeds300 = nextFrag.trimStart().startsWith('#version 300 es');
+    const nextVert = nextNeeds300 ? VERTEX_300 : VERTEX_100;
+    const nextCompiled = compileProgram(gl, nextVert, nextFrag);
+    if (!nextCompiled) return;
+    if (gpu.compiled) {
+      gl.deleteProgram(gpu.compiled.program);
+      gl.deleteShader(gpu.compiled.vs);
+      gl.deleteShader(gpu.compiled.fs);
+    }
+    gpu.compiled = nextCompiled;
+    gpu.vertexSrc = nextVert;
+    gpu.fragmentSrc = nextFrag;
+    activePreset = target;
+    setupGeometry();
+  };
 
   let width = 1;
   let height = 1;
@@ -799,9 +930,49 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   let contextLost = initialContextLost;
   let hostDetached = false;
 
-  const drawFrame = (dtSec: number) => {
-    if (hostDetached || contextLost || !gpu?.compiled) return;
-    gpu.elapsed += dtSec * baseSpeed;
+  interface ShaderRedrawDetail {
+    time?: number;
+    scroll?: number;
+    preset?: string;
+    wipeProgress?: number;
+    rigAmplitude?: number;
+    intensity?: number;
+    speed?: number;
+  }
+
+  const drawFrame = (dtSec: number, overrides?: ShaderRedrawDetail | null) => {
+    if (hostDetached || contextLost || !gpu?.compiled || gpu.disposed) return;
+    const effectiveSpeed = Number.isFinite(overrides?.speed) ? Number(overrides!.speed) : activeSpeed;
+    const effectiveIntensity = Number.isFinite(overrides?.intensity)
+      ? Number(overrides!.intensity)
+      : activeIntensity;
+    const effectiveRigAmplitude = Number.isFinite(overrides?.rigAmplitude)
+      ? Number(overrides!.rigAmplitude)
+      : activeRigAmplitude;
+    const effectiveWipeProgress = Number.isFinite(overrides?.wipeProgress)
+      ? Number(overrides!.wipeProgress)
+      : activeWipeProgress;
+    let resolvedWipeProgress = effectiveWipeProgress;
+    if (
+      activePreset === 'wipe'
+      && effectiveWipeProgress < 0
+      && !Number.isFinite(overrides?.scroll)
+      && typeof host.getBoundingClientRect === 'function'
+    ) {
+      const vh = Math.max(1, window.innerHeight || 900);
+      const rect = host.getBoundingClientRect();
+      if (rect && Number.isFinite(rect.top) && rect.height > 0) {
+        if (hasImage) {
+          const startY = vh * 1.02;
+          const endY = vh * 0.42;
+          resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
+        } else {
+          resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height)));
+        }
+      }
+    }
+
+    gpu.elapsed += dtSec * effectiveSpeed;
     gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
     gpu.ptrY += (targetPtrY - gpu.ptrY) * 0.08;
     ptrVelocity += (targetPtrVel - ptrVelocity) * 0.14;
@@ -809,15 +980,21 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     velocity += (targetVelocity - velocity) * 0.12;
     targetVelocity *= 0.92;
 
+    const effectiveTime = Number.isFinite(overrides?.time) ? Number(overrides!.time) : gpu.elapsed;
+    const effectiveScroll = Number.isFinite(overrides?.scroll) ? Number(overrides!.scroll) : scrollProgress;
+
     const p = gpu.compiled.program;
     gl.useProgram(p);
-    gl.uniform1f(gl.getUniformLocation(p, 'u_time'), gpu.elapsed);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_time'), effectiveTime);
     gl.uniform2f(gl.getUniformLocation(p, 'u_resolution'), width, height);
     gl.uniform2f(gl.getUniformLocation(p, 'u_pointer'), gpu.ptrX, gpu.ptrY);
     gl.uniform1f(gl.getUniformLocation(p, 'u_pointer_velocity'), ptrVelocity);
-    gl.uniform1f(gl.getUniformLocation(p, 'u_scroll'), scrollProgress);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_scroll'), effectiveScroll);
     gl.uniform1f(gl.getUniformLocation(p, 'u_velocity'), velocity);
-    gl.uniform1f(gl.getUniformLocation(p, 'u_intensity'), baseIntensity * parallaxScale);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_intensity'), effectiveIntensity * parallaxScale);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_speed'), effectiveSpeed);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_rig_amplitude'), effectiveRigAmplitude);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_wipe_progress'), resolvedWipeProgress);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_a'), colorA[0], colorA[1], colorA[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_b'), colorB[0], colorB[1], colorB[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_accent'), colorAccent[0], colorAccent[1], colorAccent[2]);
@@ -967,15 +1144,24 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   bindPersistedSwapGuard();
 
+  const onShaderRedraw = (event?: Event) => {
+    if (hostDetached || gpu?.disposed) return;
+    const detail = (event as CustomEvent<ShaderRedrawDetail | null> | undefined)?.detail;
+    refreshTokens();
+    const requestedPreset =
+      detail && typeof detail.preset === 'string' && detail.preset in SHADER_PRESETS
+        ? detail.preset
+        : resolveLivePreset();
+    applyPreset(requestedPreset);
+    syncSize();
+    syncPosterTexture();
+    drawFrame(0, detail ?? undefined);
+  };
+
   if (reducedMotion) {
-    const onReducedRedraw = () => {
-      syncSize();
-      syncPosterTexture();
-      drawFrame(0);
-    };
-    window.addEventListener('baseline:shader-redraw', onReducedRedraw);
+    window.addEventListener('baseline:shader-redraw', onShaderRedraw);
     return () => {
-      window.removeEventListener?.('baseline:shader-redraw', onReducedRedraw);
+      window.removeEventListener?.('baseline:shader-redraw', onShaderRedraw);
       if (!options.persist) {
         gpu?.disposeGpu();
       }
@@ -985,11 +1171,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   let liveReduced = Boolean(reducedMotion);
   let externallyPaused = Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
   const shouldAnimate = () =>
-    !liveReduced && !externallyPaused && !hostDetached && !contextLost && inView && document.visibilityState !== 'hidden';
+    !liveReduced && !externallyPaused && !hostDetached && !contextLost && !gpu?.disposed && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
     if (!shouldAnimate()) return;
+    const livePreset = resolveLivePreset();
+    if (activePreset !== livePreset) {
+      applyPreset(livePreset);
+    }
     const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
     drawFrame(dt);
@@ -1098,11 +1288,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   window.addEventListener(
     'baseline:shader-redraw',
-    () => {
-      syncSize();
-      syncPosterTexture();
-      drawFrame(0);
-    },
+    onShaderRedraw,
     { signal: activeSignal },
   );
 
@@ -1114,6 +1300,13 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       'change',
       () => {
         liveReduced = rmMedia.matches;
+        if (liveReduced && hasImage) {
+          delete host.dataset.shaderTextureReady;
+          host.dataset.shaderReduced = 'static';
+        } else {
+          delete host.dataset.shaderReduced;
+          if (hasImage) syncPosterTexture();
+        }
         updateLoop();
       },
       { signal: activeSignal },
@@ -1124,6 +1317,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     'webglcontextlost',
     (event) => {
       event.preventDefault();
+      if (gpu?.disposed) return;
       contextLost = true;
       if (gpu) {
         gpu.texture = null;
@@ -1139,7 +1333,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   canvas.addEventListener(
     'webglcontextrestored',
     () => {
-      if (!gpu) return;
+      if (!gpu || gpu.disposed || hostDetached) return;
       contextLost = false;
       gpu.compiled = compileProgram(gl, gpu.vertexSrc, gpu.fragmentSrc);
       gpu.buffer = gl.createBuffer();

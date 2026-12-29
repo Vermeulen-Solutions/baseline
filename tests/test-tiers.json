@@ -371,6 +371,10 @@
     "tier": "unit",
     "reason": "Portable rendered UI audit: argument guards, sitemap/index parsing, template sampling, hover targets, header row counting, breakpoint widths, cover-crop, decoration and empty-band geometry, progress lines and issue aggregation; the fixture-page browser run is opt-in (BASELINE_UI_BROWSER_TESTS=1)"
   },
+  "blank-screen.test.mjs": {
+    "tier": "unit",
+    "reason": "Synthetic PNG buffer tests for analyzeScreenshotVariance and DEFAULT_BLANK_STDEV_THRESHOLD (solid blank screens vs sparse minimalist hero and normal multi-tone luminance)"
+  },
   "cms-roundtrip.test.mjs": {
     "tier": "unit",
     "reason": "CMS save-and-reload guards (loopback origin, copy outside the project), check parsing, edit-target and text extraction, isolation proof on throwaway files; no server or database opened"

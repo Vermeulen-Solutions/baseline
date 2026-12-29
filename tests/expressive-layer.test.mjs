@@ -49,7 +49,7 @@ test('every scroll-driven effect sits inside reduced-motion and feature guards',
 
 test('the layer is opt-in: every rule needs an attribute or class a page adds', () => {
   const rules = [...css.matchAll(/^\t([^@\s/}][^{}]*)\{/gm)].map((match) => match[1].trim());
-  const optIn = /\.bleed|\.display-fit|\.curtain-stack|data-curtain-stack|\.aperture-expand|data-aperture-expand|\.ground-shift|data-ground-shift|data-shape|data-tone|data-reveal|data-scroll|data-transition-style|data-arrive|\.arrive|^:root$|:root:has\(\.bleed\)/;
+  const optIn = /\.bleed|\.display-fit|\.curtain-stack|data-curtain-stack|\.aperture-expand|data-aperture-expand|\.ground-shift|data-ground-shift|data-shader-surface|data-shape|data-tone|data-reveal|data-scroll|data-transition-style|data-arrive|\.arrive|^:root$|:root:has\(\.bleed\)/;
   for (const selector of rules) {
     if (/^(from|to|\d)/.test(selector)) continue;
     assert.match(selector, optIn, `rule "${selector}" applies only after a page opts in`);

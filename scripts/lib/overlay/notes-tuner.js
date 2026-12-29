@@ -112,7 +112,7 @@
         const parsedLerp = Number(rawNum);
         if (Number.isFinite(parsedLerp)) window.smoothScroll.options.lerp = parsedLerp;
       }
-      if (ctrl.property.startsWith('--motion-') || ctrl.property === '--lenis-lerp') {
+      if (ctrl.property.startsWith('--motion-') || ctrl.property === '--lenis-lerp' || ctrl.property.startsWith('--shader-')) {
         try {
           window.dispatchEvent(
             new CustomEvent('baseline:tune', {
@@ -120,6 +120,9 @@
             }),
           );
         } catch {}
+      }
+      if (ctrl.property.startsWith('--shader-')) {
+        try { window.dispatchEvent(new CustomEvent('baseline:shader-redraw')); } catch {}
       }
       this._syncTunerFooter();
       this._scheduleLayout();
@@ -211,9 +214,16 @@
         this.els.tunerBody.appendChild(hint);
       }
 
-      if (rootTokens.length) {
-        this.els.tunerBody.appendChild(this._renderTunerSection('Tokens (:root)', rootTokens));
-      } else if (!manifest.length) {
+      const shaderTokens = rootTokens.filter((t) => t.group === 'shader');
+      const generalRootTokens = rootTokens.filter((t) => t.group !== 'shader');
+
+      if (shaderTokens.length) {
+        this.els.tunerBody.appendChild(this._renderTunerSection('Shader', shaderTokens));
+      }
+
+      if (generalRootTokens.length) {
+        this.els.tunerBody.appendChild(this._renderTunerSection('Tokens (:root)', generalRootTokens));
+      } else if (!manifest.length && !shaderTokens.length) {
         const empty = document.createElement('div');
         empty.className = 'tuner__empty';
         empty.textContent = 'No numeric :root tokens found in same-origin stylesheets.';
@@ -225,14 +235,21 @@
 
     _resetTuner() {
       let hadMotionEdit = false;
+      let hadShaderEdit = false;
       for (const entry of this._tunerEdits.values()) {
         if (entry.property.startsWith('--motion-') || entry.property === '--lenis-lerp') hadMotionEdit = true;
+        if (entry.property.startsWith('--shader-')) hadShaderEdit = true;
         try { entry.restore(); } catch {}
       }
       this._tunerEdits.clear();
-      if (hadMotionEdit) {
+      if (hadMotionEdit || hadShaderEdit) {
         try {
           window.dispatchEvent(new CustomEvent('baseline:tune', { detail: { reset: true } }));
+        } catch {}
+      }
+      if (hadShaderEdit) {
+        try {
+          window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
         } catch {}
       }
       this._renderTuner();

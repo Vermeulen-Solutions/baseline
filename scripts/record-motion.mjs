@@ -36,6 +36,7 @@ export function parseArgs(argv) {
     navigate: null,
     back: false,
     wheel: false,
+    path: null,
     skip: 0,
     skipSet: false,
     filmstrip: null,
@@ -50,6 +51,7 @@ export function parseArgs(argv) {
     else if (flag === '--filmstrip') out.filmstrip = msysToNative(value());
     else if (flag === '--filmstrip-frames') out.filmstripFrames = Number(value());
     else if (flag === '--wheel') out.wheel = true;
+    else if (flag === '--path') out.path = value().trim();
     else if (flag === '--skip') { out.skip = Number(value()); out.skipSet = true; }
     else if (flag === '--css') out.css = value().split(',').map(s => msysToNative(s.trim())).filter(Boolean);
     else if (flag === '--click') out.click = value().split(',').map(s => s.trim()).filter(Boolean);
@@ -69,16 +71,109 @@ export function parseArgs(argv) {
   for (const file of out.css) if (!existsSync(file)) throw Error(`--css file not found: ${file}`);
   if (!(out.seconds > 0 && out.seconds <= 30)) throw Error('--seconds must be between 0 and 30');
   if (out.back && !out.navigate) throw Error('--back needs --navigate: it returns from the page the clip navigated to');
+  if (out.wheel && out.path) throw Error('Cannot combine --path with --wheel');
+  if (out.path !== null) parsePathSpec(out.path);
   if (!(out.speed >= 0.25 && out.speed <= 16)) throw Error('--speed must be between 0.25 and 16');
   if (out.skipSet && (!Number.isFinite(out.skip) || out.skip < 0 || out.skip > 30)) throw Error('--skip must be a number between 0 and 30');
   if (!Number.isInteger(out.filmstripFrames) || out.filmstripFrames < 2 || out.filmstripFrames > 24) throw Error('--filmstrip-frames must be an integer between 2 and 24');
   for (const key of ['width', 'height', 'fps', 'gifWidth', 'scroll']) if (!Number.isInteger(out[key]) || out[key] < 0) throw Error(`--${key} must be a non-negative integer`);
   if (!out.skipSet) {
-    // Opening arrivals (top of page, no pre-scroll/click/navigation) and --wheel sweeps start at 0s.
+    // Opening arrivals (top of page, no pre-scroll/click/navigation), --wheel, and --path start at 0s.
     const isOpeningArrival = out.scroll === 0 && !out.navigate && out.click.length === 0;
-    out.skip = (out.wheel || isOpeningArrival) ? 0 : 0.8;
+    out.skip = (out.wheel || out.path || isOpeningArrival) ? 0 : 0.8;
   }
   return out;
+}
+
+export function parsePathSpec(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw Error('--path requires a preset ("linear" | "scrub"), progress list ("0,25,60,100"), or keyframes ("0:0,50:40,100:100").');
+  }
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'linear') return [{ t: 0, pct: 0 }, { t: 1, pct: 100 }];
+  if (clean === 'scrub') return [{ t: 0, pct: 0 }, { t: 0.25, pct: 25 }, { t: 0.5, pct: 50 }, { t: 0.75, pct: 75 }, { t: 1, pct: 100 }];
+
+  const parts = raw.split(',').map(s => s.trim());
+  if (parts.length < 2 || parts.some(p => !p)) {
+    throw Error(`Invalid --path "${raw}": provide at least two comma-separated stops.`);
+  }
+  const hasColon = parts.some(p => p.includes(':'));
+  if (hasColon && !parts.every(p => p.includes(':'))) {
+    throw Error(`Invalid --path "${raw}": cannot mix plain percentages with timePct:scrollPct keyframes.`);
+  }
+
+  if (!hasColon) {
+    const stops = parts.map((token, index) => {
+      if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
+        throw Error(`Invalid --path percentage "${token}".`);
+      }
+      const pct = Number(token);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+        throw Error(`Invalid --path percentage "${token}": must be between 0 and 100.`);
+      }
+      return { t: +(index / (parts.length - 1)).toFixed(6), pct };
+    });
+    return stops;
+  }
+
+  const keyframes = parts.map((token) => {
+    const pair = token.split(':').map(s => s.trim());
+    if (pair.length !== 2 || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(pair[0]) || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(pair[1])) {
+      throw Error(`Invalid --path keyframe "${token}": expected timePct:scrollPct.`);
+    }
+    const timePct = Number(pair[0]);
+    const scrollPct = Number(pair[1]);
+    if (!Number.isFinite(timePct) || timePct < 0 || timePct > 100 || !Number.isFinite(scrollPct) || scrollPct < 0 || scrollPct > 100) {
+      throw Error(`Invalid --path keyframe "${token}": values must be between 0 and 100.`);
+    }
+    return { t: +(timePct / 100).toFixed(6), pct: scrollPct };
+  });
+
+  keyframes.sort((a, b) => a.t - b.t);
+  for (let i = 1; i < keyframes.length; i += 1) {
+    if (keyframes[i].t === keyframes[i - 1].t && keyframes[i].pct !== keyframes[i - 1].pct) {
+      throw Error(`Invalid --path "${raw}": conflicting scroll values at t=${Math.round(keyframes[i].t * 100)}%.`);
+    }
+  }
+  return keyframes;
+}
+
+export function computeSteppedPathStops(spec, { totalFrames, seconds = 1 } = {}) {
+  const keyframes = typeof spec === 'string' ? parsePathSpec(spec) : spec;
+  if (!Array.isArray(keyframes) || keyframes.length < 2) {
+    throw Error('Path stops require at least two keyframes.');
+  }
+  const frames = Math.max(2, Math.round(Number(totalFrames) || 2));
+  const durationSec = Number.isFinite(Number(seconds)) && Number(seconds) > 0 ? Number(seconds) : 1;
+  const stops = [];
+  for (let frame = 0; frame < frames; frame += 1) {
+    const t = frame / (frames - 1);
+    let pct;
+    if (t <= keyframes[0].t) {
+      pct = keyframes[0].pct;
+    } else if (t >= keyframes[keyframes.length - 1].t) {
+      pct = keyframes[keyframes.length - 1].pct;
+    } else {
+      pct = keyframes[keyframes.length - 1].pct;
+      for (let i = 0; i < keyframes.length - 1; i += 1) {
+        const k0 = keyframes[i];
+        const k1 = keyframes[i + 1];
+        if (t >= k0.t && t <= k1.t) {
+          const span = k1.t - k0.t;
+          const u = span > 0 ? (t - k0.t) / span : 0;
+          pct = k0.pct + (k1.pct - k0.pct) * u;
+          break;
+        }
+      }
+    }
+    stops.push({
+      frame,
+      t: +t.toFixed(6),
+      timeSec: +(t * durationSec).toFixed(4),
+      progressPct: +pct.toFixed(3),
+    });
+  }
+  return stops;
 }
 
 export function ffmpegArgs(input, output, { fps, gifWidth, skip = 0.8, seconds }) {
@@ -238,7 +333,28 @@ async function scalePlaybackSpeed(context, page, speed) {
   }, speed);
 }
 
-async function record(options) {
+export async function record(rawOptions) {
+  const options = {
+    route: '/',
+    width: 1280,
+    height: 720,
+    seconds: 6,
+    speed: 1,
+    scroll: 0,
+    fps: 12,
+    gifWidth: 720,
+    css: [],
+    click: [],
+    navigate: null,
+    back: false,
+    wheel: false,
+    path: null,
+    skip: 0,
+    filmstrip: null,
+    filmstripFrames: 8,
+    ...rawOptions,
+  };
+  if (options.base) options.base = await reachableBase(options.base);
   const { createRequire } = await import('node:module');
   let chromium;
   for (const base of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { ({ chromium } = createRequire(base)('@playwright/test')); break; } catch {} }
@@ -246,9 +362,10 @@ async function record(options) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'record-motion-'));
   const browser = await chromium.launch();
   try {
+    const steppedMode = Boolean(options.path);
     const contextOpts = {
       viewport: { width: options.width, height: options.height },
-      ...(options.out ? { recordVideo: { dir, size: { width: options.width, height: options.height } } } : {}),
+      ...(options.out && !steppedMode ? { recordVideo: { dir, size: { width: options.width, height: options.height } } } : {}),
     };
     const context = await browser.newContext(contextOpts);
     const page = await context.newPage();
@@ -257,7 +374,7 @@ async function record(options) {
     for (const selector of options.click) { const target = page.locator(selector).first(); if (await target.count()) await target.click(); }
     await scalePlaybackSpeed(context, page, options.speed);
 
-    if (options.scroll > 0) {
+    if (options.scroll > 0 && !steppedMode) {
       await page.evaluate(y => window.scrollTo({ top: y, left: 0, behavior: 'instant' }), options.scroll);
     }
 
@@ -285,7 +402,68 @@ async function record(options) {
       if (options.back) { await page.waitForTimeout(2000); await page.goBack(); }
     }
 
-    if (options.wheel) {
+    let steppedFrameCount = 0;
+    const framesDir = path.join(dir, 'frames');
+    if (steppedMode) {
+      const totalFrames = Math.max(2, Math.round(options.fps * options.seconds));
+      const stops = computeSteppedPathStops(options.path, { totalFrames, seconds: options.seconds });
+      mkdirSync(framesDir, { recursive: true });
+
+      const captureIndices = new Set();
+      if (wantStrip) {
+        for (let k = 0; k < stripCount; k += 1) {
+          captureIndices.add(Math.round((k / (stripCount - 1)) * (totalFrames - 1)));
+        }
+      }
+
+      // Freeze wall-clock drift so every frame seeks deterministically to its exact timestamp.
+      await page.evaluate(() => {
+        window.__baselineMotion?.gsap?.globalTimeline?.pause?.();
+        window.gsap?.globalTimeline?.pause?.();
+        if (typeof document.getAnimations === 'function') {
+          for (const anim of document.getAnimations()) {
+            try { anim.pause(); } catch {}
+          }
+        }
+      });
+
+      for (const stop of stops) {
+        const scrollY = await page.evaluate(({ progressPct, timeSec }) => {
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const targetY = maxScroll * (progressPct / 100);
+          window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+          window.__baselineMotion?.gsap?.globalTimeline?.time?.(timeSec);
+          window.gsap?.globalTimeline?.time?.(timeSec);
+          window.__baselineMotion?.ScrollTrigger?.update?.();
+          window.ScrollTrigger?.update?.();
+          if (typeof document.getAnimations === 'function') {
+            for (const anim of document.getAnimations()) {
+              try {
+                const timing = anim.effect?.getTiming?.();
+                const dur = timing?.duration;
+                const endTime = anim.effect?.getComputedTiming?.()?.endTime;
+                const hasFiniteDuration = dur !== 'auto' && Number.isFinite(Number(endTime)) && Number(endTime) > 0;
+                if (hasFiniteDuration) {
+                  anim.currentTime = timeSec * 1000;
+                }
+              } catch {}
+            }
+          }
+          window.dispatchEvent(new CustomEvent('baseline:shader-redraw', {
+            detail: { time: timeSec, scroll: progressPct / 100 },
+          }));
+          return Math.round(window.scrollY);
+        }, { progressPct: stop.progressPct, timeSec: stop.timeSec });
+
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const buffer = await page.screenshot({ type: 'png', animations: 'allow' });
+        writeFileSync(path.join(framesDir, `frame-${String(stop.frame + 1).padStart(5, '0')}.png`), buffer);
+        steppedFrameCount += 1;
+        if (captureIndices.has(stop.frame)) {
+          filmstripShots.push({ label: `${Math.round(stop.progressPct)}% · t=${stop.timeSec.toFixed(2)}s · y=${scrollY}px`, buffer });
+        }
+      }
+    } else if (options.wheel) {
       await page.mouse.move(Math.round(options.width / 2), Math.round(options.height / 2));
       const maxScroll = await page.evaluate(() => Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
       const startY = await page.evaluate(() => window.scrollY);
@@ -327,7 +505,7 @@ async function record(options) {
     await context.close();
 
     if (wantStrip && filmstripShots.length > 0) {
-      const modeLabel = options.wheel ? 'wheel sweep' : `${options.seconds}s capture`;
+      const modeLabel = steppedMode ? `stepped path (${options.path})` : (options.wheel ? 'wheel sweep' : `${options.seconds}s capture`);
       const speedLabel = options.speed !== 1 ? ` · ${options.speed}x` : '';
       await renderFilmstripPng(browser, filmstripShots, {
         title: `${options.route} (${options.width}x${options.height}, ${modeLabel}${speedLabel})`,
@@ -341,9 +519,76 @@ async function record(options) {
       return { out: options.filmstrip, format: 'filmstrip', filmstrip: options.filmstrip, frames: filmstripShots.length };
     }
 
+    mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
+
+    if (steppedMode) {
+      const framePattern = path.join(framesDir, 'frame-%05d.png');
+      const partOut = partPathFor(options.out);
+      const wantMp4 = /\.mp4$/i.test(options.out);
+      const wantGif = /\.gif$/i.test(options.out);
+      const encodeFps = wantMp4 && !options.fpsSet ? Math.max(12, options.fps) : options.fps;
+      let encodeArgs;
+      if (wantGif) {
+        encodeArgs = ['-y', '-loglevel', 'error', '-framerate', String(encodeFps), '-i', framePattern,
+          '-vf', `fps=${encodeFps},scale=${options.gifWidth}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer`, partOut];
+      } else if (wantMp4) {
+        encodeArgs = ['-y', '-loglevel', 'error', '-framerate', String(encodeFps), '-i', framePattern,
+          '-vf', `fps=${encodeFps},scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', '-an', partOut];
+      } else {
+        encodeArgs = ['-y', '-loglevel', 'error', '-framerate', String(encodeFps), '-i', framePattern,
+          '-vf', `fps=${encodeFps},scale=trunc(iw/2)*2:trunc(ih/2)*2`,
+          '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-b:v', '0', '-crf', '30', '-an', partOut];
+      }
+      const ffmpeg = spawnSync('ffmpeg', encodeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+      if (ffmpeg.error || ffmpeg.status !== 0) {
+        try { if (existsSync(partOut)) unlinkSync(partOut); } catch {}
+        const fallbackStrip = wantStrip ? options.filmstrip : options.out.replace(/\.(gif|mp4|webm)$/i, '.png');
+        if (!wantStrip) {
+          const indices = [];
+          const count = Math.min(options.filmstripFrames, steppedFrameCount);
+          for (let k = 0; k < count; k += 1) {
+            indices.push(Math.round((k / Math.max(1, count - 1)) * (steppedFrameCount - 1)));
+          }
+          const fallbackShots = indices.map((idx) => ({
+            label: `frame ${idx + 1}/${steppedFrameCount}`,
+            buffer: readFileSync(path.join(framesDir, `frame-${String(idx + 1).padStart(5, '0')}.png`)),
+          }));
+          await renderFilmstripPng(browser, fallbackShots, {
+            title: `${options.route} (${options.width}x${options.height}, stepped path ${options.path})`,
+            outPath: fallbackStrip,
+            viewportWidth: options.width,
+            viewportHeight: options.height,
+          });
+        }
+        const fmt = wantMp4 ? 'MP4' : wantGif ? 'GIF' : 'WebM';
+        return {
+          out: fallbackStrip,
+          format: 'filmstrip',
+          frames: steppedFrameCount,
+          ...(wantStrip ? { filmstrip: options.filmstrip } : {}),
+          note: `ffmpeg was not available or failed; wrote a stepped PNG filmstrip instead. Install ffmpeg to encode ${fmt}.`,
+        };
+      }
+      const probe = probeOutput(partOut);
+      if (!probe.verified && !probe.skipped) {
+        try { if (existsSync(partOut)) unlinkSync(partOut); } catch {}
+        throw Error(probe.reason);
+      }
+      renameSync(partOut, options.out);
+      const format = wantMp4 ? 'mp4' : wantGif ? 'gif' : 'webm';
+      return {
+        out: options.out,
+        format,
+        probe,
+        frames: steppedFrameCount,
+        ...(wantStrip ? { filmstrip: options.filmstrip } : {}),
+        ...(probe.skipped ? { note: probe.reason } : {}),
+      };
+    }
+
     const video = readdirSync(dir).find(f => f.endsWith('.webm'));
     if (!video) throw Error('No recording was produced');
-    mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
     const webm = path.join(dir, video);
     if (/\.webm$/i.test(options.out)) {
       moveFileAtomically(webm, options.out);
@@ -374,11 +619,13 @@ async function record(options) {
   } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 
+export const recordMotion = record;
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
     if (!options.help && options.base) options.base = await reachableBase(options.base);
-    if (options.help) console.log('Usage: record:motion -- --base <origin> --route / [--out clip.<gif|mp4|webm>] [--filmstrip strip.png] [--filmstrip-frames 8] [--wheel] [--skip 0] [--css overlay.css] [--click selector] [--navigate a-selector [--back]] [--speed 4] [--seconds 6] [--scroll 0] [--width 1280 --height 720] [--fps 12 --gif-width 720]\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when the route is "/".');
+    if (options.help) console.log('Usage: record:motion -- --base <origin> --route / [--out clip.<gif|mp4|webm>] [--filmstrip strip.png] [--filmstrip-frames 8] [--wheel | --path <linear|scrub|0,25,60,100|0:0,50:40,100:100>] [--skip 0] [--css overlay.css] [--click selector] [--navigate a-selector [--back]] [--speed 4] [--seconds 6] [--scroll 0] [--width 1280 --height 720] [--fps 12 --gif-width 720]\nGit Bash: prefix with MSYS_NO_PATHCONV=1 when the route is "/".');
     else {
       const result = await record(options);
       console.log(`${result.format}: ${result.out}${result.filmstrip && result.format !== 'filmstrip' ? `\nfilmstrip: ${result.filmstrip}` : ''}${options.speed !== 1 ? ` (animations ${options.speed}x faster: label the clip)` : ''}${result.note ? `\n${result.note}` : ''}`);

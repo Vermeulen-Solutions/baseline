@@ -113,9 +113,10 @@
     syncScrubberDisplay();
     if (broadcast) {
       const ratio = scrubberPct / 100;
+      const time = Math.round(scrubberPct * 0.06 * 1000) / 1000;
       const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
       for (const f of targets) {
-        postToFrame(f, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio });
+        postToFrame(f, { type: 'baseline-review:cmd', action: 'scroll-ratio', ratio, time });
       }
     }
   };
@@ -242,6 +243,7 @@
           progressPct: pct,
           speed: scrubberMotionSpeed,
           paused: scrubberMotionPaused,
+          ...(stops.length ? { pathSpec: stops.map((s) => s.progressPct).join(',') } : {}),
           ...(tier ? { motionTier: tier } : {}),
           ...(sec?.selector ? { sectionSelector: sec.selector } : {}),
           ...(sec?.label ? { sectionLabel: sec.label } : {}),

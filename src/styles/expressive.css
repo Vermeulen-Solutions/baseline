@@ -673,4 +673,21 @@
 			translate: 0 0.75rem;
 		}
 	}
+
+	/* Optional ShaderSurface recipes: scoped unitless custom properties without touching global.css :root. */
+	:where([data-shader-surface][data-shader-recipe="subtle-rig"]) {
+		--shader-speed: 0.85;
+		--shader-intensity: 0.9;
+		--shader-rig-amplitude: 0.25;
+	}
+
+	:where([data-shader-surface][data-shader-recipe="soft-wipe"]) {
+		--shader-speed: 1;
+		--shader-intensity: 0.85;
+		--shader-wipe: -1;
+	}
+
+	:where(:root:has(#emdash-toolbar)) :where([data-shader-surface][data-shader-has-image="true"] .shader-surface__canvas) {
+		display: none;
+	}
 }

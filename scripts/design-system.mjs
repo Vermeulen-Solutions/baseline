@@ -494,11 +494,12 @@ export function upsertCalibrationRecord(targetPath, css, cssPath = 'src/styles/g
  */
 export function formatArtDirectionRecord(laneId = 'neutral', custom = {}) {
   const lane = laneOf(laneId) ?? AESTHETIC_LANES.neutral;
-  const rec = { ...lane.record, ...custom };
+  const { _laneDefaults, ...overrides } = custom ?? {};
+  const rec = { ...lane.record, ...overrides };
   // The lane's own values are the generic version world building warns against ("archival paper"); a trial's
   // gate passed on them before any direction existed. Marked, check:art-direction --require-* fails until the
   // record is the site's own and the marker is gone.
-  const defaults = Object.keys(custom).length === 0;
+  const defaults = _laneDefaults === true || Object.keys(overrides).length === 0;
   return [
     '## Art Direction Record',
     '',
@@ -1376,7 +1377,13 @@ function main() {
     const recordAt = existing.search(/^## Art Direction Record\s*$/m);
     const recordText = recordAt < 0 ? '' : existing.slice(recordAt).split(/\n(?=## )/)[0];
     if (!writeRecord && /^\s*- \*\*World:\*\*/m.test(recordText)) announce('Kept the site\'s ## Art Direction Record in ' + target + ' (it records a World); --write-record replaces it.');
-    else announce('Wrote ## Art Direction Record to ' + upsertArtDirectionRecord(target,selectedLaneId) + ' with the lane\'s defaults, marked as such: replace them with this site\'s direction (site-art-direction/references/world-building.md); check:art-direction --require-record fails until the marker is gone.');
+    else {
+      const darkCanvasNote = options.darkFirst
+        ? `Dark-first ground (${options.seedCanvas || 'oklch(14% 0.01 250)'}; replace with this site's calibrated dark ground)`
+        : null;
+      const customRec = darkCanvasNote ? { canvas: darkCanvasNote, _laneDefaults: true } : {};
+      announce('Wrote ## Art Direction Record to ' + upsertArtDirectionRecord(target, selectedLaneId, customRec) + ' with the lane\'s defaults, marked as such: replace them with this site\'s direction (site-art-direction/references/world-building.md); check:art-direction --require-record fails until the marker is gone.');
+    }
   }
   if(initClient) {
     const pruned=pruneStarterExceptions('audit/design-gate-exceptions.json');

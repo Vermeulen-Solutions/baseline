@@ -123,3 +123,167 @@ test('bilingual EN and FR microcopy tells flag vague buttons, generic errors, co
   // Trade allow list can suppress a specific vague control label or phrase.
   assert.deepEqual(tells({ lang: 'en', text: 'OK.', controls: ['OK'], allow: ['OK'] }), []);
 });
+
+test('expanded vague control labels strip trailing arrows/punctuation in EN and FR while preserving real verb+object labels', () => {
+  const en = tells({
+    lang: 'en',
+    text: 'Check our pricing.',
+    controls: ['Sign up →', 'Send!', 'Read more ›', 'Get started »', 'Send application', 'Download invoice'],
+  });
+  assert.ok(en.includes('vague control "sign up"'));
+  assert.ok(en.includes('vague control "send"'));
+  assert.ok(en.includes('vague control "read more"'));
+  assert.ok(en.includes('vague control "get started"'));
+  assert.ok(!en.some(t => t.includes('send application') || t.includes('download invoice')));
+
+  const fr = tells({
+    lang: 'fr',
+    text: 'Consulter nos tarifs.',
+    controls: ['Envoyer →', 'Valider', "S'inscrire", 'Lire la suite ›', "Plus d'infos", 'Demander un devis'],
+  });
+  assert.ok(fr.includes('vague control "envoyer"'));
+  assert.ok(fr.includes('vague control "valider"'));
+  assert.ok(fr.includes(`vague control "s'inscrire"`));
+  assert.ok(fr.includes('vague control "lire la suite"'));
+  assert.ok(fr.includes(`vague control "plus d'infos"`));
+  assert.ok(!fr.some(t => t.includes('demander un devis')));
+});
+
+test('headings support both string and { level, text } objects and flag Title Case while skipping acronyms, brands, and copyAllow', () => {
+  const hits = tells({
+    lang: 'en',
+    text: 'Body copy.',
+    headings: [
+      { level: 1, text: 'Build Better Software Faster' },
+      'Guide to the Best Coffee Shops',
+      { level: 2, text: 'How iOS and macOS sync via API and CMS' },
+      'Use sentence case for long technical guides',
+      { level: 2, text: 'Atelier Vermeulen Solutions' },
+    ],
+    allow: ['Atelier Vermeulen Solutions'],
+  });
+  assert.ok(hits.includes('title-case-heading "Build Better Software Faster"'));
+  assert.ok(hits.includes('title-case-heading "Guide to the Best Coffee Shops"'));
+  assert.ok(!hits.some(t => t.includes('How iOS and macOS')));
+  assert.ok(!hits.some(t => t.includes('Use sentence case')));
+  assert.ok(!hits.some(t => t.includes('Atelier Vermeulen Solutions')));
+
+  const frHits = tells({
+    lang: 'fr',
+    text: 'Texte courant.',
+    headings: [
+      { level: 2, text: "L'Atelier du Pain Artisanal" },
+      { level: 2, text: "Côte d'Or Vineyards" },
+      { level: 2, text: 'Les étapes de notre chantier' },
+    ],
+  });
+  assert.ok(frHits.includes(`title-case-heading "L'Atelier du Pain Artisanal"`));
+  assert.ok(frHits.includes(`title-case-heading "Côte d'Or Vineyards"`));
+  assert.ok(!frHits.some(t => t.includes('Les étapes')));
+
+  // Proper-noun entity names in h3+ list items (ampersand, parenthetical, or St./Dr. cues) are not false-flagged.
+  const entityHits = tells({
+    lang: 'en',
+    text: 'Programme list.',
+    headings: [
+      { level: 3, text: 'Klara Tobler & Basel String Consort' },
+      { level: 3, text: 'Lukas Haldimann (Buchla & Ribbon Mics)' },
+      { level: 3, text: 'St. Johann Acoustic Workshop' },
+      { level: 2, text: 'Why Our Concert Hall Matters Most' },
+    ],
+  });
+  assert.ok(!entityHits.some(t => t.includes('Klara Tobler')));
+  assert.ok(!entityHits.some(t => t.includes('Lukas Haldimann')));
+  assert.ok(!entityHits.some(t => t.includes('St. Johann')));
+  assert.ok(entityHits.includes('title-case-heading "Why Our Concert Hall Matters Most"'));
+});
+
+test('sentence-length monotony flags uniform >= 6 sentences and passes varied rhythm', () => {
+  const uniform = [
+    'Our bakery opens early every morning at six.',
+    'Fresh sourdough loaves cool slowly on wooden racks.',
+    'Local farmers deliver organic grain twice each week.',
+    'Customers queue quietly outside before the doors open.',
+    'Every baker shapes dough carefully by hand daily.',
+    'Warm croissants leave the stone oven every hour.',
+  ].join(' ');
+  const uniformHits = tells({ lang: 'en', text: uniform });
+  assert.ok(uniformHits.includes('sentence-monotony 6 uniform sentences'));
+
+  const varied = [
+    'We bake.',
+    'Every morning at five, stone-milled flour from Vaud meets cold spring water in heavy oak troughs before the sun clears the ridge.',
+    'Nothing arrives frozen.',
+    'Our three ovens run on split beech logs cut twenty kilometers north of the shop, giving each dark crust its blistered snap.',
+    'Come early.',
+    'By noon only rye boules remain on the lower shelf beside the espresso grinder.',
+  ].join(' ');
+  assert.deepEqual(tells({ lang: 'en', text: varied }), []);
+});
+
+test('tricolon habit flags repeated staccato triads and paired rhetorical lists in EN and FR', () => {
+  const repeatedStaccato = 'Fast. Simple. Proven. We publish new field notes every Monday morning. Clear. Direct. Honest.';
+  const hits = tells({ lang: 'en', text: repeatedStaccato });
+  assert.ok(hits.includes('tricolon 2 three-part list(s)'));
+
+  const sixStaccato = 'Fast. Simple. Proven. Clear. Direct. Reliable.';
+  assert.ok(tells({ lang: 'en', text: sixStaccato }).includes('tricolon 2 three-part list(s)'));
+
+  const repeatedPaired = 'Built for speed, clarity, and trust. Designed for teams, studios, and founders.';
+  const pairedHits = tells({ lang: 'en', text: repeatedPaired });
+  assert.ok(pairedHits.includes('tricolon 2 three-part list(s)'));
+
+  const frPaired = 'Pensé pour la vitesse, la clarté et la rigueur. Conçu pour les équipes, les ateliers et les artisans.';
+  const frHits = tells({ lang: 'fr', text: frPaired });
+  assert.ok(frHits.includes('tricolon 2 three-part list(s)'));
+
+  const singleAndAllowed = copyTells({
+    lang: 'en',
+    text: 'Built for speed, clarity, and trust. Designed for teams, studios, and founders.',
+    allow: ['Built for speed, clarity, and trust'],
+  });
+  assert.ok(!singleAndAllowed.some(t => t.tell === 'tricolon'));
+});
+
+test('advisory unverified-claim warnings catch EN and accented FR boasts while respecting source cues and copyAllow', () => {
+  const raw = copyTells({
+    lang: 'fr',
+    text: 'Notre solution est inégalée et révolutionnaire, numéro 1 en Europe. Produit garanti à 100 % et 40% plus rapide.',
+  });
+  const advisories = raw.filter(t => t.tell === 'unverified-claim');
+  assert.ok(advisories.length >= 4);
+  assert.ok(advisories.every(a => a.advisory === true));
+  assert.ok(advisories.some(a => a.value === '"inégalée"'));
+  assert.ok(advisories.some(a => a.value === '"révolutionnaire"'));
+  assert.ok(advisories.some(a => a.value === '"numéro 1"'));
+  assert.ok(advisories.some(a => a.value === '"40% plus rapide"'));
+
+  const enRaw = copyTells({
+    lang: 'en',
+    text: 'Rated #1 by our team. Award-winning design with zero downtime. Trusted by 500+ studios.',
+  });
+  const enAdvisories = enRaw.filter(t => t.tell === 'unverified-claim');
+  assert.ok(enAdvisories.some(a => a.value === '"#1"'));
+  assert.ok(enAdvisories.some(a => a.value === '"award-winning"'));
+  assert.ok(enAdvisories.some(a => a.value === '"zero downtime"'));
+  assert.ok(enAdvisories.some(a => a.value === '"trusted by 500+"'));
+
+  // Sourced or year-grounded claims and copyAllow are respected.
+  const sourced = copyTells({
+    lang: 'en',
+    text: 'Our 2025 Red Dot award-winning fixture measured 35% faster in the 2025 study according to ETH.',
+    allow: ['zero downtime'],
+  });
+  assert.deepEqual(sourced.filter(t => t.tell === 'unverified-claim'), []);
+
+  // French plural forms for garanties à 100 % and inégalés/inégalées.
+  const frPlurals = copyTells({
+    lang: 'fr',
+    text: 'Des garanties à 100 % sur nos pièces. Des performances inégalés et des outils inégalées.',
+  });
+  assert.ok(frPlurals.some(t => t.tell === 'unverified-claim' && t.value === '"garanties à 100 %"'));
+  assert.ok(frPlurals.some(t => t.tell === 'slop word' && t.value === '"inégalés"'));
+  assert.ok(frPlurals.some(t => t.tell === 'slop word' && t.value === '"inégalées"'));
+  assert.ok(frPlurals.some(t => t.tell === 'unverified-claim' && t.value === '"inégalés"'));
+  assert.ok(frPlurals.some(t => t.tell === 'unverified-claim' && t.value === '"inégalées"'));
+});

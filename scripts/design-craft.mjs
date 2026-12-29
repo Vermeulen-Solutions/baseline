@@ -10,8 +10,8 @@
 //   npm run design:craft -- iso drawing.json [--static] [--sheet] [--stroke 1] [--out audit/craft/iso]
 //
 // Pure Node for `sign`, `gradient`, and `iso`; Playwright offline canvas lab (zero network) for `ink`, `layout`, and `aperture`.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { randomInt } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
@@ -25,7 +25,14 @@ import { ranked } from './lib/craft/style-random.mjs';
 import { inkScreen } from './lib/craft/ink-screen.mjs';
 import { inkSource } from './lib/craft/ink-source.mjs';
 import { makeStudy } from './lib/craft/layout-engine.mjs';
-import { aperture, buildCheckStrip, estimateEdgeBackground, refineCutout } from './lib/craft/aperture-mask.mjs';
+import {
+  aperture,
+  buildCheckStrip,
+  buildPairStrip,
+  computeCutoutPairDiff,
+  estimateEdgeBackground,
+  refineCutout,
+} from './lib/craft/aperture-mask.mjs';
 import { MATTING_BACKENDS, resolveApertureMatting } from './lib/craft/aperture-matting.mjs';
 import { expose, plateCSS, plateFiles } from './lib/craft/aperture-plate.mjs';
 import { bottle, turnFiles } from './lib/craft/lathe.mjs';
@@ -60,6 +67,7 @@ function usage() {
     '                        [--box l,t,r,b] [--sample x,y] [--level 1-255]',
     '                        [--min 0.01-40] [--fill holes|hull|none] [--omit x,y] [--largest]',
     '                        [--no-defringe] [--no-hole-check] [--contact-shadow] [--shadow-spill]',
+    '                        [--edge-fade [px]] [--pair <dirOrPng>]',
     '                        [--optical-size 64-2048] [--pad 0-0.4] [--no-check-strip]',
     '                        [--alt "..."] [--paper hex] [--out dir] [--json]',
     '  iso <spec.json>       Declarative 2:1 isometric SVG spot illustration (pure Node, no browser)',
@@ -293,12 +301,28 @@ export async function runLayout(args) {
   return { tool: 'layout', folder: written.replaceAll('\\', '/'), studies: result.studies.length, files: ['pairs.jpg', 'layout.json'], json: v.json };
 }
 
+function normalizeApertureArgs(args) {
+  const normalized = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--edge-fade') {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('--') || !/^-?\d+(?:\.\d+)?$/.test(next)) {
+        normalized.push('--edge-fade', '6');
+        continue;
+      }
+    }
+    normalized.push(arg);
+  }
+  return normalized;
+}
+
 export async function runAperture(args, runtimeHooks = {}) {
   const { values: v, positionals } = parseArgs({
-    args,
+    args: normalizeApertureArgs(args),
     allowPositionals: true,
     options: {
-      ...Object.fromEntries(['box', 'mode', 'backend', 'subject', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out', 'optical-size', 'pad'].map((k) => [k, { type: 'string' }])),
+      ...Object.fromEntries(['box', 'mode', 'backend', 'subject', 'sample', 'level', 'min', 'fill', 'alt', 'paper', 'out', 'optical-size', 'pad', 'edge-fade', 'pair'].map((k) => [k, { type: 'string' }])),
       omit: { type: 'string', multiple: true },
       json: { type: 'boolean' },
       largest: { type: 'boolean' },
@@ -330,6 +354,30 @@ export async function runAperture(args, runtimeHooks = {}) {
   const pad = v.pad === undefined ? 0.1 : Number(v.pad);
   if (!Number.isFinite(pad) || pad < 0 || pad > 0.4) {
     throw new Error('Use a number from 0 to 0.4 for --pad.');
+  }
+  const edgeFadePx = v['edge-fade'] === undefined ? 0 : Number(v['edge-fade']);
+  if (!Number.isFinite(edgeFadePx) || edgeFadePx < 0 || edgeFadePx > 32) {
+    throw new Error('Use a number from 0 to 32 for --edge-fade.');
+  }
+  let pairInfo = null;
+  if (v.pair !== undefined) {
+    const resolvedPair = resolve(v.pair);
+    if (!existsSync(resolvedPair)) {
+      throw new Error(`--pair path not found: ${v.pair}`);
+    }
+    const isDir = statSync(resolvedPair).isDirectory();
+    const baselinePngPath = isDir ? join(resolvedPair, 'cutout.png') : resolvedPair;
+    if (!existsSync(baselinePngPath)) {
+      throw new Error(`--pair baseline cutout not found: ${baselinePngPath}`);
+    }
+    const candidateJson = isDir
+      ? join(resolvedPair, 'aperture.json')
+      : (basename(resolvedPair) === 'cutout.png' ? join(dirname(resolvedPair), 'aperture.json') : null);
+    pairInfo = {
+      target: v.pair,
+      baselinePngPath,
+      baselineJsonPath: candidateJson && existsSync(candidateJson) ? candidateJson : null,
+    };
   }
   const parseNums = (raw, size) => {
     const nums = raw.split(',').map(Number);
@@ -473,6 +521,7 @@ export async function runAperture(args, runtimeHooks = {}) {
         shadowSpill: Boolean(v['shadow-spill']),
         opticalSize,
         pad,
+        edgeFadePx,
       },
     );
     const { cutout } = refined;
@@ -480,6 +529,40 @@ export async function runAperture(args, runtimeHooks = {}) {
       Buffer.from(cutout.data.buffer, cutout.data.byteOffset, cutout.data.byteLength),
       { raw: { width: cutout.width, height: cutout.height, channels: 4 } },
     ).png().toBuffer();
+
+    let pairReport = null;
+    if (pairInfo) {
+      const baselineBuf = readFileSync(pairInfo.baselinePngPath);
+      let diffStats;
+      try {
+        diffStats = await computeCutoutPairDiff(baselineBuf, files['cutout.png']);
+      } catch (err) {
+        if (!pairInfo.baselineJsonPath && /dimensions must match/i.test(err?.message || '')) {
+          throw new Error(`${err.message} Pass a previous aperture cutout.png (or output folder), not an uncropped source photo.`);
+        }
+        throw err;
+      }
+      let haloDelta = diffStats.haloDelta;
+      if (pairInfo.baselineJsonPath) {
+        try {
+          const baseMeta = JSON.parse(readFileSync(pairInfo.baselineJsonPath, 'utf8'));
+          const baseHalo = baseMeta?.report?.haloScore;
+          if (Number.isFinite(baseHalo)) {
+            haloDelta = +(refined.haloScore - baseHalo).toFixed(2);
+          }
+        } catch { /* keep pixel-computed haloDelta */ }
+      }
+      files['cutout.pair.png'] = await buildPairStrip(baselineBuf, files['cutout.png'], diffStats);
+      pairReport = {
+        target: pairInfo.target,
+        meanAlphaDiff: diffStats.meanAlphaDiff,
+        changedAlphaPct: diffStats.changedAlphaPct,
+        rmseRgb: diffStats.rmseRgb,
+        haloDelta,
+        pairStrip: 'cutout.pair.png',
+      };
+      data.report.pair = pairReport;
+    }
 
     let checkStrip = null;
     if (!v['no-check-strip']) {
@@ -502,6 +585,7 @@ export async function runAperture(args, runtimeHooks = {}) {
     data.report.haloBefore = refined.haloBefore;
     data.report.holesDetected = refined.holesDetected;
     data.report.highlightsKept = refined.highlightsKept;
+    data.report.edgeFadePx = refined.edgeFadePx;
     if (refined.scale !== null) {
       data.report.opticalSize = opticalSize;
       data.report.opticalScale = refined.scale;
@@ -513,9 +597,13 @@ export async function runAperture(args, runtimeHooks = {}) {
       haloBefore: refined.haloBefore,
       holesDetected: refined.holesDetected,
       highlightsKept: refined.highlightsKept,
+      edgeFadePx: refined.edgeFadePx,
+      ...(pairReport ? { pair: pairReport } : {}),
       checkStrip,
     };
     files['use.txt'] += '\nInspect cutout.check.png on black, mid-grey and white before shipping cutout.png.\n';
+  } else if (pairInfo) {
+    throw new Error('--pair requires a non-empty cutout.png.');
   }
 
   files['aperture.json'] = JSON.stringify({ report: data.report, paper: data.paper, width: data.w, height: data.h, files: Object.keys(files) }, null, 2) + '\n';
@@ -607,7 +695,7 @@ export function runIso(args) {
 
 async function main() {
   const [tool, ...rest] = process.argv.slice(2);
-  if (!tool || tool === '--help' || tool === '-h') {
+  if (!tool || tool === '--help' || tool === '-h' || rest.includes('--help') || rest.includes('-h')) {
     console.log(usage());
     return;
   }

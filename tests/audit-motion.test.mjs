@@ -51,6 +51,8 @@ test('audit:motion CLI argument validation', () => {
   assert.equal(parsed.json, true);
   assert.equal(parsed.out, 'report.json');
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--no-laptop']).laptop, false);
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/']).blankCheck, true);
+  assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--no-blank-check']).blankCheck, false);
   assert.equal(parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--max-raf-p95', '42']).maxRafP95, 42);
   assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--routes', '/', '--max-raf-p95', '0']), /--max-raf-p95/);
   assert.equal(parseArgs(['--help']).help, true);
@@ -465,10 +467,12 @@ test('8. transform-percent-double-offset catches CSS translate(%) + GSAP yPercen
 });
 
 test('evaluateMotionTelemetry aggregates all defect classes and formats reports cleanly', () => {
-  assert.equal(DEFECT_KINDS.length, 17);
+  assert.equal(DEFECT_KINDS.length, 18);
+  assert.ok(DEFECT_KINDS.includes('blank-screen'));
   const glitches = evaluateMotionTelemetry({
     beforeMount: [{ id: 'h1', sig: 'h1', opacity: 1, top: 80 }],
     afterMount: [{ id: 'h1', sig: 'h1', opacity: 0, top: 80 }],
+    blankScreens: [{ kind: 'blank-screen', stage: 'opening-0%', width: 1440, maxStdev: 0.2, meanLuma: 255, blank: true }],
     stickyStages: [
       {
         sig: 'div.z-stage',
@@ -513,6 +517,7 @@ test('evaluateMotionTelemetry aggregates all defect classes and formats reports 
       'hero-fouc-flash',
       'z-sandwich-word-bisection',
       'single-beat-pin',
+      'blank-screen',
       'interactive-filter-stuck',
       'smooth-scroll-conflict',
       'transform-percent-double-offset',
@@ -525,7 +530,7 @@ test('evaluateMotionTelemetry aggregates all defect classes and formats reports 
   );
   assert.ok(glitches.every((g) => g.route === '/work' && g.width === 1440));
   const text = formatMotionReport({ routes: ['/work'], widths: [1440], glitches });
-  assert.match(text, /11 glitches/);
+  assert.match(text, /12 glitches/);
   assert.match(text, /\[hero-fouc-flash\] \/work @ 1440px/);
   assert.match(text, /\[z-sandwich-word-bisection\] \/work @ 1440px/);
   assert.match(text, /\[single-beat-pin\] \/work @ 1440px/);
@@ -872,6 +877,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         ],
         'root <main data-audit-void-ok> is flagged AND does not mask #broken-empty-void, while section-scoped data-audit-void-ok, direct <img>, and aria-hidden <ShaderSurface> pass',
       );
+      assert.equal(report.glitches.some((g) => g.kind === 'blank-screen'), false, 'non-blank page produces zero blank-screen glitches');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

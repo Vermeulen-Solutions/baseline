@@ -80,6 +80,8 @@ When generating or refactoring a landing page, use this concrete sequence as a d
 
 ## High-craft architectural patterns (`src/styles/global.css`)
 
+For interactive software or product showcase stages (`Opening: hero` or a flagship multi-step demo band), read [live-product.md](live-product.md) to pair HTML-first `.ui-specimen` panels and CSS `view()` / ScrollTrigger `--step` drivers with explicit keyboard `role="tablist"` controls, `prefers-reduced-motion: reduce` static panels, and `?_edit` rest-view bypasses (omitting self-referential `<iframe>` loops and fake cursors).
+
 ### 1. 4-Voice Hero with Live-Coded UI Specimen (`.ui-specimen`)
 
 For technical, SaaS, AI, fintech, or B2B sites, build the hero visual as a real HTML/CSS/SVG telemetry or product console instead of using generic stock photography:

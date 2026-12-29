@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
+import { DEFAULT_BLANK_STDEV_THRESHOLD, analyzeScreenshotVariance } from './lib/blank-screen.mjs';
 
 export const DEFAULT_WIDTHS = Object.freeze([1440, 390]);
 
@@ -30,6 +31,7 @@ export const DEFECT_KINDS = Object.freeze([
   'sticky-dead-zone',
   'continuous-text-overlap',
   'blank-stage-hole',
+  'blank-screen',
   'pinned-stage-clip',
   'interactive-filter-stuck',
   'smooth-scroll-conflict',
@@ -57,6 +59,7 @@ export function parseArgs(argv) {
     routes: [],
     widths: [...DEFAULT_WIDTHS],
     laptop: true,
+    blankCheck: true,
     maxRafP95: null,
     json: false,
     out: null,
@@ -74,6 +77,7 @@ export function parseArgs(argv) {
     else if (flag === '--routes') out.routes.push(...value().split(',').map((r) => restoreGitBashRoute(r.trim())).filter(Boolean));
     else if (flag === '--widths') out.widths = value().split(',').map((n) => Number(n.trim()));
     else if (flag === '--no-laptop') out.laptop = false;
+    else if (flag === '--no-blank-check') out.blankCheck = false;
     else if (flag === '--max-raf-p95') {
       const lim = Number(value());
       if (!Number.isFinite(lim) || lim <= 0 || lim > 2000) {
@@ -1085,11 +1089,35 @@ export function detectSingleBeatPin(
   return issues;
 }
 
+export function detectBlankScreen(samples = [], { threshold = DEFAULT_BLANK_STDEV_THRESHOLD } = {}) {
+  const issues = [];
+  for (const entry of Array.isArray(samples) ? samples : []) {
+    if (!entry || entry.blank === false) continue;
+    if (entry.blank !== true && entry.kind !== 'blank-screen') continue;
+    const stage = entry.stage || 'viewport';
+    const maxStdev = Number(entry.maxStdev ?? 0);
+    const meanLuma = Number(entry.meanLuma ?? 0);
+    issues.push({
+      kind: 'blank-screen',
+      target: stage,
+      stage,
+      maxStdev,
+      meanLuma,
+      detail: `Blank viewport at ${stage} (channel max stdev ${maxStdev.toFixed(2)} < ${threshold}, mean luma ${meanLuma.toFixed(1)})`,
+    });
+  }
+  return issues;
+}
+
 export function evaluateMotionTelemetry(
   telemetry = {},
   { route = '/', width = 1440, innerHeight = heightForWidth(width), maxRafP95 = null } = {},
 ) {
   const rafStats = telemetry.rafStats || computeRafStats(telemetry.rafDeltas);
+  const blankInputs = [
+    ...(Array.isArray(telemetry.blankScreens) ? telemetry.blankScreens : []),
+    ...(telemetry.blankScreen ? [telemetry.blankScreen] : []),
+  ];
   const raw = [
     ...detectHeroFoucFlash(telemetry.beforeMount, telemetry.afterMount),
     ...detectTweenConflictSnap({ activeTweens: telemetry.activeTweens, frameSamples: telemetry.frameSamples }),
@@ -1098,6 +1126,7 @@ export function evaluateMotionTelemetry(
     ...detectSingleBeatPin(telemetry.stickyStages),
     ...detectContinuousTextOverlap(telemetry.stageSnapshots),
     ...detectBlankStageHole(telemetry.stageSnapshots),
+    ...detectBlankScreen(blankInputs),
     ...detectPinnedStageClip(telemetry.stageSnapshots),
     ...detectInteractiveFilterStuck(telemetry.filterProbes),
     ...detectSmoothScrollConflict(telemetry.smoothScroll),
@@ -2488,6 +2517,18 @@ export async function auditMotion(options, hooks = {}) {
         await page.waitForTimeout(350);
         await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
 
+        const blankScreens = [];
+        const captureBlankCheck = async (stage) => {
+          if (options.blankCheck === false) return;
+          const shot = await page.screenshot({ type: 'png', animations: 'allow' }).catch(() => null);
+          if (!shot) return;
+          const res = await analyzeScreenshotVariance(shot);
+          if (res.blank) {
+            blankScreens.push({ kind: 'blank-screen', stage, width, maxStdev: res.maxStdev, meanLuma: res.meanLuma, blank: true });
+          }
+        };
+        await captureBlankCheck('opening-0%');
+
         // Pre-scroll interactive Flip filter check (catches ScrollTrigger.batch() items stuck at opacity: 0).
         const filterProbes = width >= 768 ? await probeInteractiveFilters(page) : [];
 
@@ -2621,6 +2662,7 @@ export async function auditMotion(options, hooks = {}) {
         }
 
         const rawTelemetry = await page.evaluate(() => window.__auditMotion?.exportTelemetry?.() || {});
+        await captureBlankCheck('sweep-end');
         if (Array.isArray(rawTelemetry.imagePeaks) && rawTelemetry.imagePeaks.length > 0) {
           // Resolve true decoded pixel bounds for srcset/sizes images (DOM img.naturalWidth is density-normalized by sizes).
           rawTelemetry.imagePeaks = await page.evaluate(
@@ -2680,6 +2722,7 @@ export async function auditMotion(options, hooks = {}) {
             columnVoidStops,
             filterProbes,
             reducedMotionElements,
+            blankScreens,
           },
           { route, width, innerHeight: height, maxRafP95: options.maxRafP95 },
         );
@@ -2796,7 +2839,7 @@ export async function auditMotion(options, hooks = {}) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log('Usage: npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--max-raf-p95 45] [--json] [--out report.json]');
+    console.log('Usage: npm run audit:motion -- --base http://127.0.0.1:4321 --routes /,/about [--widths 1440,390] [--no-blank-check] [--max-raf-p95 45] [--json] [--out report.json]');
     return;
   }
   options.base = await reachableBase(options.base);

@@ -48,22 +48,35 @@ test('ShaderSurface presets expose coupled time, pointer, scroll, velocity, and 
   assert.match(astroSrc, /data-shader-texture-ready="true"/);
   assert.match(astroSrc, /data-vt-hero-media=\{heroMedia \? '' : undefined\}/);
   assert.match(astroSrc, /data-audit-crop-ok=\{hasImage \? '' : undefined\}/);
+  assert.match(astroSrc, /rigAmplitude\?:/);
+  assert.match(astroSrc, /wipeProgress\?:/);
+  assert.match(astroSrc, /data-shader-rig-amplitude/);
+  assert.match(astroSrc, /data-shader-wipe/);
+  assert.match(astroSrc, /shaderBypass\s*=\s*'edit'/);
 
-  for (const name of ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple']) {
+  const expressiveCss = read('src/styles/expressive.css');
+  assert.match(expressiveCss, /--shader-rig-amplitude/);
+  assert.match(expressiveCss, /--shader-wipe/);
+
+  for (const name of ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple', 'rig', 'wipe']) {
     const glsl = SHADER_PRESETS[name];
     assert.ok(typeof glsl === 'string' && glsl.length > 200, `${name} preset exists`);
     assert.doesNotMatch(glsl, /#version\s+300\s+es/, `${name} stays GLSL 1.00 ES for WebGL1 + WebGL2 portability`);
     assert.doesNotMatch(glsl, /\btexture\s*\(/, `${name} uses texture2D(), never GLSL 300 texture()`);
-    for (const uniform of ['u_time', 'u_resolution', 'u_pointer', 'u_scroll', 'u_velocity', 'u_color_a', 'u_color_b', 'u_color_accent']) {
+    for (const uniform of ['u_time', 'u_resolution', 'u_pointer', 'u_scroll', 'u_velocity', 'u_color_a', 'u_color_b', 'u_color_accent', 'u_speed', 'u_rig_amplitude', 'u_wipe_progress', 'u_tex_focus']) {
       assert.match(glsl, new RegExp(`\\b${uniform}\\b`), `${name} preset declares ${uniform}`);
     }
     assert.match(glsl, /gl_FragColor\s*=/);
   }
-  for (const optical of ['refract', 'glass', 'ripple']) {
+  for (const optical of ['refract', 'glass', 'ripple', 'rig', 'wipe']) {
     assert.match(SHADER_PRESETS[optical], /texture2D\(u_texture,/);
     assert.match(SHADER_PRESETS[optical], /\bbCoverUv\(/);
     assert.match(SHADER_PRESETS[optical], /\bu_has_texture\b/);
   }
+  assert.match(SHADER_PRESETS.rig, /smoothstep\(0\.14,\s*0\.62,/);
+  assert.match(SHADER_PRESETS.wipe, /bNoise\(/);
+  assert.match(SHADER_PRESETS.wipe, /1\.0\s*-\s*smoothstep\(/);
+  assert.match(SHADER_PRESETS.wipe, /\(1\.0\s*-\s*v_uv\.y\)/);
 
   assert.deepEqual(parseFocusUv(), [0.5, 0.5]);
   assert.deepEqual(parseFocusUv('40% 25%'), [0.4, 0.25]);
@@ -646,10 +659,202 @@ test('mountShaderSurface handles photo textures (zero-WebGL reducedMotion, NPOT 
   }
 });
 
+test('mountShaderSurface supports rig & wipe presets, --shader-* CSS tokens, baseline:shader-redraw detail precedence, and clean WEBGL_lose_context disposal', () => {
+  const uniforms = {};
+  let compiledSources = [];
+  let loseContextCalls = 0;
+
+  const mockGl = {
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    TRIANGLES: 0x0004,
+    createShader: () => ({}),
+    shaderSource: (_s, src) => { compiledSources.push(src); },
+    compileShader: () => {},
+    getShaderParameter: () => true,
+    deleteShader: () => {},
+    createProgram: () => ({}),
+    attachShader: () => {},
+    linkProgram: () => {},
+    getProgramParameter: () => true,
+    deleteProgram: () => {},
+    createBuffer: () => ({}),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    deleteBuffer: () => {},
+    getAttribLocation: () => 0,
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    viewport: () => {},
+    useProgram: () => {},
+    getUniformLocation: (_p, name) => ({ name }),
+    uniform1f: (loc, val) => { if (loc?.name) uniforms[loc.name] = val; },
+    uniform2f: (loc, x, y) => { if (loc?.name) uniforms[loc.name] = [x, y]; },
+    uniform3f: () => {},
+    drawArrays: () => {},
+    getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext: () => { loseContextCalls += 1; } } : null),
+  };
+
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevPerf = globalThis.performance;
+
+  try {
+    const cssProps = new Map([
+      ['--shader-speed', '1.4'],
+      ['--shader-intensity', '0.9'],
+      ['--shader-rig-amplitude', '0.55'],
+      ['--shader-wipe', '0.25'],
+    ]);
+    const winListeners = new Map();
+    globalThis.performance = { now: () => 5000 };
+    globalThis.document = {
+      visibilityState: 'visible',
+      documentElement: { dataset: {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      createElement: () => ({ width: 1, height: 1, getContext: () => null }),
+    };
+    globalThis.window = {
+      devicePixelRatio: 1,
+      scrollY: 0,
+      getComputedStyle: () => ({
+        getPropertyValue: (prop) => cssProps.get(prop) ?? '#121216',
+      }),
+      addEventListener: (name, fn) => { winListeners.set(name, fn); },
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+    };
+
+    const canvas = {
+      width: 0,
+      height: 0,
+      isConnected: true,
+      getContext: (kind) => (kind === 'webgl2' ? mockGl : null),
+      addEventListener: () => {},
+    };
+    const host = {
+      dataset: {
+        shaderPreset: 'rig',
+        shaderSpeed: '0.5',
+        shaderRigAmplitude: '0.2',
+        shaderWipe: '0.1',
+      },
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 360 }),
+      querySelector: (sel) => (sel === 'canvas' ? canvas : null),
+    };
+
+    // 1. CSS custom properties override data-shader-* attribute defaults on initial mount.
+    const dispose = mountShaderSurface(host, {
+      preset: 'rig',
+      speed: 0.5,
+      rigAmplitude: 0.2,
+      wipeProgress: 0.1,
+    });
+    assert.equal(uniforms.u_speed, 1.4);
+    assert.equal(uniforms.u_intensity, 0.9);
+    assert.equal(uniforms.u_rig_amplitude, 0.55);
+    assert.equal(uniforms.u_wipe_progress, 0.25);
+
+    // 2. baseline:shader-redraw detail overrides for that draw call (including preset hot-swap) without clobbering CSS precedence.
+    const sourcesBeforeRedraw = compiledSources.length;
+    winListeners.get('baseline:shader-redraw')?.({
+      detail: {
+        preset: 'wipe',
+        time: 3.5,
+        scroll: 0.8,
+        wipeProgress: 0.72,
+        rigAmplitude: 1.1,
+        intensity: 1.5,
+        speed: 2.2,
+      },
+    });
+    assert.ok(compiledSources.length > sourcesBeforeRedraw, 'detail.preset hot-swaps shader program');
+    assert.equal(uniforms.u_time, 3.5);
+    assert.equal(uniforms.u_scroll, 0.8);
+    assert.equal(uniforms.u_wipe_progress, 0.72);
+    assert.equal(uniforms.u_rig_amplitude, 1.1);
+    assert.equal(uniforms.u_intensity, 1.5);
+    assert.equal(uniforms.u_speed, 2.2);
+
+    // 3. Clearing detail restores live CSS/attribute state and live preset.
+    cssProps.set('--shader-wipe', '0.4');
+    winListeners.get('baseline:shader-redraw')?.({ detail: null });
+    assert.equal(uniforms.u_wipe_progress, 0.4);
+    assert.equal(uniforms.u_rig_amplitude, 0.55);
+    assert.equal(uniforms.u_speed, 1.4);
+
+    // 4. Clearing CSS vars falls back cleanly to data-shader-* attribute values.
+    cssProps.clear();
+    winListeners.get('baseline:tune')?.();
+    assert.equal(uniforms.u_speed, 0.5);
+    assert.equal(uniforms.u_rig_amplitude, 0.2);
+    assert.equal(uniforms.u_wipe_progress, 0.1);
+
+    // 5. Disposal triggers WEBGL_lose_context cleanly without errors.
+    dispose();
+    assert.equal(loseContextCalls, 1);
+
+    // 5b. Auto scroll-coupled wipe (wipeProgress: -1) uses element-local viewport progress:
+    //     a photo wipe scrolled into the upper viewport resolves to 1.0 (fully revealed, never black),
+    //     while a seam wipe (hasImage: false) centered in the viewport resolves near 0.5.
+    globalThis.window.innerHeight = 900;
+    const mkWipeCanvas = () => ({
+      width: 0,
+      height: 0,
+      isConnected: true,
+      getContext: (kind) => (kind === 'webgl2' ? mockGl : null),
+      addEventListener: () => {},
+    });
+    const photoCanvas = mkWipeCanvas();
+    const photoWipeHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '-1', shaderHasImage: 'true' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 500, top: 180, left: 0, right: 800, bottom: 680 }),
+      querySelector: (sel) => (sel === 'canvas' ? photoCanvas : null),
+    };
+    const disposePhotoWipe = mountShaderSurface(photoWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: true });
+    assert.equal(uniforms.u_wipe_progress, 1);
+    disposePhotoWipe();
+
+    const seamCanvas = mkWipeCanvas();
+    const seamWipeHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '-1' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 100, top: 400, left: 0, right: 800, bottom: 500 }),
+      querySelector: (sel) => (sel === 'canvas' ? seamCanvas : null),
+    };
+    const disposeSeamWipe = mountShaderSurface(seamWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: false });
+    assert.ok(uniforms.u_wipe_progress >= 0.45 && uniforms.u_wipe_progress <= 0.55, `expected ~0.5 seam progress, got ${uniforms.u_wipe_progress}`);
+    disposeSeamWipe();
+
+    // 6. Reduced motion with image sets data-shader-reduced="static".
+    const rmHost = {
+      dataset: { shaderHasImage: 'true' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 180 }),
+      querySelector: (sel) => (sel === 'canvas' ? { ...canvas } : null),
+    };
+    const disposeRm = mountShaderSurface(rmHost, { preset: 'rig', hasImage: true, reducedMotion: true });
+    assert.equal(rmHost.dataset.shaderReduced, 'static');
+    disposeRm();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.performance = prevPerf;
+  }
+});
+
 // Local multi-engine (Chromium, Firefox, WebKit) WebGL2 + WebGL1 compilation, lazy photo upload, AmbientVideo WebKit property sync, reduced-motion 0-context, and context-loss test.
 // Run locally with BASELINE_UI_BROWSER_TESTS=1.
 if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
-  test('Multi-engine runtime (Chromium, Firefox, WebKit): all 7 ShaderSurface GLSL presets compile, upload lazy intersection photo textures, sync AmbientVideo autoplay IDL flags, and recover from context loss', async () => {
+  test('Multi-engine runtime (Chromium, Firefox, WebKit): all 9 ShaderSurface GLSL presets compile, upload lazy intersection photo textures, sync AmbientVideo autoplay IDL flags, and recover from context loss', async () => {
     const fs = await import('node:fs');
     const pw = await import('@playwright/test');
     const ts = (await import('typescript')).default;
@@ -749,8 +954,8 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           };
         }, SHADER_PRESETS);
 
-        if (result.webgl2.supported) assert.equal(result.webgl2.compiled.length, 7, `${engineName} WebGL2`);
-        if (result.webgl1.supported) assert.equal(result.webgl1.compiled.length, 7, `${engineName} WebGL1`);
+        if (result.webgl2.supported) assert.equal(result.webgl2.compiled.length, 9, `${engineName} WebGL2`);
+        if (result.webgl1.supported) assert.equal(result.webgl1.compiled.length, 9, `${engineName} WebGL1`);
 
         const liveCheck = await page.evaluate(async ({ modSource, png }) => {
           const fn = new Function(`${modSource}\nreturn { mountShaderSurface };`);

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
 import { captureCommentCrop, captureMotionFilmstrip } from './review-capture.mjs';
+import { record } from '../record-motion.mjs';
 import {
   cleanVariants,
   isValidRemixId,
@@ -29,7 +30,7 @@ export function parseArgs(argv) {
   if (!['serve', 'list', 'ack', 'resolve', 'dismiss', 'reopen', 'reply', 'progress', 'snapshot', 'variants', 'variant-publish', 'variant-clean', 'apply-token', 'apply-copy', 'apply-focal', 'learnings', 'propose-learning', 'suggest-learnings', 'apply-learning', 'apply-assumption', 'retire-rule', 'raise-doubt', 'import-findings', 'wait'].includes(command)) {
     throw Error(`Unknown subcommand "${command}". Use serve, list, ack, resolve, dismiss, reopen, reply, progress, snapshot, variants, variant-publish, variant-clean, apply-token, apply-copy, apply-focal, learnings, propose-learning, suggest-learnings, apply-learning, apply-assumption, retire-rule, raise-doubt, import-findings or wait.`);
   }
-  const KNOWN_VALUE_FLAGS = new Set(['--dir', '--proxy', '--routes', '--compare-url', '--port', '--client-token', '--client-host', '--id', '--key', '--label', '--summary', '--grammar', '--route', '--section', '--section-label', '--mode', '--position', '--html', '--css', '--url', '--store', '--var', '--value', '--file', '--line', '--rule', '--why', '--scope', '--slug', '--source', '--evidence', '--target', '--match', '--reason', '--craft-instincts', '--selector', '--question', '--options', '--rule-ref', '--note', '--timeout']);
+  const KNOWN_VALUE_FLAGS = new Set(['--dir', '--proxy', '--routes', '--compare-url', '--port', '--client-token', '--client-host', '--id', '--key', '--label', '--summary', '--grammar', '--route', '--section', '--section-label', '--mode', '--position', '--html', '--css', '--url', '--store', '--var', '--value', '--file', '--line', '--rule', '--why', '--scope', '--slug', '--source', '--evidence', '--target', '--match', '--reason', '--craft-instincts', '--selector', '--question', '--options', '--rule-ref', '--note', '--timeout', '--clip']);
   const KNOWN_BOOL_FLAGS = new Set(['--strict-port', '--no-capture', '--client-share', '--blind', '--write', '--resolve', '--open', '--all', '--json', '--verify', '--strict', '--clear']);
   const out = { command, port: 4410, strictPort: false, noCapture: false, clientShare: false, all: false, json: false, open: false, positional: [] };
   for (let i = 0; i < rest.length; i++) {
@@ -106,6 +107,7 @@ export function parseArgs(argv) {
     else if (flag === '--clear') out.clear = true;
     else if (flag === '--note') out.note = value();
     else if (flag === '--timeout') out.timeout = Number(value());
+    else if (flag === '--clip') out.clip = value();
     else if (flag === '--open') out.open = true;
     else if (flag === '--all') out.all = true;
     else if (flag === '--json') out.json = true;
@@ -178,8 +180,12 @@ export function parseArgs(argv) {
     if (!out.id && out.positional.length > 0) out.id = out.positional[0];
     if (!out.id) throw Error('snapshot requires --id <comment-id>.');
     if (out.url && !isLoopbackProxyUrl(out.url)) throw Error('--url must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
+    if (out.clip !== undefined && !/\.(mp4|webm|gif)$/i.test(out.clip)) throw Error('--clip must point to a .mp4, .webm, or .gif file.');
+  } else if (out.clip !== undefined) {
+    throw Error('--clip is only supported with snapshot.');
   }
   if (command === 'variant-publish') {
+    if (typeof out.key === 'string') out.key = out.key.trim().toLowerCase();
     if (!out.id || !isValidRemixId(out.id)) throw Error('variant-publish requires a valid --id <remix-id>.');
     if (!out.key || !isValidVariantKey(out.key)) throw Error('variant-publish requires --key <a-z>.');
     if (!out.html) throw Error('variant-publish requires --html <file>.');
@@ -408,7 +414,7 @@ export async function runDesignReviewCli() {
       '  npm run design:review -- reopen <id...> [--store <file> | --dir <folder>]',
       '  npm run design:review -- reply <id> "<text>" [--store <file> | --dir <folder>]',
       '  npm run design:review -- progress "<step>" [--clear] [--store <file> | --dir <folder>]',
-      '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--store <file> | --dir <folder>]',
+      '  npm run design:review -- snapshot --id <comment-id> [--url <loopback-url>] [--clip <out.mp4|webm|gif>] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variants [--store <file> | --dir <folder>] [--json]',
       '  npm run design:review -- variant-publish --id <remix-id> --key <a-z> --html <file> [--css <file>] [--label "..."] [--summary "..."] [--grammar "<id>"] [--blind] [--route "/"] [--section "<selector>"] [--section-label "..."] [--mode replace|insert] [--position before|after] [--verify] [--strict] [--url http://127.0.0.1:<port>/] [--store <file> | --dir <folder>]',
       '  npm run design:review -- variant-clean (--id <remix-id> | --all) [--store <file> | --dir <folder>]',
@@ -521,6 +527,29 @@ export async function runDesignReviewCli() {
     if (!comment) throw Error(`No comment ${options.id} in ${options.store}`);
     const baseUrl = options.url || `http://127.0.0.1:${options.port}`;
     const targetDir = path.dirname(path.resolve(options.store));
+    if (options.clip) {
+      if (comment.kind !== 'motion' || !comment.motionSpec) {
+        throw Error(`snapshot --clip requires a kind: "motion" comment with motionSpec (${options.id} is "${comment.kind}").`);
+      }
+      const frameStops = Array.isArray(comment.motionSpec.frames) && comment.motionSpec.frames.length >= 2
+        ? comment.motionSpec.frames.map((f) => f.progressPct).join(',')
+        : '';
+      let pathSpec = comment.motionSpec.pathSpec || frameStops;
+      if (!pathSpec || (!pathSpec.includes(',') && pathSpec !== 'linear' && pathSpec !== 'scrub')) {
+        const pct = Number.isFinite(Number(comment.motionSpec.progressPct)) ? Number(comment.motionSpec.progressPct) : 100;
+        pathSpec = `0,${pct}`;
+      }
+      const clipRes = await record({
+        base: baseUrl,
+        route: comment.page || '/',
+        path: pathSpec,
+        out: path.resolve(options.clip),
+        width: comment.viewport?.width || 1440,
+        height: comment.viewport?.height || 900,
+      });
+      console.log(`${options.id}: saved ${clipRes.format} clip (${clipRes.out})${clipRes.note ? ` — ${clipRes.note}` : ''}`);
+      return;
+    }
     if (comment.kind === 'motion' && comment.motionSpec) {
       const result = await captureMotionFilmstrip({ baseUrl, comment, storeDir: targetDir });
       if (!result.ok) throw Error(`Filmstrip snapshot failed (${result.reason}).`);

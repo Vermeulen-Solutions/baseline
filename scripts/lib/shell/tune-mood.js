@@ -24,6 +24,19 @@
   let elementSnapUpdaters = [];
   let moodBaselineFrozen = false;
   let tunerChanges = [];
+  let latestShaderMeta = null;
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object' || data.type !== 'baseline-review:tuner-data') return;
+    const af = activeFrame();
+    if (af && event.source && event.source !== af.contentWindow) return;
+    if (data.shader && typeof data.shader === 'object') {
+      latestShaderMeta = data.shader;
+    } else {
+      latestShaderMeta = null;
+    }
+  });
 
   const findNearestToken = (valuePx, candidates) => {
     const num = Number(valuePx);
@@ -283,6 +296,10 @@
     '--duration-normal': 'Normal motion',
     '--duration-slow': 'Slow motion',
     '--duration-stage': 'Stage motion',
+    '--shader-speed': 'Shader speed',
+    '--shader-intensity': 'Shader intensity',
+    '--shader-rig-amplitude': 'Rig amplitude',
+    '--shader-wipe': 'Wipe progress',
   };
   const isAdvancedToken = (prop) => /^--(duration|measure|ease|z|opacity|shadow)-/i.test(String(prop || ''));
   const ELEMENT_SNAP_GROUP = {
@@ -306,7 +323,9 @@
     valEl.setAttribute('aria-hidden', 'true');
     const existingChange = tunerChanges.find((tc) => tc.target === c.targetSelector && tc.property === c.property);
     let snappedToken = existingChange?.token || c.inlineToken || null;
-    const initValText = snappedToken ? ('var(' + snappedToken + ')') : (c.value + (c.unit || ''));
+    const preservedNum = existingChange && !snappedToken ? Number.parseFloat(String(existingChange.after ?? '')) : NaN;
+    const initNum = Number.isFinite(preservedNum) ? Math.min(Number(c.max), Math.max(Number(c.min), preservedNum)) : c.value;
+    const initValText = snappedToken ? ('var(' + snappedToken + ')') : (existingChange?.after || (initNum + (c.unit || '')));
     valEl.textContent = initValText;
     top.append(nm, valEl);
     const inp = document.createElement('input');
@@ -316,7 +335,7 @@
     inp.min = String(c.min);
     inp.max = String(c.max);
     inp.step = String(c.step);
-    inp.value = String(c.value);
+    inp.value = String(initNum);
 
     const upsertLocalTunerChange = (afterVal, tok) => {
       const idx = tunerChanges.findIndex((tc) => tc.target === c.targetSelector && tc.property === c.property);
@@ -378,6 +397,11 @@
       inp.setAttribute('aria-valuetext', nextText);
       upsertLocalTunerChange(nextText, null);
       const targets = dualMode && c.targetSelector === ':root' ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+      if (String(c.property || '').startsWith('--shader-') && typeof remixCompareFrames !== 'undefined') {
+        for (const cmpFrame of remixCompareFrames.keys()) {
+          if (!targets.includes(cmpFrame)) targets.push(cmpFrame);
+        }
+      }
       for (const f of targets) {
         postToFrame(f, {
           type: 'baseline-review:cmd',
@@ -404,6 +428,70 @@
     if (container === tuneElWrap) elementSnapUpdaters = [];
     container.innerHTML = '';
     if (!ctrls || !ctrls.length) return;
+    const isRootContainer = container === tuneRootWrap;
+    const shaderCtrls = isRootContainer
+      ? ctrls.filter((c) => c.group === 'shader' || String(c.property || '').startsWith('--shader-'))
+      : [];
+    const remainingCtrls = isRootContainer && shaderCtrls.length
+      ? ctrls.filter((c) => !shaderCtrls.includes(c))
+      : ctrls;
+
+    if (isRootContainer && (shaderCtrls.length || latestShaderMeta?.present)) {
+      const shaderSec = document.createElement('div');
+      shaderSec.className = 'sec';
+      shaderSec.dataset.shaderTunerGroup = 'true';
+      const shHead = document.createElement('div');
+      shHead.className = 'sec-head';
+      const shTitle = document.createElement('h3');
+      shTitle.className = 'sec-title';
+      shTitle.textContent = 'Shader';
+      shHead.appendChild(shTitle);
+      shaderSec.appendChild(shHead);
+      const presets = Array.isArray(latestShaderMeta?.presets) && latestShaderMeta.presets.length
+        ? latestShaderMeta.presets
+        : ['caustics', 'wash', 'cloth', 'grain', 'refract', 'glass', 'ripple', 'rig', 'wipe'];
+      const presetRow = document.createElement('div');
+      presetRow.className = 'dial';
+      const presetTop = document.createElement('div');
+      presetTop.className = 'dial-top';
+      const presetLbl = document.createElement('label');
+      presetLbl.htmlFor = 'tune-shader-preset';
+      presetLbl.textContent = 'Preset';
+      presetLbl.style.fontSize = '11px';
+      presetTop.appendChild(presetLbl);
+      const presetSel = document.createElement('select');
+      presetSel.id = 'tune-shader-preset';
+      presetSel.className = 'select';
+      presetSel.setAttribute('aria-label', 'Shader preset');
+      for (const p of presets) {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p;
+        presetSel.appendChild(opt);
+      }
+      if (latestShaderMeta?.activePreset && presets.includes(latestShaderMeta.activePreset)) {
+        presetSel.value = latestShaderMeta.activePreset;
+      }
+      presetSel.addEventListener('change', () => {
+        const nextPreset = presetSel.value;
+        if (latestShaderMeta) latestShaderMeta.activePreset = nextPreset;
+        const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+        if (typeof remixCompareFrames !== 'undefined') {
+          for (const cmpFrame of remixCompareFrames.keys()) {
+            if (!targets.includes(cmpFrame)) targets.push(cmpFrame);
+          }
+        }
+        for (const f of targets) {
+          postToFrame(f, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: nextPreset });
+        }
+      });
+      presetRow.append(presetTop, presetSel);
+      shaderSec.appendChild(presetRow);
+      for (const c of shaderCtrls) shaderSec.appendChild(buildDialEl(c));
+      container.appendChild(shaderSec);
+    }
+
+    if (!remainingCtrls.length) return;
     const head = document.createElement('div');
     head.className = 'size';
     head.style.margin = '4px 0';
@@ -411,7 +499,7 @@
     container.appendChild(head);
     const primary = [];
     const advanced = [];
-    for (const c of ctrls) {
+    for (const c of remainingCtrls) {
       if (c.targetSelector === ':root' && c.property === '--radius-card') continue;
       if (c.targetSelector === ':root' && isAdvancedToken(c.property)) advanced.push(c);
       else primary.push(c);

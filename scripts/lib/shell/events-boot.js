@@ -173,7 +173,20 @@
         else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
       }
       if (srcFrame && srcFrame !== activeFrame()) return;
-      tunerChanges = Array.isArray(data.changes) ? data.changes : [];
+      const incomingChanges = Array.isArray(data.changes) ? data.changes : [];
+      if (incomingChanges.length) {
+        tunerChanges = incomingChanges;
+      } else {
+        const preservedRoot = (tunerChanges || []).filter((tc) => tc && tc.target === ':root');
+        if (preservedRoot.length && srcFrame) {
+          tunerChanges = preservedRoot;
+          for (const tc of preservedRoot) {
+            postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-tuner', target: tc.target, property: tc.property, value: tc.after });
+          }
+        } else {
+          tunerChanges = [];
+        }
+      }
       if (data.scaleTokens && typeof data.scaleTokens === 'object') {
         scaleTokens = {
           spacing: Array.isArray(data.scaleTokens.spacing) ? data.scaleTokens.spacing : [],
@@ -202,7 +215,9 @@
           tuneElWrap.innerHTML = TUNE_EL_EMPTY_HTML;
         }
       }
-      const keepRootSlider = (document.body.dataset.draggingRange === 'true' || activeIsRange) && tuneRootWrap.contains(document.activeElement);
+      const activeIsRootControl = document.activeElement && tuneRootWrap.contains(document.activeElement)
+        && ((document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'range') || document.activeElement.tagName === 'SELECT');
+      const keepRootSlider = (document.body.dataset.draggingRange === 'true' && tuneRootWrap.contains(document.activeElement)) || activeIsRootControl;
       if (!keepRootSlider) {
         const combinedRoot = [...(Array.isArray(data.controls) ? data.controls : []), ...(Array.isArray(data.rootTokens) ? data.rootTokens : [])];
         renderTunerGroup(tuneRootWrap, combinedRoot.length ? 'Spacing & layout tokens' : '', combinedRoot);

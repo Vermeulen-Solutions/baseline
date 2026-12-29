@@ -59,9 +59,11 @@
     return null;
   };
   const isBlindForRemix = (m) => {
-    if (!m || !Array.isArray(m.variants) || m.variants.length < 2) return false;
+    if (!m || !Array.isArray(m.variants) || !m.variants.length) return false;
     if (blindByRemix.has(m.id)) return Boolean(blindByRemix.get(m.id));
-    if (m.blind === true || m.variants.length >= 3) return true;
+    if (m.blind === true) return true;
+    if (m.variants.length < 2) return false;
+    if (m.variants.length >= 3) return true;
     return Boolean(findLinkedRequestComment(m));
   };
   const grammarForVariant = (m, v) => {
@@ -514,11 +516,21 @@
         if (remixCompareMode) syncRemixCompareSelection();
       });
       variantPills.appendChild(b);
+      return b;
     };
     makePill(m.mode === 'insert' ? 'None' : 'Current', null);
     for (const v of m.variants) {
       const keyUpper = v.key.toUpperCase();
-      makePill(blind ? keyUpper : (v.label || keyUpper), v.key, blind ? ('Candidate ' + keyUpper) : (v.label || keyUpper));
+      const baseLbl = blind ? keyUpper : (v.label || keyUpper);
+      const pillBtn = makePill(baseLbl, v.key, blind ? ('Candidate ' + keyUpper) : (v.label || keyUpper));
+      if (pillBtn && Array.isArray(v.warnings) && v.warnings.length > 0) {
+        const wBadge = document.createElement('span');
+        wBadge.className = 'badge badge--warn';
+        wBadge.textContent = String(v.warnings.length) + ' warn';
+        wBadge.title = blind ? (String(v.warnings.length) + ' warning(s)') : v.warnings.join(' · ');
+        pillBtn.appendChild(document.createTextNode(' '));
+        pillBtn.appendChild(wBadge);
+      }
     }
     const sel = m.variants.find((v) => v.key === activeVariantKey);
     if (blind) {
@@ -591,10 +603,21 @@
       const keyUpper = v.key.toUpperCase();
       const lblEl = col.querySelector('.remix-compare-label');
       const gramEl = col.querySelector('.remix-compare-grammar');
+      const warnEl = col.querySelector('.remix-compare-warn');
       const footEl = col.querySelector('.remix-compare-col__foot');
       const keepBtn = col.querySelector('[data-compare-keep]');
       const prevBtn = col.querySelector('[data-compare-preview]');
       const gInfo = grammarForVariant(m, v);
+      if (warnEl) {
+        const warnings = Array.isArray(v?.warnings) ? v.warnings : [];
+        if (warnings.length > 0) {
+          warnEl.textContent = String(warnings.length) + ' warn';
+          warnEl.title = blind ? (String(warnings.length) + ' warning(s)') : warnings.join(' · ');
+          warnEl.hidden = false;
+        } else {
+          warnEl.hidden = true;
+        }
+      }
       if (lblEl) {
         lblEl.textContent = blind ? '' : (v.label || ('Variant ' + keyUpper));
         lblEl.hidden = blind;
@@ -679,7 +702,10 @@
         const gramEl = document.createElement('span');
         gramEl.className = 'remix-compare-grammar';
         gramEl.hidden = true;
-        idWrap.append(lblEl, gramEl);
+        const warnEl = document.createElement('span');
+        warnEl.className = 'badge badge--warn remix-compare-warn';
+        warnEl.hidden = true;
+        idWrap.append(lblEl, gramEl, warnEl);
       }
 
       const wrap = document.createElement('div');
@@ -862,6 +888,19 @@
       if (!res.ok) return;
       const data = await res.json();
       const incoming = Array.isArray(data.variants) ? data.variants : [];
+      const liveIds = new Set(incoming.filter((v) => v && v.status === 'ready' && Array.isArray(v.variants) && v.variants.length).map((v) => v.id));
+      for (const rid of Array.from(selectedByRemix.keys())) {
+        if (!liveIds.has(rid)) {
+          selectedByRemix.delete(rid);
+          knownRemixIds.delete(rid);
+          lastVariantRects.delete(rid);
+          broadcastVariant(rid, null);
+          if (activeRemixId === rid) {
+            activeRemixId = null;
+            activeVariantKey = null;
+          }
+        }
+      }
       let newlyAdded = null;
       for (const v of incoming) {
         if (v.status === 'ready' && Array.isArray(v.variants) && v.variants.length && !knownRemixIds.has(v.id)) {
