@@ -65,6 +65,15 @@ export const TEXT = {
 /** Help page sections. Write steps as the editor sees the buttons; name untranslated admin labels as shown. */
 export const HELP: ReadonlyArray<{ id: string; title: string; steps: readonly string[]; note?: string }> = [
   { id: 'text', title: 'Change text on the site', steps: ['Open the page while signed in to the admin.', 'Switch on “Edit” at the bottom of the screen; editable text gets a thin outline.', 'Select the text, change it, then save and publish.'] },
-  { id: 'mistake', title: 'If something goes wrong', steps: ['Nothing changes on the site until you select Publish.', 'To go back to an earlier version: open Revisions in the entry, choose the version, Restore, then Publish.', 'A deleted entry goes to the Trash of its list and can be restored.'] },
+  {
+    id: 'mistake',
+    title: 'If something goes wrong',
+    steps: [
+      'Nothing changes on the site until you select Publish.',
+      'To go back to an earlier version: open Revisions in the entry, choose the version, and select Restore to load it as a draft before you select Publish.',
+      'A deleted entry goes to the Trash of its list and can be restored.',
+    ],
+    note: 'If an older version changes locked fields or protected layout sections that an Admin updated since then, Publish and Schedule will be blocked for non-admin roles. Ask an Admin to review and publish that restored version, or copy only the text you need into the current entry.',
+  },
   { id: 'menu', title: 'Simplify my menu (once)', steps: ['Select your name at the top right → Settings. Under Personal, choose your Language.', 'On the same page, open Sidebars.', 'Navigation tab: switch off what you do not use. Editor sidebar tab: switch off panels you never need.'], note: 'These settings apply to your account only. Reset on the same page restores everything.' },
 ];

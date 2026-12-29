@@ -18,7 +18,9 @@ import {
   evaluateDeletePolicy,
   evaluatePublishPolicy,
   evaluateSavePolicy,
+  inspectDraftLocks,
   meetsRole,
+  resolveFieldWidgetLock,
   roleLevel,
   roleNameFromLevel,
   sanitizePolicyReason,
@@ -1540,4 +1542,292 @@ test('HookPipeline revision-restore sequence and draftOnlyActors / draftOnlyUser
     policy: policyWithDraftActors,
   }));
   assert.match(panelHtml, /Draft-only accounts: Agent-Bot@Example\.test, u-cli-agent/);
+});
+
+test('inspectDraftLocks and selective one-click revert restore locked slug, fields and blocks while keeping valid copy edits', () => {
+  const savedData = {
+    title: 'Saved Title',
+    layout: 'editorial',
+    ground: 'paper',
+    sections: [
+      { _key: 'hero-1', _type: 'hero', heading: 'Saved Hero', ground: 'ink', spacing: 'l' },
+      { _key: 'copy-1', _type: 'rich_copy', heading: 'Story', body: 'Saved Story' },
+      { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Saved CTA', ctaLabel: 'Start', href: '/join' },
+    ],
+  };
+
+  // 1. Opening an entry where EmDash editorDraft exposes null for unset optional locked fields (spacing) and SEO host keys causes zero false positives.
+  const untouched = inspectDraftLocks(samplePolicy, {
+    collection: 'pages',
+    id: 'p-home',
+    savedSlug: 'home',
+    savedData,
+    draftFields: {
+      ...savedData,
+      spacing: null,
+      slug: 'home',
+      'seo.title': null,
+      'seo.description': 'SEO text is editable',
+    },
+    actorRole: Role.EDITOR,
+  });
+  assert.equal(untouched.hasViolations, false);
+  assert.equal(untouched.slugModified, false);
+  assert.deepEqual(untouched.revertOperations, []);
+
+  // 2. Editor modifies valid copy (title, hero heading, copy body, CTA label) AND locked fields (slug, layout, spacing, hero ground, CTA href, deleted block, added block).
+  const mixedDraftFields = {
+    title: 'Updated Valid Title',
+    layout: 'bento',
+    ground: 'stone',
+    spacing: 'xl',
+    slug: 'home-renamed',
+    sections: [
+      { _key: 'copy-1', _type: 'rich_copy', heading: 'Story', body: 'Updated Valid Story' },
+      { _key: 'hero-1', _type: 'hero', heading: 'Updated Valid Hero', ground: 'paper', spacing: 'l' },
+      { _key: 'extra-1', _type: 'rich_copy', heading: 'Disallowed new block', body: 'Drop me' },
+    ],
+  };
+
+  const editorInspection = inspectDraftLocks(samplePolicy, {
+    collection: 'pages',
+    id: 'p-home',
+    savedSlug: 'home',
+    savedData,
+    draftFields: mixedDraftFields,
+    actorRole: Role.EDITOR,
+  });
+  assert.equal(editorInspection.hasViolations, true);
+  assert.equal(editorInspection.slugModified, true);
+  assert.equal(editorInspection.savedSlug, 'home');
+  assert.equal(editorInspection.draftSlug, 'home-renamed');
+  assert.equal(editorInspection.slugMinRole, 'ADMIN');
+
+  // Admin editing the exact same fields sees zero violations.
+  const adminInspection = inspectDraftLocks(samplePolicy, {
+    collection: 'pages',
+    id: 'p-home',
+    savedSlug: 'home',
+    savedData,
+    draftFields: mixedDraftFields,
+    actorRole: Role.ADMIN,
+  });
+  assert.equal(adminInspection.hasViolations, false);
+
+  // 3. Apply revertOperations to a simulated editorDraft state: all locked edits revert while all valid copy & EDITOR-allowed edits remain intact!
+  const patchedDraft = { ...mixedDraftFields };
+  for (const op of editorInspection.revertOperations) {
+    if (op.op === 'clear') patchedDraft[op.field] = null;
+    else patchedDraft[op.field] = op.value;
+  }
+
+  assert.equal(patchedDraft.slug, 'home');
+  assert.equal(patchedDraft.layout, 'editorial');
+  assert.equal(patchedDraft.spacing, null);
+  // Unlocked / EDITOR-allowed fields are preserved!
+  assert.equal(patchedDraft.title, 'Updated Valid Title');
+  assert.equal(patchedDraft.ground, 'stone');
+  assert.equal(patchedDraft.sections.length, 3);
+  assert.equal(patchedDraft.sections[0]._key, 'hero-1');
+  assert.equal(patchedDraft.sections[0].heading, 'Updated Valid Hero');
+  assert.equal(patchedDraft.sections[0].ground, 'ink');
+  assert.equal(patchedDraft.sections[1]._key, 'copy-1');
+  assert.equal(patchedDraft.sections[1].body, 'Updated Valid Story');
+  assert.equal(patchedDraft.sections[2]._key, 'cta-footer');
+  assert.equal(patchedDraft.sections[2].href, '/join');
+
+  // Re-inspecting after applying revertOperations produces zero violations AND passes evaluateSavePolicy!
+  const afterRevert = inspectDraftLocks(samplePolicy, {
+    collection: 'pages',
+    id: 'p-home',
+    savedSlug: 'home',
+    savedData,
+    draftFields: patchedDraft,
+    actorRole: Role.EDITOR,
+  });
+  assert.equal(afterRevert.hasViolations, false);
+
+  const { slug: revertedSlug, ...revertedData } = patchedDraft;
+  if (revertedData.spacing === null) delete revertedData.spacing;
+  const saveCheck = evaluateSavePolicy(samplePolicy, {
+    collection: 'pages',
+    isNew: false,
+    id: 'p-home',
+    previousSlug: 'home',
+    previousData: savedData,
+    nextSlug: revertedSlug,
+    nextData: revertedData,
+    actor: { id: 'u-editor', role: Role.EDITOR },
+  });
+  assert.equal(saveCheck.allowed, true);
+});
+
+test('handover-policy exports lock-aware field widgets and live HandoverLockPanel revert UX', async () => {
+  const pluginWithAdmin = createHandoverPolicyPlugin(samplePolicy, { adminEntry: '/admin.tsx' });
+  const widgetNames = (pluginWithAdmin.admin?.fieldWidgets ?? []).map(w => w.name);
+  assert.deepEqual(widgetNames, ['locked-text', 'locked-choice', 'read-only']);
+
+  // Pure widget lock resolver infers minRole from policy by field id/slug and respects explicit options.minRole.
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-layout', collection: 'pages', entrySlug: 'home', actorRole: Role.EDITOR }),
+    { locked: true, minRole: 'ADMIN', fieldSlug: 'layout' },
+  );
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-layout', collection: 'pages', entrySlug: 'home', actorRole: Role.ADMIN }),
+    { locked: false, minRole: 'ADMIN', fieldSlug: 'layout' },
+  );
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-ground', collection: 'pages', entrySlug: 'about', actorRole: Role.AUTHOR }),
+    { locked: true, minRole: 'EDITOR', fieldSlug: 'ground' },
+  );
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-ground', collection: 'pages', entrySlug: 'about', actorRole: Role.EDITOR }),
+    { locked: false, minRole: 'EDITOR', fieldSlug: 'ground' },
+  );
+
+  const handoverAdmin = await loadTsxModule('../src/plugins/handover-policy/admin.tsx');
+  assert.equal(typeof handoverAdmin.fields['locked-text'], 'function');
+  assert.equal(typeof handoverAdmin.fields['locked-choice'], 'function');
+  assert.equal(typeof handoverAdmin.fields['read-only'], 'function');
+
+  // 1. LockedTextField: read-only with lock badge for Editor, editable input for Admin.
+  const lockedTextEditorHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedTextField, {
+    id: 'field-layout',
+    label: 'Page layout',
+    value: 'editorial',
+    onChange: () => {},
+    collection: 'pages',
+    entrySlug: 'home',
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(lockedTextEditorHtml, /Locked \(Admin\+\)/);
+  assert.match(lockedTextEditorHtml, /Managed by Admin/);
+  assert.match(lockedTextEditorHtml, /readonly=""|readOnly/i);
+
+  const lockedTextAdminHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedTextField, {
+    id: 'field-layout',
+    label: 'Page layout',
+    value: 'editorial',
+    onChange: () => {},
+    collection: 'pages',
+    entrySlug: 'home',
+    userRole: Role.ADMIN,
+    policy: samplePolicy,
+  }));
+  assert.doesNotMatch(lockedTextAdminHtml, /readonly/i);
+  assert.match(lockedTextAdminHtml, /Admin\+ lock/);
+
+  // 2. LockedChoiceField: disabled select + explanation for Editor, interactive select for Admin.
+  const choiceOptions = [{ value: 'ink', label: 'Dark ink' }, { value: 'paper', label: 'Warm paper' }];
+  const lockedChoiceEditorHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedChoiceField, {
+    id: 'field-spacing',
+    label: 'Section spacing',
+    value: 'ink',
+    options: choiceOptions,
+    onChange: () => {},
+    collection: 'pages',
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(lockedChoiceEditorHtml, /disabled=""/);
+  assert.match(lockedChoiceEditorHtml, /Locked \(Admin\+\)/);
+  assert.match(lockedChoiceEditorHtml, /Dark ink/);
+
+  const lockedChoiceAdminHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedChoiceField, {
+    id: 'field-spacing',
+    label: 'Section spacing',
+    value: 'ink',
+    options: choiceOptions,
+    onChange: () => {},
+    collection: 'pages',
+    userRole: Role.ADMIN,
+    policy: samplePolicy,
+  }));
+  assert.doesNotMatch(lockedChoiceAdminHtml, /disabled=""/);
+
+  // 3. ReadOnlyField renders read-only summary below minRole.
+  const readOnlyHtml = renderToStaticMarkup(React.createElement(handoverAdmin.ReadOnlyField, {
+    id: 'field-template_key',
+    label: 'Template key',
+    value: 'home-v2',
+    onChange: () => {},
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(readOnlyHtml, /home-v2/);
+  assert.match(readOnlyHtml, /Locked \(Admin\+\)/);
+
+  // 4. HandoverLockPanel surfaces live slug + locked field warnings and Revert locked changes button for Editor, and patches editorDraft cleanly.
+  let draftRev = 'rev:1';
+  let draftState = {
+    title: 'Editor valid heading',
+    layout: 'grid',
+    slug: 'wrong-slug',
+    sections: [
+      { _key: 'hero-1', _type: 'hero', heading: 'Valid hero copy', ground: 'paper', spacing: 'l' },
+    ],
+  };
+  const savedEntry = {
+    id: 'p-home',
+    slug: 'home',
+    data: {
+      title: 'Old heading',
+      layout: 'editorial',
+      sections: [
+        { _key: 'hero-1', _type: 'hero', heading: 'Old hero copy', ground: 'ink', spacing: 'l' },
+      ],
+    },
+  };
+  const mockEditorDraft = {
+    get: () => ({ revision: draftRev, readOnly: false, fields: { ...draftState }, fieldDefinitions: [] }),
+    patch: (operations, { expectedRevision }) => {
+      if (expectedRevision !== draftRev) return { ok: false, code: 'EDITOR_DRAFT_STALE', message: 'Stale' };
+      const next = { ...draftState };
+      for (const op of operations) {
+        next[op.field] = op.op === 'clear' ? null : op.value;
+      }
+      draftState = next;
+      draftRev = 'rev:2';
+      return { ok: true };
+    },
+  };
+
+  const warningPanelHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: savedEntry,
+    editorDraft: mockEditorDraft,
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(warningPanelHtml, /role="alert"/);
+  assert.match(warningPanelHtml, /Locked changes detected/);
+  assert.match(warningPanelHtml, /URL slug is locked to &quot;home&quot;/);
+  assert.match(warningPanelHtml, /Page layout/);
+  assert.match(warningPanelHtml, /Hero banner/);
+  assert.match(warningPanelHtml, /Revert locked changes/);
+
+  // Execute the exported revert helper against mockEditorDraft and verify valid edits survive while locked edits revert.
+  const revertOutcome = handoverAdmin.revertLockedDraftChanges({
+    collection: 'pages',
+    entry: savedEntry,
+    editorDraft: mockEditorDraft,
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  });
+  assert.equal(revertOutcome.ok, true);
+  assert.equal(draftState.slug, 'home');
+  assert.equal(draftState.layout, 'editorial');
+  assert.equal(draftState.sections[0].ground, 'ink');
+  assert.equal(draftState.title, 'Editor valid heading');
+  assert.equal(draftState.sections[0].heading, 'Valid hero copy');
+
+  const cleanPanelHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: savedEntry,
+    editorDraft: mockEditorDraft,
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.doesNotMatch(cleanPanelHtml, /Locked changes detected/);
 });

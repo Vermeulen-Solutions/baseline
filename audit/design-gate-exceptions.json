@@ -764,7 +764,7 @@
   {
     "path": "src/plugins/editor-ui/config.ts",
     "reason": "Inactive EmDash admin plugin template for non-technical editors (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; adds opt-in SECTION_MAP config (empty by default); no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "4bf780e16811735ebc8ee82d1ae1905c7b8319587854afd0c135fa9be6531368"
+    "sha256": "31986d81aa9db8793e3562a7df9b6d055aeb47265c4daecb1092591a80a2019e"
   },
   {
     "path": "src/plugins/editor-ui/index.ts",
@@ -794,12 +794,12 @@
   {
     "path": "src/plugins/handover-policy/admin.tsx",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): renders only inside /_emdash/admin when a site imports it; overview page and contentEditorPanels lock summary; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "a5ebf8d95a9675f80a5251905633ef9cac2f7c1d9e3f88d119575a7b1b11a3f8"
+    "sha256": "babd59217b0ce05a0019d9fedd56627a373fd8b373c5c69fddd84586f540ffad"
   },
   {
     "path": "src/plugins/handover-policy/config.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): declarative typed policy and localized copy; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "0344cdb8286a1127bea0b78ceac1aa280122d89495ca6c6eee871fcdb6b5bc8e"
+    "sha256": "968e4d54e688d88939efc9129c5dcdd792594f06b39e0736fcd8352a115d47cf"
   },
   {
     "path": "src/plugins/handover-policy/index.ts",
@@ -809,17 +809,17 @@
   {
     "path": "src/plugins/handover-policy/policy.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): pure role, field, block-diff, editedBy, delete and publish/schedule policy engine; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "9cfc4eab0dadaaa6a708db80a7421506a3adde4c56060ebae8dec1438aea9b1c"
+    "sha256": "b67047bcffe484f50ca8e3042b74006c52ff654098fe4873d0803c1ff5323e50"
   },
   {
     "path": "src/plugins/handover-policy/runtime.ts",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): EmDash 1.8 definePlugin hooks for content:beforeSave, content:beforePublish, content:beforeSchedule and content:beforeDelete; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "7964162d511c60ec6c10befd92173a5d2017bfb5879b0861147a985ace0db832"
+    "sha256": "75ee89c2d7cca9132426fce89fe95815ff513496528db43c1488b5035242e0c4"
   },
   {
     "path": "src/plugins/handover-policy/styles.css",
     "reason": "Inactive EmDash admin plugin template for post-handover locks and AI/MCP draft-only governance (docs/editor-experience.md): container-responsive Kumo-token admin CSS inside @layer components; no public UI, tokens, assets or routes. Exact LF-normalized source hash.",
-    "sha256": "a670f4615614aac70699576fe430d06cdb22b61a6655be8c20bfba4642d3de5e"
+    "sha256": "3394ec482e08feb311faeeada19df85f7c08084fd9e465300dac3bcad6604564"
   },
   {
     "path": "src/components/PortableTextUnknown.astro",

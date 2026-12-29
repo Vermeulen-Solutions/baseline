@@ -1176,3 +1176,445 @@ export function summarizeEntryLocks(
     minScheduleRole: policy.publish.minScheduleRole ?? policy.publish.minPublishRole ?? null,
   };
 }
+
+export type DraftPatchOperation =
+  | { op: 'set'; field: string; value: unknown }
+  | { op: 'clear'; field: string };
+
+export interface FieldWidgetLockInput {
+  fieldSlug?: string;
+  id?: string;
+  label?: string;
+  collection?: string | null;
+  entrySlug?: string | null;
+  entryId?: string | null;
+  minRole?: RoleName;
+  options?: unknown;
+  actorRole?: number | RoleName | null;
+}
+
+export interface FieldWidgetLockResolution {
+  locked: boolean;
+  minRole: RoleName;
+  fieldSlug: string;
+}
+
+function cloneJsonValue<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') return value;
+  try {
+    return structuredClone(value);
+  } catch {
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+}
+
+export function resolveFieldWidgetLock(
+  policy: HandoverPolicyConfig,
+  input: FieldWidgetLockInput,
+): FieldWidgetLockResolution {
+  const optObj = isRecord(input.options) ? input.options : null;
+  const fieldSlug = (
+    input.fieldSlug
+    || (optObj && typeof optObj.field === 'string' ? optObj.field : '')
+    || (typeof input.id === 'string' ? input.id.replace(/^field-/, '') : '')
+  ).trim();
+
+  let resolvedMinRole: RoleName | null = null;
+  if (input.minRole && input.minRole in ROLE_LEVELS) {
+    resolvedMinRole = input.minRole;
+  } else if (optObj && typeof optObj.minRole === 'string' && optObj.minRole in ROLE_LEVELS) {
+    resolvedMinRole = optObj.minRole as RoleName;
+  }
+
+  if (!resolvedMinRole) {
+    const candidateRules = input.collection
+      ? (input.entrySlug || input.entryId
+          ? matchingEntryRules(policy, { collection: input.collection, slug: input.entrySlug, id: input.entryId })
+          : policy.entries.filter(r => r.collection === '*' || r.collection === input.collection))
+      : policy.entries;
+
+    for (const rule of candidateRules) {
+      for (const fl of rule.lockedFields ?? []) {
+        if ((fieldSlug && fl.field === fieldSlug) || (input.label && fl.label === input.label)) {
+          if (!resolvedMinRole || ROLE_LEVELS[fl.minRole] > ROLE_LEVELS[resolvedMinRole]) {
+            resolvedMinRole = fl.minRole;
+          }
+        }
+      }
+      if (rule.editableFields && fieldSlug && !rule.editableFields.fields.includes(fieldSlug)) {
+        if (!resolvedMinRole || ROLE_LEVELS[rule.editableFields.minRole] > ROLE_LEVELS[resolvedMinRole]) {
+          resolvedMinRole = rule.editableFields.minRole;
+        }
+      }
+    }
+  }
+
+  const minRole: RoleName = resolvedMinRole ?? 'ADMIN';
+  const alwaysReadOnly = optObj?.alwaysReadOnly === true;
+  const locked = alwaysReadOnly || !meetsRole(roleLevel(input.actorRole), minRole);
+  return { locked, minRole, fieldSlug };
+}
+
+export function revertLockedBlockChanges(
+  field: string,
+  previousBlocks: unknown,
+  nextBlocks: unknown,
+  blockPolicy: BlocksFieldLockPolicy,
+  effectiveRole: number,
+): BlockRecord[] {
+  const prevList: BlockRecord[] = Array.isArray(previousBlocks) ? previousBlocks.filter(isRecord) : [];
+  const nextList: BlockRecord[] = Array.isArray(nextBlocks) ? nextBlocks.filter(isRecord) : [];
+  const containerMinRole: RoleName = blockPolicy.minRole ?? 'ADMIN';
+  const canAdd = blockPolicy.allowAddBlocks !== false || meetsRole(effectiveRole, containerMinRole);
+
+  const prevByKey = new Map<string, { block: BlockRecord; index: number }>();
+  prevList.forEach((block, index) => {
+    const key = blockKeyOf(block, index);
+    if (!prevByKey.has(key)) prevByKey.set(key, { block, index });
+  });
+
+  const nextByKey = new Map<string, { block: BlockRecord; index: number }>();
+  const allowedNewBlocks: BlockRecord[] = [];
+  const seenNextKeys = new Set<string>();
+  nextList.forEach((block, index) => {
+    const key = blockKeyOf(block, index);
+    if (seenNextKeys.has(key)) return;
+    seenNextKeys.add(key);
+    if (prevByKey.has(key)) {
+      nextByKey.set(key, { block, index });
+    } else if (canAdd) {
+      allowedNewBlocks.push(cloneJsonValue(block));
+    }
+  });
+
+  const sanitizeBlock = (key: string, prevBlock: BlockRecord, nextBlock: BlockRecord): BlockRecord => {
+    const matchingRules = blockPolicy.rules.filter(
+      rule => !meetsRole(effectiveRole, rule.minRole) && blockMatchesRule(prevBlock, key, rule),
+    );
+    if (matchingRules.length === 0) return cloneJsonValue(nextBlock);
+
+    const prevType = blockTypeOf(prevBlock);
+    const nextType = blockTypeOf(nextBlock);
+    if (
+      nextType !== prevType
+      && matchingRules.some(
+        r => r.lockDelete || r.lockReorder || (r.lockedFields?.length ?? 0) > 0 || r.editableFields !== undefined,
+      )
+    ) {
+      return cloneJsonValue(prevBlock);
+    }
+
+    const out: BlockRecord = { ...cloneJsonValue(nextBlock) };
+    if (typeof prevBlock._type === 'string') out._type = prevBlock._type;
+
+    for (const rule of matchingRules) {
+      for (const lockedField of rule.lockedFields ?? []) {
+        if (Object.prototype.hasOwnProperty.call(prevBlock, lockedField)) {
+          out[lockedField] = cloneJsonValue(prevBlock[lockedField]);
+        } else {
+          delete out[lockedField];
+        }
+      }
+      if (rule.editableFields) {
+        const allowSet = new Set(rule.editableFields);
+        const allKeys = new Set([...Object.keys(prevBlock), ...Object.keys(out)]);
+        for (const candidateKey of allKeys) {
+          if (RESERVED_BLOCK_KEYS.has(candidateKey) || allowSet.has(candidateKey)) continue;
+          if (Object.prototype.hasOwnProperty.call(prevBlock, candidateKey)) {
+            out[candidateKey] = cloneJsonValue(prevBlock[candidateKey]);
+          } else {
+            delete out[candidateKey];
+          }
+        }
+      }
+    }
+    return out;
+  };
+
+  // First try preserving the editor's current block order with disallowed additions removed,
+  // surviving blocks sanitized, and locked deleted blocks re-inserted at their original slots.
+  const firstPass: BlockRecord[] = [];
+  const includedPrevKeys = new Set<string>();
+  const seenPassKeys = new Set<string>();
+  for (let i = 0; i < nextList.length; i++) {
+    const raw = nextList[i];
+    const key = blockKeyOf(raw, i);
+    if (seenPassKeys.has(key)) continue;
+    seenPassKeys.add(key);
+    const prev = prevByKey.get(key);
+    if (prev) {
+      includedPrevKeys.add(key);
+      firstPass.push(sanitizeBlock(key, prev.block, raw));
+    } else if (canAdd) {
+      firstPass.push(cloneJsonValue(raw));
+    }
+  }
+  for (const [key, prev] of prevByKey.entries()) {
+    if (includedPrevKeys.has(key)) continue;
+    const mustKeep = blockPolicy.rules.some(
+      r => r.lockDelete && !meetsRole(effectiveRole, r.minRole) && blockMatchesRule(prev.block, key, r),
+    );
+    if (mustKeep) {
+      const insertAt = Math.min(prev.index, firstPass.length);
+      firstPass.splice(insertAt, 0, cloneJsonValue(prev.block));
+    }
+  }
+
+  if (evaluateBlocksDiff(field, prevList, firstPass, blockPolicy, effectiveRole).length === 0) {
+    return firstPass;
+  }
+
+  // Order violation existed: rebuild in canonical previous order while keeping valid edits inside blocks.
+  const canonical: BlockRecord[] = [];
+  const hasLaterReorderLockedBlock = (fromIndex: number): boolean => {
+    for (let j = fromIndex + 1; j < prevList.length; j++) {
+      const laterBlock = prevList[j];
+      const laterKey = blockKeyOf(laterBlock, j);
+      if (blockPolicy.rules.some(r => r.lockReorder && !meetsRole(effectiveRole, r.minRole) && blockMatchesRule(laterBlock, laterKey, r))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  prevList.forEach((prevBlock, idx) => {
+    const key = blockKeyOf(prevBlock, idx);
+    const nextEntry = nextByKey.get(key);
+    if (nextEntry) {
+      canonical.push(sanitizeBlock(key, prevBlock, nextEntry.block));
+      return;
+    }
+    const lockDelete = blockPolicy.rules.some(
+      r => r.lockDelete && !meetsRole(effectiveRole, r.minRole) && blockMatchesRule(prevBlock, key, r),
+    );
+    if (lockDelete || hasLaterReorderLockedBlock(idx)) {
+      canonical.push(cloneJsonValue(prevBlock));
+    }
+  });
+
+  for (const added of allowedNewBlocks) {
+    canonical.push(added);
+  }
+
+  if (evaluateBlocksDiff(field, prevList, canonical, blockPolicy, effectiveRole).length === 0) {
+    return canonical;
+  }
+
+  return cloneJsonValue(prevList);
+}
+
+export interface DraftLockInspectionInput {
+  collection: string;
+  id?: string | null;
+  savedSlug?: string | null;
+  savedData?: Record<string, unknown> | null;
+  draftFields?: Record<string, unknown> | null;
+  actorRole?: number | RoleName | null;
+}
+
+export interface DraftLockInspectionResult {
+  hasViolations: boolean;
+  slugModified: boolean;
+  savedSlug: string | null;
+  draftSlug: string | null;
+  slugMinRole: RoleName | null;
+  violations: readonly PolicyViolation[];
+  revertOperations: readonly DraftPatchOperation[];
+}
+
+const HOST_SEO_DRAFT_KEYS = new Set(['seo.title', 'seo.description']);
+
+/**
+ * Compare `editorDraft.get().fields` against the saved entry baseline (`entry.slug` and `entry.data`)
+ * for a given actor role, returning all active lock violations (including locked `slug` changes that
+ * EmDash's server `beforeSave` hook would otherwise silently pin) plus selective `editorDraft.patch()`
+ * revert operations that preserve the editor's valid copy and media edits.
+ */
+export function inspectDraftLocks(
+  policy: HandoverPolicyConfig,
+  input: DraftLockInspectionInput,
+  text: HandoverPolicyText = TEXT,
+): DraftLockInspectionResult {
+  const savedSlug = typeof input.savedSlug === 'string' && input.savedSlug.length > 0 ? input.savedSlug : null;
+  if (input.actorRole === undefined || input.actorRole === null || !isRecord(input.draftFields)) {
+    return {
+      hasViolations: false,
+      slugModified: false,
+      savedSlug,
+      draftSlug: savedSlug,
+      slugMinRole: null,
+      violations: [],
+      revertOperations: [],
+    };
+  }
+
+  const effectiveRole = roleLevel(input.actorRole);
+  const rawSavedData = isRecord(input.savedData) ? input.savedData : {};
+  const draftFields = input.draftFields;
+
+  const hasDraftSlugKey = Object.prototype.hasOwnProperty.call(draftFields, 'slug');
+  const draftSlug = hasDraftSlugKey
+    ? (typeof draftFields.slug === 'string' && draftFields.slug.length > 0 ? draftFields.slug : null)
+    : savedSlug;
+
+  // Normalize savedData vs EmDash's editorDraft snapshot (which represents unset fields as `null`
+  // and includes host keys `slug`, `seo.title`, and `seo.description`).
+  const rules = matchingEntryRules(policy, { collection: input.collection, slug: savedSlug ?? draftSlug, id: input.id });
+  if (rules.length === 0) {
+    return {
+      hasViolations: false,
+      slugModified: false,
+      savedSlug,
+      draftSlug,
+      slugMinRole: null,
+      violations: [],
+      revertOperations: [],
+    };
+  }
+
+  const blockFieldNames = new Set<string>();
+  const explicitlyLockedSeoKeys = new Set<string>();
+  for (const rule of rules) {
+    for (const b of rule.blocks ?? []) blockFieldNames.add(b.field);
+    for (const lf of rule.lockedFields ?? []) {
+      if (HOST_SEO_DRAFT_KEYS.has(lf.field)) explicitlyLockedSeoKeys.add(lf.field);
+    }
+  }
+
+  const normalizedSavedData: Record<string, unknown> = { ...rawSavedData };
+  const normalizedNextData: Record<string, unknown> = {};
+
+  for (const [key, draftVal] of Object.entries(draftFields)) {
+    if (key === 'slug') continue;
+    if (HOST_SEO_DRAFT_KEYS.has(key) && !explicitlyLockedSeoKeys.has(key)) continue;
+
+    if (blockFieldNames.has(key)) {
+      const savedList = Array.isArray(rawSavedData[key]) ? rawSavedData[key] : [];
+      const draftList = Array.isArray(draftVal) ? draftVal : (draftVal === null && !Array.isArray(rawSavedData[key]) ? [] : draftVal);
+      normalizedSavedData[key] = savedList;
+      normalizedNextData[key] = draftList;
+      continue;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(rawSavedData, key) && draftVal === null) {
+      normalizedSavedData[key] = null;
+    }
+    normalizedNextData[key] = draftVal;
+  }
+
+  const decision = evaluateSavePolicy(
+    policy,
+    {
+      collection: input.collection,
+      isNew: false,
+      id: input.id,
+      previousSlug: savedSlug,
+      previousData: normalizedSavedData,
+      nextSlug: hasDraftSlugKey && draftSlug !== savedSlug ? draftSlug : undefined,
+      nextData: normalizedNextData,
+      actor: { id: 'editor-draft', role: effectiveRole },
+    },
+    text,
+  );
+
+  if (decision.allowed) {
+    return {
+      hasViolations: false,
+      slugModified: false,
+      savedSlug,
+      draftSlug,
+      slugMinRole: null,
+      violations: [],
+      revertOperations: [],
+    };
+  }
+
+  const operations: DraftPatchOperation[] = [];
+  const handledFields = new Set<string>();
+  let slugModified = false;
+  let slugMinRole: RoleName | null = null;
+
+  // Merge block policies per field across all matching rules so revert honors combined constraints.
+  const mergedBlockPolicies = new Map<string, BlocksFieldLockPolicy>();
+  for (const rule of rules) {
+    for (const bp of rule.blocks ?? []) {
+      const existing = mergedBlockPolicies.get(bp.field);
+      const bpRole: RoleName = bp.minRole ?? 'ADMIN';
+      if (!existing) {
+        mergedBlockPolicies.set(bp.field, {
+          field: bp.field,
+          minRole: bpRole,
+          allowAddBlocks: bp.allowAddBlocks,
+          allowReorderAll: bp.allowReorderAll,
+          rules: [...bp.rules],
+        });
+      } else {
+        mergedBlockPolicies.set(bp.field, {
+          field: bp.field,
+          minRole: ROLE_LEVELS[bpRole] > ROLE_LEVELS[existing.minRole ?? 'ADMIN'] ? bpRole : existing.minRole,
+          allowAddBlocks: existing.allowAddBlocks === false || bp.allowAddBlocks === false ? false : true,
+          allowReorderAll: existing.allowReorderAll === false || bp.allowReorderAll === false ? false : true,
+          rules: [...existing.rules, ...bp.rules],
+        });
+      }
+    }
+  }
+
+  for (const violation of decision.violations) {
+    if (violation.field === 'slug') {
+      slugModified = true;
+      if (violation.minRole && (!slugMinRole || ROLE_LEVELS[violation.minRole] > ROLE_LEVELS[slugMinRole])) {
+        slugMinRole = violation.minRole;
+      }
+      if (!handledFields.has('slug') && savedSlug) {
+        handledFields.add('slug');
+        operations.push({ op: 'set', field: 'slug', value: savedSlug });
+      }
+      continue;
+    }
+
+    if (violation.kind === 'field-locked' && violation.field) {
+      if (handledFields.has(violation.field)) continue;
+      handledFields.add(violation.field);
+      const prevVal = rawSavedData[violation.field];
+      if (prevVal === undefined || prevVal === null) {
+        operations.push({ op: 'clear', field: violation.field });
+      } else {
+        operations.push({ op: 'set', field: violation.field, value: cloneJsonValue(prevVal) });
+      }
+      continue;
+    }
+
+    if (
+      violation.kind === 'block-added'
+      || violation.kind === 'block-deleted'
+      || violation.kind === 'block-reordered'
+      || violation.kind === 'block-type-changed'
+      || violation.kind === 'block-field-locked'
+    ) {
+      const topBlockField = violation.field ? violation.field.split('.')[0] : '';
+      if (!topBlockField || handledFields.has(topBlockField)) continue;
+      const mergedPolicy = mergedBlockPolicies.get(topBlockField);
+      if (!mergedPolicy) continue;
+      handledFields.add(topBlockField);
+      const revertedBlocks = revertLockedBlockChanges(
+        topBlockField,
+        normalizedSavedData[topBlockField],
+        normalizedNextData[topBlockField],
+        mergedPolicy,
+        effectiveRole,
+      );
+      operations.push({ op: 'set', field: topBlockField, value: revertedBlocks });
+    }
+  }
+
+  return {
+    hasViolations: true,
+    slugModified,
+    savedSlug,
+    draftSlug,
+    slugMinRole,
+    violations: decision.violations,
+    revertOperations: operations,
+  };
+}

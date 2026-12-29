@@ -210,3 +210,23 @@ test('editorial order caches row rects at pointerdown, enforces drag slop, cance
   assert.ok(moveDragMatch, 'moveDrag handler must exist');
   assert.doesNotMatch(moveDragMatch[0], /getBoundingClientRect/);
 });
+
+test('editor-ui HELP explains revision restore interaction with locked fields and cms:admin-metadata accepts handover-policy lock widgets', async () => {
+  const { HELP } = await import('../src/plugins/editor-ui/config.ts');
+  const mistakeSection = HELP.find(section => section.id === 'mistake');
+  assert.ok(mistakeSection, 'mistake section must exist in editor-ui HELP');
+  const combinedHelpText = [...mistakeSection.steps, mistakeSection.note ?? ''].join(' ');
+  assert.match(combinedHelpText, /Revisions/);
+  assert.match(combinedHelpText, /Restore/);
+  assert.match(combinedHelpText, /locked fields/i);
+  assert.match(combinedHelpText, /Admin/);
+  assert.doesNotMatch(mistakeSection.note ?? '', /\u2014/);
+
+  const lockWidgetPlan = validatePlan({
+    fields: [
+      { collection: 'events', field: 'day', widget: 'site-handover-policy:locked-choice', options: ['Monday', 'Tuesday'] },
+    ],
+  });
+  const changes = planChanges(lockWidgetPlan, schemas());
+  assert.equal(changes[0].body.widget, 'site-handover-policy:locked-choice');
+});
