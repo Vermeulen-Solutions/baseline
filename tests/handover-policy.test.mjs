@@ -1831,3 +1831,296 @@ test('handover-policy exports lock-aware field widgets and live HandoverLockPane
   }));
   assert.doesNotMatch(cleanPanelHtml, /Locked changes detected/);
 });
+
+test('scheduler publish catches post-schedule revision restores and draft-only taints while allowing approved Admin schedules', async () => {
+  const policyWithDraftActors = {
+    ...samplePolicy,
+    publish: {
+      ...samplePolicy.publish,
+      draftOnlySources: ['mcp'],
+      draftOnlyUserIds: ['u-cli-agent'],
+    },
+  };
+
+  const entries = {
+    'pages/p-home': {
+      id: 'p-home',
+      type: 'pages',
+      slug: 'home',
+      status: 'published',
+      locale: 'en',
+      scheduledAt: null,
+      draftRevisionId: 'rev-live',
+      data: {
+        title: 'Home live',
+        layout: 'editorial',
+        ground: 'paper',
+        spacing: 'l',
+        sections: [
+          { _key: 'hero-1', _type: 'hero', heading: 'Admin live hero', ground: 'ink', spacing: 'l' },
+          { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Today', ctaLabel: 'Go', href: '/join' },
+        ],
+      },
+    },
+    'posts/post-1': {
+      id: 'post-1',
+      type: 'posts',
+      slug: 'news',
+      status: 'draft',
+      scheduledAt: null,
+      data: { title: 'Approved human draft' },
+    },
+  };
+  const revisions = {};
+  const kvStore = new Map();
+
+  const plugin = createHandoverPolicyPlugin(policyWithDraftActors, { id: 'test-handover-policy' });
+  const pipeline = createHookPipeline([plugin]);
+  const ctx = {
+    plugin: { id: plugin.id, version: plugin.version },
+    storage: {},
+    kv: {
+      async get(key) { return kvStore.has(key) ? structuredClone(kvStore.get(key)) : null; },
+      async set(key, value) { kvStore.set(key, structuredClone(value)); },
+      async delete(key) { return kvStore.delete(key); },
+    },
+    settings: {},
+    site: { name: 'Test Site', url: 'https://site.example', locale: 'en' },
+    url: p => `https://site.example${p}`,
+    log: { debug() {}, info() {}, warn() {}, error() {} },
+    content: {
+      async get(collection, id) { return entries[`${collection}/${id}`] ?? null; },
+      async getRevision(collection, id, revId) { return revisions[`${collection}/${id}/${revId}`] ?? null; },
+    },
+    users: {
+      async get(userId) {
+        return ({
+          'u-admin': { id: 'u-admin', email: 'admin@example.test', role: Role.ADMIN },
+          'u-editor': { id: 'u-editor', email: 'editor@example.test', role: Role.EDITOR },
+          'u-cli-agent': { id: 'u-cli-agent', email: 'cli@example.test', role: Role.EDITOR },
+        })[userId] ?? null;
+      },
+    },
+  };
+  pipeline.contextFactory = { createContext: () => ctx };
+
+  // 1. Exploit A: Editor schedules valid copy update FIRST, then restores older revision with locked layout/hero.ground BEFORE scheduler fires.
+  const editorValidDraft = {
+    ...entries['pages/p-home'],
+    data: {
+      ...entries['pages/p-home'].data,
+      title: 'Home scheduled copy',
+    },
+  };
+  const scheduleOk = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: editorValidDraft,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-08-01T10:00:00Z',
+  });
+  assert.equal(scheduleOk.cancellation, undefined);
+  entries['pages/p-home'].scheduledAt = '2027-08-01T10:00:00Z';
+
+  // Editor now calls revisions/:oldId/restore (which updates draftRevisionId without clearing scheduledAt or running beforeSave).
+  const restoredStaleLocks = {
+    ...entries['pages/p-home'],
+    draftRevisionId: 'rev-restored-old',
+    data: {
+      ...entries['pages/p-home'].data,
+      title: 'Old home',
+      layout: 'hero-split',
+      sections: [
+        { _key: 'hero-1', _type: 'hero', heading: 'Old hero', ground: 'paper', spacing: 'l' },
+        { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Today', ctaLabel: 'Go', href: '/join' },
+      ],
+    },
+  };
+  const schedulerAfterRestore = await pipeline.runContentPolicy('content:beforePublish', {
+    content: restoredStaleLocks,
+    collection: 'pages',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(schedulerAfterRestore.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(schedulerAfterRestore.cancellation?.reason ?? '', /Page layout/);
+  assert.match(schedulerAfterRestore.cancellation?.reason ?? '', /Hero banner/);
+
+  // 2. Legitimate Admin schedule of a locked field + post-schedule Editor typo fix in unlocked title -> scheduler succeeds!
+  revisions['pages/p-home/rev-admin-bento'] = {
+    id: 'rev-admin-bento',
+    collection: 'pages',
+    entryId: 'p-home',
+    data: { ...entries['pages/p-home'].data, layout: 'bento' },
+    createdAt: '2026-01-01T00:00:00Z',
+  };
+  entries['pages/p-home'].draftRevisionId = 'rev-admin-bento';
+  const adminScheduledContent = {
+    ...entries['pages/p-home'],
+    data: { ...entries['pages/p-home'].data, layout: 'bento' },
+  };
+  const adminScheduleOk = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: adminScheduledContent,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-admin', role: Role.ADMIN, source: 'api' },
+    scheduledAt: '2027-08-02T10:00:00Z',
+  });
+  assert.equal(adminScheduleOk.cancellation, undefined);
+  entries['pages/p-home'].scheduledAt = '2027-08-02T10:00:00Z';
+
+  // Editor fixes unlocked title on that Admin-scheduled entry via beforeSave.
+  await pipeline.runContentBeforeSave(
+    { ...adminScheduledContent.data, title: 'Home bento typo fixed' },
+    'pages',
+    false,
+    'p-home',
+    { id: 'u-editor', role: Role.EDITOR },
+    { editedBy: ['u-editor'] },
+    new Set(['title', 'layout']),
+  );
+
+  // Exploit B: If Editor instead restores a different locked layout ('grid') before scheduler fires, scheduler blocks it!
+  const hijackedAdminSchedule = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { ...adminScheduledContent, data: { ...adminScheduledContent.data, layout: 'grid' } },
+    collection: 'pages',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(hijackedAdminSchedule.cancellation?.pluginId, 'test-handover-policy');
+
+  // When the scheduled draft carries Admin's approved 'bento' layout + Editor's unlocked title fix, scheduler allows it!
+  const legitimateAdminSchedulerRun = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { ...adminScheduledContent, data: { ...adminScheduledContent.data, title: 'Home bento typo fixed' } },
+    collection: 'pages',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(legitimateAdminSchedulerRun.cancellation, undefined);
+
+  // 3. Post-schedule save by a draftOnlyActors account taints the schedule so scheduler refuses auto-publishing unreviewed bot edits.
+  const postScheduleOk = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: entries['posts/post-1'],
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-08-03T10:00:00Z',
+  });
+  assert.equal(postScheduleOk.cancellation, undefined);
+  entries['posts/post-1'].scheduledAt = '2027-08-03T10:00:00Z';
+
+  await pipeline.runContentBeforeSave(
+    { title: 'Unreviewed bot overwrite on scheduled post' },
+    'posts',
+    false,
+    'post-1',
+    { id: 'u-cli-agent', role: Role.EDITOR },
+    { editedBy: ['u-cli-agent'] },
+    new Set(['title']),
+  );
+
+  const taintedSchedulerPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { ...entries['posts/post-1'], data: { title: 'Unreviewed bot overwrite on scheduled post' } },
+    collection: 'posts',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(taintedSchedulerPublish.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(taintedSchedulerPublish.cancellation?.reason ?? '', /u-cli-agent/);
+});
+
+test('entry-scoped lock widgets, lockOnCreate: false new entries, and multi-rule block revert keep unlocked edits editable', async () => {
+  // 1. Entry-scoped lock (`slugs: ['home']` locks `layout`) must NOT lock `layout` on `about` or on `isNew: true` when lockOnCreate is false!
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-layout', collection: 'pages', entrySlug: 'about', actorRole: Role.EDITOR }),
+    { locked: false, minRole: 'ADMIN', fieldSlug: 'layout' },
+  );
+  assert.deepEqual(
+    resolveFieldWidgetLock(samplePolicy, { id: 'field-spacing', collection: 'pages', isNew: true, actorRole: Role.EDITOR }),
+    { locked: false, minRole: 'ADMIN', fieldSlug: 'spacing' },
+  );
+  const createLockedPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [{ collection: 'pages', lockOnCreate: true, lockedFields: [{ field: 'layout', minRole: 'ADMIN' }] }],
+  };
+  assert.deepEqual(
+    resolveFieldWidgetLock(createLockedPolicy, { id: 'field-layout', collection: 'pages', isNew: true, actorRole: Role.EDITOR }),
+    { locked: true, minRole: 'ADMIN', fieldSlug: 'layout' },
+  );
+
+  // 2. Real EmDash FieldRenderer passes no collection/entrySlug props to field widgets; active entry context from HandoverLockPanel scopes locks per entry.
+  const handoverAdmin = await loadTsxModule('../src/plugins/handover-policy/admin.tsx');
+  renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: { id: 'p-about', slug: 'about', data: { layout: 'editorial' } },
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  const aboutLayoutWidgetHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedTextField, {
+    id: 'field-layout',
+    label: 'Page layout',
+    value: 'editorial',
+    onChange: () => {},
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(aboutLayoutWidgetHtml, /data-locked="false"/);
+  assert.doesNotMatch(aboutLayoutWidgetHtml, /readonly/i);
+
+  renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: { id: 'p-home', slug: 'home', data: { layout: 'editorial' } },
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  const homeLayoutWidgetHtml = renderToStaticMarkup(React.createElement(handoverAdmin.LockedTextField, {
+    id: 'field-layout',
+    label: 'Page layout',
+    value: 'editorial',
+    onChange: () => {},
+    userRole: Role.EDITOR,
+    policy: samplePolicy,
+  }));
+  assert.match(homeLayoutWidgetHtml, /data-locked="true"/);
+  assert.match(homeLayoutWidgetHtml, /Locked \(Admin\+\)/);
+
+  // 3. Multi-rule block policies with different minRoles (EDITOR allowAddBlocks vs ADMIN allowReorderAll) preserve Editor-added blocks on revert!
+  const multiRuleBlockPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [
+      {
+        collection: 'pages',
+        blocks: [{ field: 'sections', minRole: 'EDITOR', allowAddBlocks: false, rules: [] }],
+      },
+      {
+        collection: 'pages',
+        slugs: ['home'],
+        blocks: [{ field: 'sections', minRole: 'ADMIN', allowReorderAll: false, rules: [] }],
+      },
+    ],
+  };
+  const savedBlocks = [
+    { _key: 'b1', _type: 'rich_copy', heading: 'First' },
+    { _key: 'b2', _type: 'rich_copy', heading: 'Second' },
+  ];
+  const draftBlocks = [
+    { _key: 'b2', _type: 'rich_copy', heading: 'Second edited' },
+    { _key: 'b1', _type: 'rich_copy', heading: 'First edited' },
+    { _key: 'b3', _type: 'cta', heading: 'Editor allowed new CTA' },
+  ];
+  const multiInspection = inspectDraftLocks(multiRuleBlockPolicy, {
+    collection: 'pages',
+    id: 'p-home',
+    savedSlug: 'home',
+    savedData: { sections: savedBlocks },
+    draftFields: { sections: draftBlocks },
+    actorRole: Role.EDITOR,
+  });
+  assert.equal(multiInspection.hasViolations, true);
+  assert.deepEqual(multiInspection.violations.map(v => v.kind), ['block-reordered']);
+  const revertedSections = multiInspection.revertOperations.find(op => op.field === 'sections')?.value;
+  assert.deepEqual(
+    revertedSections.map(b => [b._key, b.heading]),
+    [
+      ['b1', 'First edited'],
+      ['b2', 'Second edited'],
+      ['b3', 'Editor allowed new CTA'],
+    ],
+  );
+});

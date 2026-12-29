@@ -26,7 +26,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative } from './capture-routes.mjs';
-import { loopbackOrigins } from './cms-admin-metadata.mjs';
+import { isLoopbackConnectError, loopbackOrigins } from './cms-admin-metadata.mjs';
 
 export const HEAD_TARGETS = new Set(['head:title', 'head:description', 'head:og:title']);
 
@@ -141,11 +141,7 @@ async function run(options) {
       base = candidate;
       break;
     } catch (error) {
-      const cause = error?.cause;
-      const refused = error?.code === 'ECONNREFUSED'
-        || cause?.code === 'ECONNREFUSED'
-        || (Array.isArray(cause?.errors) && cause.errors.length > 0 && cause.errors.every(item => item?.code === 'ECONNREFUSED'))
-        || /ECONNREFUSED/i.test(String(cause?.message ?? error?.message ?? ''));
+      const refused = isLoopbackConnectError(error);
       if (!refused || i === candidates.length - 1) {
         if (refused) throw Error(`Cannot connect to ${options.base} (tried ${candidates.join(', ')}): start the disposable EmDash dev server first.`);
         throw error;

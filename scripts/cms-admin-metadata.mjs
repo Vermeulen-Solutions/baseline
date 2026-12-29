@@ -24,12 +24,23 @@ import { pathToFileURL } from 'node:url';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]', 'localhost'];
-const isLoopback = origin => LOOPBACK_HOSTS.includes(new URL(origin).hostname);
+const LOOPBACK_CONNECT_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'EADDRNOTAVAIL',
+  'EAFNOSUPPORT',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENOTFOUND',
+]);
+const isLoopback = origin => {
+  const host = new URL(origin).hostname.toLowerCase();
+  return LOOPBACK_HOSTS.includes(host) || host === '::1';
+};
 const normalizeWidget = value => (value === undefined || value === null || value === '' ? null : value);
 
 export function loopbackOrigins(origin) {
   const parsed = new URL(origin);
-  if (!LOOPBACK_HOSTS.includes(parsed.hostname)) return [parsed.origin];
+  if (!isLoopback(origin)) return [parsed.origin];
   const portSuffix = parsed.port ? `:${parsed.port}` : '';
   const candidates = [parsed.origin];
   for (const host of LOOPBACK_HOSTS) {
@@ -39,14 +50,25 @@ export function loopbackOrigins(origin) {
   return candidates;
 }
 
-function isConnectionRefused(error) {
+export function isLoopbackConnectError(error) {
   if (!error || typeof error !== 'object') return false;
   const cause = error.cause;
-  if (error.code === 'ECONNREFUSED' || cause?.code === 'ECONNREFUSED') return true;
-  if (Array.isArray(cause?.errors) && cause.errors.length > 0 && cause.errors.every(item => item?.code === 'ECONNREFUSED')) {
+  if (
+    (typeof error.code === 'string' && LOOPBACK_CONNECT_ERROR_CODES.has(error.code))
+    || (typeof cause?.code === 'string' && LOOPBACK_CONNECT_ERROR_CODES.has(cause.code))
+  ) {
     return true;
   }
-  return /ECONNREFUSED/i.test(String(cause?.message ?? error.message ?? ''));
+  if (
+    Array.isArray(cause?.errors)
+    && cause.errors.length > 0
+    && cause.errors.every(item => typeof item?.code === 'string' && LOOPBACK_CONNECT_ERROR_CODES.has(item.code))
+  ) {
+    return true;
+  }
+  return /\b(ECONNREFUSED|EADDRNOTAVAIL|EAFNOSUPPORT|ENETUNREACH|EHOSTUNREACH|ENOTFOUND)\b/i.test(
+    String(cause?.message ?? error.message ?? ''),
+  );
 }
 
 export function resolveAuthConfigPath(env = process.env, home = os.homedir()) {
@@ -182,8 +204,8 @@ async function session(base) {
         return response;
       } catch (error) {
         lastError = error;
-        if (!isLoopback(activeBase) || !isConnectionRefused(error) || i === candidates.length - 1) {
-          if (isLoopback(base) && isConnectionRefused(error)) {
+        if (!isLoopback(activeBase) || !isLoopbackConnectError(error) || i === candidates.length - 1) {
+          if (isLoopback(base) && isLoopbackConnectError(error)) {
             throw Error(`Cannot connect to ${base} (tried ${loopbackOrigins(base).join(', ')}): start the EmDash dev server first (npm run dev).`);
           }
           throw error;
