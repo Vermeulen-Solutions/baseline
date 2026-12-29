@@ -209,6 +209,7 @@
   let scrubberViewport = { width: 1440, height: 900 };
   let scrubberPlayRaf = 0;
   let scrubberPlayLastTs = 0;
+  let modeSettleTimer = 0;
   let selectedRoundId = null;
   let storedRounds = [];
   let settledSections = [];

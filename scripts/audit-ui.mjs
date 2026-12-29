@@ -899,6 +899,15 @@ async function measureDecorations(page, candidates) {
   } finally { await cdp.detach().catch(() => {}); }
 }
 
+async function gotoRoute(page, url, waitUntil = 'networkidle') {
+  try {
+    return await page.goto(url, { waitUntil, timeout: 60000 });
+  } catch (firstError) {
+    await new Promise(resolve => setTimeout(resolve, 150));
+    return await page.goto(url, { waitUntil, timeout: 60000 }).catch(() => { throw firstError; });
+  }
+}
+
 export async function audit(options, hooks = {}) {
   let chromium;
   for (const base of [path.join(process.cwd(), 'package.json'), import.meta.url]) { try { ({ chromium } = createRequire(base)('@playwright/test')); break; } catch {} }
@@ -971,7 +980,7 @@ export async function audit(options, hooks = {}) {
     if (options.autoWidths) {
       const page = await browser.newPage({ viewport: { width: options.widths[0], height: 900 } }), texts = [];
       for (const route of routes.slice(0, 5)) {
-        try { await page.goto(new URL(route, options.base).href, { waitUntil: 'load', timeout: 60000 }); texts.push(...await page.evaluate(mediaQueryTexts)); } catch {}
+        try { await gotoRoute(page, new URL(route, options.base).href, 'load'); texts.push(...await page.evaluate(mediaQueryTexts)); } catch {}
       }
       await page.close();
       ({ widths, edges: breakpoints } = autoWidths(options.widths, parseBreakpoints(texts)));
@@ -990,7 +999,7 @@ export async function audit(options, hooks = {}) {
         consoleErrors.length = 0; failed.length = 0;
         const before = issues.length, report = () => hooks.progress?.({ done: ++step, total, width, route, findings: issues.length - before, issues, audited, notChecked: currentNotChecked() });
         let response;
-        try { response = await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }); }
+        try { response = await gotoRoute(page, new URL(route, options.base).href, 'networkidle'); }
         catch (error) { failedLoads.push(`${width} ${route}`); issues.push({ kind: 'load-failed', sig: route, route, width, detail: error.message.split('\n')[0].slice(0, 100) }); report(); continue; }
         const final = new URL(page.url()).pathname; if (done.has(final)) { redirectedDupes.push(`${width} ${route} -> ${final}`); report(); continue; } done.add(final); audited++;
         const note = (kind, extra) => issues.push({ kind, route: final, width, ...extra });
@@ -1091,7 +1100,7 @@ export async function audit(options, hooks = {}) {
         if (phoneWidths.has(width) && options.textScale.length) {
           const headerAtRest = await page.evaluate(bannerBoxes), rowsAtRest = headerAtRest ? countRows(headerAtRest.boxes) : 0;
           for (const scale of options.textScale) {
-            try { await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }); } catch { continue; }
+            try { await gotoRoute(page, new URL(route, options.base).href, 'networkidle'); } catch { continue; }
             if (options.hide.length) await page.addStyleTag({ content: `${options.hide.join(',')}{display:none!important}` }).catch(() => {});
             await page.evaluate(applyTextScale, scale); await walkPage(); await page.waitForTimeout(150);
             const scaled = await page.evaluate(textFitCheck), detail = `at ${scale.kind} ×${scale.factor}`;
@@ -1104,7 +1113,7 @@ export async function audit(options, hooks = {}) {
             for (const hit of risks.wordBreaks) note('large-text-word-break', { ...hit, detail });
             for (const hit of risks.coveredActions) note('covered-action', { ...hit, detail });
           }
-          if (width === widest) { await page.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {}); await walkPage(); }
+          if (width === widest) { await gotoRoute(page, new URL(route, options.base).href, 'networkidle').catch(() => {}); await walkPage(); }
         }
         const lowAtRest = new Set();
         if (options.contrast && width === widest) {
@@ -1223,7 +1232,7 @@ export async function audit(options, hooks = {}) {
         const sweepDone = new Set();
         for (const route of routes) {
           try {
-            await sweepPage.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 });
+            await gotoRoute(sweepPage, new URL(route, options.base).href, 'networkidle');
           } catch (error) {
             failedLoads.push(`sweep ${route}`);
             issues.push({ kind: 'load-failed', sig: route, route, width: `${options.sweep.min}-${options.sweep.max}`, detail: error.message.split('\n')[0].slice(0, 100) });
@@ -1269,7 +1278,7 @@ export async function audit(options, hooks = {}) {
         const noscriptDone = new Set();
         for (const route of routes) {
           try {
-            await noscriptPage.goto(new URL(route, options.base).href, { waitUntil: 'networkidle', timeout: 60000 });
+            await gotoRoute(noscriptPage, new URL(route, options.base).href, 'networkidle');
           } catch (error) {
             failedLoads.push(`noscript ${route}`);
             issues.push({ kind: 'load-failed', sig: route, route, width: widest, detail: error.message.split('\n')[0].slice(0, 100) });

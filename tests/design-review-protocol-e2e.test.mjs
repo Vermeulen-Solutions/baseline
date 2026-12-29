@@ -968,6 +968,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     }
     body { margin: 0; background: var(--color-page); color: var(--color-text); font-family: system-ui, sans-serif; }
     main { padding: 32px; }
+    section { min-height: 2200px; }
     .page-curtain { position: fixed; inset: 0; z-index: 9999; pointer-events: none; background: #f4f6fa; opacity: 0; transform: scaleY(0); }
     html[data-baseline-reduced-motion="true"] .page-curtain { display: none !important; }
     .shader-host { position: relative; width: 320px; height: 180px; }
@@ -1174,6 +1175,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       assert.doesNotMatch(harnessAfterSiteCards, /Contact Foundry Desk/, 'Background Site view cards must not clobber active route outline');
       await page.click('#view-page-btn');
       assert.equal(await page.locator('#site-grid iframe').count(), 0);
+      await page.waitForSelector('#motion-scrubber', { state: 'visible' });
+      await page.click('#scrubber-play-btn');
+      assert.equal(
+        await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'),
+        'true',
+        'Returning from Site view must not poison scrubberMaxScrollY from hidden 0x0 stage iframes',
+      );
+      await page.click('#scrubber-play-btn');
+      assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'false');
 
       assert.deepEqual(badResponses, []);
       assert.deepEqual(pageErrors, []);
