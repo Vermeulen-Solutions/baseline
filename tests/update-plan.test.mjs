@@ -12,7 +12,7 @@ test('update:plan classifies upstream changes against a site as current, adoptab
   try {
     const repo = path.join(dir, 'upstream'), site = path.join(dir, 'site');
     mkdirSync(path.join(repo, 'scripts'), { recursive: true }); mkdirSync(path.join(site, 'scripts'), { recursive: true });
-    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]).toString().trim();
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]).toString().trim();
     git('init', '-q');
     const put = (file, text) => writeFileSync(path.join(repo, file), text);
     put('scripts/a.mjs', 'a1\n'); put('scripts/b.mjs', 'b1\n'); put('scripts/c.mjs', 'c1\n'); put('scripts/gone.mjs', 'g\n'); put('scripts/same.mjs', 's1\n');

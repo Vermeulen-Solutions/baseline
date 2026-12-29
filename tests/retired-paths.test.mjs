@@ -78,7 +78,7 @@ test('update:plan reports retired files whatever the range, and a retired deleti
   try {
     const repo = path.join(dir, 'upstream'), site = path.join(dir, 'site');
     mkdirSync(repo); mkdirSync(site);
-    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]).toString().trim();
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]).toString().trim();
     git('init', '-q');
     put(repo, 'scripts/old.mjs', 'o\n'); put(repo, 'scripts/keep.mjs', 'k1\n');
     git('add', '-A'); git('commit', '-qm', 'one'); const since = git('rev-parse', 'HEAD');
