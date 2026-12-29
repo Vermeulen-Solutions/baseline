@@ -271,8 +271,8 @@ void main() {
   float n = n1 * 0.65 + n2 * 0.35;
   float progress = u_wipe_progress >= 0.0 ? clamp(u_wipe_progress, 0.0, 1.0) : clamp(u_scroll, 0.0, 1.0);
   float thresh = mix(-0.14, 1.14, progress);
-  float field = v_uv.y * 0.65 + n * 0.35 + (u_pointer.x - 0.5) * 0.05 + clamp(u_velocity * 0.002, -0.04, 0.04);
-  float edge = smoothstep(thresh - 0.08, thresh + 0.08, field);
+  float field = (1.0 - v_uv.y) * 0.68 + n * 0.32 + (u_pointer.x - 0.5) * 0.05 + clamp(u_velocity * 0.002, -0.04, 0.04);
+  float edge = 1.0 - smoothstep(thresh - 0.08, thresh + 0.08, field);
   float band = smoothstep(thresh - 0.14, thresh, field) * (1.0 - smoothstep(thresh, thresh + 0.14, field));
   vec3 col = mix(u_color_a, u_color_b, edge);
   if (u_has_texture > 0.5) {
@@ -952,6 +952,25 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     const effectiveWipeProgress = Number.isFinite(overrides?.wipeProgress)
       ? Number(overrides!.wipeProgress)
       : activeWipeProgress;
+    let resolvedWipeProgress = effectiveWipeProgress;
+    if (
+      activePreset === 'wipe'
+      && effectiveWipeProgress < 0
+      && !Number.isFinite(overrides?.scroll)
+      && typeof host.getBoundingClientRect === 'function'
+    ) {
+      const vh = Math.max(1, window.innerHeight || 900);
+      const rect = host.getBoundingClientRect();
+      if (rect && Number.isFinite(rect.top) && rect.height > 0) {
+        if (hasImage) {
+          const startY = vh * 1.02;
+          const endY = vh * 0.42;
+          resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
+        } else {
+          resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height)));
+        }
+      }
+    }
 
     gpu.elapsed += dtSec * effectiveSpeed;
     gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
@@ -975,7 +994,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     gl.uniform1f(gl.getUniformLocation(p, 'u_intensity'), effectiveIntensity * parallaxScale);
     gl.uniform1f(gl.getUniformLocation(p, 'u_speed'), effectiveSpeed);
     gl.uniform1f(gl.getUniformLocation(p, 'u_rig_amplitude'), effectiveRigAmplitude);
-    gl.uniform1f(gl.getUniformLocation(p, 'u_wipe_progress'), effectiveWipeProgress);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_wipe_progress'), resolvedWipeProgress);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_a'), colorA[0], colorA[1], colorA[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_b'), colorB[0], colorB[1], colorB[2]);
     gl.uniform3f(gl.getUniformLocation(p, 'u_color_accent'), colorAccent[0], colorAccent[1], colorAccent[2]);

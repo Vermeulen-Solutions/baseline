@@ -71,6 +71,8 @@ Build every scroll-guided product takeover on HTML-first structure and explicit 
     .live-product__stage {
       position: sticky;
       inset-block-start: var(--spacing-section-s, 2rem);
+      /* Reserve stable height across stepped panels so scroll-driven switches never cause CLS. */
+      min-block-size: 28rem;
     }
   }
 

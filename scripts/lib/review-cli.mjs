@@ -185,6 +185,7 @@ export function parseArgs(argv) {
     throw Error('--clip is only supported with snapshot.');
   }
   if (command === 'variant-publish') {
+    if (typeof out.key === 'string') out.key = out.key.trim().toLowerCase();
     if (!out.id || !isValidRemixId(out.id)) throw Error('variant-publish requires a valid --id <remix-id>.');
     if (!out.key || !isValidVariantKey(out.key)) throw Error('variant-publish requires --key <a-z>.');
     if (!out.html) throw Error('variant-publish requires --html <file>.');

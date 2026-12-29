@@ -148,7 +148,10 @@ test('scoped realtime Generate now wakes wait without flushing draft comments; Q
     let textOut = '';
     const textWaiter = spawn(process.execPath, [SCRIPT, 'wait', '--store', storePath, '--timeout', '8'], { stdio: ['ignore', 'pipe', 'pipe'] });
     textWaiter.stdout.on('data', (chunk) => { textOut += chunk; });
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    const waitDeadline = Date.now() + 3000;
+    while (!readWaitHeartbeat(storePath).listening && Date.now() < waitDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
 
     const remixNowRes = await fetch(`${base}/__review/comments`, {
       method: 'POST',

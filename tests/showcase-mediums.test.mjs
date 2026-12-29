@@ -75,6 +75,8 @@ test('ShaderSurface presets expose coupled time, pointer, scroll, velocity, and 
   }
   assert.match(SHADER_PRESETS.rig, /smoothstep\(0\.14,\s*0\.62,/);
   assert.match(SHADER_PRESETS.wipe, /bNoise\(/);
+  assert.match(SHADER_PRESETS.wipe, /1\.0\s*-\s*smoothstep\(/);
+  assert.match(SHADER_PRESETS.wipe, /\(1\.0\s*-\s*v_uv\.y\)/);
 
   assert.deepEqual(parseFocusUv(), [0.5, 0.5]);
   assert.deepEqual(parseFocusUv('40% 25%'), [0.4, 0.25]);
@@ -798,6 +800,39 @@ test('mountShaderSurface supports rig & wipe presets, --shader-* CSS tokens, bas
     // 5. Disposal triggers WEBGL_lose_context cleanly without errors.
     dispose();
     assert.equal(loseContextCalls, 1);
+
+    // 5b. Auto scroll-coupled wipe (wipeProgress: -1) uses element-local viewport progress:
+    //     a photo wipe scrolled into the upper viewport resolves to 1.0 (fully revealed, never black),
+    //     while a seam wipe (hasImage: false) centered in the viewport resolves near 0.5.
+    globalThis.window.innerHeight = 900;
+    const mkWipeCanvas = () => ({
+      width: 0,
+      height: 0,
+      isConnected: true,
+      getContext: (kind) => (kind === 'webgl2' ? mockGl : null),
+      addEventListener: () => {},
+    });
+    const photoCanvas = mkWipeCanvas();
+    const photoWipeHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '-1', shaderHasImage: 'true' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 500, top: 180, left: 0, right: 800, bottom: 680 }),
+      querySelector: (sel) => (sel === 'canvas' ? photoCanvas : null),
+    };
+    const disposePhotoWipe = mountShaderSurface(photoWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: true });
+    assert.equal(uniforms.u_wipe_progress, 1);
+    disposePhotoWipe();
+
+    const seamCanvas = mkWipeCanvas();
+    const seamWipeHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '-1' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 100, top: 400, left: 0, right: 800, bottom: 500 }),
+      querySelector: (sel) => (sel === 'canvas' ? seamCanvas : null),
+    };
+    const disposeSeamWipe = mountShaderSurface(seamWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: false });
+    assert.ok(uniforms.u_wipe_progress >= 0.45 && uniforms.u_wipe_progress <= 0.55, `expected ~0.5 seam progress, got ${uniforms.u_wipe_progress}`);
+    disposeSeamWipe();
 
     // 6. Reduced motion with image sets data-shader-reduced="static".
     const rmHost = {

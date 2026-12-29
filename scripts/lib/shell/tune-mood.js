@@ -323,7 +323,9 @@
     valEl.setAttribute('aria-hidden', 'true');
     const existingChange = tunerChanges.find((tc) => tc.target === c.targetSelector && tc.property === c.property);
     let snappedToken = existingChange?.token || c.inlineToken || null;
-    const initValText = snappedToken ? ('var(' + snappedToken + ')') : (c.value + (c.unit || ''));
+    const preservedNum = existingChange && !snappedToken ? Number.parseFloat(String(existingChange.after ?? '')) : NaN;
+    const initNum = Number.isFinite(preservedNum) ? Math.min(Number(c.max), Math.max(Number(c.min), preservedNum)) : c.value;
+    const initValText = snappedToken ? ('var(' + snappedToken + ')') : (existingChange?.after || (initNum + (c.unit || '')));
     valEl.textContent = initValText;
     top.append(nm, valEl);
     const inp = document.createElement('input');
@@ -333,7 +335,7 @@
     inp.min = String(c.min);
     inp.max = String(c.max);
     inp.step = String(c.step);
-    inp.value = String(c.value);
+    inp.value = String(initNum);
 
     const upsertLocalTunerChange = (afterVal, tok) => {
       const idx = tunerChanges.findIndex((tc) => tc.target === c.targetSelector && tc.property === c.property);
