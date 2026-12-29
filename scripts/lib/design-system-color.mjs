@@ -195,6 +195,13 @@ export function groundContrastPairs(css, defaults) {
       { id: `ground ${name}:focus-on-ground`, fg: '--color-focus', bg: '--color-surface', scope, min: 3.0 },
       { id: `ground ${name}:action-on-ground`, fg: '--color-action', bg: '--color-surface', scope, min: 3.0 },
     );
+    const hasActionOverride = ['--ground-action', '--ground-on-action', '--color-action', '--color-on-action']
+      .some(prop => Object.hasOwn(values, prop));
+    if (hasActionOverride) {
+      pairs.push(
+        { id: `ground ${name}:on-action-on-action`, fg: '--color-on-action', bg: '--color-action', scope, min: 4.5 },
+      );
+    }
   }
   return pairs;
 }
@@ -692,6 +699,7 @@ export function generateSeededPalette({ accent, canvas, darkFirst = false } = {}
   const darkBorder = formatOklch(30, Math.min(0.024, actionC * 0.15), neutralH);
 
   return {
+    colorScheme: 'light',
     theme: {
       '--color-page': pageColor,
       '--color-surface': surfaceColor,

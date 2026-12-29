@@ -166,6 +166,8 @@
 @property --ground-border { syntax: '*'; inherits: false; }
 @property --ground-link { syntax: '*'; inherits: false; }
 @property --ground-focus { syntax: '*'; inherits: false; }
+@property --ground-action { syntax: '*'; inherits: false; }
+@property --ground-on-action { syntax: '*'; inherits: false; }
 @property --ground-scheme { syntax: '*'; inherits: false; }
 
 @layer base {
@@ -494,13 +496,25 @@
 	/* Named grounds: the world's own materials as section grounds (kraft paper, slate, a kit colour), so a
 	   page changes ground between kinds of content instead of dropping in one dark band. The site declares
 	   each in global.css: [data-ground="kraft"] { --ground-bg: …; --ground-text: …; --ground-scheme: light; }
-	   with optional --ground-muted, --ground-link, --ground-focus and --ground-border; this rule remaps every
-	   colour token from them (dark grounds on a light-default site should also override --color-action and
-	   --color-on-action explicitly if buttons appear inside them). design:tokens checks each declared ground's contrast.
+	   with optional --ground-muted, --ground-link, --ground-focus, --ground-border, --ground-action and
+	   --ground-on-action; this rule remaps every colour token from them (grounds whose polarity differs from
+	   the default page should set --ground-action and --ground-on-action, or --color-action and --color-on-action,
+	   so buttons stay high-contrast). design:tokens checks each declared ground's contrast.
 	   Opt-in curated brand palettes: sites that expose a bounded seasonal or campaign palette enum in CMS
 	   settings declare html[data-palette="<name>"] (or [data-palette="<name>"]) blocks overriding --color-*
 	   tokens in global.css (plus optional html[data-palette="<name>"][data-surface="dark"] overrides).
 	   design:tokens detects and WCAG-audits every declared palette automatically without raw colour pickers. */
+	:where(:root:not([data-ground])),
+	:where([data-palette]:not([data-ground])) {
+		--_root-action: var(--color-action);
+		--_root-on-action: var(--color-on-action);
+	}
+
+	:where([data-ground]) {
+		--color-action: var(--ground-action, var(--_root-action));
+		--color-on-action: var(--ground-on-action, var(--_root-on-action));
+	}
+
 	[data-ground] {
 		color-scheme: var(--ground-scheme, light);
 		--color-surface: var(--ground-bg);

@@ -869,9 +869,9 @@ export function stageBeats(
   captions.forEach((cap, idx) => {
     if (!cap) return;
     if (idx === 0) {
-      gsap.set(cap, { opacity: 1, y: 0, pointerEvents: 'auto' });
+      gsap.set(cap, { opacity: 1, y: 0, pointerEvents: 'auto', visibility: 'visible' });
     } else {
-      gsap.set(cap, { opacity: 0, y: shiftY, pointerEvents: 'none' });
+      gsap.set(cap, { opacity: 0, y: shiftY, pointerEvents: 'none', visibility: 'hidden' });
     }
   });
 
@@ -907,16 +907,16 @@ export function stageBeats(
       if (outCap && fadeHalf > 0) {
         tl.fromTo(
           outCap,
-          { opacity: 1, y: 0, pointerEvents: 'auto' },
-          { opacity: 0, y: -shiftY, pointerEvents: 'none', ease: 'none', duration: fadeHalf, immediateRender: false },
+          { opacity: 1, y: 0, pointerEvents: 'auto', visibility: 'visible' },
+          { opacity: 0, y: -shiftY, pointerEvents: 'none', visibility: 'hidden', ease: 'none', duration: fadeHalf, immediateRender: false },
           Number(Math.max(0, boundary - fadeHalf).toFixed(4)),
         );
       }
       if (inCap && fadeHalf > 0) {
         tl.fromTo(
           inCap,
-          { opacity: 0, y: shiftY, pointerEvents: 'none' },
-          { opacity: 1, y: 0, pointerEvents: 'auto', ease: 'none', duration: fadeHalf, immediateRender: false },
+          { opacity: 0, y: shiftY, pointerEvents: 'none', visibility: 'hidden' },
+          { opacity: 1, y: 0, pointerEvents: 'auto', visibility: 'visible', ease: 'none', duration: fadeHalf, immediateRender: false },
           boundary,
         );
       }
@@ -931,7 +931,7 @@ export function stageBeats(
     tl.scrollTrigger?.kill();
     tl.kill();
     for (const cap of captions) {
-      if (cap) gsap.set(cap, { clearProps: 'opacity,transform,pointerEvents' });
+      if (cap) gsap.set(cap, { clearProps: 'opacity,transform,pointerEvents,visibility' });
     }
   };
 }
@@ -1095,7 +1095,8 @@ export function initMotion(options: { retune?: boolean } = {}): void {
   lastScrollY = window.scrollY;
   lastScrollTs = performance.now();
   nativeScrollListener = () => {
-    if (sawLenis) return;
+    const smooth = (window as Window & { smoothScroll?: { isStopped?: boolean } }).smoothScroll;
+    if (sawLenis && smooth && !smooth.isStopped) return;
     const now = performance.now();
     const dt = Math.max(1, now - lastScrollTs);
     const dy = window.scrollY - lastScrollY;
@@ -1353,11 +1354,13 @@ export const SMOOTH_SCROLL_ASTRO = `---
       { once: true },
     );
   });
+  document.addEventListener('astro:before-swap', stopInstance);
   document.addEventListener('astro:after-swap', () => {
     stopInstance();
     start();
     if (isExternallyPaused()) w.smoothScroll?.stop();
   });
+  window.addEventListener('pagehide', stopInstance);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && !reducedMotion.matches) {
       if (!w.smoothScroll) start();
@@ -1762,7 +1765,10 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
     });
 
     window.addEventListener('pageshow', (event) => {
-      if (event.persisted) resetLayer(getLayer());
+      if (event.persisted) {
+        activeNavId += 1;
+        resetLayer(getLayer());
+      }
     });
   }
 </script>
@@ -1802,12 +1808,12 @@ const titleId = \`\${id}-title\`;
 
 <style>
   @layer components {
-    /* Stacked readable fallback when scroll-driven animations are unsupported or reduced motion is on. */
+    /* Stacked readable fallback when scroll-driven animations are unsupported, reduced motion is on, or EmDash editor is active. */
     .impression-scene__stage {
       display: grid;
-      gap: var(--spacing-content, 2rem);
-      padding: var(--spacing-section, 4rem) var(--spacing-container, 1.5rem);
-      background: var(--color-page, var(--color-surface, #0b0b0d));
+      gap: var(--spacing-content);
+      padding: var(--spacing-section) var(--spacing-container);
+      background: var(--color-page, var(--color-surface, Canvas));
     }
 
     .impression-scene__title {
@@ -1816,18 +1822,18 @@ const titleId = \`\${id}-title\`;
 
     .impression-scene__plate {
       position: relative;
-      background: var(--color-page, var(--color-surface, #0b0b0d));
+      background: var(--color-page, var(--color-surface, Canvas));
     }
 
     @media (prefers-reduced-motion: no-preference) {
       @supports (animation-timeline: view()) {
-        .impression-scene {
+        :root:not(:has(#emdash-toolbar)) .impression-scene {
           block-size: 300svh;
           view-timeline-name: --impression-scene;
           view-timeline-axis: block;
         }
 
-        .impression-scene__stage {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__stage {
           position: sticky;
           inset-block-start: 0;
           block-size: 100svh;
@@ -1836,14 +1842,14 @@ const titleId = \`\${id}-title\`;
           gap: 0;
         }
 
-        .impression-scene__title {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__title {
           position: absolute;
-          inset-block-start: var(--spacing-content, 2rem);
-          inset-inline-start: var(--spacing-container, 1.5rem);
-          z-index: var(--z-layer-4, 4);
+          inset-block-start: calc(var(--header-height, 0px) + var(--spacing-content));
+          inset-inline-start: var(--spacing-container);
+          z-index: var(--z-layer-10, 10);
         }
 
-        .impression-scene__plate {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__plate {
           grid-area: 1 / 1;
           inline-size: 100%;
           block-size: 100%;
@@ -1854,20 +1860,20 @@ const titleId = \`\${id}-title\`;
           animation-timeline: --impression-scene;
         }
 
-        .impression-scene__plate[data-plate="1"] {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="1"] {
           z-index: var(--z-layer-1, 1);
           animation-name: impression-plate-first;
           animation-range: contain 0% contain 26%;
         }
 
-        .impression-scene__plate[data-plate="2"] {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="2"] {
           z-index: var(--z-layer-2, 2);
           animation-name: impression-plate-mid;
           animation-range: contain 28% contain 54%;
         }
 
         /* Non-overlapping ranges prevent brief double-caption collisions; plate 3 holds past 74%. */
-        .impression-scene__plate[data-plate="3"] {
+        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="3"] {
           z-index: var(--z-layer-3, 3);
           animation-name: impression-plate-last;
           animation-range: contain 56% contain 74%;
@@ -1876,21 +1882,22 @@ const titleId = \`\${id}-title\`;
     }
 
     @keyframes impression-plate-first {
-      0% { opacity: 1; transform: scale(1); }
-      75% { opacity: 1; transform: scale(1.03); }
-      100% { opacity: 0; transform: scale(1.05); }
+      0% { opacity: 1; visibility: visible; transform: scale(1); }
+      75% { opacity: 1; visibility: visible; transform: scale(1.03); }
+      100% { opacity: 0; visibility: hidden; transform: scale(1.05); }
     }
 
     @keyframes impression-plate-mid {
-      0% { opacity: 0; transform: translateY(3rem); }
-      18% { opacity: 1; transform: translateY(0); }
-      82% { opacity: 1; transform: translateY(0); }
-      100% { opacity: 0; transform: translateY(-2rem); }
+      0% { opacity: 0; visibility: hidden; transform: translateY(var(--spacing-xl)); }
+      18% { opacity: 1; visibility: visible; transform: translateY(0); }
+      82% { opacity: 1; visibility: visible; transform: translateY(0); }
+      100% { opacity: 0; visibility: hidden; transform: translateY(calc(-1 * var(--spacing-l))); }
     }
 
     @keyframes impression-plate-last {
-      0% { opacity: 0; transform: translateY(3rem); }
-      100% { opacity: 1; transform: translateY(0); }
+      0% { opacity: 0; visibility: hidden; transform: translateY(var(--spacing-xl)); }
+      18% { visibility: visible; }
+      100% { opacity: 1; visibility: visible; transform: translateY(0); }
     }
   }
 </style>

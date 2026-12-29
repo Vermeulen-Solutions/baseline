@@ -74,10 +74,17 @@ export function mountBehaviours(
 				continue;
 			}
 			set.add(node);
-			bound.push({ set, element: node });
-			const cleanup = handler(node, { reducedMotion, signal: controller.signal });
-			if (typeof cleanup === 'function') {
-				cleanups.push(cleanup);
+			try {
+				const cleanup = handler(node, { reducedMotion, signal: controller.signal });
+				bound.push({ set, element: node });
+				if (typeof cleanup === 'function') {
+					cleanups.push(cleanup);
+				}
+			} catch (error) {
+				set.delete(node);
+				if (typeof console !== 'undefined' && typeof console.error === 'function') {
+					console.error('[behaviours] handler mount failed:', error);
+				}
 			}
 		}
 	}
@@ -90,7 +97,13 @@ export function mountBehaviours(
 		cleaned = true;
 		controller.abort();
 		for (let index = cleanups.length - 1; index >= 0; index -= 1) {
-			cleanups[index]();
+			try {
+				cleanups[index]();
+			} catch (error) {
+				if (typeof console !== 'undefined' && typeof console.error === 'function') {
+					console.error('[behaviours] handler cleanup failed:', error);
+				}
+			}
 		}
 		for (const item of bound) {
 			item.set.delete(item.element);
@@ -120,8 +133,32 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 	let teardown: (() => void) | null = null;
 	let disposed = false;
 
+	const hasUnmountedMatch = () => {
+		for (const [selector, handler] of entries) {
+			const set = mountedElements.get(handler);
+			for (const node of document.querySelectorAll(selector)) {
+				if (isElementTarget(node) && (!set || !set.has(node))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
 	const mount = () => {
-		if (disposed || teardown) {
+		if (disposed) {
+			return;
+		}
+		if (teardown) {
+			if (!hasUnmountedMatch()) {
+				return;
+			}
+			const prevTeardown = teardown;
+			const extraTeardown = mountBehaviours(entries, document);
+			teardown = () => {
+				extraTeardown();
+				prevTeardown();
+			};
 			return;
 		}
 		teardown = mountBehaviours(entries, document);

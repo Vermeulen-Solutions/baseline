@@ -234,7 +234,7 @@ export function auditDesignTokens(css, { cssPath = 'src/styles/global.css', lang
       return ` A section with data-surface="light" takes its ground from --surface-light-bg (the starter's white while unset), its text from --surface-light-text, -muted and -border, and its link from --surface-light-link (--color-action while unset). Set them in :root in global.css, or with --set "--root:--surface-light-link=<colour>".${inheritedFromDark ? ' Because [data-surface="dark"] overrides --color-action, a nested [data-surface="light"] inherits that dark-surface value unless you also reset --color-action on [data-surface="light"] or declare --surface-light-link.' : ''}${darkTheme ? ' This site\'s theme is dark: give them the site\'s pale ground and its ink, or the theme\'s own values when no section is pale.' : ''}`;
     }
     if (scope === 'dark') return ' A section with data-surface="dark" takes its ground from --surface-dark-bg, its text from --surface-dark-text, -muted and -border, and its link from --surface-dark-link (--color-focus-on-dark while unset). Set them in :root in global.css, or with --set "--root:--surface-dark-link=<colour>".';
-    if (scope.startsWith('ground ')) return ` A section with data-ground="${scope.slice(7)}" takes its colours from the --ground-* values in its [data-ground="${scope.slice(7)}"] rule in global.css: --ground-bg and --ground-text, and --ground-muted, --ground-link and --ground-focus (the text colour while unset). Change them there; the action colour is --color-action.`;
+    if (scope.startsWith('ground ')) return ` A section with data-ground="${scope.slice(7)}" takes its colours from the --ground-* values in its [data-ground="${scope.slice(7)}"] rule in global.css: --ground-bg and --ground-text, optional --ground-muted, --ground-link and --ground-focus (the text colour while unset), and optional --ground-action and --ground-on-action (--color-action and --color-on-action while unset). Change them in [data-ground="${scope.slice(7)}"].`;
     if (scope.startsWith('palette ')) {
       const paletteName = scope.slice(8).replace(/\s+dark$/, '');
       return ` A curated brand palette declared in html[data-palette="${paletteName}"] or [data-palette="${paletteName}"] overrides the site tokens inside that rule in global.css; adjust its colour tokens there so every pair meets WCAG AA.`;
@@ -997,6 +997,50 @@ export function applyTokenOverrides(css, presetOrOverrides) {
       }
       if (typeof value !== 'string' || !value.trim() || /[;{}]/.test(value)) throw new Error('Invalid token value for ' + scope + ':' + name);
       decl.value = value.trim();
+    }
+  }
+
+  // Rebalance root color-scheme, stale dark-first --surface-light-link, and @theme --color-subtle when
+  // applying a named lane or seeded palette across a dark-first <-> light-first polarity change.
+  const isPresetTransition = typeof presetOrOverrides === 'string' || preset.colorScheme !== undefined;
+  const nextPageRaw = preset.theme?.['--color-page'];
+  const nextPage = isPresetTransition && nextPageRaw ? parseToOklchOrNull(nextPageRaw) : null;
+  if (nextPage) {
+    const nextIsLight = nextPage.L >= 60;
+    if (nextIsLight && preset.colorScheme === undefined && scopes.root[0]) {
+      const schemeDecl = scopes.root[0].nodes?.find(n => n.type === 'decl' && n.prop === 'color-scheme');
+      if (schemeDecl && schemeDecl.value.trim() === 'dark') schemeDecl.value = 'light';
+    }
+    if (nextIsLight && preset.root?.['--surface-light-link'] === undefined && scopes.root[0]) {
+      const nextAction = preset.theme?.['--color-action'];
+      if (nextAction && (contrastRatio(nextAction, 'oklch(100% 0 0)') ?? 0) >= 4.5) {
+        const staleLightLink = scopes.root[0].nodes?.find(n => n.type === 'decl' && n.prop === '--surface-light-link');
+        staleLightLink?.remove();
+      }
+    }
+    if (preset.theme?.['--color-subtle'] === undefined && scopes.theme[0]) {
+      const subtleDecl = scopes.theme[0].nodes?.find(n => n.type === 'decl' && n.prop === '--color-subtle');
+      if (subtleDecl) {
+        const surfaceDecl = scopes.theme[0].nodes?.find(n => n.type === 'decl' && n.prop === '--color-surface');
+        const nextSurfaceRaw = preset.theme?.['--color-surface'] ?? surfaceDecl?.value ?? nextPageRaw;
+        const pageLc = Math.abs(apcaContrast(subtleDecl.value, nextPageRaw) ?? 0);
+        const surfLc = Math.abs(apcaContrast(subtleDecl.value, nextSurfaceRaw) ?? 0);
+        if (pageLc < MIN_SUBTLE_APCA_LC || surfLc < MIN_SUBTLE_APCA_LC) {
+          const h = round4(nextPage.H || 250);
+          const c = round4(Math.min(0.018, Math.max(0.008, nextPage.C || 0.014)));
+          let subtleL = nextIsLight ? 62 : 68;
+          let candidate = `oklch(${subtleL}% ${c} ${h})`;
+          while (
+            (nextIsLight ? subtleL > 44 : subtleL < 86) &&
+            (Math.abs(apcaContrast(candidate, nextPageRaw) ?? 0) < 48 ||
+              Math.abs(apcaContrast(candidate, nextSurfaceRaw) ?? 0) < 48)
+          ) {
+            subtleL += nextIsLight ? -1 : 1;
+            candidate = `oklch(${subtleL}% ${c} ${h})`;
+          }
+          subtleDecl.value = candidate;
+        }
+      }
     }
   }
   const result = ast.toString();

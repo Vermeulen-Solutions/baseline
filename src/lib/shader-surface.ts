@@ -553,9 +553,44 @@ interface PersistedGpuState {
   disposed: boolean;
 }
 
+type LoseContextExt = {
+  loseContext?: () => void;
+  restoreContext?: () => void;
+};
+
 type PersistedCanvas = HTMLCanvasElement & {
   __baselineShaderState?: PersistedGpuState;
+  __baselineScriptLostExt?: LoseContextExt | null;
 };
+
+interface LiveContextEntry {
+  isInView: () => boolean;
+  hibernate: () => void;
+}
+
+const liveNonPersistedEntries: LiveContextEntry[] = [];
+const MAX_LIVE_NON_PERSISTED_CONTEXTS = 10;
+
+function removeLiveEntry(entry: LiveContextEntry): void {
+  const idx = liveNonPersistedEntries.indexOf(entry);
+  if (idx >= 0) liveNonPersistedEntries.splice(idx, 1);
+}
+
+function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry): void {
+  if (liveNonPersistedEntries.length < MAX_LIVE_NON_PERSISTED_CONTEXTS) return;
+  for (
+    let i = 0;
+    i < liveNonPersistedEntries.length && liveNonPersistedEntries.length >= MAX_LIVE_NON_PERSISTED_CONTEXTS;
+    i += 1
+  ) {
+    const cand = liveNonPersistedEntries[i];
+    if (cand !== keep && !cand.isInView()) {
+      liveNonPersistedEntries.splice(i, 1);
+      i -= 1;
+      cand.hibernate();
+    }
+  }
+}
 
 function supportsTextureApi(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   return (
@@ -609,8 +644,9 @@ function resetToFallbackPixelTexture(
 }
 
 export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOptions = {}): () => void {
-  const canvas = host.querySelector<PersistedCanvas>('canvas');
-  if (!canvas) return () => {};
+  const initialCanvas = host.querySelector<PersistedCanvas>('canvas');
+  if (!initialCanvas) return () => {};
+  let canvas: PersistedCanvas = initialCanvas;
 
   const hasImage = Boolean(options.hasImage || host.dataset?.shaderHasImage === 'true');
   const focusUv = parseFocusUv(options.focus ?? host.dataset?.shaderFocus);
@@ -635,190 +671,6 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const preset: ShaderPresetName =
     options.preset && options.preset in SHADER_PRESETS ? options.preset : 'caustics';
-  const fragmentSrc = (options.fragment && options.fragment.trim()) || SHADER_PRESETS[preset];
-  const needs300 = fragmentSrc.trimStart().startsWith('#version 300 es');
-  const vertexSrc = needs300 ? VERTEX_300 : VERTEX_100;
-
-  let gpu = options.persist ? canvas.__baselineShaderState : undefined;
-  let reusedPersistedContext = false;
-  let initialContextLost = false;
-
-  if (gpu) {
-    reusedPersistedContext = true;
-    gpu.detachHost?.();
-    gpu.detachHost = null;
-    gpu.hostRef = host;
-    const isLost = typeof gpu.gl.isContextLost === 'function' && gpu.gl.isContextLost();
-    const programInvalidated =
-      !isLost &&
-      Boolean(
-        gpu.compiled &&
-          typeof gpu.gl.isProgram === 'function' &&
-          !gpu.gl.isProgram(gpu.compiled.program),
-      );
-    initialContextLost = isLost;
-    if (isLost) {
-      gpu.compiled = null;
-      gpu.buffer = null;
-      gpu.texture = null;
-      gpu.texWidth = 1;
-      gpu.texHeight = 1;
-      gpu.hasPhotoTexture = false;
-      gpu.uploadedSrc = '';
-      gpu.vertexSrc = vertexSrc;
-      gpu.fragmentSrc = fragmentSrc;
-      if (host.dataset) delete host.dataset.shaderTextureReady;
-    } else if (programInvalidated) {
-      gpu.compiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
-      gpu.vertexSrc = vertexSrc;
-      gpu.fragmentSrc = fragmentSrc;
-      gpu.buffer = gpu.gl.createBuffer();
-      gpu.texture = null;
-      resetToFallbackPixelTexture(gpu.gl, gpu);
-      if (host.dataset) delete host.dataset.shaderTextureReady;
-    } else {
-      if (gpu.fragmentSrc !== fragmentSrc || !gpu.compiled) {
-        const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
-        if (nextCompiled) {
-          if (gpu.compiled) {
-            gpu.gl.deleteProgram(gpu.compiled.program);
-            gpu.gl.deleteShader(gpu.compiled.vs);
-            gpu.gl.deleteShader(gpu.compiled.fs);
-          }
-          gpu.compiled = nextCompiled;
-          gpu.vertexSrc = vertexSrc;
-          gpu.fragmentSrc = fragmentSrc;
-        }
-      }
-      if (!gpu.buffer) {
-        gpu.buffer = gpu.gl.createBuffer();
-      }
-      if (!gpu.texture) {
-        resetToFallbackPixelTexture(gpu.gl, gpu);
-      }
-      // Release multi-MB photo VRAM back to a 1x1 pixel when a persisted canvas swaps to a non-image route
-      // or to an image route whose poster is a different (not yet uploaded) or unloaded resource.
-      if (gpu.hasPhotoTexture) {
-        const nextImg = hasImage ? readPosterImg(host) : null;
-        const nextSrc =
-          nextImg && nextImg.complete && nextImg.naturalWidth > 0 && nextImg.naturalHeight > 0
-            ? readPosterSrc(nextImg)
-            : '';
-        if (!hasImage || !nextSrc || nextSrc !== gpu.uploadedSrc) {
-          resetToFallbackPixelTexture(gpu.gl, gpu);
-        }
-      }
-    }
-  } else {
-    const attrs: WebGLContextAttributes = {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      powerPreference: 'low-power',
-      preserveDrawingBuffer: true,
-    };
-    const gl =
-      (canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
-      (!needs300 ? (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
-    if (!gl) return () => {};
-
-    const isLost = typeof gl.isContextLost === 'function' && gl.isContextLost();
-    initialContextLost = isLost;
-    const compiled = isLost ? null : compileProgram(gl, vertexSrc, fragmentSrc);
-    if (!compiled && !isLost) {
-      if (host.dataset) delete host.dataset.shaderTextureReady;
-      return () => {};
-    }
-
-    const buffer = isLost ? null : gl.createBuffer();
-    const state: PersistedGpuState = {
-      gl,
-      compiled,
-      vertexSrc,
-      fragmentSrc,
-      buffer,
-      texture: null,
-      texWidth: 1,
-      texHeight: 1,
-      hasPhotoTexture: false,
-      uploadedSrc: '',
-      elapsed: 0,
-      ptrX: 0.5,
-      ptrY: 0.5,
-      hostRef: host,
-      detachHost: null,
-      removeSwapListener: null,
-      swapCheckBound: false,
-      disposed: false,
-      disposeGpu: () => {
-        if (state.disposed) return;
-        state.disposed = true;
-        state.detachHost?.();
-        state.detachHost = null;
-        state.removeSwapListener?.();
-        state.removeSwapListener = null;
-        state.swapCheckBound = false;
-        if (state.hostRef?.dataset) {
-          delete state.hostRef.dataset.shaderTextureReady;
-          delete state.hostRef.dataset.shaderReady;
-        }
-        state.hostRef = null;
-        if (state.compiled) {
-          state.gl.deleteProgram(state.compiled.program);
-          state.gl.deleteShader(state.compiled.vs);
-          state.gl.deleteShader(state.compiled.fs);
-          state.compiled = null;
-        }
-        if (state.buffer) {
-          state.gl.deleteBuffer(state.buffer);
-          state.buffer = null;
-        }
-        if (state.texture && typeof state.gl.deleteTexture === 'function') {
-          state.gl.deleteTexture(state.texture);
-          state.texture = null;
-        }
-        state.hasPhotoTexture = false;
-        state.uploadedSrc = '';
-        if (canvas.__baselineShaderState === state) {
-          delete canvas.__baselineShaderState;
-        }
-        try {
-          const lost = typeof state.gl.isContextLost === 'function' && state.gl.isContextLost();
-          if (!lost && typeof state.gl.getExtension === 'function') {
-            (state.gl.getExtension('WEBGL_lose_context') as { loseContext?: () => void } | null)?.loseContext?.();
-          }
-        } catch { /* ignore extension teardown errors */ }
-      },
-    };
-    if (!isLost) {
-      resetToFallbackPixelTexture(gl, state);
-    } else if (host.dataset) {
-      delete host.dataset.shaderTextureReady;
-    }
-    gpu = state;
-    if (options.persist) {
-      canvas.__baselineShaderState = state;
-    }
-  }
-
-  const gl = gpu.gl;
-  const canTexture = supportsTextureApi(gl);
-
-  const setupGeometry = () => {
-    if (!gpu?.compiled || !gpu.buffer) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const posLoc = gl.getAttribLocation(gpu.compiled.program, 'a_pos');
-    if (posLoc >= 0) {
-      gl.enableVertexAttribArray(posLoc);
-      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-    }
-  };
-  if (!reusedPersistedContext || gpu.fragmentSrc === fragmentSrc) {
-    setupGeometry();
-  }
-
   const maxDpr = Math.min(2, Math.max(1, options.maxDpr ?? 1.5));
   const defaultSpeed = Number.isFinite(options.speed) ? Number(options.speed) : 1;
   const defaultIntensity = Number.isFinite(options.intensity) ? Number(options.intensity) : 1;
@@ -884,57 +736,112 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     const raw = host.dataset?.shaderPreset;
     return raw && raw in SHADER_PRESETS ? (raw as ShaderPresetName) : preset;
   };
+  const shaderSourcesFor = (presetName: ShaderPresetName) => {
+    const frag = (options.fragment && options.fragment.trim()) || SHADER_PRESETS[presetName];
+    const is300 = frag.trimStart().startsWith('#version 300 es');
+    return { frag, vert: is300 ? VERTEX_300 : VERTEX_100, is300 };
+  };
+
+  const computePageScrollProgress = (): number => {
+    const scrollEl = typeof document !== 'undefined' ? document.documentElement : null;
+    const scrollH = Number(scrollEl?.scrollHeight);
+    const winH = Number(window.innerHeight);
+    const sy = Number(window.scrollY);
+    if (!Number.isFinite(scrollH) || !Number.isFinite(winH) || !Number.isFinite(sy)) return 0;
+    const maxScroll = Math.max(0, scrollH - winH);
+    return maxScroll > 0 ? Math.min(1, Math.max(0, sy / maxScroll)) : 0;
+  };
+
+  const canDeferOffscreen =
+    !options.persist &&
+    typeof IntersectionObserver === 'function' &&
+    typeof Element !== 'undefined' &&
+    host instanceof Element;
+
+  const isNearViewport = (): boolean => {
+    if (typeof host.getBoundingClientRect !== 'function') return true;
+    const r = host.getBoundingClientRect();
+    if (!r || (r.width <= 0 && r.height <= 0)) return true;
+    const vh = (typeof window !== 'undefined' && Number(window.innerHeight)) || 900;
+    return r.bottom >= -320 && r.top <= vh + 320;
+  };
+
+  const initialPersisted = options.persist ? canvas.__baselineShaderState : undefined;
+  let gpu = undefined as PersistedGpuState | undefined;
+  let width = 1;
+  let height = 1;
+  let savedElapsed = 0;
+  let savedPtrX = 0.5;
+  let savedPtrY = 0.5;
+  let targetPtrX = initialPersisted?.ptrX ?? 0.5;
+  let targetPtrY = initialPersisted?.ptrY ?? 0.5;
+  let targetPtrVel = 0;
+  let ptrVelocity = 0;
+  let scrollProgress = computePageScrollProgress();
+  let targetVelocity = 0;
+  let velocity = 0;
+  let lastNow = performance.now();
+  let rafId = 0;
+  let inView = !canDeferOffscreen || isNearViewport();
+  let contextLost = false;
+  let hostDetached = false;
+  let liveReduced = Boolean(reducedMotion);
+  let externallyPaused = Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
+  let canvasListenerController: AbortController | null = null;
+  let detachHostFn: (() => void) | null = null;
+
+  const posterImg = hasImage ? readPosterImg(host) : null;
+  let corsFailedSrc = '';
+
+  const setupGeometry = () => {
+    if (!gpu?.compiled || !gpu.buffer) return;
+    const gl = gpu.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const posLoc = gl.getAttribLocation(gpu.compiled.program, 'a_pos');
+    if (posLoc >= 0) {
+      gl.enableVertexAttribArray(posLoc);
+      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+    }
+  };
+
   const applyPreset = (nextPresetName: string | undefined) => {
     if (options.fragment && options.fragment.trim()) return;
     const target: ShaderPresetName =
       nextPresetName && nextPresetName in SHADER_PRESETS ? (nextPresetName as ShaderPresetName) : preset;
-    if (target === activePreset || !gpu || gpu.disposed || contextLost) return;
-    const nextFrag = SHADER_PRESETS[target];
-    const nextNeeds300 = nextFrag.trimStart().startsWith('#version 300 es');
-    const nextVert = nextNeeds300 ? VERTEX_300 : VERTEX_100;
-    const nextCompiled = compileProgram(gl, nextVert, nextFrag);
+    if (target === activePreset && gpu?.compiled) return;
+    activePreset = target;
+    if (!gpu || gpu.disposed || contextLost) return;
+    const { frag: nextFrag, vert: nextVert } = shaderSourcesFor(target);
+    const nextCompiled = compileProgram(gpu.gl, nextVert, nextFrag);
     if (!nextCompiled) return;
     if (gpu.compiled) {
-      gl.deleteProgram(gpu.compiled.program);
-      gl.deleteShader(gpu.compiled.vs);
-      gl.deleteShader(gpu.compiled.fs);
+      gpu.gl.deleteProgram(gpu.compiled.program);
+      gpu.gl.deleteShader(gpu.compiled.vs);
+      gpu.gl.deleteShader(gpu.compiled.fs);
     }
     gpu.compiled = nextCompiled;
     gpu.vertexSrc = nextVert;
     gpu.fragmentSrc = nextFrag;
-    activePreset = target;
     setupGeometry();
   };
 
-  let width = 1;
-  let height = 1;
-  const syncSize = () => {
+  const syncSize = (): boolean => {
+    if (!gpu || gpu.disposed) return false;
     const rect = host.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const nextW = Math.max(1, Math.round(rect.width * dpr));
     const nextH = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== nextW || canvas.height !== nextH) {
+    const changed = canvas.width !== nextW || canvas.height !== nextH;
+    if (changed) {
       canvas.width = nextW;
       canvas.height = nextH;
     }
     width = nextW;
     height = nextH;
-    gl.viewport(0, 0, width, height);
+    gpu.gl.viewport(0, 0, width, height);
+    return changed;
   };
-  syncSize();
-
-  let targetPtrX = gpu.ptrX;
-  let targetPtrY = gpu.ptrY;
-  let targetPtrVel = 0;
-  let ptrVelocity = 0;
-  let scrollProgress = 0;
-  let targetVelocity = 0;
-  let velocity = 0;
-  let lastNow = performance.now();
-  let rafId = 0;
-  let inView = true;
-  let contextLost = initialContextLost;
-  let hostDetached = false;
 
   interface ShaderRedrawDetail {
     time?: number;
@@ -948,6 +855,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const drawFrame = (dtSec: number, overrides?: ShaderRedrawDetail | null) => {
     if (hostDetached || contextLost || !gpu?.compiled || gpu.disposed) return;
+    const gl = gpu.gl;
+    const canTexture = supportsTextureApi(gl);
     const effectiveSpeed = Number.isFinite(overrides?.speed) ? Number(overrides!.speed) : activeSpeed;
     const effectiveIntensity = Number.isFinite(overrides?.intensity)
       ? Number(overrides!.intensity)
@@ -960,18 +869,30 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       : activeWipeProgress;
     let resolvedWipeProgress = effectiveWipeProgress;
     if (activePreset === 'wipe' && effectiveWipeProgress < 0) {
-      if (reducedMotion) {
+      if (liveReduced) {
         resolvedWipeProgress = hasImage ? 1 : 0.5;
       } else if (typeof host.getBoundingClientRect === 'function') {
         const vh = Math.max(1, window.innerHeight || 900);
         const rect = host.getBoundingClientRect();
         if (rect && Number.isFinite(rect.top) && rect.height > 0) {
+          const scrollEl = typeof document !== 'undefined' ? document.documentElement : null;
+          const scrollH = Number(scrollEl?.scrollHeight);
+          const sy = Number(window.scrollY) || 0;
+          const maxScroll = Number.isFinite(scrollH) && scrollH > vh ? scrollH - vh : null;
+          const minReachableTop = maxScroll !== null ? rect.top + sy - maxScroll : null;
           if (hasImage) {
             const startY = vh * 1.02;
-            const endY = vh * 0.42;
+            const endY =
+              minReachableTop !== null
+                ? Math.min(startY - 24, Math.max(vh * 0.42, minReachableTop + 4))
+                : vh * 0.42;
             resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
           } else {
-            resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height)));
+            const spanEndTop =
+              minReachableTop !== null
+                ? Math.min(vh * 0.65, Math.max(-rect.height, minReachableTop))
+                : -rect.height;
+            resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh - spanEndTop)));
           }
         }
       }
@@ -1017,9 +938,6 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     host.dataset.shaderReady = 'true';
   };
 
-  const posterImg = hasImage ? readPosterImg(host) : null;
-  let corsFailedSrc = '';
-
   const uploadTextureFromSource = (
     source: TexImageSource,
     srcKey: string,
@@ -1027,7 +945,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     natH: number,
     allowCorsRetry: boolean,
   ) => {
-    if (hostDetached || contextLost || !gpu || !canTexture) return;
+    if (hostDetached || contextLost || !gpu || !supportsTextureApi(gpu.gl)) return;
+    const gl = gpu.gl;
     try {
       if (!gpu.texture) {
         gpu.texture = gl.createTexture();
@@ -1072,7 +991,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         };
         retryImg.onerror = () => {
           corsFailedSrc = srcKey;
-          if (gpu) resetToFallbackPixelTexture(gl, gpu);
+          if (gpu) resetToFallbackPixelTexture(gpu.gl, gpu);
           delete host.dataset.shaderTextureReady;
         };
         retryImg.src = srcKey;
@@ -1085,7 +1004,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
 
   const syncPosterTexture = () => {
-    if (!hasImage || !canTexture || !posterImg || hostDetached || contextLost || !gpu) return;
+    if (!hasImage || !posterImg || hostDetached || contextLost || !gpu || !supportsTextureApi(gpu.gl)) return;
     if (!posterImg.complete || posterImg.naturalWidth <= 0 || posterImg.naturalHeight <= 0) return;
     const currentSrc = readPosterSrc(posterImg);
     if (!currentSrc || currentSrc === corsFailedSrc) return;
@@ -1095,10 +1014,6 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     }
     uploadTextureFromSource(posterImg, currentSrc, posterImg.naturalWidth, posterImg.naturalHeight, true);
   };
-
-  if (hasImage) {
-    syncPosterTexture();
-  }
 
   const bindPersistedSwapGuard = () => {
     if (!options.persist || !gpu || gpu.swapCheckBound) return;
@@ -1143,40 +1058,314 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     document.addEventListener('baseline:behaviours-refresh', onAfterSwap);
   };
 
-  // Paint a crisp frame immediately with dt=0 (keeping gpu.elapsed continuous across swaps while
-  // applying any new route preset or token uniforms before first paint).
-  drawFrame(0);
+  let updateLoop: () => void = () => {};
 
-  bindPersistedSwapGuard();
+  const bindCanvasContextListeners = (targetCanvas: PersistedCanvas) => {
+    canvasListenerController?.abort();
+    const ctrl = new AbortController();
+    canvasListenerController = ctrl;
+    targetCanvas.addEventListener(
+      'webglcontextlost',
+      (event) => {
+        event.preventDefault();
+        if (gpu?.disposed) return;
+        contextLost = true;
+        if (gpu) {
+          gpu.texture = null;
+          gpu.hasPhotoTexture = false;
+          gpu.uploadedSrc = '';
+        }
+        delete host.dataset.shaderTextureReady;
+        delete host.dataset.shaderReady;
+        updateLoop();
+      },
+      { signal: ctrl.signal },
+    );
+    targetCanvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        if (!gpu || gpu.disposed || hostDetached) return;
+        contextLost = false;
+        gpu.compiled = compileProgram(gpu.gl, gpu.vertexSrc, gpu.fragmentSrc);
+        gpu.buffer = gpu.gl.createBuffer();
+        gpu.texture = null;
+        resetToFallbackPixelTexture(gpu.gl, gpu);
+        setupGeometry();
+        syncSize();
+        syncPosterTexture();
+        drawFrame(0);
+        updateLoop();
+      },
+      { signal: ctrl.signal },
+    );
+  };
+
+  const releaseGlState = (state: PersistedGpuState, targetCanvas: PersistedCanvas, detachObservers: boolean) => {
+    if (state.disposed) return;
+    state.disposed = true;
+    if (detachObservers) {
+      state.detachHost?.();
+    }
+    state.detachHost = null;
+    state.removeSwapListener?.();
+    state.removeSwapListener = null;
+    state.swapCheckBound = false;
+    if (state.hostRef?.dataset) {
+      delete state.hostRef.dataset.shaderTextureReady;
+      delete state.hostRef.dataset.shaderReady;
+    }
+    state.hostRef = null;
+    if (state.compiled) {
+      state.gl.deleteProgram(state.compiled.program);
+      state.gl.deleteShader(state.compiled.vs);
+      state.gl.deleteShader(state.compiled.fs);
+      state.compiled = null;
+    }
+    if (state.buffer) {
+      state.gl.deleteBuffer(state.buffer);
+      state.buffer = null;
+    }
+    if (state.texture && typeof state.gl.deleteTexture === 'function') {
+      state.gl.deleteTexture(state.texture);
+      state.texture = null;
+    }
+    state.hasPhotoTexture = false;
+    state.uploadedSrc = '';
+    if (targetCanvas.__baselineShaderState === state) {
+      delete targetCanvas.__baselineShaderState;
+    }
+    try {
+      const lost = typeof state.gl.isContextLost === 'function' && state.gl.isContextLost();
+      if (!lost && typeof state.gl.getExtension === 'function') {
+        const loseExt = state.gl.getExtension('WEBGL_lose_context') as LoseContextExt | null;
+        if (loseExt?.loseContext) {
+          targetCanvas.__baselineScriptLostExt = loseExt;
+          loseExt.loseContext();
+        }
+      }
+    } catch { /* ignore extension teardown errors */ }
+  };
+
+  const liveEntry: LiveContextEntry = {
+    isInView: () => inView,
+    hibernate: () => {
+      if (options.persist || !gpu || gpu.disposed) return;
+      savedElapsed = gpu.elapsed;
+      savedPtrX = gpu.ptrX;
+      savedPtrY = gpu.ptrY;
+      canvasListenerController?.abort();
+      canvasListenerController = null;
+      const prev = gpu;
+      gpu = undefined;
+      releaseGlState(prev, canvas, false);
+      updateLoop();
+    },
+  };
+
+  const ensureGpu = (): boolean => {
+    if (hostDetached) return false;
+    if (gpu && !gpu.disposed) return true;
+
+    const { frag: fragmentSrc, vert: vertexSrc, is300: needs300 } = shaderSourcesFor(activePreset);
+    const existingPersisted = options.persist ? canvas.__baselineShaderState : undefined;
+    if (existingPersisted && !existingPersisted.disposed) {
+      gpu = existingPersisted;
+      gpu.detachHost?.();
+      gpu.detachHost = detachHostFn;
+      gpu.hostRef = host;
+      targetPtrX = gpu.ptrX;
+      targetPtrY = gpu.ptrY;
+      const isLost = typeof gpu.gl.isContextLost === 'function' && gpu.gl.isContextLost();
+      const programInvalidated =
+        !isLost &&
+        Boolean(
+          gpu.compiled &&
+            typeof gpu.gl.isProgram === 'function' &&
+            !gpu.gl.isProgram(gpu.compiled.program),
+        );
+      contextLost = isLost;
+      if (isLost) {
+        gpu.compiled = null;
+        gpu.buffer = null;
+        gpu.texture = null;
+        gpu.texWidth = 1;
+        gpu.texHeight = 1;
+        gpu.hasPhotoTexture = false;
+        gpu.uploadedSrc = '';
+        gpu.vertexSrc = vertexSrc;
+        gpu.fragmentSrc = fragmentSrc;
+        if (host.dataset) delete host.dataset.shaderTextureReady;
+      } else if (programInvalidated) {
+        gpu.compiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+        gpu.vertexSrc = vertexSrc;
+        gpu.fragmentSrc = fragmentSrc;
+        gpu.buffer = gpu.gl.createBuffer();
+        gpu.texture = null;
+        resetToFallbackPixelTexture(gpu.gl, gpu);
+        if (host.dataset) delete host.dataset.shaderTextureReady;
+        setupGeometry();
+      } else {
+        const sameFrag = gpu.fragmentSrc === fragmentSrc && Boolean(gpu.compiled);
+        if (!sameFrag) {
+          const nextCompiled = compileProgram(gpu.gl, vertexSrc, fragmentSrc);
+          if (nextCompiled) {
+            if (gpu.compiled) {
+              gpu.gl.deleteProgram(gpu.compiled.program);
+              gpu.gl.deleteShader(gpu.compiled.vs);
+              gpu.gl.deleteShader(gpu.compiled.fs);
+            }
+            gpu.compiled = nextCompiled;
+            gpu.vertexSrc = vertexSrc;
+            gpu.fragmentSrc = fragmentSrc;
+          }
+        }
+        if (!gpu.buffer) {
+          gpu.buffer = gpu.gl.createBuffer();
+        }
+        if (!gpu.texture) {
+          resetToFallbackPixelTexture(gpu.gl, gpu);
+        }
+        if (gpu.hasPhotoTexture) {
+          const nextImg = hasImage ? readPosterImg(host) : null;
+          const nextSrc =
+            nextImg && nextImg.complete && nextImg.naturalWidth > 0 && nextImg.naturalHeight > 0
+              ? readPosterSrc(nextImg)
+              : '';
+          if (!hasImage || !nextSrc || nextSrc !== gpu.uploadedSrc) {
+            resetToFallbackPixelTexture(gpu.gl, gpu);
+          }
+        }
+        if (sameFrag) setupGeometry();
+      }
+      bindCanvasContextListeners(canvas);
+      syncSize();
+      if (hasImage) syncPosterTexture();
+      bindPersistedSwapGuard();
+      return true;
+    }
+
+    if (!options.persist) {
+      evictOffscreenContextsIfNeeded(liveEntry);
+    }
+    if (canvas.__baselineScriptLostExt) {
+      if (typeof canvas.cloneNode === 'function' && typeof canvas.replaceWith === 'function') {
+        const fresh = canvas.cloneNode(false) as PersistedCanvas;
+        delete fresh.__baselineShaderState;
+        delete fresh.__baselineScriptLostExt;
+        canvas.replaceWith(fresh);
+        canvas = fresh;
+      } else {
+        try {
+          canvas.__baselineScriptLostExt.restoreContext?.();
+        } catch { /* ignore extension restore errors */ }
+        delete canvas.__baselineScriptLostExt;
+      }
+    }
+    const activeCanvas = canvas;
+    const attrs: WebGLContextAttributes = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: true,
+    };
+    const gl =
+      (activeCanvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
+      (!needs300 ? (activeCanvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
+    if (!gl) return false;
+
+    const isLost = typeof gl.isContextLost === 'function' && gl.isContextLost();
+    contextLost = isLost;
+    const compiled = isLost ? null : compileProgram(gl, vertexSrc, fragmentSrc);
+    if (!compiled && !isLost) {
+      if (host.dataset) delete host.dataset.shaderTextureReady;
+      return false;
+    }
+
+    const buffer = isLost ? null : gl.createBuffer();
+    const state: PersistedGpuState = {
+      gl,
+      compiled,
+      vertexSrc,
+      fragmentSrc,
+      buffer,
+      texture: null,
+      texWidth: 1,
+      texHeight: 1,
+      hasPhotoTexture: false,
+      uploadedSrc: '',
+      elapsed: savedElapsed,
+      ptrX: savedPtrX,
+      ptrY: savedPtrY,
+      hostRef: host,
+      detachHost: detachHostFn,
+      removeSwapListener: null,
+      swapCheckBound: false,
+      disposed: false,
+      disposeGpu: () => {
+        removeLiveEntry(liveEntry);
+        releaseGlState(state, activeCanvas, true);
+      },
+    };
+    if (!isLost) {
+      resetToFallbackPixelTexture(gl, state);
+    } else if (host.dataset) {
+      delete host.dataset.shaderTextureReady;
+    }
+    gpu = state;
+    if (options.persist) {
+      activeCanvas.__baselineShaderState = state;
+    } else {
+      removeLiveEntry(liveEntry);
+      liveNonPersistedEntries.push(liveEntry);
+    }
+    setupGeometry();
+    bindCanvasContextListeners(activeCanvas);
+    syncSize();
+    if (hasImage) syncPosterTexture();
+    bindPersistedSwapGuard();
+    return true;
+  };
+
+  if (inView) {
+    if (!ensureGpu()) return () => {};
+    drawFrame(0);
+  }
 
   const onShaderRedraw = (event?: Event) => {
-    if (hostDetached || gpu?.disposed) return;
+    if (hostDetached) return;
     const detail = (event as CustomEvent<ShaderRedrawDetail | null> | undefined)?.detail;
+    if (detail) {
+      if (Number.isFinite(detail.scroll)) {
+        scrollProgress = Math.min(1, Math.max(0, Number(detail.scroll)));
+      }
+      if (Number.isFinite(detail.time)) {
+        const nextTime = Math.max(0, Number(detail.time));
+        savedElapsed = nextTime;
+        if (gpu) gpu.elapsed = nextTime;
+      }
+    }
     refreshTokens();
     const requestedPreset =
       detail && typeof detail.preset === 'string' && detail.preset in SHADER_PRESETS
-        ? detail.preset
+        ? (detail.preset as ShaderPresetName)
         : resolveLivePreset();
+    if (!gpu || gpu.disposed) {
+      activePreset = requestedPreset;
+      if (!canDeferOffscreen || isNearViewport()) {
+        ensureGpu();
+      }
+    }
+    if (!gpu || gpu.disposed) return;
     applyPreset(requestedPreset);
     syncSize();
     syncPosterTexture();
     drawFrame(0, detail ?? undefined);
   };
 
-  if (reducedMotion) {
-    window.addEventListener('baseline:shader-redraw', onShaderRedraw);
-    return () => {
-      window.removeEventListener?.('baseline:shader-redraw', onShaderRedraw);
-      if (!options.persist) {
-        gpu?.disposeGpu();
-      }
-    };
-  }
-
-  let liveReduced = Boolean(reducedMotion);
-  let externallyPaused = Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
   const shouldAnimate = () =>
-    !liveReduced && !externallyPaused && !hostDetached && !contextLost && !gpu?.disposed && inView && document.visibilityState !== 'hidden';
+    !liveReduced && !externallyPaused && !hostDetached && !contextLost && Boolean(gpu && !gpu.disposed) && inView && document.visibilityState !== 'hidden';
 
   const tick = (now: number) => {
     rafId = 0;
@@ -1191,7 +1380,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     rafId = window.requestAnimationFrame(tick);
   };
 
-  const updateLoop = () => {
+  updateLoop = () => {
     if (shouldAnimate() && !rafId) {
       lastNow = performance.now();
       rafId = window.requestAnimationFrame(tick);
@@ -1205,10 +1394,18 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const activeSignal = localController.signal;
   if (options.signal && !options.persist) {
     if (options.signal.aborted) {
-      gpu.disposeGpu();
+      removeLiveEntry(liveEntry);
+      gpu?.disposeGpu();
       return () => {};
     }
-    options.signal.addEventListener('abort', () => gpu?.disposeGpu(), { once: true });
+    options.signal.addEventListener(
+      'abort',
+      () => {
+        removeLiveEntry(liveEntry);
+        gpu?.disposeGpu();
+      },
+      { once: true },
+    );
   }
 
   if (posterImg && typeof posterImg.addEventListener === 'function') {
@@ -1255,10 +1452,12 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   window.addEventListener(
     'scroll',
     () => {
-      if (sawLenis) return;
+      const smooth = (window as Window & { smoothScroll?: { isStopped?: boolean } }).smoothScroll;
+      if (sawLenis && smooth && !smooth.isStopped) return;
+      if (liveReduced) return;
       const dy = window.scrollY - lastY;
       lastY = window.scrollY;
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const maxScroll = Math.max(1, (document.documentElement?.scrollHeight || 0) - (window.innerHeight || 0));
       scrollProgress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
       targetVelocity = dy;
     },
@@ -1310,7 +1509,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           host.dataset.shaderReduced = 'static';
         } else {
           delete host.dataset.shaderReduced;
-          if (hasImage) syncPosterTexture();
+          if (hasImage && gpu && !gpu.disposed) syncPosterTexture();
         }
         updateLoop();
       },
@@ -1318,59 +1517,56 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     );
   }
 
-  canvas.addEventListener(
-    'webglcontextlost',
-    (event) => {
-      event.preventDefault();
-      if (gpu?.disposed) return;
-      contextLost = true;
-      if (gpu) {
-        gpu.texture = null;
-        gpu.hasPhotoTexture = false;
-        gpu.uploadedSrc = '';
-      }
-      delete host.dataset.shaderTextureReady;
-      updateLoop();
-    },
-    { signal: activeSignal },
-  );
-
-  canvas.addEventListener(
-    'webglcontextrestored',
-    () => {
-      if (!gpu || gpu.disposed || hostDetached) return;
-      contextLost = false;
-      gpu.compiled = compileProgram(gl, gpu.vertexSrc, gpu.fragmentSrc);
-      gpu.buffer = gl.createBuffer();
-      gpu.texture = null;
-      resetToFallbackPixelTexture(gl, gpu);
-      setupGeometry();
-      syncSize();
-      syncPosterTexture();
-      updateLoop();
-    },
-    { signal: activeSignal },
-  );
-
   const resizeObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => {
-        syncSize();
+        if (!gpu || gpu.disposed) return;
+        const changed = syncSize();
         syncPosterTexture();
-        if (!rafId) drawFrame(0);
+        if (changed && !rafId) drawFrame(0);
       })
     : null;
-  resizeObserver?.observe(host);
+  if (resizeObserver && typeof Element !== 'undefined' && host instanceof Element) {
+    resizeObserver.observe(host);
+  }
+  window.addEventListener(
+    'resize',
+    () => {
+      if (!gpu || gpu.disposed) return;
+      const changed = syncSize();
+      if (changed && !rafId) drawFrame(0);
+    },
+    { passive: true, signal: activeSignal },
+  );
 
   const themeObserver = typeof MutationObserver === 'function'
     ? new MutationObserver(() => {
         refreshTokens();
+        if (!gpu || gpu.disposed) return;
+        applyPreset(resolveLivePreset());
         if (!rafId) drawFrame(0);
       })
     : null;
-  themeObserver?.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-surface', 'class'],
-  });
+  if (themeObserver && typeof Node !== 'undefined') {
+    if (document.documentElement instanceof Node) {
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-surface', 'data-palette', 'data-theme', 'class', 'style'],
+      });
+    }
+    if (host instanceof Node) {
+      themeObserver.observe(host, {
+        attributes: true,
+        attributeFilter: ['data-shader-preset', 'data-ground', 'data-surface', 'style'],
+      });
+      const groundAncestor = typeof host.closest === 'function' ? host.closest('[data-ground], [data-surface]') : null;
+      if (groundAncestor && groundAncestor !== host && groundAncestor !== document.documentElement && groundAncestor instanceof Node) {
+        themeObserver.observe(groundAncestor, {
+          attributes: true,
+          attributeFilter: ['data-ground', 'data-surface', 'style'],
+        });
+      }
+    }
+  }
 
   const intersectionObserver = typeof IntersectionObserver === 'function'
     ? new IntersectionObserver(
@@ -1378,15 +1574,22 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           for (const entry of entries) {
             if (entry.target === host) {
               inView = entry.isIntersecting;
-              if (entry.isIntersecting) syncPosterTexture();
+              if (entry.isIntersecting) {
+                if (ensureGpu() && !rafId) drawFrame(0);
+                syncPosterTexture();
+              }
               updateLoop();
             }
           }
         },
-        { rootMargin: '160px 0px', threshold: 0.01 },
+        { rootMargin: '240px 0px', threshold: 0.01 },
       )
     : null;
-  intersectionObserver?.observe(host);
+  if (intersectionObserver) {
+    try {
+      intersectionObserver.observe(host);
+    } catch { /* synthetic unit-test host without Element brand */ }
+  }
 
   updateLoop();
 
@@ -1394,6 +1597,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     if (hostDetached) return;
     hostDetached = true;
     localController.abort();
+    canvasListenerController?.abort();
+    canvasListenerController = null;
     if (rafId) {
       window.cancelAnimationFrame(rafId);
       rafId = 0;
@@ -1403,7 +1608,10 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     intersectionObserver?.disconnect();
   };
 
-  gpu.detachHost = detachHost;
+  detachHostFn = detachHost;
+  if (gpu) {
+    gpu.detachHost = detachHost;
+  }
 
   if (options.persist) {
     bindPersistedSwapGuard();
@@ -1411,6 +1619,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   }
 
   return () => {
+    removeLiveEntry(liveEntry);
+    detachHost();
     gpu?.disposeGpu();
   };
 }
