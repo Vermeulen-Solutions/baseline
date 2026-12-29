@@ -1214,3 +1214,330 @@ test('React SSR renders HandoverPolicyPage, HandoverLockPanel and SectionMapPane
   assert.match(sectionMapHtml, /Layout locked \(Admin\)/);
   assert.match(sectionMapHtml, /href="\/fr\/accueil"/);
 });
+
+test('publish and schedule policy blocks Editor revision-restore bypass across locked fields, allowlists and blocks while allowing Admin', () => {
+  const liveHomeData = {
+    title: 'Home v2',
+    layout: 'editorial',
+    ground: 'paper',
+    spacing: 'xl',
+    sections: [
+      { _key: 'hero-1', _type: 'hero', heading: 'Live hero', ground: 'ink', spacing: 'l' },
+      { _key: 'text-1', _type: 'rich_copy', heading: 'Body', body: 'Current copy' },
+      { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Today', ctaLabel: 'Go', href: '/apply' },
+    ],
+  };
+
+  // Older revision restored by an Editor carries stale Admin-locked layout, spacing, hero ground, and non-editable CTA href.
+  const restoredOldRevisionData = {
+    title: 'Home v1',
+    layout: 'hero-split',
+    ground: 'paper',
+    spacing: 'm',
+    sections: [
+      { _key: 'hero-1', _type: 'hero', heading: 'Old hero', ground: 'paper', spacing: 'l' },
+      { _key: 'text-1', _type: 'rich_copy', heading: 'Body', body: 'Older copy' },
+      { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Earlier', ctaLabel: 'Start', href: '/legacy' },
+    ],
+  };
+
+  const editorPublish = evaluatePublishPolicy(samplePolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-home',
+    previousSlug: 'home',
+    currentSlug: 'home',
+    liveData: liveHomeData,
+    currentData: restoredOldRevisionData,
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(editorPublish.allowed, false);
+  assert.deepEqual(
+    editorPublish.violations.map(v => [v.kind, v.field]),
+    [
+      ['field-locked', 'layout'],
+      ['block-field-locked', 'sections.ground'],
+      ['block-field-locked', 'sections.href'],
+      ['field-locked', 'spacing'],
+    ],
+  );
+  assert.match(editorPublish.reason, /Page layout/);
+  assert.match(editorPublish.reason, /Hero banner/);
+  assert.match(editorPublish.reason, /Closing CTA/);
+
+  const editorSchedule = evaluatePublishPolicy(samplePolicy, {
+    action: 'schedule',
+    collection: 'pages',
+    id: 'p-home',
+    previousSlug: 'home',
+    currentSlug: 'home',
+    liveData: liveHomeData,
+    currentData: restoredOldRevisionData,
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-05-01T09:00:00Z',
+  });
+  assert.equal(editorSchedule.allowed, false);
+  assert.equal(editorSchedule.violations.length, 4);
+
+  // Admin can publish and schedule the restored revision intentionally.
+  const adminPublish = evaluatePublishPolicy(samplePolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-home',
+    previousSlug: 'home',
+    currentSlug: 'home',
+    liveData: liveHomeData,
+    currentData: restoredOldRevisionData,
+    origin: { source: 'api' },
+    actor: { id: 'u-admin', role: Role.ADMIN, source: 'api' },
+  });
+  assert.equal(adminPublish.allowed, true);
+
+  // Editor restoring a revision that only changes unlocked copy fields (plus EDITOR-allowed top-level ground) succeeds.
+  const copyOnlyRestoreData = {
+    ...liveHomeData,
+    title: 'Restored copy title',
+    ground: 'stone',
+    sections: [
+      { ...liveHomeData.sections[0], heading: 'Restored hero copy' },
+      { ...liveHomeData.sections[1], body: 'Restored story' },
+      { ...liveHomeData.sections[2], heading: 'Restored CTA', ctaLabel: 'Contact' },
+    ],
+  };
+  const editorCopyPublish = evaluatePublishPolicy(samplePolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-home',
+    previousSlug: 'home',
+    currentSlug: 'home',
+    liveData: liveHomeData,
+    currentData: copyOnlyRestoreData,
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(editorCopyPublish.allowed, true);
+
+  // Omitting a locked field or locked blocks array present in liveData is caught on publish (full-snapshot semantics).
+  const omittedLocksPublish = evaluatePublishPolicy(samplePolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-home',
+    previousSlug: 'home',
+    currentSlug: 'home',
+    liveData: liveHomeData,
+    currentData: { title: 'Stripped snapshot', ground: 'paper' },
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(omittedLocksPublish.allowed, false);
+  assert.ok(omittedLocksPublish.violations.some(v => v.field === 'layout'));
+  assert.ok(omittedLocksPublish.violations.some(v => v.kind === 'block-deleted' && v.blockKey === 'hero-1'));
+
+  // Block reorder, add, and allowReorderAll locks also block restored revisions on publish.
+  const reorderPolicy = {
+    publish: { draftOnlySources: ['mcp'], checkEditedBy: true },
+    entries: [
+      {
+        collection: 'pages',
+        blocks: [{ field: 'sections', minRole: 'ADMIN', allowAddBlocks: false, allowReorderAll: false, rules: [] }],
+      },
+    ],
+  };
+  const reorderedPublish = evaluatePublishPolicy(reorderPolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-about',
+    previousSlug: 'about',
+    currentSlug: 'about',
+    liveData: { sections: [{ _key: 'a', _type: 'rich_copy' }, { _key: 'b', _type: 'rich_copy' }] },
+    currentData: { sections: [{ _key: 'b', _type: 'rich_copy' }, { _key: 'a', _type: 'rich_copy' }, { _key: 'c', _type: 'rich_copy' }] },
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(reorderedPublish.allowed, false);
+  assert.deepEqual(reorderedPublish.violations.map(v => v.kind), ['block-added', 'block-reordered']);
+
+  // liveLookupFailed fails closed even when a collection only has block locks (no slug lock).
+  const blockOnlyLookupFailed = evaluatePublishPolicy(reorderPolicy, {
+    action: 'publish',
+    collection: 'pages',
+    id: 'p-about',
+    liveLookupFailed: true,
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(blockOnlyLookupFailed.allowed, false);
+  assert.equal(blockOnlyLookupFailed.violations[0].kind, 'baseline-unavailable');
+});
+
+test('HookPipeline revision-restore sequence and draftOnlyActors / draftOnlyUserIds block CLI and REST publish and schedule', async () => {
+  const policyWithDraftActors = {
+    ...samplePolicy,
+    publish: {
+      ...samplePolicy.publish,
+      draftOnlySources: ['mcp'],
+      draftOnlyActors: ['Agent-Bot@Example.test'],
+      draftOnlyUserIds: ['u-cli-agent'],
+    },
+  };
+
+  const liveHome = {
+    id: 'p-home',
+    type: 'pages',
+    slug: 'home',
+    status: 'published',
+    locale: 'en',
+    liveRevisionId: 'rev-2',
+    draftRevisionId: 'rev-3',
+    data: {
+      title: 'Home live',
+      layout: 'editorial',
+      ground: 'paper',
+      spacing: 'l',
+      sections: [
+        { _key: 'hero-1', _type: 'hero', heading: 'Admin live hero', ground: 'ink', spacing: 'l' },
+        { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Today', ctaLabel: 'Go', href: '/join' },
+      ],
+    },
+  };
+
+  // EmDash hydrateDraftData overlays the restored revision onto event.content.data while ctx.content.get returns liveHome.
+  const hydratedRestoredHome = {
+    ...liveHome,
+    data: {
+      title: 'Home old',
+      layout: 'hero-split',
+      ground: 'paper',
+      spacing: 'l',
+      sections: [
+        { _key: 'hero-1', _type: 'hero', heading: 'Old hero', ground: 'paper', spacing: 'l' },
+        { _key: 'cta-footer', _type: 'cta', heading: 'Join', body: 'Today', ctaLabel: 'Go', href: '/join' },
+      ],
+    },
+    liveData: liveHome.data,
+  };
+
+  const { pipeline } = makePipeline(policyWithDraftActors, {
+    entries: {
+      'pages/p-home': liveHome,
+      'posts/post-1': { id: 'post-1', type: 'posts', slug: 'news', status: 'draft', data: { title: 'News' } },
+    },
+    users: {
+      'u-admin': { id: 'u-admin', email: 'admin@example.test', name: 'Admin', role: Role.ADMIN, createdAt: '2026-01-01' },
+      'u-editor': { id: 'u-editor', email: 'editor@example.test', name: 'Editor', role: Role.EDITOR, createdAt: '2026-01-01' },
+      'u-email-agent': { id: 'u-email-agent', email: 'agent-bot@example.test', name: 'Email Bot', role: Role.ADMIN, createdAt: '2026-01-01' },
+      'u-cli-agent': { id: 'u-cli-agent', email: 'cli@example.test', name: 'CLI Bot', role: Role.EDITOR, createdAt: '2026-01-01' },
+    },
+  });
+
+  // 1. Editor restores older revision -> publish AND schedule are cancelled with clear locked-field details.
+  const editorPublishCancel = await pipeline.runContentPolicy('content:beforePublish', {
+    content: hydratedRestoredHome,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(editorPublishCancel.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(editorPublishCancel.cancellation?.reason ?? '', /Page layout/);
+  assert.match(editorPublishCancel.cancellation?.reason ?? '', /Hero banner/);
+
+  const editorScheduleCancel = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: hydratedRestoredHome,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-07-01T12:00:00Z',
+  });
+  assert.equal(editorScheduleCancel.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(editorScheduleCancel.cancellation?.reason ?? '', /Hero banner/);
+
+  // 2. Admin publishing the restored revision succeeds.
+  const adminPublishAllow = await pipeline.runContentPolicy('content:beforePublish', {
+    content: hydratedRestoredHome,
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-admin', role: Role.ADMIN, source: 'api' },
+  });
+  assert.equal(adminPublishAllow.cancellation, undefined);
+
+  // 3. draftOnlyUserIds blocks CLI/REST publish & schedule (origin.source === 'api') even for EDITOR role, while draft saves still succeed.
+  const cliAgentDraftSave = await pipeline.runContentBeforeSave(
+    { title: 'Agent draft post' },
+    'posts',
+    false,
+    'post-1',
+    { id: 'u-cli-agent', role: Role.EDITOR },
+    { editedBy: ['u-cli-agent'] },
+    new Set(['title']),
+  );
+  assert.equal(cliAgentDraftSave.content.title, 'Agent draft post');
+
+  const cliAgentPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { id: 'post-1', slug: 'news', data: { title: 'Agent draft post' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-cli-agent', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(cliAgentPublish.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(cliAgentPublish.cancellation?.reason ?? '', /u-cli-agent/);
+
+  const cliAgentSchedule = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: { id: 'post-1', slug: 'news', data: { title: 'Agent draft post' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-cli-agent', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-07-01T12:00:00Z',
+  });
+  assert.equal(cliAgentSchedule.cancellation?.pluginId, 'test-handover-policy');
+
+  // 4. draftOnlyActors email match resolves via ctx.users.get case-insensitively and blocks REST/CLI publish even for ADMIN role.
+  const emailAgentPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { id: 'post-1', slug: 'news', data: { title: 'Agent draft post' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-email-agent', role: Role.ADMIN, source: 'api' },
+  });
+  assert.equal(emailAgentPublish.cancellation?.pluginId, 'test-handover-policy');
+  assert.match(emailAgentPublish.cancellation?.reason ?? '', /agent-bot@example\.test/i);
+
+  // 5. Missing user directory lookup when email-based draftOnlyActors are configured fails closed.
+  const unknownUserPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { id: 'post-1', slug: 'news', data: { title: 'News' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-unindexed', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(unknownUserPublish.cancellation?.pluginId, 'test-handover-policy');
+
+  // 6. Regular human Editor not listed in draftOnlyActors can still publish unlocked posts via API.
+  const humanEditorPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { id: 'post-1', slug: 'news', data: { title: 'Agent draft post' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(humanEditorPublish.cancellation, undefined);
+
+  // 7. Missing live entry row (ctx.content.get returns null without liveData) fails closed on locked collections.
+  const missingRowPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { id: 'p-missing', slug: 'home', data: { title: 'Orphan', layout: 'grid' } },
+    collection: 'pages',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+  });
+  assert.equal(missingRowPublish.cancellation?.pluginId, 'test-handover-policy');
+
+  // 8. HandoverPolicyPage and HandoverLockPanel SSR render configured draftOnlyActors cleanly.
+  const handoverAdmin = await loadTsxModule('../src/plugins/handover-policy/admin.tsx');
+  const pageHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverPolicyPage, { policy: policyWithDraftActors }));
+  assert.match(pageHtml, /Agent-Bot@Example\.test/);
+  assert.match(pageHtml, /u-cli-agent/);
+  const panelHtml = renderToStaticMarkup(React.createElement(handoverAdmin.HandoverLockPanel, {
+    collection: 'pages',
+    entry: { id: 'p-home', slug: 'home', data: liveHome.data },
+    policy: policyWithDraftActors,
+  }));
+  assert.match(panelHtml, /Draft-only accounts: Agent-Bot@Example\.test, u-cli-agent/);
+});

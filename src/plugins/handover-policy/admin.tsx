@@ -1,6 +1,6 @@
 import React from 'react';
 import { POLICY, TEXT, type HandoverPolicyConfig, type RoleName } from './config.ts';
-import { summarizeEntryLocks } from './policy.ts';
+import { configuredDraftOnlyActors, summarizeEntryLocks } from './policy.ts';
 import './styles.css';
 
 type EditorPanelProps = {
@@ -16,6 +16,10 @@ export function HandoverPolicyPage({ policy = POLICY }: { policy?: HandoverPolic
   const publish = policy.publish;
   const draftOnlyText = publish.draftOnlySources.length
     ? publish.draftOnlySources.join(', ')
+    : TEXT.noneConfigured;
+  const draftOnlyActors = configuredDraftOnlyActors(policy);
+  const draftOnlyActorsText = draftOnlyActors.length
+    ? draftOnlyActors.join(', ')
     : TEXT.noneConfigured;
   const minPublish = publish.minPublishRole ? roleText(publish.minPublishRole) : TEXT.noneConfigured;
   const minSchedule = (publish.minScheduleRole ?? publish.minPublishRole)
@@ -33,6 +37,8 @@ export function HandoverPolicyPage({ policy = POLICY }: { policy?: HandoverPolic
       <dl className="site-handover-dl">
         <dt>{TEXT.draftOnlyLabel}</dt>
         <dd>{draftOnlyText}</dd>
+        <dt>{TEXT.draftOnlyActorsLabel}</dt>
+        <dd>{draftOnlyActorsText}</dd>
         <dt>{TEXT.publishRoleLabel}</dt>
         <dd>{minPublish}</dd>
         <dt>{TEXT.scheduleRoleLabel}</dt>
@@ -189,9 +195,14 @@ export function HandoverLockPanel({ collection, entry, editorDraft, policy = POL
       </>
     )}
 
-    {summary.draftOnlySources.length > 0 && (
+    {(summary.draftOnlySources.length > 0 || summary.draftOnlyActors.length > 0) && (
       <div className="site-handover-panel-section">
-        <p className="site-handover-muted">{TEXT.draftOnlyHint(summary.draftOnlySources.join(', '))}</p>
+        {summary.draftOnlySources.length > 0 && (
+          <p className="site-handover-muted">{TEXT.draftOnlyHint(summary.draftOnlySources.join(', '))}</p>
+        )}
+        {summary.draftOnlyActors.length > 0 && (
+          <p className="site-handover-muted">{TEXT.draftOnlyActorsHint(summary.draftOnlyActors.join(', '))}</p>
+        )}
       </div>
     )}
   </div>;

@@ -4,9 +4,17 @@ import {
   evaluateDeletePolicy,
   evaluatePublishPolicy,
   evaluateSavePolicy,
+  hasEmailDraftOnlyActors,
+  matchDraftOnlyActor,
   sanitizePolicyReason,
   type EditorRoleEntry,
+  type PolicyActor,
+  type PublishEvaluationInput,
 } from './policy.ts';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 interface LoadedEntryBaseline {
   slug: string | null;
@@ -96,6 +104,93 @@ async function resolveEditedByRoles(
   return resolved;
 }
 
+async function buildPublishEvaluationInput(
+  action: 'publish' | 'schedule',
+  event: {
+    collection: string;
+    content: Record<string, unknown>;
+    origin: PublishEvaluationInput['origin'];
+    actor?: { readonly id: string; readonly role: number; readonly source?: PublishEvaluationInput['origin']['source'] };
+  },
+  ctx: PluginContext,
+  policy: HandoverPolicyConfig,
+  scheduledAt?: string,
+): Promise<PublishEvaluationInput> {
+  const entryId = typeof event.content.id === 'string' && event.content.id.length > 0 ? event.content.id : undefined;
+  const currentSlug = typeof event.content.slug === 'string' ? event.content.slug : null;
+  const currentData = isRecord(event.content.data) ? event.content.data : {};
+  const fallbackLiveData = isRecord(event.content.liveData) ? event.content.liveData : undefined;
+
+  let live: { slug: string | null; data?: Record<string, unknown> } | null = null;
+  let liveLookupFailed = false;
+  if (event.origin.source !== 'scheduler') {
+    if (!entryId || !ctx.content) {
+      liveLookupFailed = true;
+    } else {
+      try {
+        live = await ctx.content.get(event.collection, entryId);
+      } catch (error) {
+        liveLookupFailed = true;
+        ctx.log.warn(`Handover policy could not read live entry before ${action}`, {
+          collection: event.collection,
+          id: entryId,
+          error: String(error),
+        });
+      }
+    }
+    if (!liveLookupFailed && !live && !fallbackLiveData) {
+      liveLookupFailed = true;
+    }
+  }
+
+  const liveData = live
+    ? (isRecord(live.data) ? live.data : (fallbackLiveData ?? {}))
+    : fallbackLiveData;
+
+  let actor: PolicyActor | undefined = event.actor;
+  let actorLookupFailed = false;
+  if (
+    event.actor?.id
+    && !matchDraftOnlyActor(policy, event.actor)
+    && hasEmailDraftOnlyActors(policy)
+  ) {
+    if (!ctx.users) {
+      actorLookupFailed = true;
+    } else {
+      try {
+        const user = await ctx.users.get(event.actor.id);
+        if (user && typeof user.email === 'string') {
+          actor = { ...event.actor, email: user.email };
+        } else {
+          actorLookupFailed = true;
+        }
+      } catch (error) {
+        actorLookupFailed = true;
+        ctx.log.warn(`Handover policy could not resolve actor email before ${action}`, {
+          actorId: event.actor.id,
+          error: String(error),
+        });
+      }
+    }
+  }
+
+  return {
+    action,
+    collection: event.collection,
+    id: entryId,
+    slug: currentSlug,
+    previousSlug: live?.slug,
+    currentSlug,
+    liveData,
+    currentData,
+    liveLookupFailed,
+    actorLookupFailed,
+    origin: event.origin,
+    actor,
+    ...(scheduledAt === undefined ? {} : { scheduledAt }),
+  };
+}
+
 export interface CreateHandoverPolicyOptions {
   adminEntry?: string;
   id?: string;
@@ -177,45 +272,16 @@ export function createHandoverPolicyPlugin(
         priority: 10,
         errorPolicy: 'abort',
         handler: async (event, ctx) => {
-          const entryId = typeof event.content.id === 'string' ? event.content.id : undefined;
-          const currentSlug = typeof event.content.slug === 'string' ? event.content.slug : null;
-          let live: { slug: string | null } | null = null;
-          let liveLookupFailed = false;
-          if (entryId && ctx.content) {
-            try {
-              live = await ctx.content.get(event.collection, entryId);
-            } catch (error) {
-              liveLookupFailed = true;
-              ctx.log.warn('Handover policy could not read live entry before publish', {
-                collection: event.collection,
-                id: entryId,
-                error: String(error),
-              });
-            }
-          }
-
-          const decision = evaluatePublishPolicy(
-            policy,
-            {
-              action: 'publish',
-              collection: event.collection,
-              id: entryId,
-              slug: currentSlug,
-              previousSlug: live?.slug,
-              currentSlug,
-              liveLookupFailed,
-              origin: event.origin,
-              actor: event.actor,
-            },
-            text,
-          );
+          const input = await buildPublishEvaluationInput('publish', event, ctx, policy);
+          const decision = evaluatePublishPolicy(policy, input, text);
 
           if (!decision.allowed) {
             ctx.log.warn('Handover policy cancelled content publish', {
               collection: event.collection,
-              id: entryId,
+              id: input.id,
               origin: event.origin.source,
               actorId: event.actor?.id,
+              violations: decision.violations.map(v => v.kind),
             });
             return { cancel: true as const, reason: sanitizePolicyReason(decision.reason) };
           }
@@ -226,47 +292,17 @@ export function createHandoverPolicyPlugin(
         priority: 10,
         errorPolicy: 'abort',
         handler: async (event, ctx) => {
-          const entryId = typeof event.content.id === 'string' ? event.content.id : undefined;
-          const currentSlug = typeof event.content.slug === 'string' ? event.content.slug : null;
-          let live: { slug: string | null } | null = null;
-          let liveLookupFailed = false;
-          if (entryId && ctx.content) {
-            try {
-              live = await ctx.content.get(event.collection, entryId);
-            } catch (error) {
-              liveLookupFailed = true;
-              ctx.log.warn('Handover policy could not read live entry before schedule', {
-                collection: event.collection,
-                id: entryId,
-                error: String(error),
-              });
-            }
-          }
-
-          const decision = evaluatePublishPolicy(
-            policy,
-            {
-              action: 'schedule',
-              collection: event.collection,
-              id: entryId,
-              slug: currentSlug,
-              previousSlug: live?.slug,
-              currentSlug,
-              liveLookupFailed,
-              origin: event.origin,
-              actor: event.actor,
-              scheduledAt: event.scheduledAt,
-            },
-            text,
-          );
+          const input = await buildPublishEvaluationInput('schedule', event, ctx, policy, event.scheduledAt);
+          const decision = evaluatePublishPolicy(policy, input, text);
 
           if (!decision.allowed) {
             ctx.log.warn('Handover policy cancelled content schedule', {
               collection: event.collection,
-              id: entryId,
+              id: input.id,
               origin: event.origin.source,
               actorId: event.actor?.id,
               scheduledAt: event.scheduledAt,
+              violations: decision.violations.map(v => v.kind),
             });
             return { cancel: true as const, reason: sanitizePolicyReason(decision.reason) };
           }
