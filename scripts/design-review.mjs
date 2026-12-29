@@ -51,6 +51,9 @@ export {
   TYPES,
   CLIENT_TOKEN_COOKIE,
   isLoopbackProxyUrl,
+  loopbackProxyCandidates,
+  isRetryableLoopbackError,
+  probeLoopbackProxy,
   isLoopbackHost,
   isLoopbackOrigin,
   stripClientTokenCookie,
@@ -66,7 +69,7 @@ export {
   relaxLoopbackCsp,
   createReviewServer,
 } from './lib/review-http.mjs';
-export { parseArgs, openBrowserCommand } from './lib/review-cli.mjs';
+export { parseArgs, openBrowserCommand, formatUpstreamProbeMessage } from './lib/review-cli.mjs';
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runDesignReviewCli().catch((error) => { console.error(`design:review: ${error.message}`); process.exitCode = 1; });

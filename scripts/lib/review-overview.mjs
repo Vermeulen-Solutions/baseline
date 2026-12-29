@@ -3,6 +3,45 @@ import { request as httpRequest } from 'node:http';
 import path from 'node:path';
 import { normalizeRoute } from './review-store.mjs';
 
+export function isLoopbackProxyUrl(value) {
+  let url;
+  try { url = new URL(String(value)); } catch { return false; }
+  if (url.protocol !== 'http:') return false;
+  const host = url.hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+export function loopbackProxyCandidates(proxyUrl) {
+  if (!isLoopbackProxyUrl(proxyUrl)) {
+    throw Error('Proxy target must be a loopback http:// URL (127.0.0.1, localhost or [::1]).');
+  }
+  const parsed = new URL(String(proxyUrl));
+  const portSuffix = parsed.port ? `:${parsed.port}` : '';
+  const host = parsed.hostname.toLowerCase();
+  const orderedHosts = host === '127.0.0.1'
+    ? ['127.0.0.1', '[::1]', 'localhost']
+    : (host === '[::1]' || host === '::1'
+      ? ['[::1]', '127.0.0.1', 'localhost']
+      : ['localhost', '127.0.0.1', '[::1]']);
+  return orderedHosts
+    .map((h) => `http://${h}${portSuffix}`)
+    .filter((candidate) => isLoopbackProxyUrl(candidate));
+}
+
+const RETRYABLE_LOOPBACK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'EADDRNOTAVAIL',
+  'EAFNOSUPPORT',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENOTFOUND',
+]);
+
+export function isRetryableLoopbackError(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  return RETRYABLE_LOOPBACK_ERROR_CODES.has(code);
+}
+
 export function resolveRequest(root, urlPath) {
   let decoded;
   try { decoded = decodeURIComponent(String(urlPath).split('?')[0].split('#')[0]); } catch { return null; }
@@ -210,13 +249,19 @@ export function extractNavPaths(html, allowedOrigin = 'http://127.0.0.1') {
   return out;
 }
 
-function fetchLoopbackText(targetOrigin, reqPath, timeoutMs = 2000) {
+function fetchSingleLoopbackText(candidateOrigin, reqPath, timeoutMs = 2000) {
   return new Promise((resolve) => {
-    const target = new URL(reqPath, targetOrigin);
+    const target = new URL(reqPath, candidateOrigin);
+    let settled = false;
+    const finish = (out) => {
+      if (settled) return;
+      settled = true;
+      resolve(out);
+    };
     const req = httpRequest(target, { method: 'GET', timeout: timeoutMs, headers: { host: target.host } }, (res) => {
       if ((res.statusCode ?? 500) < 200 || (res.statusCode ?? 500) >= 300) {
         res.resume();
-        resolve({ status: res.statusCode ?? 500, body: '' });
+        finish({ status: res.statusCode ?? 500, body: '', retryable: false });
         return;
       }
       const chunks = [];
@@ -225,12 +270,23 @@ function fetchLoopbackText(targetOrigin, reqPath, timeoutMs = 2000) {
         total += chunk.length;
         if (total <= MAX_ROUTE_FETCH_BYTES) chunks.push(chunk);
       });
-      res.on('end', () => resolve({ status: res.statusCode ?? 200, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => finish({ status: res.statusCode ?? 200, body: Buffer.concat(chunks).toString('utf8'), retryable: false }));
     });
-    req.on('timeout', () => { req.destroy(); resolve({ status: 0, body: '' }); });
-    req.on('error', () => resolve({ status: 0, body: '' }));
+    req.on('timeout', () => { req.destroy(); finish({ status: 0, body: '', retryable: false }); });
+    req.on('error', (err) => finish({ status: 0, body: '', retryable: isRetryableLoopbackError(err) }));
     req.end();
   });
+}
+
+async function fetchLoopbackText(targetOrigin, reqPath, timeoutMs = 2000) {
+  const candidates = isLoopbackProxyUrl(targetOrigin) ? loopbackProxyCandidates(targetOrigin) : [targetOrigin];
+  for (let i = 0; i < candidates.length; i++) {
+    const res = await fetchSingleLoopbackText(candidates[i], reqPath, timeoutMs);
+    if (!res.retryable || i === candidates.length - 1) {
+      return { status: res.status, body: res.body };
+    }
+  }
+  return { status: 0, body: '' };
 }
 
 function sortRoutes(routes) {

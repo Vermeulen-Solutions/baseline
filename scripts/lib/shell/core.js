@@ -48,6 +48,10 @@
   const diagPop = document.getElementById('diag-pop');
   const diagList = document.getElementById('diag-list');
   const diagMeta = document.getElementById('diag-meta');
+  const stageRecovery = document.getElementById('stage-recovery');
+  const stageRecoveryTitle = document.getElementById('stage-recovery-title');
+  const stageRecoveryDetail = document.getElementById('stage-recovery-detail');
+  const stageRecoveryRetry = document.getElementById('stage-recovery-retry');
   const modeBadge = document.getElementById('mode-badge');
   const doubtsSection = document.getElementById('doubts-section');
   const doubtsTitle = document.getElementById('doubts-title');
@@ -244,6 +248,8 @@
   let railOpen = window.innerWidth >= 820;
   let iframeCopyEditing = false;
   const diagByFrame = new Map();
+  const frameLoadErrorByPane = new Map();
+  let upstreamHealth = { configuredOrigin: '', activeOrigin: '', reachable: null, error: '' };
 
   // Prevent browser text-selection bleed across shell/iframes while dragging Tune sliders.
   const clearRangeDrag = () => {

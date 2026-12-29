@@ -1219,6 +1219,32 @@
   try {
     const es = new EventSource('/__review/events');
     es.addEventListener('variants', () => loadVariants());
+    es.addEventListener('upstream', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const wasUnreachable = upstreamHealth.reachable === false
+          || Array.from(frameLoadErrorByPane.values()).some((item) => item && item.kind === 'proxy-error');
+        upstreamHealth = {
+          configuredOrigin: data.configuredOrigin || upstreamHealth.configuredOrigin || '',
+          activeOrigin: data.activeOrigin || upstreamHealth.activeOrigin || '',
+          reachable: typeof data.reachable === 'boolean' ? data.reachable : upstreamHealth.reachable,
+          error: data.error || '',
+        };
+        if (data.reachable === false) {
+          diagByFrame.clear();
+          frameLoadErrorByPane.set(dualMode ? 'desktop' : 'single', {
+            kind: 'proxy-error',
+            status: 502,
+            route: lastPath || '/',
+            upstream: upstreamHealth.configuredOrigin || upstreamHealth.activeOrigin || '',
+            message: upstreamHealth.error || 'ECONNREFUSED',
+          });
+          renderDiagnostics();
+        } else if (data.reachable === true && wasUnreachable) {
+          reloadActivePreviewFrames();
+        }
+      } catch {}
+    });
     es.addEventListener('progress', (ev) => {
       try {
         const data = JSON.parse(ev.data);
