@@ -4,7 +4,7 @@ import { compareByListThenTitle, compareByTermRankThenName, compareByWeekdayAndT
 import { dropIndex, move, orderChanges, orderImageUrl, orderRows } from '../src/plugins/editorial-order/order.ts';
 import { TEXT as ORDER_TEXT } from '../src/plugins/editorial-order/config.ts';
 import { choiceLabel, choiceOptions, entryLocale } from '../src/plugins/editor-ui/labels.ts';
-import { parseArgs, parseCustomHeaders, planChanges, readbackMatches, resolveAuthConfigPath, resolveSessionAuth, validatePlan } from '../scripts/cms-admin-metadata.mjs';
+import { loopbackOrigins, parseArgs, parseCustomHeaders, planChanges, readbackMatches, resolveAuthConfigPath, resolveSessionAuth, validatePlan } from '../scripts/cms-admin-metadata.mjs';
 
 const entry = data => ({ data });
 const titles = list => list.map(item => item.data.title);
@@ -229,4 +229,126 @@ test('editor-ui HELP explains revision restore interaction with locked fields an
   });
   const changes = planChanges(lockWidgetPlan, schemas());
   assert.equal(changes[0].body.widget, 'site-handover-policy:locked-choice');
+});
+
+test('cms:admin-metadata fails over from IPv4 127.0.0.1 to IPv6 [::1] loopback on ECONNREFUSED and preserves Origin header', async (t) => {
+  const http = await import('node:http');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+
+  let currentWidget = null;
+  const observedOrigins = [];
+
+  const server = http.createServer((req, res) => {
+    observedOrigins.push(req.headers.origin);
+    const url = new URL(req.url || '/', 'http://[::1]');
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/auth/dev-bypass') {
+      res.writeHead(200, { 'Set-Cookie': 'emdash_session=ipv6_dev_test; Path=/; HttpOnly' });
+      res.end('ok');
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, data: { version: '1.8.0' } }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/_emdash/api/schema/collections/pages') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        data: {
+          item: {
+            slug: 'pages',
+            admin: {},
+            fields: [{ slug: 'layout', label: 'Page layout', widget: currentWidget }],
+          },
+        },
+      }));
+      return;
+    }
+    if (req.method === 'PUT' && url.pathname === '/_emdash/api/schema/collections/pages/fields/layout') {
+      // EmDash CSRF guard requires Origin to match the receiving server's origin
+      const expectedOrigin = `http://${req.headers.host}`;
+      if (req.headers.origin !== expectedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: { message: `Origin mismatch: ${req.headers.origin} !== ${expectedOrigin}` } }));
+        return;
+      }
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body);
+        currentWidget = parsed.widget;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, data: {} }));
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const listenPort = await new Promise((resolve) => {
+    server.once('error', () => resolve(null));
+    server.listen(0, '::1', () => {
+      const addr = server.address();
+      resolve(typeof addr === 'object' && addr ? addr.port : null);
+    });
+  });
+  if (!listenPort) {
+    t.skip('IPv6 loopback ::1 is unavailable on this host');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-meta-ipv6-'));
+  const planPath = path.join(tmpDir, 'plan.json');
+  fs.writeFileSync(planPath, JSON.stringify({
+    emdashVersion: '1.8.0',
+    fields: [{ collection: 'pages', field: 'layout', widget: 'site-handover-policy:locked-text' }],
+  }), 'utf8');
+
+  try {
+    const scriptPath = path.resolve('scripts/cms-admin-metadata.mjs');
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [scriptPath, '--base', `http://127.0.0.1:${listenPort}`, '--plan', planPath, '--apply'],
+      { env: { ...process.env, EMDASH_TOKEN: '' } },
+    );
+    assert.match(stdout, /pages\.layout: applied and read back/);
+    assert.equal(currentWidget, 'site-handover-policy:locked-text');
+    assert.ok(observedOrigins.includes(`http://[::1]:${listenPort}`));
+
+    assert.deepEqual(loopbackOrigins('https://example.org'), ['https://example.org']);
+    assert.deepEqual(loopbackOrigins('http://127.0.0.1:4321'), [
+      'http://127.0.0.1:4321',
+      'http://[::1]:4321',
+      'http://localhost:4321',
+    ]);
+    assert.deepEqual(loopbackOrigins('http://[::1]:4321'), [
+      'http://[::1]:4321',
+      'http://127.0.0.1:4321',
+      'http://localhost:4321',
+    ]);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+
+  // Once the server is stopped, verify an actionable connection hint is printed when neither IPv4 nor IPv6 is listening.
+  try {
+    const scriptPath = path.resolve('scripts/cms-admin-metadata.mjs');
+    await assert.rejects(
+      execFileAsync(
+        process.execPath,
+        [scriptPath, '--base', `http://127.0.0.1:${listenPort}`, '--plan', planPath],
+        { env: { ...process.env, EMDASH_TOKEN: '' } },
+      ),
+      /Cannot connect to http:\/\/127\.0\.0\.1:\d+ \(tried .*\[::1\].*\): start the EmDash dev server first/,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
