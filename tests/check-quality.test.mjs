@@ -729,3 +729,18 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     } finally { server.close(); }
   });
 }
+
+test('budgetIssues preserves heading levels from outlineHeadings so h3 entity titles are not false-flagged', () => {
+  const issues = budgetIssues({
+    route: '/',
+    copyLang: 'en',
+    copyText: 'Welcome to our clinic programme.',
+    copyHeadings: ['St. Jude & Sons', 'Smith & Wesson (Geneva)'],
+    outlineHeadings: [
+      { level: 3, text: 'St. Jude & Sons' },
+      { level: 3, text: 'Smith & Wesson (Geneva)' },
+    ],
+    copyControls: [],
+  }, null);
+  assert.equal(issues.some(i => i.kind === 'copy-tell' && i.value.includes('title-case-heading')), false);
+});

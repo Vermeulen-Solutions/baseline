@@ -234,24 +234,44 @@
         });
         stressIssues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px` });
       } else {
-        // Also catch section-level horizontal overflow clipped behind html/body overflow-x: clip
+        // Also catch unclipped section-level horizontal overflow hidden behind html/body overflow-x: clip
+        // while skipping intentionally clipped/scrollable sections, .bleed elements, and transformed planes.
         let clippedSectionCount = 0;
         for (const sec of document.querySelectorAll('main > section')) {
           if (clippedSectionCount >= 2 || isDiagHidden(sec)) continue;
           const scs = window.getComputedStyle(sec);
-          if (scs.overflowX === 'auto' || scs.overflowX === 'scroll') continue;
+          if (scs.overflowX === 'auto' || scs.overflowX === 'scroll' || scs.overflowX === 'clip' || scs.overflowX === 'hidden') continue;
           const secOverflow = Math.round(sec.scrollWidth - sec.clientWidth);
-          if (secOverflow > 4) {
+          if (secOverflow <= 4) continue;
+          const secRect = sec.getBoundingClientRect();
+          const rightLimit = Math.max(secRect.right, vw) + 4;
+          let culprit = null;
+          let culpritOverflow = 0;
+          for (const child of sec.querySelectorAll('*')) {
+            if (child.closest('.bleed, [data-bleed], [data-z-plane], baseline-review-overlay, astro-dev-toolbar')) continue;
+            if (isDiagHidden(child)) continue;
+            const ccs = window.getComputedStyle(child);
+            if (ccs.transform && ccs.transform !== 'none') continue;
+            const cr = child.getBoundingClientRect();
+            if (cr.width > 0 && cr.height > 0 && cr.right > rightLimit) {
+              const over = Math.round(cr.right - Math.max(secRect.right, vw));
+              if (over > culpritOverflow) {
+                culpritOverflow = over;
+                culprit = child;
+              }
+            }
+          }
+          if (culprit && culpritOverflow > 4) {
             clippedSectionCount += 1;
             issues.push({
               code: 'overflow',
               severity: 'error',
-              label: `Section horizontal overflow +${secOverflow}px in ${labelFor(sec)} @ ${vw}px`,
-              detail: `+${secOverflow}px`,
-              selector: selectorFor(sec),
+              label: `Section horizontal overflow +${culpritOverflow}px in ${labelFor(sec)} @ ${vw}px`,
+              detail: `+${culpritOverflow}px`,
+              selector: selectorFor(culprit),
               pane,
             });
-            stressIssues.push({ code: 'overflow', label: `Section overflow +${secOverflow}px` });
+            stressIssues.push({ code: 'overflow', label: `Section overflow +${culpritOverflow}px` });
           }
         }
       }

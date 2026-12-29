@@ -243,6 +243,10 @@ test('tricolon habit flags repeated staccato triads and paired rhetorical lists 
     allow: ['Built for speed, clarity, and trust'],
   });
   assert.ok(!singleAndAllowed.some(t => t.tell === 'tricolon'));
+
+  // Abbreviations (Dr., St., p.m., Mr., Ms.) must not split into fake 1-3 word tricolon sentences.
+  const abbrevProse = 'Dr. Elena Vance leads the St. Gallen clinic at 2 p.m. on Tuesdays. Mr. Marc Weber oversees our Bern office at 9 a.m. on Wednesdays. Ms. Nora Klein coordinates St. Moritz intake at 4 p.m. on Fridays.';
+  assert.deepEqual(tells({ lang: 'en', text: abbrevProse }), []);
 });
 
 test('advisory unverified-claim warnings catch EN and accented FR boasts while respecting source cues and copyAllow', () => {

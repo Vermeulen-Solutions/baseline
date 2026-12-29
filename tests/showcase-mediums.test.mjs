@@ -74,9 +74,11 @@ test('ShaderSurface presets expose coupled time, pointer, scroll, velocity, and 
     assert.match(SHADER_PRESETS[optical], /\bu_has_texture\b/);
   }
   assert.match(SHADER_PRESETS.rig, /smoothstep\(0\.14,\s*0\.62,/);
+  assert.doesNotMatch(SHADER_PRESETS.rig, /u_time\s*\*\s*max\(0\.0,\s*u_speed\)/);
   assert.match(SHADER_PRESETS.wipe, /bNoise\(/);
   assert.match(SHADER_PRESETS.wipe, /1\.0\s*-\s*smoothstep\(/);
   assert.match(SHADER_PRESETS.wipe, /\(1\.0\s*-\s*v_uv\.y\)/);
+  assert.doesNotMatch(SHADER_PRESETS.wipe, /u_time\s*\*\s*0\.08\s*\*\s*max\(0\.0,\s*u_speed\)/);
 
   assert.deepEqual(parseFocusUv(), [0.5, 0.5]);
   assert.deepEqual(parseFocusUv('40% 25%'), [0.4, 0.25]);
@@ -821,6 +823,9 @@ test('mountShaderSurface supports rig & wipe presets, --shader-* CSS tokens, bas
     };
     const disposePhotoWipe = mountShaderSurface(photoWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: true });
     assert.equal(uniforms.u_wipe_progress, 1);
+    // Scrubber / record:motion redraw with { scroll: 0, time: 0 } still uses element-local rect (never blanks hero photo).
+    winListeners.get('baseline:shader-redraw')?.({ detail: { scroll: 0, time: 0 } });
+    assert.equal(uniforms.u_wipe_progress, 1);
     disposePhotoWipe();
 
     const seamCanvas = mkWipeCanvas();
@@ -833,6 +838,32 @@ test('mountShaderSurface supports rig & wipe presets, --shader-* CSS tokens, bas
     const disposeSeamWipe = mountShaderSurface(seamWipeHost, { preset: 'wipe', wipeProgress: -1, hasImage: false });
     assert.ok(uniforms.u_wipe_progress >= 0.45 && uniforms.u_wipe_progress <= 0.55, `expected ~0.5 seam progress, got ${uniforms.u_wipe_progress}`);
     disposeSeamWipe();
+
+    // 5c. Below-fold wipe without image under reducedMotion renders calm mid-seam (0.5) instead of invisible 0.
+    const belowFoldCanvas = mkWipeCanvas();
+    const belowFoldHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '-1' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 120, top: 1800, left: 0, right: 800, bottom: 1920 }),
+      querySelector: (sel) => (sel === 'canvas' ? belowFoldCanvas : null),
+    };
+    const disposeBelowRm = mountShaderSurface(belowFoldHost, { preset: 'wipe', wipeProgress: -1, hasImage: false, reducedMotion: true });
+    assert.equal(uniforms.u_wipe_progress, 0.5);
+    disposeBelowRm();
+
+    // 5d. Root sentinel --shader-wipe: -1 does not clobber explicit static component data-shader-wipe="0.16".
+    cssProps.set('--shader-wipe', '-1');
+    const explicitWipeCanvas = mkWipeCanvas();
+    const explicitWipeHost = {
+      dataset: { shaderPreset: 'wipe', shaderWipe: '0.16' },
+      isConnected: true,
+      getBoundingClientRect: () => ({ width: 800, height: 400, top: 180, left: 0, right: 800, bottom: 580 }),
+      querySelector: (sel) => (sel === 'canvas' ? explicitWipeCanvas : null),
+    };
+    const disposeExplicitWipe = mountShaderSurface(explicitWipeHost, { preset: 'wipe', wipeProgress: 0.16, hasImage: true });
+    assert.equal(uniforms.u_wipe_progress, 0.16);
+    disposeExplicitWipe();
+    cssProps.clear();
 
     // 6. Reduced motion with image sets data-shader-reduced="static".
     const rmHost = {

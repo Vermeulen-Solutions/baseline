@@ -838,7 +838,10 @@ export function budgetIssues(measurement, budget) {
   for (const found of (budget?.copyTerms && measurement.copyText ? glossaryIssues(measurement.copyText, budget.copyTerms) : [])) {
     copyIssues.push({ kind: 'copy-glossary', route: measurement.route, value: `"${found.match}" -> "${found.preferred}"${found.count > 1 ? ` (${found.count}x)` : ''}`, detail: `use "${found.preferred}" consistently instead of "${found.avoided}": …${found.context}…` });
   }
-  const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: measurement.copyHeadings, controls: measurement.copyControls, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
+  const headingsForTells = Array.isArray(measurement.outlineHeadings) && measurement.outlineHeadings.length
+    ? measurement.outlineHeadings.filter(h => h.level <= 4)
+    : measurement.copyHeadings;
+  const tells = budget?.copyTells === false || !measurement.copyText ? [] : copyTells({ text: measurement.copyText, headings: headingsForTells, controls: measurement.copyControls, lang: measurement.copyLang, allow: budget?.copyAllow ?? [] });
   for (const found of tells) {
     if (found.advisory) continue;
     copyIssues.push({ kind: 'copy-tell', route: measurement.route, value: `${found.tell} ${found.value}${found.count > 1 && !found.value.endsWith('on the page') ? ` (${found.count}x)` : ''}`, detail: found.detail });
@@ -859,9 +862,12 @@ export function budgetIssues(measurement, budget) {
 // Pure sibling helper returning advisory copy findings (e.g. unverified-claim) without mutating measurement.
 export function advisoryCopyIssues(measurement, budget) {
   if (budget?.copyTells === false || !measurement?.copyText) return [];
+  const headingsForTells = Array.isArray(measurement.outlineHeadings) && measurement.outlineHeadings.length
+    ? measurement.outlineHeadings.filter(h => h.level <= 4)
+    : measurement.copyHeadings;
   const tells = copyTells({
     text: measurement.copyText,
-    headings: measurement.copyHeadings,
+    headings: headingsForTells,
     controls: measurement.copyControls,
     lang: measurement.copyLang,
     allow: budget?.copyAllow ?? [],

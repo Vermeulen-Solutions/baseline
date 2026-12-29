@@ -45,6 +45,30 @@
       }
       return;
     }
+    const replayRootTunerEditsToFrame = (targetFrame) => {
+      if (!targetFrame) return;
+      for (const tc of (tunerChanges || [])) {
+        if (!tc || tc.target !== ':root' || !tc.property) continue;
+        const rawAfter = String(tc.after ?? '').trim();
+        const m = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i.exec(rawAfter);
+        postToFrame(targetFrame, {
+          type: 'baseline-review:cmd',
+          action: 'apply-tuner',
+          edit: {
+            targetSelector: ':root',
+            property: tc.property,
+            value: m ? Number(m[1]) : rawAfter,
+            unit: m ? m[2] : '',
+            cssValue: rawAfter,
+            initialDisplay: tc.before || '',
+            ...(tc.token ? { token: tc.token } : {}),
+          },
+        });
+      }
+      if (shaderPresetOverride) {
+        postToFrame(targetFrame, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderPresetOverride });
+      }
+    };
     const srcFrame = allPreviewFrames().find((f) => f.contentWindow === event.source);
     const frameName = srcFrame === dualPhoneFrame ? 'phone' : (srcFrame === dualDeskFrame ? 'desktop' : 'single');
     if (data.type === 'baseline-review:overlay-ready') {
@@ -52,6 +76,7 @@
       if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
       if (stressPreset !== 'real') postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-stress', preset: stressPreset });
       if (hasAnyLiveMood()) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-mood', mood: effectiveMoodPayload() });
+      replayRootTunerEditsToFrame(srcFrame);
       if (scrubberMotionSpeed !== 1) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'motion-speed', speed: scrubberMotionSpeed });
       if (focalState && (!focalState.route || focalState.route === (data.route || lastPath || '/'))) {
         postToFrame(srcFrame, {
@@ -178,11 +203,10 @@
         tunerChanges = incomingChanges;
       } else {
         const preservedRoot = (tunerChanges || []).filter((tc) => tc && tc.target === ':root');
-        if (preservedRoot.length && srcFrame) {
+        if (preservedRoot.length) {
           tunerChanges = preservedRoot;
-          for (const tc of preservedRoot) {
-            postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'set-tuner', target: tc.target, property: tc.property, value: tc.after });
-          }
+          const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [srcFrame];
+          for (const tf of targets) replayRootTunerEditsToFrame(tf);
         } else {
           tunerChanges = [];
         }

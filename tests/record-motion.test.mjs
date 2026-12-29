@@ -49,6 +49,8 @@ test('record:motion supports --wheel, --skip defaults and overrides, and --films
   const customSkip = parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'open.mp4', '--skip', '1.25']);
   assert.equal(customSkip.skip, 1.25);
   assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--skip', '-1']), /--skip/);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--width', '0']), /--width must be a positive integer/);
+  assert.throws(() => parseArgs(['--base', 'http://127.0.0.1:4321', '--out', 'x.mp4', '--fps', '0']), /--fps must be a positive integer/);
 
   // --filmstrip works standalone or alongside --out, and validates .png extension.
   const stripOnly = parseArgs(['--base', 'http://127.0.0.1:4321', '--wheel', '--filmstrip', 'strip.png', '--filmstrip-frames', '6']);

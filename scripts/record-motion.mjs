@@ -76,7 +76,8 @@ export function parseArgs(argv) {
   if (!(out.speed >= 0.25 && out.speed <= 16)) throw Error('--speed must be between 0.25 and 16');
   if (out.skipSet && (!Number.isFinite(out.skip) || out.skip < 0 || out.skip > 30)) throw Error('--skip must be a number between 0 and 30');
   if (!Number.isInteger(out.filmstripFrames) || out.filmstripFrames < 2 || out.filmstripFrames > 24) throw Error('--filmstrip-frames must be an integer between 2 and 24');
-  for (const key of ['width', 'height', 'fps', 'gifWidth', 'scroll']) if (!Number.isInteger(out[key]) || out[key] < 0) throw Error(`--${key} must be a non-negative integer`);
+  for (const key of ['width', 'height', 'fps', 'gifWidth']) if (!Number.isInteger(out[key]) || out[key] < 1) throw Error(`--${key} must be a positive integer`);
+  if (!Number.isInteger(out.scroll) || out.scroll < 0) throw Error('--scroll must be a non-negative integer');
   if (!out.skipSet) {
     // Opening arrivals (top of page, no pre-scroll/click/navigation), --wheel, and --path start at 0s.
     const isOpeningArrival = out.scroll === 0 && !out.navigate && out.click.length === 0;
@@ -429,6 +430,7 @@ export async function record(rawOptions) {
 
       for (const stop of stops) {
         const scrollY = await page.evaluate(({ progressPct, timeSec }) => {
+          try { window.smoothScroll?.stop?.(); } catch {}
           const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
           const targetY = maxScroll * (progressPct / 100);
           window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
