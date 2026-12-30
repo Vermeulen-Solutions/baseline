@@ -2,6 +2,13 @@
   'use strict';
 
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const statusScriptEl = document.currentScript?.hasAttribute('data-br-http-status')
+    ? document.currentScript
+    : document.querySelector('script[data-br-http-status]');
+  const parsedHttpStatus = Number(statusScriptEl?.getAttribute('data-br-http-status'));
+  if (Number.isInteger(parsedHttpStatus) && parsedHttpStatus >= 400) {
+    window.__BR_HTTP_STATUS__ = parsedHttpStatus;
+  }
   if (document.querySelector('baseline-review-overlay')) return;
 
 

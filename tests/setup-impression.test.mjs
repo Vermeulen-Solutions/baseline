@@ -358,7 +358,9 @@ test('PinnedScene fades stage title before release and motion.ts settles acciden
     setupImpression({ target, cssScene: true, apply: true });
     const pinned = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
     assert.match(pinned, /animation-name:\s*impression-scene-title;/);
-    assert.match(pinned, /animation-range:\s*contain 88% exit-crossing 6%;/);
+    assert.match(pinned, /animation-range:\s*contain 88% exit 6%;/);
+    assert.doesNotMatch(pinned, /exit-crossing/, 'exit-crossing 0% equals contain 0% on >100svh boxes and inverts the fade range in WebKit');
+    assert.match(pinned, /inset-block-start:\s*calc\(var\(--header-height,\s*0px\)\s*\+\s*var\(--spacing-content,\s*1\.5rem\)\);/);
     assert.match(pinned, /@keyframes impression-scene-title[\s\S]*?100%\s*\{\s*opacity:\s*0;\s*visibility:\s*hidden;\s*\}/);
 
     const motionTs = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
@@ -626,6 +628,90 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
         }
         assert.equal(kitProbe.afterCleanup, 'Default dossier');
         assert.deepEqual(errors, [], `${engineName} runtime errors: ${errors.join('; ')}`);
+
+        // PinnedScene exit fade + sticky .surface-glass header clearance across Chromium & WebKit:
+        const scenePage = await context.newPage();
+        const tmpScene = makeTempDir('impression-scene-wk-');
+        let pinnedCss = '';
+        try {
+          setupImpression({ target: tmpScene, cssScene: true, apply: true });
+          const pinnedAstro = fs.readFileSync(path.join(tmpScene, 'src/components/PinnedScene.astro'), 'utf8');
+          pinnedCss = /<style>([\s\S]*?)<\/style>/.exec(pinnedAstro)?.[1] ?? '';
+        } finally {
+          fs.rmSync(tmpScene, { recursive: true, force: true });
+        }
+        await scenePage.setContent(`<!doctype html>
+          <html lang="en">
+          <head>
+            <style>
+              :root {
+                --header-height: 72px;
+                --spacing-content: 24px;
+                --spacing-container: 24px;
+                --spacing-section: 64px;
+                --spacing-xl: 48px;
+                --spacing-l: 32px;
+                --color-page: #0f121a;
+                --color-surface: #1b2030;
+              }
+              body { margin: 0; background: var(--color-page); color: #f8fafc; }
+              header[data-sticky-header] {
+                position: sticky; top: 0; z-index: 40; height: 72px;
+                background: rgba(27, 32, 48, 0.82);
+                backdrop-filter: blur(16px) saturate(140%);
+                -webkit-backdrop-filter: blur(16px) saturate(140%);
+              }
+              ${pinnedCss}
+            </style>
+          </head>
+          <body>
+            <header data-sticky-header class="surface-glass">Glass Header</header>
+            <div style="height: 360px;">Intro</div>
+            <section class="impression-scene" id="pinned-scene">
+              <div class="impression-scene__stage">
+                <h2 class="impression-scene__title" id="pinned-scene-title">Pinned Chapter Title</h2>
+                <div class="impression-scene__plate" data-plate="1"><div style="padding:48px">Plate 1</div></div>
+                <div class="impression-scene__plate" data-plate="2"><div style="padding:48px">Plate 2</div></div>
+                <div class="impression-scene__plate" data-plate="3"><div style="padding:48px">Plate 3</div></div>
+              </div>
+            </section>
+            <div style="height: 1200px;">Outro</div>
+          </body>
+          </html>`);
+        const sceneProbe = await scenePage.evaluate(async () => {
+          if (!CSS.supports('animation-timeline: view()')) return { supported: false };
+          const scene = document.getElementById('pinned-scene');
+          const title = document.getElementById('pinned-scene-title');
+          const header = document.querySelector('header[data-sticky-header]');
+          const docTop = scene.getBoundingClientRect().top + window.scrollY;
+          const vh = window.innerHeight;
+          const sh = scene.offsetHeight; // 300svh
+          const containDist = sh - vh;   // 200svh
+          const sampleAt = async (y) => {
+            window.scrollTo({ top: Math.round(y), left: 0, behavior: 'instant' });
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const tr = title.getBoundingClientRect();
+            const hr = header.getBoundingClientRect();
+            return {
+              opacity: Number(parseFloat(getComputedStyle(title).opacity).toFixed(3)),
+              visibility: getComputedStyle(title).visibility,
+              titleTop: Math.round(tr.top),
+              headerBottom: Math.round(hr.bottom),
+            };
+          };
+          const midPin = await sampleAt(docTop + containDist * 0.5);
+          const midFade = await sampleAt(docTop + containDist * 0.95);
+          const afterExit6 = await sampleAt(docTop + containDist + vh * 0.08);
+          return { supported: true, midPin, midFade, afterExit6 };
+        });
+        if (sceneProbe.supported) {
+          assert.ok(sceneProbe.midPin.titleTop >= sceneProbe.midPin.headerBottom + 16, `${engineName}: pinned title clears sticky glass header (${JSON.stringify(sceneProbe.midPin)})`);
+          assert.equal(sceneProbe.midPin.opacity, 1, `${engineName}: title fully opaque mid-pin`);
+          assert.ok(sceneProbe.midFade.opacity > 0.05 && sceneProbe.midFade.opacity < 0.75, `${engineName}: title smoothly mid-fade at contain 95% (got ${sceneProbe.midFade.opacity})`);
+          assert.equal(sceneProbe.afterExit6.opacity, 0, `${engineName}: title fades completely to 0 past exit 6% under sticky glass header`);
+          assert.equal(sceneProbe.afterExit6.visibility, 'hidden', `${engineName}: title hides past exit 6%`);
+        }
+        await scenePage.close();
         await context.close();
       } finally {
         await browser.close();

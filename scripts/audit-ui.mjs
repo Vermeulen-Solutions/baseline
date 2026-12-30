@@ -24,8 +24,8 @@
 //   off-screen check passes, but a header that folds onto two rows is a defect on a phone (found
 //   on a real site after its other enlarged-text checks were all green);
 // - low-contrast (only with --contrast): text whose computed colour against the composited solid
-//   backgrounds behind it is under 4.5:1 (3:1 for large text). It catches a cascade slip that
-//   token-pair checks cannot see. Text over images, gradients or pseudo-element grounds is skipped;
+//   backgrounds or rendered 2D/WebGL <canvas> pixels behind it is under 4.5:1 (3:1 for large text).
+//   Text over images, videos, CSS gradients, unmounted canvases or pseudo-element grounds is skipped;
 // - hover-low-contrast (only with --contrast): the same measurement on every hovered element and
 //   its descendants, for text that was readable at rest. Found on a real site: a link that turned
 //   yellow on a white card passed every rest-state check;
@@ -82,8 +82,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { DEFAULT_BLANK_STDEV_THRESHOLD, analyzeScreenshotVariance } from './lib/blank-screen.mjs';
-import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
-export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
+import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
+export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false, blankCheck: true };
@@ -341,25 +341,144 @@ function applyTextScale({ kind, factor }) {
 }
 
 // Runs in the page. Computed text colour against the solid backgrounds composited behind it.
-// A canvas resolves any colour syntax (oklch, color-mix) to sRGB. Text over an image, gradient
-// or video is skipped (and returned in `skipped`), and grounds painted by pseudo-elements or shadows are not seen.
+// Runs in the page. Computed text colour against the solid backgrounds and rendered 2D/WebGL
+// <canvas> pixels composited behind it. A 2D probe canvas resolves any colour syntax (oklch,
+// color-mix) to sRGB and downsamples rendered <canvas> regions behind text lines into character-sized
+// patches. Text over an image, gradient, video or unmounted/tainted canvas is skipped (and returned
+// in `skipped`), and grounds painted by pseudo-elements or shadows are not seen.
 function contrastCheck({ scope } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const sampleCanvas = document.createElement('canvas'); sampleCanvas.width = 12; sampleCanvas.height = 4;
+  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
   const rgba = c => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
   const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
+  const styleCache = new Map();
+  const csOf = el => { let s = styleCache.get(el); if (!s) { s = getComputedStyle(el); styleCache.set(el, s); } return s; };
+  const isStacking = el => {
+    if (el === document.documentElement) return true;
+    const s = csOf(el);
+    const pDisp = el.parentElement ? csOf(el.parentElement).display : '';
+    const flexOrGrid = /^(?:inline-)?(?:flex|grid)$/.test(pDisp);
+    if ((s.position !== 'static' || flexOrGrid) && s.zIndex !== 'auto') return true;
+    if (parseFloat(s.opacity) < 1) return true;
+    if (s.isolation === 'isolate' || (s.mixBlendMode && s.mixBlendMode !== 'normal')) return true;
+    if (s.transform !== 'none' || (s.scale && s.scale !== 'none') || (s.rotate && s.rotate !== 'none') || (s.translate && s.translate !== 'none')) return true;
+    if (s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || (s.webkitBackdropFilter && s.webkitBackdropFilter !== 'none') || s.perspective !== 'none' || s.clipPath !== 'none') return true;
+    if (/\b(?:layout|paint|strict|content)\b/.test(s.contain || '') || (s.containerType && s.containerType !== 'normal')) return true;
+    return false;
+  };
+  const chainOf = node => { const list = []; for (let cur = node; cur; cur = cur.parentElement) list.unshift(cur); return list; };
+  // Positive when `a` paints above `b`, negative when `a` paints below `b`.
+  const comparePaintOrder = (a, b) => {
+    if (a === b) return 0;
+    const ca = chainOf(a), cb = chainOf(b);
+    let idx = 0;
+    while (idx < ca.length && idx < cb.length && ca[idx] === cb[idx]) idx++;
+    let scIdx = idx - 1;
+    while (scIdx > 0 && !isStacking(ca[scIdx])) scIdx--;
+    const unitInSc = (chain, target) => {
+      for (let i = scIdx + 1; i < chain.length; i++) {
+        if (isStacking(chain[i])) {
+          const z = parseInt(csOf(chain[i]).zIndex, 10);
+          return { node: chain[i], z: Number.isFinite(z) ? z : 0, tier: 1 };
+        }
+      }
+      let tier = 0;
+      for (let i = scIdx + 1; i < chain.length; i++) {
+        const s = csOf(chain[i]);
+        const pDisp = chain[i].parentElement ? csOf(chain[i].parentElement).display : '';
+        if (s.position !== 'static' || /^(?:inline-)?(?:flex|grid)$/.test(pDisp)) { tier = 1; break; }
+      }
+      return { node: target, z: 0, tier };
+    };
+    const sc = ca[scIdx];
+    if (a === sc) {
+      const ub = unitInSc(cb, b);
+      return ub.z < 0 ? 1 : -1;
+    }
+    if (b === sc) {
+      const ua = unitInSc(ca, a);
+      return ua.z < 0 ? -1 : 1;
+    }
+    const ua = unitInSc(ca, a), ub = unitInSc(cb, b);
+    if (ua.z !== ub.z) return ua.z - ub.z;
+    if (ua.tier !== ub.tier) return ua.tier - ub.tier;
+    if (ua.node === ub.node) return (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) ? 1 : -1;
+    return (ub.node.compareDocumentPosition(ua.node) & Node.DOCUMENT_POSITION_FOLLOWING) ? 1 : -1;
+  };
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const canSampleCanvas = c => {
+    const src = c.el.__auditSnap || c.el;
+    if (!sampleCtx || !(src.width > 0 && src.height > 0)) return false;
+    const shaderHost = c.el.closest('[data-shader-surface]');
+    if (shaderHost) {
+      if (!c.el.__auditSnap && shaderHost.dataset.shaderReady !== 'true') return false;
+      if (!c.el.__auditSnap && shaderHost.dataset.shaderHasImage === 'true' && shaderHost.dataset.shaderTextureReady !== 'true') return false;
+      return true;
+    }
+    if (!c.el.__auditSnap && !c.el.__auditDrawn) return false;
+    if (!c.el.__auditSnap && /^(?:experimental-)?webgl2?$/i.test(c.el.__auditCtxKind || '')) {
+      const gl = c.el.getContext(c.el.__auditCtxKind);
+      if (!gl || gl.isContextLost?.() || gl.getContextAttributes?.()?.preserveDrawingBuffer === false) return false;
+    }
+    return true;
+  };
+  const sampleCanvasPatches = (c, rects) => {
+    const src = c.el.__auditSnap || c.el;
+    const s = csOf(c.el);
+    const bl = parseFloat(s.borderLeftWidth) || 0, br = parseFloat(s.borderRightWidth) || 0;
+    const bt = parseFloat(s.borderTopWidth) || 0, bb = parseFloat(s.borderBottomWidth) || 0;
+    const pl = parseFloat(s.paddingLeft) || 0, pr = parseFloat(s.paddingRight) || 0;
+    const pt = parseFloat(s.paddingTop) || 0, pb = parseFloat(s.paddingBottom) || 0;
+    const boxL = c.rect.left + bl + pl, boxT = c.rect.top + bt + pt;
+    const boxW = c.rect.width - bl - br - pl - pr, boxH = c.rect.height - bt - bb - pt - pb;
+    if (boxW < 2 || boxH < 2) return null;
+    const fit = s.objectFit || 'fill';
+    let drawL = boxL, drawT = boxT, drawW = boxW, drawH = boxH;
+    if ((fit === 'cover' || fit === 'contain') && src.width > 0 && src.height > 0) {
+      const scale = fit === 'cover' ? Math.max(boxW / src.width, boxH / src.height) : Math.min(boxW / src.width, boxH / src.height);
+      drawW = src.width * scale; drawH = src.height * scale;
+      drawL = boxL + (boxW - drawW) * 0.5; drawT = boxT + (boxH - drawH) * 0.5;
+    }
+    const patches = [];
+    for (const tr of rects) {
+      const ix0 = Math.max(drawL, tr.left), iy0 = Math.max(drawT, tr.top);
+      const ix1 = Math.min(drawL + drawW, tr.right), iy1 = Math.min(drawT + drawH, tr.bottom);
+      if (ix1 - ix0 < 1 || iy1 - iy0 < 1) continue;
+      const sx = Math.max(0, Math.min(src.width - 1, ((ix0 - drawL) / drawW) * src.width));
+      const sy = Math.max(0, Math.min(src.height - 1, ((iy0 - drawT) / drawH) * src.height));
+      const sw = Math.max(1, Math.min(src.width - sx, ((ix1 - ix0) / drawW) * src.width));
+      const sh = Math.max(1, Math.min(src.height - sy, ((iy1 - iy0) / drawH) * src.height));
+      const cols = Math.max(2, Math.min(12, Math.round((ix1 - ix0) / 16)));
+      const rows = Math.max(1, Math.min(4, Math.round((iy1 - iy0) / 16)));
+      try {
+        sampleCtx.clearRect(0, 0, cols, rows);
+        sampleCtx.drawImage(src, sx, sy, sw, sh, 0, 0, cols, rows);
+        const data = sampleCtx.getImageData(0, 0, cols, rows).data;
+        for (let p = 0; p < data.length; p += 4) {
+          patches.push([data[p], data[p + 1], data[p + 2], data[p + 3] / 255]);
+        }
+      } catch {
+        return null;
+      }
+    }
+    return patches.length ? patches : null;
+  };
   const videos = [...document.querySelectorAll('video')]
+    .filter(v => { const s = csOf(v); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
     .map(v => ({ el: v, rect: v.getBoundingClientRect() }))
     .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
-  const mediaUnderlays = [...document.querySelectorAll('canvas, img')]
-    .filter(m => {
-      const mcs = getComputedStyle(m);
-      return mcs.display !== 'none' && mcs.visibility !== 'hidden' && parseFloat(mcs.opacity) > 0.05;
-    })
-    .map(m => ({ el: m, tag: m.tagName.toLowerCase(), rect: m.getBoundingClientRect() }))
-    .filter(({ tag, rect }) => (tag === 'canvas' ? rect.width >= 4 && rect.height >= 4 : rect.width >= 40 && rect.height >= 40));
+  const images = [...document.querySelectorAll('img')]
+    .filter(m => { const s = csOf(m); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
+    .map(m => ({ el: m, rect: m.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.width >= 40 && rect.height >= 40);
+  const canvases = [...document.querySelectorAll('canvas')]
+    .filter(m => { const s = csOf(m); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
+    .map(m => ({ el: m, rect: m.getBoundingClientRect(), opacity: Math.min(1, Math.max(0, parseFloat(csOf(m).opacity) || 1)) }))
+    .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
   const skipped = {
     gradient: { count: 0, selectors: [] },
     backgroundImage: { count: 0, selectors: [] },
@@ -374,15 +493,155 @@ function contrastCheck({ scope } = {}) {
   const out = [];
   const root = scope ? document.querySelector(scope) : null;
   for (const el of scope ? (root ? [root, ...root.querySelectorAll('*')] : []) : document.querySelectorAll('body *')) {
-    const cs = getComputedStyle(el);
+    const cs = csOf(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
     if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
     if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 1)) continue;
     const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
     const sig = sigOf(el);
+    const textRects = [];
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+      const range = document.createRange(); range.selectNodeContents(n);
+      for (const tr of range.getClientRects()) if (tr.width >= 2 && tr.height >= 2) textRects.push(tr);
+    }
+    if (!textRects.length) textRects.push(r);
+    const box = {
+      left: Math.min(...textRects.map(t => t.left)),
+      right: Math.max(...textRects.map(t => t.right)),
+      top: Math.min(...textRects.map(t => t.top)),
+      bottom: Math.max(...textRects.map(t => t.bottom)),
+    };
+    const size = parseFloat(cs.fontSize), need = size >= 24 || (parseInt(cs.fontWeight, 10) >= 700 && size >= 18.66) ? 3 : 4.5;
+    const matchingCanvases = canvases
+      .filter(c => c.el !== el && !c.el.contains(el) && overlaps(box, c.rect) && comparePaintOrder(el, c.el) > 0)
+      .sort((a, b) => comparePaintOrder(b.el, a.el));
+
+    if (matchingCanvases.length) {
+      const topCanvas = matchingCanvases[0];
+      const fgLayers = []; let fgUnknown = null; let fgOpaqueEl = null;
+      const underLayers = []; let underUnknown = null; let underOpaqueEl = null;
+      for (let a = el; a; a = a.parentElement) {
+        const bgAbove = !a.contains(topCanvas.el) && comparePaintOrder(a, topCanvas.el) > 0;
+        const s = csOf(a);
+        if (bgAbove) {
+          if (fgOpaqueEl || fgUnknown) continue;
+          if (s.backgroundImage !== 'none') {
+            fgUnknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+            continue;
+          }
+          const c = rgba(s.backgroundColor);
+          if (c[3] > 0) {
+            fgLayers.push(c);
+            if (c[3] >= 0.999) { fgOpaqueEl = a; break; }
+          }
+        } else {
+          if (underOpaqueEl || underUnknown) continue;
+          if (s.backgroundImage !== 'none') {
+            underUnknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+            continue;
+          }
+          const c = rgba(s.backgroundColor);
+          if (c[3] > 0) {
+            underLayers.push(c);
+            if (c[3] >= 0.999) underOpaqueEl = a;
+          }
+        }
+      }
+      if (fgOpaqueEl) {
+        let blocked = null;
+        for (const v of videos) {
+          if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && comparePaintOrder(v.el, fgOpaqueEl) > 0) { blocked = 'video'; break; }
+        }
+        if (!blocked) {
+          for (const m of images) {
+            if (overlaps(box, m.rect) && comparePaintOrder(el, m.el) > 0 && comparePaintOrder(m.el, fgOpaqueEl) > 0) { blocked = 'media'; break; }
+          }
+        }
+        if (blocked) { recordSkip(blocked, sig); continue; }
+        let ground = [255, 255, 255, 1]; for (const layer of fgLayers.reverse()) ground = over(layer, ground);
+        const ink = over(rgba(cs.color), ground);
+        const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
+        if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
+        continue;
+      }
+      if (fgUnknown) { recordSkip(fgUnknown, sig); continue; }
+      let betweenUnknown = null;
+      for (const v of videos) {
+        if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && comparePaintOrder(v.el, topCanvas.el) > 0) { betweenUnknown = 'video'; break; }
+      }
+      if (!betweenUnknown) {
+        for (const m of images) {
+          if (overlaps(box, m.rect) && comparePaintOrder(el, m.el) > 0 && comparePaintOrder(m.el, topCanvas.el) > 0) { betweenUnknown = 'media'; break; }
+        }
+      }
+      if (betweenUnknown) { recordSkip(betweenUnknown, sig); continue; }
+
+      const cr = topCanvas.rect;
+      const coversAll = box.left >= cr.left - 2 && box.right <= cr.right + 2 && box.top >= cr.top - 2 && box.bottom <= cr.bottom + 2;
+      if (!coversAll || !canSampleCanvas(topCanvas)) { recordSkip('media', sig); continue; }
+      const patches = sampleCanvasPatches(topCanvas, textRects);
+      if (!patches) { recordSkip('media', sig); continue; }
+
+      const canvasStyle = csOf(topCanvas.el);
+      const canvasHasBgImg = canvasStyle.backgroundImage !== 'none';
+      const canvasCssBg = canvasHasBgImg ? [0, 0, 0, 0] : rgba(canvasStyle.backgroundColor);
+      if (!underUnknown) {
+        if (canvasHasBgImg) underUnknown = canvasStyle.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+        else if (matchingCanvases.length > 1) underUnknown = 'media';
+        else {
+          for (const v of videos) {
+            if (overlaps(box, v.rect) && comparePaintOrder(topCanvas.el, v.el) > 0 && (!underOpaqueEl || underOpaqueEl.contains(v.el))) { underUnknown = 'video'; break; }
+          }
+          if (!underUnknown) {
+            for (const m of images) {
+              if (overlaps(box, m.rect) && comparePaintOrder(topCanvas.el, m.el) > 0 && (!underOpaqueEl || underOpaqueEl.contains(m.el))) { underUnknown = 'media'; break; }
+            }
+          }
+        }
+      }
+      let underGround = null;
+      if (!underUnknown) {
+        underGround = [255, 255, 255, 1];
+        for (const layer of underLayers.reverse()) underGround = over(layer, underGround);
+      }
+
+      const op = topCanvas.opacity;
+      const cssBgOpaque = canvasCssBg[3] * op >= 0.999;
+      const orderedFg = [...fgLayers].reverse();
+      const inkRgba = rgba(cs.color);
+      const ratios = [];
+      let needsUnknownUnder = false;
+      for (const patch of patches) {
+        const effAlpha = Math.min(1, Math.max(0, patch[3] * op));
+        let ground;
+        if (effAlpha >= 0.999) {
+          ground = [patch[0], patch[1], patch[2], 1];
+        } else if (cssBgOpaque) {
+          ground = over([patch[0], patch[1], patch[2], effAlpha], [canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], 1]);
+        } else if (!underGround) {
+          needsUnknownUnder = true;
+          break;
+        } else {
+          let base = [underGround[0], underGround[1], underGround[2], 1];
+          if (canvasCssBg[3] > 0 && op > 0) base = over([canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], Math.min(1, canvasCssBg[3] * op)], base);
+          ground = over([patch[0], patch[1], patch[2], effAlpha], base);
+        }
+        for (const layer of orderedFg) ground = over(layer, ground);
+        const ink = over(inkRgba, ground);
+        const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x);
+        ratios.push((hi + 0.05) / (lo + 0.05));
+      }
+      if (needsUnknownUnder || !ratios.length) { recordSkip(underUnknown || 'media', sig); continue; }
+      ratios.sort((a, b) => a - b);
+      const ratio = ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.1))];
+      if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
+      continue;
+    }
+
     const layers = []; let unknown = null; let opaqueEl = null;
     for (let a = el; a; a = a.parentElement) {
-      const s = getComputedStyle(a);
+      const s = csOf(a);
       if (s.backgroundImage !== 'none') {
         unknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
         break;
@@ -396,18 +655,16 @@ function contrastCheck({ scope } = {}) {
     if (!unknown && videos.length) {
       for (const v of videos) {
         if (v.el === el || v.el.contains(el)) { unknown = 'video'; break; }
-        const vr = v.rect;
-        if (r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top && (!opaqueEl || opaqueEl.contains(v.el))) {
+        if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && (!opaqueEl || opaqueEl.contains(v.el))) {
           unknown = 'video';
           break;
         }
       }
     }
-    if (!unknown && mediaUnderlays.length) {
-      for (const m of mediaUnderlays) {
+    if (!unknown && images.length) {
+      for (const m of images) {
         if (m.el === el || m.el.contains(el)) { unknown = 'media'; break; }
-        const mr = m.rect;
-        if (r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top && (!opaqueEl || opaqueEl.contains(m.el))) {
+        if (overlaps(box, m.rect) && comparePaintOrder(el, m.el) > 0 && (!opaqueEl || opaqueEl.contains(m.el))) {
           unknown = 'media';
           break;
         }
@@ -417,7 +674,6 @@ function contrastCheck({ scope } = {}) {
     let ground = [255, 255, 255, 1]; for (const layer of layers.reverse()) ground = over(layer, ground);
     const ink = over(rgba(cs.color), ground);
     const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
-    const size = parseFloat(cs.fontSize), need = size >= 24 || (parseInt(cs.fontWeight, 10) >= 700 && size >= 18.66) ? 3 : 4.5;
     if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
   }
   return { hits: out.slice(0, 20), skipped };
@@ -989,6 +1245,38 @@ export async function audit(options, hooks = {}) {
     const total = routes.length * widths.length;
     for (const width of widths) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
+      if (options.contrast && width === widest) {
+        await context.addInitScript(() => {
+          const orig = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+            const kind = String(type || '');
+            const isGl = /^(?:experimental-)?webgl2?$/i.test(kind);
+            const nextAttrs = isGl
+              ? { ...(attrs && typeof attrs === 'object' ? attrs : {}), preserveDrawingBuffer: true }
+              : attrs;
+            const ctx = orig.call(this, type, nextAttrs);
+            if (ctx && !this.__auditCtxKind) {
+              this.__auditCtxKind = kind.toLowerCase();
+              if (!isGl) {
+                this.__auditDrawn = true;
+              } else if (!ctx.__auditWrapped) {
+                ctx.__auditWrapped = true;
+                const canvasRef = this;
+                for (const fn of ['clear', 'drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'blitFramebuffer']) {
+                  if (typeof ctx[fn] === 'function') {
+                    const origFn = ctx[fn];
+                    ctx[fn] = function (...args) {
+                      canvasRef.__auditDrawn = true;
+                      return origFn.apply(this, args);
+                    };
+                  }
+                }
+              }
+            }
+            return ctx;
+          };
+        });
+      }
       const page = await context.newPage();
       const consoleErrors = [], failed = [];
       page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
@@ -1117,6 +1405,52 @@ export async function audit(options, hooks = {}) {
         }
         const lowAtRest = new Set();
         if (options.contrast && width === widest) {
+          await page.evaluate(async () => {
+            const snapReady = host => {
+              const c = host.querySelector('canvas');
+              if (!c || c.__auditSnap || !(c.width > 0 && c.height > 0)) return;
+              if (host.dataset.shaderReady !== 'true') return;
+              if (host.dataset.shaderHasImage === 'true' && host.dataset.shaderTextureReady !== 'true') return;
+              try {
+                const snap = document.createElement('canvas');
+                const scale = Math.min(1, 256 / Math.max(c.width, c.height));
+                snap.width = Math.max(1, Math.round(c.width * scale));
+                snap.height = Math.max(1, Math.round(c.height * scale));
+                snap.getContext('2d')?.drawImage(c, 0, 0, snap.width, snap.height);
+                c.__auditSnap = snap;
+              } catch {}
+            };
+            const hosts = [...document.querySelectorAll('[data-shader-surface]')];
+            for (const h of hosts) snapReady(h);
+            const missing = hosts.filter(h => {
+              const cs = getComputedStyle(h);
+              if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+              if (h.dataset.shaderReduced === 'static' || h.dataset.shaderBypass === 'edit') return false;
+              const c = h.querySelector('canvas');
+              return c && !c.__auditSnap;
+            });
+            if (missing.length) {
+              const jump = y => {
+                try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
+                window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+              };
+              for (const h of missing) {
+                const top = Math.max(0, h.getBoundingClientRect().top + window.scrollY - 120);
+                jump(top);
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                snapReady(h);
+              }
+              jump(0);
+              window.__baselineMotion?.ScrollTrigger?.update?.();
+            }
+            for (const c of document.querySelectorAll('[data-shader-surface][data-shader-texture-ready="true"] .shader-surface__canvas')) {
+              for (const a of c.getAnimations?.() ?? []) {
+                if (a.effect?.getComputedTiming?.().iterations !== Infinity) {
+                  try { a.finish(); } catch {}
+                }
+              }
+            }
+          });
           const res = await page.evaluate(contrastCheck);
           mergeSkip(contrastSkipped, res.skipped);
           for (const hit of res.hits) { lowAtRest.add(hit.sig + '|' + hit.text); note('low-contrast', hit); }

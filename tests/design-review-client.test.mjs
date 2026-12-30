@@ -27,6 +27,10 @@ import {
   renderClientAccessDeniedPage,
   redactCommentForClient,
   redactStoreForClient,
+  extractNavPaths,
+  injectOverlay,
+  loadOverlayBundle,
+  relaxLoopbackCsp,
 } from '../scripts/design-review.mjs';
 import { SCRIPT, settleLayoutFrames } from './lib/design-review-helpers.mjs';
 
@@ -966,3 +970,147 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
   });
 
 }
+
+test('HTTPS tunnel hardening: empty hrefs, CSP-safe 4xx status attribute, style-src/wss relaxation, CF-Visitor Secure cookie, /_styleguide filtering, and loopback Origin rewrite', async () => {
+  // 1. Empty href="" / href='' and <template> / <script> anchors never produce /%22%22 routes
+  const navHtml = `
+    <nav><a href="">Empty double</a><a href=''>Empty single</a><a href="/work">Work</a></nav>
+    <template><a href="/template-only">Template</a></template>
+    <script>const s = '<a href="/script-only">Script</a>';</script>
+  `;
+  assert.deepEqual(extractNavPaths(navHtml, 'http://127.0.0.1:4321'), ['/work']);
+
+  // 2. injectOverlay passes 4xx/5xx status via data-br-http-status without injecting an unhashed inline <script>
+  const errHtml = injectOverlay('<html><body><h1>Not found</h1></body></html>', { httpStatus: 404 });
+  assert.doesNotMatch(errHtml, /<script>window\.__BR_HTTP_STATUS__/, 'must not inject inline <script> that violates strict script-src CSP');
+  assert.match(errHtml, /<script src="\/__review\/overlay\.js" data-br-http-status="404" defer><\/script>/);
+  assert.match(loadOverlayBundle(), /data-br-http-status/);
+
+  // 3. relaxLoopbackCsp preserves script-src hashes while unblocking dynamic overlay/Vite <style> tags and wss: over HTTPS tunnels
+  const strictCsp = "default-src 'self'; script-src 'self' 'sha256-scriptHash='; style-src 'self' 'sha256-styleHash='; connect-src 'self'";
+  const relaxed = relaxLoopbackCsp(strictCsp);
+  assert.match(relaxed, /script-src 'self' 'sha256-scriptHash='/);
+  assert.doesNotMatch(relaxed, /'sha256-styleHash='/, 'style-src hashes must be stripped so browsers honor unsafe-inline for overlay/Vite styles');
+  assert.match(relaxed, /style-src [^;]*'self'[^;]*'unsafe-inline'/);
+  assert.match(relaxed, /connect-src [^;]*wss:/);
+
+  // 4. CF-Visitor: {"scheme":"https"} sets Secure cookie, client pages/overview omit /_styleguide, and upstream sees loopback Origin
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'design-review-cf-tunnel-'));
+  const storePath = path.join(dir, 'review-comments.json');
+  const seenUpstream = [];
+  let seenWsOrigin = '';
+  const upstream = createServer((req, res) => {
+    seenUpstream.push({ url: req.url, origin: req.headers.origin, xfh: req.headers['x-forwarded-host'] });
+    if (req.url === '/_styleguide') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html><body><h1>Styleguide</h1><a href="">Specimen</a></body></html>');
+      return;
+    }
+    if (req.url === '/about') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html><head><title>About</title></head><body><h1>About</h1></body></html>');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html><head><title>Home</title></head><body><nav><a href="/about">About</a><a href="">Blank</a></nav><h1>Home</h1></body></html>');
+  });
+  upstream.on('upgrade', (req, socket) => {
+    seenWsOrigin = String(req.headers.origin || '');
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+    socket.end();
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const upPort = upstream.address().port;
+
+  const shareServer = createReviewServer({
+    proxy: `http://127.0.0.1:${upPort}`,
+    port: 0,
+    store: storePath,
+    noCapture: true,
+    clientShare: true,
+    clientToken: 'tunnel-secret-token-1234',
+    clientHost: 'preview-tunnel.agency.test',
+  });
+  await new Promise((r) => shareServer.once('listening', r));
+  const { port } = shareServer.address();
+
+  const rawReq = (method, reqPath, headers = {}) => new Promise((resolve, reject) => {
+    const r = httpRequest({ hostname: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    r.on('error', reject);
+    r.end();
+  });
+
+  try {
+    // CF-Visitor without X-Forwarded-Proto still sets Secure flag
+    const authCf = await rawReq('GET', '/__review/shell?token=tunnel-secret-token-1234', {
+      Host: 'preview-tunnel.agency.test',
+      'CF-Visitor': '{"scheme":"https"}',
+    });
+    assert.equal(authCf.status, 302);
+    const setCookie = Array.isArray(authCf.headers['set-cookie']) ? authCf.headers['set-cookie'][0] : String(authCf.headers['set-cookie'] || '');
+    assert.match(setCookie, /;\s*Secure\b/i);
+
+    const cookieHdr = `${CLIENT_TOKEN_COOKIE}=tunnel-secret-token-1234`;
+    const pagesRes = await rawReq('GET', '/__review/pages', { Host: 'preview-tunnel.agency.test', Cookie: cookieHdr });
+    assert.equal(pagesRes.status, 200);
+    const pagesJson = JSON.parse(pagesRes.body);
+    assert.equal(pagesJson.pages.includes('/_styleguide'), false, 'client /__review/pages must omit dev-only /_styleguide');
+    assert.equal(pagesJson.pages.includes('/%22%22'), false);
+    assert.deepEqual(pagesJson.pages, ['/', '/about']);
+
+    const ovRes = await rawReq('GET', '/__review/overview?mode=client', { Host: 'preview-tunnel.agency.test', Cookie: cookieHdr });
+    assert.equal(ovRes.status, 200);
+    const ovJson = JSON.parse(ovRes.body);
+    assert.deepEqual(ovJson.routes.map((r) => r.path), ['/', '/about']);
+
+    // Proxied module/page GET rewrites external tunnel Origin to loopback upstream origin and strips X-Forwarded-Host
+    seenUpstream.length = 0;
+    const modRes = await rawReq('GET', '/about', {
+      Host: 'preview-tunnel.agency.test',
+      Origin: 'https://preview-tunnel.agency.test',
+      'X-Forwarded-Host': 'preview-tunnel.agency.test',
+      Cookie: cookieHdr,
+    });
+    assert.equal(modRes.status, 200);
+    assert.equal(seenUpstream[0]?.origin, `http://127.0.0.1:${upPort}`);
+    assert.equal(seenUpstream[0]?.xfh, undefined);
+
+    // WebSocket upgrade rewrites Origin to loopback upstream origin for Vite 6 HMR WebSocket guard
+    await new Promise((resolve, reject) => {
+      const sock = netConnect({ host: '127.0.0.1', port }, () => {
+        sock.write([
+          'GET / HTTP/1.1',
+          'Host: preview-tunnel.agency.test',
+          'Origin: https://preview-tunnel.agency.test',
+          `Cookie: ${cookieHdr}`,
+          'Connection: Upgrade',
+          'Upgrade: websocket',
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+          'Sec-WebSocket-Version: 13',
+          '',
+          '',
+        ].join('\r\n'));
+      });
+      let buf = '';
+      sock.on('data', (d) => {
+        buf += d.toString();
+        if (buf.includes('\r\n\r\n')) {
+          sock.destroy();
+          resolve(buf);
+        }
+      });
+      sock.on('error', reject);
+    });
+    assert.equal(seenWsOrigin, `http://127.0.0.1:${upPort}`);
+  } finally {
+    shareServer.closeAllConnections?.();
+    shareServer.close();
+    upstream.closeAllConnections?.();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

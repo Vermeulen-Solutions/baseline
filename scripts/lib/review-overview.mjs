@@ -238,9 +238,12 @@ export function extractSitemapPaths(xml, allowedOrigin = 'http://127.0.0.1') {
 export function extractNavPaths(html, allowedOrigin = 'http://127.0.0.1') {
   const out = [];
   const seen = new Set();
-  const re = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+  const cleaned = String(html || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, '');
+  const re = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi;
   let m;
-  while ((m = re.exec(String(html || ''))) !== null) {
+  while ((m = re.exec(cleaned)) !== null) {
     const href = (m[1] ?? m[2] ?? m[3] ?? '').replace(/&amp;/g, '&');
     const norm = normalizeDiscoveredPath(href, allowedOrigin);
     if (norm && !seen.has(norm)) { seen.add(norm); out.push(norm); }
