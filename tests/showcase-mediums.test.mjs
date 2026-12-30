@@ -1068,3 +1068,155 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     assert.ok(ranEngines >= 1);
   });
 }
+
+test('ShaderSurface parses WebKit color(srgb ...), oklab(...), var(--token) Canvas 2D fallback, caps live contexts at 8, and recovers from permanent browser-evicted webglcontextlost', () => {
+  // 1. Direct color(srgb ...) and oklab(...) parsing
+  const srgb = parseCssRgbFallback('color(srgb 0.25 0.5 0.75 / 0.9)', [0, 0, 0]);
+  assert.deepEqual(srgb.map((n) => Number(n.toFixed(2))), [0.25, 0.5, 0.75]);
+  const oklabWhite = parseCssRgbFallback('oklab(1 0 0)', [0, 0, 0]);
+  assert.deepEqual(oklabWhite.map((n) => Number(n.toFixed(2))), [1, 1, 1]);
+
+  // 2. var(--token) that computes to an exotic color space (e.g. color(display-p3 ...)) passes computed string (not raw var(--...)) to Canvas 2D probe
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevPerf = globalThis.performance;
+  const prevIO = globalThis.IntersectionObserver;
+  const prevEl = globalThis.Element;
+  try {
+    let lastFillStyleAssigned = '';
+    globalThis.performance = { now: () => 1000 };
+    globalThis.document = {
+      visibilityState: 'visible',
+      documentElement: {
+        dataset: {},
+        appendChild: () => {},
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      createElement: (tag) => {
+        if (tag === 'span') return { style: {}, remove: () => {} };
+        return {
+          width: 1,
+          height: 1,
+          getContext: () => ({
+            set fillStyle(v) { lastFillStyleAssigned = v; this._fs = v === 'color(display-p3 0.8 0.4 0.2)' ? '#cc6633' : v; },
+            get fillStyle() { return this._fs || '#000000'; },
+            clearRect: () => {},
+            fillRect: () => {},
+            getImageData: () => ({ data: [204, 102, 51, 255] }),
+          }),
+        };
+      },
+    };
+    globalThis.window = {
+      devicePixelRatio: 1,
+      innerHeight: 800,
+      scrollY: 0,
+      getComputedStyle: (el) => ({
+        getPropertyValue: () => 'var(--brand-p3)',
+        color: el?.style?.color ? 'color(display-p3 0.8 0.4 0.2)' : '',
+      }),
+      addEventListener: () => {},
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+    };
+    const resolvedP3 = resolveTokenRgb({}, 'var(--accent-alias)', [0.01, 0.02, 0.03]);
+    assert.equal(lastFillStyleAssigned, 'color(display-p3 0.8 0.4 0.2)');
+    assert.deepEqual(resolvedP3.map((n) => Number(n.toFixed(1))), [0.8, 0.4, 0.2]);
+
+    // 3. WebGL context pressure: offscreen LRU cap <= 8 AND recovery from permanent browser-evicted webglcontextlost on re-entry
+    class MockElement {}
+    globalThis.Element = MockElement;
+    const ioCallbacks = new Map();
+    globalThis.IntersectionObserver = class {
+      constructor(cb) { this.cb = cb; }
+      observe(target) { ioCallbacks.set(target, this.cb); }
+      disconnect() {}
+    };
+    let nowMs = 1000;
+    globalThis.performance = { now: () => nowMs };
+    const winListeners = new Map();
+    globalThis.window.addEventListener = (name, fn) => {
+      const list = winListeners.get(name) || [];
+      list.push(fn);
+      winListeners.set(name, list);
+    };
+
+    const makeMockGl = () => {
+      let lost = false;
+      return {
+        VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82,
+        ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, TRIANGLES: 0x0004,
+        isContextLost: () => lost,
+        _setLost: (v) => { lost = v; },
+        getExtension: (n) => (n === 'WEBGL_lose_context' ? { loseContext: () => { lost = true; }, restoreContext: () => { lost = false; } } : null),
+        createShader: () => ({}), shaderSource: () => {}, compileShader: () => {}, getShaderParameter: () => true, deleteShader: () => {},
+        createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {}, getProgramParameter: () => true, deleteProgram: () => {},
+        createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {}, deleteBuffer: () => {},
+        getAttribLocation: () => 0, enableVertexAttribArray: () => {}, vertexAttribPointer: () => {},
+        viewport: () => {}, useProgram: () => {}, getUniformLocation: () => ({}),
+        uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, drawArrays: () => {},
+      };
+    };
+
+    const makeStage = (initialTop) => {
+      let top = initialTop;
+      const makeCanvasNode = () => {
+        const listeners = new Map();
+        const gl = makeMockGl();
+        const c = {
+          width: 0, height: 0, isConnected: true, _gl: gl, _listeners: listeners,
+          getContext: (k) => (k === 'webgl2' ? gl : null),
+          addEventListener: (n, fn) => { listeners.set(n, fn); },
+          cloneNode: () => makeCanvasNode(),
+          replaceWith(fresh) { host._canvas = fresh; },
+        };
+        return c;
+      };
+      const host = Object.assign(new MockElement(), {
+        dataset: {},
+        isConnected: true,
+        _canvas: null,
+        setTop: (y) => { top = y; },
+        getBoundingClientRect: () => ({ left: 0, top, width: 300, height: 180, bottom: top + 180 }),
+        querySelector: (sel) => (sel === 'canvas' ? host._canvas : null),
+      });
+      host._canvas = makeCanvasNode();
+      return host;
+    };
+
+    // Mount 10 stages in view, scroll first 4 offscreen, then mount 2 more -> LRU cap (8) hibernates offscreen stages!
+    const stages = Array.from({ length: 10 }, () => makeStage(100));
+    const cleanups = stages.map((h) => mountShaderSurface(h, { preset: 'caustics', reducedMotion: true }));
+    for (let i = 0; i < 4; i++) stages[i].setTop(-1200);
+    const extra1 = makeStage(120);
+    const extra2 = makeStage(140);
+    cleanups.push(mountShaderSurface(extra1, { preset: 'wash', reducedMotion: true }));
+    cleanups.push(mountShaderSurface(extra2, { preset: 'cloth', reducedMotion: true }));
+    const readyCount = [...stages, extra1, extra2].filter((h) => h.dataset.shaderReady === 'true').length;
+    assert.ok(readyCount <= 8, `Expected <= 8 live non-persisted contexts after offscreen LRU eviction, got ${readyCount}`);
+
+    // Simulate WebKit browser context-pressure eviction on extra1 (fires webglcontextlost permanently, never fires webglcontextrestored)
+    const deadCanvas = extra1._canvas;
+    deadCanvas._gl._setLost(true);
+    deadCanvas._listeners.get('webglcontextlost')?.({ preventDefault: () => {} });
+    assert.equal(extra1.dataset.shaderReady, undefined, 'browser-evicted webglcontextlost clears shaderReady');
+
+    // Scroll extra1 offscreen and back into view (or redraw after >= 200ms): replaces dead <canvas> and restores shaderReady!
+    nowMs += 260;
+    extra1.setTop(-1200);
+    ioCallbacks.get(extra1)?.([{ target: extra1, isIntersecting: false }]);
+    extra1.setTop(80);
+    ioCallbacks.get(extra1)?.([{ target: extra1, isIntersecting: true }]);
+    assert.notEqual(extra1._canvas, deadCanvas, 'permanently evicted canvas is replaced with a fresh <canvas>');
+    assert.equal(extra1.dataset.shaderReady, 'true', 're-entering stage recovers WebGL rendering after permanent browser eviction');
+
+    for (const fn of cleanups) fn();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.performance = prevPerf;
+    globalThis.IntersectionObserver = prevIO;
+    globalThis.Element = prevEl;
+  }
+});

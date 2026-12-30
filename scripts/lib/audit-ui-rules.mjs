@@ -589,3 +589,64 @@ export function tableProbeIssues(tables) {
   return out;
 }
 
+// Evaluates WCAG 2 contrast of `ink` ([r,g,b,a]) against sampled <canvas> RGBA patches ([r,g,b,a]
+// with r,g,b in 0..255 and a in 0..1), compositing underGround -> canvasCssBg -> (patch * canvasOpacity)
+// -> fgLayers (bottom-to-top) -> ink. Returns { skipped: true } when any patch is non-opaque and
+// underGround is unknown (null); otherwise returns { skipped: false, ratio } at the 10th-percentile
+// worst patch across the text footprint so partial low-contrast bands are caught without 1px grain spikes.
+export function evaluateCanvasPatchContrast({
+  patches,
+  ink,
+  fgLayers = [],
+  canvasCssBg = [0, 0, 0, 0],
+  canvasOpacity = 1,
+  underGround = [255, 255, 255, 1],
+} = {}) {
+  if (!Array.isArray(patches) || !patches.length || !Array.isArray(ink)) return { skipped: true };
+  const op = Number.isFinite(canvasOpacity) ? Math.min(1, Math.max(0, canvasOpacity)) : 1;
+  const over = (top, under) => [
+    top[0] * top[3] + under[0] * (1 - top[3]),
+    top[1] * top[3] + under[1] * (1 - top[3]),
+    top[2] * top[3] + under[2] * (1 - top[3]),
+    1,
+  ];
+  const lum = ([r, g, b]) => {
+    const f = (v) => {
+      const n = v / 255;
+      return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const bgAlpha = Array.isArray(canvasCssBg) && Number.isFinite(canvasCssBg[3]) ? canvasCssBg[3] : 0;
+  const cssBgOpaque = bgAlpha * op >= 0.999;
+  const ratios = [];
+  for (const patch of patches) {
+    if (!Array.isArray(patch) || patch.length < 4) return { skipped: true };
+    const effAlpha = Math.min(1, Math.max(0, patch[3] * op));
+    let ground;
+    if (effAlpha >= 0.999) {
+      ground = [patch[0], patch[1], patch[2], 1];
+    } else if (cssBgOpaque) {
+      const base = [canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], 1];
+      ground = over([patch[0], patch[1], patch[2], effAlpha], base);
+    } else {
+      if (!Array.isArray(underGround)) return { skipped: true };
+      let base = [underGround[0], underGround[1], underGround[2], 1];
+      if (bgAlpha > 0 && op > 0) {
+        base = over([canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], Math.min(1, bgAlpha * op)], base);
+      }
+      ground = over([patch[0], patch[1], patch[2], effAlpha], base);
+    }
+    for (const layer of fgLayers) {
+      if (Array.isArray(layer) && layer[3] > 0) ground = over(layer, ground);
+    }
+    const fg = over(ink, ground);
+    const l1 = lum(fg), l2 = lum(ground);
+    const hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
+    ratios.push((hi + 0.05) / (lo + 0.05));
+  }
+  ratios.sort((a, b) => a - b);
+  const idx = Math.min(ratios.length - 1, Math.floor(ratios.length * 0.1));
+  return { skipped: false, ratio: ratios[idx], minRatio: ratios[0], maxRatio: ratios[ratios.length - 1] };
+}
+

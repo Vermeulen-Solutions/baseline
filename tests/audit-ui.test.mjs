@@ -886,3 +886,218 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     }
   });
 }
+
+test('evaluateCanvasPatchContrast scores rendered canvas patches, partial wipe bands, and semi-transparent scrims accurately', async () => {
+  const { evaluateCanvasPatchContrast } = await import('../scripts/audit-ui.mjs');
+  assert.equal(typeof evaluateCanvasPatchContrast, 'function');
+
+  // 1. Opaque dark WebGL canvas patches ([18, 22, 30, 1]) ignore unknown underGround (null, e.g. ShaderSurface fallback radial-gradient or poster img).
+  const darkPatches = Array.from({ length: 24 }, () => [18, 22, 30, 1]);
+  const goodLight = evaluateCanvasPatchContrast({ patches: darkPatches, ink: [248, 250, 252, 1], underGround: null });
+  assert.equal(goodLight.skipped, false);
+  assert.ok(goodLight.ratio > 15, `expected high contrast over dark shader, got ${goodLight.ratio}`);
+
+  const badDark = evaluateCanvasPatchContrast({ patches: darkPatches, ink: [36, 40, 52, 1], underGround: null });
+  assert.equal(badDark.skipped, false);
+  assert.ok(badDark.ratio < 1.5, `expected low contrast for dark text over dark shader, got ${badDark.ratio}`);
+
+  // 2. Partial bright wipe band crossing >= 12.5% of text (6 of 24 patches bright cream) fails white text,
+  // while a single noisy specular corner patch (1 of 24 patches) does not false-positive.
+  const partialWipe = Array.from({ length: 24 }, (_, i) => (i < 6 ? [242, 238, 228, 1] : [18, 22, 30, 1]));
+  const partialRes = evaluateCanvasPatchContrast({ patches: partialWipe, ink: [255, 255, 255, 1], underGround: null });
+  assert.equal(partialRes.skipped, false);
+  assert.ok(partialRes.ratio < 1.3, `expected partial bright wipe band to fail white text, got ${partialRes.ratio}`);
+
+  const singleCornerGlint = Array.from({ length: 24 }, (_, i) => (i === 0 ? [210, 210, 210, 1] : [18, 22, 30, 1]));
+  const glintRes = evaluateCanvasPatchContrast({ patches: singleCornerGlint, ink: [255, 255, 255, 1], underGround: null });
+  assert.equal(glintRes.skipped, false);
+  assert.ok(glintRes.ratio > 14, `expected isolated 1/24 corner glint not to false-positive, got ${glintRes.ratio}`);
+
+  // 3. Semi-transparent CSS scrim (rgba(10, 12, 18, 0.78)) over bright shader patches passes >= 4.5:1; weak scrim (0.15) fails.
+  const brightPatches = Array.from({ length: 24 }, () => [244, 241, 234, 1]);
+  const strongScrim = evaluateCanvasPatchContrast({
+    patches: brightPatches,
+    ink: [255, 255, 255, 1],
+    fgLayers: [[10, 12, 18, 0.78]],
+    underGround: null,
+  });
+  assert.equal(strongScrim.skipped, false);
+  assert.ok(strongScrim.ratio >= 5.5, `expected strong scrim to pass contrast, got ${strongScrim.ratio}`);
+
+  const weakScrim = evaluateCanvasPatchContrast({
+    patches: brightPatches,
+    ink: [255, 255, 255, 1],
+    fgLayers: [[10, 12, 18, 0.15]],
+    underGround: null,
+  });
+  assert.equal(weakScrim.skipped, false);
+  assert.ok(weakScrim.ratio < 2.0, `expected weak scrim to fail contrast, got ${weakScrim.ratio}`);
+
+  // 4. Transparent canvas patches (alpha < 1 or canvasOpacity < 1) composite over canvasCssBg / underGround, or skip if underGround is unknown.
+  const translucentPatches = Array.from({ length: 12 }, () => [255, 255, 255, 0.25]);
+  const skipUnknownUnder = evaluateCanvasPatchContrast({
+    patches: translucentPatches,
+    ink: [255, 255, 255, 1],
+    underGround: null,
+  });
+  assert.equal(skipUnknownUnder.skipped, true);
+
+  const overDarkUnder = evaluateCanvasPatchContrast({
+    patches: translucentPatches,
+    ink: [255, 255, 255, 1],
+    underGround: [12, 14, 20, 1],
+  });
+  assert.equal(overDarkUnder.skipped, false);
+  assert.ok(overDarkUnder.ratio >= 8.0, `expected 25% white canvas over dark ground to remain readable for white text, got ${overDarkUnder.ratio}`);
+});
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('browser: audit:ui --contrast samples rendered WebGL ShaderSurface and 2D canvas pixels (slotted, sibling, optical photo, scrim, and hover)', { timeout: 90000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { readFileSync } = await import('node:fs');
+    const ts = (await import('typescript')).default;
+    const { audit, parseArgs } = await import('../scripts/audit-ui.mjs');
+
+    const shaderAstro = readFileSync(new URL('../src/components/ShaderSurface.astro', import.meta.url), 'utf8');
+    const shaderCss = /<style is:global>([\s\S]*?)<\/style>/.exec(shaderAstro)?.[1] ?? '';
+    const transpile = (rel) => ts
+      .transpileModule(readFileSync(new URL(rel, import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+    const behavioursJs = transpile('../src/lib/behaviours.ts');
+    const shaderJs = transpile('../src/lib/shader-surface.ts');
+    const brightPhotoSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#f5f1e8"/></svg>';
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ShaderSurface Canvas Contrast Audit</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --color-page: oklch(15% 0.02 255);
+      --color-surface: oklch(20% 0.03 255);
+      --color-action: oklch(30% 0.06 255);
+      --z-raised: 1;
+      --duration-slower: 400ms;
+      --ease-smooth: ease;
+    }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #faf8f5; color: #18181b; }
+    main { display: grid; gap: 24px; padding: 24px; }
+    ${shaderCss}
+    .stage-pad { padding: 28px; }
+    .hero-sibling { position: relative; min-height: 220px; display: grid; align-items: end; }
+    .hero-sibling__copy { position: relative; z-index: 2; padding: 28px; }
+    .scrim-good { background: rgba(10, 12, 18, 0.78); padding: 16px; border-radius: 8px; }
+    a.hover-slip { color: #f8fafc; text-decoration: underline; padding: 8px 12px; display: inline-block; }
+    @media (hover: hover) {
+      a.hover-slip:hover { color: #1b202c; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <!-- 1. Slotted inside <ShaderSurface>: dark atmospheric caustics (with .shader-surface radial-gradient CSS fallback underneath) -->
+    <div class="shader-surface" data-shader-surface data-shader-preset="caustics" style="min-height: 220px;">
+      <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+      <div class="shader-surface__content stage-pad">
+        <h1 class="good-slotted" style="color: #f8fafc; margin: 0 0 8px;">Legible light heading on dark WebGL shader</h1>
+        <p class="bad-slotted-dark" style="color: #202534; margin: 0 0 8px;">Illegible dark text directly on dark WebGL shader</p>
+        <a class="hover-slip" href="#work">Readable at rest, dark on hover</a>
+      </div>
+    </div>
+
+    <!-- 2. Slotted optical <ShaderSurface image=...> with poster <img> + bright photo texture -->
+    <div class="shader-surface" data-shader-surface data-shader-preset="refract" data-shader-has-image="true" style="min-height: 220px;">
+      <div class="shader-surface__poster"><img src="/bright-photo.svg" alt="" width="120" height="80" data-audit-crop-ok></div>
+      <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+      <div class="shader-surface__content stage-pad">
+        <p class="bad-optical-light" style="color: #ffffff; margin: 0 0 12px;">Un-scrimmed white prose over bright refracted photo</p>
+        <div class="scrim-good">
+          <p class="good-optical-scrimmed" style="color: #ffffff; margin: 0;">Scrimmed white prose over bright refracted photo</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Sibling overlay layout (<ShaderSurface fill /> + sibling copy container) with wipe preset -->
+    <section class="hero-sibling">
+      <div class="shader-surface" data-shader-surface data-shader-preset="wipe" data-shader-wipe="0.5"
+           data-shader-color-a="#10131c" data-shader-color-b="#f4f1ea" data-shader-color-accent="#e8e4dc" data-fill="">
+        <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+      </div>
+      <div class="hero-sibling__copy">
+        <p class="bad-sibling-wipe" style="color: #ffffff; margin: 0;">Un-scrimmed white text crossing bright wipe band</p>
+      </div>
+    </section>
+
+    <!-- 4. Custom third-party WebGL canvas (requested without preserveDrawingBuffer) + 2D canvas -->
+    <section class="hero-sibling">
+      <canvas id="custom-gl" style="position:absolute;inset:0;width:100%;height:100%;display:block;"></canvas>
+      <div class="hero-sibling__copy">
+        <p class="bad-custom-gl" style="color: #f8fafc; margin: 0;">White text over bright custom WebGL canvas</p>
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    ${behavioursJs}
+    ${shaderJs}
+    registerBehaviours([
+      ['[data-shader-surface]', (host, { signal }) => mountShaderSurface(host, {
+        preset: host.dataset.shaderPreset || 'caustics',
+        colorA: host.dataset.shaderColorA || '--color-page',
+        colorB: host.dataset.shaderColorB || '--color-surface',
+        colorAccent: host.dataset.shaderColorAccent || '--color-action',
+        wipeProgress: host.dataset.shaderWipe !== undefined ? Number(host.dataset.shaderWipe) : undefined,
+        hasImage: host.dataset.shaderHasImage === 'true',
+        signal,
+      })],
+    ]);
+    const cgl = document.getElementById('custom-gl');
+    cgl.width = 640; cgl.height = 220;
+    const gl = cgl.getContext('webgl2', { alpha: false, preserveDrawingBuffer: false }) || cgl.getContext('webgl', { alpha: false, preserveDrawingBuffer: false });
+    if (gl) {
+      gl.clearColor(0.95, 0.94, 0.91, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+  </script>
+</body>
+</html>`;
+
+    const server = createServer((req, res) => {
+      if (req.url === '/bright-photo.svg') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml' });
+        res.end(brightPhotoSvg);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const res = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--contrast', '--text-scale', 'off', '--tabs', '0']));
+      const lowSigs = res.entries.filter((i) => i.kind === 'low-contrast').map((i) => i.sig);
+      const hoverSigs = res.entries.filter((i) => i.kind === 'hover-low-contrast').map((i) => i.sig);
+
+      assert.ok(lowSigs.includes('p.bad-slotted-dark'), `Expected low-contrast on p.bad-slotted-dark, got ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.bad-optical-light'), `Expected low-contrast on p.bad-optical-light, got ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.bad-sibling-wipe'), `Expected low-contrast on p.bad-sibling-wipe, got ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.bad-custom-gl'), `Expected low-contrast on p.bad-custom-gl, got ${JSON.stringify(lowSigs)}`);
+
+      assert.equal(lowSigs.includes('h1.good-slotted'), false, 'Legible light heading over dark ShaderSurface must pass');
+      assert.equal(lowSigs.includes('p.good-optical-scrimmed'), false, 'Scrimmed white prose over bright optical ShaderSurface must pass');
+      assert.ok(hoverSigs.includes('a.hover-slip'), `Expected hover-low-contrast on a.hover-slip over ShaderSurface, got ${JSON.stringify(hoverSigs)}`);
+
+      // None of the rendered WebGL ShaderSurface or custom-gl elements should be deferred into notChecked!
+      const mediaSkip = res.notChecked.find((n) => n.check === 'low-contrast' && n.reason === 'text sits over a canvas or media underlay');
+      assert.equal(mediaSkip, undefined, `Rendered WebGL canvases must be sampled rather than deferred to notChecked.media, got ${JSON.stringify(res.notChecked)}`);
+      const gradSkip = res.notChecked.find((n) => n.check === 'low-contrast' && n.reason === 'text sits over a gradient');
+      assert.equal(gradSkip, undefined, `Opaque ShaderSurface canvas must occlude fallback radial-gradient, got ${JSON.stringify(res.notChecked)}`);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  });
+}

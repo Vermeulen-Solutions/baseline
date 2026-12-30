@@ -1894,14 +1894,14 @@ const titleId = \`\${id}-title\`;
 
         :root:not(:has(#emdash-toolbar)) .impression-scene__title {
           position: absolute;
-          inset-block-start: calc(var(--header-height, 0px) + var(--spacing-content));
+          inset-block-start: calc(var(--header-height, 0px) + var(--spacing-content, 1.5rem));
           inset-inline-start: var(--spacing-container);
           z-index: var(--z-layer-10, 10);
           animation-name: impression-scene-title;
           animation-timing-function: linear;
           animation-fill-mode: both;
           animation-timeline: --impression-scene;
-          animation-range: contain 88% exit-crossing 6%;
+          animation-range: contain 88% exit 6%;
         }
 
         :root:not(:has(#emdash-toolbar)) .impression-scene__plate {

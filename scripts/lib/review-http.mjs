@@ -280,8 +280,14 @@ export function isAllowedOrigin(originHeader, reqHostHeader, port, { clientShare
 }
 
 function isForwardedHttps(req) {
+  if (req.socket?.encrypted) return true;
   const xfp = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
-  return xfp === 'https' || Boolean(req.socket?.encrypted);
+  if (xfp === 'https') return true;
+  const cfVisitor = String(req.headers['cf-visitor'] ?? '');
+  if (/"scheme"\s*:\s*"https"/i.test(cfVisitor)) return true;
+  const forwarded = String(req.headers.forwarded ?? '');
+  if (/\bproto=https\b/i.test(forwarded)) return true;
+  return false;
 }
 
 function extractClientIp(req) {
@@ -347,15 +353,18 @@ export function stripAstroDevToolbar(html) {
 
 export function injectOverlay(html, { httpStatus = null } = {}) {
   const source = String(html);
-  const statusScript = Number.isInteger(httpStatus) && httpStatus >= 400
-    ? `<script>window.__BR_HTTP_STATUS__=${httpStatus};</script>`
-    : '';
+  const hasErrorStatus = Number.isInteger(httpStatus) && httpStatus >= 400;
+  const statusAttr = hasErrorStatus ? ` data-br-http-status="${httpStatus}"` : '';
   if (source.includes(OVERLAY_URL)) {
-    return statusScript && !source.includes('__BR_HTTP_STATUS__')
-      ? statusScript + source
-      : source;
+    if (!hasErrorStatus || source.includes('data-br-http-status=')) return source;
+    return source.replace(
+      /(<script\b[^>]*\bsrc=["']\/__review\/overlay\.js["'])/i,
+      `$1${statusAttr}`,
+    );
   }
-  const tag = statusScript + OVERLAY_TAG;
+  const tag = hasErrorStatus
+    ? `<script src="${OVERLAY_URL}"${statusAttr} defer></script>`
+    : OVERLAY_TAG;
   const lower = source.toLowerCase();
   const bodyIdx = lower.lastIndexOf('</body>');
   if (bodyIdx !== -1) return source.slice(0, bodyIdx) + tag + source.slice(bodyIdx);
@@ -373,9 +382,9 @@ export function relaxLoopbackCsp(cspHeader) {
     const name = tokens[0].toLowerCase();
     directives.set(name, tokens.slice(1));
   }
-  const ensureSelf = (name, extra = []) => {
+  const ensureSelf = (name, extra = [], { stripInlineHashes = false } = {}) => {
     const base = directives.get(name) ?? (directives.get('default-src') ? [...directives.get('default-src')] : ["'self'"]);
-    const next = base.filter((src) => src !== "'none'");
+    const next = base.filter((src) => src !== "'none'" && (!stripInlineHashes || !/^'(?:sha(?:256|384|512)-|nonce-)/i.test(src)));
     if (!next.includes("'self'")) next.unshift("'self'");
     for (const token of extra) {
       if (!next.includes(token)) next.push(token);
@@ -383,7 +392,9 @@ export function relaxLoopbackCsp(cspHeader) {
     directives.set(name, next);
   };
   if (directives.has('script-src') || directives.has('default-src')) ensureSelf('script-src');
-  if (directives.has('connect-src') || directives.has('default-src')) ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*']);
+  if (directives.has('style-src') || directives.has('default-src')) ensureSelf('style-src', ["'unsafe-inline'"], { stripInlineHashes: true });
+  if (directives.has('style-src-elem')) ensureSelf('style-src-elem', ["'unsafe-inline'"], { stripInlineHashes: true });
+  if (directives.has('connect-src') || directives.has('default-src')) ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*', 'wss:']);
   return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
@@ -498,6 +509,8 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
   const baseHeaders = { ...req.headers };
   delete baseHeaders['accept-encoding'];
   delete baseHeaders.connection;
+  delete baseHeaders['x-forwarded-host'];
+  delete baseHeaders['x-forwarded-proto'];
   if (stripClientCookie && typeof baseHeaders.cookie === 'string') {
     const cleaned = stripClientTokenCookie(baseHeaders.cookie);
     if (cleaned) baseHeaders.cookie = cleaned;
@@ -511,6 +524,7 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
       ? new URL(parsedUrl.pathname + parsedUrl.search, originUrl)
       : new URL(req.url || '/', originUrl);
     const headers = { ...baseHeaders, host: target.host };
+    if (baseHeaders.origin) headers.origin = originUrl.origin;
 
     const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
       if (typeof proxyTarget === 'object' && proxyTarget && typeof proxyTarget.onResolved === 'function') {
@@ -1132,9 +1146,11 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       return;
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
+      const clientView = isClientSession || url.searchParams.get('mode') === 'client';
+      const filterPages = (list) => (clientView ? list.filter((p) => p !== '/_styleguide' && !p.startsWith('/_styleguide/')) : list);
       if (explicitRoutes) return sendJson(res, 200, isClientSession ? { pages: explicitRoutes } : { pages: explicitRoutes, source: 'flag' });
       if (root) {
-        const pages = listHtmlPages(root);
+        const pages = filterPages(listHtmlPages(root));
         return sendJson(res, 200, isClientSession ? { pages } : { pages, source: 'dir' });
       }
       const now = Date.now();
@@ -1142,10 +1158,12 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       if (now - pageCache.at > 10000 || !pageCache.pages.length) {
         pageCache = { at: now, pages: await discoverProxyPages(activeProxyOrigin) };
       }
-      return sendJson(res, 200, isClientSession ? { pages: pageCache.pages } : { pages: pageCache.pages, source: 'proxy' });
+      const pages = filterPages(pageCache.pages);
+      return sendJson(res, 200, isClientSession ? { pages } : { pages, source: 'proxy' });
     }
     if (req.method === 'GET' && pathname === '/__review/overview') {
       const clientView = isClientSession || url.searchParams.get('mode') === 'client';
+      const filterPages = (list) => (clientView ? list.filter((p) => p !== '/_styleguide' && !p.startsWith('/_styleguide/')) : list);
       const activeProxyOrigin = proxyState ? proxyState.activeOrigin : proxy;
       let pages = [];
       let source = 'proxy';
@@ -1153,14 +1171,14 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
         pages = explicitRoutes;
         source = 'flag';
       } else if (root) {
-        pages = listHtmlPages(root);
+        pages = filterPages(listHtmlPages(root));
         source = 'dir';
       } else {
         const now = Date.now();
         if (now - pageCache.at > 10000 || !pageCache.pages.length) {
           pageCache = { at: now, pages: await discoverProxyPages(activeProxyOrigin) };
         }
-        pages = pageCache.pages;
+        pages = filterPages(pageCache.pages);
       }
       const totalRoutes = pages.length;
       const truncated = totalRoutes > MAX_OVERVIEW_ROUTES;
@@ -2050,12 +2068,17 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
           for (let i = 0; i < req.rawHeaders.length; i += 2) {
             const name = req.rawHeaders[i];
             const lowerName = name.toLowerCase();
+            if (lowerName === 'x-forwarded-host' || lowerName === 'x-forwarded-proto') {
+              continue;
+            }
             if (shareEnabled && lowerName === 'cookie') {
               const cleaned = stripClientTokenCookie(req.rawHeaders[i + 1]);
               if (cleaned) raw += `${name}: ${cleaned}\r\n`;
               continue;
             }
-            const val = lowerName === 'host' ? targetUrl.host : req.rawHeaders[i + 1];
+            const val = lowerName === 'host'
+              ? targetUrl.host
+              : (lowerName === 'origin' ? targetUrl.origin : req.rawHeaders[i + 1]);
             raw += `${name}: ${val}\r\n`;
           }
           raw += '\r\n';

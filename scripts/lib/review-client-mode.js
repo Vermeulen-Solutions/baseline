@@ -862,7 +862,7 @@
   const loadRoutes = async () => {
     if (routeList) routeList.innerHTML = `<li><span class="size">${t('loadingPages')}</span></li>`;
     try {
-      const res = await fetch('/__review/pages', { cache: 'no-store' });
+      const res = await fetch('/__review/pages?mode=client', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       allRoutes = Array.isArray(data.pages) && data.pages.length ? data.pages : ['/'];

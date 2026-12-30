@@ -939,6 +939,9 @@
       const overlayGlobal = Boolean(targetFrame.contentWindow?.__baselineReviewLoaded);
       const doc = targetFrame.contentDocument;
       if (doc) {
+        if (!inlineStatus) {
+          inlineStatus = Number(doc.querySelector('script[data-br-http-status]')?.getAttribute('data-br-http-status')) || 0;
+        }
         hasOverlayTag = overlayGlobal || Array.from(doc.scripts || []).some((s) => (s.getAttribute('src') || '').endsWith('/overlay.js'));
         bodySnippet = String(doc.body?.textContent || '').trim().slice(0, 160);
       } else {
