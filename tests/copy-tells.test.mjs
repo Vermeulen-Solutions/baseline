@@ -303,4 +303,11 @@ test('advisory unverified-claim warnings catch EN and accented FR boasts while r
     text: 'Calibration du Banc #1 terminée à 293 K; passez à la salle suivante.',
   });
   assert.deepEqual(enumeratedSingle.filter(t => t.tell === 'unverified-claim'), []);
+
+  // Accented French prefix ("Étape #1", "Voir étape #1") must match Unicode boundaries cleanly.
+  const enumeratedAccentedFr = copyTells({
+    lang: 'fr',
+    text: 'Étape #1 : préparation de la pâte. Voir étape #1 dans le cahier technique.',
+  });
+  assert.deepEqual(enumeratedAccentedFr.filter(t => t.tell === 'unverified-claim'), []);
 });

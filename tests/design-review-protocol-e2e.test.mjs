@@ -1185,6 +1185,66 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.click('#scrubber-play-btn');
       assert.equal(await page.locator('#scrubber-play-btn').getAttribute('aria-pressed'), 'false');
 
+      // Pause motion -> ClientRouter swap -> Unpause motion must leave ZERO orphaned <style data-baseline-review-pause> tags!
+      await page.evaluate(async () => {
+        document.querySelector('[data-cmd="pause-motion"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const dWin = document.getElementById('dual-frame-desktop').contentWindow;
+        await dWin.__clientRouterNavigate('/');
+        await new Promise((r) => setTimeout(r, 80));
+      });
+      const pauseStylesWhilePaused = await page.evaluate(() => (
+        document.getElementById('dual-frame-desktop')?.contentDocument?.querySelectorAll('style[data-baseline-review-pause]').length ?? -1
+      ));
+      assert.equal(pauseStylesWhilePaused, 1, 'Paused ClientRouter swap must adopt existing pause stylesheet instead of duplicating it');
+      await page.evaluate(async () => {
+        document.querySelector('[data-cmd="pause-motion"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+      });
+      const pauseStylesAfterUnpause = await page.evaluate(() => (
+        document.getElementById('dual-frame-desktop')?.contentDocument?.querySelectorAll('style[data-baseline-review-pause]').length ?? -1
+      ));
+      assert.equal(pauseStylesAfterUnpause, 0, 'Unpausing after ClientRouter swap must remove all data-baseline-review-pause stylesheets');
+
+      // Overflow inside a GSAP .pin-spacer > section must be counted once (never double-counted via main > div)
+      const pinSpacerIssues = await page.evaluate(async () => {
+        const dDoc = document.getElementById('dual-frame-desktop').contentDocument;
+        const overlay = dDoc.querySelector('baseline-review-overlay');
+        const main = dDoc.querySelector('main');
+        const prevHtmlOverflow = dDoc.documentElement.style.overflowX;
+        const prevBodyOverflow = dDoc.body.style.overflowX;
+        dDoc.documentElement.style.overflowX = 'clip';
+        dDoc.body.style.overflowX = 'clip';
+        const spacer = dDoc.createElement('div');
+        spacer.className = 'pin-spacer';
+        spacer.style.overflow = 'visible';
+        const sec = dDoc.createElement('section');
+        sec.id = 'pinned-overflow-probe';
+        const wide = dDoc.createElement('div');
+        wide.id = 'pinned-overflow-child';
+        wide.style.width = '2400px';
+        wide.style.height = '40px';
+        wide.textContent = 'Wide pinned track';
+        sec.appendChild(wide);
+        spacer.appendChild(sec);
+        main.appendChild(spacer);
+        const captured = await new Promise((resolve) => {
+          const onMsg = (ev) => {
+            if (ev.data?.type === 'baseline-review:diagnostics' && ev.data?.pane === 'desktop') {
+              window.removeEventListener('message', onMsg);
+              resolve(ev.data.issues || []);
+            }
+          };
+          window.addEventListener('message', onMsg);
+          overlay._runDiagnostics(true);
+        });
+        spacer.remove();
+        dDoc.documentElement.style.overflowX = prevHtmlOverflow;
+        dDoc.body.style.overflowX = prevBodyOverflow;
+        return captured.filter((i) => i.code === 'overflow' && i.selector === '#pinned-overflow-child');
+      });
+      assert.equal(pinSpacerIssues.length, 1, `Pinned section overflow must be reported once, got ${JSON.stringify(pinSpacerIssues)}`);
+
       assert.deepEqual(badResponses, []);
       assert.deepEqual(pageErrors, []);
     } finally {
