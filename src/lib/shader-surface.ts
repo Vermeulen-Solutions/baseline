@@ -648,7 +648,7 @@ type PersistedCanvas = HTMLCanvasElement & {
 interface LiveContextEntry {
   isInView: () => boolean;
   distanceFromViewport: () => number;
-  hibernate: () => void;
+  hibernate: (recycleForPool?: boolean) => void;
 }
 
 interface RecycledCanvasEntry {
@@ -663,6 +663,41 @@ const recycledCanvasPool: RecycledCanvasEntry[] = [];
 const MAX_LIVE_NON_PERSISTED_CONTEXTS = 8;
 const HARD_MAX_LIVE_CONTEXTS = 12;
 const VIEWPORT_MARGIN_PX = 240;
+let poolLifecycleCleanupBound = false;
+
+function loseRecycledEntry(entry: RecycledCanvasEntry): void {
+  try {
+    const stillAlive = !(typeof entry.gl.isContextLost === 'function' && entry.gl.isContextLost());
+    if (stillAlive && typeof entry.gl.getExtension === 'function') {
+      const loseExt = entry.gl.getExtension('WEBGL_lose_context') as LoseContextExt | null;
+      loseExt?.loseContext?.();
+    }
+  } catch { /* ignore extension teardown errors */ }
+  delete entry.canvas.__baselineShaderState;
+  delete entry.canvas.__baselineScriptLostExt;
+  delete entry.canvas.__baselineNeedsFreshCanvas;
+  delete (entry.canvas as unknown as Record<string, unknown>).__auditSnap;
+  delete (entry.canvas as unknown as Record<string, unknown>).__auditSnaps;
+}
+
+function drainRecycledCanvasPool(keep = 0): void {
+  const target = Math.max(0, keep);
+  while (recycledCanvasPool.length > target) {
+    const entry = recycledCanvasPool.shift();
+    if (entry) loseRecycledEntry(entry);
+  }
+}
+
+function bindPoolLifecycleCleanup(): void {
+  if (poolLifecycleCleanupBound) return;
+  poolLifecycleCleanupBound = true;
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('astro:before-swap', () => drainRecycledCanvasPool(0));
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => drainRecycledCanvasPool(0));
+  }
+}
 
 function popRecycledCanvas(needs300: boolean): RecycledCanvasEntry | null {
   for (let i = recycledCanvasPool.length - 1; i >= 0; i -= 1) {
@@ -689,27 +724,39 @@ function removeLiveEntry(entry: LiveContextEntry): void {
   if (idx >= 0) liveNonPersistedEntries.splice(idx, 1);
 }
 
-function totalLiveContextCount(): number {
+function activeLiveContextCount(): number {
   return liveNonPersistedEntries.length + livePersistedStates.size;
 }
 
-function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry, incomingVisible = false): void {
-  if (totalLiveContextCount() < MAX_LIVE_NON_PERSISTED_CONTEXTS) return;
+function totalLiveContextCount(): number {
+  return activeLiveContextCount() + recycledCanvasPool.length;
+}
+
+function evictOffscreenContextsIfNeeded(
+  keep?: LiveContextEntry,
+  incomingVisible = false,
+  { recycleVictims = true } = {},
+): void {
+  const countFn = recycleVictims ? activeLiveContextCount : totalLiveContextCount;
+  if (countFn() < MAX_LIVE_NON_PERSISTED_CONTEXTS) return;
+  if (!recycleVictims && recycledCanvasPool.length > 0) {
+    drainRecycledCanvasPool(0);
+  }
   for (
     let i = 0;
-    i < liveNonPersistedEntries.length && totalLiveContextCount() >= MAX_LIVE_NON_PERSISTED_CONTEXTS;
+    i < liveNonPersistedEntries.length && countFn() >= MAX_LIVE_NON_PERSISTED_CONTEXTS;
     i += 1
   ) {
     const cand = liveNonPersistedEntries[i];
     if (cand !== keep && !cand.isInView()) {
       liveNonPersistedEntries.splice(i, 1);
       i -= 1;
-      cand.hibernate();
+      cand.hibernate(recycleVictims);
     }
   }
   // If still at the hard WebGL context ceiling and an on-screen stage needs a slot,
   // evict the furthest non-persisted context so visible stages never starve.
-  while (incomingVisible && totalLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS && liveNonPersistedEntries.length > 0) {
+  while (incomingVisible && countFn() >= HARD_MAX_LIVE_CONTEXTS && liveNonPersistedEntries.length > 0) {
     let victimIdx = -1;
     let maxDist = -1;
     for (let i = 0; i < liveNonPersistedEntries.length; i += 1) {
@@ -723,7 +770,7 @@ function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry, incomingVisible
     }
     if (victimIdx < 0) break;
     const [victim] = liveNonPersistedEntries.splice(victimIdx, 1);
-    victim.hibernate();
+    victim.hibernate(recycleVictims);
   }
 }
 
@@ -1320,12 +1367,20 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         typeof targetCanvas.replaceWith === 'function' &&
         recycledCanvasPool.length < MAX_LIVE_NON_PERSISTED_CONTEXTS;
       if (canRecycleDomCanvas) {
+        bindPoolLifecycleCleanup();
         const placeholder = targetCanvas.cloneNode(false) as PersistedCanvas;
         delete placeholder.__baselineShaderState;
         delete placeholder.__baselineScriptLostExt;
         delete placeholder.__baselineNeedsFreshCanvas;
+        delete (placeholder as unknown as Record<string, unknown>).__auditSnap;
+        delete (placeholder as unknown as Record<string, unknown>).__auditSnaps;
         targetCanvas.replaceWith(placeholder);
         canvas = placeholder;
+        delete targetCanvas.__baselineShaderState;
+        delete targetCanvas.__baselineScriptLostExt;
+        delete targetCanvas.__baselineNeedsFreshCanvas;
+        delete (targetCanvas as unknown as Record<string, unknown>).__auditSnap;
+        delete (targetCanvas as unknown as Record<string, unknown>).__auditSnaps;
         const isWebgl2 =
           typeof WebGL2RenderingContext !== 'undefined' && state.gl instanceof WebGL2RenderingContext;
         recycledCanvasPool.push({ canvas: targetCanvas, gl: state.gl, isWebgl2 });
@@ -1352,7 +1407,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const liveEntry: LiveContextEntry = {
     isInView: () => (canDeferOffscreen ? isNearViewport() : inView),
     distanceFromViewport,
-    hibernate: () => {
+    hibernate: (recycleForPool = true) => {
       if (options.persist || !gpu || gpu.disposed) return;
       clearContextLostTimer();
       removeLiveEntry(liveEntry);
@@ -1366,7 +1421,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       gpu = undefined;
       contextLost = false;
       contextLostAt = 0;
-      releaseGlState(prev, prevCanvas, false, true);
+      releaseGlState(prev, prevCanvas, false, recycleForPool);
       updateLoop();
     },
   };
@@ -1481,11 +1536,12 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     }
 
     const incomingVisible = options.persist || !canDeferOffscreen || isNearViewport();
-    evictOffscreenContextsIfNeeded(liveEntry, incomingVisible);
-    if (!options.persist && totalLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS) {
+    evictOffscreenContextsIfNeeded(liveEntry, incomingVisible, { recycleVictims: !options.persist });
+    if (!options.persist && activeLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS) {
       return false;
     }
     let recycled: RecycledCanvasEntry | null = null;
+    let prevPlaceholder: PersistedCanvas | null = null;
     if (
       !options.persist &&
       typeof Element !== 'undefined' &&
@@ -1495,15 +1551,32 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     ) {
       recycled = popRecycledCanvas(needs300);
       if (recycled) {
-        // Preserve host-specific attributes (e.g. class, aria-hidden) on the recycled canvas.
-        recycled.canvas.className = canvas.className;
-        const ariaHidden = canvas.getAttribute('aria-hidden');
+        prevPlaceholder = canvas;
+        // Synchronize host-specific attributes cleanly onto the recycled canvas.
+        recycled.canvas.className = prevPlaceholder.className;
+        const ariaHidden = prevPlaceholder.getAttribute('aria-hidden');
         if (ariaHidden !== null) recycled.canvas.setAttribute('aria-hidden', ariaHidden);
+        else recycled.canvas.removeAttribute('aria-hidden');
+        if (prevPlaceholder.style && recycled.canvas.style) {
+          recycled.canvas.style.cssText = prevPlaceholder.style.cssText;
+        }
         delete recycled.canvas.__baselineShaderState;
         delete recycled.canvas.__baselineScriptLostExt;
         delete recycled.canvas.__baselineNeedsFreshCanvas;
-        canvas.replaceWith(recycled.canvas);
+        delete (recycled.canvas as unknown as Record<string, unknown>).__auditSnap;
+        delete (recycled.canvas as unknown as Record<string, unknown>).__auditSnaps;
+        prevPlaceholder.replaceWith(recycled.canvas);
         canvas = recycled.canvas;
+      }
+    }
+    if (!recycled) {
+      // Creating a brand-new WebGL context: free any pooled idle contexts first so total browser contexts stay bounded.
+      if (totalLiveContextCount() >= MAX_LIVE_NON_PERSISTED_CONTEXTS) {
+        drainRecycledCanvasPool(0);
+        evictOffscreenContextsIfNeeded(liveEntry, incomingVisible, { recycleVictims: false });
+      }
+      if (!options.persist && totalLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS) {
+        return false;
       }
     }
     if (!recycled && (canvas.__baselineScriptLostExt || canvas.__baselineNeedsFreshCanvas)) {
@@ -1542,6 +1615,19 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     const compiled = isLost ? null : compileProgram(gl, vertexSrc, fragmentSrc);
     if (!compiled && !isLost) {
       if (host.dataset) delete host.dataset.shaderTextureReady;
+      if (recycled && prevPlaceholder) {
+        try {
+          if (typeof recycled.canvas.replaceWith === 'function') {
+            recycled.canvas.replaceWith(prevPlaceholder);
+            canvas = prevPlaceholder;
+          }
+        } catch { /* ignore DOM restore errors */ }
+        if (recycledCanvasPool.length < MAX_LIVE_NON_PERSISTED_CONTEXTS) {
+          recycledCanvasPool.push(recycled);
+        } else {
+          loseRecycledEntry(recycled);
+        }
+      }
       return false;
     }
 
@@ -1805,7 +1891,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         host.dataset.shaderReduced = 'static';
       }
       if (!options.persist && gpu && !gpu.disposed) {
-        liveEntry.hibernate();
+        liveEntry.hibernate(false);
       } else {
         updateLoop();
       }
@@ -1968,5 +2054,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     removeLiveEntry(liveEntry);
     detachHost();
     gpu?.disposeGpu();
+    if (activeLiveContextCount() === 0 && recycledCanvasPool.length > 0) {
+      drainRecycledCanvasPool(0);
+    }
   };
 }

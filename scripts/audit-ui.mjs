@@ -515,11 +515,21 @@ function contrastCheck({ scope, refreshCanvas = false } = {}) {
     return true;
   };
   const canvasSourcesFor = c => {
+    const shaderHost = c.el.closest?.('[data-shader-surface]');
     if (refreshCanvas) {
       if (liveCanvasReady(c.el)) return [c.el];
+      const hostSnap = shaderHost?.__auditSnap;
+      if (hostSnap && hostSnap.width > 0 && hostSnap.height > 0) return [hostSnap];
       if (c.el.__auditSnap && c.el.__auditSnap.width > 0 && c.el.__auditSnap.height > 0) return [c.el.__auditSnap];
       return null;
     }
+    const hostSnaps = shaderHost?.__auditSnaps;
+    if (Array.isArray(hostSnaps) && hostSnaps.length) {
+      const valid = hostSnaps.filter(s => s && s.width > 0 && s.height > 0);
+      if (valid.length) return valid;
+    }
+    const hostSnap = shaderHost?.__auditSnap;
+    if (hostSnap && hostSnap.width > 0 && hostSnap.height > 0) return [hostSnap];
     if (Array.isArray(c.el.__auditSnaps) && c.el.__auditSnaps.length) {
       const valid = c.el.__auditSnaps.filter(s => s && s.width > 0 && s.height > 0);
       if (valid.length) return valid;
@@ -1712,8 +1722,8 @@ export async function audit(options, hooks = {}) {
               }
               window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { time: 0 } }));
               if (snaps.length) {
-                c.__auditSnap = snaps[0];
-                c.__auditSnaps = snaps;
+                host.__auditSnap = snaps[0];
+                host.__auditSnaps = snaps;
               }
             };
             const hosts = [...document.querySelectorAll('[data-shader-surface]')].filter(h => {

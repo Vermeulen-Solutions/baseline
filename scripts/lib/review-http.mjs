@@ -198,7 +198,7 @@ export function stripClientTokenCookie(cookieHeader) {
 }
 
 export function isClientBlockedSitePath(pathname) {
-  let decoded = String(pathname ?? '');
+  let decoded = String(pathname ?? '').split(/[?#]/)[0];
   if (!decoded) return false;
   for (let i = 0; i < 3; i += 1) {
     if (decoded.includes('\0') || decoded.includes('%00')) return true;
@@ -742,6 +742,14 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
     ? createWriteRateLimiter({ max: Math.max(120, (rateCfg.max || 30) * 10), windowMs: rateCfg.windowMs || 60_000 })
     : null;
   const authRateLimiter = shareEnabled ? createWriteRateLimiter({ max: 20, windowMs: 60_000 }) : null;
+  const sessionAuthRateLimiter = shareEnabled ? createWriteRateLimiter({ max: 120, windowMs: 60_000 }) : null;
+  const checkAuthRateLimit = (req) => {
+    const ipRate = authRateLimiter?.check(extractClientIp(req));
+    if (ipRate && !ipRate.allowed) return ipRate;
+    const sessionRate = sessionAuthRateLimiter?.check('__session__');
+    if (sessionRate && !sessionRate.allowed) return sessionRate;
+    return ipRate || sessionRate || { allowed: true, retryAfterSec: 0 };
+  };
   const ephemeral = port === 0;
   // Fetch/browser blocked ports are below the 49152–65535 dynamic/private range
   // (https://fetch.spec.whatwg.org/#port-blocking). On Windows, port 0 can be
@@ -2028,7 +2036,7 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       const queryToken = url.searchParams.get('token');
       if (queryToken !== null) {
         if (!verifyClientToken(queryToken, activeClientToken)) {
-          const authRate = authRateLimiter?.check(extractClientIp(req));
+          const authRate = checkAuthRateLimit(req);
           if (authRate && !authRate.allowed) {
             sendAuthRateLimited(authRate.retryAfterSec);
             return;
@@ -2056,7 +2064,7 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       const cookieToken = parseCookies(req.headers.cookie).get(CLIENT_TOKEN_COOKIE) || '';
       if (!verifyClientToken(cookieToken, activeClientToken)) {
         if (cookieToken) {
-          const authRate = authRateLimiter?.check(extractClientIp(req));
+          const authRate = checkAuthRateLimit(req);
           if (authRate && !authRate.allowed) {
             sendAuthRateLimited(authRate.retryAfterSec);
             return;
@@ -2182,7 +2190,7 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       if (shareEnabled) {
         const cookieToken = parseCookies(req.headers.cookie).get(CLIENT_TOKEN_COOKIE) || '';
         if (!verifyClientToken(cookieToken, activeClientToken)) {
-          const authRate = authRateLimiter?.check(extractClientIp(req));
+          const authRate = checkAuthRateLimit(req);
           const statusLine = authRate && !authRate.allowed ? '429 Too Many Requests' : '401 Unauthorized';
           if (!socket.destroyed) socket.end(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
           return;

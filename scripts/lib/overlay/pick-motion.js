@@ -315,6 +315,10 @@
       if (this._pauseStyleEl && !this._pauseStyleEl.isConnected) {
         this._pauseStyleEl = null;
       }
+      if (!this._pauseStyleEl && document.head) {
+        const existing = document.head.querySelector('style[data-baseline-review-pause]');
+        if (existing) this._pauseStyleEl = existing;
+      }
       if (next === this.state.motionPaused && (next ? Boolean(this._pauseStyleEl) : !this._pauseStyleEl)) return;
       this.state.motionPaused = next;
       if (next) {
@@ -413,6 +417,11 @@
           this._pauseStyleEl.remove();
           this._pauseStyleEl = null;
         }
+        try {
+          for (const el of document.querySelectorAll('style[data-baseline-review-pause]')) {
+            el.remove();
+          }
+        } catch {}
         try {
           window.dispatchEvent(new CustomEvent('baseline:motion-pause', { detail: { paused: false } }));
         } catch {}

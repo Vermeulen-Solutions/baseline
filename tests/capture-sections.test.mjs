@@ -224,6 +224,13 @@ test('formatSummaryMarkdown lists every crop and its flags clearly', () => {
   assert.match(md, /home-1440-01-header-site-header\.png/);
 });
 
+test('capture-sections releases WebGL capability probe contexts via WEBGL_lose_context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../scripts/capture-sections.mjs', import.meta.url), 'utf8');
+  const loseCalls = src.match(/probeGl\?\.getExtension\?\.\('WEBGL_lose_context'\)\?\.loseContext\?\.\(\)/g) ?? [];
+  assert.equal(loseCalls.length, 2, 'Both initial and per-section WebGL capability probes must release their context');
+});
+
 test('parseArgs and buildComparisonReport generate self-contained Before/After HTML with change detection', () => {
   const compareOpts = parseArgs([
     '--compare', 'run/crops-before', 'run/crops-after',

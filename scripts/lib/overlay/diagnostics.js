@@ -250,7 +250,8 @@
         const isNonIdentityTransform = (t) => Boolean(
           t && t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)' && t !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)',
         );
-        const blocks = document.querySelectorAll('header, footer, main > section, main > article, main > div, main > .pin-spacer > section');
+        const blocks = document.querySelectorAll('header, footer, main > section, main > article, main > div:not(.pin-spacer), main > .pin-spacer > section');
+        const reportedCulprits = new Set();
         for (const sec of blocks) {
           if (clippedSectionCount >= 2 || isDiagHidden(sec) || sec.closest('baseline-review-overlay, astro-dev-toolbar')) continue;
           const scs = window.getComputedStyle(sec);
@@ -284,7 +285,8 @@
               culprit = child;
             }
           }
-          if (culprit && culpritOverflow > 4) {
+          if (culprit && culpritOverflow > 4 && !reportedCulprits.has(culprit)) {
+            reportedCulprits.add(culprit);
             clippedSectionCount += 1;
             issues.push({
               code: 'overflow',

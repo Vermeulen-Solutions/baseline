@@ -159,8 +159,10 @@
           label.textContent = lastPath;
           syncUrl(lastPath);
           if (res.changed) {
+            stopScrubberPlay();
             diagByFrame.delete(frameName);
             diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
+            renderDiagnostics();
             syncDualPeerToRoute(srcFrame, res.targetRoute);
           }
           renderVariantBar();

@@ -53,9 +53,18 @@ export function safeShellPath(value) {
   const raw = String(value ?? '/').trim();
   if (!raw || raw.includes('\\') || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '/';
   const noHash = raw.split('#')[0];
-  const normalized = noHash.startsWith('/') ? noHash : `/${noHash}`;
-  if (normalized.startsWith('//') || /^\/__review(?:\/|$)/i.test(normalized)) return '/';
-  return /^\/(?:index\.html?)?$/i.test(normalized) ? '/' : normalized;
+  const candidate = noHash.startsWith('/') ? noHash : `/${noHash}`;
+  let parsed;
+  try {
+    parsed = new URL(candidate, 'http://127.0.0.1');
+  } catch {
+    return '/';
+  }
+  if (parsed.origin !== 'http://127.0.0.1') return '/';
+  const pathname = parsed.pathname;
+  if (pathname.startsWith('//') || /^\/__review(?:\/|$)/i.test(pathname)) return '/';
+  const cleanPath = /^\/(?:index\.html?)?$/i.test(pathname) ? '/' : pathname;
+  return `${cleanPath}${parsed.search}`;
 }
 
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

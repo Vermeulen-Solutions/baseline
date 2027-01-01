@@ -266,7 +266,9 @@ export async function captureSections(options) {
             });
             if (shaders.length) {
               const probe = document.createElement('canvas');
-              const webglOk = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
+              const probeGl = probe.getContext('webgl2') || probe.getContext('webgl');
+              const webglOk = Boolean(probeGl);
+              try { probeGl?.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {}
               if (webglOk) {
                 const shaderDeadline = Date.now() + 2500;
                 while (Date.now() < shaderDeadline) {
@@ -902,7 +904,9 @@ export async function captureSections(options) {
                         : [...target.querySelectorAll('[data-shader-surface]')];
                       if (shaderNodes.length > 0) {
                         const probe = document.createElement('canvas');
-                        const webglOk = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
+                        const probeGl = probe.getContext('webgl2') || probe.getContext('webgl');
+                        const webglOk = Boolean(probeGl);
+                        try { probeGl?.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {}
                         if (webglOk) {
                           const deadline = Date.now() + 1400;
                           while (Date.now() < deadline) {

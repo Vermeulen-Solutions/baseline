@@ -111,7 +111,11 @@
   const scrubToPercent = (rawPct, { broadcast = true } = {}) => {
     const parsed = Number(rawPct);
     if (!Number.isFinite(parsed)) return;
-    if (broadcast && scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) return;
+    if (broadcast && scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) {
+      if (scrubberRange) scrubberRange.value = String(Math.round(scrubberPct * 10) / 10);
+      syncScrubberDisplay();
+      return;
+    }
     scrubberPct = Math.max(0, Math.min(100, Math.round(parsed * 10) / 10));
     syncScrubberDisplay();
     if (broadcast) {

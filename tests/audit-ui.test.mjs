@@ -1308,4 +1308,57 @@ void main() {
       crossServer.close();
     }
   });
+
+  test('audit:ui --contrast preserves ShaderSurface contrast snapshots across >8 recycled LRU shader bands', { timeout: 60000 }, async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createServer } = await import('node:http');
+    const { audit } = await import('../scripts/audit-ui.mjs');
+    const ts = await import('typescript');
+    const shaderJs = ts.default
+      .transpileModule(readFileSync(new URL('../src/lib/shader-surface.ts', import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.default.ModuleKind.ESNext, target: ts.default.ScriptTarget.ES2022 },
+      })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+
+    // 10 ShaderSurface bands (> 8 LRU pool): Band 1 & Band 10 use a very bright light ground with white text (must BOTH fail contrast even after Band 1's canvas is recycled into Band 9/10!).
+    const bands = Array.from({ length: 10 }, (_, idx) => {
+      const bright = idx === 0 || idx === 9;
+      return `
+        <section id="band-${idx + 1}" class="band" style="position:relative;height:460px;margin:20px 0;${bright ? '--color-page:#fafafa;--color-surface:#f5f5f5;--color-action:#ffffff;' : '--color-page:#0b0d14;--color-surface:#111520;--color-action:#1b2234;'}">
+          <div class="shader-surface" data-shader-surface data-shader-preset="wash" data-shader-intensity="0.1" style="position:absolute;inset:0;">
+            <canvas class="shader-surface__canvas" style="width:100%;height:100%;display:block;" aria-hidden="true"></canvas>
+          </div>
+          <p class="band-copy-${idx + 1}" style="position:relative;z-index:2;margin:0;padding:40px;font-size:18px;color:#ffffff;">Band ${idx + 1} readable check</p>
+        </section>`;
+    }).join('\n');
+
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Recycled Shader Contrast</title>
+      <style>body{margin:0;background:#111;font-family:system-ui,sans-serif}</style></head>
+      <body><main>${bands}</main>
+      <script type="module">
+        ${shaderJs}
+        for (const host of document.querySelectorAll('[data-shader-surface]')) {
+          mountShaderSurface(host, { preset: 'wash', intensity: 0.1 });
+        }
+      </script></body></html>`;
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const res = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--contrast', '--text-scale', 'off', '--tabs', '0']));
+      const lowSigs = res.entries.filter((i) => i.kind === 'low-contrast').map((i) => i.sig);
+      assert.ok(lowSigs.includes('p.band-copy-1'), `Band 1 (hibernated/recycled after >8 bands) must still fail contrast: ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.band-copy-10'), `Band 10 (last band after jump(0)) must still fail contrast: ${JSON.stringify(lowSigs)}`);
+      assert.equal(lowSigs.includes('p.band-copy-5'), false, `Dark band 5 with white text must pass contrast: ${JSON.stringify(lowSigs)}`);
+      const mediaSkip = res.notChecked.find((n) => n.check === 'low-contrast' && n.reason === 'text sits over a canvas or media underlay');
+      assert.equal(mediaSkip, undefined, `No shader band should be skipped after recycling: ${JSON.stringify(res.notChecked)}`);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+    }
+  });
 }

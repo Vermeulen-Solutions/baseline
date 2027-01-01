@@ -823,12 +823,13 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       await page.waitForFunction(() => document.getElementById('review-frame')?.contentWindow?.location?.pathname === '/about.html', undefined, { timeout: 5000 });
       await page.waitForFunction(() => {
         const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
-        return Boolean(ov?.shadowRoot?.querySelector('.pin[data-id="c-2"]'));
+        if (!ov?.shadowRoot) return false;
+        const thread = ov.shadowRoot.querySelector('.thread');
+        if (thread && !thread.hidden && thread.innerText.trim()) return true;
+        const pin = ov.shadowRoot.querySelector('.pin[data-id="c-2"]');
+        if (pin && (!thread || thread.hidden)) pin.click();
+        return Boolean(thread && !thread.hidden && thread.innerText.trim());
       }, undefined, { timeout: 5000 });
-      await page.evaluate(() => {
-        const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
-        ov?.shadowRoot?.querySelector('.pin[data-id="c-2"]')?.click();
-      });
       const threadText = await page.evaluate(() => {
         const ov = document.getElementById('review-frame')?.contentDocument?.querySelector('baseline-review-overlay');
         return ov?.shadowRoot?.querySelector('.thread')?.innerText || '';
@@ -1284,7 +1285,7 @@ test('Adversarial tunnel & security hardening: cross-site doc navigation, /_styl
       assert.match(r.body, new RegExp(`data-br-http-status="${code}"`));
     }
 
-    // Brute-force token attempts trigger 429 Too Many Requests + Retry-After
+    // Brute-force token attempts trigger 429 Too Many Requests + Retry-After (both per-IP and rotated-IP session cap)
     let hit429 = false;
     for (let i = 0; i < 25; i++) {
       const r = await rawReq('GET', '/__review/shell?token=wrong-token-' + i, {
@@ -1298,6 +1299,30 @@ test('Adversarial tunnel & security hardening: cross-site doc navigation, /_styl
       }
     }
     assert.equal(hit429, true, 'Repeated failed token auth attempts must trigger 429');
+
+    // Query-string blocked paths and traversal paths in safeShellPath / isClientBlockedSitePath are rejected cleanly
+    const { isClientBlockedSitePath } = await import('../scripts/lib/review-http.mjs');
+    const { safeShellPath } = await import('../scripts/lib/review-shell.mjs');
+    assert.equal(isClientBlockedSitePath('/_styleguide?x=1'), true);
+    assert.equal(isClientBlockedSitePath('/_emdash?x=1'), true);
+    assert.equal(isClientBlockedSitePath('/_styleguide#section'), true);
+    assert.equal(safeShellPath('/a/../__review/shell'), '/');
+    assert.equal(safeShellPath('/__review?x=1'), '/');
+    assert.equal(safeShellPath('/about?tab=1#top'), '/about?tab=1');
+
+    // Rotating CF-Connecting-IP across 130 bad token attempts hits the session-wide auth rate limit backstop
+    let hitSessionAuth429 = false;
+    for (let i = 0; i < 130; i++) {
+      const r = await rawReq('GET', '/__review/shell?token=rotated-wrong-' + i, {
+        Host: 'review.example.test',
+        'CF-Connecting-IP': `198.51.100.${(i % 250) + 1}`,
+      });
+      if (r.status === 429) {
+        hitSessionAuth429 = true;
+        break;
+      }
+    }
+    assert.equal(hitSessionAuth429, true, 'Rotating CF-Connecting-IP must still hit the session auth rate limiter');
 
     // Browser CSP zero-violation verification in Chromium AND WebKit on 200, 404, and 500 pages
     if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
