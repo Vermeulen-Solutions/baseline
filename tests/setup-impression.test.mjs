@@ -744,6 +744,8 @@ test('generated motion.ts detaches CSS scroll-driven view-timelines on astro:bef
     const curtainSrc = fs.readFileSync(path.join(dir, 'src/components/PageCurtain.astro'), 'utf8');
     assert.match(curtainSrc, /gsapInstance\.set\(layer,\s*\{\s*\.\.\.fromVars,\s*force3D:\s*false\s*\}\)/);
     assert.match(curtainSrc, /gsapInstance\.to\(layer,\s*\{[\s\S]{0,120}force3D:\s*false/);
+    const smoothSrc = fs.readFileSync(path.join(dir, 'src/components/SmoothScroll.astro'), 'utf8');
+    assert.match(smoothSrc, /astro:before-preparation[\s\S]{0,140}classList\.remove\('lenis-stopped'\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
