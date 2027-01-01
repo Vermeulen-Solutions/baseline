@@ -1649,13 +1649,16 @@ const { mode = '${defaultMode}', duration = 0.46 } = Astro.props;
         tweenController.signal.addEventListener('abort', onAbort, { once: true });
 
         if (gsapInstance) {
+          // force3D: false prevents WebKit's compositor from crashing when reparenting a
+          // transition:persist fixed 3D-promoted layer across a ClientRouter swap alongside Lenis.
           if (fromVars) {
-            gsapInstance.set(layer, fromVars);
+            gsapInstance.set(layer, { ...fromVars, force3D: false });
           } else if (typeof toVars.transformOrigin === 'string') {
-            gsapInstance.set(layer, { transformOrigin: toVars.transformOrigin });
+            gsapInstance.set(layer, { transformOrigin: toVars.transformOrigin, force3D: false });
           }
           gsapInstance.to(layer, {
             ...toVars,
+            force3D: false,
             duration: durationSec,
             ease: 'power3.inOut',
             onComplete: finish,

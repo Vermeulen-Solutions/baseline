@@ -737,10 +737,13 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
 test('generated motion.ts detaches CSS scroll-driven view-timelines on astro:before-swap before DOM replacement', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impression-webkit-sda-'));
   try {
-    setupImpression({ target: dir, cssScene: true, apply: true });
+    setupImpression({ target: dir, cssScene: true, transitions: true, apply: true });
     const motionSrc = fs.readFileSync(path.join(dir, 'src/lib/motion.ts'), 'utf8');
     assert.match(motionSrc, /addEventListener\('astro:before-swap'[\s\S]{0,600}\.impression-scene, \.impression-scene__title, \.impression-scene__plate[\s\S]{0,400}view-timeline-name[\s\S]{0,800}teardownMotion\(\)/);
     assert.match(motionSrc, /document\.getAnimations\?\.\(\)/);
+    const curtainSrc = fs.readFileSync(path.join(dir, 'src/components/PageCurtain.astro'), 'utf8');
+    assert.match(curtainSrc, /gsapInstance\.set\(layer,\s*\{\s*\.\.\.fromVars,\s*force3D:\s*false\s*\}\)/);
+    assert.match(curtainSrc, /gsapInstance\.to\(layer,\s*\{[\s\S]{0,120}force3D:\s*false/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
