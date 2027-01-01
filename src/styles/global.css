@@ -239,7 +239,7 @@
 		scroll-margin-block-start: calc(var(--header-height, 0px) + var(--scroll-offset, 1.5rem));
 	}
 
-	:where(:root:has([data-sticky-header])) {
+	:root:has([data-sticky-header]) {
 		--header-height: 4.5rem;
 	}
 

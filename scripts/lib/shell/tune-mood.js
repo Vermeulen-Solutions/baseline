@@ -593,14 +593,8 @@
     renderMoodColors();
     renderMoodContrast();
     disarmTunePick();
-    for (const f of allPreviewFrames()) {
-      postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
-      postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
-      if (shaderPresetOverride) {
-        postToFrame(f, { type: 'baseline-review:cmd', action: 'set-shader-preset', preset: shaderBaselinePreset || '' });
-      }
-    }
-    for (const f of allSiteFrames()) {
+    const resetTargets = new Set([...allPreviewFrames(), ...allSiteFrames(), ...collectRootTunerTargets()]);
+    for (const f of resetTargets) {
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-mood' });
       postToFrame(f, { type: 'baseline-review:cmd', action: 'reset-tuner' });
       if (shaderPresetOverride) {

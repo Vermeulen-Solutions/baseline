@@ -515,7 +515,7 @@ function contrastCheck({ scope, refreshCanvas = false } = {}) {
     return true;
   };
   const canvasSourcesFor = c => {
-    const shaderHost = c.el.closest?.('[data-shader-surface]');
+    const shaderHost = isShaderCanvasEl(c.el) ? c.el.closest?.('[data-shader-surface]') : null;
     if (refreshCanvas) {
       if (liveCanvasReady(c.el)) return [c.el];
       const hostSnap = shaderHost?.__auditSnap;

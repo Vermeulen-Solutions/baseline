@@ -99,6 +99,9 @@ test('protocol contract: every Shell, Client Mode, and Overlay postMessage type 
   for (const st of BR_SHELL_MESSAGE_TYPES) {
     assert.equal(overlayCoreSrc.includes(st), true, `overlay/core.js does not handle shell message type "${st}"`);
   }
+
+  const tuneMoodSrc = readFileSync(path.join(shellDir, 'tune-mood.js'), 'utf8');
+  assert.match(tuneMoodSrc, /const resetTargets = new Set\(\[\.\.\.allPreviewFrames\(\), \.\.\.allSiteFrames\(\), \.\.\.collectRootTunerTargets\(\)\]\);/);
 });
 
 test('protocol validators: reject malformed, unknown, and client-forbidden payloads while ignoring foreign postMessage traffic', () => {
