@@ -147,7 +147,7 @@ export function parseArgs(argv) {
 /**
  * `viewportOnly` keeps the lines on screen, for a look at one scroll position, and leaves out a sticky bar.
  */
-export function textBoxes({ viewportOnly = false, letters = false } = {}) {
+export function textBoxes({ viewportOnly = false, letters = false, allowFixedStage = false } = {}) {
   const alphaOf = (color) => {
     const slash = /\/\s*([\d.]+%?)\s*\)/.exec(color);
     if (slash) return slash[1].endsWith('%') ? parseFloat(slash[1]) / 100 : parseFloat(slash[1]);
@@ -235,7 +235,7 @@ export function textBoxes({ viewportOnly = false, letters = false } = {}) {
     // A closed <details> keeps its content laid out but unpainted (content-visibility), which checkVisibility knows.
     if (s.visibility !== 'visible' || el.checkVisibility?.({ visibilityProperty: true }) === false) continue;
     const f = frame(el);
-    if (f.fixed || f.unknown || (viewportOnly && f.bar)) continue;
+    if ((f.fixed && !allowFixedStage) || f.unknown || (viewportOnly && f.bar)) continue;
     const fill = s.fill && el.namespaceURI === 'http://www.w3.org/2000/svg' ? s.fill : s.color;
     const alpha = f.opacity * alphaOf(fill);
     let index = elements.indexOf(el);
@@ -579,7 +579,9 @@ export async function sceneHold({ top, height, stage, inset }) {
   let any = false;
   for (let i = 0; i <= steps; i++) {
     const y = Math.round(start + ((end - start) * i) / steps);
+    try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
     scrollTo({ top: y, left: 0, behavior: 'instant' });
+    window.__baselineMotion?.ScrollTrigger?.update?.();
     await frame();
     const animations = driven();
     if (animations.length) any = true;
@@ -1503,10 +1505,20 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         const track = el.parentElement?.getBoundingClientRect();
         return stage.height >= vh * 0.6 && track && track.height >= Math.max(stage.height * 1.25, vh * 1.4);
       });
-      const pinnedScenes = stickyStages.length + document.querySelectorAll('.pin-spacer').length;
-      const firstStage = stickyStages[0] ?? document.querySelector('.pin-spacer > *');
-      const trackEl = firstStage?.parentElement;
-      const trackBox = trackEl?.getBoundingClientRect();
+      const fixedStages = !stickyStages.length && !document.querySelector('.pin-spacer') && document.documentElement.scrollHeight >= vh * 1.6
+        ? [...document.querySelectorAll('body *')].filter((el) => {
+            if (getComputedStyle(el).position !== 'fixed') return false;
+            const stage = el.getBoundingClientRect();
+            return stage.height >= vh * 0.7 && stage.width >= innerWidth * 0.7;
+          })
+        : [];
+      const pinnedScenes = stickyStages.length + document.querySelectorAll('.pin-spacer').length + fixedStages.length;
+      const firstStage = stickyStages[0] ?? document.querySelector('.pin-spacer > *') ?? fixedStages[0];
+      const isFixedStage = Boolean(!stickyStages.length && !document.querySelector('.pin-spacer') && fixedStages.length);
+      const trackEl = isFixedStage ? document.documentElement : firstStage?.parentElement;
+      const trackBox = isFixedStage
+        ? { top: -scrollY, height: document.documentElement.scrollHeight }
+        : trackEl?.getBoundingClientRect();
       const topSections = [...document.querySelectorAll('main > section, main > article')].filter((el) => {
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 40;
@@ -1516,7 +1528,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
         for (const el of scrollAnimatedSet) {
           if (sec === el || sec.contains(el)) return true;
         }
-        return stickyStages.some((st) => sec === st || sec.contains(st));
+        return stickyStages.some((st) => sec === st || sec.contains(st)) || fixedStages.some((st) => sec === st || sec.contains(st));
       }).length;
       const impression = {
         motionReady: Boolean(document.documentElement.hasAttribute('data-motion-ready') || document.querySelector('[data-motion-ready]')),
@@ -1529,6 +1541,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
           height: Math.round(trackBox.height),
           stage: Math.round(firstStage.getBoundingClientRect().height),
           inset: Math.round(parseFloat(getComputedStyle(firstStage).top) || 0),
+          fixedStage: isFixedStage,
         } : null,
         smoothScroll: document.documentElement.classList.contains('lenis'),
         pageTransitions: Boolean(document.querySelector('[data-interlude], [data-page-curtain]')),
@@ -1537,9 +1550,9 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       };
       return { most, names: [...names], impression };
     });
-    // Sweep any pinned scroll stage for overlapping text collisions across its scroll span (legibility floor).
+    // Sweep any pinned scroll stage (sticky, GSAP .pin-spacer, or Motion Tier: custom fixed viewport stage) for overlapping text collisions across its scroll span.
     if (scene && motion.impression.sceneTrack) {
-      const { top, height: trackHeight } = motion.impression.sceneTrack;
+      const { top, height: trackHeight, fixedStage } = motion.impression.sceneTrack;
       const span = Math.max(0, trackHeight - 900);
       const over = new Map();
       const samples = 4;
@@ -1551,7 +1564,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
           window.__baselineMotion?.ScrollTrigger?.update?.();
         }, Math.round(top + span * progress));
         await page.waitForTimeout(200);
-        for (const pair of collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))) over.set(`${pair.over}|${pair.under}`, pair);
+        for (const pair of collidingText(await page.evaluate(textBoxes, { viewportOnly: true, allowFixedStage: Boolean(fixedStage) }))) over.set(`${pair.over}|${pair.under}`, pair);
       }
       motion.impression.sceneCollisions = [...over.values()];
       await page.evaluate(() => {
@@ -1561,6 +1574,7 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       });
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 80)))));
     await page.evaluate(loadPendingImages);
     const model = await page.evaluate(measurePage);
     model.width = width;
@@ -1637,6 +1651,12 @@ async function main() {
       if (options.laptop && wide >= 1366) {
         const laptop = await browser.newPage({ viewport: { width: 1366, height: 768 } });
         await laptop.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => laptop.waitForTimeout(3000));
+        await laptop.evaluate(async () => {
+          const deadline = Date.now() + 2000;
+          while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        });
         model.laptop = await laptop.evaluate(() => {
           const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
           const h1 = document.querySelector('h1');
@@ -1733,6 +1753,12 @@ async function main() {
       if (narrow !== wide) {
         const phone = await browser.newPage({ viewport: { width: narrow, height: 844 } });
         await phone.goto(options.base + route, { waitUntil: 'networkidle' }).catch(() => phone.waitForTimeout(3000));
+        await phone.evaluate(async () => {
+          const deadline = Date.now() + 2000;
+          while (document.documentElement.classList.contains('motion-prep') && document.documentElement.dataset.motionReady !== 'true' && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        });
         model.narrow = await phone.evaluate(() => {
           const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
           const h1 = document.querySelector('h1');

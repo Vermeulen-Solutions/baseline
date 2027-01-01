@@ -862,7 +862,7 @@ export function evaluatePublishPolicy(
         hasAuthenticatedPrincipal: true,
         unresolvedEditorIds: [],
       };
-      return evaluatePublishLockDiff(
+      const legB = evaluatePublishLockDiff(
         policy,
         {
           collection: input.collection,
@@ -877,6 +877,22 @@ export function evaluatePublishPolicy(
         },
         text,
       );
+      if (!legB.allowed) return legB;
+
+      const postScheduleChanged =
+        (approval.approvedData !== undefined && resolvedCurrentData !== undefined && !deepEqual(approval.approvedData, resolvedCurrentData))
+        || (approval.approvedSlug !== undefined && input.currentSlug !== undefined && approval.approvedSlug !== input.currentSlug);
+      if (postScheduleChanged && policy.publish.minPublishRole && !meetsRole(postScheduleEffective.role, policy.publish.minPublishRole)) {
+        const minRole = policy.publish.minPublishRole;
+        const message = text.reasons.minPublishRole(roleDisplay(minRole, text));
+        violations.push({ kind: 'role-insufficient', minRole, message });
+        return {
+          allowed: false,
+          reason: formatReasons(violations, false, minRole, text),
+          violations,
+        };
+      }
+      return legB;
     }
 
     if (input.liveLookupFailed || resolvedLiveData !== undefined || resolvedCurrentData !== undefined) {

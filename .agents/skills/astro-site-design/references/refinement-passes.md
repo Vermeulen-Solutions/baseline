@@ -26,7 +26,7 @@ Apply these five checks during Stage 5 refinement and pre-handoff polish:
 - **Swap / Squint / Describe:** (1) *Swap* the brand name and logo with a competitor and rewrite any section or copy line that still fits; (2) *Squint* at the 25% thumbnail view (`design:review` `Site` overview) to verify one unmistakable focal mass; (3) *Describe* the section-weight rhythm in one sentence and break up flat consecutive bands.
 - **Theme-not-costume:** differentiate the site through display-to-body scale ratio, surface physics, grid density, and real artifacts rather than pinning decorative badges, corner glyphs, or novelty fonts onto an unchanged template layout.
 - **Pixel-ceiling zoom:** verify hero and detail photographs stay within `<= 2x` upscaling of natural dimensions (`audit:composition` `soft-photo`) and check `200%` text scaling (`npm run audit:ui -- --text-scale text:2`) for clipped text or covered controls.
-- **4x CPU throttle check:** exercise `Motion Tier: impression` and interactive stages under 4× CPU throttling via `npm run audit:page -- --cpu-rate 4 --url <origin>/ --out <dir>` (or Playwright CDP `Emulation.setCPUThrottlingRate({ rate: 4 })`) so main-thread work keeps scroll and input transitions responsive.
+- **4x CPU throttle check:** measure initial load, transfer, and render cost under 4× CPU throttling via `npm run audit:page -- --cpu-rate 4 --url <origin>/ --out <dir>` (and use `audit:motion` or Playwright CDP `Emulation.setCPUThrottlingRate({ rate: 4 })` to verify live scroll and input transitions stay responsive).
 - **"Remove one thing" subtraction pass:** delete one redundant eyebrow, border, chip, shadow, or secondary action per major section and confirm clearer hierarchy before shipping.
 
 ## Refinement verbs

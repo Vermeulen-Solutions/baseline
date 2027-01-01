@@ -553,8 +553,8 @@ test('the collision measure reads the page from its top, skips unpainted text an
   const source = readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   assert.ok(source.includes("await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));\n    await page.waitForTimeout(150);\n    Object.assign(model, legibility ? await readLegibility(browser, page) : { collisions: collidingText(await page.evaluate(textBoxes)) });"));
   assert.ok(source.includes('el.checkVisibility?.({ visibilityProperty: true }) === false'));
-  assert.ok(source.includes('if (f.fixed || f.unknown || (viewportOnly && f.bar)) continue;'));
-  assert.ok(source.includes('collidingText(await page.evaluate(textBoxes, { viewportOnly: true }))'));
+  assert.ok(source.includes('if ((f.fixed && !allowFixedStage) || f.unknown || (viewportOnly && f.bar)) continue;'));
+  assert.ok(source.includes('collidingText(await page.evaluate(textBoxes, { viewportOnly: true, allowFixedStage: Boolean(fixedStage) }))'));
   // A turned object's lines are kept for the size and width measures and left out of the collisions.
   const { collidingText } = await import('../scripts/audit-composition.mjs');
   const turned = [{ el: 0, text: 'Billet', x: 0, y: 0, w: 200, h: 40, alpha: 1, inside: [], turned: true }, { el: 1, text: 'Caisse du soir', x: 20, y: 10, w: 120, h: 20, alpha: 1, inside: [] }];
@@ -1074,4 +1074,23 @@ test('hasZSandwichWordBisection flags < 4-letter bisected fragments unless zSand
   assert.match(source, /if \(point\.zSandwichBisected\)/);
   assert.match(source, /cur\.getBoundingClientRect\(\)\.height < innerHeight \* 0\.4/);
   assert.match(source, /laptop\.__zSandwichRevealed = laptopZRevealed;/);
+});
+
+test('audit-composition covers Motion Tier custom fixed stages, Lenis sceneHold sync, motion-prep settle, and reduced-motion settle', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8');
+  // 1. Fixed viewport-sized stage detection + allowFixedStage enables collision checks on Motion Tier: custom 2.5D worlds.
+  assert.match(source, /export function textBoxes\(\{ viewportOnly = false, letters = false, allowFixedStage = false \} = \{\}\)/);
+  assert.match(source, /\(f\.fixed && !allowFixedStage\)/);
+  assert.match(source, /fixedStage:\s*isFixedStage/);
+
+  // 2. sceneHold synchronizes Lenis smoothScroll + ScrollTrigger.update alongside native window.scrollTo.
+  assert.match(source, /window\.smoothScroll\?\.scrollTo\?\.\(y,\s*\{\s*immediate:\s*true,\s*force:\s*true\s*\}\)/);
+  assert.match(source, /window\.__baselineMotion\?\.ScrollTrigger\?\.update\?\.\(\)/);
+
+  // 3. Laptop and phone passes wait for html.motion-prep to settle before capturing screenshots/boxes.
+  const motionPrepWaits = source.match(/document\.documentElement\.classList\.contains\('motion-prep'\)/g) ?? [];
+  assert.ok(motionPrepWaits.length >= 2, `expected motion-prep settle wait in laptop and phone passes, found ${motionPrepWaits.length}`);
+
+  // 4. Reduced-motion check gives CSS/JS listeners 2 rAFs + settle time after emulateMedia.
+  assert.match(source, /emulateMedia\(\{ reducedMotion: 'reduce' \}\)[\s\S]{0,400}requestAnimationFrame[\s\S]{0,200}setTimeout\(r,\s*80\)/);
 });

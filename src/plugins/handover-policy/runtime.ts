@@ -337,19 +337,31 @@ export function createHandoverPolicyPlugin(
             const existingApproval = await readScheduleApproval(ctx, fallbackApprovals, event.collection, event.id);
             if (baseline?.scheduledAt || existingApproval) {
               let saveActor: PolicyActor | undefined = event.actor;
-              if (saveActor?.id && !matchDraftOnlyActor(policy, saveActor) && hasEmailDraftOnlyActors(policy) && ctx.users) {
-                const user = await ctx.users.get(saveActor.id).catch(() => null);
-                if (user && typeof user.email === 'string') {
-                  saveActor = { ...saveActor, email: user.email };
+              let emailLookupFailed = false;
+              if (saveActor?.id && !matchDraftOnlyActor(policy, saveActor) && hasEmailDraftOnlyActors(policy)) {
+                if (!ctx.users) {
+                  emailLookupFailed = true;
+                } else {
+                  try {
+                    const user = await ctx.users.get(saveActor.id);
+                    if (user && typeof user.email === 'string') {
+                      saveActor = { ...saveActor, email: user.email };
+                    } else {
+                      emailLookupFailed = true;
+                    }
+                  } catch {
+                    emailLookupFailed = true;
+                  }
                 }
               }
               const actorSource = (saveActor as { readonly source?: PublishEvaluationInput['origin']['source'] } | undefined)?.source;
               const taintedSource = actorSource && policy.publish.draftOnlySources.includes(actorSource)
                 ? actorSource
                 : undefined;
-              const taintedActor = matchDraftOnlyActor(policy, saveActor);
+              const taintedActor = matchDraftOnlyActor(policy, saveActor) ?? (emailLookupFailed ? (saveActor?.id ?? 'unknown-actor') : undefined);
+              const baseDraftData = existingApproval?.postScheduleData ?? existingApproval?.approvedData ?? baseline?.data ?? {};
               const mergedPostData: Record<string, unknown> = {
-                ...(baseline?.data ?? {}),
+                ...baseDraftData,
                 ...Object.fromEntries(Object.entries(event.content).filter(([key]) => key !== 'slug')),
               };
               const effective = effectiveRoleLevel(
