@@ -7,6 +7,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { assertPublicPage, copyConfigImports, forbidsStorage, keepStageLinks, linkStageDependencies, releaseStageLinks, stageNodeFlags } from '../scripts/dev-tools-checks.mjs';
+import devTools from '../scripts/dev-tools-integration.mjs';
 
 async function workspace(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dev-tools-checks-'));
@@ -119,4 +120,45 @@ test('the public page check accepts a seeded home or a schema-only 404 and rejec
 test('fixture caching requires the no-store directive, not one exact header value', () => {
   for (const value of ['no-store', 'private, no-store', 'no-store, private', 'private,no-store,max-age=0', 'No-Store', ' no-store ']) assert.equal(forbidsStorage(value), true, value);
   for (const value of [null, undefined, '', 'private', 'no-cache', 'public, max-age=60', 'x-no-store', 'no-store-ish', 'private; no-store']) assert.equal(forbidsStorage(value), false, String(value));
+});
+
+test('devTools skips missing optional src/dev fixtures cleanly and injects present ones', async t => {
+  const { root } = await workspace(t);
+  const setupRoutes = async ({ platform, command = 'dev', fixtures = false, output = platform === 'emdash' ? 'server' : 'static' }) => {
+    const routes = [];
+    await devTools({ platform, fixtures }).hooks['astro:config:setup']({
+      config: { output, root: pathToFileURL(root + path.sep) },
+      command,
+      injectRoute: route => routes.push(route),
+      injectScript: () => {},
+      updateConfig: () => {},
+      addMiddleware: () => {},
+    });
+    return routes;
+  };
+
+  assert.deepEqual((await setupRoutes({ platform: 'emdash' })).map(route => route.pattern), ['/_styleguide']);
+  assert.deepEqual((await setupRoutes({ platform: 'emdash', command: 'build', fixtures: true })).map(route => route.pattern), ['/_styleguide']);
+  assert.deepEqual((await setupRoutes({ platform: 'static' })).map(route => route.pattern), ['/_styleguide']);
+
+  await write(root, 'src/dev/PrimitivesFixture.astro', '---\n---\n');
+  const emdashPrimitives = await setupRoutes({ platform: 'emdash' });
+  assert.deepEqual(emdashPrimitives.map(route => route.pattern), ['/_styleguide', '/_primitives-fixture']);
+  assert.equal(emdashPrimitives[1].entrypoint, './src/dev/PrimitivesFixture.astro');
+  assert.equal(emdashPrimitives[1].prerender, false);
+
+  const staticPrimitives = await setupRoutes({ platform: 'static' });
+  assert.deepEqual(staticPrimitives.map(route => route.pattern), ['/_styleguide', '/_primitives-fixture']);
+  assert.equal(staticPrimitives[1].prerender, true);
+
+  await write(root, 'src/dev/FormRecoveryFixture.astro', '---\n---\n');
+  const emdashBoth = await setupRoutes({ platform: 'emdash' });
+  assert.deepEqual(emdashBoth.map(route => route.pattern), ['/_styleguide', '/_form-recovery', '/_primitives-fixture']);
+  assert.equal(emdashBoth[1].entrypoint, './src/dev/FormRecoveryFixture.astro');
+  assert.equal(emdashBoth[1].prerender, false);
+  assert.deepEqual((await setupRoutes({ platform: 'static' })).map(route => route.pattern), ['/_styleguide', '/_primitives-fixture']);
+
+  await fs.rm(path.join(root, 'src/dev/PrimitivesFixture.astro'));
+  assert.deepEqual((await setupRoutes({ platform: 'emdash' })).map(route => route.pattern), ['/_styleguide', '/_form-recovery']);
+  assert.deepEqual((await setupRoutes({ platform: 'emdash', command: 'build', fixtures: false })).map(route => route.pattern), []);
 });

@@ -9,6 +9,7 @@ import { builtinModules } from 'node:module';
 import ts from 'typescript';
 import { BASELINE_REPOSITORY, BASELINE_PROVENANCE_REPOSITORIES, GENERATED_PROFILE_IDS, PROFILE_IDS, profileManifest, profilePackages, validateProfileConfig } from '../profiles/contract.mjs';
 import { ownershipOf, planProfile } from '../scripts/init-profile.mjs';
+import { candidates } from '../scripts/site-files.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const json = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
@@ -426,4 +427,19 @@ test('ownership keeps content, settings, routes and the site wrapper with the si
     ['src/pages/index.astro', 'client'], ['src/pages/posts/[...id].astro', 'client'], ['src/pages/_styleguide.astro', 'shared'],
     ['src/components/Card.astro', 'shared'], ['scripts/design-system.mjs', 'shared'], ['AGENTS.md', 'shared'],
   ]) assert.equal(ownershipOf(target), ownership, target);
+});
+
+test('CMS roundtrip audit script is classified emdash-only and distributed via site:files only on EmDash sites', () => {
+  const inventory = json('profiles/file-inventory.json');
+  assert.deepEqual(inventory.files['scripts/cms-roundtrip.mjs'], {
+    disposition: 'emdash-only',
+    static: 'omit-until-explicitly-allowlisted',
+  });
+  const emdashTargets = candidates(inventory, 'emdash').map(entry => entry.target);
+  assert.ok(emdashTargets.includes('scripts/cms-roundtrip.mjs'));
+  assert.ok(emdashTargets.includes('scripts/cms-admin-metadata.mjs'));
+  for (const profile of GENERATED_PROFILE_IDS) {
+    assert.ok(!candidates(inventory, profile).some(entry => entry.target === 'scripts/cms-roundtrip.mjs'), profile);
+    assert.ok(!profileManifest(profile).files.includes('scripts/cms-roundtrip.mjs'), profile);
+  }
 });

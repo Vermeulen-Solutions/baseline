@@ -2218,7 +2218,7 @@
       "reason": "Baseline CLI/tooling test runs centrally in Baseline rather than inside generated static client repositories."
     },
     "scripts/cms-roundtrip.mjs": {
-      "disposition": "maintainer-only",
+      "disposition": "emdash-only",
       "static": "omit-until-explicitly-allowlisted"
     },
     "tests/cms-roundtrip.test.mjs": {
