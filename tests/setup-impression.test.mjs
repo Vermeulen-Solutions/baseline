@@ -358,7 +358,8 @@ test('PinnedScene fades stage title before release and motion.ts settles acciden
     setupImpression({ target, cssScene: true, apply: true });
     const pinned = fs.readFileSync(path.join(target, 'src/components/PinnedScene.astro'), 'utf8');
     assert.match(pinned, /animation-name:\s*impression-scene-title;/);
-    assert.match(pinned, /animation-range:\s*contain 88% exit 6%;/);
+    assert.match(pinned, /animation-range:\s*contain 82% contain 100%;/);
+    assert.match(pinned, /:not\(\[data-baseline-reduced-motion="true"\]\)\s*\.impression-scene/);
     assert.doesNotMatch(pinned, /exit-crossing/, 'exit-crossing 0% equals contain 0% on >100svh boxes and inverts the fade range in WebKit');
     assert.match(pinned, /inset-block-start:\s*calc\(var\(--header-height,\s*0px\)\s*\+\s*var\(--spacing-content,\s*1\.5rem\)\);/);
     assert.match(pinned, /@keyframes impression-scene-title[\s\S]*?100%\s*\{\s*opacity:\s*0;\s*visibility:\s*hidden;\s*\}/);
@@ -366,6 +367,9 @@ test('PinnedScene fades stage title before release and motion.ts settles acciden
     const motionTs = fs.readFileSync(path.join(target, 'src/lib/motion.ts'), 'utf8');
     assert.match(motionTs, /const beforeReducedChildren = reducedMotion/);
     assert.match(motionTs, /if \(reducedMotion && beforeReducedChildren\) \{[\s\S]*?st\.kill\(\);[\s\S]*?anim\.progress\(1\);[\s\S]*?clearProps:\s*'opacity,transform,visibility,clipPath'/);
+    assert.match(motionTs, /if \(!retuneReduced\) \{[\s\S]*?anim\.repeat\(\) === -1/);
+    const motionHead = fs.readFileSync(path.join(target, 'src/components/MotionHead.astro'), 'utf8');
+    assert.match(motionHead, /root\.dataset\.baselineReducedMotion === 'true'/);
   } finally {
     fs.rmSync(target, { recursive: true, force: true });
   }
@@ -700,16 +704,25 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
             };
           };
           const midPin = await sampleAt(docTop + containDist * 0.5);
-          const midFade = await sampleAt(docTop + containDist * 0.95);
+          const midFade = await sampleAt(docTop + containDist * 0.92);
+          const atRelease = await sampleAt(docTop + containDist);
+          const atExit4 = await sampleAt(docTop + containDist + vh * 0.04);
           const afterExit6 = await sampleAt(docTop + containDist + vh * 0.08);
-          return { supported: true, midPin, midFade, afterExit6 };
+          document.documentElement.dataset.baselineReducedMotion = 'true';
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const reducedPosition = getComputedStyle(document.querySelector('.impression-scene__stage')).position;
+          delete document.documentElement.dataset.baselineReducedMotion;
+          return { supported: true, midPin, midFade, atRelease, atExit4, afterExit6, reducedPosition };
         });
         if (sceneProbe.supported) {
           assert.ok(sceneProbe.midPin.titleTop >= sceneProbe.midPin.headerBottom + 16, `${engineName}: pinned title clears sticky glass header (${JSON.stringify(sceneProbe.midPin)})`);
           assert.equal(sceneProbe.midPin.opacity, 1, `${engineName}: title fully opaque mid-pin`);
-          assert.ok(sceneProbe.midFade.opacity > 0.05 && sceneProbe.midFade.opacity < 0.75, `${engineName}: title smoothly mid-fade at contain 95% (got ${sceneProbe.midFade.opacity})`);
+          assert.ok(sceneProbe.midFade.opacity > 0.05 && sceneProbe.midFade.opacity < 0.75, `${engineName}: title smoothly mid-fade at contain 92% (got ${sceneProbe.midFade.opacity})`);
+          assert.equal(sceneProbe.atRelease.opacity, 0, `${engineName}: title completes fade before un-pin at contain 100% (got ${sceneProbe.atRelease.opacity})`);
+          assert.equal(sceneProbe.atExit4.opacity, 0, `${engineName}: title stays hidden at exit 4% before reaching sticky glass header`);
           assert.equal(sceneProbe.afterExit6.opacity, 0, `${engineName}: title fades completely to 0 past exit 6% under sticky glass header`);
           assert.equal(sceneProbe.afterExit6.visibility, 'hidden', `${engineName}: title hides past exit 6%`);
+          assert.notEqual(sceneProbe.reducedPosition, 'sticky', `${engineName}: PinnedScene drops sticky pin under Studio Shell reduced motion`);
         }
         await scenePage.close();
         await context.close();

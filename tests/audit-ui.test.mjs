@@ -1100,4 +1100,212 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
       server.close();
     }
   });
+
+  test('browser: audit:ui --contrast catches multi-phase shader flashes, isolates tainted canvases, handles stacking/filter/blend/scrim/hover, and skips descendant pin-spacer empty-band', { timeout: 90000 }, async () => {
+    const { createServer } = await import('node:http');
+    const { readFileSync } = await import('node:fs');
+    const ts = (await import('typescript')).default;
+    const { audit, parseArgs, evaluateCanvasPhaseContrast } = await import('../scripts/audit-ui.mjs');
+
+    // Unit verify evaluateCanvasPhaseContrast
+    const phaseRes = evaluateCanvasPhaseContrast({
+      patchSets: [
+        Array.from({ length: 12 }, () => [16, 20, 28, 1]),
+        Array.from({ length: 12 }, () => [244, 240, 234, 1]),
+      ],
+      ink: [255, 255, 255, 1],
+      underGround: null,
+    });
+    assert.equal(phaseRes.skipped, false);
+    assert.equal(phaseRes.worstPhase, 1);
+    assert.ok(phaseRes.ratio < 1.2, `expected worst phase ratio < 1.2, got ${phaseRes.ratio}`);
+
+    const shaderAstro = readFileSync(new URL('../src/components/ShaderSurface.astro', import.meta.url), 'utf8');
+    const shaderCss = /<style is:global>([\s\S]*?)<\/style>/.exec(shaderAstro)?.[1] ?? '';
+    const transpile = (rel) => ts
+      .transpileModule(readFileSync(new URL(rel, import.meta.url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+    const behavioursJs = transpile('../src/lib/behaviours.ts');
+    const shaderJs = transpile('../src/lib/shader-surface.ts');
+    const crossSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#182030"/></svg>';
+
+    // Second local origin without CORS headers to genuinely taint a 2D canvas.
+    const crossServer = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.end(crossSvg);
+    });
+    await new Promise((resolve) => crossServer.listen(0, '127.0.0.1', resolve));
+    const crossBase = `http://127.0.0.1:${crossServer.address().port}`;
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Adversarial Canvas Contrast Audit</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { --color-page: #10141e; --color-surface: #181e2c; --color-action: #2b3a55; --spacing-section: 64px; --z-raised: 1; --duration-slower: 400ms; --ease-smooth: ease; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #10141e; color: #f8fafc; }
+    main { display: grid; gap: 24px; padding: 24px; }
+    ${shaderCss}
+    .box { position: relative; min-height: 180px; padding: 24px; }
+    .layer-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .fg-copy { position: relative; z-index: 2; }
+    .sibling-scrim { position: absolute; inset: 0; z-index: 1; background: rgba(8, 10, 16, 0.85); }
+    .weak-opacity-scrim { position: relative; z-index: 2; background: #000000; opacity: 0.12; padding: 12px; }
+    .filter-bright { position: absolute; inset: 0; filter: brightness(6); }
+    .blend-wrap { position: absolute; inset: 0; mix-blend-mode: screen; }
+    .hover-card { position: relative; min-height: 140px; padding: 20px; }
+    .hover-card:hover .hover-label { color: #f8fafc; }
+    .pin-host { background: #10141e; }
+    .pin-spacer { min-height: 1100px; }
+    .pin-stage { height: 220px; padding: 24px; background: #10141e; }
+    .after-pin { padding: 32px; background: #10141e; }
+  </style>
+</head>
+<body>
+  <main>
+    <!-- 1. Cross-origin tainted 2D canvas FIRST: must skip cleanly WITHOUT poisoning sampleCanvas for sections below -->
+    <section class="box">
+      <canvas id="tainted-2d" class="layer-canvas" width="320" height="180"></canvas>
+      <div class="fg-copy"><p class="tainted-label" style="color: #f8fafc;">Text over tainted cross-origin canvas</p></div>
+    </section>
+
+    <!-- 2. Clean ShaderSurface AFTER tainted canvas + time-varying flash (dark at t=0, bright white at t=1.5) -->
+    <section class="box">
+      <div class="shader-surface" id="flash-shader" data-shader-surface data-shader-preset="caustics" data-fill="" style="position: absolute; inset: 0;">
+        <canvas class="shader-surface__canvas" aria-hidden="true"></canvas>
+      </div>
+      <div class="fg-copy">
+        <p class="bad-phase-flash" style="color: #ffffff; margin: 0;">White text over shader that flashes bright at t=1.5</p>
+      </div>
+    </section>
+
+    <!-- 3. Ancestor CSS filter: brightness(6) turning a dark 2D canvas bright behind white text -->
+    <section class="box">
+      <div class="filter-bright"><canvas id="dark-filtered" class="layer-canvas" width="320" height="180"></canvas></div>
+      <div class="fg-copy"><p class="bad-filtered" style="color: #ffffff; margin: 0;">White text over brightness-filtered canvas</p></div>
+    </section>
+
+    <!-- 4. mix-blend-mode: screen on canvas ancestor: must skip safely into notChecked.media, never crash or false-pass -->
+    <section class="box">
+      <div class="blend-wrap"><canvas id="blend-canvas" class="layer-canvas" width="320" height="180"></canvas></div>
+      <div class="fg-copy"><p class="blend-label" style="color: #ffffff; margin: 0;">Text over mix-blend-mode canvas</p></div>
+    </section>
+
+    <!-- 5. Sibling scrim (<canvas /><div class="sibling-scrim" /><p />) over bright canvas -> passes contrast -->
+    <section class="box">
+      <canvas id="bright-sibling" class="layer-canvas" width="320" height="180"></canvas>
+      <div class="sibling-scrim" aria-hidden="true"></div>
+      <div class="fg-copy"><p class="good-sibling-scrim" style="color: #ffffff; margin: 0;">White text protected by sibling scrim</p></div>
+    </section>
+
+    <!-- 6. Foreground scrim with opaque #000 backgroundColor but opacity: 0.12 -> must NOT be treated as solid black -->
+    <section class="box">
+      <canvas id="bright-op-scrim" class="layer-canvas" width="320" height="180"></canvas>
+      <div class="weak-opacity-scrim"><p class="bad-opacity-scrim" style="color: #ffffff; margin: 0;">White text inside opacity 0.12 black scrim</p></div>
+    </section>
+
+    <!-- 7. Hover-time live canvas brightening: dark at rest, bright white when hovered -->
+    <section class="hover-card" id="hover-canvas-card">
+      <canvas id="hover-canvas" class="layer-canvas" width="320" height="140"></canvas>
+      <div class="fg-copy"><a class="hover-label" href="#hover-demo" style="color: #ffffff;">Readable at rest, canvas brightens on hover</a></div>
+    </section>
+
+    <!-- 8. Descendant .pin-spacer inside <section> on same ground -> must not false-positive as empty-band -->
+    <section class="pin-host">
+      <div class="pin-spacer"><div class="pin-stage"><p style="color: #f8fafc;">Pinned scene content</p></div></div>
+    </section>
+    <section class="after-pin"><p style="color: #f8fafc;">Next section on same ground</p></section>
+  </main>
+  <script type="module">
+    ${behavioursJs}
+    ${shaderJs}
+
+    // 1. Draw cross-origin image to taint #tainted-2d
+    const tainted = document.getElementById('tainted-2d');
+    const tctx = tainted.getContext('2d');
+    const ximg = new Image();
+    await new Promise((resolve) => {
+      ximg.onload = () => { tctx.drawImage(ximg, 0, 0, 320, 180); resolve(); };
+      ximg.onerror = resolve;
+      ximg.src = ${JSON.stringify(crossBase + '/cross.svg')};
+    });
+
+    // 2. Time-varying ShaderSurface: dark (#10141e) at t=0, bright white (#f7f6f2) around t=1.5
+    const flashFrag = \`#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform float u_time;
+void main() {
+  float flash = smoothstep(0.6, 1.3, u_time);
+  vec3 dark = vec3(0.06, 0.08, 0.12);
+  vec3 bright = vec3(0.97, 0.96, 0.94);
+  outColor = vec4(mix(dark, bright, flash), 1.0);
+}\`;
+    mountShaderSurface(document.getElementById('flash-shader'), {
+      preset: 'caustics',
+      fragment: flashFrag,
+      reducedMotion: true,
+    });
+
+    // 3..6 solid 2D canvases
+    const fillSolid = (id, color) => {
+      const c = document.getElementById(id);
+      const cx = c.getContext('2d');
+      cx.fillStyle = color;
+      cx.fillRect(0, 0, c.width, c.height);
+      return { c, cx };
+    };
+    fillSolid('dark-filtered', '#323640');
+    fillSolid('blend-canvas', '#141820');
+    fillSolid('bright-sibling', '#f5f2eb');
+    fillSolid('bright-op-scrim', '#f5f2eb');
+
+    // 7. Hover-reactive 2D canvas
+    const hoverCanvas = fillSolid('hover-canvas', '#10141e');
+    const hoverCard = document.getElementById('hover-canvas-card');
+    hoverCard.addEventListener('pointerenter', () => {
+      hoverCanvas.cx.fillStyle = '#f8f7f2';
+      hoverCanvas.cx.fillRect(0, 0, hoverCanvas.c.width, hoverCanvas.c.height);
+    });
+    hoverCard.addEventListener('pointerleave', () => {
+      hoverCanvas.cx.fillStyle = '#10141e';
+      hoverCanvas.cx.fillRect(0, 0, hoverCanvas.c.width, hoverCanvas.c.height);
+    });
+  </script>
+</body>
+</html>`;
+
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const res = await audit(parseArgs(['--base', base, '--routes', '/', '--widths', '1440', '--contrast', '--text-scale', 'off', '--tabs', '0']));
+      const lowSigs = res.entries.filter((i) => i.kind === 'low-contrast').map((i) => i.sig);
+      const hoverSigs = res.entries.filter((i) => i.kind === 'hover-low-contrast').map((i) => i.sig);
+      const emptySigs = res.entries.filter((i) => i.kind === 'empty-band').map((i) => i.sig);
+
+      assert.ok(lowSigs.includes('p.bad-phase-flash'), `Expected multi-phase flash to fail contrast even after tainted canvas, got ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.bad-filtered'), `Expected brightness-filtered dark canvas to fail white text contrast, got ${JSON.stringify(lowSigs)}`);
+      assert.ok(lowSigs.includes('p.bad-opacity-scrim'), `Expected opacity:0.12 black scrim to fail contrast over bright canvas, got ${JSON.stringify(lowSigs)}`);
+      assert.equal(lowSigs.includes('p.good-sibling-scrim'), false, 'Sibling scrim over bright canvas must pass contrast');
+      assert.ok(hoverSigs.includes('a.hover-label'), `Expected live hover canvas brightening to trigger hover-low-contrast, got ${JSON.stringify(hoverSigs)}`);
+      assert.equal(emptySigs.some((s) => s.includes('pin-host')), false, `Descendant .pin-spacer must not false-positive as empty-band, got ${JSON.stringify(emptySigs)}`);
+
+      const mediaSkip = res.notChecked.find((n) => n.check === 'low-contrast' && n.reason === 'text sits over a canvas or media underlay');
+      assert.ok(mediaSkip && mediaSkip.count >= 2, `Expected tainted and mix-blend-mode canvases in notChecked.media, got ${JSON.stringify(res.notChecked)}`);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+      crossServer.closeAllConnections?.();
+      crossServer.close();
+    }
+  });
 }
