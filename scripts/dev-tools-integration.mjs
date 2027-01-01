@@ -26,11 +26,15 @@ export default function devTools({ fixtures = false, platform = 'emdash' } = {})
         updateConfig({ vite: { define: definitions } });
         // Omit the route entirely from release builds. Runtime flags cannot restore it.
         if (command === 'dev' || (command === 'build' && fixtures)) {
-          injectRoute({ pattern: '/_styleguide', entrypoint: './src/pages/_styleguide.astro', prerender: config.output !== 'server' });
-          if (platform === 'emdash') injectRoute({ pattern: '/_form-recovery', entrypoint: './src/dev/FormRecoveryFixture.astro', prerender: false });
-          injectRoute({ pattern: '/_primitives-fixture', entrypoint: './src/dev/PrimitivesFixture.astro', prerender: config.output !== 'server' });
-          // Only the expressive pages whose files exist: a missing entrypoint stops `astro dev` at once (ENOENT).
+          // Only inject optional `src/dev/*` fixtures whose files exist: a missing entrypoint stops `astro dev` at once (ENOENT).
           const root = config.root ?? pathToFileURL(process.cwd() + '/');
+          injectRoute({ pattern: '/_styleguide', entrypoint: './src/pages/_styleguide.astro', prerender: config.output !== 'server' });
+          if (platform === 'emdash' && existsSync(new URL('src/dev/FormRecoveryFixture.astro', root))) {
+            injectRoute({ pattern: '/_form-recovery', entrypoint: './src/dev/FormRecoveryFixture.astro', prerender: false });
+          }
+          if (existsSync(new URL('src/dev/PrimitivesFixture.astro', root))) {
+            injectRoute({ pattern: '/_primitives-fixture', entrypoint: './src/dev/PrimitivesFixture.astro', prerender: config.output !== 'server' });
+          }
           for (const [pattern, file] of expressiveRoutes) {
             if (existsSync(new URL(`src/dev/${file}`, root))) injectRoute({ pattern, entrypoint: `./src/dev/${file}`, prerender: config.output !== 'server' });
           }
