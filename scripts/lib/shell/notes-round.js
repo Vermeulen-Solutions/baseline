@@ -1217,7 +1217,14 @@
   };
 
   try {
+    const studioSseDot = document.getElementById('sse-dot');
     const es = new EventSource('/__review/events');
+    es.onopen = () => {
+      if (studioSseDot) studioSseDot.dataset.sse = 'live';
+    };
+    es.onerror = () => {
+      if (studioSseDot) studioSseDot.dataset.sse = es.readyState === 2 ? 'offline' : 'reconnecting';
+    };
     es.addEventListener('variants', () => loadVariants());
     es.addEventListener('upstream', (ev) => {
       try {

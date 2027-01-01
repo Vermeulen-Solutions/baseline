@@ -258,7 +258,7 @@
       }
       if (hadShaderEdit) {
         try {
-          window.dispatchEvent(new CustomEvent('baseline:shader-redraw'));
+          window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: {} }));
         } catch {}
       }
       this._renderTuner();
@@ -396,7 +396,7 @@
         this._postToShell({
           type: 'baseline-review:comment-draft',
           draft: this.state.draft,
-          title: shortSrc ? `${selector} · ${shortSrc}` : selector,
+          title: this._clientMode ? selector : (shortSrc ? `${selector} · ${shortSrc}` : selector),
           ...(prefillText ? { prefillText } : {}),
           ...(diagnosticCode ? { diagnosticCode } : {}),
         });

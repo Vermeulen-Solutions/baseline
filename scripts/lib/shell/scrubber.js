@@ -109,7 +109,10 @@
     window.requestAnimationFrame(syncMotionScrubberHeight);
   };
   const scrubToPercent = (rawPct, { broadcast = true } = {}) => {
-    scrubberPct = Math.max(0, Math.min(100, Math.round(Number(rawPct) * 10) / 10));
+    const parsed = Number(rawPct);
+    if (!Number.isFinite(parsed)) return;
+    if (broadcast && scrubberMotionInfoLoaded && scrubberMaxScrollY <= 2) return;
+    scrubberPct = Math.max(0, Math.min(100, Math.round(parsed * 10) / 10));
     syncScrubberDisplay();
     if (broadcast) {
       const ratio = scrubberPct / 100;

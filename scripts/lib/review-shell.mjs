@@ -51,9 +51,10 @@ const safeInlineJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c')
 
 export function safeShellPath(value) {
   const raw = String(value ?? '/').trim();
-  if (!raw || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '/';
+  if (!raw || raw.includes('\\') || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '/';
   const noHash = raw.split('#')[0];
   const normalized = noHash.startsWith('/') ? noHash : `/${noHash}`;
+  if (normalized.startsWith('//') || /^\/__review(?:\/|$)/i.test(normalized)) return '/';
   return /^\/(?:index\.html?)?$/i.test(normalized) ? '/' : normalized;
 }
 

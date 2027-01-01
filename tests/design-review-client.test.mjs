@@ -1107,8 +1107,237 @@ test('HTTPS tunnel hardening: empty hrefs, CSP-safe 4xx status attribute, style-
     });
     assert.equal(seenWsOrigin, `http://127.0.0.1:${upPort}`);
   } finally {
-    shareServer.closeAllConnections?.();
-    shareServer.close();
+    shareServer?.closeAllConnections?.();
+    shareServer?.close?.();
+    upstream.closeAllConnections?.();
+    upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Adversarial tunnel & security hardening: cross-site doc navigation, /_styleguide & encoded /_emdash blocks, auth 429, backslash safeShellPath, Location rewrite, multi-policy CSP, and Chromium+WebKit 0-CSP-violation check', { timeout: 90000 }, async () => {
+  const { safeShellPath } = await import('../scripts/lib/review-shell.mjs');
+  const { extractNavPaths } = await import('../scripts/lib/review-overview.mjs');
+  const { sanitizeVariantHtml } = await import('../scripts/lib/review-variants.mjs');
+  const { sanitizeRoundHtml } = await import('../scripts/lib/review-capture.mjs');
+
+  // 1. Backslash open-redirect & internal /__review iframe framing guards
+  assert.equal(safeShellPath('/\\evil.com'), '/');
+  assert.equal(safeShellPath('\\evil.com'), '/');
+  assert.equal(safeShellPath('/__review/events'), '/');
+
+  // 2. HTML nav extraction & sanitizer hardening
+  const navPaths = extractNavPaths(
+    '<a data-href="/fake-data-attr" href="/real">ok</a><!-- <a href="/commented">x</a> --><template><div><template><a href="/nested-tpl">n</a></template></div><a href="/outer-tpl">o</a></template><textarea><a href="/ta">t</a></textarea><a href="">empty</a>',
+    'http://127.0.0.1:4321',
+  );
+  assert.deepEqual(navPaths, ['/real']);
+  assert.doesNotMatch(sanitizeVariantHtml('<a href="data:text/html,<script>alert(1)</script>">x</a><button formaction="javascript:alert(1)">b</button>'), /data:text\/html|javascript:/i);
+  assert.doesNotMatch(sanitizeRoundHtml('<a href="data:text/html;base64,PHNjcmlwdD4=">x</a><button formaction="javascript:alert(1)">b</button>'), /data:text\/html|javascript:/i);
+
+  // 3. Multi-policy CSP & strict-dynamic / frame-ancestors / style-src-attr / img-src / IPv6 ws relaxation
+  const multiCsp = relaxLoopbackCsp(
+    "default-src 'self'; script-src 'self' 'strict-dynamic' 'nonce-abc'; style-src 'self' 'sha256-xyz'; style-src-attr 'none'; img-src 'self'; frame-ancestors 'none'; connect-src 'self', script-src-elem 'none'",
+  );
+  assert.doesNotMatch(multiCsp, /'strict-dynamic'/);
+  assert.match(multiCsp, /frame-ancestors 'self'/);
+  assert.match(multiCsp, /style-src-attr 'self' 'unsafe-inline'/);
+  assert.match(multiCsp, /img-src 'self' data:/);
+  assert.match(multiCsp, /ws:\/\/\[::1\]:\*/);
+  assert.match(multiCsp, /script-src-elem 'self'/);
+
+  // 4. Port-443 --client-host matching & HTTPS origin scheme check
+  assert.equal(isAllowedHost('review.example.test', 4410, { clientShare: true, clientHost: 'review.example.test:443' }), true);
+  assert.equal(isAllowedOrigin('http://review.example.test', 'review.example.test', 4410, { clientShare: true, clientHost: 'review.example.test:443', https: true }), false);
+  assert.equal(isAllowedOrigin('https://review.example.test', 'review.example.test', 4410, { clientShare: true, clientHost: 'review.example.test:443', https: true }), true);
+
+  // 5. Encoded /_styleguide and /_emdash path blocking
+  for (const blocked of ['/_styleguide', '/_styleguide/', '/_STYLEGUIDE', '/%5fstyleguide', '/%5femdash/admin', '/_emdash/api/media/file/%2e%2e/%2e%2e/admin', '/_emdash%00']) {
+    assert.equal(isClientBlockedSitePath(blocked), true, `Expected ${blocked} to be blocked in client share`);
+  }
+  assert.equal(isClientBlockedSitePath('/_emdash/api/media/file/hero.webp'), false);
+
+  // 6. Live --client-share server behind strict-CSP upstream + Cloudflare headers
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'br-tunnel-adv-'));
+  const storePath = path.join(dir, 'comments.json');
+  const strictCsp = "default-src 'self'; script-src 'self' 'strict-dynamic' 'sha256-deadbeef'; style-src 'self' 'sha256-cafebabe'; style-src-attr 'none'; img-src 'self'; frame-ancestors 'none'; connect-src 'self'";
+  let upPort = 0;
+  const seenHeaders = [];
+  const upstream = createServer((req, res) => {
+    seenHeaders.push({
+      url: req.url,
+      origin: req.headers.origin,
+      referer: req.headers.referer,
+      forwarded: req.headers.forwarded,
+      cfVisitor: req.headers['cf-visitor'],
+    });
+    if (req.url === '/old-page') {
+      res.writeHead(301, { Location: `http://127.0.0.1:${upPort}/about/` });
+      res.end();
+      return;
+    }
+    if (req.url === '/missing-404') {
+      res.writeHead(404, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': strictCsp,
+        'x-frame-options': 'DENY',
+      });
+      res.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Missing</title></head><body><main><h1>404 Not Found</h1></main></body></html>');
+      return;
+    }
+    if (req.url === '/boom-500') {
+      res.writeHead(500, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': strictCsp,
+        'x-frame-options': 'DENY',
+      });
+      res.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><main><h1>500 Error</h1></main></body></html>');
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': strictCsp,
+      'x-frame-options': 'DENY',
+    });
+    res.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tunnel Home</title></head><body><main><h1>Tunnel Page</h1><p>Strict CSP enforced</p></main></body></html>');
+  });
+  let shareServer = null;
+  try {
+    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upPort = upstream.address().port;
+
+    const clientToken = 'tunnel-adv-token-9876';
+    shareServer = createReviewServer({
+      proxy: `http://127.0.0.1:${upPort}`,
+      routes: ['/', '/about', '/_styleguide'],
+      port: 0,
+      store: storePath,
+      noCapture: true,
+      clientShare: true,
+      clientToken,
+      clientHost: 'review.example.test:443',
+    });
+    await new Promise((resolve) => shareServer.once('listening', resolve));
+    const { port } = shareServer.address();
+    const rawReq = (method, reqPath, headers = {}, body = null) => new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('error', reject);
+      if (body !== null) req.write(typeof body === 'string' ? body : JSON.stringify(body));
+      req.end();
+    });
+    // Cross-site top-level link click from email/Slack/Notion succeeds with 302 + Secure; HttpOnly cookie (RFC 7239 quoted proto="https")
+    const crossNav = await rawReq('GET', `/__review/shell?token=${clientToken}`, {
+      Host: 'review.example.test',
+      'Sec-Fetch-Site': 'cross-site',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Dest': 'document',
+      Forwarded: 'proto="https";host=review.example.test',
+    });
+    assert.equal(crossNav.status, 302, 'Clicking a shared review link from external app must not 403');
+    const setCookie = String(crossNav.headers['set-cookie']?.[0] || '');
+    assert.match(setCookie, /\bHttpOnly\b/);
+    assert.match(setCookie, /\bSecure\b/);
+    const cookieHdr = setCookie.split(';')[0];
+
+    // Cross-site non-document fetch MUST still be 403
+    const crossApi = await rawReq('GET', '/__review/pages', {
+      Host: 'review.example.test',
+      Cookie: cookieHdr,
+      'Sec-Fetch-Site': 'cross-site',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Dest': 'empty',
+    });
+    assert.equal(crossApi.status, 403);
+
+    // Direct /_styleguide, encoded /%5fstyleguide, and --routes /_styleguide are blocked/filtered
+    for (const p of ['/_styleguide', '/_styleguide/', '/%5fstyleguide', '/%5femdash/admin']) {
+      const r = await rawReq('GET', p, { Host: 'review.example.test', Cookie: cookieHdr });
+      assert.equal(r.status, 403, `Expected 403 for direct ${p}, got ${r.status}`);
+    }
+    const pagesRes = await rawReq('GET', '/__review/pages', { Host: 'review.example.test', Cookie: cookieHdr });
+    assert.deepEqual(JSON.parse(pagesRes.body).pages, ['/', '/about']);
+
+    // Upstream loopback Location redirect rewrites to relative path, strips Forwarded/CF-Visitor, rewrites Referer
+    const redir = await rawReq('GET', '/old-page', {
+      Host: 'review.example.test',
+      Cookie: cookieHdr,
+      Referer: 'https://review.example.test/from',
+      Forwarded: 'proto="https";host=review.example.test',
+      'CF-Visitor': '{"scheme":"https"}',
+    });
+    assert.equal(redir.status, 301);
+    assert.equal(redir.headers.location, '/about/');
+    const lastUp = seenHeaders[seenHeaders.length - 1];
+    assert.equal(lastUp.forwarded, undefined);
+    assert.equal(lastUp.cfVisitor, undefined);
+    assert.equal(lastUp.referer, `http://127.0.0.1:${upPort}/from`);
+
+    // 404 and 500 HTML responses inject data-br-http-status, strip x-frame-options, and relax strict CSP
+    for (const [errPath, code] of [['/missing-404', 404], ['/boom-500', 500]]) {
+      const r = await rawReq('GET', errPath, { Host: 'review.example.test', Cookie: cookieHdr });
+      assert.equal(r.status, code);
+      assert.equal(r.headers['x-frame-options'], undefined);
+      assert.match(r.body, new RegExp(`data-br-http-status="${code}"`));
+    }
+
+    // Brute-force token attempts trigger 429 Too Many Requests + Retry-After
+    let hit429 = false;
+    for (let i = 0; i < 25; i++) {
+      const r = await rawReq('GET', '/__review/shell?token=wrong-token-' + i, {
+        Host: 'review.example.test',
+        'CF-Connecting-IP': '203.0.113.77',
+      });
+      if (r.status === 429) {
+        hit429 = true;
+        assert.ok(Number(r.headers['retry-after']) >= 1);
+        break;
+      }
+    }
+    assert.equal(hit429, true, 'Repeated failed token auth attempts must trigger 429');
+
+    // Browser CSP zero-violation verification in Chromium AND WebKit on 200, 404, and 500 pages
+    if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+      const pw = await import('@playwright/test');
+      for (const engineName of ['chromium', 'webkit']) {
+        if (!pw[engineName]) continue;
+        let browser;
+        try { browser = await pw[engineName].launch({ headless: true }); } catch { continue; }
+        try {
+          const context = await browser.newContext();
+          const page = await context.newPage();
+          const cspViolations = [];
+          const pageErrors = [];
+          page.on('pageerror', (err) => pageErrors.push(err.message));
+          await page.addInitScript(() => {
+            window.__cspViolations = [];
+            document.addEventListener('securitypolicyviolation', (e) => {
+              window.__cspViolations.push(`${e.violatedDirective}: ${e.blockedURI}`);
+            });
+          });
+          // Authenticate via loopback cookie exchange first (domcontentloaded because /__review/events keeps SSE open)
+          await page.goto(`http://127.0.0.1:${port}/__review/shell?token=${clientToken}`, { waitUntil: 'domcontentloaded' });
+          await page.waitForTimeout(200);
+          for (const testRoute of ['/', '/missing-404', '/boom-500']) {
+            await page.goto(`http://127.0.0.1:${port}${testRoute}`, { waitUntil: 'domcontentloaded' });
+            await page.waitForTimeout(180);
+            const v = await page.evaluate(() => window.__cspViolations || []);
+            cspViolations.push(...v);
+          }
+          assert.deepEqual(cspViolations, [], `${engineName}: zero CSP violations across 200/404/500 routes`);
+          assert.deepEqual(pageErrors, [], `${engineName}: zero pageerrors across 200/404/500 routes`);
+          await context.close();
+        } finally {
+          await browser.close();
+        }
+      }
+    }
+  } finally {
+    shareServer?.closeAllConnections?.();
+    shareServer?.close?.();
     upstream.closeAllConnections?.();
     upstream.close();
     rmSync(dir, { recursive: true, force: true });

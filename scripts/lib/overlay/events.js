@@ -703,8 +703,12 @@
         }
         scheduleMotionInfo(true);
       };
+      let lastRouteUrl = `${window.location.pathname}${window.location.search}`;
+      let sawBeforeSwap = false;
       const onBeforeSwap = (rawEvent) => {
-        const nextRoot = rawEvent?.newDocument?.documentElement;
+        sawBeforeSwap = true;
+        const nextDoc = rawEvent?.newDocument;
+        const nextRoot = nextDoc?.documentElement;
         if (!nextRoot) return;
         if (this._tunerEdits && this._tunerEdits.size > 0) {
           for (const entry of this._tunerEdits.values()) {
@@ -722,10 +726,39 @@
         if (Math.abs((this.state?.motionSpeed ?? 1) - 1) > 0.005) {
           try { nextRoot.dataset.baselineMotionSpeed = String(this.state.motionSpeed); } catch {}
         }
+        // Carry active overlay stylesheets and shader preset into the incoming head/DOM before swap paints.
+        if (nextDoc?.head) {
+          for (const sel of ['#__br-mood', '#__br-reduced-motion', '#__br-focus-preview', 'style[data-baseline-review-pause]']) {
+            const existing = document.head?.querySelector(sel);
+            if (existing && !nextDoc.head.querySelector(sel)) {
+              try { nextDoc.head.appendChild(existing.cloneNode(true)); } catch {}
+            }
+          }
+        }
+        if (this._activeShaderPreset && nextDoc) {
+          for (const el of nextDoc.querySelectorAll('[data-shader-surface]')) {
+            if (el.dataset) {
+              if (!el.dataset.brInitialShaderPreset) {
+                el.dataset.brInitialShaderPreset = el.dataset.shaderPreset || 'caustics';
+              }
+              el.dataset.shaderPreset = this._activeShaderPreset;
+            }
+          }
+        }
       };
       const onRouteChange = () => {
+        const nextRouteUrl = `${window.location.pathname}${window.location.search}`;
+        const isActualRouteChange = sawBeforeSwap || nextRouteUrl !== lastRouteUrl;
+        sawBeforeSwap = false;
+        lastRouteUrl = nextRouteUrl;
         this.state.activeId = null;
         this._sectionSnapshot = null;
+        if (isActualRouteChange) {
+          this._recentErrors = [];
+          this._clsValue = 0;
+          try { this._clsObserver?.takeRecords?.(); } catch {}
+          this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 700;
+        }
         if (this.state.tuneTargetEl && !this.state.tuneTargetEl.isConnected) {
           this.state.tuneTargetEl = null;
         }
@@ -737,10 +770,12 @@
           }
         }
         this._reconcileFocalTarget?.();
-        this._cancelActiveCopyEdit(true);
-        this._setCopyMode(false);
-        this._setSendPopover(false);
-        this._closeComposer();
+        if (isActualRouteChange) {
+          this._cancelActiveCopyEdit(true);
+          this._setCopyMode(false);
+          this._setSendPopover(false);
+          this._closeComposer();
+        }
         let hadRootEdits = false;
         if (this._tunerEdits && this._tunerEdits.size > 0) {
           for (const [editKey, entry] of Array.from(this._tunerEdits.entries())) {
@@ -774,7 +809,7 @@
         if (this._focusRingsOn) {
           this._setStatePreview({ focusRings: true });
         }
-        if (this._stressPreset && this._stressPreset !== 'real') {
+        if (isActualRouteChange && this._stressPreset && this._stressPreset !== 'real') {
           try {
             const res = applyStressTransform(document, this._stressPreset, null);
             this._stressSnapshot = res.snapshot;

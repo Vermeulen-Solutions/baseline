@@ -380,12 +380,14 @@
       const nodes = connected.length === snapshotNodes.length && connected.length > 0
         ? connected
         : this._pageSectionNodes().filter((el) => el.isConnected);
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const rawMaxScroll = (document.documentElement?.scrollHeight || 0) - window.innerHeight;
       return nodes.map((el, idx) => {
         const ctx = sectionContextFor(el);
         const r = el.getBoundingClientRect();
         const topPx = Math.max(0, Math.round(r.top + window.scrollY));
-        const ratio = Math.max(0, Math.min(1, Math.round((topPx / maxScroll) * 1000) / 1000));
+        const ratio = rawMaxScroll > 0
+          ? Math.max(0, Math.min(1, Math.round((topPx / rawMaxScroll) * 1000) / 1000))
+          : 0;
         return {
           selector: ctx.sectionSelector || selectorFor(el),
           label: ctx.sectionLabel || `Section ${idx + 1}`,
@@ -404,9 +406,14 @@
 
     _postOutline() {
       if (!this._shellHosted || this._clientMode) return;
-      const isHidden = (el) => Boolean(
-        el.closest?.('baseline-review-overlay, astro-dev-toolbar, [hidden], [aria-hidden="true"]'),
-      );
+      const isHidden = (el) => {
+        if (el.closest?.('baseline-review-overlay, astro-dev-toolbar, [hidden], [aria-hidden="true"]')) return true;
+        for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          const cs = window.getComputedStyle(cur);
+          if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+        }
+        return false;
+      };
       const headings = [];
       for (const h of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
         if (isHidden(h)) continue;
@@ -433,7 +440,7 @@
     },
 
     _postMotionInfo(precomputedSections = null) {
-      if (!this._shellHosted) return;
+      if (!this._shellHosted || this._clientMode) return;
       if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
       const rootEl = document.documentElement;
       const cs = typeof window.getComputedStyle === 'function' && rootEl ? window.getComputedStyle(rootEl) : null;

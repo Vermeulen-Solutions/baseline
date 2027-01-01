@@ -878,6 +878,7 @@
         promoteByRemix.delete(targetRemixId);
         blindByRemix.delete(targetRemixId);
         if (variantPromoteBlock) variantPromoteBlock.checked = false;
+        if (remixCompareMode) setRemixCompareMode(false);
         if (action === 'keep' && targetKey) {
           activeRemixId = targetRemixId;
           activeVariantKey = targetKey;
@@ -887,7 +888,6 @@
           selectedByRemix.delete(targetRemixId);
           broadcastVariant(targetRemixId, null, { evictCache: true });
         }
-        if (remixCompareMode) setRemixCompareMode(false);
         await loadVariants();
         await loadNotes();
       }

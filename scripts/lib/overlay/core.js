@@ -611,9 +611,13 @@
       let scrollRaf = 0;
       let scrollDiagTimer = 0;
       const scheduleScrollDiagnostics = () => {
-        if (!this._shellHosted) return;
+        if (!this._shellHosted || this._clientMode) return;
+        if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
         clearTimeout(scrollDiagTimer);
-        scrollDiagTimer = window.setTimeout(() => this._runDiagnostics(), 350);
+        scrollDiagTimer = window.setTimeout(() => {
+          if (this._clientMode || window.innerWidth <= 0 || window.innerHeight <= 0) return;
+          this._runDiagnostics();
+        }, 350);
       };
       const onScroll = () => {
         scheduleScrollDiagnostics();
@@ -650,20 +654,25 @@
 
       let diagTimer = 0;
       const onResize = () => {
+        if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
         // Reset synthetic layout shift triggered when the host shell resizes or toggles Dual/Full panes.
         try { this._clsObserver?.takeRecords?.(); } catch {}
         this._clsValue = 0;
         this._clsIgnoreUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 700;
         this._lastDiagnosticsKey = '';
-        this._moodHeadBaselines = null;
-        this._moodSecBaselines = null;
-        if (this._lastMood) this._applyMood(this._lastMood);
-        if (this._guidesOn) this._renderGuides();
+        if (!this._clientMode) {
+          this._moodHeadBaselines = null;
+          this._moodSecBaselines = null;
+          if (this._lastMood) this._applyMood(this._lastMood);
+          if (this._guidesOn) this._renderGuides();
+        }
         this._postVariantRects();
         this._layoutFocalOverlay();
         this._layoutRemixHighlight();
         clearTimeout(diagTimer);
+        if (this._clientMode) return;
         diagTimer = window.setTimeout(() => {
+          if (this._clientMode || window.innerWidth <= 0 || window.innerHeight <= 0) return;
           this._runDiagnostics(true);
           if (this._shellHosted) {
             this._postMoodBaseline();

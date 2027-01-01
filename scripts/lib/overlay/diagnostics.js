@@ -218,10 +218,11 @@
         return { clipLeft, clipRight, clipTop, clipBottom, hasClipX, hasClipY, scrollableX, hasEllipsisAncestor, hasLineClampAncestor };
       };
 
-      const overflowPx = Math.max(0, Math.round(document.documentElement.scrollWidth - vw));
+      const docClientW = document.documentElement.clientWidth || vw;
+      const overflowPx = Math.max(0, Math.round(document.documentElement.scrollWidth - docClientW));
       if (overflowPx > 1) {
         let worstEl = null;
-        let worstRight = vw + 1;
+        let worstRight = docClientW + 1;
         for (const el of document.querySelectorAll('body *')) {
           if (el.closest('baseline-review-overlay, astro-dev-toolbar')) continue;
           const r = el.getBoundingClientRect();
@@ -241,13 +242,17 @@
         });
         stressIssues.push({ code: 'overflow', label: `Horizontal overflow +${overflowPx}px` });
       } else {
-        // Also catch unclipped section-level horizontal overflow hidden behind html/body overflow-x: clip
-        // while skipping intentionally clipped/scrollable wrappers, .bleed full-viewport bands, and transformed planes.
+        // Also catch unclipped horizontal overflow hidden behind html/body overflow-x: clip
+        // across header, footer, main blocks, and GSAP pin-spacers while skipping intentionally
+        // clipped/scrollable wrappers, .bleed full-viewport bands, and non-identity transformed planes.
         let clippedSectionCount = 0;
-        const docClientW = document.documentElement.clientWidth || vw;
         const scrollbarSlack = Math.max(0, vw - docClientW);
-        for (const sec of document.querySelectorAll('main > section')) {
-          if (clippedSectionCount >= 2 || isDiagHidden(sec)) continue;
+        const isNonIdentityTransform = (t) => Boolean(
+          t && t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)' && t !== 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)',
+        );
+        const blocks = document.querySelectorAll('header, footer, main > section, main > article, main > div, main > .pin-spacer > section');
+        for (const sec of blocks) {
+          if (clippedSectionCount >= 2 || isDiagHidden(sec) || sec.closest('baseline-review-overlay, astro-dev-toolbar')) continue;
           const scs = window.getComputedStyle(sec);
           if (scs.overflowX === 'auto' || scs.overflowX === 'scroll' || scs.overflowX === 'clip' || scs.overflowX === 'hidden') continue;
           const secIsBleed = sec.matches('.bleed, [data-bleed]');
@@ -255,29 +260,28 @@
           if (!secIsBleed && secOverflow <= 4) continue;
           if (secIsBleed && secOverflow <= scrollbarSlack + 4 && sec.scrollWidth <= vw + 4) continue;
           const secRect = sec.getBoundingClientRect();
-          const baseRightLimit = Math.max(secRect.right, vw) + 4;
+          const baseRightLimit = Math.min(Math.max(secRect.right, docClientW), vw) + 4;
           let culprit = null;
           let culpritOverflow = 0;
           for (const child of sec.querySelectorAll('*')) {
             if (child.closest('[data-z-plane], baseline-review-overlay, astro-dev-toolbar')) continue;
             if (isDiagHidden(child) || isMarqueeOrTicker(child)) continue;
             const ccs = window.getComputedStyle(child);
-            if (ccs.transform && ccs.transform !== 'none') continue;
+            if (isNonIdentityTransform(ccs.transform)) continue;
             const clip = clipBoundsFor(child);
             if (clip.scrollableX) continue;
             const cr = child.getBoundingClientRect();
             if (cr.width <= 0 || cr.height <= 0) continue;
             const bleedAnc = child.closest('.bleed, [data-bleed]');
-            const rightLimit = bleedAnc
-              ? Math.max(bleedAnc.getBoundingClientRect().right, vw) + 4
-              : baseRightLimit;
+            const rightLimit = bleedAnc ? vw + 4 : baseRightLimit;
             const visibleRight = clip.hasClipX ? Math.min(cr.right, clip.clipRight) : cr.right;
-            if (visibleRight > rightLimit) {
-              const over = Math.round(visibleRight - (rightLimit - 4));
-              if (over > culpritOverflow) {
-                culpritOverflow = over;
-                culprit = child;
-              }
+            const visibleLeft = clip.hasClipX ? Math.max(cr.left, clip.clipLeft) : cr.left;
+            const overRight = visibleRight > rightLimit ? Math.round(visibleRight - (rightLimit - 4)) : 0;
+            const overLeft = !bleedAnc && visibleLeft < -4 ? Math.round(-visibleLeft) : 0;
+            const over = Math.max(overRight, overLeft);
+            if (over > culpritOverflow) {
+              culpritOverflow = over;
+              culprit = child;
             }
           }
           if (culprit && culpritOverflow > 4) {

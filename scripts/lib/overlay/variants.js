@@ -544,6 +544,7 @@
             return this._notify('Variant load failed');
           }
           bundle = await res.json();
+          if (this._variantApplyByRemix?.get(remixId) !== applySeq) return;
           this._variantCache.set(cacheKey, bundle);
         } catch {
           this._postToShell({ type: 'baseline-review:variant-status', remixId, missing: true });
