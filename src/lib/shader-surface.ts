@@ -373,27 +373,65 @@ function parseOklchDirect(str: string): [number, number, number] | null {
   return [linearToSrgb(rLin), linearToSrgb(gLin), linearToSrgb(bLin)];
 }
 
+function srgbToLinear(c: number): number {
+  const v = Math.min(1, Math.max(0, c));
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+function parseDisplayP3Direct(raw: string): [number, number, number] | null {
+  const m = /^color\(\s*display-p3\s+([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*([^)]+))?\s*\)$/i.exec(raw.trim());
+  if (!m) return null;
+  if (m[4] !== undefined) {
+    const aRaw = m[4].trim();
+    const aVal = aRaw.endsWith('%') ? Number.parseFloat(aRaw) / 100 : Number.parseFloat(aRaw);
+    if (Number.isFinite(aVal) && aVal <= 0) return null;
+  }
+  const parseChan = (t: string) => {
+    if (t.toLowerCase() === 'none') return 0;
+    const v = t.endsWith('%') ? Number.parseFloat(t) / 100 : Number.parseFloat(t);
+    return Number.isFinite(v) ? v : NaN;
+  };
+  const rp = parseChan(m[1]);
+  const gp = parseChan(m[2]);
+  const bp = parseChan(m[3]);
+  if (!Number.isFinite(rp) || !Number.isFinite(gp) || !Number.isFinite(bp)) return null;
+  const rLinP3 = srgbToLinear(rp);
+  const gLinP3 = srgbToLinear(gp);
+  const bLinP3 = srgbToLinear(bp);
+  const rLin = 1.2249401 * rLinP3 - 0.2249404 * gLinP3;
+  const gLin = -0.0420569 * rLinP3 + 1.0420571 * gLinP3;
+  const bLin = -0.0196376 * rLinP3 - 0.0786361 * gLinP3 + 1.0982735 * bLinP3;
+  return [linearToSrgb(rLin), linearToSrgb(gLin), linearToSrgb(bLin)];
+}
+
 function parseCssColorDirect(raw: string): [number, number, number] | null {
   const str = String(raw || '').trim();
-  if (!str) return null;
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(str);
+  if (!str || str.toLowerCase() === 'transparent') return null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(str);
   if (hex) {
     const h = hex[1];
-    if (h.length === 3) {
+    if (h.length === 3 || h.length === 4) {
+      if (h.length === 4 && Number.parseInt(h[3] + h[3], 16) === 0) return null;
       return [
         Number.parseInt(h[0] + h[0], 16) / 255,
         Number.parseInt(h[1] + h[1], 16) / 255,
         Number.parseInt(h[2] + h[2], 16) / 255,
       ];
     }
+    if (h.length === 8 && Number.parseInt(h.slice(6, 8), 16) === 0) return null;
     return [
       Number.parseInt(h.slice(0, 2), 16) / 255,
       Number.parseInt(h.slice(2, 4), 16) / 255,
       Number.parseInt(h.slice(4, 6), 16) / 255,
     ];
   }
-  const rgb = /^rgba?\(\s*(-?\d+(?:\.\d+)?%?)[,\s]+(-?\d+(?:\.\d+)?%?)[,\s]+(-?\d+(?:\.\d+)?%?)/i.exec(str);
+  const rgb = /^rgba?\(\s*(-?(?:\d+(?:\.\d+)?|\.\d+)%?)[,\s]+(-?(?:\d+(?:\.\d+)?|\.\d+)%?)[,\s]+(-?(?:\d+(?:\.\d+)?|\.\d+)%?)(?:(?:\s*,\s*|\s*\/\s*)([^)]+))?\s*\)$/i.exec(str);
   if (rgb) {
+    if (rgb[4] !== undefined) {
+      const aRaw = rgb[4].trim();
+      const aVal = aRaw.endsWith('%') ? Number.parseFloat(aRaw) / 100 : Number.parseFloat(aRaw);
+      if (Number.isFinite(aVal) && aVal <= 0) return null;
+    }
     const chan = (token: string) => {
       const n = Number.parseFloat(token);
       const norm = token.endsWith('%') ? n / 100 : n / 255;
@@ -404,8 +442,13 @@ function parseCssColorDirect(raw: string): [number, number, number] | null {
   if (/^oklch\(/i.test(str)) {
     return parseOklchDirect(str);
   }
-  const oklab = /^oklab\(\s*([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*[^)]+)?\s*\)$/i.exec(str);
+  const oklab = /^oklab\(\s*([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*([^)]+))?\s*\)$/i.exec(str);
   if (oklab) {
+    if (oklab[4] !== undefined) {
+      const aRaw = oklab[4].trim();
+      const aVal = aRaw.endsWith('%') ? Number.parseFloat(aRaw) / 100 : Number.parseFloat(aRaw);
+      if (Number.isFinite(aVal) && aVal <= 0) return null;
+    }
     const parseL = (t: string) => (t.toLowerCase() === 'none' ? 0 : t.endsWith('%') ? Number.parseFloat(t) / 100 : Number.parseFloat(t));
     const parseAB = (t: string) => (t.toLowerCase() === 'none' ? 0 : t.endsWith('%') ? (Number.parseFloat(t) / 100) * 0.4 : Number.parseFloat(t));
     const L = Math.min(1, Math.max(0, parseL(oklab[1])));
@@ -423,8 +466,13 @@ function parseCssColorDirect(raw: string): [number, number, number] | null {
       ];
     }
   }
-  const srgbFn = /^color\(\s*srgb\s+([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*[^)]+)?\s*\)$/i.exec(str);
+  const srgbFn = /^color\(\s*srgb\s+([^\s/)]+)\s+([^\s/)]+)\s+([^\s/)]+)(?:\s*\/\s*([^)]+))?\s*\)$/i.exec(str);
   if (srgbFn) {
+    if (srgbFn[4] !== undefined) {
+      const aRaw = srgbFn[4].trim();
+      const aVal = aRaw.endsWith('%') ? Number.parseFloat(aRaw) / 100 : Number.parseFloat(aRaw);
+      if (Number.isFinite(aVal) && aVal <= 0) return null;
+    }
     const parseChan = (t: string) => {
       if (t.toLowerCase() === 'none') return 0;
       const v = t.endsWith('%') ? Number.parseFloat(t) / 100 : Number.parseFloat(t);
@@ -437,7 +485,7 @@ function parseCssColorDirect(raw: string): [number, number, number] | null {
 }
 
 export function parseCssRgbFallback(raw: string, fallback: readonly [number, number, number]): [number, number, number] {
-  const parsed = parseCssColorDirect(raw);
+  const parsed = parseCssColorDirect(raw) ?? parseDisplayP3Direct(raw);
   return parsed ?? [fallback[0], fallback[1], fallback[2]];
 }
 
@@ -455,7 +503,7 @@ export function resolveTokenRgb(
   const cssValue = trimmed.startsWith('--')
     ? window.getComputedStyle(element).getPropertyValue(trimmed).trim()
     : trimmed;
-  if (!cssValue) return [fallback[0], fallback[1], fallback[2]];
+  if (!cssValue || cssValue.toLowerCase() === 'transparent') return [fallback[0], fallback[1], fallback[2]];
 
   const direct = parseCssColorDirect(cssValue);
   if (direct) return direct;
@@ -510,6 +558,7 @@ export function resolveTokenRgb(
     probeCtx.clearRect(0, 0, 1, 1);
     probeCtx.fillRect(0, 0, 1, 1);
     const px = probeCtx.getImageData(0, 0, 1, 1).data;
+    if (px[3] === 0) return [fallback[0], fallback[1], fallback[2]];
     return [px[0] / 255, px[1] / 255, px[2] / 255];
   } catch {
     return parseCssRgbFallback(canvasCandidate, fallback);
@@ -598,23 +647,57 @@ type PersistedCanvas = HTMLCanvasElement & {
 
 interface LiveContextEntry {
   isInView: () => boolean;
+  distanceFromViewport: () => number;
   hibernate: () => void;
 }
 
+interface RecycledCanvasEntry {
+  canvas: PersistedCanvas;
+  gl: WebGLRenderingContext | WebGL2RenderingContext;
+  isWebgl2: boolean;
+}
+
 const liveNonPersistedEntries: LiveContextEntry[] = [];
+const livePersistedStates = new Set<PersistedGpuState>();
+const recycledCanvasPool: RecycledCanvasEntry[] = [];
 const MAX_LIVE_NON_PERSISTED_CONTEXTS = 8;
 const HARD_MAX_LIVE_CONTEXTS = 12;
+const VIEWPORT_MARGIN_PX = 240;
+
+function popRecycledCanvas(needs300: boolean): RecycledCanvasEntry | null {
+  for (let i = recycledCanvasPool.length - 1; i >= 0; i -= 1) {
+    const entry = recycledCanvasPool[i];
+    let lost = false;
+    try {
+      lost = Boolean(typeof entry.gl.isContextLost === 'function' && entry.gl.isContextLost());
+    } catch {
+      lost = true;
+    }
+    if (lost) {
+      recycledCanvasPool.splice(i, 1);
+      continue;
+    }
+    if (needs300 && !entry.isWebgl2) continue;
+    recycledCanvasPool.splice(i, 1);
+    return entry;
+  }
+  return null;
+}
 
 function removeLiveEntry(entry: LiveContextEntry): void {
   const idx = liveNonPersistedEntries.indexOf(entry);
   if (idx >= 0) liveNonPersistedEntries.splice(idx, 1);
 }
 
-function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry): void {
-  if (liveNonPersistedEntries.length < MAX_LIVE_NON_PERSISTED_CONTEXTS) return;
+function totalLiveContextCount(): number {
+  return liveNonPersistedEntries.length + livePersistedStates.size;
+}
+
+function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry, incomingVisible = false): void {
+  if (totalLiveContextCount() < MAX_LIVE_NON_PERSISTED_CONTEXTS) return;
   for (
     let i = 0;
-    i < liveNonPersistedEntries.length && liveNonPersistedEntries.length >= MAX_LIVE_NON_PERSISTED_CONTEXTS;
+    i < liveNonPersistedEntries.length && totalLiveContextCount() >= MAX_LIVE_NON_PERSISTED_CONTEXTS;
     i += 1
   ) {
     const cand = liveNonPersistedEntries[i];
@@ -623,6 +706,24 @@ function evictOffscreenContextsIfNeeded(keep?: LiveContextEntry): void {
       i -= 1;
       cand.hibernate();
     }
+  }
+  // If still at the hard WebGL context ceiling and an on-screen stage needs a slot,
+  // evict the furthest non-persisted context so visible stages never starve.
+  while (incomingVisible && totalLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS && liveNonPersistedEntries.length > 0) {
+    let victimIdx = -1;
+    let maxDist = -1;
+    for (let i = 0; i < liveNonPersistedEntries.length; i += 1) {
+      const cand = liveNonPersistedEntries[i];
+      if (cand === keep) continue;
+      const dist = cand.distanceFromViewport();
+      if (dist > maxDist) {
+        maxDist = dist;
+        victimIdx = i;
+      }
+    }
+    if (victimIdx < 0) break;
+    const [victim] = liveNonPersistedEntries.splice(victimIdx, 1);
+    victim.hibernate();
   }
 }
 
@@ -800,9 +901,19 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const isNearViewport = (): boolean => {
     if (typeof host.getBoundingClientRect !== 'function') return true;
     const r = host.getBoundingClientRect();
-    if (!r || (r.width <= 0 && r.height <= 0)) return true;
+    if (!r) return true;
+    if (r.width <= 0 && r.height <= 0) return false;
     const vh = (typeof window !== 'undefined' && Number(window.innerHeight)) || 900;
-    return r.bottom >= -320 && r.top <= vh + 320;
+    return r.bottom >= -VIEWPORT_MARGIN_PX && r.top <= vh + VIEWPORT_MARGIN_PX;
+  };
+
+  const distanceFromViewport = (): number => {
+    if (typeof host.getBoundingClientRect !== 'function') return 0;
+    const r = host.getBoundingClientRect();
+    if (!r || (r.width <= 0 && r.height <= 0)) return Number.POSITIVE_INFINITY;
+    const vh = (typeof window !== 'undefined' && Number(window.innerHeight)) || 900;
+    const center = (r.top + r.bottom) * 0.5;
+    return Math.abs(center - vh * 0.5);
   };
 
   const initialPersisted = options.persist ? canvas.__baselineShaderState : undefined;
@@ -824,6 +935,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   let inView = !canDeferOffscreen || isNearViewport();
   let contextLost = false;
   let contextLostAt = 0;
+  let contextLostTimer: ReturnType<typeof setTimeout> | null = null;
   let hostDetached = false;
   let liveReduced = Boolean(reducedMotion);
   let externallyPaused = Boolean(document.documentElement?.dataset?.baselineMotionPaused === 'true');
@@ -918,19 +1030,19 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
           const scrollEl = typeof document !== 'undefined' ? document.documentElement : null;
           const scrollH = Number(scrollEl?.scrollHeight);
           const sy = Number(window.scrollY) || 0;
-          const maxScroll = Number.isFinite(scrollH) && scrollH > vh ? scrollH - vh : null;
+          const maxScroll = Number.isFinite(scrollH) ? Math.max(0, scrollH - vh) : null;
           const minReachableTop = maxScroll !== null ? rect.top + sy - maxScroll : null;
           if (hasImage) {
             const startY = vh * 1.02;
             const endY =
               minReachableTop !== null
-                ? Math.min(startY - 24, Math.max(vh * 0.42, minReachableTop + 4))
+                ? Math.min(startY - 1, Math.max(vh * 0.42, minReachableTop + 4))
                 : vh * 0.42;
             resolvedWipeProgress = Math.min(1, Math.max(0, (startY - rect.top) / Math.max(1, startY - endY)));
           } else {
             const spanEndTop =
               minReachableTop !== null
-                ? Math.min(vh * 0.65, Math.max(-rect.height, minReachableTop))
+                ? Math.min(vh - 1, Math.max(-rect.height, minReachableTop + 4))
                 : -rect.height;
             resolvedWipeProgress = Math.min(1, Math.max(0, (vh - rect.top) / Math.max(1, vh - spanEndTop)));
           }
@@ -938,13 +1050,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       }
     }
 
-    gpu.elapsed += dtSec * effectiveSpeed;
-    gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
-    gpu.ptrY += (targetPtrY - gpu.ptrY) * 0.08;
-    ptrVelocity += (targetPtrVel - ptrVelocity) * 0.14;
-    targetPtrVel *= 0.88;
-    velocity += (targetVelocity - velocity) * 0.12;
-    targetVelocity *= 0.92;
+    if (dtSec > 0) {
+      gpu.elapsed += dtSec * effectiveSpeed;
+      gpu.ptrX += (targetPtrX - gpu.ptrX) * 0.08;
+      gpu.ptrY += (targetPtrY - gpu.ptrY) * 0.08;
+      ptrVelocity += (targetPtrVel - ptrVelocity) * 0.14;
+      targetPtrVel *= 0.88;
+      velocity += (targetVelocity - velocity) * 0.12;
+      targetVelocity *= 0.92;
+    }
 
     const effectiveTime = Number.isFinite(overrides?.time) ? Number(overrides!.time) : gpu.elapsed;
     const effectiveScroll = Number.isFinite(overrides?.scroll) ? Number(overrides!.scroll) : scrollProgress;
@@ -1099,6 +1213,14 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   };
 
   let updateLoop: () => void = () => {};
+  let scheduleContextRecovery: () => void = () => {};
+
+  const clearContextLostTimer = () => {
+    if (contextLostTimer !== null) {
+      clearTimeout(contextLostTimer);
+      contextLostTimer = null;
+    }
+  };
 
   const bindCanvasContextListeners = (targetCanvas: PersistedCanvas) => {
     canvasListenerController?.abort();
@@ -1119,12 +1241,14 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         delete host.dataset.shaderTextureReady;
         delete host.dataset.shaderReady;
         updateLoop();
+        scheduleContextRecovery();
       },
       { signal: ctrl.signal },
     );
     targetCanvas.addEventListener(
       'webglcontextrestored',
       () => {
+        clearContextLostTimer();
         if (!gpu || gpu.disposed || hostDetached) return;
         contextLost = false;
         contextLostAt = 0;
@@ -1142,9 +1266,15 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     );
   };
 
-  const releaseGlState = (state: PersistedGpuState, targetCanvas: PersistedCanvas, detachObservers: boolean) => {
+  const releaseGlState = (
+    state: PersistedGpuState,
+    targetCanvas: PersistedCanvas,
+    detachObservers: boolean,
+    recycleForPool = false,
+  ) => {
     if (state.disposed) return;
     state.disposed = true;
+    livePersistedStates.delete(state);
     if (detachObservers) {
       state.detachHost?.();
     }
@@ -1166,7 +1296,9 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     } catch {
       lost = true;
     }
-    if (!lost) {
+    if (lost) {
+      targetCanvas.__baselineNeedsFreshCanvas = true;
+    } else {
       if (state.compiled) {
         state.gl.deleteProgram(state.compiled.program);
         state.gl.deleteShader(state.compiled.vs);
@@ -1178,15 +1310,37 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       if (state.texture && typeof state.gl.deleteTexture === 'function') {
         state.gl.deleteTexture(state.texture);
       }
-      try {
-        if (typeof state.gl.getExtension === 'function') {
-          const loseExt = state.gl.getExtension('WEBGL_lose_context') as LoseContextExt | null;
-          if (loseExt?.loseContext) {
-            targetCanvas.__baselineScriptLostExt = loseExt;
-            loseExt.loseContext();
+      const canRecycleDomCanvas =
+        recycleForPool &&
+        !targetCanvas.__baselineNeedsFreshCanvas &&
+        typeof Element !== 'undefined' &&
+        targetCanvas instanceof Element &&
+        Boolean(targetCanvas.parentNode) &&
+        typeof targetCanvas.cloneNode === 'function' &&
+        typeof targetCanvas.replaceWith === 'function' &&
+        recycledCanvasPool.length < MAX_LIVE_NON_PERSISTED_CONTEXTS;
+      if (canRecycleDomCanvas) {
+        const placeholder = targetCanvas.cloneNode(false) as PersistedCanvas;
+        delete placeholder.__baselineShaderState;
+        delete placeholder.__baselineScriptLostExt;
+        delete placeholder.__baselineNeedsFreshCanvas;
+        targetCanvas.replaceWith(placeholder);
+        canvas = placeholder;
+        const isWebgl2 =
+          typeof WebGL2RenderingContext !== 'undefined' && state.gl instanceof WebGL2RenderingContext;
+        recycledCanvasPool.push({ canvas: targetCanvas, gl: state.gl, isWebgl2 });
+      } else {
+        try {
+          const stillAlive = !(typeof state.gl.isContextLost === 'function' && state.gl.isContextLost());
+          if (stillAlive && typeof state.gl.getExtension === 'function') {
+            const loseExt = state.gl.getExtension('WEBGL_lose_context') as LoseContextExt | null;
+            if (loseExt?.loseContext) {
+              targetCanvas.__baselineScriptLostExt = loseExt;
+              loseExt.loseContext();
+            }
           }
-        }
-      } catch { /* ignore extension teardown errors */ }
+        } catch { /* ignore extension teardown errors */ }
+      }
     }
     state.compiled = null;
     state.buffer = null;
@@ -1197,8 +1351,10 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const liveEntry: LiveContextEntry = {
     isInView: () => (canDeferOffscreen ? isNearViewport() : inView),
+    distanceFromViewport,
     hibernate: () => {
       if (options.persist || !gpu || gpu.disposed) return;
+      clearContextLostTimer();
       removeLiveEntry(liveEntry);
       savedElapsed = gpu.elapsed;
       savedPtrX = gpu.ptrX;
@@ -1206,10 +1362,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       canvasListenerController?.abort();
       canvasListenerController = null;
       const prev = gpu;
+      const prevCanvas = canvas;
       gpu = undefined;
       contextLost = false;
       contextLostAt = 0;
-      releaseGlState(prev, canvas, false);
+      releaseGlState(prev, prevCanvas, false, true);
       updateLoop();
     },
   };
@@ -1217,11 +1374,25 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const ensureGpu = (): boolean => {
     if (hostDetached || (liveReduced && hasImage)) return false;
     if (gpu && !gpu.disposed) {
-      if (contextLost && !options.persist) {
+      if (contextLost) {
         const nowTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
         if (canvas.__baselineNeedsFreshCanvas || nowTs - contextLostAt >= 200) {
           canvas.__baselineNeedsFreshCanvas = true;
-          liveEntry.hibernate();
+          if (options.persist) {
+            clearContextLostTimer();
+            savedElapsed = gpu.elapsed;
+            savedPtrX = gpu.ptrX;
+            savedPtrY = gpu.ptrY;
+            canvasListenerController?.abort();
+            canvasListenerController = null;
+            const prev = gpu;
+            gpu = undefined;
+            contextLost = false;
+            contextLostAt = 0;
+            releaseGlState(prev, canvas, false);
+          } else {
+            liveEntry.hibernate();
+          }
         } else {
           return true;
         }
@@ -1234,6 +1405,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     const existingPersisted = options.persist ? canvas.__baselineShaderState : undefined;
     if (existingPersisted && !existingPersisted.disposed) {
       gpu = existingPersisted;
+      livePersistedStates.add(gpu);
       gpu.detachHost?.();
       gpu.detachHost = detachHostFn;
       gpu.hostRef = host;
@@ -1299,7 +1471,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
             resetToFallbackPixelTexture(gpu.gl, gpu);
           }
         }
-        if (sameFrag) setupGeometry();
+        setupGeometry();
       }
       bindCanvasContextListeners(canvas);
       syncSize();
@@ -1308,13 +1480,33 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       return true;
     }
 
-    if (!options.persist) {
-      evictOffscreenContextsIfNeeded(liveEntry);
-      if (liveNonPersistedEntries.length >= HARD_MAX_LIVE_CONTEXTS) {
-        return false;
+    const incomingVisible = options.persist || !canDeferOffscreen || isNearViewport();
+    evictOffscreenContextsIfNeeded(liveEntry, incomingVisible);
+    if (!options.persist && totalLiveContextCount() >= HARD_MAX_LIVE_CONTEXTS) {
+      return false;
+    }
+    let recycled: RecycledCanvasEntry | null = null;
+    if (
+      !options.persist &&
+      typeof Element !== 'undefined' &&
+      canvas instanceof Element &&
+      Boolean(canvas.parentNode) &&
+      typeof canvas.replaceWith === 'function'
+    ) {
+      recycled = popRecycledCanvas(needs300);
+      if (recycled) {
+        // Preserve host-specific attributes (e.g. class, aria-hidden) on the recycled canvas.
+        recycled.canvas.className = canvas.className;
+        const ariaHidden = canvas.getAttribute('aria-hidden');
+        if (ariaHidden !== null) recycled.canvas.setAttribute('aria-hidden', ariaHidden);
+        delete recycled.canvas.__baselineShaderState;
+        delete recycled.canvas.__baselineScriptLostExt;
+        delete recycled.canvas.__baselineNeedsFreshCanvas;
+        canvas.replaceWith(recycled.canvas);
+        canvas = recycled.canvas;
       }
     }
-    if (canvas.__baselineScriptLostExt || canvas.__baselineNeedsFreshCanvas) {
+    if (!recycled && (canvas.__baselineScriptLostExt || canvas.__baselineNeedsFreshCanvas)) {
       if (typeof canvas.cloneNode === 'function' && typeof canvas.replaceWith === 'function') {
         const fresh = canvas.cloneNode(false) as PersistedCanvas;
         delete fresh.__baselineShaderState;
@@ -1340,6 +1532,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       preserveDrawingBuffer: true,
     };
     const gl =
+      recycled?.gl ||
       (activeCanvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null) ||
       (!needs300 ? (activeCanvas.getContext('webgl', attrs) as WebGLRenderingContext | null) : null);
     if (!gl) return false;
@@ -1385,6 +1578,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     gpu = state;
     if (options.persist) {
       activeCanvas.__baselineShaderState = state;
+      livePersistedStates.add(state);
     } else {
       removeLiveEntry(liveEntry);
       liveNonPersistedEntries.push(liveEntry);
@@ -1397,9 +1591,22 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     return true;
   };
 
+  scheduleContextRecovery = () => {
+    clearContextLostTimer();
+    if (hostDetached || !contextLost || typeof setTimeout !== 'function') return;
+    if (canDeferOffscreen && !isNearViewport()) return;
+    contextLostTimer = setTimeout(() => {
+      contextLostTimer = null;
+      if (hostDetached || !contextLost) return;
+      if (canDeferOffscreen && !isNearViewport()) return;
+      canvas.__baselineNeedsFreshCanvas = true;
+      if (ensureGpu() && !rafId) drawFrame(0);
+      updateLoop();
+    }, 240);
+  };
+
   if (inView && !(liveReduced && hasImage)) {
-    if (!ensureGpu()) return () => {};
-    drawFrame(0);
+    if (ensureGpu()) drawFrame(0);
   }
 
   const onShaderRedraw = (event?: Event) => {
@@ -1473,6 +1680,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       'abort',
       () => {
         removeLiveEntry(liveEntry);
+        detachHostFn?.();
         gpu?.disposeGpu();
       },
       { once: true },
@@ -1492,6 +1700,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   window.addEventListener(
     'pointermove',
     (event: PointerEvent) => {
+      if (hostDetached || !inView || liveReduced || externallyPaused || !gpu || gpu.disposed) return;
       const rect = host.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const nextX = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
@@ -1515,9 +1724,13 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         if (Number.isFinite(detail.velocity)) targetVelocity = Number(detail.velocity);
         if (Number.isFinite(detail.progress)) scrollProgress = Number(detail.progress);
       }
-      if ((!gpu || gpu.disposed || (contextLost && !options.persist)) && isNearViewport()) {
+      const near = isNearViewport();
+      if ((!gpu || gpu.disposed || contextLost) && near) {
         inView = true;
         if (ensureGpu() && !rafId) drawFrame(0);
+        updateLoop();
+      } else if (canDeferOffscreen && inView && !near) {
+        inView = false;
         updateLoop();
       }
     },
@@ -1530,9 +1743,13 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
     () => {
       const smooth = (window as Window & { smoothScroll?: { isStopped?: boolean } }).smoothScroll;
       if (sawLenis && smooth && !smooth.isStopped) return;
-      if ((!gpu || gpu.disposed || (contextLost && !options.persist)) && isNearViewport()) {
+      const near = isNearViewport();
+      if ((!gpu || gpu.disposed || contextLost) && near) {
         inView = true;
         if (ensureGpu() && !rafId) drawFrame(0);
+        updateLoop();
+      } else if (canDeferOffscreen && inView && !near) {
+        inView = false;
         updateLoop();
       }
       if (liveReduced) return;
@@ -1587,7 +1804,11 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
         delete host.dataset.shaderTextureReady;
         host.dataset.shaderReduced = 'static';
       }
-      updateLoop();
+      if (!options.persist && gpu && !gpu.disposed) {
+        liveEntry.hibernate();
+      } else {
+        updateLoop();
+      }
       return;
     }
     if (host.dataset) {
@@ -1621,7 +1842,8 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
       rmMedia.addEventListener?.(
         'change',
         () => {
-          applyReducedMotionState(Boolean(readShellReducedMotion() || rmMedia.matches));
+          const baseReduced = options.reducedMotion !== undefined ? Boolean(options.reducedMotion) : rmMedia.matches;
+          applyReducedMotionState(Boolean(readShellReducedMotion() || baseReduced));
         },
         { signal: activeSignal },
       );
@@ -1630,7 +1852,16 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
 
   const resizeObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => {
-        if (!gpu || gpu.disposed) return;
+        if (hostDetached) return;
+        const near = !canDeferOffscreen || isNearViewport();
+        if (!gpu || gpu.disposed) {
+          if (near && !(liveReduced && hasImage)) {
+            inView = true;
+            if (ensureGpu() && !rafId) drawFrame(0);
+            updateLoop();
+          }
+          return;
+        }
         const changed = syncSize();
         syncPosterTexture();
         if (changed && !rafId) drawFrame(0);
@@ -1710,6 +1941,7 @@ export function mountShaderSurface(host: HTMLElement, options: ShaderSurfaceOpti
   const detachHost = () => {
     if (hostDetached) return;
     hostDetached = true;
+    clearContextLostTimer();
     localController.abort();
     canvasListenerController?.abort();
     canvasListenerController = null;

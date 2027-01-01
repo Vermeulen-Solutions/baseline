@@ -650,3 +650,35 @@ export function evaluateCanvasPatchContrast({
   return { skipped: false, ratio: ratios[idx], minRatio: ratios[0], maxRatio: ratios[ratios.length - 1] };
 }
 
+// Evaluates WCAG 2 contrast across one or more timeline phases (`patchSets`: array of patch arrays).
+// Returns the lowest (worst-case) 10th-percentile ratio across all sampled phases so time-varying
+// shaders that pass at t=0 cannot hide bright low-contrast flashes at non-zero phases.
+export function evaluateCanvasPhaseContrast({
+  patchSets,
+  ink,
+  fgLayers = [],
+  canvasCssBg = [0, 0, 0, 0],
+  canvasOpacity = 1,
+  underGround = [255, 255, 255, 1],
+} = {}) {
+  if (!Array.isArray(patchSets) || !patchSets.length) return { skipped: true };
+  let worst = null;
+  let worstPhase = 0;
+  for (let i = 0; i < patchSets.length; i++) {
+    const res = evaluateCanvasPatchContrast({
+      patches: patchSets[i],
+      ink,
+      fgLayers,
+      canvasCssBg,
+      canvasOpacity,
+      underGround,
+    });
+    if (res.skipped) return { skipped: true };
+    if (!worst || res.ratio < worst.ratio) {
+      worst = res;
+      worstPhase = i;
+    }
+  }
+  return worst ? { ...worst, worstPhase, phases: patchSets.length } : { skipped: true };
+}
+

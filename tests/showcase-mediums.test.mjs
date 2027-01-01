@@ -1211,6 +1211,14 @@ test('ShaderSurface parses WebKit color(srgb ...), oklab(...), var(--token) Canv
     assert.notEqual(extra1._canvas, deadCanvas, 'permanently evicted canvas is replaced with a fresh <canvas>');
     assert.equal(extra1.dataset.shaderReady, 'true', 're-entering stage recovers WebGL rendering after permanent browser eviction');
 
+    // 4. Direct Display-P3 fallback & transparent fallback guard
+    const p3Fallback = parseCssRgbFallback('color(display-p3 1 0 0)', [0, 0, 0]);
+    assert.ok(p3Fallback[0] > 0.95 && p3Fallback[1] === 0 && p3Fallback[2] === 0, `expected Display-P3 red to map cleanly to sRGB, got ${JSON.stringify(p3Fallback)}`);
+    const transparentFallback = parseCssRgbFallback('transparent', [0.2, 0.3, 0.4]);
+    assert.deepEqual(transparentFallback, [0.2, 0.3, 0.4]);
+    const zeroAlphaFallback = parseCssRgbFallback('#11223300', [0.2, 0.3, 0.4]);
+    assert.deepEqual(zeroAlphaFallback, [0.2, 0.3, 0.4]);
+
     for (const fn of cleanups) fn();
   } finally {
     globalThis.window = prevWin;
@@ -1220,3 +1228,203 @@ test('ShaderSurface parses WebKit color(srgb ...), oklab(...), var(--token) Canv
     globalThis.Element = prevEl;
   }
 });
+
+if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
+  test('Multi-engine stress (Chromium, Firefox, WebKit): 22 ShaderSurface blocks across all 9 presets (with/without photos, hidden 0x0, LRU eviction, browser-evicted recovery, Display-P3/oklab/srgb, bottom-of-page wipe)', { timeout: 120000 }, async () => {
+    const pw = await import('@playwright/test');
+    const ts = (await import('typescript')).default;
+    const shaderTs = readFileSync(new URL('../src/lib/shader-surface.ts', import.meta.url), 'utf8');
+    const shaderJs = ts
+      .transpileModule(shaderTs, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
+      .outputText.replace(/export\s*\{[^}]*\};?/g, '').replace(/export\s+/g, '');
+    const photoDataUri =
+      'data:image/svg+xml,' +
+      encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="#c86b3a"/><circle cx="48" cy="32" r="20" fill="#f2d6a2"/></svg>');
+
+    let ranEngines = 0;
+    for (const engineName of ['chromium', 'firefox', 'webkit']) {
+      if (!pw[engineName]) continue;
+      let browser;
+      try {
+        browser = await pw[engineName].launch({ headless: true });
+      } catch {
+        continue;
+      }
+      ranEngines += 1;
+      try {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+        page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+        await page.setContent(`<!doctype html>
+          <html lang="en"><head><style>
+            :root {
+              --tok-oklab: oklab(0.65 0.12 0.08);
+              --tok-srgb: color(srgb 0.25 0.55 0.85);
+              --tok-p3: color(display-p3 0.82 0.42 0.22);
+            }
+            body { margin: 0; background: #0f121a; }
+            .stage { position: relative; width: 320px; height: 220px; margin: 40px 0; }
+            .stage canvas { width: 100%; height: 100%; display: block; }
+            .stage.hidden-stage { display: none; }
+            .bottom-wipe { position: relative; width: 100%; height: 160px; margin-top: 80px; }
+            .bottom-wipe canvas { width: 100%; height: 100%; display: block; }
+          </style></head><body>
+            <div id="grid"></div>
+          </body></html>`);
+
+        const result = await page.evaluate(async ({ code, photoUri }) => {
+          const fn = new Function(code + '\nreturn { mountShaderSurface, resolveTokenRgb, SHADER_PRESETS };');
+          const { mountShaderSurface, resolveTokenRgb, SHADER_PRESETS } = fn();
+          const SHADER_PRESET_NAMES = Object.keys(SHADER_PRESETS);
+          const grid = document.getElementById('grid');
+
+          // 1. Token resolution check in real browser engine (oklab, color(srgb), color(display-p3), transparent)
+          const tokOklab = resolveTokenRgb(grid, '--tok-oklab', [0, 0, 0]);
+          const tokSrgb = resolveTokenRgb(grid, '--tok-srgb', [0, 0, 0]);
+          const tokP3 = resolveTokenRgb(grid, '--tok-p3', [0, 0, 0]);
+          const tokTransparent = resolveTokenRgb(grid, 'transparent', [0.22, 0.33, 0.44]);
+
+          // 2. Mount 4 display:none (0x0) stages + 18 visible/tall-page stages across all 9 presets (with and without photos) + 1 bottom-of-page textureless wipe = 23 stages!
+          const hiddenHosts = [];
+          for (let i = 0; i < 4; i++) {
+            const h = document.createElement('div');
+            h.className = 'stage hidden-stage';
+            h.dataset.shaderSurface = '';
+            h.innerHTML = '<canvas class="shader-surface__canvas"></canvas>';
+            grid.appendChild(h);
+            hiddenHosts.push(h);
+            mountShaderSurface(h, { preset: SHADER_PRESET_NAMES[i % SHADER_PRESET_NAMES.length], reducedMotion: false });
+          }
+
+          const hosts = [];
+          for (let i = 0; i < 18; i++) {
+            const preset = SHADER_PRESET_NAMES[i % SHADER_PRESET_NAMES.length];
+            const withPhoto = i % 2 === 1;
+            const h = document.createElement('div');
+            h.className = 'stage';
+            h.dataset.shaderSurface = '';
+            h.dataset.shaderPreset = preset;
+            if (withPhoto) {
+              h.dataset.shaderHasImage = 'true';
+              h.innerHTML = '<div class="shader-surface__poster"><img src="' + photoUri + '" width="96" height="64"></div><canvas class="shader-surface__canvas"></canvas>';
+            } else {
+              h.innerHTML = '<canvas class="shader-surface__canvas"></canvas>';
+            }
+            grid.appendChild(h);
+            hosts.push({ host: h, preset, withPhoto });
+            mountShaderSurface(h, { preset, hasImage: withPhoto, reducedMotion: false });
+          }
+
+          // Bottom-of-page textureless wipe stage
+          const bottomWipe = document.createElement('div');
+          bottomWipe.className = 'bottom-wipe';
+          bottomWipe.dataset.shaderSurface = '';
+          bottomWipe.dataset.shaderPreset = 'wipe';
+          bottomWipe.innerHTML = '<canvas class="shader-surface__canvas"></canvas>';
+          grid.appendChild(bottomWipe);
+          let bottomWipeLastUniform = -1;
+          const origUniform1f = WebGL2RenderingContext.prototype.uniform1f;
+          const origUniform1f1 = WebGLRenderingContext.prototype.uniform1f;
+          const origGetUniform = WebGL2RenderingContext.prototype.getUniformLocation;
+          const origGetUniform1 = WebGLRenderingContext.prototype.getUniformLocation;
+          const wipeLocs = new WeakSet();
+          const wrapUniform = (proto, origGet, origSet) => {
+            proto.getUniformLocation = function (p, name) {
+              const loc = origGet.call(this, p, name);
+              if (loc && name === 'u_wipe_progress') wipeLocs.add(loc);
+              return loc;
+            };
+            proto.uniform1f = function (loc, val) {
+              if (loc && wipeLocs.has(loc) && this.canvas === bottomWipe.querySelector('canvas')) {
+                bottomWipeLastUniform = val;
+              }
+              return origSet.call(this, loc, val);
+            };
+          };
+          wrapUniform(WebGL2RenderingContext.prototype, origGetUniform, origUniform1f);
+          wrapUniform(WebGLRenderingContext.prototype, origGetUniform1, origUniform1f1);
+          mountShaderSurface(bottomWipe, {
+            preset: 'wipe',
+            colorA: '#0b0e14',
+            colorB: '#f4f0e8',
+            colorAccent: '#e2883c',
+            reducedMotion: false,
+          });
+
+          const waitRafs = (n = 3) => new Promise((resolve) => {
+            const step = (k) => (k <= 0 ? resolve() : requestAnimationFrame(() => step(k - 1)));
+            step(n);
+          });
+          await waitRafs(4);
+
+          const hiddenAllocated = hiddenHosts.filter((h) => h.dataset.shaderReady === 'true').length;
+
+          // Scroll all the way down through every stage, verify every visible stage hydrates & renders without exceeding 12 live contexts!
+          let peakLive = 0;
+          let everRendered = new Set();
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          for (let y = 0; y <= maxScroll; y += 360) {
+            window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+            window.dispatchEvent(new Event('scroll'));
+            await waitRafs(3);
+            const liveNow = hosts.filter(({ host }) => host.dataset.shaderReady === 'true').length + (bottomWipe.dataset.shaderReady === 'true' ? 1 : 0);
+            if (liveNow > peakLive) peakLive = liveNow;
+            for (let i = 0; i < hosts.length; i++) {
+              if (hosts[i].host.dataset.shaderReady === 'true') everRendered.add(i);
+            }
+          }
+          window.scrollTo({ top: maxScroll, left: 0, behavior: 'instant' });
+          window.dispatchEvent(new Event('scroll'));
+          await waitRafs(4);
+          window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { time: 0.2 } }));
+          await waitRafs(2);
+          const bottomWipeAtMaxScroll = bottomWipeLastUniform;
+
+          // Trigger synthetic permanent browser-evicted webglcontextlost on the currently visible bottomWipe stage
+          // and verify it auto-recovers via fresh <canvas> replacement within ~450ms while staying in view!
+          const beforeCanvas = bottomWipe.querySelector('canvas');
+          beforeCanvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+          await new Promise((r) => setTimeout(r, 420));
+          await waitRafs(3);
+          const afterCanvas = bottomWipe.querySelector('canvas');
+          const recoveredInView = afterCanvas !== beforeCanvas && bottomWipe.dataset.shaderReady === 'true';
+
+          // Restore prototype methods
+          WebGL2RenderingContext.prototype.uniform1f = origUniform1f;
+          WebGLRenderingContext.prototype.uniform1f = origUniform1f1;
+          WebGL2RenderingContext.prototype.getUniformLocation = origGetUniform;
+          WebGLRenderingContext.prototype.getUniformLocation = origGetUniform1;
+
+          return {
+            tokOklab,
+            tokSrgb,
+            tokP3,
+            tokTransparent,
+            hiddenAllocated,
+            peakLive,
+            renderedCount: everRendered.size,
+            totalVisibleStages: hosts.length,
+            bottomWipeAtMaxScroll,
+            recoveredInView,
+          };
+        }, { code: shaderJs, photoUri: photoDataUri });
+
+        assert.equal(result.hiddenAllocated, 0, `${engineName}: hidden 0x0 stages must not allocate WebGL contexts`);
+        assert.ok(result.peakLive <= 12, `${engineName}: live WebGL contexts must stay <= 12 (got ${result.peakLive})`);
+        assert.equal(result.renderedCount, result.totalVisibleStages, `${engineName}: all ${result.totalVisibleStages} stages across all 9 presets must render without pool starvation`);
+        assert.ok(result.bottomWipeAtMaxScroll >= 0.99, `${engineName}: bottom-of-page textureless wipe must reach 1.0 at maxScroll (got ${result.bottomWipeAtMaxScroll})`);
+        assert.equal(result.recoveredInView, true, `${engineName}: in-view browser-evicted context must auto-recover via fresh <canvas>`);
+        assert.ok(result.tokOklab[0] > 0.5, `${engineName}: oklab token resolved (${JSON.stringify(result.tokOklab)})`);
+        assert.ok(Math.abs(result.tokSrgb[0] - 0.25) < 0.03 && Math.abs(result.tokSrgb[2] - 0.85) < 0.03, `${engineName}: color(srgb) token resolved (${JSON.stringify(result.tokSrgb)})`);
+        assert.ok(result.tokP3[0] > 0.7 && result.tokP3[2] < 0.35, `${engineName}: color(display-p3) token resolved (${JSON.stringify(result.tokP3)})`);
+        assert.deepEqual(result.tokTransparent, [0.22, 0.33, 0.44], `${engineName}: transparent must fall back rather than solid black`);
+        assert.deepEqual(errors, [], `${engineName}: zero runtime errors under 23-stage stress (${errors.join('; ')})`);
+      } finally {
+        await browser.close();
+      }
+    }
+    assert.ok(ranEngines >= 1);
+  });
+}

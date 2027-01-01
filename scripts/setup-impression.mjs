@@ -37,7 +37,9 @@ export const MOTION_HEAD_ASTRO = `---
     try {
       const root = document.documentElement;
       if (root.dataset.motionReady === 'true') return;
-      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduced =
+        root.dataset.baselineReducedMotion === 'true' ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       const editing = new URLSearchParams(location.search).has('_edit');
       if (!reduced && !editing) root.classList.add('motion-prep');
     } catch {}
@@ -325,8 +327,12 @@ export function isEditMode(): boolean {
   return new URLSearchParams(window.location.search).has('_edit') || Boolean(document.getElementById('emdash-toolbar'));
 }
 
+function isShellReducedMotion(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.baselineReducedMotion === 'true';
+}
+
 function canTrackFinePointer(reduced = false): boolean {
-  if (reduced || typeof window === 'undefined' || isEditMode()) return false;
+  if (reduced || isShellReducedMotion() || typeof window === 'undefined' || isEditMode()) return false;
   if (typeof window.matchMedia !== 'function') return false;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -524,7 +530,7 @@ function resolveTarget(
 }
 
 function canRunScrollMotion(reduced = false): boolean {
-  if (reduced || typeof window === 'undefined' || typeof document === 'undefined' || isEditMode()) return false;
+  if (reduced || isShellReducedMotion() || typeof window === 'undefined' || typeof document === 'undefined' || isEditMode()) return false;
   if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     return false;
   }
@@ -977,9 +983,6 @@ export function teardownMotion(): void {
   }
 }
 
-const isShellReducedMotion = (): boolean =>
-  typeof document !== 'undefined' && document.documentElement.dataset.baselineReducedMotion === 'true';
-
 export function initMotion(options: { retune?: boolean } = {}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const isRetune = Boolean(options.retune);
@@ -1158,10 +1161,18 @@ export function initMotion(options: { retune?: boolean } = {}): void {
 
   currentDocumentMounted = true;
   if (isRetune && priorTimelineChildren) {
+    const retuneReduced =
+      isShellReducedMotion() ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (wasPaused) gsap.globalTimeline.paused(false);
-    for (const child of gsap.globalTimeline.getChildren(false, true, true)) {
-      if (!priorTimelineChildren.has(child) && !(child as gsap.core.Animation & { scrollTrigger?: unknown }).scrollTrigger) {
-        child.progress(1);
+    if (!retuneReduced) {
+      for (const child of gsap.globalTimeline.getChildren(false, true, true)) {
+        const anim = child as gsap.core.Animation & { scrollTrigger?: unknown; repeat?: () => number };
+        if (!priorTimelineChildren.has(child) && !anim.scrollTrigger) {
+          if (typeof anim.repeat === 'function' && anim.repeat() === -1) continue;
+          child.progress(1);
+        }
       }
     }
     window.smoothScroll?.scrollTo?.(savedScrollY, { immediate: true, force: true });
@@ -1877,13 +1888,13 @@ const titleId = \`\${id}-title\`;
 
     @media (prefers-reduced-motion: no-preference) {
       @supports (animation-timeline: view()) {
-        :root:not(:has(#emdash-toolbar)) .impression-scene {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene {
           block-size: 300svh;
           view-timeline-name: --impression-scene;
           view-timeline-axis: block;
         }
 
-        :root:not(:has(#emdash-toolbar)) .impression-scene__stage {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__stage {
           position: sticky;
           inset-block-start: 0;
           block-size: 100svh;
@@ -1892,7 +1903,7 @@ const titleId = \`\${id}-title\`;
           gap: 0;
         }
 
-        :root:not(:has(#emdash-toolbar)) .impression-scene__title {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__title {
           position: absolute;
           inset-block-start: calc(var(--header-height, 0px) + var(--spacing-content, 1.5rem));
           inset-inline-start: var(--spacing-container);
@@ -1901,10 +1912,10 @@ const titleId = \`\${id}-title\`;
           animation-timing-function: linear;
           animation-fill-mode: both;
           animation-timeline: --impression-scene;
-          animation-range: contain 88% exit 6%;
+          animation-range: contain 82% contain 100%;
         }
 
-        :root:not(:has(#emdash-toolbar)) .impression-scene__plate {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__plate {
           grid-area: 1 / 1;
           inline-size: 100%;
           block-size: 100%;
@@ -1915,20 +1926,20 @@ const titleId = \`\${id}-title\`;
           animation-timeline: --impression-scene;
         }
 
-        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="1"] {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__plate[data-plate="1"] {
           z-index: var(--z-layer-1, 1);
           animation-name: impression-plate-first;
           animation-range: contain 0% contain 26%;
         }
 
-        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="2"] {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__plate[data-plate="2"] {
           z-index: var(--z-layer-2, 2);
           animation-name: impression-plate-mid;
           animation-range: contain 28% contain 54%;
         }
 
         /* Non-overlapping ranges prevent brief double-caption collisions; plate 3 holds past 74%. */
-        :root:not(:has(#emdash-toolbar)) .impression-scene__plate[data-plate="3"] {
+        :root:not(:has(#emdash-toolbar)):not([data-baseline-reduced-motion="true"]) .impression-scene__plate[data-plate="3"] {
           z-index: var(--z-layer-3, 3);
           animation-name: impression-plate-last;
           animation-range: contain 56% contain 74%;

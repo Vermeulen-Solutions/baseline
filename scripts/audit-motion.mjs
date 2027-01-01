@@ -1383,6 +1383,7 @@ function installMotionCollector() {
   const isStaticShaderHost = (shaderHost) => {
     if (!shaderHost) return false;
     if (document.documentElement?.dataset?.baselineMotionPaused === 'true') return true;
+    if (document.documentElement?.dataset?.baselineReducedMotion === 'true') return true;
     if (shaderHost.dataset?.shaderReduced === 'static' || shaderHost.dataset?.shaderBypass === 'edit') return true;
     return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   };

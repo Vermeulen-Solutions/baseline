@@ -82,8 +82,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { msysToNative, reachableBase, restoreGitBashRoute } from './capture-routes.mjs';
 import { DEFAULT_BLANK_STDEV_THRESHOLD, analyzeScreenshotVariance } from './lib/blank-screen.mjs';
-import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
-export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
+import { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, evaluateCanvasPhaseContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine } from './lib/audit-ui-rules.mjs';
+export { DEFAULT_WIDTHS, DEFAULT_TEXT_SCALE, DEFAULT_SWEEP, parseSweep, mergeWidthRanges, shouldFlushBeforeReducedMotion, findRunningReducedMotion, isClippedByScrollAncestor, isHorizontalStripBox, parseTextScale, isContainerFittedDisplay, parseBreakpoints, autoWidths, objectPosition, coverCrop, decorationHits, emptyBands, BAND_STEP_FACTOR, BAND_FALLBACK_PX, bandThreshold, escapeCssIdent, findDeadArbitraryClasses, navWeightMismatch, controlMisalignment, collapsedFocusLeaks, tableProbeIssues, evaluateCanvasPatchContrast, evaluateCanvasPhaseContrast, parseSitemap, sampleRoutes, aggregate, buildNotChecked, formatReport, splitSelectors, hoverBases, countRows, progressLine, coversActionControl, hasWrappedNumberRects, hasMidWordBreakRects, cropJumpDistance } from './lib/audit-ui-rules.mjs';
 
 export function parseArgs(argv) {
   const out = { widths: DEFAULT_WIDTHS, autoWidths: false, samples: [], hide: [], edge: 8, badge: 3, maxHover: 80, tabs: 45, routes: [], textScale: parseTextScale(DEFAULT_TEXT_SCALE), contrast: false, crop: 15, band: null, sweep: null, reducedMotion: false, noscript: false, blankCheck: true };
@@ -346,31 +346,116 @@ function applyTextScale({ kind, factor }) {
 // color-mix) to sRGB and downsamples rendered <canvas> regions behind text lines into character-sized
 // patches. Text over an image, gradient, video or unmounted/tainted canvas is skipped (and returned
 // in `skipped`), and grounds painted by pseudo-elements or shadows are not seen.
-function contrastCheck({ scope } = {}) {
+function contrastCheck({ scope, refreshCanvas = false } = {}) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const sampleCanvas = document.createElement('canvas'); sampleCanvas.width = 12; sampleCanvas.height = 4;
-  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  let sampleCanvas = document.createElement('canvas'); sampleCanvas.width = 24; sampleCanvas.height = 8;
+  let sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  const resetSampleCanvas = () => {
+    sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = 24;
+    sampleCanvas.height = 8;
+    sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  };
   const rgba = c => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
   const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const sigOf = el => el.tagName.toLowerCase() + [...el.classList].slice(0, 2).map(c => '.' + c).join('');
   const styleCache = new Map();
   const csOf = el => { let s = styleCache.get(el); if (!s) { s = getComputedStyle(el); styleCache.set(el, s); } return s; };
+  const effectiveOpacity = (el, stopAt = null) => {
+    let op = 1;
+    for (let cur = el; cur && cur !== stopAt; cur = cur.parentElement) {
+      const s = csOf(cur);
+      if (s.display === 'none' || s.visibility === 'hidden') return 0;
+      const v = parseFloat(s.opacity);
+      if (Number.isFinite(v)) op *= Math.min(1, Math.max(0, v));
+      if (op <= 0) return 0;
+    }
+    return op;
+  };
+  const clippedBox = el => {
+    const r = el.getBoundingClientRect();
+    let left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const ps = csOf(p);
+      if (ps.overflowX !== 'visible' || ps.overflowY !== 'visible') {
+        const pr = p.getBoundingClientRect();
+        if (ps.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
+        if (ps.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+      }
+    }
+    return { left, right, top, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top), raw: r };
+  };
+  const hasNonAxisTransform = el => {
+    for (let cur = el; cur && cur !== document.documentElement; cur = cur.parentElement) {
+      const s = csOf(cur);
+      if (s.rotate && s.rotate !== 'none' && s.rotate !== '0deg') return true;
+      const t = s.transform;
+      if (!t || t === 'none') continue;
+      if (t.startsWith('matrix3d(')) return true;
+      const m = /^matrix\(([^)]+)\)$/.exec(t);
+      if (m) {
+        const [a, b, c, d] = m[1].split(',').map(Number);
+        if (Math.abs(b) > 1e-4 || Math.abs(c) > 1e-4 || a < 0 || d < 0) return true;
+      }
+    }
+    return false;
+  };
+  const hasClipOrMask = (el, stopAt = null) => {
+    for (let cur = el; cur && cur !== stopAt; cur = cur.parentElement) {
+      const s = csOf(cur);
+      if (s.clipPath && s.clipPath !== 'none') return true;
+      if ((s.maskImage && s.maskImage !== 'none') || (s.webkitMaskImage && s.webkitMaskImage !== 'none')) return true;
+    }
+    return false;
+  };
+  const hasBlendMode = (el, stopAt = null) => {
+    for (let cur = el; cur && cur !== stopAt; cur = cur.parentElement) {
+      const mbm = csOf(cur).mixBlendMode;
+      if (mbm && mbm !== 'normal') return true;
+    }
+    return false;
+  };
+  const collectFilters = (el, stopAt = null) => {
+    const list = [];
+    for (let cur = el; cur && cur !== stopAt; cur = cur.parentElement) {
+      const f = csOf(cur).filter;
+      if (f && f !== 'none') list.unshift(f);
+    }
+    return list;
+  };
+  const hasColorBackdropFilter = s => {
+    const bf = (s.backdropFilter && s.backdropFilter !== 'none' ? s.backdropFilter : '') || (s.webkitBackdropFilter && s.webkitBackdropFilter !== 'none' ? s.webkitBackdropFilter : '');
+    return /\b(?:brightness|contrast|invert|saturate|hue-rotate|sepia|grayscale|opacity)\s*\(/i.test(bf);
+  };
   const isStacking = el => {
     if (el === document.documentElement) return true;
     const s = csOf(el);
+    if (s.position === 'fixed' || s.position === 'sticky') return true;
     const pDisp = el.parentElement ? csOf(el.parentElement).display : '';
     const flexOrGrid = /^(?:inline-)?(?:flex|grid)$/.test(pDisp);
     if ((s.position !== 'static' || flexOrGrid) && s.zIndex !== 'auto') return true;
     if (parseFloat(s.opacity) < 1) return true;
     if (s.isolation === 'isolate' || (s.mixBlendMode && s.mixBlendMode !== 'normal')) return true;
-    if (s.transform !== 'none' || (s.scale && s.scale !== 'none') || (s.rotate && s.rotate !== 'none') || (s.translate && s.translate !== 'none')) return true;
-    if (s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || (s.webkitBackdropFilter && s.webkitBackdropFilter !== 'none') || s.perspective !== 'none' || s.clipPath !== 'none') return true;
+    if (s.transform !== 'none' || (s.scale && s.scale !== 'none') || (s.rotate && s.rotate !== 'none') || (s.translate && s.translate !== 'none') || s.transformStyle === 'preserve-3d') return true;
+    if (s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || (s.webkitBackdropFilter && s.webkitBackdropFilter !== 'none') || s.perspective !== 'none' || s.clipPath !== 'none' || (s.offsetPath && s.offsetPath !== 'none')) return true;
+    if ((s.maskImage && s.maskImage !== 'none') || (s.webkitMaskImage && s.webkitMaskImage !== 'none') || (s.mask && s.mask !== 'none' && !/^none\b/.test(s.mask))) return true;
+    if (s.viewTransitionName && s.viewTransitionName !== 'none') return true;
     if (/\b(?:layout|paint|strict|content)\b/.test(s.contain || '') || (s.containerType && s.containerType !== 'normal')) return true;
+    if (s.willChange && s.willChange !== 'auto') {
+      if (/\b(?:transform|translate|rotate|scale|opacity|filter|backdrop-filter|clip-path|mask|mask-image|mix-blend-mode|isolation|perspective|contain|view-transition-name|offset-path)\b/i.test(s.willChange)) return true;
+      if (/\bz-index\b/i.test(s.willChange) && (s.position !== 'static' || flexOrGrid)) return true;
+    }
     return false;
   };
   const chainOf = node => { const list = []; for (let cur = node; cur; cur = cur.parentElement) list.unshift(cur); return list; };
+  const lcaOf = (a, b) => {
+    const ca = chainOf(a), cb = chainOf(b);
+    let idx = 0;
+    while (idx < ca.length && idx < cb.length && ca[idx] === cb[idx]) idx++;
+    return idx > 0 ? ca[idx - 1] : document.documentElement;
+  };
   // Positive when `a` paints above `b`, negative when `a` paints below `b`.
   const comparePaintOrder = (a, b) => {
     if (a === b) return 0;
@@ -382,15 +467,17 @@ function contrastCheck({ scope } = {}) {
     const unitInSc = (chain, target) => {
       for (let i = scIdx + 1; i < chain.length; i++) {
         if (isStacking(chain[i])) {
-          const z = parseInt(csOf(chain[i]).zIndex, 10);
+          const s = csOf(chain[i]);
+          const pDisp = chain[i].parentElement ? csOf(chain[i].parentElement).display : '';
+          const zApplies = s.position !== 'static' || /^(?:inline-)?(?:flex|grid)$/.test(pDisp);
+          const z = zApplies ? parseInt(s.zIndex, 10) : 0;
           return { node: chain[i], z: Number.isFinite(z) ? z : 0, tier: 1 };
         }
       }
       let tier = 0;
       for (let i = scIdx + 1; i < chain.length; i++) {
         const s = csOf(chain[i]);
-        const pDisp = chain[i].parentElement ? csOf(chain[i].parentElement).display : '';
-        if (s.position !== 'static' || /^(?:inline-)?(?:flex|grid)$/.test(pDisp)) { tier = 1; break; }
+        if (s.position !== 'static') { tier = 1; break; }
       }
       return { node: target, z: 0, tier };
     };
@@ -410,75 +497,124 @@ function contrastCheck({ scope } = {}) {
     return (ub.node.compareDocumentPosition(ua.node) & Node.DOCUMENT_POSITION_FOLLOWING) ? 1 : -1;
   };
   const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-  const canSampleCanvas = c => {
-    const src = c.el.__auditSnap || c.el;
-    if (!sampleCtx || !(src.width > 0 && src.height > 0)) return false;
-    const shaderHost = c.el.closest('[data-shader-surface]');
-    if (shaderHost) {
-      if (!c.el.__auditSnap && shaderHost.dataset.shaderReady !== 'true') return false;
-      if (!c.el.__auditSnap && shaderHost.dataset.shaderHasImage === 'true' && shaderHost.dataset.shaderTextureReady !== 'true') return false;
+  const coversBox = (outer, inner) => inner.left >= outer.left - 2 && inner.right <= outer.right + 2 && inner.top >= outer.top - 2 && inner.bottom <= outer.bottom + 2;
+  const isShaderCanvasEl = el => el.classList.contains('shader-surface__canvas') || Boolean(el.parentElement?.hasAttribute?.('data-shader-surface'));
+  const liveCanvasReady = el => {
+    if (!(el.width > 0 && el.height > 0)) return false;
+    if (isShaderCanvasEl(el)) {
+      const shaderHost = el.closest('[data-shader-surface]');
+      if (!shaderHost || shaderHost.dataset.shaderReady !== 'true') return false;
+      if (shaderHost.dataset.shaderHasImage === 'true' && shaderHost.dataset.shaderTextureReady !== 'true') return false;
       return true;
     }
-    if (!c.el.__auditSnap && !c.el.__auditDrawn) return false;
-    if (!c.el.__auditSnap && /^(?:experimental-)?webgl2?$/i.test(c.el.__auditCtxKind || '')) {
-      const gl = c.el.getContext(c.el.__auditCtxKind);
+    if (!el.__auditDrawn) return false;
+    if (/^(?:experimental-)?webgl2?$/i.test(el.__auditCtxKind || '')) {
+      const gl = el.getContext(el.__auditCtxKind);
       if (!gl || gl.isContextLost?.() || gl.getContextAttributes?.()?.preserveDrawingBuffer === false) return false;
     }
     return true;
   };
-  const sampleCanvasPatches = (c, rects) => {
-    const src = c.el.__auditSnap || c.el;
+  const canvasSourcesFor = c => {
+    if (refreshCanvas) {
+      if (liveCanvasReady(c.el)) return [c.el];
+      if (c.el.__auditSnap && c.el.__auditSnap.width > 0 && c.el.__auditSnap.height > 0) return [c.el.__auditSnap];
+      return null;
+    }
+    if (Array.isArray(c.el.__auditSnaps) && c.el.__auditSnaps.length) {
+      const valid = c.el.__auditSnaps.filter(s => s && s.width > 0 && s.height > 0);
+      if (valid.length) return valid;
+    }
+    if (c.el.__auditSnap && c.el.__auditSnap.width > 0 && c.el.__auditSnap.height > 0) return [c.el.__auditSnap];
+    if (liveCanvasReady(c.el)) return [c.el];
+    return null;
+  };
+  const parseObjPos = (raw, freeW, freeH) => {
+    const parts = String(raw || '50% 50%').trim().split(/\s+/);
+    const px = parts[0] || '50%', py = parts[1] || '50%';
+    const evalAxis = (tok, free) => (tok.endsWith('%') ? free * (parseFloat(tok) / 100) : (parseFloat(tok) || 0));
+    return [evalAxis(px, freeW), evalAxis(py, freeH)];
+  };
+  const sampleCanvasPatches = (c, src, rects, filterStr = '') => {
+    if (!sampleCtx || !(src.width > 0 && src.height > 0)) return null;
     const s = csOf(c.el);
+    const rawRect = c.rawRect || c.rect;
     const bl = parseFloat(s.borderLeftWidth) || 0, br = parseFloat(s.borderRightWidth) || 0;
     const bt = parseFloat(s.borderTopWidth) || 0, bb = parseFloat(s.borderBottomWidth) || 0;
     const pl = parseFloat(s.paddingLeft) || 0, pr = parseFloat(s.paddingRight) || 0;
     const pt = parseFloat(s.paddingTop) || 0, pb = parseFloat(s.paddingBottom) || 0;
-    const boxL = c.rect.left + bl + pl, boxT = c.rect.top + bt + pt;
-    const boxW = c.rect.width - bl - br - pl - pr, boxH = c.rect.height - bt - bb - pt - pb;
+    const boxL = rawRect.left + bl + pl, boxT = rawRect.top + bt + pt;
+    const boxW = rawRect.width - bl - br - pl - pr, boxH = rawRect.height - bt - bb - pt - pb;
     if (boxW < 2 || boxH < 2) return null;
     const fit = s.objectFit || 'fill';
     let drawL = boxL, drawT = boxT, drawW = boxW, drawH = boxH;
-    if ((fit === 'cover' || fit === 'contain') && src.width > 0 && src.height > 0) {
-      const scale = fit === 'cover' ? Math.max(boxW / src.width, boxH / src.height) : Math.min(boxW / src.width, boxH / src.height);
-      drawW = src.width * scale; drawH = src.height * scale;
-      drawL = boxL + (boxW - drawW) * 0.5; drawT = boxT + (boxH - drawH) * 0.5;
+    const natW = c.el.width || src.width, natH = c.el.height || src.height;
+    if (fit === 'cover' || fit === 'contain' || fit === 'none' || fit === 'scale-down') {
+      let scale = 1;
+      if (fit === 'cover') scale = Math.max(boxW / natW, boxH / natH);
+      else if (fit === 'contain') scale = Math.min(boxW / natW, boxH / natH);
+      else if (fit === 'scale-down') scale = Math.min(1, Math.min(boxW / natW, boxH / natH));
+      drawW = natW * scale;
+      drawH = natH * scale;
+      const [ox, oy] = parseObjPos(s.objectPosition, boxW - drawW, boxH - drawH);
+      drawL = boxL + ox;
+      drawT = boxT + oy;
     }
     const patches = [];
     for (const tr of rects) {
-      const ix0 = Math.max(drawL, tr.left), iy0 = Math.max(drawT, tr.top);
-      const ix1 = Math.min(drawL + drawW, tr.right), iy1 = Math.min(drawT + drawH, tr.bottom);
+      const ix0 = Math.max(c.rect.left, drawL, tr.left), iy0 = Math.max(c.rect.top, drawT, tr.top);
+      const ix1 = Math.min(c.rect.right, drawL + drawW, tr.right), iy1 = Math.min(c.rect.bottom, drawT + drawH, tr.bottom);
       if (ix1 - ix0 < 1 || iy1 - iy0 < 1) continue;
       const sx = Math.max(0, Math.min(src.width - 1, ((ix0 - drawL) / drawW) * src.width));
       const sy = Math.max(0, Math.min(src.height - 1, ((iy0 - drawT) / drawH) * src.height));
       const sw = Math.max(1, Math.min(src.width - sx, ((ix1 - ix0) / drawW) * src.width));
       const sh = Math.max(1, Math.min(src.height - sy, ((iy1 - iy0) / drawH) * src.height));
-      const cols = Math.max(2, Math.min(12, Math.round((ix1 - ix0) / 16)));
-      const rows = Math.max(1, Math.min(4, Math.round((iy1 - iy0) / 16)));
+      const cols = Math.max(2, Math.min(24, Math.round((ix1 - ix0) / 14)));
+      const rows = Math.max(1, Math.min(8, Math.round((iy1 - iy0) / 14)));
       try {
+        sampleCtx.filter = 'none';
         sampleCtx.clearRect(0, 0, cols, rows);
+        if (filterStr) sampleCtx.filter = filterStr;
         sampleCtx.drawImage(src, sx, sy, sw, sh, 0, 0, cols, rows);
+        sampleCtx.filter = 'none';
         const data = sampleCtx.getImageData(0, 0, cols, rows).data;
         for (let p = 0; p < data.length; p += 4) {
           patches.push([data[p], data[p + 1], data[p + 2], data[p + 3] / 255]);
         }
       } catch {
+        // A cross-origin tainted 2D canvas permanently taints sampleCanvas; recreate it so clean canvases stay readable.
+        resetSampleCanvas();
         return null;
       }
     }
     return patches.length ? patches : null;
   };
   const videos = [...document.querySelectorAll('video')]
-    .filter(v => { const s = csOf(v); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
-    .map(v => ({ el: v, rect: v.getBoundingClientRect() }))
+    .filter(v => effectiveOpacity(v) > 0.05)
+    .map(v => ({ el: v, rect: clippedBox(v) }))
     .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
   const images = [...document.querySelectorAll('img')]
-    .filter(m => { const s = csOf(m); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
-    .map(m => ({ el: m, rect: m.getBoundingClientRect() }))
+    .filter(m => effectiveOpacity(m) > 0.05)
+    .map(m => ({ el: m, rect: clippedBox(m) }))
     .filter(({ rect }) => rect.width >= 40 && rect.height >= 40);
   const canvases = [...document.querySelectorAll('canvas')]
-    .filter(m => { const s = csOf(m); return s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.05; })
-    .map(m => ({ el: m, rect: m.getBoundingClientRect(), opacity: Math.min(1, Math.max(0, parseFloat(csOf(m).opacity) || 1)) }))
-    .filter(({ rect }) => rect.width >= 4 && rect.height >= 4);
+    .map(m => ({ el: m, rect: clippedBox(m), opacity: effectiveOpacity(m) }))
+    .filter(({ rect, opacity }) => opacity > 0.05 && rect.width >= 4 && rect.height >= 4)
+    .map(c => ({ ...c, rawRect: c.rect.raw }));
+  const scrimBoxes = canvases.length
+    ? [...document.querySelectorAll('body *')]
+      .filter(n => {
+        const tag = n.tagName;
+        if (tag === 'CANVAS' || tag === 'VIDEO' || tag === 'IMG' || tag === 'SVG' || tag === 'SCRIPT' || tag === 'STYLE') return false;
+        const op = effectiveOpacity(n);
+        if (op <= 0.01) return false;
+        const s = csOf(n);
+        const hasBg = s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3] > 0 || hasColorBackdropFilter(s);
+        if (!hasBg) return false;
+        const r = clippedBox(n);
+        return r.width >= 4 && r.height >= 4;
+      })
+      .map(n => ({ el: n, rect: clippedBox(n) }))
+    : [];
   const skipped = {
     gradient: { count: 0, selectors: [] },
     backgroundImage: { count: 0, selectors: [] },
@@ -494,7 +630,7 @@ function contrastCheck({ scope } = {}) {
   const root = scope ? document.querySelector(scope) : null;
   for (const el of scope ? (root ? [root, ...root.querySelectorAll('*')] : []) : document.querySelectorAll('body *')) {
     const cs = csOf(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || effectiveOpacity(el) === 0) continue;
     if (el.closest('[data-audit-ignore], [aria-hidden="true"]')) continue;
     if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 1)) continue;
     const r = el.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
@@ -519,21 +655,30 @@ function contrastCheck({ scope } = {}) {
 
     if (matchingCanvases.length) {
       const topCanvas = matchingCanvases[0];
-      const fgLayers = []; let fgUnknown = null; let fgOpaqueEl = null;
+      const lca = lcaOf(el, topCanvas.el);
+      const fgEntries = []; let fgUnknown = null; let fgOpaqueEl = null;
       const underLayers = []; let underUnknown = null; let underOpaqueEl = null;
+      const ancestorSet = new Set();
       for (let a = el; a; a = a.parentElement) {
-        const bgAbove = !a.contains(topCanvas.el) && comparePaintOrder(a, topCanvas.el) > 0;
+        ancestorSet.add(a);
+        const bgAbove = a.contains(topCanvas.el)
+          ? (!isStacking(a) && comparePaintOrder(a, topCanvas.el) > 0)
+          : comparePaintOrder(a, topCanvas.el) > 0;
         const s = csOf(a);
         if (bgAbove) {
           if (fgOpaqueEl || fgUnknown) continue;
+          if (s.mixBlendMode && s.mixBlendMode !== 'normal') { fgUnknown = 'media'; continue; }
+          if (hasColorBackdropFilter(s)) { fgUnknown = 'media'; continue; }
           if (s.backgroundImage !== 'none') {
             fgUnknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
             continue;
           }
           const c = rgba(s.backgroundColor);
-          if (c[3] > 0) {
-            fgLayers.push(c);
-            if (c[3] >= 0.999) { fgOpaqueEl = a; break; }
+          const relOp = effectiveOpacity(a, lca);
+          const effA = Math.min(1, Math.max(0, c[3] * relOp));
+          if (effA > 0) {
+            fgEntries.push({ el: a, color: [c[0], c[1], c[2], effA] });
+            if (effA >= 0.999) { fgOpaqueEl = a; break; }
           }
         } else {
           if (underOpaqueEl || underUnknown) continue;
@@ -542,13 +687,46 @@ function contrastCheck({ scope } = {}) {
             continue;
           }
           const c = rgba(s.backgroundColor);
-          if (c[3] > 0) {
-            underLayers.push(c);
-            if (c[3] >= 0.999) underOpaqueEl = a;
+          const effA = Math.min(1, Math.max(0, c[3] * effectiveOpacity(a)));
+          if (effA > 0) {
+            underLayers.push([c[0], c[1], c[2], effA]);
+            if (effA >= 0.999) underOpaqueEl = a;
           }
         }
       }
+      // Include sibling scrim layers painted strictly between topCanvas and el (e.g. <canvas /><div class="scrim" /><h1 />).
+      if (!fgUnknown) {
+        const siblingScrims = scrimBoxes
+          .filter(sc => !ancestorSet.has(sc.el) && !sc.el.contains(topCanvas.el) && overlaps(box, sc.rect) && comparePaintOrder(el, sc.el) > 0 && comparePaintOrder(sc.el, topCanvas.el) > 0)
+          .sort((a, b) => comparePaintOrder(b.el, a.el));
+        for (const sc of siblingScrims) {
+          if (fgOpaqueEl && comparePaintOrder(fgOpaqueEl, sc.el) > 0) continue;
+          const s = csOf(sc.el);
+          if (!coversBox(sc.rect, box)) { fgUnknown = 'media'; break; }
+          if ((s.mixBlendMode && s.mixBlendMode !== 'normal') || hasColorBackdropFilter(s)) { fgUnknown = 'media'; break; }
+          if (s.backgroundImage !== 'none') {
+            fgUnknown = s.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+            break;
+          }
+          const c = rgba(s.backgroundColor);
+          const effA = Math.min(1, Math.max(0, c[3] * effectiveOpacity(sc.el, lca)));
+          if (effA > 0) {
+            fgEntries.push({ el: sc.el, color: [c[0], c[1], c[2], effA] });
+            if (effA >= 0.999 && (!fgOpaqueEl || comparePaintOrder(sc.el, fgOpaqueEl) > 0)) {
+              fgOpaqueEl = sc.el;
+            }
+          }
+        }
+      }
+      fgEntries.sort((a, b) => comparePaintOrder(a.el, b.el));
+      const orderedFg = [];
+      for (const entry of fgEntries) {
+        if (fgOpaqueEl && comparePaintOrder(entry.el, fgOpaqueEl) < 0) continue;
+        orderedFg.push(entry.color);
+      }
+
       if (fgOpaqueEl) {
+        if (hasBlendMode(el, fgOpaqueEl) || collectFilters(el, fgOpaqueEl).length) { recordSkip('media', sig); continue; }
         let blocked = null;
         for (const v of videos) {
           if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && comparePaintOrder(v.el, fgOpaqueEl) > 0) { blocked = 'video'; break; }
@@ -559,13 +737,22 @@ function contrastCheck({ scope } = {}) {
           }
         }
         if (blocked) { recordSkip(blocked, sig); continue; }
-        let ground = [255, 255, 255, 1]; for (const layer of fgLayers.reverse()) ground = over(layer, ground);
-        const ink = over(rgba(cs.color), ground);
+        let ground = [255, 255, 255, 1]; for (const layer of orderedFg) ground = over(layer, ground);
+        const inkRaw = rgba(cs.color);
+        const inkEff = [inkRaw[0], inkRaw[1], inkRaw[2], Math.min(1, Math.max(0, inkRaw[3] * effectiveOpacity(el, fgOpaqueEl)))];
+        const ink = over(inkEff, ground);
         const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
         if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
         continue;
       }
       if (fgUnknown) { recordSkip(fgUnknown, sig); continue; }
+      // Check blend modes, text-branch/shared CSS filters, non-axis transforms, and clip-path/mask on the canvas branch.
+      if (hasBlendMode(topCanvas.el) || hasBlendMode(el) || collectFilters(el).length || hasNonAxisTransform(topCanvas.el) || hasClipOrMask(topCanvas.el, lca)) {
+        recordSkip('media', sig);
+        continue;
+      }
+      const canvasFilters = collectFilters(topCanvas.el, lca);
+      const canvasFilterStr = canvasFilters.join(' ');
       let betweenUnknown = null;
       for (const v of videos) {
         if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && comparePaintOrder(v.el, topCanvas.el) > 0) { betweenUnknown = 'video'; break; }
@@ -577,25 +764,45 @@ function contrastCheck({ scope } = {}) {
       }
       if (betweenUnknown) { recordSkip(betweenUnknown, sig); continue; }
 
-      const cr = topCanvas.rect;
-      const coversAll = box.left >= cr.left - 2 && box.right <= cr.right + 2 && box.top >= cr.top - 2 && box.bottom <= cr.bottom + 2;
-      if (!coversAll || !canSampleCanvas(topCanvas)) { recordSkip('media', sig); continue; }
-      const patches = sampleCanvasPatches(topCanvas, textRects);
-      if (!patches) { recordSkip('media', sig); continue; }
+      const coversAll = coversBox(topCanvas.rect, box);
+      const sources = coversAll ? canvasSourcesFor(topCanvas) : null;
+      if (!sources) { recordSkip('media', sig); continue; }
+      const patchSets = [];
+      let sampleFailed = false;
+      for (const src of sources) {
+        const patches = sampleCanvasPatches(topCanvas, src, textRects, canvasFilterStr);
+        if (!patches) { sampleFailed = true; break; }
+        patchSets.push(patches);
+      }
+      if (sampleFailed || !patchSets.length) { recordSkip('media', sig); continue; }
 
       const canvasStyle = csOf(topCanvas.el);
       const canvasHasBgImg = canvasStyle.backgroundImage !== 'none';
       const canvasCssBg = canvasHasBgImg ? [0, 0, 0, 0] : rgba(canvasStyle.backgroundColor);
+      // Include canvas-only ancestors' backgrounds beneath a translucent canvas.
+      for (let ca = topCanvas.el.parentElement; ca && ca !== lca && !underOpaqueEl && !underUnknown; ca = ca.parentElement) {
+        const csA = csOf(ca);
+        if (csA.backgroundImage !== 'none') {
+          underUnknown = csA.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
+          break;
+        }
+        const cc = rgba(csA.backgroundColor);
+        const effA = Math.min(1, Math.max(0, cc[3] * effectiveOpacity(ca)));
+        if (effA > 0) {
+          underLayers.unshift([cc[0], cc[1], cc[2], effA]);
+          if (effA >= 0.999) underOpaqueEl = ca;
+        }
+      }
       if (!underUnknown) {
         if (canvasHasBgImg) underUnknown = canvasStyle.backgroundImage.includes('gradient') ? 'gradient' : 'backgroundImage';
         else if (matchingCanvases.length > 1) underUnknown = 'media';
         else {
           for (const v of videos) {
-            if (overlaps(box, v.rect) && comparePaintOrder(topCanvas.el, v.el) > 0 && (!underOpaqueEl || underOpaqueEl.contains(v.el))) { underUnknown = 'video'; break; }
+            if (overlaps(box, v.rect) && comparePaintOrder(topCanvas.el, v.el) > 0 && (!underOpaqueEl || comparePaintOrder(v.el, underOpaqueEl) > 0)) { underUnknown = 'video'; break; }
           }
           if (!underUnknown) {
             for (const m of images) {
-              if (overlaps(box, m.rect) && comparePaintOrder(topCanvas.el, m.el) > 0 && (!underOpaqueEl || underOpaqueEl.contains(m.el))) { underUnknown = 'media'; break; }
+              if (overlaps(box, m.rect) && comparePaintOrder(topCanvas.el, m.el) > 0 && (!underOpaqueEl || comparePaintOrder(m.el, underOpaqueEl) > 0)) { underUnknown = 'media'; break; }
             }
           }
         }
@@ -608,34 +815,39 @@ function contrastCheck({ scope } = {}) {
 
       const op = topCanvas.opacity;
       const cssBgOpaque = canvasCssBg[3] * op >= 0.999;
-      const orderedFg = [...fgLayers].reverse();
-      const inkRgba = rgba(cs.color);
-      const ratios = [];
+      const inkRaw = rgba(cs.color);
+      const inkRgba = [inkRaw[0], inkRaw[1], inkRaw[2], Math.min(1, Math.max(0, inkRaw[3] * effectiveOpacity(el, lca)))];
+      let worstRatio = Infinity;
       let needsUnknownUnder = false;
-      for (const patch of patches) {
-        const effAlpha = Math.min(1, Math.max(0, patch[3] * op));
-        let ground;
-        if (effAlpha >= 0.999) {
-          ground = [patch[0], patch[1], patch[2], 1];
-        } else if (cssBgOpaque) {
-          ground = over([patch[0], patch[1], patch[2], effAlpha], [canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], 1]);
-        } else if (!underGround) {
-          needsUnknownUnder = true;
-          break;
-        } else {
-          let base = [underGround[0], underGround[1], underGround[2], 1];
-          if (canvasCssBg[3] > 0 && op > 0) base = over([canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], Math.min(1, canvasCssBg[3] * op)], base);
-          ground = over([patch[0], patch[1], patch[2], effAlpha], base);
+      for (const patches of patchSets) {
+        const ratios = [];
+        for (const patch of patches) {
+          const effAlpha = Math.min(1, Math.max(0, patch[3] * op));
+          let ground;
+          if (effAlpha >= 0.999) {
+            ground = [patch[0], patch[1], patch[2], 1];
+          } else if (cssBgOpaque) {
+            ground = over([patch[0], patch[1], patch[2], effAlpha], [canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], 1]);
+          } else if (!underGround) {
+            needsUnknownUnder = true;
+            break;
+          } else {
+            let base = [underGround[0], underGround[1], underGround[2], 1];
+            if (canvasCssBg[3] > 0 && op > 0) base = over([canvasCssBg[0], canvasCssBg[1], canvasCssBg[2], Math.min(1, canvasCssBg[3] * op)], base);
+            ground = over([patch[0], patch[1], patch[2], effAlpha], base);
+          }
+          for (const layer of orderedFg) ground = over(layer, ground);
+          const ink = over(inkRgba, ground);
+          const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x);
+          ratios.push((hi + 0.05) / (lo + 0.05));
         }
-        for (const layer of orderedFg) ground = over(layer, ground);
-        const ink = over(inkRgba, ground);
-        const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x);
-        ratios.push((hi + 0.05) / (lo + 0.05));
+        if (needsUnknownUnder || !ratios.length) break;
+        ratios.sort((a, b) => a - b);
+        const phaseRatio = ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.1))];
+        if (phaseRatio < worstRatio) worstRatio = phaseRatio;
       }
-      if (needsUnknownUnder || !ratios.length) { recordSkip(underUnknown || 'media', sig); continue; }
-      ratios.sort((a, b) => a - b);
-      const ratio = ratios[Math.min(ratios.length - 1, Math.floor(ratios.length * 0.1))];
-      if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
+      if (needsUnknownUnder || !Number.isFinite(worstRatio)) { recordSkip(underUnknown || 'media', sig); continue; }
+      if (worstRatio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${worstRatio.toFixed(2)}:1` });
       continue;
     }
 
@@ -647,15 +859,16 @@ function contrastCheck({ scope } = {}) {
         break;
       }
       const c = rgba(s.backgroundColor);
-      if (c[3] > 0) {
-        layers.push(c);
-        if (c[3] >= 0.999) { opaqueEl = a; break; }
+      const effA = Math.min(1, Math.max(0, c[3] * effectiveOpacity(a)));
+      if (effA > 0) {
+        layers.push([c[0], c[1], c[2], effA]);
+        if (effA >= 0.999) { opaqueEl = a; break; }
       }
     }
     if (!unknown && videos.length) {
       for (const v of videos) {
         if (v.el === el || v.el.contains(el)) { unknown = 'video'; break; }
-        if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && (!opaqueEl || opaqueEl.contains(v.el))) {
+        if (overlaps(box, v.rect) && comparePaintOrder(el, v.el) > 0 && (!opaqueEl || comparePaintOrder(v.el, opaqueEl) > 0)) {
           unknown = 'video';
           break;
         }
@@ -664,7 +877,7 @@ function contrastCheck({ scope } = {}) {
     if (!unknown && images.length) {
       for (const m of images) {
         if (m.el === el || m.el.contains(el)) { unknown = 'media'; break; }
-        if (overlaps(box, m.rect) && comparePaintOrder(el, m.el) > 0 && (!opaqueEl || opaqueEl.contains(m.el))) {
+        if (overlaps(box, m.rect) && comparePaintOrder(el, m.el) > 0 && (!opaqueEl || comparePaintOrder(m.el, opaqueEl) > 0)) {
           unknown = 'media';
           break;
         }
@@ -672,7 +885,9 @@ function contrastCheck({ scope } = {}) {
     }
     if (unknown) { recordSkip(unknown, sig); continue; }
     let ground = [255, 255, 255, 1]; for (const layer of layers.reverse()) ground = over(layer, ground);
-    const ink = over(rgba(cs.color), ground);
+    const inkRaw = rgba(cs.color);
+    const inkEff = [inkRaw[0], inkRaw[1], inkRaw[2], Math.min(1, Math.max(0, inkRaw[3] * effectiveOpacity(el, opaqueEl)))];
+    const ink = over(inkEff, ground);
     const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
     if (ratio < need - 0.05) out.push({ sig, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40), detail: `needs ${need}:1`, note: `${ratio.toFixed(2)}:1` });
   }
@@ -832,7 +1047,14 @@ function bandBlocks() {
   const edge = (s, side) => parseFloat(s[`border${side}Width`]) > 0 && !/none|hidden/.test(s[`border${side}Style`]) && alpha(s[`border${side}Color`]) > 0.05;
   const media = /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA|BUTTON|HR|svg)$/;
   return [...parent.children].filter(shown).map(block => {
-    const s = getComputedStyle(block), own = ground(block);
+    const s = getComputedStyle(block);
+    let own = ground(block);
+    if (block.classList.contains('pin-spacer') && alpha(s.backgroundColor) === 0 && s.backgroundImage === 'none' && block.firstElementChild) {
+      const childS = getComputedStyle(block.firstElementChild);
+      if (childS.backgroundImage !== 'none' || alpha(childS.backgroundColor) > 0) {
+        own = ground(block.firstElementChild);
+      }
+    }
     let top = Infinity, bottom = -Infinity;
     const take = r => { if (r.width < 2 || r.height < 2) return; top = Math.min(top, r.top + scrollY); bottom = Math.max(bottom, r.bottom + scrollY); };
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: n => {
@@ -850,17 +1072,29 @@ function bandBlocks() {
     // visitor scrolls through it; counting its rest-scroll runway as an empty band false-positives on same-ground handoffs.
     if (top !== Infinity) {
       const blockRect = block.getBoundingClientRect();
-      const stickyRects = [...block.querySelectorAll('*')]
-        .filter(el => {
-          const ecs = getComputedStyle(el);
-          if (ecs.position !== 'sticky' || ecs.display === 'none' || ecs.visibility === 'hidden') return false;
-          const er = el.getBoundingClientRect();
-          return er.height >= innerHeight * 0.45 && blockRect.height >= er.height * 1.15;
-        })
-        .map(el => el.getBoundingClientRect());
-      if (stickyRects.length || block.classList.contains('pin-spacer') || block.hasAttribute('data-pinned')) {
-        for (const sr of stickyRects) top = Math.min(top, sr.top + scrollY);
-        bottom = Math.max(bottom, blockRect.bottom + scrollY - (parseFloat(s.paddingBottom) || 0));
+      const stickyEls = [...block.querySelectorAll('*')].filter(el => {
+        const ecs = getComputedStyle(el);
+        if (ecs.position !== 'sticky' || ecs.display === 'none' || ecs.visibility === 'hidden') return false;
+        const er = el.getBoundingClientRect();
+        const trackRect = (el.parentElement && block.contains(el.parentElement) ? el.parentElement : block).getBoundingClientRect();
+        return er.height >= innerHeight * 0.45 && trackRect.height >= er.height * 1.15;
+      });
+      for (const stickyEl of stickyEls) {
+        const sr = stickyEl.getBoundingClientRect();
+        top = Math.min(top, sr.top + scrollY);
+        const trackEl = stickyEl.parentElement && block.contains(stickyEl.parentElement) ? stickyEl.parentElement : block;
+        const tr = trackEl.getBoundingClientRect();
+        const padB = parseFloat(getComputedStyle(trackEl).paddingBottom) || 0;
+        bottom = Math.max(bottom, tr.bottom + scrollY - padB);
+      }
+      const pinnedTracks = [];
+      if (block.classList.contains('pin-spacer') || block.hasAttribute('data-pinned')) pinnedTracks.push(block);
+      for (const pt of block.querySelectorAll('.pin-spacer, [data-pinned]')) pinnedTracks.push(pt);
+      for (const pt of pinnedTracks) {
+        const pr = pt.getBoundingClientRect();
+        if (pr.height < 2) continue;
+        const padB = parseFloat(getComputedStyle(pt).paddingBottom) || 0;
+        bottom = Math.max(bottom, pr.bottom + scrollY - padB);
       }
     }
     // Sections often share their classes: the first heading tells the joins apart.
@@ -1257,12 +1491,39 @@ export async function audit(options, hooks = {}) {
             const ctx = orig.call(this, type, nextAttrs);
             if (ctx && !this.__auditCtxKind) {
               this.__auditCtxKind = kind.toLowerCase();
-              if (!isGl) {
-                this.__auditDrawn = true;
-              } else if (!ctx.__auditWrapped) {
+              if (this.__auditCtxKind === '2d' && !ctx.__auditWrapped) {
                 ctx.__auditWrapped = true;
                 const canvasRef = this;
-                for (const fn of ['clear', 'drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'blitFramebuffer']) {
+                for (const fn of ['fillRect', 'strokeRect', 'drawImage', 'putImageData', 'fill', 'stroke', 'fillText', 'strokeText']) {
+                  if (typeof ctx[fn] === 'function') {
+                    const origFn = ctx[fn];
+                    ctx[fn] = function (...args) {
+                      canvasRef.__auditDrawn = true;
+                      return origFn.apply(this, args);
+                    };
+                  }
+                }
+              } else if (isGl && !ctx.__auditWrapped) {
+                ctx.__auditWrapped = true;
+                const canvasRef = this;
+                let lastClearAlpha = 0;
+                if (typeof ctx.clearColor === 'function') {
+                  const origClearColor = ctx.clearColor;
+                  ctx.clearColor = function (r, g, b, a, ...rest) {
+                    lastClearAlpha = Number(a) || 0;
+                    return origClearColor.call(this, r, g, b, a, ...rest);
+                  };
+                }
+                if (typeof ctx.clear === 'function') {
+                  const origClear = ctx.clear;
+                  ctx.clear = function (mask, ...rest) {
+                    if ((mask & (ctx.COLOR_BUFFER_BIT || 0x4000)) && lastClearAlpha > 0) {
+                      canvasRef.__auditDrawn = true;
+                    }
+                    return origClear.call(this, mask, ...rest);
+                  };
+                }
+                for (const fn of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'blitFramebuffer', 'clearBufferfv', 'clearBufferiv', 'clearBufferuiv', 'clearBufferfi']) {
                   if (typeof ctx[fn] === 'function') {
                     const origFn = ctx[fn];
                     ctx[fn] = function (...args) {
@@ -1406,42 +1667,103 @@ export async function audit(options, hooks = {}) {
         const lowAtRest = new Set();
         if (options.contrast && width === widest) {
           await page.evaluate(async () => {
-            const snapReady = host => {
-              const c = host.querySelector('canvas');
-              if (!c || c.__auditSnap || !(c.width > 0 && c.height > 0)) return;
-              if (host.dataset.shaderReady !== 'true') return;
-              if (host.dataset.shaderHasImage === 'true' && host.dataset.shaderTextureReady !== 'true') return;
+            const captureCanvas = c => {
+              if (!c || !(c.width > 0 && c.height > 0)) return null;
               try {
                 const snap = document.createElement('canvas');
-                const scale = Math.min(1, 256 / Math.max(c.width, c.height));
+                const scale = Math.min(1, 512 / Math.max(c.width, c.height));
                 snap.width = Math.max(1, Math.round(c.width * scale));
                 snap.height = Math.max(1, Math.round(c.height * scale));
                 snap.getContext('2d')?.drawImage(c, 0, 0, snap.width, snap.height);
-                c.__auditSnap = snap;
-              } catch {}
+                return snap;
+              } catch {
+                return null;
+              }
             };
-            const hosts = [...document.querySelectorAll('[data-shader-surface]')];
-            for (const h of hosts) snapReady(h);
-            const missing = hosts.filter(h => {
+            const waitHostReady = async host => {
+              const deadline = Date.now() + 800;
+              while (Date.now() < deadline) {
+                const ready = host.dataset.shaderReady === 'true';
+                const texOk = host.dataset.shaderHasImage !== 'true' || host.dataset.shaderTextureReady === 'true';
+                const img = host.dataset.shaderHasImage === 'true' ? host.querySelector('.shader-surface__poster img') : null;
+                const imgFailed = Boolean(img && img.complete && img.naturalWidth === 0);
+                if (ready && (texOk || imgFailed)) return true;
+                await new Promise(r => setTimeout(r, 40));
+              }
+              return host.dataset.shaderReady === 'true' && (host.dataset.shaderHasImage !== 'true' || host.dataset.shaderTextureReady === 'true');
+            };
+            const snapShaderPhases = async host => {
+              const c = host.querySelector('.shader-surface__canvas') || host.querySelector('canvas');
+              if (!c || !(c.width > 0 && c.height > 0)) return;
+              if (host.dataset.shaderReady !== 'true') return;
+              if (host.dataset.shaderHasImage === 'true' && host.dataset.shaderTextureReady !== 'true') return;
+              const snaps = [];
+              const initialSnap = captureCanvas(c);
+              if (initialSnap) snaps.push(initialSnap);
+              const isStaticWipe = host.dataset.shaderWipe !== undefined && Number(host.dataset.shaderWipe) >= 0;
+              const phases = [{ time: 1.5 }, { time: 3.0 }];
+              if (host.dataset.shaderPreset === 'wipe' && !isStaticWipe) {
+                phases.push({ time: 1.5, wipeProgress: 0.5 });
+              }
+              for (const detail of phases) {
+                window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail }));
+                const phaseSnap = captureCanvas(c);
+                if (phaseSnap) snaps.push(phaseSnap);
+              }
+              window.dispatchEvent(new CustomEvent('baseline:shader-redraw', { detail: { time: 0 } }));
+              if (snaps.length) {
+                c.__auditSnap = snaps[0];
+                c.__auditSnaps = snaps;
+              }
+            };
+            const hosts = [...document.querySelectorAll('[data-shader-surface]')].filter(h => {
               const cs = getComputedStyle(h);
               if (cs.display === 'none' || cs.visibility === 'hidden') return false;
               if (h.dataset.shaderReduced === 'static' || h.dataset.shaderBypass === 'edit') return false;
-              const c = h.querySelector('canvas');
-              return c && !c.__auditSnap;
+              return Boolean(h.querySelector('.shader-surface__canvas') || h.querySelector('canvas'));
             });
-            if (missing.length) {
+            const needsScroll = [];
+            for (const h of hosts) {
+              if (h.dataset.shaderReady === 'true' && (h.dataset.shaderHasImage !== 'true' || h.dataset.shaderTextureReady === 'true')) {
+                await snapShaderPhases(h);
+              } else {
+                needsScroll.push(h);
+              }
+            }
+            if (needsScroll.length) {
               const jump = y => {
                 try { window.smoothScroll?.scrollTo?.(y, { immediate: true, force: true }); } catch {}
                 window.scrollTo({ top: y, left: 0, behavior: 'instant' });
               };
-              for (const h of missing) {
+              for (const h of needsScroll) {
                 const top = Math.max(0, h.getBoundingClientRect().top + window.scrollY - 120);
                 jump(top);
                 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                snapReady(h);
+                if (await waitHostReady(h)) await snapShaderPhases(h);
               }
               jump(0);
               window.__baselineMotion?.ScrollTrigger?.update?.();
+            }
+            const customCanvases = [...document.querySelectorAll('canvas')].filter(c => {
+              if (c.classList.contains('shader-surface__canvas') || c.parentElement?.hasAttribute?.('data-shader-surface')) return false;
+              if (!c.__auditDrawn || !(c.width > 0 && c.height > 0)) return false;
+              if (/^(?:experimental-)?webgl2?$/i.test(c.__auditCtxKind || '')) {
+                const gl = c.getContext(c.__auditCtxKind);
+                if (!gl || gl.isContextLost?.() || gl.getContextAttributes?.()?.preserveDrawingBuffer === false) return false;
+              }
+              return true;
+            });
+            if (customCanvases.length) {
+              for (const c of customCanvases) {
+                const s0 = captureCanvas(c);
+                if (s0) { c.__auditSnap = s0; c.__auditSnaps = [s0]; }
+              }
+              await new Promise(r => setTimeout(r, 140));
+              await new Promise(r => requestAnimationFrame(r));
+              for (const c of customCanvases) {
+                const s1 = captureCanvas(c);
+                if (s1 && Array.isArray(c.__auditSnaps)) c.__auditSnaps.push(s1);
+              }
             }
             for (const c of document.querySelectorAll('[data-shader-surface][data-shader-texture-ready="true"] .shader-surface__canvas')) {
               for (const a of c.getAnimations?.() ?? []) {
@@ -1535,7 +1857,7 @@ export async function audit(options, hooks = {}) {
           for (const hit of await page.evaluate(edgeCheck, { min: options.edge, badge: options.badge, scope: `[data-audit-hover="${i}"]` })) note('edge-on-hover', hit);
           // Text that was readable at rest and is not while hovered (a hover colour on the wrong ground).
           if (options.contrast) {
-            const res = await page.evaluate(contrastCheck, { scope: `[data-audit-hover="${i}"]` });
+            const res = await page.evaluate(contrastCheck, { scope: `[data-audit-hover="${i}"]`, refreshCanvas: true });
             mergeSkip(hoverContrastSkipped, res.skipped);
             for (const hit of res.hits) if (!lowAtRest.has(hit.sig + '|' + hit.text)) note('hover-low-contrast', hit);
           }
