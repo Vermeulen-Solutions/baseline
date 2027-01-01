@@ -733,3 +733,15 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
     assert.ok(ranEngines >= 1);
   });
 }
+
+test('generated motion.ts detaches CSS scroll-driven view-timelines on astro:before-swap before DOM replacement', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impression-webkit-sda-'));
+  try {
+    setupImpression({ target: dir, cssScene: true, apply: true });
+    const motionSrc = fs.readFileSync(path.join(dir, 'src/lib/motion.ts'), 'utf8');
+    assert.match(motionSrc, /addEventListener\('astro:before-swap'[\s\S]{0,600}\.impression-scene, \.impression-scene__title, \.impression-scene__plate[\s\S]{0,400}view-timeline-name[\s\S]{0,800}teardownMotion\(\)/);
+    assert.match(motionSrc, /document\.getAnimations\?\.\(\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

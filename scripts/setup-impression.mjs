@@ -1212,6 +1212,22 @@ function bindLifecycle(): void {
   if (listenersBound || typeof window === 'undefined' || typeof document === 'undefined') return;
   listenersBound = true;
   document.addEventListener('astro:before-swap', (rawEvent: Event) => {
+    // Detach CSS Scroll-Driven Animations (e.g. PinnedScene view-timeline-name) before
+    // ClientRouter DOM replacement so WebKit's compositor never dereferences a torn-down ViewTimeline.
+    for (const el of document.querySelectorAll<HTMLElement>('.impression-scene, .impression-scene__title, .impression-scene__plate')) {
+      el.style.animation = 'none';
+      el.style.setProperty('view-timeline-name', 'none');
+    }
+    try {
+      for (const anim of document.getAnimations?.() ?? []) {
+        const tl = (anim as Animation & { timeline?: { subject?: Element; source?: Element } }).timeline;
+        if (tl && ('subject' in tl || 'source' in tl)) {
+          const target = (anim.effect as KeyframeEffect | null)?.target;
+          if (target instanceof HTMLElement) target.style.animation = 'none';
+          if (tl.subject instanceof HTMLElement) tl.subject.style.setProperty('view-timeline-name', 'none');
+        }
+      }
+    } catch { /* ignore unsupported getAnimations/ViewTimeline inspection */ }
     teardownMotion();
     const newDoc = (rawEvent as Event & { newDocument?: Document }).newDocument;
     if (newDoc?.documentElement) {
