@@ -206,8 +206,8 @@ export function sanitizeVariantHtml(raw) {
     .replace(/<(script|iframe|object|embed|style|link|meta|base)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(script|iframe|object|embed|style|link|meta|base)\b[^>]*\/?>/gi, '')
     .replace(/\s+on[a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\b(href|src|action|formaction|xlink:href)\s*=\s*("|\')\s*(?:javascript|vbscript|data\s*:\s*text\/html):[\s\S]*?\2/gi, '$1=$2#$2')
-    .replace(/\b(href|src|action|formaction|xlink:href)\s*=\s*(?:javascript|vbscript):[^\s>]+/gi, '$1="#"');
+    .replace(/\b(href|src|action|formaction|xlink:href)\s*=\s*("|\')\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[\s\S]*?\2/gi, '$1=$2#$2')
+    .replace(/\b(href|src|action|formaction|xlink:href)\s*=\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[^\s>]+/gi, '$1="#"');
   return html.trim();
 }
 

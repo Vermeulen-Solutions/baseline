@@ -44,7 +44,7 @@ export function sanitizeRoundHtml(rawHtml, baseHref = '/') {
     .replace(/<meta\b[^>]*http-equiv\s*=\s*(?:"refresh"|'refresh'|refresh)[^>]*>/gi, '')
     .replace(/<[a-zA-Z][^>]*>/g, (tag) => tag
       .replace(/\s+on[a-z]{2,32}\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/(\b(?:href|src|action|xlink:href)\s*=\s*)(?:(["'])\s*(?:javascript|vbscript):[^"']*\2|(?:javascript|vbscript):[^\s>]+)/gi, '$1"#"'));
+      .replace(/(\b(?:href|src|action|formaction|xlink:href)\s*=\s*)(?:(["'])\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[^"']*\2|(?:javascript:|vbscript:|data\s*:\s*text\/html)[^\s>]+)/gi, '$1"#"'));
 
   const safeBase = typeof baseHref === 'string' && baseHref.startsWith('/') && !baseHref.startsWith('//')
     ? baseHref.replace(/["'<>]/g, '')

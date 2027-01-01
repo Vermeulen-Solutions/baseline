@@ -144,13 +144,19 @@
 
   const setActivePane = (name) => {
     const next = name === 'phone' ? 'phone' : 'desktop';
+    const prevFrame = activeFrame();
     const changed = next !== activePane;
     activePane = next;
     paneDesktop.dataset.active = String(activePane === 'desktop');
     panePhone.dataset.active = String(activePane === 'phone');
     paneChip.textContent = activePane === 'phone' ? '390' : '1440';
     if (changed) {
+      if (prevFrame && prevFrame !== activeFrame()) {
+        postToFrame(prevFrame, { type: 'baseline-review:cmd', action: 'clear-highlight' });
+      }
       refreshDesignSnapData();
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-sections' });
+      postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-outline' });
       postToFrame(activeFrame(), { type: 'baseline-review:cmd', action: 'read-motion-info' });
     }
   };
@@ -241,13 +247,24 @@
 
   const setMode = ({ dual: nextDual, compare: nextCompare, full: nextFull = false, pathOverride = null }) => {
     const p = pathOverride ? (normalizeFrameRoute(pathOverride) || '/') : currentPath();
+    const routeChanged = Boolean(pathOverride) && normalizeFrameRoute(p) !== normalizeFrameRoute(lastPath);
     const layoutChanged = Boolean(nextDual) !== dualMode || Boolean(nextCompare && compareUrl) !== compareMode || Boolean(nextFull && !nextDual && !(nextCompare && compareUrl)) !== fullMode || roundCompareMode || remixCompareMode || compassMode || Boolean(pathOverride);
     if (layoutChanged) {
       disarmTunePick();
       disarmFocalPick();
     }
+    if (routeChanged) {
+      if (typeof stopScrubberPlay === 'function') stopScrubberPlay();
+      frameMotionDetected = false;
+      scrubberMotionInfoLoaded = false;
+      scrubberPct = 0;
+      scrubberMaxScrollY = 0;
+      scrubberSections = [];
+      if (typeof renderScrubberMarkers === 'function') renderScrubberMarkers();
+    }
     lastPath = p;
     viewMode = 'page';
+    if (typeof cancelCompareDrag === 'function') cancelCompareDrag();
     if (typeof teardownRoundCurtain === 'function') teardownRoundCurtain();
     else roundCompareMode = false;
     teardownSiteGrid();
@@ -1103,8 +1120,9 @@
 
     if (stageRecovery) stageRecovery.hidden = true;
 
-    const hasReportedPane = expectedPanes.some((pName) => diagByFrame.has(pName));
-    if (!hasReportedPane) {
+    const reportedCount = expectedPanes.filter((pName) => diagByFrame.has(pName)).length;
+    const allPanesReported = reportedCount === expectedPanes.length;
+    if (reportedCount === 0) {
       diagBtn.dataset.level = 'connecting';
       diagBtn.dataset.diagState = 'connecting';
       diagBtn.textContent = 'Connecting';
@@ -1113,15 +1131,16 @@
       return;
     }
 
-    diagBtn.dataset.diagState = 'ready';
     const rows = [];
     let worst = 'ok';
     const bump = (lvl) => {
       if (lvl === 'error') worst = 'error';
       else if (lvl === 'warn' && worst === 'ok') worst = 'warn';
     };
-    for (const d of diagByFrame.values()) {
-      const pane = d.pane || d.frameName || 'single';
+    for (const pName of expectedPanes) {
+      const d = diagByFrame.get(pName);
+      if (!d) continue;
+      const pane = d.pane || d.frameName || pName;
       const paneIssues = Array.isArray(d.issues) ? d.issues : [];
       if ((d.overflowPx || 0) > 1) {
         const ovfIssue = paneIssues.find((iss) => iss.code === 'overflow');
@@ -1223,6 +1242,15 @@
         pinText: '[' + (f.source || 'audit') + ' · ' + (f.rule || 'check') + '] ' + (f.message || f.rule),
       });
     }
+    if (!allPanesReported && worst === 'ok') {
+      diagBtn.dataset.level = 'connecting';
+      diagBtn.dataset.diagState = 'connecting';
+      diagBtn.textContent = 'Connecting';
+      diagList.innerHTML = '<li><span class="size">Waiting for all panes to report checks...</span></li>';
+      diagMeta.textContent = 'Connecting to ' + (lastPath || '/') + '...';
+      return;
+    }
+    diagBtn.dataset.diagState = 'ready';
     diagBtn.dataset.level = worst;
     diagBtn.textContent = worst === 'ok'
       ? (reviewMode === 'explore' ? 'Explore' : 'Checks OK')

@@ -238,10 +238,15 @@ export function extractSitemapPaths(xml, allowedOrigin = 'http://127.0.0.1') {
 export function extractNavPaths(html, allowedOrigin = 'http://127.0.0.1') {
   const out = [];
   const seen = new Set();
-  const cleaned = String(html || '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, '');
-  const re = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi;
+  let cleaned = String(html || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|textarea|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  let prev;
+  do {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<template\b[^>]*>(?:(?!<template\b)[\s\S])*?<\/template>/gi, '');
+  } while (cleaned !== prev);
+  const re = /<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi;
   let m;
   while ((m = re.exec(cleaned)) !== null) {
     const href = (m[1] ?? m[2] ?? m[3] ?? '').replace(/&amp;/g, '&');

@@ -1237,12 +1237,12 @@
     peer.src = norm;
   };
 
-  const reconcileClientFrameRoute = (srcFrame, rawRoute) => {
+  const reconcileClientFrameRoute = (srcFrame, rawRoute, { fromReady = false } = {}) => {
     const incoming = normalizeFrameRoute(rawRoute);
     if (!incoming) return { accepted: false, targetRoute: '', changed: false };
     if (peerSync && (Date.now() - peerSync.at) < 8000) {
       if (srcFrame === peerSync.frame) {
-        if (incoming === peerSync.route) peerSync = null;
+        if (fromReady && incoming === peerSync.route) peerSync = null;
         else return { accepted: false, targetRoute: peerSync.route, changed: false };
       }
     } else if (peerSync) {
@@ -1253,7 +1253,7 @@
       if (incoming === pendingNavTarget) {
         if (srcFrame) pendingNavAligned.add(srcFrame);
         const allAligned = dualMode
-          ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+          ? (pendingNavAligned.has(dualDeskFrame) && pendingNavAligned.has(dualPhoneFrame))
           : true;
         const settledTarget = pendingNavTarget;
         if (allAligned) {
@@ -1299,7 +1299,7 @@
         if (lastStore) postToFrame(srcFrame, { type: 'baseline-review:cmd', action: 'apply-store', store: lastStore });
         const readyRoute = normalizeFrameRoute(data.route);
         if (readyRoute) {
-          const res = reconcileClientFrameRoute(srcFrame, readyRoute);
+          const res = reconcileClientFrameRoute(srcFrame, readyRoute, { fromReady: true });
           if (res.accepted) {
             syncUrl(res.targetRoute);
             if (res.changed) syncDualPeerToRoute(srcFrame, res.targetRoute);
@@ -1434,7 +1434,11 @@
       if (sseDot) { sseDot.dataset.sse = 'live'; sseDot.title = t('sseLive'); }
     };
     es.onerror = () => {
-      if (sseDot) { sseDot.dataset.sse = 'reconnecting'; sseDot.title = t('sseReconnecting'); }
+      if (sseDot) {
+        const closed = es.readyState === 2;
+        sseDot.dataset.sse = closed ? 'offline' : 'reconnecting';
+        sseDot.title = closed ? 'Disconnected' : t('sseReconnecting');
+      }
     };
     es.addEventListener('store', (ev) => {
       try {

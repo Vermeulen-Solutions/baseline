@@ -1094,7 +1094,7 @@
         if (this._remixMode) this._setRemixMode(false);
         if (this.state.tunePickMode) this._setTunePickMode(false);
         this._setPickStylesheet(true);
-        if (!this._focalPickStyleEl && document.head) {
+        if ((!this._focalPickStyleEl || !this._focalPickStyleEl.isConnected) && document.head) {
           const st = document.createElement('style');
           st.setAttribute('data-baseline-review-focal-pick', '');
           st.textContent = '.clickable-parent::after, .card-link::after { pointer-events: none !important; }';

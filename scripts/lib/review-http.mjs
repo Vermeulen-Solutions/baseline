@@ -198,9 +198,27 @@ export function stripClientTokenCookie(cookieHeader) {
 }
 
 export function isClientBlockedSitePath(pathname) {
-  const lower = String(pathname ?? '').toLowerCase();
+  let decoded = String(pathname ?? '');
+  if (!decoded) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (decoded.includes('\0') || decoded.includes('%00')) return true;
+    const next = safeDecodeURIComponent(decoded);
+    if (next === null) return true;
+    if (next === decoded) break;
+    decoded = next;
+  }
+  const slashNorm = decoded.replace(/\\/g, '/');
+  const norm = path.posix.normalize(slashNorm.startsWith('/') ? slashNorm : `/${slashNorm}`);
+  const lower = norm.toLowerCase();
+  if (lower === '/_styleguide' || lower.startsWith('/_styleguide/')) {
+    return true;
+  }
   if (lower === '/_emdash' || lower.startsWith('/_emdash/')) {
-    return !lower.startsWith('/_emdash/api/media/file/');
+    if (lower.startsWith('/_emdash/api/media/file/')) {
+      const tail = norm.slice('/_emdash/api/media/file/'.length);
+      return !tail || tail.includes('..');
+    }
+    return true;
   }
   return false;
 }
@@ -248,6 +266,13 @@ function stripDefaultPort(host, proto) {
   return lower;
 }
 
+function stripDefaultHostPort(host) {
+  const lower = String(host ?? '').trim().toLowerCase();
+  if (lower.endsWith(':443')) return lower.slice(0, -4);
+  if (lower.endsWith(':80')) return lower.slice(0, -3);
+  return lower;
+}
+
 export function isAllowedHost(hostHeader, port, { clientShare = false, clientHost = '' } = {}) {
   if (!clientShare) return isLoopbackHost(hostHeader, port);
   if (!hostHeader) return false;
@@ -260,21 +285,26 @@ export function isAllowedHost(hostHeader, port, { clientShare = false, clientHos
     const expected = normalizeClientHost(clientHost);
     if (!expected) return false;
     if (normalized === expected) return true;
-    if (!expected.includes(':')) {
-      return normalized === `${expected}:443` || normalized === `${expected}:80`;
+    const expBare = stripDefaultHostPort(expected);
+    const normBare = stripDefaultHostPort(normalized);
+    if (expBare === normBare) {
+      const expHasExplicitNonDefault = expected.includes(':') && expected === expBare;
+      const normHasExplicitNonDefault = normalized.includes(':') && normalized === normBare;
+      if (!expHasExplicitNonDefault && !normHasExplicitNonDefault) return true;
     }
     return false;
   }
   return true;
 }
 
-export function isAllowedOrigin(originHeader, reqHostHeader, port, { clientShare = false, clientHost = '' } = {}) {
+export function isAllowedOrigin(originHeader, reqHostHeader, port, { clientShare = false, clientHost = '', https = false } = {}) {
   if (!clientShare) return isLoopbackOrigin(originHeader, port);
   if (!originHeader || !reqHostHeader) return false;
   let url;
   try { url = new URL(String(originHeader)); } catch { return false; }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   if (isLoopbackHost(reqHostHeader, port)) return isLoopbackOrigin(originHeader, port);
+  if (https && url.protocol !== 'https:') return false;
   if (!isAllowedHost(reqHostHeader, port, { clientShare, clientHost })) return false;
   return stripDefaultPort(url.host, url.protocol) === stripDefaultPort(reqHostHeader, url.protocol);
 }
@@ -286,7 +316,7 @@ function isForwardedHttps(req) {
   const cfVisitor = String(req.headers['cf-visitor'] ?? '');
   if (/"scheme"\s*:\s*"https"/i.test(cfVisitor)) return true;
   const forwarded = String(req.headers.forwarded ?? '');
-  if (/\bproto=https\b/i.test(forwarded)) return true;
+  if (/\bproto="?https"?(?=[;\s,]|$)/i.test(forwarded)) return true;
   return false;
 }
 
@@ -296,8 +326,11 @@ function extractClientIp(req) {
   if (isLocalRemote) {
     const cfIp = String(req.headers['cf-connecting-ip'] ?? '').trim();
     if (cfIp) return cfIp.slice(0, 64);
-    const xff = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
-    if (xff) return xff.slice(0, 64);
+    const xffParts = String(req.headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (xffParts.length) return xffParts[xffParts.length - 1].slice(0, 64);
   }
   return (remote || 'unknown').slice(0, 64);
 }
@@ -337,7 +370,15 @@ const REVIEW_SECURITY_HEADERS = Object.freeze({
 
 function isCrossSiteFetch(req) {
   const value = req.headers['sec-fetch-site'];
-  return typeof value === 'string' && value.trim().toLowerCase() === 'cross-site';
+  if (typeof value !== 'string' || value.trim().toLowerCase() !== 'cross-site') return false;
+  const method = String(req.method ?? 'GET').toUpperCase();
+  const mode = String(req.headers['sec-fetch-mode'] ?? '').trim().toLowerCase();
+  const dest = String(req.headers['sec-fetch-dest'] ?? '').trim().toLowerCase();
+  // Allow safe top-level GET/HEAD document navigations (e.g. clicking a shared review link from email/Slack/Notion).
+  if ((method === 'GET' || method === 'HEAD') && mode === 'navigate' && dest === 'document') {
+    return false;
+  }
+  return true;
 }
 
 function safeDecodeURIComponent(value) {
@@ -351,11 +392,13 @@ export function stripAstroDevToolbar(html) {
     .replace(/<astro-dev-toolbar\b[^>]*>[\s\S]*?<\/astro-dev-toolbar>/gi, '');
 }
 
+const OVERLAY_SCRIPT_RE = /<script\b[^>]*\bsrc=["']\/__review\/overlay\.js["'][^>]*>/i;
+
 export function injectOverlay(html, { httpStatus = null } = {}) {
   const source = String(html);
   const hasErrorStatus = Number.isInteger(httpStatus) && httpStatus >= 400;
   const statusAttr = hasErrorStatus ? ` data-br-http-status="${httpStatus}"` : '';
-  if (source.includes(OVERLAY_URL)) {
+  if (OVERLAY_SCRIPT_RE.test(source)) {
     if (!hasErrorStatus || source.includes('data-br-http-status=')) return source;
     return source.replace(
       /(<script\b[^>]*\bsrc=["']\/__review\/overlay\.js["'])/i,
@@ -373,29 +416,53 @@ export function injectOverlay(html, { httpStatus = null } = {}) {
   return source + tag;
 }
 
-export function relaxLoopbackCsp(cspHeader) {
-  if (!cspHeader || typeof cspHeader !== 'string') return cspHeader;
+function relaxSingleCspPolicy(policy) {
   const directives = new Map();
-  for (const part of cspHeader.split(';')) {
+  for (const part of policy.split(';')) {
     const tokens = part.trim().split(/\s+/).filter(Boolean);
     if (!tokens.length) continue;
     const name = tokens[0].toLowerCase();
     directives.set(name, tokens.slice(1));
   }
-  const ensureSelf = (name, extra = [], { stripInlineHashes = false } = {}) => {
+  if (!directives.size) return '';
+  const ensureSelf = (name, extra = [], { stripInlineHashes = false, stripStrictDynamic = false } = {}) => {
     const base = directives.get(name) ?? (directives.get('default-src') ? [...directives.get('default-src')] : ["'self'"]);
-    const next = base.filter((src) => src !== "'none'" && (!stripInlineHashes || !/^'(?:sha(?:256|384|512)-|nonce-)/i.test(src)));
+    const next = base.filter((src) => {
+      if (src === "'none'") return false;
+      if (stripInlineHashes && /^'(?:sha(?:256|384|512)-|nonce-)/i.test(src)) return false;
+      if (stripStrictDynamic && src.toLowerCase() === "'strict-dynamic'") return false;
+      return true;
+    });
     if (!next.includes("'self'")) next.unshift("'self'");
     for (const token of extra) {
       if (!next.includes(token)) next.push(token);
     }
     directives.set(name, next);
   };
-  if (directives.has('script-src') || directives.has('default-src')) ensureSelf('script-src');
+  if (directives.has('script-src') || directives.has('default-src')) ensureSelf('script-src', [], { stripStrictDynamic: true });
+  if (directives.has('script-src-elem')) ensureSelf('script-src-elem', [], { stripStrictDynamic: true });
   if (directives.has('style-src') || directives.has('default-src')) ensureSelf('style-src', ["'unsafe-inline'"], { stripInlineHashes: true });
   if (directives.has('style-src-elem')) ensureSelf('style-src-elem', ["'unsafe-inline'"], { stripInlineHashes: true });
-  if (directives.has('connect-src') || directives.has('default-src')) ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*', 'wss:']);
+  if (directives.has('style-src-attr')) ensureSelf('style-src-attr', ["'unsafe-inline'"], { stripInlineHashes: true });
+  if (directives.has('img-src')) ensureSelf('img-src', ['data:']);
+  if (directives.has('frame-ancestors')) {
+    const fa = (directives.get('frame-ancestors') || []).filter((s) => s !== "'none'");
+    if (!fa.includes("'self'")) fa.unshift("'self'");
+    directives.set('frame-ancestors', fa);
+  }
+  if (directives.has('connect-src') || directives.has('default-src')) {
+    ensureSelf('connect-src', ['ws://127.0.0.1:*', 'ws://localhost:*', 'ws://[::1]:*', 'wss:']);
+  }
   return [...directives.entries()].map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
+}
+
+export function relaxLoopbackCsp(cspHeader) {
+  if (!cspHeader || typeof cspHeader !== 'string') return cspHeader;
+  return cspHeader
+    .split(',')
+    .map((p) => relaxSingleCspPolicy(p))
+    .filter(Boolean)
+    .join(', ');
 }
 
 
@@ -511,11 +578,26 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
   delete baseHeaders.connection;
   delete baseHeaders['x-forwarded-host'];
   delete baseHeaders['x-forwarded-proto'];
+  delete baseHeaders['x-forwarded-port'];
+  delete baseHeaders['x-forwarded-ssl'];
+  delete baseHeaders.forwarded;
+  delete baseHeaders['cf-visitor'];
   if (stripClientCookie && typeof baseHeaders.cookie === 'string') {
     const cleaned = stripClientTokenCookie(baseHeaders.cookie);
     if (cleaned) baseHeaders.cookie = cleaned;
     else delete baseHeaders.cookie;
   }
+
+  const rewriteUpstreamLocation = (rawLocation, originUrl) => {
+    if (typeof rawLocation !== 'string' || !rawLocation) return rawLocation;
+    try {
+      const locUrl = new URL(rawLocation, originUrl);
+      if (locUrl.origin === originUrl.origin || isLoopbackProxyUrl(locUrl.origin)) {
+        return `${locUrl.pathname}${locUrl.search}${locUrl.hash}`;
+      }
+    } catch {}
+    return rawLocation;
+  };
 
   const tryCandidate = (index) => {
     const candidateOrigin = candidates[index];
@@ -525,6 +607,14 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
       : new URL(req.url || '/', originUrl);
     const headers = { ...baseHeaders, host: target.host };
     if (baseHeaders.origin) headers.origin = originUrl.origin;
+    if (typeof baseHeaders.referer === 'string') {
+      try {
+        const refUrl = new URL(baseHeaders.referer);
+        headers.referer = `${originUrl.origin}${refUrl.pathname}${refUrl.search}`;
+      } catch {
+        delete headers.referer;
+      }
+    }
 
     const upstream = httpRequest(target, { method: req.method, headers }, (upstreamRes) => {
       if (typeof proxyTarget === 'object' && proxyTarget && typeof proxyTarget.onResolved === 'function') {
@@ -542,6 +632,10 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
         });
       }
       const outHeaders = { 'x-content-type-options': 'nosniff', ...upstreamRes.headers, 'cache-control': 'no-store' };
+      delete outHeaders['x-frame-options'];
+      if (typeof outHeaders.location === 'string') {
+        outHeaders.location = rewriteUpstreamLocation(outHeaders.location, originUrl);
+      }
       for (const cspKey of ['content-security-policy', 'content-security-policy-report-only']) {
         if (typeof outHeaders[cspKey] === 'string') outHeaders[cspKey] = relaxLoopbackCsp(outHeaders[cspKey]);
       }
@@ -586,7 +680,7 @@ async function proxyRequest(req, res, proxyTarget, parsedUrl = null, { stripClie
           'cache-control': 'no-store',
           'x-content-type-options': 'nosniff',
         });
-        res.end(`Upstream proxy error (${configuredOrigin}): ${error.message}`);
+        res.end(stripClientCookie ? 'Upstream preview temporarily unavailable' : `Upstream proxy error (${configuredOrigin}): ${error.message}`);
       }
     });
 
@@ -642,7 +736,12 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
     throw Error('Invalid clientHost value.');
   }
   const hostPolicy = { clientShare: shareEnabled, clientHost: normalizedClientHost };
-  const writeRateLimiter = shareEnabled ? createWriteRateLimiter(clientRateLimit || { max: 30, windowMs: 60_000 }) : null;
+  const rateCfg = clientRateLimit || { max: 30, windowMs: 60_000 };
+  const writeRateLimiter = shareEnabled ? createWriteRateLimiter(rateCfg) : null;
+  const sessionWriteRateLimiter = shareEnabled
+    ? createWriteRateLimiter({ max: Math.max(120, (rateCfg.max || 30) * 10), windowMs: rateCfg.windowMs || 60_000 })
+    : null;
+  const authRateLimiter = shareEnabled ? createWriteRateLimiter({ max: 20, windowMs: 60_000 }) : null;
   const ephemeral = port === 0;
   // Fetch/browser blocked ports are below the 49152–65535 dynamic/private range
   // (https://fetch.spec.whatwg.org/#port-blocking). On Windows, port 0 can be
@@ -1105,8 +1204,10 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       const initDual = shellMode === 'client'
         ? (hasExplicitDual ? url.searchParams.get('dual') === '1' : !hasExplicitW)
         : url.searchParams.get('dual') === '1';
+      const rawShellPath = safeShellPath(url.searchParams.get('path') ?? '/');
+      const shellPath = (isClientSession || shellMode === 'client') && isClientBlockedSitePath(rawShellPath) ? '/' : rawShellPath;
       const html = renderReviewShell({
-        path: url.searchParams.get('path') ?? '/',
+        path: shellPath,
         width: url.searchParams.get('w') ?? (shellMode === 'client' ? 1440 : 390),
         dual: initDual,
         view: url.searchParams.get('view') === 'site' ? 'site' : 'page',
@@ -1147,8 +1248,11 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
     }
     if (req.method === 'GET' && pathname === '/__review/pages') {
       const clientView = isClientSession || url.searchParams.get('mode') === 'client';
-      const filterPages = (list) => (clientView ? list.filter((p) => p !== '/_styleguide' && !p.startsWith('/_styleguide/')) : list);
-      if (explicitRoutes) return sendJson(res, 200, isClientSession ? { pages: explicitRoutes } : { pages: explicitRoutes, source: 'flag' });
+      const filterPages = (list) => (clientView ? list.filter((p) => !isClientBlockedSitePath(p)) : list);
+      if (explicitRoutes) {
+        const pages = filterPages(explicitRoutes);
+        return sendJson(res, 200, isClientSession ? { pages } : { pages, source: 'flag' });
+      }
       if (root) {
         const pages = filterPages(listHtmlPages(root));
         return sendJson(res, 200, isClientSession ? { pages } : { pages, source: 'dir' });
@@ -1163,12 +1267,12 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
     }
     if (req.method === 'GET' && pathname === '/__review/overview') {
       const clientView = isClientSession || url.searchParams.get('mode') === 'client';
-      const filterPages = (list) => (clientView ? list.filter((p) => p !== '/_styleguide' && !p.startsWith('/_styleguide/')) : list);
+      const filterPages = (list) => (clientView ? list.filter((p) => !isClientBlockedSitePath(p)) : list);
       const activeProxyOrigin = proxyState ? proxyState.activeOrigin : proxy;
       let pages = [];
       let source = 'proxy';
       if (explicitRoutes) {
-        pages = explicitRoutes;
+        pages = filterPages(explicitRoutes);
         source = 'flag';
       } else if (root) {
         pages = filterPages(listHtmlPages(root));
@@ -1325,17 +1429,21 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
     }
 
     if (!['POST', 'PATCH', 'DELETE'].includes(req.method ?? '')) return sendJson(res, 405, { error: 'Method not allowed' });
-    if (!isAllowedOrigin(req.headers.origin, req.headers.host, boundPort, hostPolicy)) return sendJson(res, 403, { error: 'Forbidden origin' });
+    if (!isAllowedOrigin(req.headers.origin, req.headers.host, boundPort, { ...hostPolicy, https: isForwardedHttps(req) })) {
+      return sendJson(res, 403, { error: 'Forbidden origin' });
+    }
     if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) {
       return sendJson(res, 403, { error: 'Content-Type must be application/json' });
     }
     if (isClientSession && writeRateLimiter) {
-      const rate = writeRateLimiter.check(extractClientIp(req));
-      if (!rate.allowed) {
+      const ipRate = writeRateLimiter.check(extractClientIp(req));
+      const sessionRate = sessionWriteRateLimiter ? sessionWriteRateLimiter.check('session') : { allowed: true, retryAfterSec: 0 };
+      if (!ipRate.allowed || !sessionRate.allowed) {
+        const retryAfter = Math.max(ipRate.retryAfterSec, sessionRate.retryAfterSec);
         res.writeHead(429, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
-          'retry-after': String(rate.retryAfterSec),
+          'retry-after': String(retryAfter),
           ...REVIEW_SECURITY_HEADERS,
         });
         res.end(JSON.stringify({ error: 'Too many requests' }));
@@ -1505,6 +1613,10 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
         : body;
       const sendClean = sanitizeSendInput(sendPayload);
       if (sendClean.error) return sendJson(res, 400, { error: sendClean.error });
+      if (body.authorName !== undefined && isClientSession) {
+        const cleanAuthor = String(body.authorName ?? '').replace(/[\r\n\t\x00-\x1f]+/g, ' ').trim().slice(0, 80);
+        if (cleanAuthor) store.lastSendAuthorName = cleanAuthor;
+      }
       if ('direction' in sendPayload) store.direction = sendClean.direction;
       if (!isClientSession && 'mark' in body) store.mark = sendClean.mark;
       if ('note' in sendPayload || 'sendNote' in sendPayload) store.sendNote = sendClean.sendNote;
@@ -1808,7 +1920,7 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
         }
       }
       if (body.text !== undefined) {
-        const text = String(body.text).trim();
+        const text = String(body.text).trim().slice(0, 4000);
         if (!text && !(Array.isArray(target.tags) && target.tags.length) && !(Array.isArray(target.copyChanges) && target.copyChanges.length)) {
           return sendJson(res, 400, { error: 'Comment text cannot be empty' });
         }
@@ -1882,12 +1994,17 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       if (targetUrl.pathname === '/__review/shell') {
         for (const [k, v] of targetUrl.searchParams.entries()) {
           if (stripToken && k === 'token') continue;
+          if (k === 'path' && isClientBlockedSitePath(v)) {
+            nextParams.set('path', '/');
+            continue;
+          }
           nextParams.set(k, v);
         }
         nextParams.set('mode', 'client');
       } else {
         nextParams.set('mode', 'client');
-        nextParams.set('path', safeShellPath(targetUrl.pathname));
+        const nextPath = isClientBlockedSitePath(targetUrl.pathname) ? '/' : safeShellPath(targetUrl.pathname);
+        nextParams.set('path', nextPath);
         for (const key of ['lang', 'view', 'dual', 'w', 'density']) {
           const v = targetUrl.searchParams.get(key);
           if (v !== null && v !== '') nextParams.set(key, v);
@@ -1897,10 +2014,25 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       return `/__review/shell${qs ? `?${qs}` : ''}`;
     };
 
+    const sendAuthRateLimited = (retryAfterSec) => {
+      res.writeHead(429, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'retry-after': String(retryAfterSec),
+        ...REVIEW_SECURITY_HEADERS,
+      });
+      res.end(JSON.stringify({ error: 'Too many authentication attempts' }));
+    };
+
     if (shareEnabled) {
       const queryToken = url.searchParams.get('token');
       if (queryToken !== null) {
         if (!verifyClientToken(queryToken, activeClientToken)) {
+          const authRate = authRateLimiter?.check(extractClientIp(req));
+          if (authRate && !authRate.allowed) {
+            sendAuthRateLimited(authRate.retryAfterSec);
+            return;
+          }
           sendUnauthorized(req, res, url);
           return;
         }
@@ -1923,10 +2055,21 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       }
       const cookieToken = parseCookies(req.headers.cookie).get(CLIENT_TOKEN_COOKIE) || '';
       if (!verifyClientToken(cookieToken, activeClientToken)) {
+        if (cookieToken) {
+          const authRate = authRateLimiter?.check(extractClientIp(req));
+          if (authRate && !authRate.allowed) {
+            sendAuthRateLimited(authRate.retryAfterSec);
+            return;
+          }
+        }
         sendUnauthorized(req, res, url);
         return;
       }
       if (req.method === 'GET' && !url.pathname.startsWith('/__review/') && String(req.headers['sec-fetch-dest'] ?? '').toLowerCase() === 'document') {
+        if (isClientBlockedSitePath(url.pathname)) {
+          sendJson(res, 403, { error: 'Forbidden in client review mode' });
+          return;
+        }
         res.writeHead(302, {
           location: buildClientShellRedirect(url),
           'cache-control': 'no-store',
@@ -2020,19 +2163,31 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
       upgradeSockets.clear();
     });
     server.on('upgrade', (req, socket, head) => {
+      const rawUpUrl = req.url || '/';
+      if (rawUpUrl === '*' || rawUpUrl.startsWith('//') || rawUpUrl.startsWith('/\\')) {
+        if (!socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n', () => socket.destroy());
+        return;
+      }
+      let upParsed;
+      try { upParsed = new URL(rawUpUrl, 'http://127.0.0.1'); } catch { upParsed = null; }
+      if (!upParsed || upParsed.origin !== 'http://127.0.0.1' || upParsed.pathname.startsWith('//')) {
+        if (!socket.destroyed) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n', () => socket.destroy());
+        return;
+      }
       const boundPort = server.address()?.port ?? port;
-      if (!isAllowedHost(req.headers.host, boundPort, hostPolicy) || (req.headers.origin && !isAllowedOrigin(req.headers.origin, req.headers.host, boundPort, hostPolicy)) || isCrossSiteFetch(req)) {
+      if (!isAllowedHost(req.headers.host, boundPort, hostPolicy) || (req.headers.origin && !isAllowedOrigin(req.headers.origin, req.headers.host, boundPort, { ...hostPolicy, https: isForwardedHttps(req) })) || isCrossSiteFetch(req)) {
         if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
         return;
       }
       if (shareEnabled) {
         const cookieToken = parseCookies(req.headers.cookie).get(CLIENT_TOKEN_COOKIE) || '';
         if (!verifyClientToken(cookieToken, activeClientToken)) {
-          if (!socket.destroyed) socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n', () => socket.destroy());
+          const authRate = authRateLimiter?.check(extractClientIp(req));
+          const statusLine = authRate && !authRate.allowed ? '429 Too Many Requests' : '401 Unauthorized';
+          if (!socket.destroyed) socket.end(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
           return;
         }
-        let upgradePath = '/';
-        try { upgradePath = new URL(req.url || '/', 'http://127.0.0.1').pathname; } catch { upgradePath = ''; }
+        const upgradePath = upParsed.pathname;
         if (!upgradePath || upgradePath.startsWith('/__review/') || isClientBlockedSitePath(upgradePath)) {
           if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
           return;
@@ -2064,16 +2219,30 @@ export function createReviewServer({ dir = null, proxy = null, initialResolvedPr
           activeUpstreamSocket = candidateSock;
           upgradeSockets.add(candidateSock);
           proxyState?.onResolved(candidateOrigin);
-          let raw = `${req.method || 'GET'} ${req.url || '/'} HTTP/${req.httpVersion || '1.1'}\r\n`;
+          let raw = `${req.method || 'GET'} ${upParsed.pathname}${upParsed.search} HTTP/${req.httpVersion || '1.1'}\r\n`;
           for (let i = 0; i < req.rawHeaders.length; i += 2) {
             const name = req.rawHeaders[i];
             const lowerName = name.toLowerCase();
-            if (lowerName === 'x-forwarded-host' || lowerName === 'x-forwarded-proto') {
+            if (
+              lowerName === 'x-forwarded-host' ||
+              lowerName === 'x-forwarded-proto' ||
+              lowerName === 'x-forwarded-port' ||
+              lowerName === 'x-forwarded-ssl' ||
+              lowerName === 'forwarded' ||
+              lowerName === 'cf-visitor'
+            ) {
               continue;
             }
             if (shareEnabled && lowerName === 'cookie') {
               const cleaned = stripClientTokenCookie(req.rawHeaders[i + 1]);
               if (cleaned) raw += `${name}: ${cleaned}\r\n`;
+              continue;
+            }
+            if (lowerName === 'referer') {
+              try {
+                const refUrl = new URL(req.rawHeaders[i + 1]);
+                raw += `${name}: ${targetUrl.origin}${refUrl.pathname}${refUrl.search}\r\n`;
+              } catch {}
               continue;
             }
             const val = lowerName === 'host'

@@ -679,6 +679,7 @@
   };
 
   const teardownRoundCurtain = () => {
+    if (typeof cancelRoundDrag === 'function') cancelRoundDrag();
     const prevFocus = roundPrevFocus;
     roundPrevFocus = null;
     roundCompareMode = false;
@@ -787,6 +788,7 @@
     setRoundSplit(50);
     roundDivider.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
       const r = roundCurtain.getBoundingClientRect();
       rDrag = {
         pointerId: e.pointerId,

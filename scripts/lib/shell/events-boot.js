@@ -15,12 +15,12 @@
     peer.src = norm;
   };
 
-  const reconcileFrameRoute = (srcFrame, rawRoute) => {
+  const reconcileFrameRoute = (srcFrame, rawRoute, { fromReady = false } = {}) => {
     const incoming = normalizeFrameRoute(rawRoute);
     if (!incoming) return { accepted: false, targetRoute: '', changed: false };
     if (peerSync && (Date.now() - peerSync.at) < 8000) {
       if (srcFrame === peerSync.frame) {
-        if (incoming === peerSync.route) peerSync = null;
+        if (fromReady && incoming === peerSync.route) peerSync = null;
         else return { accepted: false, targetRoute: peerSync.route, changed: false };
       }
     } else if (peerSync) {
@@ -31,7 +31,7 @@
       if (incoming === pendingNavTarget) {
         if (srcFrame) pendingNavAligned.add(srcFrame);
         const allAligned = dualMode
-          ? (frameMatchesPath(dualDeskFrame, pendingNavTarget) && frameMatchesPath(dualPhoneFrame, pendingNavTarget))
+          ? (pendingNavAligned.has(dualDeskFrame) && pendingNavAligned.has(dualPhoneFrame))
           : true;
         const settledTarget = pendingNavTarget;
         if (allAligned) {
@@ -73,6 +73,7 @@
     for (const [cmpFrame, meta] of remixCompareFrames.entries()) {
       if (cmpFrame.contentWindow === event.source) {
         if (data.type === 'baseline-review:overlay-ready') {
+          meta.initialized = false;
           if (typeof meta.init === 'function') meta.init();
         }
         return;
@@ -152,12 +153,13 @@
       if (srcFrame === primaryStripFrame()) pushVariantTargets();
       const readyRoute = normalizeFrameRoute(data.route);
       if (readyRoute) {
-        const res = reconcileFrameRoute(srcFrame, readyRoute);
+        const res = reconcileFrameRoute(srcFrame, readyRoute, { fromReady: true });
         if (res.accepted) {
           lastPath = res.targetRoute;
           label.textContent = lastPath;
           syncUrl(lastPath);
           if (res.changed) {
+            diagByFrame.delete(frameName);
             diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
             syncDualPeerToRoute(srcFrame, res.targetRoute);
           }
@@ -179,13 +181,15 @@
         : (srcFrame === activeFrame());
       if (isVisiblePane) {
         if (data.route && data.route.startsWith('/') && data.route !== lastPath) {
-          const res = reconcileFrameRoute(srcFrame, data.route);
+          const res = reconcileFrameRoute(srcFrame, data.route, { fromReady: false });
           if (res.accepted && res.changed) {
             stopScrubberPlay();
             lastPath = res.targetRoute;
             label.textContent = res.targetRoute;
             syncUrl(res.targetRoute);
+            diagByFrame.delete(frameName);
             diagByFrame.delete(frameName === 'desktop' ? 'phone' : 'desktop');
+            renderDiagnostics();
             syncDualPeerToRoute(srcFrame, res.targetRoute);
             syncVariantSelectionToFrames(srcFrame);
             renderVariantBar();
@@ -200,6 +204,8 @@
             }
             if (srcFrame === primaryStripFrame()) pushVariantTargets();
           }
+        } else if (data.route && data.route.startsWith('/') && pendingNavTarget) {
+          reconcileFrameRoute(srcFrame, data.route, { fromReady: false });
         }
         if (srcFrame === activeFrame()) applyDockState(data);
       }
@@ -355,6 +361,10 @@
       return;
     }
     if (data.type === 'baseline-review:focal-data' && data.selector) {
+      if (dualMode && srcFrame) {
+        if (srcFrame === dualPhoneFrame && activePane !== 'phone') setActivePane('phone');
+        else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
+      }
       disarmFocalPick();
       disarmTunePick();
       focalState = {
@@ -415,10 +425,10 @@
       return;
     }
     if (data.type === 'baseline-review:sections' && Array.isArray(data.sections)) {
-      orderBaseline = data.sections.map((s) => ({ selector: String(s.selector || ''), label: String(s.label || s.selector || '') })).filter((s) => s.selector);
-      orderCurrent = orderBaseline.slice();
-      renderOrderList();
       if (srcFrame === activeFrame()) {
+        orderBaseline = data.sections.map((s) => ({ selector: String(s.selector || ''), label: String(s.label || s.selector || '') })).filter((s) => s.selector);
+        orderCurrent = orderBaseline.slice();
+        renderOrderList();
         scrubberSections = data.sections
           .map((s) => ({
             selector: String(s.selector || ''),
@@ -498,6 +508,10 @@
       return;
     }
     if (data.type === 'baseline-review:remix-target' && data.selector) {
+      if (dualMode && srcFrame) {
+        if (srcFrame === dualPhoneFrame && activePane !== 'phone') setActivePane('phone');
+        else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
+      }
       remixTarget = data;
       remixSourceFrame = srcFrame || activeFrame();
       remixTitle.textContent = 'Remix ' + (data.scopeMode || 'section') + ': ' + (data.label || data.selector);
@@ -526,6 +540,10 @@
       return;
     }
     if (data.type === 'baseline-review:comment-draft' && data.draft) {
+      if (dualMode && srcFrame) {
+        if (srcFrame === dualPhoneFrame && activePane !== 'phone') setActivePane('phone');
+        else if (srcFrame === dualDeskFrame && activePane !== 'desktop') setActivePane('desktop');
+      }
       currentDraft = data.draft;
       draftSourceFrame = srcFrame || activeFrame();
       for (const cmd of ['pick', 'remix', 'copy-edit']) {
@@ -544,6 +562,15 @@
       return;
     }
     if (data.type === 'baseline-review:variant-status') {
+      if (data.notFound && data.remixId) {
+        selectedByRemix.delete(data.remixId);
+        if (data.remixId === activeRemixId) {
+          activeVariantKey = null;
+          variantWarn.hidden = true;
+        }
+        loadVariants();
+        return;
+      }
       if (data.remixId === activeRemixId) variantWarn.hidden = !data.missing;
       return;
     }
@@ -911,8 +938,10 @@
     }
     disarmTunePick();
     setModeHint('');
-    const f = activeFrame();
-    try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
+    const targets = dualMode ? [dualDeskFrame, dualPhoneFrame] : [activeFrame()];
+    for (const f of targets) {
+      try { f.contentWindow.location.reload(); } catch { f.src = f.src; }
+    }
   });
   if (fullBtn) fullBtn.addEventListener('click', () => setMode({ dual: false, compare: false, full: true }));
   for (const btn of btns) btn.addEventListener('click', () => applyWidth(Number(btn.dataset.w)));
