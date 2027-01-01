@@ -1383,7 +1383,12 @@ export const SMOOTH_SCROLL_ASTRO = `---
     });
     w.smoothScroll = lenis;
     bindDriver(lenis);
-    if (covered()) w.smoothScroll.stop();
+    if (covered()) {
+      w.smoothScroll.stop();
+      // Keep Lenis inertia paused without applying html.lenis-stopped (overflow: clip),
+      // which crashes WebKit's ViewTransition root snapshot inside iframes.
+      document.documentElement.classList.remove('lenis-stopped');
+    }
   }
 
   const isExternallyPaused = () => document.documentElement.dataset.baselineMotionPaused === 'true';
@@ -1405,6 +1410,7 @@ export const SMOOTH_SCROLL_ASTRO = `---
   });
   document.addEventListener('astro:before-preparation', (rawEvent) => {
     w.smoothScroll?.stop();
+    document.documentElement.classList.remove('lenis-stopped');
     const signal = (rawEvent as Event & { signal?: AbortSignal }).signal;
     signal?.addEventListener(
       'abort',
