@@ -1362,3 +1362,9 @@ void main() {
     }
   });
 }
+
+test('audit-ui gates shaderHost snapshot lookup on isShaderCanvasEl so nested non-shader canvases read their own pixels', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../scripts/audit-ui.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const shaderHost = isShaderCanvasEl\(c\.el\) \? c\.el\.closest\?\.\('\[data-shader-surface\]'\) : null;/);
+});

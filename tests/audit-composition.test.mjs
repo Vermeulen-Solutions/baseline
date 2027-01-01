@@ -1078,10 +1078,13 @@ test('hasZSandwichWordBisection flags < 4-letter bisected fragments unless zSand
 
 test('audit-composition covers Motion Tier custom fixed stages, Lenis sceneHold sync, motion-prep settle, and reduced-motion settle', async () => {
   const source = (await import('node:fs')).readFileSync(new URL('../scripts/audit-composition.mjs', import.meta.url), 'utf8');
-  // 1. Fixed viewport-sized stage detection + allowFixedStage enables collision checks on Motion Tier: custom 2.5D worlds.
+  // 1. Fixed viewport-sized stage detection + allowFixedStage enables collision checks on Motion Tier: custom 2.5D worlds
+  // while excluding hidden/decorative/negative-z fixed layers and modal/chrome elements.
   assert.match(source, /export function textBoxes\(\{ viewportOnly = false, letters = false, allowFixedStage = false \} = \{\}\)/);
   assert.match(source, /\(f\.fixed && !allowFixedStage\)/);
   assert.match(source, /fixedStage:\s*isFixedStage/);
+  assert.match(source, /cs\.visibility !== 'visible' \|\| parseFloat\(cs\.opacity\) <= 0\.05/);
+  assert.match(source, /Number\.isFinite\(z\) && z < 0/);
 
   // 2. sceneHold synchronizes Lenis smoothScroll + ScrollTrigger.update alongside native window.scrollTo.
   assert.match(source, /window\.smoothScroll\?\.scrollTo\?\.\(y,\s*\{\s*immediate:\s*true,\s*force:\s*true\s*\}\)/);

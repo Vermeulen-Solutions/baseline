@@ -1507,7 +1507,14 @@ async function measureWide(browser, url, width, { declineConsent = false, scene 
       });
       const fixedStages = !stickyStages.length && !document.querySelector('.pin-spacer') && document.documentElement.scrollHeight >= vh * 1.6
         ? [...document.querySelectorAll('body *')].filter((el) => {
-            if (getComputedStyle(el).position !== 'fixed') return false;
+            const cs = getComputedStyle(el);
+            if (cs.position !== 'fixed') return false;
+            if (cs.display === 'none' || cs.visibility !== 'visible' || parseFloat(cs.opacity) <= 0.05) return false;
+            if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('inert')) return false;
+            if (el.matches('header, footer, nav, dialog, [role="dialog"], baseline-review-overlay, astro-dev-toolbar') || el.closest('dialog, baseline-review-overlay, astro-dev-toolbar')) return false;
+            const z = Number.parseInt(cs.zIndex, 10);
+            if (Number.isFinite(z) && z < 0) return false;
+            if (!(el.textContent && el.textContent.trim().length > 0)) return false;
             const stage = el.getBoundingClientRect();
             return stage.height >= vh * 0.7 && stage.width >= innerWidth * 0.7;
           })

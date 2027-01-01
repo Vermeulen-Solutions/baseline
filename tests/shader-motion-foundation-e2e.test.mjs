@@ -138,6 +138,12 @@ test('AmbientVideo hides video plate and pause toggle under Studio Shell data-ba
   assert.match(ambientSrc, /html\[data-baseline-reduced-motion="true"\] \.ambient-video__toggle/);
 });
 
+test('global.css sticky-header --header-height fallback beats :root 0px without JS', () => {
+  const css = read('src/styles/global.css');
+  assert.match(css, /\n\t:root:has\(\[data-sticky-header\]\)\s*\{\r?\n\t\t--header-height:\s*4\.5rem;/);
+  assert.doesNotMatch(css, /:where\(:root:has\(\[data-sticky-header\]\)\)/);
+});
+
 test('ShaderSurface bottom-of-tall-page wipe completes to 1.0 at max scroll and reduced-motion repaints on resize/tune/restore', () => {
   const uniforms = {};
   let draws = 0;
