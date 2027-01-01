@@ -86,12 +86,56 @@ test('behaviours.ts isolates throwing mount and cleanup handlers and mounts late
     assert.ok(log.includes('cleanup:healthy-1'));
     assert.ok(log.includes('cleanup:healthy-2'));
     assert.equal('behavioursReady' in dataset, false);
+
+    // Reversible OS matchMedia + Studio Shell baseline:reduced-motion cleanly unmounts and remounts behaviours.
+    const rmMediaListeners = new Set();
+    let osReduced = false;
+    winMock.matchMedia = (q) => ({
+      media: q,
+      get matches() { return q.includes('prefers-reduced-motion') ? osReduced : false; },
+      addEventListener: (_ev, fn) => rmMediaListeners.add(fn),
+      removeEventListener: (_ev, fn) => rmMediaListeners.delete(fn),
+    });
+    const rmEvents = [];
+    const rmEl = makeEl('rm-1');
+    elements.set('[data-rm-probe]', [rmEl]);
+    const disposeRm = registerBehaviours([
+      ['[data-rm-probe]', (_el, { reducedMotion }) => {
+        rmEvents.push(`mount:${reducedMotion}`);
+        return () => { rmEvents.push(`cleanup:${reducedMotion}`); };
+      }],
+    ]);
+    assert.deepEqual(rmEvents, ['mount:false']);
+
+    // Studio Shell turns reduced motion ON via dataset + event -> cleans up false, remounts with true.
+    dataset.baselineReducedMotion = 'true';
+    winMock.dispatchEvent(new CustomEvent('baseline:reduced-motion', { detail: { reduced: true } }));
+    assert.deepEqual(rmEvents, ['mount:false', 'cleanup:false', 'mount:true']);
+
+    // Studio Shell turns reduced motion OFF -> cleans up true, remounts with false.
+    delete dataset.baselineReducedMotion;
+    winMock.dispatchEvent(new CustomEvent('baseline:reduced-motion', { detail: { reduced: false } }));
+    assert.deepEqual(rmEvents, ['mount:false', 'cleanup:false', 'mount:true', 'cleanup:true', 'mount:false']);
+
+    // OS matchMedia changes to reduce -> cleans up false, remounts with true.
+    osReduced = true;
+    for (const fn of rmMediaListeners) fn({ matches: true });
+    assert.deepEqual(rmEvents, ['mount:false', 'cleanup:false', 'mount:true', 'cleanup:true', 'mount:false', 'cleanup:false', 'mount:true']);
+
+    disposeRm();
+    assert.equal(rmMediaListeners.size, 0, 'dispose removes matchMedia change listener');
   } finally {
     console.error = prevConsoleErr;
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
     globalThis.HTMLElement = prevHtmlEl;
   }
+});
+
+test('AmbientVideo hides video plate and pause toggle under Studio Shell data-baseline-reduced-motion="true"', () => {
+  const ambientSrc = read('src/components/AmbientVideo.astro');
+  assert.match(ambientSrc, /html\[data-baseline-reduced-motion="true"\] \.ambient-video__media/);
+  assert.match(ambientSrc, /html\[data-baseline-reduced-motion="true"\] \.ambient-video__toggle/);
 });
 
 test('ShaderSurface bottom-of-tall-page wipe completes to 1.0 at max scroll and reduced-motion repaints on resize/tune/restore', () => {
@@ -847,6 +891,7 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
                 --color-action: rgb(110, 190, 255);
                 --color-on-action: rgb(16, 20, 28);
                 --color-focus: rgb(140, 210, 255);
+                --color-focus-on-dark: rgb(140, 210, 255);
                 --header-height: 72px;
                 --scroll-offset: 24px;
                 --spacing-content: 24px;
@@ -884,6 +929,10 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
                 --ground-bg: rgb(24, 26, 34);
                 --ground-text: rgb(244, 246, 250);
                 --ground-scheme: dark;
+              }
+              [data-palette="campaign"] {
+                --color-action: rgb(180, 48, 92);
+                --color-on-action: rgb(255, 252, 248);
               }
             </style>
           </head>
@@ -979,9 +1028,16 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
             // 3. [data-ground] --ground-action remaps .btn on paper, does NOT leak into nested-dark ground,
             // AND root <html data-ground="..."> preserves :root --color-action when --ground-action is omitted!
             const paperBtnStyle = getComputedStyle(document.getElementById('btn-paper'));
-            const nestedBtnStyle = getComputedStyle(document.getElementById('btn-nested'));
+            const paperBg = paperBtnStyle.backgroundColor;
+            const paperColor = paperBtnStyle.color;
+            const btnNested = document.getElementById('btn-nested');
+            const nestedBtnStyle = getComputedStyle(btnNested);
+            const nestedBg = nestedBtnStyle.backgroundColor;
+            const nestedColor = nestedBtnStyle.color;
             const prevTransition = cta1.style.transition;
+            const prevNestedTransition = btnNested.style.transition;
             cta1.style.transition = 'none';
+            btnNested.style.transition = 'none';
             document.documentElement.setAttribute('data-ground', 'nested-dark');
             const rootGroundNoActionBtn = getComputedStyle(cta1);
             const rootGroundNoActionBg = rootGroundNoActionBtn.backgroundColor;
@@ -990,8 +1046,19 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
             const rootGroundWithActionBtn = getComputedStyle(cta1);
             const rootGroundWithActionBg = rootGroundWithActionBtn.backgroundColor;
             const rootGroundWithActionColor = rootGroundWithActionBtn.color;
+            // Nested [data-ground="nested-dark"] under <html data-ground="paper"> must STILL reset to :root --color-action (no leak from html ground)!
+            const nestedUnderHtmlPaperBg = getComputedStyle(btnNested).backgroundColor;
+            const htmlGroundPageVar = getComputedStyle(document.documentElement).getPropertyValue('--color-page').trim();
+            const bodyEventualPrimary = getComputedStyle(document.body).getPropertyValue('--eventual-primary').trim();
+            const bodyActionSubtle = getComputedStyle(document.body).getPropertyValue('--color-action-subtle').trim();
+            // <body data-palette="campaign"> under <html data-ground="paper"> must have zero custom-property cycle and override action cleanly!
+            document.body.setAttribute('data-palette', 'campaign');
+            const bodyPaletteBtnBg = getComputedStyle(cta1).backgroundColor;
+            const nestedUnderBodyPaletteBg = getComputedStyle(btnNested).backgroundColor;
+            document.body.removeAttribute('data-palette');
             document.documentElement.removeAttribute('data-ground');
             cta1.style.transition = prevTransition;
+            btnNested.style.transition = prevNestedTransition;
 
             return {
               hdrBottom,
@@ -1003,14 +1070,20 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
               heightStep1,
               stickyTop,
               p0VisAfter,
-              paperBg: paperBtnStyle.backgroundColor,
-              paperColor: paperBtnStyle.color,
-              nestedBg: nestedBtnStyle.backgroundColor,
-              nestedColor: nestedBtnStyle.color,
+              paperBg,
+              paperColor,
+              nestedBg,
+              nestedColor,
               rootGroundNoActionBg,
               rootGroundNoActionColor,
               rootGroundWithActionBg,
               rootGroundWithActionColor,
+              nestedUnderHtmlPaperBg,
+              htmlGroundPageVar,
+              bodyEventualPrimary,
+              bodyActionSubtle,
+              bodyPaletteBtnBg,
+              nestedUnderBodyPaletteBg,
             };
           });
 
@@ -1031,6 +1104,12 @@ if (process.env.BASELINE_UI_BROWSER_TESTS === '1') {
           assert.equal(checks.rootGroundNoActionColor, 'rgb(16, 20, 28)');
           assert.equal(checks.rootGroundWithActionBg, 'rgb(32, 84, 182)', '<html data-ground="paper"> with --ground-action must remap body .btn background');
           assert.equal(checks.rootGroundWithActionColor, 'rgb(252, 250, 246)');
+          assert.equal(checks.nestedUnderHtmlPaperBg, 'rgb(110, 190, 255)', 'nested [data-ground] under <html data-ground="paper"> resets to :root --color-action without leaking html --ground-action');
+          assert.equal(checks.htmlGroundPageVar, 'rgb(246, 242, 233)', '<html data-ground="paper"> sets --color-page to --ground-bg');
+          assert.match(checks.bodyEventualPrimary, /32,\s*84,\s*182/, '<html data-ground="paper"> recomputes --eventual-primary on body');
+          assert.match(checks.bodyActionSubtle, /color-mix|oklch|rgb/, '<html data-ground="paper"> recomputes --color-action-subtle on body');
+          assert.equal(checks.bodyPaletteBtnBg, 'rgb(180, 48, 92)', '<body data-palette="campaign"> under <html data-ground="paper"> overrides --color-action without a custom-property cycle');
+          assert.equal(checks.nestedUnderBodyPaletteBg, 'rgb(180, 48, 92)', 'nested [data-ground] under <body data-palette="campaign"> inherits palette --_root-action');
         } finally {
           await browser.close();
         }

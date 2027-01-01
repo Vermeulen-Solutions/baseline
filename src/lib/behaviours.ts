@@ -11,6 +11,9 @@ const mountedElements = new WeakMap<BehaviourHandler, WeakSet<Element>>();
 const activeDocumentMounts = new WeakMap<Document, number>();
 
 function isReducedMotion(): boolean {
+	if (typeof document !== 'undefined' && document.documentElement?.dataset?.baselineReducedMotion === 'true') {
+		return true;
+	}
 	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
 		return false;
 	}
@@ -186,6 +189,20 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 			mount();
 		}
 	};
+	let lastReducedMotion = isReducedMotion();
+	const onReducedMotionChange = () => {
+		const nextReducedMotion = isReducedMotion();
+		if (nextReducedMotion === lastReducedMotion) {
+			return;
+		}
+		lastReducedMotion = nextReducedMotion;
+		unmount();
+		mount();
+	};
+	const rmMedia =
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia('(prefers-reduced-motion: reduce)')
+			: null;
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
@@ -199,6 +216,8 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 	if (typeof window !== 'undefined') {
 		window.addEventListener('pagehide', onPageHide);
 		window.addEventListener('pageshow', onPageShow);
+		window.addEventListener('baseline:reduced-motion', onReducedMotionChange);
+		rmMedia?.addEventListener?.('change', onReducedMotionChange);
 	}
 
 	return () => {
@@ -213,6 +232,8 @@ export function registerBehaviours(entries: readonly BehaviourEntry[]): () => vo
 		if (typeof window !== 'undefined') {
 			window.removeEventListener('pagehide', onPageHide);
 			window.removeEventListener('pageshow', onPageShow);
+			window.removeEventListener('baseline:reduced-motion', onReducedMotionChange);
+			rmMedia?.removeEventListener?.('change', onReducedMotionChange);
 		}
 		unmount();
 	};

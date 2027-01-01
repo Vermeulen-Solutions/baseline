@@ -127,17 +127,32 @@ interface ActiveEditorEntryContext {
 }
 
 let activeEditorEntry: ActiveEditorEntryContext | null = null;
+let lastNotifiedEditorEntry: ActiveEditorEntryContext | null = null;
 const activeEditorEntryListeners = new Set<() => void>();
 const cachedEntrySlugs = new Map<string, { slug: string | null; expiresAt: number }>();
 const inflightEntrySlugs = new Map<string, Promise<string | null>>();
 const ENTRY_SLUG_CACHE_TTL_MS = 3000;
 
-function publishActiveEditorEntry(next: ActiveEditorEntryContext | null): void {
-  const unchanged = activeEditorEntry?.collection === next?.collection
-    && activeEditorEntry?.entryId === next?.entryId
-    && activeEditorEntry?.entrySlug === next?.entrySlug;
-  if (unchanged) return;
+function sameEditorEntry(a: ActiveEditorEntryContext | null, b: ActiveEditorEntryContext | null): boolean {
+  return a?.collection === b?.collection
+    && a?.entryId === b?.entryId
+    && a?.entrySlug === b?.entrySlug;
+}
+
+function setActiveEditorEntrySilent(next: ActiveEditorEntryContext | null): void {
   activeEditorEntry = next;
+  if (next?.collection && next.entryId) {
+    cachedEntrySlugs.set(`${next.collection}:${next.entryId}`, {
+      slug: next.entrySlug ?? null,
+      expiresAt: Date.now() + ENTRY_SLUG_CACHE_TTL_MS,
+    });
+  }
+}
+
+function publishActiveEditorEntry(next: ActiveEditorEntryContext | null): void {
+  setActiveEditorEntrySilent(next);
+  if (sameEditorEntry(lastNotifiedEditorEntry, next)) return;
+  lastNotifiedEditorEntry = next;
   for (const listener of activeEditorEntryListeners) listener();
 }
 
@@ -216,14 +231,20 @@ function useActiveWidgetEntryContext(explicit: {
     ? activeEditorEntry.entrySlug
     : null;
 
-  const cachedSlug = !resolvedIsNew && resolvedCollection && resolvedEntryId
+  const entryKey = !resolvedIsNew && resolvedCollection && resolvedEntryId
+    ? `${resolvedCollection}:${resolvedEntryId}`
+    : '';
+  const cachedSlug = entryKey
     ? (() => {
-        const hit = cachedEntrySlugs.get(`${resolvedCollection}:${resolvedEntryId}`);
+        const hit = cachedEntrySlugs.get(entryKey);
         return hit && Date.now() < hit.expiresAt ? hit.slug : undefined;
       })()
     : undefined;
 
-  const [fetchedSlug, setFetchedSlug] = React.useState<string | null | undefined>(cachedSlug);
+  const [fetchedEntry, setFetchedEntry] = React.useState<{ key: string; slug: string | null } | null>(
+    entryKey && cachedSlug !== undefined ? { key: entryKey, slug: cachedSlug } : null,
+  );
+  const fetchedSlug = entryKey && fetchedEntry?.key === entryKey ? fetchedEntry.slug : undefined;
 
   React.useEffect(() => {
     const onStoreChange = () => bump(n => n + 1);
@@ -241,9 +262,10 @@ function useActiveWidgetEntryContext(explicit: {
     if (typeof window === 'undefined' || resolvedIsNew || hasKnownSlug || !resolvedCollection || !resolvedEntryId) {
       return;
     }
+    const targetKey = `${resolvedCollection}:${resolvedEntryId}`;
     let active = true;
     void fetchEntrySlug(resolvedCollection, resolvedEntryId).then(slug => {
-      if (active) setFetchedSlug(slug);
+      if (active) setFetchedEntry({ key: targetKey, slug });
     });
     return () => {
       active = false;
@@ -739,7 +761,9 @@ export function HandoverLockPanel({
   const lastRevisionRef = React.useRef<string | undefined>(undefined);
   const [feedback, setFeedback] = React.useState<{ kind: 'ok' | 'error'; message: string } | null>(null);
 
-  publishActiveEditorEntry({
+  // Seed the passive entry pointer and slug cache silently during render without invoking sibling setState listeners;
+  // listener notifications happen strictly inside useEffect below.
+  setActiveEditorEntrySilent({
     collection,
     entryId: entry.id ?? null,
     entrySlug: entry.slug ?? null,

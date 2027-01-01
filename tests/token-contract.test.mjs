@@ -498,3 +498,36 @@ test('expanded @theme z-index tokens export cleanly to DTCG', async () => {
   assert.equal(exported.z['layer-3'].$value, 3);
   assert.equal(exported.z['layer-10'].$value, 10);
 });
+
+test('html[data-ground] and :root[data-ground] selectors are detected and WCAG-audited by design:tokens', () => {
+  const base = addMissingContractTokens(olderSite);
+  const rootGroundPass = `${base}
+html[data-ground="obsidian"] {
+  --ground-bg: #0c0e14;
+  --ground-text: #f3f5fa;
+  --ground-action: #6cb8ff;
+  --ground-on-action: #0c0e14;
+}
+:root[data-ground="parchment"] {
+  --ground-bg: #f6f2e8;
+  --ground-text: #1c1914;
+  --ground-action: #1f4e99;
+  --ground-on-action: #f6f2e8;
+}
+`;
+  const passReport = auditDesignTokens(rootGroundPass);
+  assert.equal(passReport.valid, true, passReport.errors.join('\n'));
+  assert.ok(passReport.contrast.some(p => p.id === 'ground obsidian:text-on-ground' && p.status === 'pass'));
+  assert.ok(passReport.contrast.some(p => p.id === 'ground obsidian:on-action-on-action' && p.status === 'pass'));
+  assert.ok(passReport.contrast.some(p => p.id === 'ground parchment:text-on-ground' && p.status === 'pass'));
+
+  const rootGroundFail = `${base}
+html[data-ground="faint-ink"] {
+  --ground-bg: #14161d;
+  --ground-text: #313644;
+}
+`;
+  const failReport = auditDesignTokens(rootGroundFail);
+  assert.equal(failReport.valid, false);
+  assert.ok(failReport.errors.some(err => err.includes('ground faint-ink:text-on-ground')), failReport.errors.join('\n'));
+});

@@ -2124,3 +2124,140 @@ test('entry-scoped lock widgets, lockOnCreate: false new entries, and multi-rule
     ],
   );
 });
+
+test('scheduler enforces minPublishRole on post-schedule edits, beforeSave fails closed on user lookup error, and partial post-schedule edits merge onto approval snapshot', async () => {
+  // 1. Direct policy unit test: post-schedule edit by AUTHOR fails minPublishRole: 'EDITOR' at scheduler publish time.
+  const lowerPrivilegeSchedule = evaluatePublishPolicy(samplePolicy, {
+    collection: 'pages',
+    id: 'p-post',
+    slug: 'post',
+    origin: { source: 'scheduler' },
+    liveData: { title: 'Live published headline' },
+    nextData: { title: 'Post-schedule author rewrite' },
+    scheduleApproval: {
+      approvedData: { title: 'Editor approved headline' },
+      approvedSlug: 'post',
+      approvedActor: { id: 'u-editor', role: Role.EDITOR },
+      postScheduleData: { title: 'Post-schedule author rewrite' },
+      postScheduleRole: Role.AUTHOR,
+    },
+  });
+  assert.equal(lowerPrivilegeSchedule.allowed, false);
+  assert.match(lowerPrivilegeSchedule.reason ?? '', /minPublishRole|Editor/i);
+
+  // 2. Runtime pipeline test: ctx.users.get() error during post-schedule beforeSave fails CLOSED (taints schedule),
+  // and sequential partial post-schedule saves accumulate onto postScheduleData rather than losing earlier post-schedule fields.
+  const entries = {
+    'posts/p-sched': {
+      id: 'p-sched',
+      slug: 'sched',
+      status: 'draft',
+      scheduledAt: null,
+      data: { title: 'Published base', summary: 'Base summary' },
+    },
+  };
+  let throwUsers = false;
+  const plugin = createHandoverPolicyPlugin(
+    {
+      allowInternalWrites: false,
+      publish: {
+        draftOnlySources: ['mcp'],
+        draftOnlyActors: ['bot@example.test'],
+        minPublishRole: 'EDITOR',
+        checkEditedBy: true,
+      },
+      entries: [],
+    },
+    { id: 'test-handover-post-sched' },
+  );
+  const pipeline = createHookPipeline([plugin]);
+  const ctx = {
+    plugin: { id: plugin.id, version: plugin.version },
+    storage: {},
+    kv: {},
+    settings: {},
+    site: { name: 'Test Site', url: 'https://site.example', locale: 'en' },
+    url: p => `https://site.example${p}`,
+    log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    content: {
+      async get(collection, id) { return entries[`${collection}/${id}`] ?? null; },
+      async getRevision() { return null; },
+    },
+    users: {
+      async get(userId) {
+        if (throwUsers) throw new Error('Simulated users table outage');
+        return ({
+          'u-editor': { id: 'u-editor', email: 'ed@example.test', role: Role.EDITOR },
+          'u-author': { id: 'u-author', email: 'au@example.test', role: Role.AUTHOR },
+        })[userId] ?? null;
+      },
+    },
+  };
+  pipeline.contextFactory = { createContext: () => ctx };
+
+  // Editor schedules draft with both title and summary updated from published base.
+  const schedOk = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: { ...entries['posts/p-sched'], data: { title: 'Scheduled title', summary: 'Scheduled summary' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-09-01T10:00:00Z',
+  });
+  assert.equal(schedOk.cancellation, undefined);
+  entries['posts/p-sched'].scheduledAt = '2027-09-01T10:00:00Z';
+
+  // Editor makes a partial post-schedule edit updating only `title`: merged snapshot must keep `Scheduled summary` (not live `Base summary`).
+  await pipeline.runContentBeforeSave(
+    { title: 'Scheduled title v2' },
+    'posts',
+    false,
+    'p-sched',
+    { id: 'u-editor', role: Role.EDITOR },
+    { editedBy: ['u-editor'] },
+    new Set(['title']),
+  );
+
+  // Scheduler publishing the combined post-schedule draft (`Scheduled title v2` + `Scheduled summary`) must succeed!
+  const partialMergedPublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { ...entries['posts/p-sched'], data: { title: 'Scheduled title v2', summary: 'Scheduled summary' } },
+    collection: 'posts',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(partialMergedPublish.cancellation, undefined);
+
+  // Re-schedule and now simulate ctx.users.get() failure during a post-schedule save -> must fail CLOSED!
+  const sched2 = await pipeline.runContentPolicy('content:beforeSchedule', {
+    content: { ...entries['posts/p-sched'], data: { title: 'Scheduled title v3', summary: 'Scheduled summary' } },
+    collection: 'posts',
+    origin: { source: 'api' },
+    actor: { id: 'u-editor', role: Role.EDITOR, source: 'api' },
+    scheduledAt: '2027-09-02T10:00:00Z',
+  });
+  assert.equal(sched2.cancellation, undefined);
+  throwUsers = true;
+  await pipeline.runContentBeforeSave(
+    { title: 'Edited while users table down' },
+    'posts',
+    false,
+    'p-sched',
+    { id: 'u-editor', role: Role.EDITOR },
+    { editedBy: ['u-editor'] },
+    new Set(['title']),
+  );
+  throwUsers = false;
+  const outagePublish = await pipeline.runContentPolicy('content:beforePublish', {
+    content: { ...entries['posts/p-sched'], data: { title: 'Edited while users table down', summary: 'Scheduled summary' } },
+    collection: 'posts',
+    origin: { source: 'scheduler' },
+  });
+  assert.equal(outagePublish.cancellation?.pluginId, 'test-handover-post-sched');
+});
+
+test('handover-policy admin avoids render-body listener notifications and keys fetched slugs by collection:entryId', async () => {
+  const adminSrc = fs.readFileSync(new URL('../src/plugins/handover-policy/admin.tsx', import.meta.url), 'utf8');
+  // Render body uses setActiveEditorEntrySilent (zero listener notifications); publishActiveEditorEntry runs only in useEffect.
+  assert.match(adminSrc, /function setActiveEditorEntrySilent\(/);
+  assert.match(adminSrc, /setActiveEditorEntrySilent\(\{\s*collection,\s*entryId:\s*entry\.id \?\? null,\s*entrySlug:\s*entry\.slug \?\? null,\s*\}\);/);
+  assert.match(adminSrc, /const \[fetchedEntry, setFetchedEntry\] = React\.useState<\{ key: string; slug: string \| null \} \| null>/);
+  assert.match(adminSrc, /const fetchedSlug = entryKey && fetchedEntry\?\.key === entryKey \? fetchedEntry\.slug : undefined;/);
+});

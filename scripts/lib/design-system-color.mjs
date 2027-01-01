@@ -104,7 +104,7 @@ export function colorLuminance(rawValue) {
 //   /* @contrast-pair --color-on-supporter on #6a9762 min 4.5 */
 //   /* @contrast-pair --color-on-turf on --color-turf-stripe */
 // The background may be a token or a literal colour (a stop of the ground); min defaults to 4.5.
-const GROUND_SELECTOR = /^\[data-ground=(?:(?<q>["'])(?<name>[\w-]+)\k<q>|(?<bare>[\w-]+))\]$/;
+const GROUND_SELECTOR = /^(?:html|:root)?\[data-ground=(?:(?<q>["'])(?<name>[\w-]+)\k<q>|(?<bare>[\w-]+))\]$/;
 const PALETTE_BASE_SELECTOR = /^(?:html|:root)?\[data-palette=(?:(?<q>["'])(?<name>[\w-]+)\k<q>|(?<bare>[\w-]+))\]$/;
 const PALETTE_DARK_AFTER_SELECTOR = /^(?:html|:root)?\[data-palette=(?:(?<q1>["'])(?<name>[\w-]+)\k<q1>|(?<bare>[\w-]+))\](?:\[data-surface=(?:(?<q2>["'])dark\k<q2>|dark)\]|\s+\[data-surface=(?:(?<q3>["'])dark\k<q3>|dark)\])$/;
 const PALETTE_DARK_BEFORE_SELECTOR = /^(?:html|:root)?\[data-surface=(?:(?<q1>["'])dark\k<q1>|dark)\]\[data-palette=(?:(?<q2>["'])(?<name>[\w-]+)\k<q2>|(?<bare>[\w-]+))\]$/;

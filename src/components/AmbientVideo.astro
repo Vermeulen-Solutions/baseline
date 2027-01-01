@@ -271,6 +271,11 @@ const hasOverlay = Astro.slots.has('default');
       display: none;
     }
   }
+
+  :where(html[data-baseline-reduced-motion="true"] .ambient-video__media),
+  :where(html[data-baseline-reduced-motion="true"] .ambient-video__toggle) {
+    display: none;
+  }
 }
 </style>
 

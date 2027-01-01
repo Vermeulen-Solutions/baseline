@@ -505,24 +505,33 @@
 	   tokens in global.css (plus optional html[data-palette="<name>"][data-surface="dark"] overrides).
 	   design:tokens detects and WCAG-audits every declared palette automatically without raw colour pickers. */
 	:where(:root),
-	:where([data-palette]:not([data-ground]):not(body)) {
+	:where([data-palette]:not([data-ground])) {
 		--_root-action: var(--color-action);
 		--_root-on-action: var(--color-on-action);
 	}
 
-	:where(:root[data-ground]) {
+	:root[data-ground] {
+		--color-page: var(--ground-bg);
 		--_html-ground-action: var(--ground-action);
 		--_html-ground-on-action: var(--ground-on-action);
 	}
 
-	:where(:root[data-ground]) > :where(body:not([data-ground])) {
+	:where(:root[data-ground]) > :where(body:not([data-ground]):not([data-palette])) {
 		--color-action: var(--_html-ground-action, var(--_root-action));
 		--color-on-action: var(--_html-ground-on-action, var(--_root-on-action));
+		--color-action-subtle: color-mix(in oklch, var(--color-action) 12%, var(--color-surface));
+		--eventual-primary: light-dark(var(--color-action), var(--surface-dark-link, var(--color-focus-on-dark)));
+		--eventual-on-primary: light-dark(var(--color-on-action), var(--surface-dark-bg, oklch(18% 0.02 260)));
+		--eventual-primary-hover: color-mix(in oklch, var(--eventual-primary) 82%, light-dark(black, white));
+		--eventual-list-accent: var(--eventual-primary);
+		--et-primary: var(--eventual-primary);
+		--et-primary-hover: var(--eventual-primary-hover);
+		--et-on-primary: var(--eventual-on-primary);
 	}
 
 	:where([data-ground]:not(:root)) {
-		--color-action: var(--ground-action, var(--_html-ground-action, var(--_root-action)));
-		--color-on-action: var(--ground-on-action, var(--_html-ground-on-action, var(--_root-on-action)));
+		--color-action: var(--ground-action, var(--_root-action));
+		--color-on-action: var(--ground-on-action, var(--_root-on-action));
 	}
 
 	[data-ground] {
